@@ -30,7 +30,7 @@ impl Focus {
         let mut places = Vec::new();
         let mut stop = |place: usize, entry: &AncestryEntry, node: Option<&NodeRef>| {
             let by_id = entry.identity.as_ref().and_then(Identity::known);
-            if let Some(stop) = by_id.or_else(|| node.cloned().map(Known::Node)) {
+            if let Some(stop) = by_id.or_else(|| node.map(|node| Known::Node(node.into()))) {
                 until.push(stop);
                 places.push(place);
             }

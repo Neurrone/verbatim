@@ -7,14 +7,14 @@ use verbatim_model::objects::{HeldIds, MsaaIds, Probe, ProviderAnswer, RuntimeId
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{KeySeq, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    Ancestry, CaretAt, Done, NodeRead, Results, StepOutcome, Subject, Vitals, WalkEnd,
+    Ancestry, Done, NodeRead, ReaderCaretAt, Results, StepOutcome, Subject, Vitals, WalkEnd,
 };
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    BaselineRef, Checked, EventKind, FromListener, Id, ListenerTell, MsaaNodeRef, NodeRef,
-    NonEmpty, Outcome, OutpostTell, PeerGeneration, PlainMsaaNodeRef, ProcessKey, ProcessRun,
-    PropertyRead, PropertyReads, PropertySet, RequestNumber, Told, UiaFocusTell, WindowNodeRef,
-    fixtures, step,
+    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NonEmpty, Outcome,
+    PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, PropertySet,
+    ReaderChecked, ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTold,
+    ReaderUiaFocusTell, RequestNumber, fixtures, step,
 };
 
 use super::effects::{Reply, Said, at, plan};
@@ -113,7 +113,7 @@ impl Rig {
         &mut self,
         app: AppOutpost,
         follow: RequestNumber,
-        tell: OutpostTell,
+        tell: ReaderOutpostTell,
     ) -> Did {
         self.followed(app, follow, tell).nothing();
         self.pass(PUMP_MAX_DELAY)
@@ -125,7 +125,7 @@ impl Rig {
         &mut self,
         app: AppOutpost,
         follow: RequestNumber,
-        tell: OutpostTell,
+        tell: ReaderOutpostTell,
     ) -> Did {
         let followed = app.follow_event(&self.reducer, follow, tell);
         let (from, event) = followed.expect("it is served");
@@ -378,7 +378,7 @@ pub(super) fn control(number: u64, window: u64) -> NodeRead {
 /// not ask of an MSAA object, is dropped as it is answered
 /// ([`fixtures::answered_as_read`]).
 pub(super) fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
-    read.node = NodeRef::Msaa(MsaaNodeRef::Plain(PlainMsaaNodeRef::sent(
+    read.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(ReaderRef::sent(
         read.node.id(),
         Some(read.window.clone()),
     )));
@@ -412,8 +412,8 @@ pub(super) fn runtime(number: u64) -> i32 {
 
 /// Control `number` in window `window` as a tell names it: by its token and
 /// the runtime id `[42, number]`.
-pub(super) fn element(number: u64, window: u64) -> Told {
-    Told::Element {
+pub(super) fn element(number: u64, window: u64) -> ReaderTold {
+    ReaderTold::Element {
         token: fixtures::sent(number, window),
         runtime_id: fixtures::element_key(&[42, runtime(number)]),
     }
@@ -432,8 +432,8 @@ pub(super) fn probe(window: u64, answer: ProviderAnswer, began_us: u64) -> Probe
 
 /// What the listener checked of a tell: only its probe of the window's
 /// provider, when it made one.
-pub(super) fn checked(probe: Option<Probe>) -> Checked {
-    Checked {
+pub(super) fn checked(probe: Option<Probe>) -> ReaderChecked {
+    ReaderChecked {
         worked: fixtures::worked(0, 0, 0),
         probe,
         keyboard_focus: None,
@@ -443,7 +443,7 @@ pub(super) fn checked(probe: Option<Probe>) -> Checked {
 
 /// The tell of a UI Automation focus on control `number` of the application,
 /// in window `window`, with what the listener `checked`.
-pub(super) fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> ListenerTell {
+pub(super) fn focus_tell(number: u64, window: u64, checked: Option<ReaderChecked>) -> ListenerTell {
     ListenerTell::UiaFocus(focus_of(number, window, checked))
 }
 
@@ -452,7 +452,7 @@ pub(super) fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> 
 /// `token`: a name change to control 1's own name, "c1", so a focus ancestry it
 /// updates keeps its name, or a value, state or description change to
 /// none.
-pub(super) fn follow_change(kind: EventKind, token: u64) -> OutpostTell {
+pub(super) fn follow_change(kind: EventKind, token: u64) -> ReaderOutpostTell {
     let (property, _) = CHANGES
         .into_iter()
         .find(|(_, named)| *named == kind)
@@ -484,8 +484,12 @@ pub(super) fn change_named(item: &crate::probe::Watched) -> EventKind {
 }
 
 /// [`focus_tell`]'s focus.
-pub(super) fn focus_of(number: u64, window: u64, checked: Option<Checked>) -> UiaFocusTell {
-    UiaFocusTell {
+pub(super) fn focus_of(
+    number: u64,
+    window: u64,
+    checked: Option<ReaderChecked>,
+) -> ReaderUiaFocusTell {
+    ReaderUiaFocusTell {
         element: element(number, window),
         checked: checked.unwrap_or_else(fixtures::checked),
         ..fixtures::focus(number)
@@ -601,7 +605,7 @@ pub(super) fn plain(mut read: NodeRead) -> NodeRead {
     read.window.process = verbatim_protocol::peer::ServedBy::Plain;
     read.window.program = verbatim_protocol::peer::ProgramOf::Unreadable;
     let id = read.node.id();
-    read.node = NodeRef::Window(WindowNodeRef::sent(id, Some(read.window.clone())));
+    read.node = ReaderNodeRef::Window(ReaderRef::sent(id, Some(read.window.clone())));
     read
 }
 
@@ -634,7 +638,7 @@ pub(super) async fn ask(mut cx: Cx, app: AppOutpost, handle: u64) -> Result<(), 
 
 /// Has the application read where the caret of the focus is, which
 /// [`Rig::focus_app`] committed.
-pub(super) async fn baseline(cx: &mut Cx) -> BaselineRef {
+pub(super) async fn baseline(cx: &mut Cx) -> CoreRef<Baseline> {
     let focus = cx
         .read(|core| core.focus().node())
         .expect("a focus is committed");
@@ -651,7 +655,7 @@ pub(super) async fn baseline(cx: &mut Cx) -> BaselineRef {
 
 /// Its answer.
 pub(super) fn caret_read() -> Outcome<Results> {
-    let caret = CaretAt {
+    let caret = ReaderCaretAt {
         caret: fixtures::sent(1, 1),
         selection: None,
         held: fixtures::sent(2, 1),
@@ -673,7 +677,7 @@ pub(super) const fn caret_step(
 
 /// Sends its key and asks one pass's read of the caret of the focus, and
 /// says how that ended; `_from` is the read before the key.
-pub(super) async fn watch(cx: &mut Cx, _from: BaselineRef) {
+pub(super) async fn watch(cx: &mut Cx, _from: CoreRef<Baseline>) {
     let said = match cx.send_caret_key() {
         Ok(()) => {
             let focus = cx

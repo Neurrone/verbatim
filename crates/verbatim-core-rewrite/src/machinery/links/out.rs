@@ -4,14 +4,14 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
-use verbatim_protocol::peer::batch::{MAX_NODES, Malformed};
+use verbatim_protocol::peer::batch::{MAX_NODES, Malformed, Results};
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
-    Follow, NamesIds, NodeWindow, Object, OutpostTell, PeerGeneration, ProcessKey, RequestNumber,
+    Follow, Holding, NodeWindow, Object, OutpostTell, PeerGeneration, ProcessKey, RequestNumber,
     Time, Unanswered,
 };
 
-use super::pair::{Asking, Replied};
+use super::pair::{Question, Replied};
 use crate::features::Job;
 use crate::machinery::harness::Answer;
 use crate::machinery::queue::SharedTurn;
@@ -50,25 +50,23 @@ pub(crate) struct Delivered<T> {
     pub(in crate::machinery) malformed: Option<Malformed>,
 }
 
-/// Parses a request's result and hands its outcome on.
-pub(crate) type Deliver<T> = Box<dyn FnOnce(Ending) -> Delivered<T> + Send>;
+/// Parses a request's steps' results, their references held by the holding
+/// beside them, and hands its outcome on.
+pub(crate) type Deliver<T> =
+    Box<dyn FnOnce(Result<(Results, Holding<'_>), Halt>) -> Delivered<T> + Send>;
 
 /// Makes the job of each event of a watch; `None` for one no feature takes.
 pub(crate) type Each = Box<dyn Fn(OutpostTell) -> Option<Job> + Send>;
-
-/// The objects a request's steps name; `None` for a reference that is not
-/// Core's own, which only a defect could give a job.
-pub(in crate::machinery) type Names = Vec<Option<Arc<Object>>>;
 
 /// How many objects of one reader Core holds before it is logged: one full
 /// read, the one it replaces, and everything else.
 pub(in crate::machinery) const MOST_HELD: u32 = 3 * MAX_NODES;
 
-/// A request made and not yet sent, and what takes its results.
+/// A request made and not yet sent, and what takes its results. The question
+/// holds what it names until it is turned to the reader it goes to.
 pub(crate) struct Posed<T> {
     pub(in crate::machinery) number: RequestNumber,
-    pub(in crate::machinery) asked: Result<Asking, Malformed>,
-    pub(in crate::machinery) names: Names,
+    pub(in crate::machinery) asked: Result<Question, Malformed>,
     /// The window of the thing it is about.
     pub(in crate::machinery) window: Option<NodeWindow>,
     pub(in crate::machinery) deliver: T,
@@ -87,8 +85,8 @@ impl<T> Posed<Deliver<T>> {
         withdrawn: fn() -> Option<F>,
         deliver: impl FnOnce(Result<A, F>) -> T + Send + 'static,
     ) -> Self {
-        let (mut asked, parse) = asked.into_batch();
-        let deliver: Deliver<T> = Box::new(move |ending| {
+        let (asked, parse) = asked.into_batch();
+        let deliver: Deliver<T> = Box::new(move |answered| {
             let mut malformed = None;
             let misread = Box::new(move || {
                 // With the reducer gone there is no one to notice.
@@ -98,9 +96,11 @@ impl<T> Posed<Deliver<T>> {
                 malformed = Some(why);
                 Err(Unanswered::Malformed.into())
             };
-            let outcome = match ending {
-                Ok(Replied::Steps(results)) => parse(results, misread).unwrap_or_else(&mut broke),
-                Ok(Replied::Pong(_) | Replied::Idle) | Err(Halt::Refused) => broke(Malformed::Kind),
+            let outcome = match answered {
+                Ok((results, mut by)) => {
+                    parse(results, misread, &mut by).unwrap_or_else(&mut broke)
+                }
+                Err(Halt::Refused) => broke(Malformed::Kind),
                 Err(Halt::Unanswered(why)) => Err(why.into()),
                 // A request whose work failed in its reader is answered as
                 // its reader's end is (Claude, 2026-12-08).
@@ -112,12 +112,9 @@ impl<T> Posed<Deliver<T>> {
                 malformed,
             }
         });
-        // A batch refused unsent names nothing that travels.
-        let names = asked.as_mut().map_or_else(|_| Names::new(), released);
         Self {
             number,
-            asked: asked.map(Asking::Steps),
-            names,
+            asked: asked.map(Question::Steps),
             window,
             deliver,
         }
@@ -127,50 +124,18 @@ impl<T> Posed<Deliver<T>> {
 impl Posed<Each> {
     /// The watch `number` that `follow` opens on a thing in `window`.
     pub(in crate::machinery) fn watch(
-        mut follow: Follow,
+        follow: Follow,
         window: Option<NodeWindow>,
         number: RequestNumber,
         each: Each,
     ) -> Self {
-        let names = released(&mut follow);
         Self {
             number,
-            asked: Ok(Asking::Follow(follow)),
-            names,
+            asked: Ok(Question::Follow(follow)),
             window,
             deliver: each,
         }
     }
-}
-
-/// The objects `asked` names, which then travel in it.
-fn released(asked: &mut impl NamesIds) -> Names {
-    let mut names = Names::new();
-    asked.names_ids(&mut |named| names.push(named.release()));
-    names
-}
-
-/// What is `asked` of `generation`, to which the objects of any other run are
-/// ids that name nothing.
-///
-/// # Errors
-///
-/// The rule a batch that breaks a rule of the protocol breaks.
-pub(in crate::machinery) fn batch(
-    asked: Result<Asking, Malformed>,
-    names: &Names,
-    generation: PeerGeneration,
-) -> Result<Asking, Malformed> {
-    let mut batch = asked?;
-    // The batch gives its references in the order their objects were taken.
-    let mut objects = names.iter();
-    batch.names_ids(&mut |named| {
-        let object = objects.next().and_then(Option::as_ref);
-        if object.is_none_or(|object| object.of() != generation) {
-            named.disown();
-        }
-    });
-    Ok(batch)
 }
 
 /// Who awaits a request.
@@ -196,7 +161,7 @@ pub(crate) enum Owner {
 pub(crate) struct Out {
     pub(in crate::machinery) owner: Owner,
     /// The objects it names, which its reader keeps while it is out.
-    pub(in crate::machinery) _names: Names,
+    pub(in crate::machinery) _names: Vec<Arc<Object>>,
     /// The program it is about.
     pub(in crate::machinery) program: Option<ProcessKey>,
     pub(in crate::machinery) window: Option<NodeWindow>,

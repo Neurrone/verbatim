@@ -14,7 +14,7 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::props::Cell as TableCell;
 use verbatim_protocol::peer::step::{Descendants, NodePlace, Tree};
 use verbatim_protocol::peer::{
-    AppFailure, Asks, NodeWindow, NotRead, UiaNodeRef, property_set, props,
+    AppFailure, Asks, CoreRef, NodeWindow, NotRead, UiaNode, property_set, props,
 };
 
 use super::failure::OrEmpty as _;
@@ -266,7 +266,7 @@ impl Shared {
         locations: bool,
     ) {
         let walk = Descendants::<S> {
-            subject: Subject::<UiaNodeRef>::window(window.top_level).into(),
+            subject: Subject::<CoreRef<UiaNode>>::window(window.top_level).into(),
             walk: Walk {
                 depth: MAX_DEPTH,
                 view: View::Raw,

@@ -3,8 +3,8 @@
 use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{
-    Id, Keeper, ListenerTell, NodeRef, NodeWindow, Outcome, ProcessKey, ProgramOf, PropertyReads,
-    ServedBy, TokenRef, Told, UiaNodeRef, fixtures, step,
+    Id, Keeper, ListenerTell, NodeWindow, Outcome, ProcessKey, ProgramOf, PropertyReads,
+    ReaderNodeRef, ReaderRef, ReaderTold, ServedBy, fixtures, step,
 };
 
 use super::{Held, ended, entered, gained, held, judged, keeps_a_call, kept, live, stops_at};
@@ -265,7 +265,7 @@ fn other_control(number: u64, found: bool) -> NodeRead {
         control(1, 5)
     };
     read.window = of_other(read.window);
-    read.node = NodeRef::Uia(UiaNodeRef::sent(
+    read.node = ReaderNodeRef::Uia(ReaderRef::sent(
         Id::mint(Keeper::Root, number),
         Some(read.window.clone()),
     ));
@@ -280,8 +280,8 @@ fn other_control(number: u64, found: bool) -> NodeRead {
 fn focuses_the_other(rig: &mut Rig) -> Did {
     let mut tell = fixtures::focus(7);
     let window = of_other(fixtures::window(5));
-    tell.element = Told::Element {
-        token: TokenRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
+    tell.element = ReaderTold::Element {
+        token: ReaderRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
         runtime_id: fixtures::element_key(&[42, 1]),
     };
     tell.process = ProcessKey::Run(OTHER.run());

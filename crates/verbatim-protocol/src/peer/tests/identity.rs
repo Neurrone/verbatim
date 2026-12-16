@@ -1,62 +1,22 @@
 //! Which object a read or a tell is about: its program, its identity by each
 //! API, and the properties its node may hold.
 
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Pid, WindowHandle};
 
-use super::{Named, NamedFields, answer_to, name, read};
+use super::{Named, NamedFields, answer_to, name};
 use crate::peer::batch::{self, Done, Malformed, StepOutcome};
 use crate::peer::fixtures::{focus_subject, msaa_node, node, node_read, request, result, sent};
 use crate::peer::set::{PropertySet, property_set, props};
 use crate::peer::*;
 
-/// An event of the listener's says whose its elements are, however the window
-/// it names is served. What a request is about says it for all it brings.
 #[test]
-fn an_object_is_of_the_program_it_was_read_from() {
-    let run = |pid| ProcessRun {
-        pid: Pid::try_from(pid).expect("a process"),
-        created: 1,
-    };
-    let outpost = Some(ProcessKey::Run(run(50)));
-    for (about, process, program) in [
-        (None, 40, Some(ProcessKey::Run(run(40)))),
-        (None, 60, Some(ProcessKey::Run(run(60)))),
-        (outpost, 60, outpost),
-    ] {
-        let told = UiaTell {
-            process: ProcessKey::Run(run(process)),
-            ..fixtures::uia(UiaEvent::ElementSelected, 5)
-        };
-        let mut brought = Vec::new();
-        let reader = PeerGeneration(request(2));
-        // The listener's event says its own; what a follow is about says
-        // it for an outpost's.
-        let kept: Box<dyn std::fmt::Debug> = match about {
-            None => Box::new(
-                FromListener::Event(Box::new(ListenerTell::Uia {
-                    tell: told,
-                    checked: fixtures::checked(),
-                }))
-                .parse(reader, about, &mut brought),
-            ),
-            Some(_) => Box::new(
-                FromOutpost::Event {
-                    follow: request(3),
-                    tell: Box::new(OutpostTell::Uia(told)),
-                }
-                .parse(reader, about, &mut brought),
-            ),
-        };
-        let read = fixtures::outpost(result(request(3), read()));
-        let read = read.parse(reader, about, &mut brought);
-        let of: Vec<_> = brought
-            .iter()
-            .filter_map(std::sync::Weak::upgrade)
-            .collect();
-        let of: Vec<_> = of.iter().map(|object| object.program()).collect();
-        assert_eq!(of, [program, about], "{kept:?} {read:?}");
+fn an_object_has_the_program_its_holding_was_given() {
+    let mut objects = HeldObjects::of(PeerGeneration(request(2)));
+    for program in [None, Some(ProcessKey::Run(fixtures::RUN))] {
+        let held = sent::<Token>(5, 1).into_core(&mut objects.holding(program));
+        assert_eq!(held.object().program(), program);
     }
 }
 
@@ -79,7 +39,7 @@ const fn msaa_identity(ids: MsaaIds) -> Identity {
 /// element's otherwise.
 /// The read of `node`, named "Save", with `identity` its answers of the
 /// identity's properties.
-fn read_of(node: NodeRef, identity: &[PropertyRead]) -> batch::NodeRead {
+fn read_of(node: ReaderNodeRef, identity: &[PropertyRead]) -> batch::NodeRead {
     let mut read = node_read(7, 1, name("Save"));
     read.node = node;
     read.values.0.retain(|answer| answer.id == PropertyId::Name);
@@ -182,13 +142,13 @@ fn an_element_with_no_runtime_id_has_no_identity() {
 
 #[test]
 fn a_tell_of_an_element_with_an_empty_runtime_id_is_malformed() {
-    let told = Told::Followed {
+    let told = ReaderTold::Followed {
         runtime_id: ElementKey::of(RuntimeId(vec![42, 1])).unwrap(),
     };
     let text = serde_json::to_string(&told).unwrap();
     assert_eq!(text, r#"{"Followed":{"runtime_id":[42,1]}}"#);
     let empty = text.replace("[42,1]", "[]");
-    let read = serde_json::from_str::<Told>(&empty).unwrap_err();
+    let read = serde_json::from_str::<ReaderTold>(&empty).unwrap_err();
     assert!(
         read.to_string()
             .starts_with("an empty runtime id is no element's key"),
@@ -216,7 +176,7 @@ fn a_node_read_has_the_identity_of_its_objects_events() {
 #[test]
 fn a_node_reads_its_identity_by_its_references_api() {
     let ask = || step::Read::<Named>::of(focus_subject::<NodeRef>()).with_node();
-    let parsed = |node: NodeRef, identity: &[PropertyRead]| {
+    let parsed = |node: ReaderNodeRef, identity: &[PropertyRead]| {
         let answer = result(
             request(3),
             StepOutcome::Done(Done::Read(read_of(node, identity))),
@@ -227,8 +187,8 @@ fn a_node_reads_its_identity_by_its_references_api() {
         event: Some(msaa(3).event_ids()),
         held_child: 0,
     });
-    let plain = || NodeRef::Window(sent(7, 1));
-    let ia2 = || NodeRef::Msaa(MsaaNodeRef::Ia2(sent(7, 1)));
+    let plain = || ReaderNodeRef::Window(sent(7, 1));
+    let ia2 = || ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent(7, 1)));
     let element = parsed(node(7, 1), &[runtime(Some(&[42, 1]))]);
     assert!(element.unwrap().unwrap().event_ids().is_none());
     let object = parsed(msaa_node(7, 1), &[address(held)]).unwrap().unwrap();
@@ -266,14 +226,14 @@ fn a_property_not_of_a_nodes_api_is_none_to_its_set() {
         struct Mixed, MixedFields { name: props::Name, id: props::AutomationId }
     }
     let ask = step::Read::<Mixed>::of(focus_subject::<NodeRef>()).with_node();
-    let read = read_of(NodeRef::Window(sent(7, 1)), &[]);
+    let read = read_of(ReaderNodeRef::Window(sent(7, 1)), &[]);
     let answer = result(request(3), StepOutcome::Done(Done::Read(read)));
     let found = answer_to(ask, answer).unwrap().unwrap();
     assert_eq!(found.read.name(), Ok(Some(&"Save".to_owned())));
     assert_eq!(found.read.id(), Ok(None));
     // An answer of it from a node that was not asked is malformed.
     let ask = step::Read::<Mixed>::of(focus_subject::<NodeRef>()).with_node();
-    let mut read = read_of(NodeRef::Window(sent(7, 1)), &[]);
+    let mut read = read_of(ReaderNodeRef::Window(sent(7, 1)), &[]);
     read.values.0.push(PropertyRead {
         id: PropertyId::AutomationId,
         value: Ok(None),
@@ -287,17 +247,17 @@ fn a_property_not_of_a_nodes_api_is_none_to_its_set() {
 /// one.
 #[test]
 fn a_node_travels_under_its_apis_tag() {
-    let wire = |node: &NodeRef| serde_json::to_string(node).unwrap();
+    let wire = |node: &ReaderNodeRef| serde_json::to_string(node).unwrap();
     let id = |text: &str| {
         let at = text.find("{\"id\"").unwrap();
         text[..at].to_owned()
     };
-    let ia2 = NodeRef::Msaa(MsaaNodeRef::Ia2(sent(7, 1)));
+    let ia2 = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent(7, 1)));
     let nodes = [
         node(7, 1),
         msaa_node(7, 1),
         ia2,
-        NodeRef::Window(sent(7, 1)),
+        ReaderNodeRef::Window(sent(7, 1)),
     ];
     let tags: Vec<String> = nodes.iter().map(|node| id(&wire(node))).collect();
     assert_eq!(
@@ -310,40 +270,40 @@ fn a_node_travels_under_its_apis_tag() {
         ]
     );
     for node in nodes {
-        let back: NodeRef = serde_json::from_str(&wire(&node)).unwrap();
+        let back: ReaderNodeRef = serde_json::from_str(&wire(&node)).unwrap();
         assert_eq!(wire(&back), wire(&node));
     }
 }
 
-/// A narrower reference widens to a `NodeRef` of the same API and object:
+/// A narrower reference widens to a `ReaderNodeRef` of the same API and object:
 /// an action's node is a UI Automation or MSAA one, and an MSAA node keeps
 /// whether it is `IAccessible2`.
 #[test]
 fn a_narrower_reference_widens_to_its_own_api() {
-    let wire = |node: NodeRef| serde_json::to_string(&node).unwrap();
-    let ia2 = MsaaNodeRef::from(sent::<Ia2NodeRef>(7, 1));
-    let plain = MsaaNodeRef::from(sent::<PlainMsaaNodeRef>(8, 1));
+    let wire = |node: ReaderNodeRef| serde_json::to_string(&node).unwrap();
+    let ia2 = ReaderMsaaNodeRef::from(sent::<Ia2Node>(7, 1));
+    let plain = ReaderMsaaNodeRef::from(sent::<PlainMsaaNode>(8, 1));
     assert_eq!(
         (ia2.id(), plain.id()),
-        (sent::<Ia2NodeRef>(7, 1).id(), sent::<Ia2NodeRef>(8, 1).id())
+        (sent::<Ia2Node>(7, 1).id(), sent::<Ia2Node>(8, 1).id())
     );
-    let uia = || sent::<UiaNodeRef>(9, 1);
+    let uia = || sent::<UiaNode>(9, 1);
     let widened = [
         (
-            NodeRef::from(ActionNodeRef::from(uia())),
-            NodeRef::from(uia()),
+            ReaderNodeRef::from(ReaderActionNodeRef::from(uia())),
+            ReaderNodeRef::from(uia()),
         ),
         (
-            NodeRef::from(ActionNodeRef::from(ia2.clone())),
-            NodeRef::from(ia2),
+            ReaderNodeRef::from(ReaderActionNodeRef::from(ia2.clone())),
+            ReaderNodeRef::from(ia2),
         ),
         (
-            NodeRef::from(ActionNodeRef::from(plain.clone())),
-            NodeRef::from(plain),
+            ReaderNodeRef::from(ReaderActionNodeRef::from(plain.clone())),
+            ReaderNodeRef::from(plain),
         ),
         (
-            NodeRef::from(sent::<WindowNodeRef>(6, 1)),
-            NodeRef::Window(sent(6, 1)),
+            ReaderNodeRef::from(sent::<PlainWindow>(6, 1)),
+            ReaderNodeRef::Window(sent(6, 1)),
         ),
     ];
     for (from, is) in widened {

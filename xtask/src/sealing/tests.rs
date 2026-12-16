@@ -61,24 +61,6 @@ fn each_rule_fails_on_the_line_that_breaks_it() {
         ),
         (
             "enum Stage",
-            "fn of(id: Id) -> UiaNodeRef {\n    UiaNodeRef::sent(id, None)\n}\nenum Stage",
-            6,
-            "Core makes",
-        ),
-        (
-            "enum Stage",
-            "fn of<R: Sent>(id: Id) {\n    <R as Sent>::sent(id, None);\n}\nenum Stage",
-            6,
-            "Core makes",
-        ),
-        (
-            "enum Stage",
-            "fn of(id: Id) {\n    TokenRef::sent(id, None);\n}\nenum Stage",
-            6,
-            "Core makes",
-        ),
-        (
-            "enum Stage",
             "type Last = Option<RuntimeId>;\nenum Stage",
             5,
             "compare objects with `Identity::is`",
@@ -97,7 +79,7 @@ fn each_rule_fails_on_the_line_that_breaks_it() {
         ),
         (
             "enum Stage",
-            "fn of(token: TokenRef) -> Subject<UiaNodeRef> {\n    Subject::token(token, SubjectSeal::fixture())\n}\nenum Stage",
+            "fn of(token: &CoreRef<Token>) -> Subject<TextNodeRef> {\n    Subject::token(token, SubjectSeal::fixture())\n}\nenum Stage",
             6,
             "name the focus through `FocusPlan::about`",
         ),

@@ -7,10 +7,11 @@ use verbatim_windows_calls::api::uia::Endpoint;
 
 use verbatim_model::{TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{
-    CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
-    RangeText, SelectionEdge, StepOutcome, StepRefusal, Through, VisibleText,
+    Done, Missing, Op, Order, Point, PointOf, RangeText, ReaderCaretAt, ReaderChunk, ReaderChunks,
+    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, SelectionEdge, StepOutcome, StepRefusal,
+    Through,
 };
-use verbatim_protocol::peer::{Id, Sent, Time};
+use verbatim_protocol::peer::{Id, ReaderRef, Time};
 use verbatim_protocol::peer::{NodeWindow, NonEmpty};
 
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
@@ -297,7 +298,7 @@ impl<P: Apis> Segment<'_, P> {
                     found.points.push((of, id));
                 }
                 let chunks = units.map(|unit| self.chunk(window.clone(), step.unit, unit));
-                Done::ReadText(Chunks {
+                Done::ReadText(ReaderChunks {
                     moved: read.moved,
                     chunks,
                     padded,
@@ -329,7 +330,7 @@ impl<P: Apis> Segment<'_, P> {
                     (PointOf::VisibleStart, start_id),
                     (PointOf::VisibleEnd, end_id),
                 ];
-                Done::Visible(VisibleText {
+                Done::Visible(ReaderVisibleText {
                     start,
                     end,
                     at_text_start: read.at_text_start,
@@ -342,7 +343,7 @@ impl<P: Apis> Segment<'_, P> {
                 let (id, to) = self.anchor(window, place(read.to));
                 found.points.push((PointOf::Moved, id));
                 found.holds = read.moved != 0;
-                Done::Move(Moved {
+                Done::Move(ReaderMoved {
                     moved: read.moved,
                     from,
                     to,
@@ -394,7 +395,7 @@ impl<P: Apis> Segment<'_, P> {
         window: NodeWindow,
         read: CaretRead<P::Range>,
         found: &mut Found,
-    ) -> CaretAt {
+    ) -> ReaderCaretAt {
         let (caret, caret_ref) = self.anchor(window.clone(), place(read.caret.clone()));
         let mut ids = (caret, caret);
         let mut selection = None;
@@ -402,7 +403,7 @@ impl<P: Apis> Segment<'_, P> {
             let (start_id, start) = self.anchor(window.clone(), place(read.caret));
             let (end_id, end) = self.anchor(window.clone(), place(end));
             ids = (start_id, end_id);
-            selection = Some(HeldSelection {
+            selection = Some(ReaderHeldSelection {
                 start,
                 end,
                 at_text_start,
@@ -415,7 +416,7 @@ impl<P: Apis> Segment<'_, P> {
             (PointOf::SelectionEnd, ids.1),
         ];
         let (_, held) = self.anchor(window, Held::Selection(read.range));
-        CaretAt {
+        ReaderCaretAt {
             caret: caret_ref,
             selection,
             held,
@@ -451,12 +452,12 @@ impl<P: Apis> Segment<'_, P> {
         })
     }
 
-    fn chunk(&mut self, window: NodeWindow, unit: TextUnit, read: Unit<P::Range>) -> Chunk {
+    fn chunk(&mut self, window: NodeWindow, unit: TextUnit, read: Unit<P::Range>) -> ReaderChunk {
         let start = Held::Point {
             at: read.start,
             text: read.text.clone(),
         };
-        Chunk {
+        ReaderChunk {
             unit,
             text: read.text,
             start: self.anchor(window, start).1,
@@ -470,9 +471,9 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// Keeps a place in the text of a node in `window` for the answer.
-    fn anchor<R: Sent>(&mut self, window: NodeWindow, held: Held<P>) -> (Id, R) {
+    fn anchor<T>(&mut self, window: NodeWindow, held: Held<P>) -> (Id, ReaderRef<T>) {
         let id = self.keep(held);
-        (id, R::sent(id, Some(window)))
+        (id, ReaderRef::sent(id, Some(window)))
     }
 
     pub(super) fn point(

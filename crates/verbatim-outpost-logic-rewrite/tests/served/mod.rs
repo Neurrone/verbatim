@@ -16,8 +16,8 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
-    Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, ReadSet, Results, StepOutcome,
-    Subject, Vitals,
+    Batch, BatchStep, Done, NodeRead, Op, Read, ReadSet, ReaderChunk, ReaderChunks, Results,
+    StepOutcome, Subject, Vitals,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{
@@ -25,10 +25,11 @@ use verbatim_protocol::peer::fixtures::{
 };
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled, HeldView,
-    HungTell, Id, Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult,
-    OutpostTell, Position, ProcessKey, PropertyReads, Sent, Spent, TerminalTell, Time,
-    ToAssignedOutpost, ToUnassignedOutpost, Told, UiaNodeRef, UiaTell, Worked, WorkerId,
+    Addressed, Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled,
+    HeldView, HungTell, Id, Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk,
+    OutpostResult, Position, ProcessKey, PropertyReads, ReaderNodeRef, ReaderOutpostTell,
+    ReaderRef, ReaderTerminalTell, ReaderTold, ReaderUiaTell, Spent, Time, ToAssignedOutpost,
+    ToUnassignedOutpost, UiaNode, Worked, WorkerId,
 };
 
 use verbatim_model::{Pid, TextUnit};
@@ -68,8 +69,8 @@ pub fn kept_by_root(number: u64) -> Id {
 }
 
 /// A reference to `id`, as one read in the nodes' window names it.
-pub fn reference<R: Sent>(id: Id) -> R {
-    R::sent(id, Some(window(NODE_WINDOW)))
+pub fn reference<T>(id: Id) -> ReaderRef<T> {
+    ReaderRef::sent(id, Some(window(NODE_WINDOW)))
 }
 
 /// Reads the focus for a reference to it alone.
@@ -110,7 +111,7 @@ impl Step {
 /// The read of the node `id`, in the nodes' window.
 pub fn node_read(id: Id) -> NodeRead {
     NodeRead {
-        node: NodeRef::Uia(reference(id)),
+        node: ReaderNodeRef::Uia(reference(id)),
         window: window(NODE_WINDOW),
         values: PropertyReads::default(),
     }
@@ -138,8 +139,8 @@ pub fn line(start: Id, ends: &[Id]) -> Step {
 }
 
 /// One line, "one two", from the start `start`.
-pub fn chunks(start: Id) -> Chunks {
-    let chunk = Chunk {
+pub fn chunks(start: Id) -> ReaderChunks {
+    let chunk = ReaderChunk {
         unit: TextUnit::Line,
         text: "one two\r".to_owned(),
         start: reference(start),
@@ -150,7 +151,7 @@ pub fn chunks(start: Id) -> Chunks {
         last: false,
         truncated: false,
     };
-    Chunks {
+    ReaderChunks {
         moved: 0,
         chunks: NonEmpty::one(chunk),
         padded: None,
@@ -240,9 +241,9 @@ fn said(kind: EventKind) -> Said {
 }
 
 /// The event of follow `follow`, `kind`, heard at `at`, naming `element`.
-pub fn told(follow: u64, kind: EventKind, at: u64, element: Told) -> Did<FromOutpost> {
+pub fn told(follow: u64, kind: EventKind, at: u64, element: ReaderTold) -> Did<FromOutpost> {
     let event = uia_event(kind).expect("a follow hears it");
-    let tell = UiaTell {
+    let tell = ReaderUiaTell {
         at: Time(at),
         element,
         // The events these tests hear carry no cached value.
@@ -251,14 +252,14 @@ pub fn told(follow: u64, kind: EventKind, at: u64, element: Told) -> Did<FromOut
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
-        tell: Box::new(OutpostTell::Uia(tell)),
+        tell: Box::new(ReaderOutpostTell::Uia(tell)),
     })
 }
 
 /// The change of the terminal followed as `node` by follow `follow`, heard
 /// at `at`.
-pub fn terminal_told(follow: u64, at: u64, node: UiaNodeRef) -> Did<FromOutpost> {
-    let tell = TerminalTell {
+pub fn terminal_told(follow: u64, at: u64, node: ReaderRef<UiaNode>) -> Did<FromOutpost> {
+    let tell = ReaderTerminalTell {
         node,
         cached: PropertyReads::default(),
         window: Ok(None),
@@ -267,20 +268,20 @@ pub fn terminal_told(follow: u64, at: u64, node: UiaNodeRef) -> Did<FromOutpost>
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
-        tell: Box::new(OutpostTell::Terminal(tell)),
+        tell: Box::new(ReaderOutpostTell::Terminal(tell)),
     })
 }
 
 /// The event's element, which the outpost keeps nothing for.
-pub fn followed() -> Told {
-    Told::Followed {
+pub fn followed() -> ReaderTold {
+    ReaderTold::Followed {
         runtime_id: runtime_id(),
     }
 }
 
 /// The event's element, which the root keeps as its `number`th.
-pub fn element(number: u64) -> Told {
-    Told::Element {
+pub fn element(number: u64) -> ReaderTold {
+    ReaderTold::Element {
         token: reference(kept_by_root(number)),
         runtime_id: runtime_id(),
     }
@@ -296,7 +297,7 @@ pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
-        tell: Box::new(OutpostTell::Hung(tell)),
+        tell: Box::new(ReaderOutpostTell::Hung(tell)),
     })
 }
 
@@ -398,13 +399,13 @@ impl Served {
     /// Asks for the steps `steps` as request `number`.
     pub fn send(&mut self, number: u64, steps: Vec<Op>) {
         let batch = Batch::new(steps).expect("a batch");
-        self.ask_for(number, OutpostAsk::Steps(batch));
+        self.ask_for(number, OutpostAsk::Steps(Addressed::fixture(batch)));
     }
 
     /// Asks for the follow `number` of `node`.
-    pub fn follow(&mut self, number: u64, node: &UiaNodeRef) {
-        let follow = Follow::of(node, FollowGroup::Base);
-        self.ask_for(number, OutpostAsk::Follow(follow));
+    pub fn follow(&mut self, number: u64, node: &ReaderRef<UiaNode>) {
+        let follow = Follow::fixture(node, FollowGroup::Base);
+        self.ask_for(number, OutpostAsk::Follow(Addressed::fixture(follow)));
     }
 
     /// Core has stepped this many messages, and holds these ids.
@@ -590,7 +591,7 @@ impl Served {
     /// Reads the focus as request `number`, which the reading worker finds
     /// as its object `id`, and gives a reference to it.
     #[track_caller]
-    pub fn focused(&mut self, number: u64, id: Id) -> UiaNodeRef {
+    pub fn focused(&mut self, number: u64, id: Id) -> ReaderRef<UiaNode> {
         self.send(number, vec![focus()]);
         assert_eq!(self.did(), [gave(READING, Given::Steps(number))]);
         self.steps(number, vec![found(id)]);
@@ -602,7 +603,7 @@ impl Served {
     /// Follows the node `node` as request `number`, through its opening on
     /// its element "document" in the nodes' window, and its registration.
     #[track_caller]
-    pub fn followed(&mut self, number: u64, node: &UiaNodeRef) {
+    pub fn followed(&mut self, number: u64, node: &ReaderRef<UiaNode>) {
         self.follow(number, node);
         assert_eq!(self.did(), [gave(READING, Given::Open(number))]);
         self.open(number, Ok(vec![("document", NODE_WINDOW)]));

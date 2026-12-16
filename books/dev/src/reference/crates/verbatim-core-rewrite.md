@@ -586,16 +586,20 @@ press's stamp do. Its reading and speech are not built yet.
 ## Held views
 
 Each message to a peer carries the ids of that peer's objects that Core has a
-reference to. A `Generation` keeps a weak pointer to the record of each object
-it brought, and the list is made from those that live as the message is sent. A
-job or a record keeps a reference (a `NodeRef`, `TokenRef`, `AnchorRef` or
-`BaselineRef`) like any other value. A watch sends a `Follow` only for a UI
+reference to. A run's `HeldObjects` keeps a weak pointer to the record of each
+object its messages brought, and the list is made from those that live as the
+message is sent. A job or a record keeps a reference (a `NodeRef`, or a
+`CoreRef` to a token, an anchor or a baseline) like any other value. A watch sends a `Follow` only for a UI
 Automation element; an MSAA object's or a plain window's watch is a ticket
 alone.
 
-As a question is asked, the records of the objects in its steps move into the
-request's `Out`, which keeps them while it is out. An object of another generation
-than the one asked is sent as an id that names nothing (`links::batch`). A question
+A message's references are turned into Core's as Core's step takes it
+(`IntoCore`), and a late message's never are. As a question is asked,
+`Question::to` addresses it to the run asked: the records of that run's objects
+move into the request's `Out`, which keeps them while it is out, and an object
+of another run is sent as an id that names nothing. A reference that was
+already an id is the defect `Defect::Unheld`, and a message from a run with no
+link is dropped as `Defect::NoLink`. A question
 about an object whose reader has ended is answered "not there", unsent.
 
 Core logs `Decision::ManyHeld` once for a generation that has more than
@@ -693,7 +697,7 @@ focused object as a candidate, through UI Automation's focused element
 (`Redirect::FocusChain`). The object joins as the last queued focus
 (`QueuedFocus::Object`, for either API) and runs as a drained focus. The
 desktop window and a ghost are read plain by the focus listener's plain
-slot (`Subject::<WindowNodeRef>::plain`, a window whose `NodeWindow::process` is
+slot (`Subject::<CoreRef<PlainWindow>>::plain`, a window whose `NodeWindow::process` is
 `ServedBy::Plain`), and the desktop is named "Desktop" by the `Desktop`
 behaviour; a hung window is not asked. A watch of a node the listener keeps
 is sent nowhere, as a plain window tells no events, and its ticket ends with

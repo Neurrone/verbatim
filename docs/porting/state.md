@@ -58,7 +58,7 @@ struct Ancestry<N> { focus: AncestryEntry, ancestors: Vec<(AncestryEntry, N)> } 
 enum Kept { Node(NodeRef), Unkept }   // the outpost's node of an ancestor, by which a walk meets an MSAA one; Unkept: the listener read it
 struct AncestryEntry { identity: Option<Identity>, window: NodeWindow, app: AppName, read: FocusRead, composed: Composed, reported: Reported }
 enum Reach { Watched { node: NodeRef, watch: Ticket }, Unfound }
-enum LastAccepted { None, Element { token: TokenRef }, Object { identity: Option<Identity> } }   // Object: an MSAA focus, by its identity as read
+enum LastAccepted { None, Element { token: CoreRef<Token> }, Object { identity: Option<Identity> } }   // Object: an MSAA focus, by its identity as read
 struct Composed { plain: Behaviours, edit: Option<EditFacts> /* .. one field per behaviour that keeps facts */ }
 ```
 
@@ -213,7 +213,7 @@ enum Waits { Nothing { chain: Option<Time> }, Answer { number: RequestNumber, be
 struct Paused { front: Front, resume: Resume, runs: Runs }   // a job that asked to run what's pending, its future held by the reducer
 enum Runs { Round, Of { of: Awaited, before: EntryId } }   // Of: the focus job's pump of its watch
 // planned: a menu slot, `enum MenuSlot { Empty, Held(Job) }`, and the last queued focus,
-// `enum LastQueuedFocus { None, Told { token: TokenRef, place: Place, role: Role, since: Fence }, Object { identity: Option<Identity> } }`, NVDA's lastQueuedFocusObject, written at arrival
+// `enum LastQueuedFocus { None, Told { token: CoreRef<Token>, place: Place, role: Role, since: Fence }, Object { identity: Option<Identity> } }`, NVDA's lastQueuedFocusObject, written at arrival
 ```
 
 The pending facts are predicates over `waiting`, read as `Core::focus_waits` and `Core::command_waits`; the caps are planned as constants. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The planned last queued focus is the reducer's arrival bookkeeping, the one record it will write in `Queue` out of turn besides the waiting jobs themselves.

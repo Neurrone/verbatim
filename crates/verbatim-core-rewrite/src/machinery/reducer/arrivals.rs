@@ -4,8 +4,8 @@ use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::cause::{Began, Cause, Check, TraceNumber};
 use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_protocol::peer::{
-    Answer, EventKind, FromListener, FromOutpost, ListenerTell, OutpostTell, PeerGeneration,
-    ProcessKey, ProcessRun, RequestNumber, ToListener, WinEvent, WinEventTell,
+    Answer, EventKind, FromListener, FromOutpost, IntoCore, ListenerTell, PeerGeneration,
+    ProcessKey, ProcessRun, ReaderOutpostTell, RequestNumber, ToListener, WinEvent, WinEventTell,
 };
 
 use super::decisions::{Decision, Defect, Dropped, Refusal};
@@ -38,13 +38,10 @@ impl Shared {
             FromListener::Answer(answer) => Some(answer.number),
             FromListener::Event(_) | FromListener::Process(_) => None,
         };
-        let Ok(about) = self.taken(from, Pair::Listener, of) else {
+        if self.taken(from, Pair::Listener, of).is_err() {
             return;
-        };
-        let Some(linked) = self.core.links.linked(from) else {
-            return;
-        };
-        match message.parse(from, about, &mut linked.brought) {
+        }
+        match message {
             FromListener::Answer(Answer {
                 number,
                 outcome,
@@ -91,10 +88,7 @@ impl Shared {
         let Ok(about) = self.taken(from, Pair::Assigned, Some(of)) else {
             return;
         };
-        let Some(linked) = self.core.links.linked(from) else {
-            return;
-        };
-        match message.parse(from, about, &mut linked.brought) {
+        match message {
             FromOutpost::Answer(Answer {
                 number,
                 outcome,
@@ -103,7 +97,9 @@ impl Shared {
                 let ending = ending(outcome.map(Replied::from));
                 self.settle(number, EndedBy::Peer(from, spent), ending);
             }
-            FromOutpost::Event { follow, tell } => self.followed(from, follow, *tell),
+            FromOutpost::Event { follow, tell } => {
+                self.followed(from, (follow, about), *tell);
+            }
         }
     }
 
@@ -216,21 +212,39 @@ impl Shared {
         }
     }
 
-    /// Queues the job of an event of the follow `follow`, a watch's.
-    fn followed(&mut self, from: PeerGeneration, follow: RequestNumber, tell: OutpostTell) {
-        let up = self.core.links.up(from);
-        let owner = up.and_then(|up| Some(&up.out.get(&follow)?.owner));
-        let Some(Owner::Watch(each)) = owner else {
+    /// Queues the job of an event of the follow `follow`, a watch's, which is
+    /// about the program `about`, if it is known.
+    fn followed(
+        &mut self,
+        from: PeerGeneration,
+        (follow, about): (RequestNumber, Option<ProcessKey>),
+        tell: ReaderOutpostTell,
+    ) {
+        let watch = self.core.links.up(from).and_then(|up| {
+            let out = up.out.get(&follow)?;
+            match &out.owner {
+                Owner::Watch(each) => Some((each, &mut up.objects)),
+                Owner::Front(..)
+                | Owner::Call(_)
+                | Owner::Ping(_)
+                | Owner::Registration(_)
+                | Owner::Barrier(_)
+                | Owner::Control(_) => None,
+            }
+        });
+        let Some((each, objects)) = watch else {
             // Only a watch is a follow, whose events these are.
             self.log(Decision::Malformed(from, Some(Malformed::Kind)));
             return;
         };
         let at = match &tell {
-            OutpostTell::Uia(tell) => tell.at,
-            OutpostTell::Terminal(tell) => tell.at,
-            OutpostTell::Hung(tell) => tell.at,
+            ReaderOutpostTell::Uia(tell) => tell.at,
+            ReaderOutpostTell::Terminal(tell) => tell.at,
+            ReaderOutpostTell::Hung(tell) => tell.at,
         };
         let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
+        let program = about.unwrap_or_else(|| tell.program());
+        let tell = tell.into_core(&mut objects.holding(Some(program)));
         match each(tell) {
             Some(job) => {
                 let began = Began::Event {
@@ -258,6 +272,9 @@ impl Shared {
         match tell {
             ListenerTell::WinEvent(tell) => self.win_event(from, tell),
             ListenerTell::UiaFocus(tell) => {
+                let Some(tell) = self.turned(from, tell.process, tell) else {
+                    return;
+                };
                 self.core.verdicts.write(tell.checked.probe, self.core.now);
                 let check = Check::Checked(tell.checked.worked);
                 let cause = self.begin_trace(Began::Event { at: tell.at, check });
@@ -280,6 +297,10 @@ impl Shared {
                 self.arrive(Kind::Focus, job.into(), (None, None), cause);
             }
             ListenerTell::Uia { tell, checked } => {
+                let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());
+                let Some(tell) = self.turned(from, tell.process, tell) else {
+                    return;
+                };
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
                 let cause = self.begin_trace(Began::Event { at: tell.at, check });
@@ -287,7 +308,6 @@ impl Shared {
                 if !matches!(arrival, Arrival::Event) {
                     return self.unqueued(cause.trace(), &arrival);
                 }
-                let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());
                 let event = Event::listened(tell);
                 let job = lists::Job::new(event.map(On::Element)).into();
                 self.arrive(kind, job, (None, None), cause);
@@ -306,6 +326,21 @@ impl Shared {
                 self.arrive(kind, job, (None, None), cause);
             }
         }
+    }
+
+    /// What `message`, a tell of `from`'s about the program `program`, is to
+    /// Core, its references held.
+    fn turned<M: IntoCore>(
+        &mut self,
+        from: PeerGeneration,
+        program: ProcessKey,
+        message: M,
+    ) -> Option<M::Core> {
+        let Some(linked) = self.core.links.linked(from) else {
+            self.log(Decision::Defect(Defect::NoLink(from)));
+            return None;
+        };
+        Some(message.into_core(&mut linked.objects.holding(Some(program))))
     }
 
     /// Logs what the arrival made of a UI Automation tell it queued nothing

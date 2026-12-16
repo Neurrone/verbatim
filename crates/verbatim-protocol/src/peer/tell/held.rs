@@ -1,0 +1,274 @@
+//! The tells that hold references, as Core holds them, each turned once
+//! from its message's form (`docs/design/typed-protocol.md`, section 3.1).
+//! Each turn takes the message apart field by field, so a field added to
+//! one does not compile until it is placed or left out here.
+
+use super::super::failure::NoAnswer;
+use super::super::identity::Identity;
+use super::super::message::{Time, Worked};
+use super::super::program::ProcessKey;
+use super::super::read::PropertyReads;
+use super::super::reference::{CoreRef, Holding, IntoCore, Token};
+use super::super::window::{TellWindow, WindowFacts};
+use super::{
+    EventKind, HungTell, ReaderChecked, ReaderKept, ReaderOutpostTell, ReaderTerminalTell,
+    ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, UiaEvent,
+};
+use verbatim_model::objects::{ElementKey, Probe};
+
+/// A UI Automation focus, as the listener checked it.
+#[derive(Debug)]
+pub struct UiaFocusTell {
+    /// The element.
+    pub element: Told,
+    /// The values cached with it.
+    pub cached: PropertyReads,
+    /// Its nearest window, with the facts it is judged on.
+    pub window: Box<WindowFacts>,
+    /// What the listener found at delivery.
+    pub checked: Checked,
+    /// The program that serves it.
+    pub process: ProcessKey,
+    /// When the reader received it.
+    pub at: Time,
+}
+
+impl IntoCore for ReaderUiaFocusTell {
+    type Core = UiaFocusTell;
+
+    fn into_core(self, by: &mut Holding<'_>) -> UiaFocusTell {
+        let Self {
+            element,
+            cached,
+            window,
+            checked,
+            process,
+            at,
+        } = self;
+        UiaFocusTell {
+            element: element.into_core(by),
+            cached,
+            window,
+            checked: checked.into_core(by),
+            process,
+            at,
+        }
+    }
+}
+
+/// A UI Automation event other than a focus, from the listener or an
+/// outpost's follow.
+#[derive(Debug)]
+pub struct UiaTell {
+    /// What happened, with what its kind brings.
+    pub event: UiaEvent,
+    /// The element.
+    pub element: Told,
+    /// The values cached with it.
+    pub cached: PropertyReads,
+    /// The window it is judged by, with the facts it is judged on.
+    pub window: TellWindow,
+    /// The program that serves it.
+    pub process: ProcessKey,
+    /// When the reader received it.
+    pub at: Time,
+}
+
+impl IntoCore for ReaderUiaTell {
+    type Core = UiaTell;
+
+    fn into_core(self, by: &mut Holding<'_>) -> UiaTell {
+        let Self {
+            event,
+            element,
+            cached,
+            window,
+            process,
+            at,
+        } = self;
+        UiaTell {
+            event,
+            element: element.into_core(by),
+            cached,
+            window,
+            process,
+            at,
+        }
+    }
+}
+
+/// A change signal of the terminal the follow names. The message's node is
+/// left out, since nothing of Core's reads it.
+#[derive(Debug)]
+pub struct TerminalTell {
+    /// The values cached with it.
+    pub cached: PropertyReads,
+    /// The window it is judged by.
+    pub window: TellWindow,
+    /// The program that serves it.
+    pub process: ProcessKey,
+    /// When the reader received it.
+    pub at: Time,
+}
+
+impl IntoCore for ReaderTerminalTell {
+    type Core = TerminalTell;
+
+    fn into_core(self, _by: &mut Holding<'_>) -> TerminalTell {
+        let Self {
+            node: _,
+            cached,
+            window,
+            process,
+            at,
+        } = self;
+        TerminalTell {
+            cached,
+            window,
+            process,
+            at,
+        }
+    }
+}
+
+/// An event an outpost heard under a follow, by its source and kind.
+#[derive(Debug)]
+pub enum OutpostTell {
+    /// A UI Automation event of the followed element.
+    Uia(UiaTell),
+    /// A change signal of the followed terminal.
+    Terminal(TerminalTell),
+    /// A UI Automation event's window was hung.
+    Hung(HungTell),
+}
+
+impl OutpostTell {
+    /// Its kind.
+    #[must_use]
+    pub const fn kind(&self) -> EventKind {
+        match self {
+            Self::Uia(tell) => tell.event.kind(),
+            Self::Terminal(_) => EventKind::TerminalChanged,
+            Self::Hung(_) => EventKind::HungWindow,
+        }
+    }
+}
+
+impl IntoCore for ReaderOutpostTell {
+    type Core = OutpostTell;
+
+    fn into_core(self, by: &mut Holding<'_>) -> OutpostTell {
+        match self {
+            Self::Uia(tell) => OutpostTell::Uia(tell.into_core(by)),
+            Self::Terminal(tell) => OutpostTell::Terminal(tell.into_core(by)),
+            Self::Hung(tell) => OutpostTell::Hung(tell),
+        }
+    }
+}
+
+/// The UI Automation element a tell names.
+#[derive(Debug)]
+pub enum Told {
+    /// An element the reader keeps.
+    Element {
+        /// It.
+        token: CoreRef<Token>,
+        /// Its runtime id.
+        runtime_id: ElementKey,
+    },
+    /// An element the reader keeps nothing for.
+    Followed {
+        /// Its runtime id.
+        runtime_id: ElementKey,
+    },
+}
+
+impl Told {
+    /// Which object it is.
+    #[must_use]
+    pub fn identity(&self) -> Identity {
+        match self {
+            Self::Element { runtime_id, .. } | Self::Followed { runtime_id } => {
+                Identity::element(runtime_id.clone())
+            }
+        }
+    }
+}
+
+impl IntoCore for ReaderTold {
+    type Core = Told;
+
+    fn into_core(self, by: &mut Holding<'_>) -> Told {
+        match self {
+            Self::Element { token, runtime_id } => Told::Element {
+                token: token.into_core(by),
+                runtime_id,
+            },
+            Self::Followed { runtime_id } => Told::Followed { runtime_id },
+        }
+    }
+}
+
+/// What the listener found at an event's delivery, by the calls NVDA's
+/// handler for it makes.
+#[derive(Debug)]
+pub struct Checked {
+    /// The provider probe of its nearest window, when one was needed.
+    pub probe: Option<Probe>,
+    /// Whether the element has the keyboard focus, when read, or why the
+    /// read has no answer.
+    pub keyboard_focus: Option<Result<bool, NoAnswer>>,
+    /// Of the elements kept with the event's runtime id.
+    pub kept: Kept,
+    /// The one worker job that made the calls
+    /// (`docs/design/logging-latency.md`, section 5).
+    pub worked: Worked,
+}
+
+impl IntoCore for ReaderChecked {
+    type Core = Checked;
+
+    fn into_core(self, by: &mut Holding<'_>) -> Checked {
+        let Self {
+            probe,
+            keyboard_focus,
+            kept,
+            worked,
+        } = self;
+        Checked {
+            probe,
+            keyboard_focus,
+            kept: kept.into_core(by),
+            worked,
+        }
+    }
+}
+
+/// For each element the listener keeps with an event's runtime id, whether it
+/// still has the keyboard focus. Some came with other events than a focus, and
+/// a runtime id can be used again, so each answers for itself alone.
+#[derive(Debug)]
+pub struct Kept(Vec<(CoreRef<Token>, Result<bool, NoAnswer>)>);
+
+impl Kept {
+    /// Whether `element` still has the keyboard focus, or why its read has
+    /// no answer; `None` for one not among them.
+    #[must_use]
+    pub fn of(&self, element: &CoreRef<Token>) -> Option<Result<bool, NoAnswer>> {
+        let mut kept = self.0.iter();
+        kept.find_map(|(each, focused)| each.is(element).then_some(*focused))
+    }
+}
+
+impl IntoCore for ReaderKept {
+    type Core = Kept;
+
+    fn into_core(self, by: &mut Holding<'_>) -> Kept {
+        let Self(kept) = self;
+        let kept = kept.into_iter();
+        Kept(
+            kept.map(|(each, focused)| (each.into_core(by), focused))
+                .collect(),
+        )
+    }
+}

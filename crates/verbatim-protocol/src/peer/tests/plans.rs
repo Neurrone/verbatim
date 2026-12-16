@@ -17,15 +17,13 @@ use crate::peer::*;
 /// An old focus has gone, and a selected item now has its runtime id.
 #[test]
 fn each_kept_element_answers_for_itself_alone() {
-    let held = |number, run| {
-        let mut element = sent::<TokenRef>(number, 1);
-        element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)), None)));
-        element
-    };
+    let of = |run| PeerGeneration(request(run));
+    let held = |number, run| fixtures::held(of(run), sent::<Token>(number, 1));
     let (gone, selected) = (Ok(false), Ok(true));
-    let kept: Kept = [(held(1, 2), gone), (held(2, 2), selected)]
+    let kept: ReaderKept = [(sent(1, 1), gone), (sent(2, 1), selected)]
         .into_iter()
         .collect();
+    let kept = fixtures::held(of(2), kept);
     assert_eq!(kept.of(&held(1, 2)), Some(gone));
     assert_eq!(kept.of(&held(2, 2)), Some(selected));
     assert_eq!(kept.of(&held(1, 4)), None, "of another run");
@@ -202,7 +200,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
     // A step that gives no nodes and answers no test.
     let barrier = || {
         batch::Op::from(batch::TakeFocus {
-            subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<1>()).into(),
+            subject: Subject::<TextNodeRef>::window(WindowHandle::of::<1>()).into(),
         })
     };
     assert_eq!(refused(Vec::new()), Malformed::StepCount);
@@ -232,7 +230,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
     assert_eq!(refused(vec![own.into()]), Malformed::StepNamed);
     assert_eq!(refused(vec![barrier(), after(0)]), Malformed::StepNamed);
     let locate = batch::Locate {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<1>()),
+        subject: Subject::<TextNodeRef>::window(WindowHandle::of::<1>()),
         at: Point::Of(StepPlace(0), PointOf::ChunkEnd),
     };
     assert_eq!(
@@ -309,8 +307,8 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
             "languages":[],"formats":[],"first":true,"last":true,"truncated":false}}"#
         )
     };
-    assert!(serde_json::from_str::<batch::Chunk>(&chunk(2)).is_ok());
-    let error = serde_json::from_str::<batch::Chunk>(&chunk(1)).unwrap_err();
+    assert!(serde_json::from_str::<batch::ReaderChunk>(&chunk(2)).is_ok());
+    let error = serde_json::from_str::<batch::ReaderChunk>(&chunk(1)).unwrap_err();
     let why = "a chunk's offset is not a character boundary of its text";
     assert_eq!(error.to_string(), why);
 }
@@ -354,9 +352,9 @@ fn a_text_read_of_no_unit_does_not_decode() {
     let read = |chunks: &str| {
         format!(r#"{{"moved":0,"chunks":[{chunks}],"padded":null,"char_offset":null}}"#)
     };
-    let decoded = serde_json::from_str::<batch::Chunks>(&read(chunk));
+    let decoded = serde_json::from_str::<batch::ReaderChunks>(&read(chunk));
     assert!(decoded.is_ok(), "{decoded:?}");
-    assert!(serde_json::from_str::<batch::Chunks>(&read("")).is_err());
+    assert!(serde_json::from_str::<batch::ReaderChunks>(&read("")).is_err());
 }
 
 /// A walk down the tree parses only when each parent comes earlier in the

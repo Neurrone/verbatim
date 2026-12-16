@@ -7,22 +7,21 @@ mod out;
 mod pair;
 mod serving;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Weak;
+use std::collections::BTreeMap;
 
 use verbatim_protocol::peer::{
-    CancelReason, Counted, Handled, Id, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun,
-    RequestNumber, Time,
+    CancelReason, Counted, Handled, HeldObjects, Id, NodeWindow, PeerGeneration, ProcessKey,
+    ProcessRun, RequestNumber, Time,
 };
 
 use super::tickets::Due;
 use crate::core::NotSend;
 use verbatim_model::Pid;
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::OutpostTell;
+use verbatim_protocol::peer::ReaderOutpostTell;
 
 pub use open::{ChildKind, LaunchTicket, Open, Sending};
-pub(super) use out::{About, MOST_HELD, Names, batch};
+pub(super) use out::{About, MOST_HELD};
 pub(crate) use out::{Deliver, Delivered, Each, Ending, Halt, Out, Owner, Posed};
 pub use pair::ToChild;
 pub(crate) use pair::{Asking, AssignedOutpost, ChildFacts, Replied, UnassignedOutpost};
@@ -92,7 +91,7 @@ impl AppOutpost {
         self,
         reducer: &super::reducer::Reducer,
         follow: RequestNumber,
-        tell: OutpostTell,
+        tell: ReaderOutpostTell,
     ) -> Option<(PeerGeneration, verbatim_protocol::peer::FromOutpost)> {
         let event = verbatim_protocol::peer::FromOutpost::Event {
             follow,
@@ -151,20 +150,13 @@ pub(crate) struct GenerationRecord {
     /// The requests it is to be told, at the end of the step, that Core no
     /// longer awaits.
     pub(super) cancels: Vec<(RequestNumber, CancelReason)>,
-    /// The record of each object it brought, while a reference to it lives.
-    pub(super) brought: Vec<Weak<Object>>,
+    /// What Core holds of its objects.
+    pub(super) objects: HeldObjects,
     /// Whether it was logged that Core holds too many.
     pub(super) crowded: bool,
 }
 
 impl GenerationRecord {
-    /// The ids of its objects that Core holds a reference to. One that
-    /// arrived twice is held while either of its records lives.
-    pub(super) fn held(&self) -> BTreeSet<Id> {
-        let live = self.brought.iter().filter_map(Weak::upgrade);
-        live.map(|object| object.id()).collect()
-    }
-
     /// It answered the request `number` about `about`. A program's calls are
     /// made one at a time, in order, so those before it have returned.
     pub(super) fn returned(&mut self, number: RequestNumber, about: &About) {
@@ -519,7 +511,7 @@ impl Links {
         children
             .filter_map(|child| match &child.state {
                 ChildState::Up { link, .. } => {
-                    Some((child.generation, link.held().into_iter().collect()))
+                    Some((child.generation, link.objects.ids().into_iter().collect()))
                 }
                 ChildState::Starting { .. } | ChildState::Ending(_) => None,
             })

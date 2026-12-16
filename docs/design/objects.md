@@ -358,7 +358,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | Resource | Used on | Blocks on | Dropped on |
 |---|---|---|---|
 | `core.navigator` and its `NodeRef` | Core's reducer thread (`Core` is `NotSend`) | nothing | Core's thread; the drop changes Core's held view |
-| The COM object or element a navigator node names | the outpost worker that keeps it (`Keeper::Worker`, `peer/ids.rs` 40 to 48) | the application, in `accNavigate`, `AccessibleChildren`, the tree walker, `accDoDefaultAction` | that outpost, once `NodesHeld` leaves it out, on a thread that may block |
+| The COM object or element a navigator node names | the outpost worker that keeps it (`Keeper::Worker`, `peer/ids.rs`) | the application, in `accNavigate`, `AccessibleChildren`, the tree walker, `accDoDefaultAction` | that outpost, once `NodesHeld` leaves it out, on a thread that may block |
 | `GetWindow`, `GetWindowLong`, `IsChild`, `IsHungAppWindow`, `GhostWindowFromHungWindow` | the outpost worker running the step | nothing: none sends the application a message | |
 | The clipboard | Core's shell worker (`Cx::blocking`) | the clipboard's owner | the worker |
 | The click (`SetCursorPos`, `SendInput`, `GetForegroundWindow`, `IsChild`) | Core's shell worker (`Cx::blocking`) | nothing: none waits on the application | the worker |
@@ -368,7 +368,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | Resource | Owner | Until |
 |---|---|---|
 | The navigator's node | `core.navigator` | the next navigator change, its run's end, or Core's end |
-| The old focus's node kept by `left` | `core.navigator`, sharing the reference's one record with the focus ancestry when the ancestry keeps it (`peer/ids.rs` 233 to 236) | as the navigator's node |
+| The old focus's node kept by `left` | `core.navigator`, sharing the reference's one record with the focus ancestry when the ancestry keeps it (`Object` in `peer/reference.rs`) | as the navigator's node |
 | A simple walk's candidates | the move's job | the next candidate, or the job's end |
 | The review position's anchors | `core.navigator` | the next navigator change, or the run's end |
 

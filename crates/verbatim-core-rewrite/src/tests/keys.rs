@@ -355,8 +355,8 @@ fn an_unsent_caret_key_as_its_reader_ends_goes_once() {
     let named = Job::new("caret", |mut cx: Cx| async move {
         let token = cx.read(|core| core.features.probe.elements().to_vec());
         let activate = step::Activate {
-            subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-                token[0].0.clone(),
+            subject: Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                &token[0].0,
                 verbatim_protocol::peer::SubjectSeal::fixture(),
             )
             .into(),

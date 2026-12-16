@@ -3,9 +3,9 @@
 
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Results, Vitals};
 use verbatim_protocol::peer::{
-    Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, ListenerResult, NamesIds, OutpostAsk,
-    OutpostResult, ProcessRun, RequestNumber, SeenRef, Time, ToAssignedOutpost, ToListener,
-    ToUnassignedOutpost,
+    Addressed, Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, ListenerResult, OutpostAsk,
+    OutpostResult, PeerGeneration, ProcessRun, RequestNumber, Taken, Time, ToAssignedOutpost,
+    ToListener, ToUnassignedOutpost,
 };
 
 use super::open::Open;
@@ -25,26 +25,44 @@ pub(crate) enum ChildFacts {
     Assigned(AssignedOutpost),
 }
 
-/// What a job asks a reader: one plan for every pair, turned into its
-/// pair's message as its reader is found, by the pair the reader's address
-/// names (`docs/design/protocol.md`, change 3). Core's own asks, a `Ping`
-/// and a `Barrier`, are made as their pair's message from the
-/// start, so that none can name a pair that does not take it.
+/// What a job asks a reader, naming what Core holds, before the reader is
+/// found: one plan for every pair.
 #[derive(Debug)]
-pub(crate) enum Asking {
+pub(crate) enum Question {
     /// Steps from the shared list.
     Steps(Batch),
     /// Follow a node, an outpost's standing ask.
     Follow(Follow),
 }
 
-impl NamesIds for Asking {
-    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+impl Question {
+    /// The question turned to the run `run`, with what it held
+    /// ([`Addressed::to`]).
+    pub(in crate::machinery) fn to(self, run: PeerGeneration) -> (Asking, Taken) {
         match self {
-            Self::Steps(batch) => batch.names_ids(seen),
-            Self::Follow(follow) => follow.names_ids(seen),
+            Self::Steps(batch) => {
+                let (batch, taken) = Addressed::to(run, batch);
+                (Asking::Steps(batch), taken)
+            }
+            Self::Follow(follow) => {
+                let (follow, taken) = Addressed::to(run, follow);
+                (Asking::Follow(follow), taken)
+            }
         }
     }
+}
+
+/// A [`Question`] turned to the run it goes to, then into its pair's
+/// message, by the pair the reader's address names
+/// (`docs/design/protocol.md`, change 3). Core's own asks, a `Ping` and a
+/// `Barrier`, are made as their pair's message from the start, so that none
+/// can name a pair that does not take it.
+#[derive(Debug)]
+pub(crate) enum Asking {
+    /// Steps from the shared list.
+    Steps(Addressed<Batch>),
+    /// Follow a node, an outpost's standing ask.
+    Follow(Addressed<Follow>),
 }
 
 /// Which pair a child's messages are of, by its address.

@@ -355,8 +355,8 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
                 let token = cx.read(|core| core.features.probe.elements().to_vec());
                 let token = token[0].0.clone();
                 let activate = verbatim_protocol::peer::step::Activate {
-                    subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-                        token,
+                    subject: Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                        &token,
                         verbatim_protocol::peer::SubjectSeal::fixture(),
                     )
                     .into(),

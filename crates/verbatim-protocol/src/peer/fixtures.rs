@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
 use super::batch::{Done, NodeRead, Results, StepOutcome};
-use super::ids::{Id, Keeper, MsaaNodeRef, NamesIds, NodeRef, Sent, UiaNodeRef};
+use super::ids::{Id, Keeper, NamesIds, PeerGeneration};
 use super::message::{
     Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
     RequestNumber, Spent, Time, Worked,
@@ -14,10 +14,13 @@ use super::position::{Counted, Position, WINDOW};
 use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 use super::properties::{NodeApi, ReadSet};
 use super::read::{PropertyRead, PropertyReads};
-use super::subject::{Subject, SubjectSeal};
+use super::reference::{
+    CoreRef, HeldObjects, IntoCore, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, UiaNode,
+};
+use super::subject::{Slot, Subject, SubjectSeal};
 use super::tell::{
-    Checked, EventKind, EventThread, HungTell, ListenerTell, OutpostTell, Told, UiaEvent,
-    UiaFocusTell, UiaTell, WinEvent, WinEventTell,
+    EventKind, EventThread, HungTell, ListenerTell, ReaderChecked, ReaderOutpostTell, ReaderTold,
+    ReaderUiaFocusTell, ReaderUiaTell, UiaEvent, WinEvent, WinEventTell,
 };
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
 use verbatim_model::ThreadId;
@@ -93,22 +96,28 @@ pub fn element_key(ids: &[i32]) -> ElementKey {
 
 /// A reference a reader sends, to its object `number` in window `handle`.
 #[must_use]
-pub fn sent<R: Sent>(number: u64, handle: u64) -> R {
-    R::sent(Id::mint(Keeper::Root, number), Some(window(handle)))
+pub fn sent<T>(number: u64, handle: u64) -> ReaderRef<T> {
+    ReaderRef::sent(Id::mint(Keeper::Root, number), Some(window(handle)))
+}
+
+/// `message` as Core holds it, sent by the run `run` of no program it says.
+#[must_use]
+pub fn held<M: IntoCore>(run: PeerGeneration, message: M) -> M::Core {
+    message.into_core(&mut HeldObjects::of(run).holding(None))
 }
 
 /// A reference a reader sends to its UI Automation element `number` in
 /// window `handle`.
 #[must_use]
-pub fn node(number: u64, handle: u64) -> NodeRef {
-    NodeRef::Uia(sent(number, handle))
+pub fn node(number: u64, handle: u64) -> ReaderNodeRef {
+    ReaderNodeRef::Uia(sent(number, handle))
 }
 
 /// A reference a reader sends to its plain MSAA object `number` in window
 /// `handle`.
 #[must_use]
-pub fn msaa_node(number: u64, handle: u64) -> NodeRef {
-    NodeRef::Msaa(MsaaNodeRef::Plain(sent(number, handle)))
+pub fn msaa_node(number: u64, handle: u64) -> ReaderNodeRef {
+    ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(sent(number, handle)))
 }
 
 /// The read of UI Automation node `number` in window `handle`, which has no
@@ -215,11 +224,11 @@ fn done_as_read(done: &mut Done) {
 
 /// The program's focus, as the subject of a slot of type `R`.
 #[must_use]
-pub fn focus_subject<R>() -> Subject<R>
+pub fn focus_subject<R: Slot>() -> Subject<R>
 where
-    Subject<UiaNodeRef>: Into<Subject<R>>,
+    Subject<CoreRef<UiaNode>>: Into<Subject<R>>,
 {
-    Subject::<UiaNodeRef>::focus(SubjectSeal::fixture()).into()
+    Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::fixture()).into()
 }
 
 /// The result of `number`: one step's outcome.
@@ -275,8 +284,8 @@ pub fn listener(answer: Answer<Results>) -> FromListener {
 
 /// The element the reader keeps as token `token`, of runtime id 42, 1.
 #[must_use]
-pub fn told(token: u64) -> Told {
-    Told::Element {
+pub fn told(token: u64) -> ReaderTold {
+    ReaderTold::Element {
         token: sent(token, 1),
         runtime_id: element_key(&[42, 1]),
     }
@@ -298,8 +307,8 @@ pub fn cached(kind: EventKind) -> PropertyReads {
 /// What the listener found at an event's delivery: nothing, by a job that
 /// made no call.
 #[must_use]
-pub fn checked() -> Checked {
-    Checked {
+pub fn checked() -> ReaderChecked {
+    ReaderChecked {
         probe: None,
         keyboard_focus: None,
         kept: std::iter::empty().collect(),
@@ -310,8 +319,8 @@ pub fn checked() -> Checked {
 /// A UI Automation event of process 40, on an element the reader keeps as
 /// token `token`, in no window.
 #[must_use]
-pub fn uia(event: UiaEvent, token: u64) -> UiaTell {
-    UiaTell {
+pub fn uia(event: UiaEvent, token: u64) -> ReaderUiaTell {
+    ReaderUiaTell {
         cached: cached(event.kind()),
         event,
         element: told(token),
@@ -324,8 +333,8 @@ pub fn uia(event: UiaEvent, token: u64) -> UiaTell {
 /// A UI Automation focus of process 40, on an element the reader keeps as
 /// token `token`: native, since its window's class is on NVDA's good list.
 #[must_use]
-pub fn focus(token: u64) -> UiaFocusTell {
-    UiaFocusTell {
+pub fn focus(token: u64) -> ReaderUiaFocusTell {
+    ReaderUiaFocusTell {
         element: told(token),
         cached: cached(EventKind::UiaFocus),
         window: window_of_class(1, "RAIL_WINDOW"),
@@ -522,8 +531,8 @@ pub fn tell(kind: EventKind, token: u64) -> ListenerTell {
 /// An outpost's tell, on a follow, of the UI Automation event `event` on
 /// the element it keeps as token `token`.
 #[must_use]
-pub fn followed(event: UiaEvent, token: u64) -> OutpostTell {
-    OutpostTell::Uia(uia(event, token))
+pub fn followed(event: UiaEvent, token: u64) -> ReaderOutpostTell {
+    ReaderOutpostTell::Uia(uia(event, token))
 }
 
 /// A foreground event of window `handle`'s own object, as the hook tells
@@ -624,9 +633,6 @@ impl Side {
                 let id = named.id();
                 if id.keeper() != Keeper::Elsewhere && !held.ids.contains(&id) {
                     wrong = Some(format!("a batch names {named:?}, which Core does not hold"));
-                }
-                if named.release().is_some() {
-                    wrong = Some(format!("a batch carries Core's own {named:?}"));
                 }
             });
             if let Some(wrong) = wrong {

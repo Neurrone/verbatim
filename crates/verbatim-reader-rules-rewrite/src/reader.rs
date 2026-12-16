@@ -5,7 +5,7 @@ use std::fmt::Debug;
 
 use verbatim_protocol::peer::batch::{Results, Vitals};
 use verbatim_protocol::peer::{
-    CancelReason, HeldView, Id, NamesIds, Outcome as Ending, RequestNumber, Spent, TokenRef,
+    CancelReason, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef, RequestNumber, Spent, Token,
 };
 
 use crate::arena::Names;
@@ -88,7 +88,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     }
 
     /// Sends the message that tells `kept`, made from its reference.
-    pub fn send_kept(&mut self, kept: Kept<E>, message: impl FnOnce(TokenRef) -> M) {
+    pub fn send_kept(&mut self, kept: Kept<E>, message: impl FnOnce(ReaderRef<Token>) -> M) {
         let token = self.ids.hold(kept);
         self.send(message(token));
     }
@@ -187,7 +187,7 @@ mod tests {
         let mut reader = Reader::default();
         let slot = reader.crew.open();
         for number in [1, 2] {
-            let subject = Subject::node(sent::<verbatim_protocol::peer::UiaNodeRef>(1, 1));
+            let subject = Subject::from(&sent::<verbatim_protocol::peer::UiaNode>(1, 1));
             let steps = vec![Visible { subject }.into()];
             let batch = Batch::new(steps).expect("a batch");
             let run = Run::new(request(number), None, batch);

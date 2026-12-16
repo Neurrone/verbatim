@@ -7,8 +7,8 @@
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    EventKind, HungTell, Identity, NoAnswer, OutpostTell, ProcessKey, PropertyReads, TerminalTell,
-    TokenRef, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent,
+    CoreRef, EventKind, HungTell, Identity, NoAnswer, OutpostTell, ProcessKey, PropertyReads,
+    TerminalTell, Token, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent,
 };
 
 /// What an event says, by its source and kind, with what its kind brings.
@@ -77,13 +77,13 @@ pub enum EventObject {
 /// [`Cx::read_event`](crate::Cx::read_event) reads it.
 #[derive(Debug)]
 pub struct EventElement {
-    token: TokenRef,
+    token: CoreRef<Token>,
     identity: Option<Identity>,
 }
 
 impl EventElement {
     /// The element the reader keeps as `token`, told by `identity`.
-    pub(crate) const fn new(token: TokenRef, identity: Option<Identity>) -> Self {
+    pub(crate) const fn new(token: CoreRef<Token>, identity: Option<Identity>) -> Self {
         Self { token, identity }
     }
 
@@ -94,7 +94,7 @@ impl EventElement {
     }
 
     /// The reader's reference to it.
-    pub(crate) const fn token(&self) -> &TokenRef {
+    pub(crate) const fn token(&self) -> &CoreRef<Token> {
         &self.token
     }
 }

@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::{Done, Missing, Order, Results, StepOutcome,
 
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
-use verbatim_protocol::peer::{ListenerTell, UiaFocusTell};
+use verbatim_protocol::peer::{ListenerTell, ReaderUiaFocusTell};
 
 use super::APP;
 use super::inputs::{says, unheld};
@@ -292,7 +292,7 @@ fn a_caret_event_counts_only_within_60_ms() {
 fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
     let mut rig = waiting();
     let probe = super::inputs::probe(9, ProviderAnswer::NoProvider, rig.now.0);
-    let tell = UiaFocusTell {
+    let tell = ReaderUiaFocusTell {
         window: fixtures::window_of_class(9, "Undecided"),
         checked: super::inputs::checked(Some(probe)),
         ..fixtures::focus(7)

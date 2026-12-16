@@ -37,15 +37,15 @@ use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, NodeRead, Op, Read, ReadSet, Results, StepOutcome, Subject, SubjectSeal,
-    Vitals,
+    BatchStep, Done, NodeRead, Op, Read, ReadSet, Results, StepOutcome, Subject, Vitals,
 };
 use verbatim_protocol::peer::fixtures::{self, request};
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    Answer, Checked, FromListener, Id, Keeper, Kept, ListenerResult, ListenerTell, NodeRef,
-    NodeWindow, Outcome, ProcessKey, ProcessRun, ProgramOf, PropertyReads, ServedBy, Spent, Time,
-    TokenRef, Told, UiaFocusTell, UiaNodeRef, UiaTell, Worked, WorkerId,
+    Answer, FromListener, Id, Keeper, ListenerResult, ListenerTell, NodeWindow, Outcome,
+    ProcessKey, ProcessRun, ProgramOf, PropertyReads, ReaderChecked, ReaderKept, ReaderNodeRef,
+    ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy, Spent, Time, Token, Worked,
+    WorkerId,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{
@@ -194,12 +194,12 @@ fn kept_by(worker: u64, n: u64) -> Id {
 }
 
 /// The element the root keeps `n`th, in `window`, as a message names it.
-fn token_in(n: u64, window: WindowHandle) -> TokenRef {
-    TokenRef::sent(root(n), Some(node_window(window)))
+fn token_in(n: u64, window: WindowHandle) -> ReaderRef<Token> {
+    ReaderRef::sent(root(n), Some(node_window(window)))
 }
 
 /// The same in Notepad's document.
-fn token(n: u64) -> TokenRef {
+fn token(n: u64) -> ReaderRef<Token> {
     token_in(n, EDIT)
 }
 
@@ -223,10 +223,10 @@ fn focus_found(about: &About, element: &'static str) -> CheckedEvent<Element> {
 /// of it, by what it says.
 struct Expected {
     said: Said,
-    element: Told,
+    element: ReaderTold,
     cached: PropertyReads,
     window: TellWindow,
-    checked: Checked,
+    checked: ReaderChecked,
     process: ProcessKey,
     at: Time,
 }
@@ -243,7 +243,7 @@ impl From<Expected> for ListenerTell {
             at,
         } = expected;
         match said {
-            Said::Focus => Self::UiaFocus(UiaFocusTell {
+            Said::Focus => Self::UiaFocus(ReaderUiaFocusTell {
                 element,
                 cached,
                 window: window.expect("a focus's window").expect("a focus's window"),
@@ -252,7 +252,7 @@ impl From<Expected> for ListenerTell {
                 at,
             }),
             Said::Uia(event) => {
-                let tell = UiaTell {
+                let tell = ReaderUiaTell {
                     event,
                     element,
                     cached,
@@ -269,16 +269,16 @@ impl From<Expected> for ListenerTell {
 
 /// The event `about` told of the program `process`, on the element kept
 /// `n`th, as [`focus_found`] found it, with `kept`.
-fn focus_told(about: &About, process: ProcessKey, n: u64, kept: Kept) -> Expected {
+fn focus_told(about: &About, process: ProcessKey, n: u64, kept: ReaderKept) -> Expected {
     Expected {
         said: about.said.clone(),
-        element: Told::Element {
+        element: ReaderTold::Element {
             token: token(n),
             runtime_id: runtime_id(),
         },
         cached: PropertyReads::default(),
         window: Ok(Some(edit_facts())),
-        checked: Checked {
+        checked: ReaderChecked {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: Some(Ok(true)),
             kept,
@@ -290,8 +290,8 @@ fn focus_told(about: &About, process: ProcessKey, n: u64, kept: Kept) -> Expecte
 }
 
 /// No element kept with an event's runtime id.
-fn none_kept() -> Kept {
-    Kept::from_iter([])
+fn none_kept() -> ReaderKept {
+    ReaderKept::from_iter([])
 }
 
 fn event(tell: impl Into<ListenerTell>) -> Did {
@@ -357,13 +357,9 @@ fn first_event(key: ProcessKey) -> [Did; 4] {
 }
 
 /// A read of `token`.
-fn read(token: &TokenRef) -> Op {
+fn read(token: &ReaderRef<Token>) -> Op {
     Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-            token.clone(),
-            SubjectSeal::fixture(),
-        )
-        .into(),
+        subject: Subject::<verbatim_protocol::peer::TextNodeRef>::from(token.clone()).into(),
         set: ReadSet::new(),
     }))
 }
@@ -372,7 +368,7 @@ fn read(token: &TokenRef) -> Op {
 /// which reads no property.
 fn node_read(id: Id) -> Done {
     Done::Read(NodeRead {
-        node: NodeRef::Uia(UiaNodeRef::sent(id, Some(node_window(EDIT)))),
+        node: ReaderNodeRef::Uia(ReaderRef::sent(id, Some(node_window(EDIT)))),
         window: node_window(EDIT),
         values: PropertyReads::default(),
     })

@@ -31,7 +31,7 @@ use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::{request, text, window_of_class};
 use verbatim_protocol::peer::{
     Answer, AppFailure, CancelReason, Failure, FromOutpost, Outcome, OutpostAsk, OutpostResult,
-    UiaNodeRef,
+    ReaderRef, UiaNode,
 };
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::{CallError, GoneBy};
@@ -39,7 +39,7 @@ use verbatim_reader_rules_rewrite::rig::Element;
 
 /// The focus, read by request 1 as the reading worker's first object,
 /// followed as request 20.
-fn following() -> (Served, UiaNodeRef) {
+fn following() -> (Served, ReaderRef<UiaNode>) {
     let mut served = Served::new(0);
     let node = served.focused(1, kept_by(READING, 0));
     served.followed(20, &node);

@@ -46,7 +46,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     };
     let listener = [
         ToListener::Ask(ask(ListenerAsk::Steps(
-            batch::Batch::new(steps()).unwrap().into(),
+            Addressed::fixture(batch::Batch::new(steps()).unwrap()).into(),
         ))),
         ToListener::Ask(ask(ListenerAsk::Ping)),
         ToListener::Ask(ask(ListenerAsk::Barrier)),
@@ -63,12 +63,11 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         assert_eq!(encoded(&back), text);
     }
     let assigned = [
-        ToAssignedOutpost::Ask(asked(OutpostAsk::Steps(
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Steps(Addressed::fixture(
             batch::Batch::new(steps()).unwrap(),
-        ))),
-        ToAssignedOutpost::Ask(asked(OutpostAsk::Follow(Follow::of(
-            &sent::<UiaNodeRef>(7, 1),
-            FollowGroup::Base,
+        )))),
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Follow(Addressed::fixture(
+            Follow::fixture(&sent::<UiaNode>(7, 1), FollowGroup::Base),
         )))),
         ToAssignedOutpost::Ask(asked(OutpostAsk::Ping)),
         ToAssignedOutpost::Ask(asked(OutpostAsk::Barrier)),
@@ -140,14 +139,14 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
         }))
     };
     let before = [
-        asked(OutpostAsk::Steps(
+        asked(OutpostAsk::Steps(Addressed::fixture(
             batch::Batch::new(
                 step::Read::<Named>::of(focus_subject::<NodeRef>())
                     .prepare()
                     .steps,
             )
             .unwrap(),
-        )),
+        ))),
         asked(OutpostAsk::Barrier),
         asked(OutpostAsk::Ping),
         encoded(&ToAssignedOutpost::HeldView(held.clone())),
@@ -274,7 +273,7 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     }
     let text = encoded(&FromOutpost::Event {
         follow: number,
-        tell: Box::new(OutpostTell::Uia(fixtures::uia(
+        tell: Box::new(ReaderOutpostTell::Uia(fixtures::uia(
             UiaEvent::ElementSelected,
             5,
         ))),
@@ -286,40 +285,35 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
 #[test]
 fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let reader = PeerGeneration(request(2));
-    let mut brought = Vec::new();
-    let event = FromListener::Event(Box::new(tell(EventKind::UiaFocus, 5)));
-    let FromListener::Event(event) = event.parse(reader, None, &mut brought) else {
-        panic!("an event");
+    let mut objects = HeldObjects::of(reader);
+    let ListenerTell::UiaFocus(event) = tell(EventKind::UiaFocus, 5) else {
+        panic!("a focus");
     };
-    let ListenerTell::UiaFocus(UiaFocusTell {
-        element: Told::Element { token, .. },
-        ..
-    }) = &*event
-    else {
+    let event = event.into_core(&mut objects.holding(None));
+    let Told::Element { token, .. } = &event.element else {
         panic!("an element");
     };
-    let [object] = brought.as_slice() else {
-        panic!("{brought:?}");
-    };
-    let held = object.upgrade().unwrap();
+    let only = BTreeSet::from([token.id()]);
+    assert_eq!(objects.ids(), only);
+    let held = token.object();
     assert_eq!((held.id(), held.of()), (token.id(), reader));
     assert_eq!(
         format!("{:?}", held.window()),
         format!("{:?}", Some(&window(1)))
     );
     // Every copy shares the one record, which lives as long as any.
-    drop(held);
     let copy = token.clone();
     drop(event);
-    assert_eq!(object.strong_count(), 1);
-    let read = step::Read::<Named>::of(Subject::<UiaNodeRef>::token(copy, SubjectSeal::fixture()));
-    let mut steps = read.prepare().steps;
-    let mut names = Vec::new();
-    steps.names_ids(&mut |named| names.extend(named.release()));
-    assert_eq!(names.len(), 1);
-    assert_eq!(object.strong_count(), 1);
-    drop(names);
-    assert_eq!(object.strong_count(), 0);
+    assert_eq!(objects.ids(), only);
+    let read =
+        step::Read::<Named>::of(Subject::<TextNodeRef>::token(&copy, SubjectSeal::fixture()));
+    drop(copy);
+    assert_eq!(objects.ids(), only);
+    let (steps, taken) = Addressed::to(reader, read.prepare().steps);
+    assert_eq!(taken.holds.len(), 1);
+    assert_eq!(objects.ids(), only);
+    drop(taken);
+    assert_eq!(objects.ids(), BTreeSet::new());
     assert!(encoded(&steps).contains(r#"{"id":{"keeper":"Root","number":5},"window":null}"#));
 }
 
@@ -371,7 +365,7 @@ fn a_reader_releases_only_what_core_had_stepped_and_names_nowhere() {
 fn a_sealed_subject_travels_and_returns_the_same() {
     let subjects: [Subject<NodeRef>; 2] = [
         focus_subject(),
-        Subject::<UiaNodeRef>::token(sent(7, 1), SubjectSeal::fixture()).into(),
+        Subject::<TextNodeRef>::from(sent::<Token>(7, 1)).into(),
     ];
     for subject in subjects {
         let sent = encoded(&subject);

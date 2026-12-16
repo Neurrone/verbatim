@@ -3,6 +3,7 @@
 
 mod records;
 mod references;
+mod released;
 
 use std::time::Duration;
 
@@ -11,10 +12,10 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, Results, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
+use verbatim_protocol::peer::{ListenerTell, ReaderUiaFocusTell};
 use verbatim_protocol::peer::{
-    Checked, NodeRef, NotRead, Outcome, RequestNumber, Unanswered, WINDOW, fixtures, step,
+    NodeRef, NotRead, Outcome, ReaderChecked, RequestNumber, Unanswered, WINDOW, fixtures, step,
 };
-use verbatim_protocol::peer::{ListenerTell, UiaFocusTell};
 
 use super::APP;
 use super::effects::{at, just_under, plan};
@@ -56,10 +57,10 @@ async fn node_of(cx: &mut Cx, app: AppOutpost) -> NodeRef {
 }
 
 /// The act on `node`.
-fn act(node: &NodeRef) -> step::Activate {
+pub(super) fn act(node: &NodeRef) -> step::Activate {
     let subject = match node {
         NodeRef::Uia(element) => {
-            Subject::<verbatim_protocol::peer::UiaNodeRef>::from(element).into()
+            Subject::<verbatim_protocol::peer::TextNodeRef>::from(element).into()
         }
         NodeRef::Msaa(object) => {
             Subject::<verbatim_protocol::peer::MsaaNodeRef>::from(object).into()
@@ -305,8 +306,8 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
     let mut rig = reading(watches);
     let did = ["keys held 1", "ask 40 Caret"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let tell = UiaFocusTell {
-        checked: Checked {
+    let tell = ReaderUiaFocusTell {
+        checked: ReaderChecked {
             keyboard_focus: Some(Ok(false)),
             ..fixtures::checked()
         },

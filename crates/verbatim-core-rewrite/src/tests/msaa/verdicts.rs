@@ -9,7 +9,7 @@ use verbatim_protocol::peer::batch::{Ancestry, Done, NodeRead, StepOutcome, Walk
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, ListenerTell, PropertyRead, PropertyReads, UiaEvent, UiaTell,
+    AppFailure, ListenerTell, PropertyRead, PropertyReads, ReaderUiaTell, UiaEvent,
 };
 
 use super::{
@@ -359,7 +359,7 @@ fn a_verdict_no_longer_standing_is_dropped_at_the_next_write() {
     rig.pass(Duration::from_millis(510)).nothing();
     // Another window's probe, which is written, and drops the first.
     let probe = crate::tests::inputs::probe(WINDOW + 1, ProviderAnswer::NoProvider, rig.now.0);
-    let tell = UiaTell {
+    let tell = ReaderUiaTell {
         window: Ok(Some(fixtures::window_of_class(WINDOW + 1, UNDECIDED))),
         ..fixtures::uia(UiaEvent::ElementSelected, 3)
     };
@@ -549,7 +549,7 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
 fn the_probe_of_a_tell_that_is_no_focus_or_is_dropped_is_written_as_it_arrives() {
     let mut rig = Rig::listening_with(&[APP]);
     let probe = crate::tests::inputs::probe(WINDOW, ProviderAnswer::NoProvider, rig.now.0);
-    let tell = UiaTell {
+    let tell = ReaderUiaTell {
         window: Ok(Some(undecided())),
         ..fixtures::uia(UiaEvent::ElementSelected, 3)
     };

@@ -5,8 +5,8 @@ use verbatim_protocol::peer::batch::{Point, PointOf, StepPlace, StepRefusal, Sub
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::step::{GivesNodes, Step};
 use verbatim_protocol::peer::{
-    ActionNodeRef, Answers, Asks, Earlier, Handle, MsaaNodeRef, NoPlace, NodeRef, Plan, StepFailed,
-    TextNodeRef, UiaNodeRef,
+    ActionNodeRef, Answers, Asks, CoreRef, Earlier, Handle, MsaaNodeRef, NoPlace, NodeRef, Plan,
+    StepFailed, TextNodeRef, UiaNode,
 };
 
 use super::record::FocusNode;
@@ -156,7 +156,7 @@ pub(crate) fn text_subject(node: &NodeRef) -> Result<Subject<TextNodeRef>, StepF
 /// That refusal.
 pub(crate) fn action_subject(node: &NodeRef) -> Result<Subject<ActionNodeRef>, StepFailed> {
     match node {
-        NodeRef::Uia(node) => Ok(Subject::<UiaNodeRef>::from(node).into()),
+        NodeRef::Uia(node) => Ok(Subject::<CoreRef<UiaNode>>::from(node).into()),
         NodeRef::Msaa(node) => Ok(Subject::<MsaaNodeRef>::from(node).into()),
         NodeRef::Window(_) => Err(StepFailed::Refused(StepRefusal::Unsupported)),
     }

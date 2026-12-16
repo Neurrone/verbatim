@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::NodeWindow;
-use verbatim_protocol::peer::{HeldView, Id, Keeper, Position, Sent, TokenRef};
+use verbatim_protocol::peer::{HeldView, Id, Keeper, Position, ReaderRef, Token};
 
 use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
@@ -176,7 +176,7 @@ impl<E: Clone> Ids<E> {
 
     /// Records `kept` among the ids Core may hold, as the message that
     /// tells it is sent, and gives the reference that message carries.
-    pub(crate) fn hold(&mut self, kept: Kept<E>) -> TokenRef {
+    pub(crate) fn hold(&mut self, kept: Kept<E>) -> ReaderRef<Token> {
         let Kept {
             id,
             slot,
@@ -186,7 +186,7 @@ impl<E: Clone> Ids<E> {
         let window = Some(lent.window.clone());
         let backing = Backing::Lent(slot, lent, runtime_id);
         self.objects.insert(id, Object::new(backing));
-        TokenRef::sent(id, window)
+        ReaderRef::sent(id, window)
     }
 
     /// The elements kept for events that have this runtime id.
@@ -201,9 +201,9 @@ impl<E: Clone> Ids<E> {
 
     /// A reference to an object, `None` for one released.
     #[must_use]
-    pub fn reference<R: Sent>(&self, id: Id) -> Option<R> {
+    pub fn reference<T>(&self, id: Id) -> Option<ReaderRef<T>> {
         let object = self.objects.get(&id)?;
-        Some(R::sent(id, object.backing.window().cloned()))
+        Some(ReaderRef::sent(id, object.backing.window().cloned()))
     }
 
     /// The nearest window of an object.

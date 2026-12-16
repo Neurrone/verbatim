@@ -13,10 +13,10 @@ use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure};
 use verbatim_windows_calls::api::{Call, Copies, UiaCall};
 
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{
     Caret, Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace, Subject,
 };
-use verbatim_protocol::peer::ids::TextNodeRef;
 
 use super::check_recorded;
 use crate::common::{Api, MockApp};

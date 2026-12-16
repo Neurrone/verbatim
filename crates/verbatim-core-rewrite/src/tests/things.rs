@@ -4,9 +4,8 @@ use std::time::Duration;
 
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 use verbatim_protocol::peer::{
-    FromListener, FromOutpost, Id, Keeper, ListenerTell, NodeRef, NodeWindow, OutpostTell,
-    PeerGeneration, ProcessKey, ProcessRun, ProgramOf, PropertyReads, ServedBy, TerminalTell, Time,
-    TokenRef, Told, UiaEvent, UiaNodeRef, UiaTell, fixtures, step,
+    Id, Keeper, NodeWindow, PeerGeneration, ProcessKey, ProcessRun, ProgramOf, ReaderRef,
+    ReaderTold, ReaderUiaTell, ServedBy, UiaEvent, UiaTell, fixtures, step,
 };
 
 use super::effects::{at, just_under, plan};
@@ -35,54 +34,22 @@ pub(super) fn asks(rig: &mut Rig, about: Thing) -> Did {
 /// An event of the other application's, in window 7, whose top-level window
 /// is 8 and root owner 9, as Core's jobs see it. It names `object`, which
 /// `reader` sent.
-fn event(reader: PeerGeneration, object: Told) -> Event {
+fn event(reader: PeerGeneration, object: ReaderTold) -> Event {
     Event::listened(told(reader, object))
 }
 
 /// The same, as told.
-fn told(reader: PeerGeneration, object: Told) -> UiaTell {
+fn told(reader: PeerGeneration, object: ReaderTold) -> UiaTell {
     let mut facts = fixtures::window_of_class(7, "Window");
     facts.root.handle = WindowHandle::of::<8>();
     facts.root_owner.handle = WindowHandle::of::<9>();
-    let tell = UiaTell {
+    let tell = ReaderUiaTell {
         element: object,
         window: Ok(Some(facts)),
         process: ProcessKey::Run(super::rig::run(50)),
         ..fixtures::uia(UiaEvent::ElementSelected, 1)
     };
-    let checked = fixtures::checked();
-    let heard = FromListener::Event(Box::new(ListenerTell::Uia { tell, checked }));
-    match heard.parse(reader, None, &mut Vec::new()) {
-        FromListener::Event(tell) => {
-            let ListenerTell::Uia { tell, .. } = *tell else {
-                panic!("the tell is no longer a UI Automation event's");
-            };
-            tell
-        }
-        message @ (FromListener::Answer(_) | FromListener::Process(_)) => panic!("{message:?}"),
-    }
-}
-
-/// The node `sent`, as `reader` sends it on a follow.
-fn node(reader: PeerGeneration, sent: UiaNodeRef) -> UiaNodeRef {
-    let tell = TerminalTell {
-        node: sent,
-        cached: PropertyReads::default(),
-        window: Ok(None),
-        process: ProcessKey::Run(super::rig::run(50)),
-        at: Time(0),
-    };
-    let tell = Box::new(OutpostTell::Terminal(tell));
-    let follow = fixtures::request(1);
-    match (FromOutpost::Event { follow, tell }).parse(reader, None, &mut Vec::new()) {
-        FromOutpost::Event { tell, .. } => {
-            let OutpostTell::Terminal(tell) = *tell else {
-                panic!("the tell is no longer a terminal's");
-            };
-            tell.node
-        }
-        message @ FromOutpost::Answer(_) => panic!("{message:?}"),
-    }
+    fixtures::held(reader, tell)
 }
 
 #[test]
@@ -93,25 +60,25 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     let element = |window| {
         let token = match window {
             Some(window) => fixtures::sent(1, window),
-            None => TokenRef::sent(Id::mint(Keeper::Root, 1), None),
+            None => ReaderRef::sent(Id::mint(Keeper::Root, 1), None),
         };
         let runtime_id = runtime_id();
-        Thing::from(&event(listener, Told::Element { token, runtime_id }))
+        Thing::from(&event(listener, ReaderTold::Element { token, runtime_id }))
     };
     // A node as the application's outpost sends it.
-    let node = node(app, fixtures::sent(1, 2));
+    let node = fixtures::held(app, fixtures::node(1, 2));
     let runtime_id = runtime_id();
-    let followed = Told::Followed { runtime_id };
+    let followed = ReaderTold::Followed { runtime_id };
     let mut nowhere = told(
         listener,
-        Told::Followed {
+        ReaderTold::Followed {
             runtime_id: fixtures::element_key(&[42]),
         },
     );
     nowhere.window = Ok(None);
     let nowhere = Event::listened(nowhere);
     for (about, peer, window) in [
-        (Thing::from(&NodeRef::Uia(node)), APP.peer(), Some(2)),
+        (Thing::from(&node), APP.peer(), Some(2)),
         (element(Some(3)), APP.peer(), Some(3)),
         (element(None), OTHER.peer(), Some(7)),
         (
@@ -143,7 +110,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
 /// Core judges by each fact of it.
 #[test]
 fn an_events_window_is_the_one_it_was_found_in() {
-    let msaa = Told::Followed {
+    let msaa = ReaderTold::Followed {
         runtime_id: fixtures::element_key(&[42]),
     };
     let rig = Rig::new();
@@ -178,7 +145,9 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
         process: ServedBy::Unreadable,
         ..fixtures::window(1)
     };
-    for about in [Thing::from(&fixtures::node(1, 1)), Thing::from(&unserved)] {
+    // Its reader's run ended.
+    let gone = fixtures::held(app, fixtures::node(1, 1));
+    for about in [Thing::from(&gone), Thing::from(&unserved)] {
         assert_eq!(asks(&mut rig, about), ["say Err(NotThere)"]);
     }
     assert_eq!(

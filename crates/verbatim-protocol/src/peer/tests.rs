@@ -3,6 +3,7 @@
 mod identity;
 mod messages;
 mod plans;
+mod references;
 mod steps;
 mod typed;
 
@@ -55,5 +56,6 @@ fn answer_telling<A: Asks>(
     let Outcome::Result(results) = answer.outcome else {
         panic!("a result");
     };
-    (prepared.parse)(results, misread)
+    let mut objects = HeldObjects::of(PeerGeneration(fixtures::request(2)));
+    (prepared.parse)(results, misread, &mut objects.holding(None))
 }

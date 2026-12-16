@@ -15,7 +15,9 @@ use verbatim_model::{State, StateSet, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{FromListener, ListenerTell, ProcessKey, UiaFocusTell, fixtures};
+use verbatim_protocol::peer::{
+    FromListener, ListenerTell, ProcessKey, ReaderUiaFocusTell, fixtures,
+};
 use verbatim_protocol::peer::{PropertyRead, PropertyReads};
 
 use super::APP;
@@ -168,7 +170,7 @@ pub(super) fn uia_tell(
         };
         super::inputs::probe(WINDOW, answer, rig.now.0)
     });
-    let tell = UiaFocusTell {
+    let tell = ReaderUiaFocusTell {
         element: super::inputs::element(number, WINDOW),
         window,
         checked: super::inputs::checked(probe),

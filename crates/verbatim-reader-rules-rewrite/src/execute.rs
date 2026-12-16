@@ -31,6 +31,7 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::{
     Failure, Follow, Id, Matcher, Named, NamesIds, NodeApi, NodeRef, PropertyReads, ReadSet,
+    ReaderNodeRef,
 };
 
 use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
@@ -71,7 +72,9 @@ pub fn open<P: Apis>(
             arena,
             names,
         };
-        let held = finder.arena.node(&NodeRef::Uia(followed.clone()), names);
+        let held = finder
+            .arena
+            .node(&ReaderNodeRef::Uia(followed.clone()), names);
         if let Reached::Node(node) = reach(&mut finder, held)?
             && let (Object::Uia(element), window) = node.into_object()
         {

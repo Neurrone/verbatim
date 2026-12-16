@@ -14,15 +14,21 @@ use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::failure::{Failure, NoAnswer};
-use super::ids::{
-    ActionNodeRef, AnchorRef, BaselineRef, NamesIds, NodeRef, SeenRef, TextNodeRef, names_no_ids,
-};
+use super::ids::{NamesIds, SeenRef, names_no_ids};
 pub use super::matcher::Matcher;
 use super::message::Time;
 use super::program::{NodeWindow, NonEmpty};
 pub use super::properties::ReadSet;
 use super::read::PropertyReads;
+use super::reference::{
+    ActionNodeRef, Addressed, Anchor, Baseline, NodeRef, ReaderNodeRef, ReaderRef, TextNodeRef,
+};
 pub use super::subject::{Earlier, Named, Subject, SubjectSeal};
+pub use super::text_answers::{
+    CaretAt, Chunk, Chunks, HeldSelection, Moved, ReaderCaretAt, ReaderChunk, ReaderChunks,
+    ReaderHeldSelection, ReaderMoved, ReaderSentenceMoved, ReaderVisibleText, Sentence,
+    SentenceMoved, VisibleText,
+};
 use verbatim_model::objects::{Probe, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 pub use verbatim_model::steps::{
@@ -30,8 +36,8 @@ pub use verbatim_model::steps::{
     MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, RangeText, Relation, StepRefusal, View,
 };
 use verbatim_model::{
-    ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
-    SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
+    ActionName, Backend, SelectionDifference, TerminalColourRun, TextDetails, TextMovement,
+    TextUnit, WindowHandle,
 };
 use verbatim_windows_calls::failure::AppFailure;
 
@@ -78,7 +84,7 @@ pub enum Known {
     /// whose identity has one ([`Identity::known`](super::Identity::known)).
     Runtime(RuntimeId),
     /// A node.
-    Node(NodeRef),
+    Node(ReaderNodeRef),
 }
 
 /// Where a walk up the tree ended.
@@ -152,7 +158,7 @@ pub enum Point {
     /// A byte offset into the text of the chunk that began at an anchor.
     Held {
         /// The anchor.
-        anchor: AnchorRef,
+        anchor: ReaderRef<Anchor>,
         /// The offset.
         offset: u32,
     },
@@ -164,7 +170,7 @@ pub enum Point {
     /// 2026-12-10).
     Baseline {
         /// The baseline.
-        baseline: BaselineRef,
+        baseline: ReaderRef<Baseline>,
         /// Which end.
         end: SelectionEdge,
     },
@@ -193,7 +199,7 @@ pub struct Through {
 #[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Before {
     /// A baseline Core holds.
-    Baseline(BaselineRef),
+    Baseline(ReaderRef<Baseline>),
     /// The selection an earlier [`Caret`] read.
     SelectionOf(StepPlace),
 }
@@ -346,7 +352,7 @@ steps! {
         subject: Subject<TextNodeRef>,
         /// Whether the caret's character offset is answered.
         char_offset: bool,
-    } => CaretAt,
+    } => ReaderCaretAt,
     /// Units of text from a point.
     ReadText [TextCondition] {
         /// The text subject.
@@ -368,7 +374,7 @@ steps! {
         trim: bool,
         /// Whether the first chunk's character offset is answered.
         char_offset: bool,
-    } => Chunks,
+    } => ReaderChunks,
     /// The text between two points.
     ReadRange [TextCondition] {
         /// The text subject.
@@ -415,18 +421,18 @@ steps! {
         /// The text subject.
         subject: Subject<TextNodeRef>,
         /// The starting point.
-        from: AnchorRef,
+        from: ReaderRef<Anchor>,
         /// Forward, or else back.
         forward: bool,
         /// What it reads beyond the text.
         details: TextDetails,
-    } => SentenceMoved,
+    } => ReaderSentenceMoved,
     /// The text shown on screen, the whole text when the provider shows
     /// none.
     Visible [TextCondition] {
         /// The text subject.
         subject: Subject<TextNodeRef>,
-    } => VisibleText,
+    } => ReaderVisibleText,
     /// Move a point by units.
     Move [TextCondition] {
         /// The text subject.
@@ -437,7 +443,7 @@ steps! {
         movement: TextMovement,
         /// Whether the landing's character offset is answered.
         char_offset: bool,
-    } => Moved,
+    } => ReaderMoved,
     /// Search the text from a point, the nearest match first.
     FindText [TextCondition] {
         /// The text subject.
@@ -493,15 +499,15 @@ steps! {
 pub enum Candidates {
     /// The node met by NVDA's equality, at place 0, then those met only at
     /// their addresses.
-    Equal(NodeRef, Vec<NodeRef>),
+    Equal(ReaderNodeRef, Vec<ReaderNodeRef>),
     /// Only nodes met at their addresses.
-    AtAddress(NonEmpty<NodeRef>),
+    AtAddress(NonEmpty<ReaderNodeRef>),
 }
 
 impl Candidates {
     /// Each node in its place, with whether it is met only at its address.
-    pub fn iter(&self) -> impl Iterator<Item = (&NodeRef, bool)> {
-        let (equal, at_address): (Option<&NodeRef>, Vec<&NodeRef>) = match self {
+    pub fn iter(&self) -> impl Iterator<Item = (&ReaderNodeRef, bool)> {
+        let (equal, at_address): (Option<&ReaderNodeRef>, Vec<&ReaderNodeRef>) = match self {
             Self::Equal(equal, at_address) => (Some(equal), at_address.iter().collect()),
             Self::AtAddress(at_address) => (None, at_address.iter().collect()),
         };
@@ -558,14 +564,17 @@ pub enum Windows {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct NodeRead {
     /// The node.
-    pub node: NodeRef,
+    pub node: ReaderNodeRef,
     /// Its nearest window.
     pub window: NodeWindow,
     /// The properties.
     pub values: PropertyReads,
 }
 
-/// A [`Test`]'s answer.
+/// A [`Test`]'s answer. Its node stays the message's, which Core does not
+/// hold, since no feature asks for one: a question naming it is sent one of
+/// [`Keeper::Elsewhere`](super::Keeper::Elsewhere), which Core logs as a
+/// defect.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Tested {
     /// Whether the subject matched.
@@ -607,167 +616,6 @@ pub struct Descended {
     /// The probes it made of windows it crossed into that neither class
     /// nor verdict decided, none for a [`Windows::Raw`] walk.
     pub probes: Vec<Probe>,
-}
-
-/// A selection's ends, held.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct HeldSelection {
-    /// Its start.
-    pub start: AnchorRef,
-    /// Its end.
-    pub end: AnchorRef,
-    /// Whether its start is the text's.
-    pub at_text_start: bool,
-}
-
-/// A [`Caret`]'s answer.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct CaretAt {
-    /// The caret.
-    pub caret: AnchorRef,
-    /// The selection, when something is selected.
-    pub selection: Option<HeldSelection>,
-    /// The selection's range, the next baseline.
-    pub held: BaselineRef,
-    /// The selection's character offsets, where the text counts by them.
-    pub offsets: Option<EditSelection>,
-    /// The caret's character offset, when asked.
-    pub char_offset: Option<u32>,
-}
-
-/// One unit of text. One whose offsets are not character boundaries of its
-/// text does not decode.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-#[serde(try_from = "ChunkFields")]
-pub struct Chunk {
-    /// The unit.
-    pub unit: TextUnit,
-    /// The text, at most [`MAX_CHUNK_BYTES`].
-    pub text: String,
-    /// Its start.
-    pub start: AnchorRef,
-    /// The byte offset of the point the read was about.
-    pub offset: u32,
-    /// The languages of spans of it.
-    pub languages: Vec<LanguageRun>,
-    /// The formatting of stretches of it.
-    pub formats: Vec<FormatRun>,
-    /// Whether it is known to be the text's first.
-    pub first: bool,
-    /// Whether it is known to be the text's last.
-    pub last: bool,
-    /// Whether it was cut.
-    pub truncated: bool,
-}
-
-/// A [`Chunk`] before its offsets are checked.
-#[derive(Deserialize)]
-struct ChunkFields {
-    unit: TextUnit,
-    text: String,
-    start: AnchorRef,
-    offset: u32,
-    languages: Vec<LanguageRun>,
-    formats: Vec<FormatRun>,
-    first: bool,
-    last: bool,
-    truncated: bool,
-}
-
-impl TryFrom<ChunkFields> for Chunk {
-    type Error = &'static str;
-
-    fn try_from(fields: ChunkFields) -> Result<Self, Self::Error> {
-        let at = |offset: u32| {
-            usize::try_from(offset).is_ok_and(|offset| fields.text.is_char_boundary(offset))
-        };
-        let languages = fields.languages.iter().map(|run| (run.start, run.end));
-        let formats = fields.formats.iter().map(|run| (run.start, run.end));
-        if fields.text.len() > MAX_CHUNK_BYTES {
-            return Err("a chunk is longer than the most one carries");
-        }
-        if !at(fields.offset)
-            || languages
-                .chain(formats)
-                .any(|(start, end)| start > end || !at(start) || !at(end))
-        {
-            return Err("a chunk's offset is not a character boundary of its text");
-        }
-        Ok(Self {
-            unit: fields.unit,
-            text: fields.text,
-            start: fields.start,
-            offset: fields.offset,
-            languages: fields.languages,
-            formats: fields.formats,
-            first: fields.first,
-            last: fields.last,
-            truncated: fields.truncated,
-        })
-    }
-}
-
-/// A [`ReadText`]'s answer.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Chunks {
-    /// How many units the movement went, signed as asked.
-    pub moved: i32,
-    /// The units, at least one: a read that finds none fails.
-    pub chunks: NonEmpty<Chunk>,
-    /// For a trimmed read, runs of lines of one padded length.
-    pub padded: Option<Vec<(u32, u32)>>,
-    /// The first chunk's character offset, when asked.
-    pub char_offset: Option<u32>,
-}
-
-/// Where a move by sentence took the caret.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, NamesIds)]
-pub enum Sentence {
-    /// To this sentence.
-    Moved(String),
-    /// To the text's end, past its last sentence.
-    End,
-    /// Nowhere: it was at the text's start, whose first sentence this is.
-    StayedAtStart(String),
-}
-
-/// A [`MoveBySentence`]'s answer.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct SentenceMoved {
-    /// Where the caret went.
-    pub to: Sentence,
-    /// The line the caret is on.
-    pub line: Chunk,
-    /// The next selection baseline.
-    pub baseline: BaselineRef,
-}
-
-/// A [`Visible`]'s answer.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct VisibleText {
-    /// Its start.
-    pub start: AnchorRef,
-    /// Its end.
-    pub end: AnchorRef,
-    /// Whether it starts at the text's start.
-    pub at_text_start: bool,
-    /// Its text, each line without the spaces at its end.
-    pub text: String,
-    /// Runs of lines of one padded length.
-    pub padded: Vec<(u32, u32)>,
-}
-
-/// A [`Move`]'s answer.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Moved {
-    /// How many units it went, signed as asked.
-    pub moved: i32,
-    /// Where it started.
-    pub from: AnchorRef,
-    /// Where it landed.
-    pub to: AnchorRef,
-    /// The landing's character offset, when asked.
-    pub char_offset: Option<u32>,
 }
 
 /// Where a point lies by another.
@@ -927,9 +775,9 @@ pub trait Conditioned: Sized {
 ///
 /// ```
 /// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Subject, TextCondition, Visible};
-/// use verbatim_protocol::peer::UiaNodeRef;
+/// use verbatim_protocol::peer::TextNodeRef;
 ///
-/// fn visible(node: &UiaNodeRef) -> BatchStep<Visible> {
+/// fn visible(node: &TextNodeRef) -> BatchStep<Visible> {
 ///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
 ///     let when = TextCondition { test, negated: false };
 ///     BatchStep { step: Visible { subject: Subject::from(node) }, when: Some(when) }
@@ -941,31 +789,31 @@ pub trait Conditioned: Sized {
 ///
 /// ```compile_fail,E0277
 /// use verbatim_protocol::peer::batch::{Subject, Visible};
-/// use verbatim_protocol::peer::WindowNodeRef;
+/// use verbatim_protocol::peer::{CoreRef, PlainWindow};
 /// use verbatim_model::WindowHandle;
 ///
 /// fn visible(window: WindowHandle) -> Visible {
-///     Visible { subject: Subject::<WindowNodeRef>::plain(window).into() }
+///     Visible { subject: Subject::<CoreRef<PlainWindow>>::plain(window).into() }
 /// }
 /// ```
 ///
 /// ```compile_fail,E0277
 /// use verbatim_protocol::peer::batch::{Activate, Subject};
-/// use verbatim_protocol::peer::WindowNodeRef;
+/// use verbatim_protocol::peer::{CoreRef, PlainWindow};
 /// use verbatim_model::WindowHandle;
 ///
 /// fn activate(window: WindowHandle) -> Activate {
-///     Activate { subject: Subject::<WindowNodeRef>::plain(window).into() }
+///     Activate { subject: Subject::<CoreRef<PlainWindow>>::plain(window).into() }
 /// }
 /// ```
 ///
 /// ```compile_fail,E0277
 /// use verbatim_protocol::peer::batch::{Subject, TakeFocus};
-/// use verbatim_protocol::peer::WindowNodeRef;
+/// use verbatim_protocol::peer::{CoreRef, PlainWindow};
 /// use verbatim_model::WindowHandle;
 ///
 /// fn take_focus(window: WindowHandle) -> TakeFocus {
-///     TakeFocus { subject: Subject::<WindowNodeRef>::plain(window).into() }
+///     TakeFocus { subject: Subject::<CoreRef<PlainWindow>>::plain(window).into() }
 /// }
 /// ```
 ///
@@ -1116,20 +964,14 @@ impl Batch {
 
 /// A batch sent to the listener, which takes every step since no step is
 /// an outpost's alone (`docs/design/protocol.md`, change 3).
-#[derive(Debug, Deserialize, NamesIds)]
-#[serde(from = "Batch")]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+#[serde(transparent)]
 pub struct ListenerBatch {
-    batch: Batch,
+    batch: Addressed<Batch>,
 }
 
-impl Serialize for ListenerBatch {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.batch.serialize(serializer)
-    }
-}
-
-impl From<Batch> for ListenerBatch {
-    fn from(batch: Batch) -> Self {
+impl From<Addressed<Batch>> for ListenerBatch {
+    fn from(batch: Addressed<Batch>) -> Self {
         Self { batch }
     }
 }
@@ -1138,13 +980,13 @@ impl ListenerBatch {
     /// The batch.
     #[must_use]
     pub fn into_batch(self) -> Batch {
-        self.batch
+        self.batch.question()
     }
 
     /// The steps.
     #[must_use]
     pub fn steps(&self) -> &[Op] {
-        self.batch.steps()
+        self.batch.as_question().steps()
     }
 }
 

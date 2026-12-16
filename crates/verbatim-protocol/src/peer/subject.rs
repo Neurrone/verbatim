@@ -10,9 +10,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::batch::{Malformed, Redirect, StepPlace};
-use super::ids::{
-    ActionNodeRef, Ia2NodeRef, MsaaNodeRef, NamesIds, NodeRef, SeenRef, TokenRef, UiaNodeRef,
-    WindowNodeRef, names_no_ids,
+use super::ids::{NamesIds, SeenRef, names_no_ids};
+use super::reference::{
+    ActionNodeRef, CoreRef, Ia2Node, IntoCore, MsaaNodeRef, NodeRef, PlainWindow,
+    ReaderActionNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, Token, UiaNode,
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
@@ -48,11 +49,18 @@ pub struct Forms {
     focus: bool,
 }
 
-/// A type of reference a step's slot takes: what a subject of it may name,
-/// and which APIs read its nodes.
-pub trait Slot:
-    Clone + Into<NodeRef> + fmt::Debug + Serialize + DeserializeOwned + NamesIds + slot::Sealed
-{
+/// A type of reference a step's slot takes, as Core holds it: what a
+/// subject of it may name, and which APIs read its nodes.
+pub trait Slot: slot::Sealed + 'static {
+    /// The same type in a message.
+    type Reader: IntoCore<Core = Self>
+        + for<'a> From<&'a Self>
+        + Into<ReaderNodeRef>
+        + Clone
+        + fmt::Debug
+        + Serialize
+        + DeserializeOwned
+        + NamesIds;
     /// The sealed forms its subjects may hold.
     #[doc(hidden)]
     const FORMS: Forms;
@@ -71,10 +79,11 @@ mod slot {
 
 /// Implements [`Slot`] for a reference type.
 macro_rules! slot {
-    ($type:ty, [$($form:ident),*], uia: $uia:literal, msaa: $msaa:literal, ia2: $ia2:literal) => {
+    ($type:ty => $reader:ty, [$($form:ident),*], uia: $uia:literal, msaa: $msaa:literal, ia2: $ia2:literal) => {
         impl slot::Sealed for $type {}
 
         impl Slot for $type {
+            type Reader = $reader;
             const FORMS: Forms = {
                 #[allow(unused_mut, reason = "a type with no sealed form sets none")]
                 let mut forms = Forms {
@@ -92,22 +101,43 @@ macro_rules! slot {
             type Msaa = Can<$msaa>;
             type Ia2 = Can<$ia2>;
         }
+
+        /// A reader's own reference, which nothing turns to a reader: only
+        /// a test names one in a question.
+        #[cfg(any(test, feature = "fixtures"))]
+        impl From<&$reader> for Subject<$type> {
+            fn from(node: &$reader) -> Self {
+                Self(SubjectOf::Node(node.clone()))
+            }
+        }
     };
 }
 
-slot!(UiaNodeRef, [token, uia_window, focus], uia: true, msaa: false, ia2: false);
-slot!(MsaaNodeRef, [msaa_event, msaa_window], uia: false, msaa: true, ia2: false);
-slot!(Ia2NodeRef, [], uia: false, msaa: true, ia2: true);
-slot!(WindowNodeRef, [plain], uia: false, msaa: false, ia2: false);
 slot!(
-    ActionNodeRef,
+    CoreRef<UiaNode> => ReaderRef<UiaNode>,
+    [token, uia_window, focus],
+    uia: true,
+    msaa: false,
+    ia2: false
+);
+slot!(
+    MsaaNodeRef => ReaderMsaaNodeRef,
+    [msaa_event, msaa_window],
+    uia: false,
+    msaa: true,
+    ia2: false
+);
+slot!(CoreRef<Ia2Node> => ReaderRef<Ia2Node>, [], uia: false, msaa: true, ia2: true);
+slot!(CoreRef<PlainWindow> => ReaderRef<PlainWindow>, [plain], uia: false, msaa: false, ia2: false);
+slot!(
+    ActionNodeRef => ReaderActionNodeRef,
     [token, uia_window, focus, msaa_event, msaa_window],
     uia: true,
     msaa: true,
     ia2: false
 );
 slot!(
-    NodeRef,
+    NodeRef => ReaderNodeRef,
     [token, uia_window, msaa_event, msaa_window, plain, focus],
     uia: true,
     msaa: true,
@@ -121,7 +151,7 @@ slot!(
 /// ```compile_fail
 /// use verbatim_protocol::peer::batch::{SubjectSeal, Subject};
 ///
-/// let _ = Subject::<verbatim_protocol::peer::UiaNodeRef>::focus(SubjectSeal(()));
+/// let _ = Subject::<verbatim_protocol::peer::TextNodeRef>::focus(SubjectSeal(()));
 /// ```
 ///
 /// ```compile_fail
@@ -155,9 +185,9 @@ impl SubjectSeal {
 ///
 /// ```compile_fail,E0308
 /// use verbatim_protocol::peer::batch::{Earlier, Subject};
-/// use verbatim_protocol::peer::{NodeRef, UiaNodeRef};
+/// use verbatim_protocol::peer::{NodeRef, TextNodeRef};
 ///
-/// fn caret(earlier: Earlier<NodeRef>) -> Subject<UiaNodeRef> {
+/// fn caret(earlier: Earlier<NodeRef>) -> Subject<TextNodeRef> {
 ///     Subject::earlier(earlier)
 /// }
 /// ```
@@ -250,7 +280,7 @@ impl<'de, R> Deserialize<'de> for Earlier<R> {
 #[derive(Debug)]
 enum Sealed {
     /// [`Subject::token`].
-    Token(TokenRef),
+    Token(ReaderRef<Token>),
     /// [`Subject::event`].
     MsaaEvent { ids: MsaaIds, redirect: Redirect },
     /// The UI Automation [`Subject::window`].
@@ -278,24 +308,24 @@ impl Sealed {
     }
 }
 
-#[derive(Debug)]
-enum SubjectOf<R> {
-    Node(R),
+enum SubjectOf<R: Slot> {
+    Node(R::Reader),
     Earlier(Earlier<R>),
     Sealed(Sealed),
 }
 
-/// What a step is about, by the reference type `R` of its slot: a node, an
-/// earlier step's answer, or a sealed form written only by the constructors
-/// of `R`'s own type, or of a type that widens into it. A type with no such
+/// What a step is about, by the reference type `R` of its slot, named as
+/// Core holds it: a node, kept in the form a message has it, an earlier
+/// step's answer, or a sealed form written only by the constructors of `R`'s
+/// own type, or of a type that widens into it. A type with no such
 /// constructor has no sealed form:
 ///
 /// ```compile_fail,E0599
 /// use verbatim_protocol::peer::batch::Subject;
-/// use verbatim_protocol::peer::Ia2NodeRef;
+/// use verbatim_protocol::peer::{CoreRef, Ia2Node};
 /// use verbatim_model::WindowHandle;
 ///
-/// let _ = Subject::<Ia2NodeRef>::window(WindowHandle::of::<1>());
+/// let _ = Subject::<CoreRef<Ia2Node>>::window(WindowHandle::of::<1>());
 /// ```
 ///
 /// A UI Automation window subject reads the window's element, never its
@@ -303,29 +333,29 @@ enum SubjectOf<R> {
 ///
 /// ```compile_fail,E0277
 /// use verbatim_protocol::peer::batch::Subject;
-/// use verbatim_protocol::peer::{MsaaNodeRef, UiaNodeRef};
+/// use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, UiaNode};
 /// use verbatim_model::WindowHandle;
 ///
-/// fn element(window: WindowHandle) -> Subject<UiaNodeRef> {
+/// fn element(window: WindowHandle) -> Subject<CoreRef<UiaNode>> {
 ///     Subject::<MsaaNodeRef>::window(window).into()
 /// }
 /// ```
 ///
 /// ```
 /// use verbatim_protocol::peer::batch::Subject;
-/// use verbatim_protocol::peer::UiaNodeRef;
+/// use verbatim_protocol::peer::{CoreRef, UiaNode};
 /// use verbatim_model::WindowHandle;
 ///
-/// fn element(window: WindowHandle) -> Subject<UiaNodeRef> {
-///     Subject::<UiaNodeRef>::window(window)
+/// fn element(window: WindowHandle) -> Subject<CoreRef<UiaNode>> {
+///     Subject::<CoreRef<UiaNode>>::window(window)
 /// }
 /// ```
 ///
 /// On the wire, a sealed form its type does not take does not decode
 /// ([`Malformed::Subject`]).
-pub struct Subject<R>(SubjectOf<R>);
+pub struct Subject<R: Slot>(SubjectOf<R>);
 
-impl<R: fmt::Debug> fmt::Debug for Subject<R> {
+impl<R: Slot> fmt::Debug for Subject<R> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
             SubjectOf::Node(node) => formatter.debug_tuple("Node").field(node).finish(),
@@ -335,13 +365,7 @@ impl<R: fmt::Debug> fmt::Debug for Subject<R> {
     }
 }
 
-impl<R> Subject<R> {
-    /// The node `node`.
-    #[must_use]
-    pub const fn node(node: R) -> Self {
-        Self(SubjectOf::Node(node))
-    }
-
+impl<R: Slot> Subject<R> {
     /// What an earlier step answered.
     #[must_use]
     pub const fn earlier(earlier: Earlier<R>) -> Self {
@@ -349,12 +373,12 @@ impl<R> Subject<R> {
     }
 }
 
-impl Subject<UiaNodeRef> {
+impl Subject<CoreRef<UiaNode>> {
     /// The element a reader kept for an event, `token`. Only the read of an
     /// event's element writes one ([`of_event`](super::plan::of_event)).
     #[must_use]
-    pub const fn token(token: TokenRef, _seal: SubjectSeal) -> Self {
-        Self(SubjectOf::Sealed(Sealed::Token(token)))
+    pub fn token(token: &CoreRef<Token>, _seal: SubjectSeal) -> Self {
+        Self(SubjectOf::Sealed(Sealed::Token(token.into())))
     }
 
     /// The element of `window`.
@@ -388,7 +412,7 @@ impl Subject<MsaaNodeRef> {
     }
 }
 
-impl Subject<WindowNodeRef> {
+impl Subject<CoreRef<PlainWindow>> {
     /// `window` as NVDA's plain `Window`, read with calls to Windows alone,
     /// by the focus listener's plain slot (`docs/design/live-focus.md`,
     /// section 8.5).
@@ -398,19 +422,44 @@ impl Subject<WindowNodeRef> {
     }
 }
 
-impl<R: Clone> From<&R> for Subject<R> {
+/// The node Core holds, which the subject keeps too.
+impl<R: Slot> From<&R> for Subject<R> {
     fn from(node: &R) -> Self {
-        Self::node(node.clone())
+        Self(SubjectOf::Node(node.into()))
     }
 }
 
-impl From<&UiaNodeRef> for Subject<NodeRef> {
-    fn from(element: &UiaNodeRef) -> Self {
-        Self::node(NodeRef::Uia(element.clone()))
+impl From<&CoreRef<UiaNode>> for Subject<NodeRef> {
+    fn from(element: &CoreRef<UiaNode>) -> Self {
+        Subject::<CoreRef<UiaNode>>::from(element).into()
     }
 }
 
-impl<R> From<Earlier<R>> for Subject<R> {
+/// A reader's own reference to an element, in a wider slot, for a test.
+#[cfg(any(test, feature = "fixtures"))]
+impl From<&ReaderRef<UiaNode>> for Subject<NodeRef> {
+    fn from(element: &ReaderRef<UiaNode>) -> Self {
+        Subject::<CoreRef<UiaNode>>::from(element).into()
+    }
+}
+
+/// The same, for an act.
+#[cfg(any(test, feature = "fixtures"))]
+impl From<&ReaderRef<UiaNode>> for Subject<ActionNodeRef> {
+    fn from(element: &ReaderRef<UiaNode>) -> Self {
+        Subject::<CoreRef<UiaNode>>::from(element).into()
+    }
+}
+
+/// A reader's own reference to an event's element, for a test.
+#[cfg(any(test, feature = "fixtures"))]
+impl From<ReaderRef<Token>> for Subject<CoreRef<UiaNode>> {
+    fn from(token: ReaderRef<Token>) -> Self {
+        Self(SubjectOf::Sealed(Sealed::Token(token)))
+    }
+}
+
+impl<R: Slot> From<Earlier<R>> for Subject<R> {
     fn from(earlier: Earlier<R>) -> Self {
         Self::earlier(earlier)
     }
@@ -441,12 +490,12 @@ macro_rules! widen {
 }
 
 widen!(
-    UiaNodeRef => NodeRef,
+    CoreRef<UiaNode> => NodeRef,
     MsaaNodeRef => NodeRef,
-    WindowNodeRef => NodeRef,
-    Ia2NodeRef => MsaaNodeRef,
-    Ia2NodeRef => NodeRef,
-    UiaNodeRef => ActionNodeRef,
+    CoreRef<PlainWindow> => NodeRef,
+    CoreRef<Ia2Node> => MsaaNodeRef,
+    CoreRef<Ia2Node> => NodeRef,
+    CoreRef<UiaNode> => ActionNodeRef,
     MsaaNodeRef => ActionNodeRef,
     ActionNodeRef => NodeRef,
 );
@@ -456,7 +505,7 @@ widen!(
 #[derive(Clone, Debug)]
 pub enum Named<'a> {
     /// A node.
-    Node(NodeRef),
+    Node(ReaderNodeRef),
     /// An earlier step's answer: every node of it, or the one at `item`.
     Earlier {
         /// The step.
@@ -465,7 +514,7 @@ pub enum Named<'a> {
         item: Option<u32>,
     },
     /// An element the reader kept for an event.
-    Token(&'a TokenRef),
+    Token(&'a ReaderRef<Token>),
     /// An MSAA object an event names, redirected as `redirect` says.
     MsaaEvent {
         /// Its ids.
@@ -511,10 +560,11 @@ impl<R: Slot> Subject<R> {
 /// A subject as it travels: every form flat, its sealed ones checked
 /// against its type as it decodes.
 #[derive(Serialize)]
-enum SubjectWire<'a, R> {
-    Node(&'a R),
+#[serde(bound = "")]
+enum SubjectWire<'a, R: Slot> {
+    Node(&'a R::Reader),
     Earlier(&'a Earlier<R>),
-    Token(&'a TokenRef),
+    Token(&'a ReaderRef<Token>),
     MsaaEvent { ids: MsaaIds, redirect: Redirect },
     UiaWindow(WindowHandle),
     MsaaWindow(WindowHandle),
@@ -524,11 +574,11 @@ enum SubjectWire<'a, R> {
 
 /// A [`SubjectWire`] as it decodes.
 #[derive(Deserialize)]
-#[serde(bound(deserialize = "R: Deserialize<'de>"))]
-enum SubjectFields<R> {
-    Node(R),
+#[serde(bound = "")]
+enum SubjectFields<R: Slot> {
+    Node(R::Reader),
     Earlier(Earlier<R>),
-    Token(TokenRef),
+    Token(ReaderRef<Token>),
     MsaaEvent { ids: MsaaIds, redirect: Redirect },
     UiaWindow(WindowHandle),
     MsaaWindow(WindowHandle),
@@ -536,7 +586,7 @@ enum SubjectFields<R> {
     Focus,
 }
 
-impl<R: Serialize> Serialize for Subject<R> {
+impl<R: Slot> Serialize for Subject<R> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let wire = match &self.0 {
             SubjectOf::Node(node) => SubjectWire::Node(node),
@@ -562,7 +612,7 @@ impl<R: Slot> TryFrom<SubjectFields<R>> for Subject<R> {
 
     fn try_from(fields: SubjectFields<R>) -> Result<Self, Malformed> {
         let sealed = match fields {
-            SubjectFields::Node(node) => return Ok(Self::node(node)),
+            SubjectFields::Node(node) => return Ok(Self(SubjectOf::Node(node))),
             SubjectFields::Earlier(earlier) => return Ok(Self::earlier(earlier)),
             SubjectFields::Token(token) => Sealed::Token(token),
             SubjectFields::MsaaEvent { ids, redirect } => Sealed::MsaaEvent { ids, redirect },
@@ -586,7 +636,7 @@ impl<'de, R: Slot> Deserialize<'de> for Subject<R> {
     }
 }
 
-impl<R: NamesIds> NamesIds for Subject<R> {
+impl<R: Slot> NamesIds for Subject<R> {
     fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
         match &mut self.0 {
             SubjectOf::Node(node) => node.names_ids(seen),

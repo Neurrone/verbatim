@@ -7,8 +7,8 @@ use verbatim_live::reader::platform::Element;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Op, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::ids::{MsaaNodeRef, NamesIds, NodeRef, UiaNodeRef};
 use verbatim_protocol::peer::{FromOutpost, RequestNumber};
+use verbatim_protocol::peer::{MsaaNodeRef, NamesIds, NodeRef, TextNodeRef};
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::Run;
@@ -151,7 +151,7 @@ impl Api {
     /// `window`'s own object through this API.
     pub(super) fn window(self, window: WindowHandle) -> Subject<NodeRef> {
         match self {
-            Self::Uia => Subject::<UiaNodeRef>::window(window).into(),
+            Self::Uia => Subject::<TextNodeRef>::window(window).into(),
             Self::Msaa => Subject::<MsaaNodeRef>::window(window).into(),
         }
     }

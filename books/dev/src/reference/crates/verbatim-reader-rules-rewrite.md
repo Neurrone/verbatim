@@ -51,7 +51,7 @@ each idle worker its next job.
   when a held view leaves it out and nothing waits to bring it.
 - `outbox` sends messages in order, 64 at most beyond what Core has stepped.
   While messages wait, a newer event replaces an older one it merges with, by
-  the kinds' table (`OutpostTell::merge_key`), and goes to the back.
+  the kinds' table (`ReaderOutpostTell::merge_key`), and goes to the back.
 
 ## Steps
 
@@ -135,7 +135,7 @@ reading ahead stops, and `text_range_unit` for the units UI Automation has.
 Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
 (`Finder::same`).
 
-A plain subject (`Subject::<WindowNodeRef>::plain`) reads a window as NVDA's plain `Window`,
+A plain subject (`Subject::<CoreRef<PlainWindow>>::plain`) reads a window as NVDA's plain `Window`,
 with calls to Windows that send it no message (`Platform::plain`,
 `PlainRead`), kept as `Held::Plain`: its name is the window's text, its role
 the window's, its states from its style, and its window's

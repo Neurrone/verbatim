@@ -13,7 +13,7 @@ use std::num::NonZeroU8;
 
 use super::super::batch::Earlier;
 use super::super::fixtures::{node, sent};
-use super::super::{AnchorRef, BaselineRef, Matcher, UiaNodeRef};
+use super::super::{Addressed, Anchor, Baseline, Matcher, ReaderRef, Slot, TextNodeRef};
 use verbatim_model::property::props;
 use verbatim_model::steps::Relation;
 use verbatim_model::{Role, TextDetails, TextMovement, TextUnit, WindowHandle};
@@ -27,29 +27,29 @@ const MOVE: StepPlace = StepPlace(4);
 const BARRIER: StepPlace = StepPlace(5);
 
 /// A window's element, a subject any step takes.
-fn element<R>() -> Subject<R>
+fn element<R: Slot>() -> Subject<R>
 where
-    Subject<UiaNodeRef>: Into<Subject<R>>,
+    Subject<TextNodeRef>: Into<Subject<R>>,
 {
-    Subject::<UiaNodeRef>::window(WindowHandle::of::<1>()).into()
+    Subject::<TextNodeRef>::window(WindowHandle::of::<1>()).into()
 }
 
 /// Every node the step at `of` answered.
-const fn result<R>(of: StepPlace) -> Subject<R> {
+const fn result<R: Slot>(of: StepPlace) -> Subject<R> {
     Subject::earlier(Earlier::fixture(of, None))
 }
 
 /// The anchor the steps name.
-fn anchor() -> AnchorRef {
+fn anchor() -> ReaderRef<Anchor> {
     sent(7, 1)
 }
 
 /// The selection they name.
-fn baseline() -> BaselineRef {
+fn baseline() -> ReaderRef<Baseline> {
     sent(8, 1)
 }
 
-fn read_text(subject: Subject<UiaNodeRef>, at: Point, count: u16, whole: bool) -> ReadText {
+fn read_text(subject: Subject<TextNodeRef>, at: Point, count: u16, whole: bool) -> ReadText {
     ReadText {
         subject,
         at,
@@ -63,7 +63,7 @@ fn read_text(subject: Subject<UiaNodeRef>, at: Point, count: u16, whole: bool) -
     }
 }
 
-const fn moved(subject: Subject<UiaNodeRef>, at: Point) -> Move {
+const fn moved(subject: Subject<TextNodeRef>, at: Point) -> Move {
     Move {
         subject,
         at,
@@ -75,7 +75,7 @@ const fn moved(subject: Subject<UiaNodeRef>, at: Point) -> Move {
     }
 }
 
-const fn caret(subject: Subject<UiaNodeRef>) -> Caret {
+const fn caret(subject: Subject<TextNodeRef>) -> Caret {
     Caret {
         subject,
         char_offset: false,
@@ -96,7 +96,7 @@ const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
     }
 }
 
-fn find(subject: Subject<UiaNodeRef>, at: Point, read: u8, limit: u8, calls: u8) -> FindText {
+fn find(subject: Subject<TextNodeRef>, at: Point, read: u8, limit: u8, calls: u8) -> FindText {
     let at_least_one = |count| NonZeroU8::new(count).expect("a count of one or more");
     let (limit, calls) = (at_least_one(limit), at_least_one(calls));
     FindText {
@@ -426,7 +426,7 @@ fn a_step_past_a_bound_is_refused() {
 fn a_listeners_batch_travels_as_its_batch() {
     let read = Batch::new(vec![Visible { subject: element() }.into()]).unwrap();
     let text = serde_json::to_string(&read).unwrap();
-    let listener = ListenerBatch::from(read);
+    let listener = ListenerBatch::from(Addressed::fixture(read));
     assert_eq!(serde_json::to_string(&listener).unwrap(), text);
     assert!(serde_json::from_str::<ListenerBatch>(&text).is_ok());
 }

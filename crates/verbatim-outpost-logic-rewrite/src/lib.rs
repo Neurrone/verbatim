@@ -29,8 +29,8 @@ use std::fmt::Debug;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, Ask, Assignment, CancelReason, EventKind, FromOutpost, HeldView, Id, Outcome as Ending,
-    OutpostAsk, OutpostResult, OutpostTell, RequestNumber, Spent, TerminalTell, ToAssignedOutpost,
-    ToUnassignedOutpost, Told, UiaNodeRef, UiaTell, Worked,
+    OutpostAsk, OutpostResult, ReaderOutpostTell, ReaderTerminalTell, ReaderTold, ReaderUiaTell,
+    RequestNumber, Spent, ToAssignedOutpost, ToUnassignedOutpost, UiaNode, Worked,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
@@ -266,10 +266,11 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 self.reader.held(&held);
                 match ask {
                     OutpostAsk::Steps(batch) => {
-                        let run = Run::new(number, deadline, batch);
+                        let run = Run::new(number, deadline, batch.question());
                         self.advance(run, Spent::NoWorker);
                     }
                     OutpostAsk::Follow(follow) => {
+                        let follow = follow.question();
                         // Core holds the node as long as the follow lasts.
                         let following = Request::Following(follow.node.id(), Follow::Opening);
                         self.requests.insert(number, following);
@@ -433,7 +434,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             },
         } = heard;
         let node = match self.requests.get(&follow) {
-            Some(Request::Following(node, _)) => self.reader.ids.reference::<UiaNodeRef>(*node),
+            Some(Request::Following(node, _)) => self.reader.ids.reference::<UiaNode>(*node),
             _ => None,
         };
         // Its program is named by the run read as it arrived.
@@ -449,7 +450,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             return;
         };
         if let Some(hang) = about.hang(program) {
-            let tell = Box::new(OutpostTell::Hung(hang));
+            let tell = Box::new(ReaderOutpostTell::Hung(hang));
             self.reader.send(FromOutpost::Event { follow, tell });
         }
         let About {
@@ -461,14 +462,14 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             // whose screen Core reads.
             Said::Terminal => {
                 self.reader.crew.release(self.reading, vec![element]);
-                let tell = TerminalTell {
+                let tell = ReaderTerminalTell {
                     node,
                     cached,
                     window,
                     process: program,
                     at,
                 };
-                let tell = Box::new(OutpostTell::Terminal(tell));
+                let tell = Box::new(ReaderOutpostTell::Terminal(tell));
                 return self.reader.send(FromOutpost::Event { follow, tell });
             }
             Said::Focus => {
@@ -480,7 +481,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         let caret = event.kind() == EventKind::UiaTextSelectionChanged;
         let tell = move |element| FromOutpost::Event {
             follow,
-            tell: Box::new(OutpostTell::Uia(UiaTell {
+            tell: Box::new(ReaderOutpostTell::Uia(ReaderUiaTell {
                 event,
                 element,
                 cached,
@@ -496,10 +497,10 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             let lent = Lent::of_kept(element, &kept);
             let slot = self.reading;
             let kept = self.reader.ids.keep(slot, lent, runtime_id.clone());
-            let told = |token| tell(Told::Element { token, runtime_id });
+            let told = |token| tell(ReaderTold::Element { token, runtime_id });
             return self.reader.send_kept(kept, told);
         }
         self.reader.crew.release(self.reading, vec![element]);
-        self.reader.send(tell(Told::Followed { runtime_id }));
+        self.reader.send(tell(ReaderTold::Followed { runtime_id }));
     }
 }

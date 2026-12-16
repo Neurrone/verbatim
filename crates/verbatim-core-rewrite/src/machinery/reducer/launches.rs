@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd, SHUTDOWN_LIMIT, TERMINATED_BOUND};
 use verbatim_protocol::peer::{
-    CancelReason, Counted, Handled, Outcome, PeerGeneration, ProcessRun, RequestNumber, Spent,
-    Time, Unanswered,
+    CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessRun,
+    RequestNumber, Spent, Time, Unanswered,
 };
 
 use super::decisions::{Decision, Defect, Dropped};
@@ -17,8 +17,8 @@ use super::{POOL, Readiness, SILENT_FOR, Shared};
 use crate::machinery::focus;
 use crate::machinery::links::{
     AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing, Deadline, Ending,
-    GenerationRecord, Halt, Integrity, Launch, LaunchTicket, Launched, Life, Names, Open, Out,
-    Owner, Pair, Peer, Replied, ToChild, UnassignedOutpost, Unsent,
+    GenerationRecord, Halt, Integrity, Launch, LaunchTicket, Launched, Life, Open, Out, Owner,
+    Pair, Peer, Replied, ToChild, UnassignedOutpost, Unsent,
 };
 use crate::machinery::peers::{self, Became};
 use crate::machinery::tickets::{Timed, after};
@@ -296,7 +296,7 @@ impl Shared {
             told: Handled::NoneYet,
             withdrawn: Vec::new(),
             cancels: Vec::new(),
-            brought: Vec::new(),
+            objects: HeldObjects::of(generation),
             crowded: false,
             life: Life::Probed(probe),
         };
@@ -324,7 +324,7 @@ impl Shared {
             ask: Pair::of(peer).ping(),
             out: Out {
                 owner: Owner::Ping(generation),
-                _names: Names::new(),
+                _names: Vec::new(),
                 program: None,
                 window: None,
                 sent: self.core.now,

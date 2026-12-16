@@ -5,8 +5,8 @@ use verbatim_model::Pid;
 use verbatim_protocol::peer::batch::{BatchStep, Missing, Op, Read, ReadSet, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
-    AppName, EventKind, Id, Keeper, Kept, ListenerTell, Outcome, ProcessKey, ProcessRun, Program,
-    ToListener, TokenRef, WinEvent,
+    AppName, EventKind, Id, Keeper, ListenerTell, Outcome, ProcessKey, ProcessRun, Program,
+    ReaderKept, ReaderRef, ToListener, WinEvent,
 };
 use verbatim_reader_rules_rewrite::event::CheckedEvent;
 use verbatim_reader_rules_rewrite::rig::Given;
@@ -153,7 +153,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
         ..focus_found(&next, "next")
     };
     listening.checked(CHECK, found);
-    let kept = Kept::from_iter([(token(0), Ok(true))]);
+    let kept = ReaderKept::from_iter([(token(0), Ok(true))]);
     assert_eq!(listening.did(), [event(focus_told(&next, KEY, 1, kept))]);
 
     listening.steps(2, vec![read(&token(0))]);
@@ -215,7 +215,7 @@ fn it_reads_only_what_it_heard() {
 #[test]
 fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     let mut listening = focused();
-    let other = TokenRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
+    let other = ReaderRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
     listening.steps(2, vec![read(&other)]);
     assert_eq!(listening.did(), [ended(2, Outcome::NotThere)]);
     listening.steps(3, vec![read(&other), read(&token(0))]);

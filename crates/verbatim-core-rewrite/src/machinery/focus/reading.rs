@@ -7,8 +7,8 @@ use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd};
 use verbatim_protocol::peer::step::{Ancestors, Read as ReadStep, Walked};
 use verbatim_protocol::peer::{
-    Failure, Identity, MsaaNodeRef, NodeRef, NotRead, Plan, StepFailed, UiaNodeRef, Unanswered,
-    property_set, props,
+    CoreRef, Failure, Identity, MsaaNodeRef, NodeRef, NotRead, Plan, StepFailed, UiaNode,
+    Unanswered, property_set, props,
 };
 
 use super::record::Kept;
@@ -179,7 +179,7 @@ pub(super) async fn read_dialogs(
                 false,
             ),
             (None, None) => (
-                Subject::<UiaNodeRef>::window(unnamed.window.handle).into(),
+                Subject::<CoreRef<UiaNode>>::window(unnamed.window.handle).into(),
                 true,
             ),
         };

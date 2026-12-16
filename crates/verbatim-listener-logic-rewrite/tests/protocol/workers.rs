@@ -54,11 +54,14 @@ fn two_workers_of_an_application_are_abandoned_at_most() {
 #[test]
 fn a_plain_read_runs_on_the_plain_worker() {
     let mut listening = Listening::started(&[]);
-    let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle::of::<10>())
+    let plain =
+        Op::Read(BatchStep::boxed(Read {
+            subject: Subject::<
+                verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::PlainWindow>,
+            >::plain(WindowHandle::of::<10>())
             .into(),
-        set: ReadSet::new(),
-    }));
+            set: ReadSet::new(),
+        }));
     listening.steps(2, vec![plain]);
     assert_eq!(listening.did(), [Did::Gave(PLAIN, Given::Steps(2))]);
     let run = listening.steps_job(PLAIN, 2, &[]);
@@ -82,11 +85,14 @@ fn a_plain_read_is_answered_while_an_applications_worker_is_stuck() {
     listening.steps(2, vec![read(&token(0))]);
     assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
     let mut stuck = listening.steps_job(READING, 2, &[root(0)]);
-    let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle::of::<10>())
+    let plain =
+        Op::Read(BatchStep::boxed(Read {
+            subject: Subject::<
+                verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::PlainWindow>,
+            >::plain(WindowHandle::of::<10>())
             .into(),
-        set: ReadSet::new(),
-    }));
+            set: ReadSet::new(),
+        }));
     listening.steps(3, vec![plain]);
     assert_eq!(listening.did(), [Did::Gave(PLAIN, Given::Steps(3))]);
     let run = listening.steps_job(PLAIN, 3, &[]);

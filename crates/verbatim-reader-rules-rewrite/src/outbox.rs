@@ -166,8 +166,8 @@ mod tests {
     use verbatim_model::property::PropertyId;
     use verbatim_protocol::peer::fixtures::{ended, outpost, request, text, uia, window};
     use verbatim_protocol::peer::{
-        FromOutpost, Handled, HeldView, Outcome, OutpostTell, Position, PropertyChange, Spent,
-        TokenRef, Told, UiaEvent, UiaProperty, WINDOW,
+        FromOutpost, Handled, HeldView, Outcome, Position, PropertyChange, ReaderOutpostTell,
+        ReaderRef, ReaderTold, Spent, Token, UiaEvent, UiaProperty, WINDOW,
     };
 
     use crate::arena::{Lent, Names};
@@ -186,22 +186,22 @@ mod tests {
     fn unmerged() -> FromOutpost {
         FromOutpost::Event {
             follow: request(1),
-            tell: Box::new(OutpostTell::Uia(uia(UiaEvent::MenuOpened, 1))),
+            tell: Box::new(ReaderOutpostTell::Uia(uia(UiaEvent::MenuOpened, 1))),
         }
     }
 
     /// A name change of the element with runtime id 42, 1, kept as `token`.
-    fn name_change(token: &TokenRef) -> FromOutpost {
+    fn name_change(token: &ReaderRef<Token>) -> FromOutpost {
         let name = UiaProperty::of(PropertyId::Name).expect("UI Automation reads a name");
         let change = PropertyChange::new(name, Ok(None)).expect("no value is of every kind");
         let mut told = uia(UiaEvent::PropertyChanged(change), 1);
-        told.element = Told::Element {
+        told.element = ReaderTold::Element {
             token: token.clone(),
             runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
         };
         FromOutpost::Event {
             follow: request(1),
-            tell: Box::new(OutpostTell::Uia(told)),
+            tell: Box::new(ReaderOutpostTell::Uia(told)),
         }
     }
 
@@ -303,8 +303,8 @@ mod tests {
             Effect::Job(Posted::at(WorkerId::mint(0)), release, Names::new()),
         ];
         assert_eq!(text(&reader.finish()), text(&effects));
-        assert!(reader.ids.reference::<TokenRef>(older.id()).is_none());
-        assert!(reader.ids.reference::<TokenRef>(newer.id()).is_some());
+        assert!(reader.ids.reference::<Token>(older.id()).is_none());
+        assert!(reader.ids.reference::<Token>(newer.id()).is_some());
     }
 
     /// An event of a follow is never merged across an answer, which says

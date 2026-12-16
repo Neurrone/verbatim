@@ -4,16 +4,16 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
-use std::sync::Weak;
 
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::batch::{Batch, ListenerBatch, Results, Vitals};
-use super::ids::{Id, NamesIds, Object, PeerGeneration, SeenRef, UiaNodeRef, names_no_ids};
+use super::ids::{Id, NamesIds, SeenRef, names_no_ids};
 use super::position::Position;
 use super::program::{ProcessKey, ProcessRun};
-use super::tell::{ListenerTell, OutpostTell};
+use super::reference::{Addressed, CoreRef, ReaderRef, UiaNode};
+use super::tell::{ListenerTell, ReaderOutpostTell};
 use verbatim_model::objects::FollowGroup;
 
 /// A time on the run's shared clock, in microseconds.
@@ -324,10 +324,10 @@ pub enum ToAssignedOutpost {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum OutpostAsk {
     /// Steps from the shared list.
-    Steps(Batch),
+    Steps(Addressed<Batch>),
     /// Follow a node: a standing ask, whose events are told naming it and
     /// whose one answer is its ending.
-    Follow(Follow),
+    Follow(Addressed<Follow>),
     /// Answer at once how it is.
     Ping,
     /// Answer once it has no work left.
@@ -356,7 +356,7 @@ pub enum FromOutpost {
         /// The follow.
         follow: RequestNumber,
         /// The event.
-        tell: Box<OutpostTell>,
+        tell: Box<ReaderOutpostTell>,
     },
 }
 
@@ -376,18 +376,29 @@ pub enum FromOutpost {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Follow {
     /// The element.
-    pub node: UiaNodeRef,
+    pub node: ReaderRef<UiaNode>,
     /// Its event group.
     pub group: FollowGroup,
     /// Another element whose value changes are followed with it: the parent
     /// of a slider's thumb.
-    pub extra: Option<UiaNodeRef>,
+    pub extra: Option<ReaderRef<UiaNode>>,
 }
 
 impl Follow {
     /// The follow of `node`'s events of `group`.
     #[must_use]
-    pub fn of(node: &UiaNodeRef, group: FollowGroup) -> Self {
+    pub fn of(node: &CoreRef<UiaNode>, group: FollowGroup) -> Self {
+        Self {
+            node: node.into(),
+            group,
+            extra: None,
+        }
+    }
+
+    /// The same of `node`, a reader's own reference, for a test.
+    #[cfg(any(test, feature = "fixtures"))]
+    #[must_use]
+    pub fn fixture(node: &ReaderRef<UiaNode>, group: FollowGroup) -> Self {
         Self {
             node: node.clone(),
             group,
@@ -452,48 +463,6 @@ pub enum Handled {
     NoneYet,
     /// Every one up to this position.
     Through(Position),
-}
-
-impl FromListener {
-    /// This message, its references turned into Core's own, of objects of
-    /// the listener `of` that sent it, and of the program that the request
-    /// it answers is about, `about`. An event, which is about none, says its
-    /// own. Adds each one's record to `brought`.
-    #[must_use]
-    pub fn parse(
-        mut self,
-        of: PeerGeneration,
-        about: Option<ProcessKey>,
-        brought: &mut Vec<Weak<Object>>,
-    ) -> Self {
-        let program = match &self {
-            Self::Event(tell) => tell.program(),
-            Self::Answer(_) | Self::Process(_) => about,
-        };
-        self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));
-        self
-    }
-}
-
-impl FromOutpost {
-    /// This message, its references turned into Core's own, of objects of
-    /// the outpost `of` that sent it, and of the program its request is
-    /// about, `about`, or else its event's own. Adds each one's record to
-    /// `brought`.
-    #[must_use]
-    pub fn parse(
-        mut self,
-        of: PeerGeneration,
-        about: Option<ProcessKey>,
-        brought: &mut Vec<Weak<Object>>,
-    ) -> Self {
-        let program = match &self {
-            Self::Event { tell, .. } => about.or(Some(tell.program())),
-            Self::Answer(_) => about,
-        };
-        self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));
-        self
-    }
 }
 
 names_no_ids!(ProcessKey, ProcessRun);

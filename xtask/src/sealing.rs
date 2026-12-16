@@ -12,7 +12,7 @@
 //!   those folders to the reducer or the shell, unless it is one [`OPEN`] lists.
 //! - Each record of the roots carries the `NotSend` marker.
 //! - A module has at most one `fixture`.
-//! - Core mints no id and makes no reference.
+//! - Core mints no id.
 //! - Core's code outside its machinery ([`OUTSIDE`]) reads no runtime id and
 //!   no reference's id: it compares objects with `Identity::is`, since an
 //!   MSAA object has no runtime id.
@@ -405,7 +405,7 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
 }
 
 /// The findings of single lines of `code`, the file `path`: a second
-/// fixture, a minted id or reference, and an id read.
+/// fixture, a minted id, and an id read.
 fn line_findings(path: &str, code: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     let mut fixtures = 0;
@@ -422,13 +422,6 @@ fn line_findings(path: &str, code: &[String]) -> Vec<String> {
         if text.contains("Id::mint(") {
             found.push(format!(
                 "{path}:{line}: Core mints no id: it takes each from the message that brings it"
-            ));
-        }
-        // Every reference type's one constructor, `Sent::sent`, however it
-        // is named.
-        if text.contains("::sent(") {
-            found.push(format!(
-                "{path}:{line}: Core makes no reference: it takes each from the message that brings it"
             ));
         }
         found.extend(reads_ids(path, line, text));

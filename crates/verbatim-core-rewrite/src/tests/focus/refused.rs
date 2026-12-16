@@ -2,7 +2,7 @@
 
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
-use verbatim_protocol::peer::{Checked, ListenerTell, Outcome, fixtures};
+use verbatim_protocol::peer::{ListenerTell, Outcome, ReaderChecked, fixtures};
 
 use super::{gained, held, stops_at};
 use crate::Peer;
@@ -85,7 +85,7 @@ fn a_focus_whose_keyboard_focus_read_failed_is_read() {
     for why in whys {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
-        let checked = Checked {
+        let checked = ReaderChecked {
             worked: fixtures::worked(0, 0, 0),
             probe: None,
             keyboard_focus: Some(Err(why)),
@@ -132,13 +132,13 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
 /// refusal is logged on the tell's own trace.
 #[test]
 fn a_focus_that_is_not_accepted_is_dropped_unread() {
-    let unfocused = Checked {
+    let unfocused = ReaderChecked {
         worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus: Some(Ok(false)),
         kept: std::iter::empty().collect(),
     };
-    let repeated = Checked {
+    let repeated = ReaderChecked {
         worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus: None,

@@ -4,7 +4,7 @@ use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::{PeerGeneration, UiaTell, fixtures, step};
+use verbatim_protocol::peer::{PeerGeneration, ReaderUiaTell, fixtures, step};
 
 use super::APP;
 use super::inputs::{
@@ -205,7 +205,8 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
 
 #[test]
 fn an_event_replaces_only_one_of_its_watch_and_key() {
-    let told = |watch, tell: UiaTell| Kind::of_event(watch, tell.event.kind(), tell.merge_key());
+    let told =
+        |watch, tell: ReaderUiaTell| Kind::of_event(watch, tell.event.kind(), tell.merge_key());
     let changed = |property| fixtures::uia(fixtures::changed(property, Ok(None)), 1);
     let watch = Teller::Follow(fixtures::request(1));
     let name = told(watch, changed(PropertyId::Name));

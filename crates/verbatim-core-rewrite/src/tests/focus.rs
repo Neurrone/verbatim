@@ -8,8 +8,8 @@ mod refused;
 
 use verbatim_model::objects::RuntimeId;
 use verbatim_protocol::peer::batch::WalkEnd;
-use verbatim_protocol::peer::{Checked, ListenerTell, NoAnswer, UiaFocusTell};
 use verbatim_protocol::peer::{Id, fixtures, step};
+use verbatim_protocol::peer::{ListenerTell, NoAnswer, ReaderChecked, ReaderUiaFocusTell};
 
 use super::APP;
 use super::inputs::{
@@ -255,7 +255,7 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
-    let still = Checked {
+    let still = ReaderChecked {
         worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus: None,
@@ -318,8 +318,8 @@ fn kept(rig: &mut Rig) -> crate::FocusHandle {
 fn checked_with(
     kept: Vec<(u64, Result<bool, NoAnswer>)>,
     keyboard_focus: Option<Result<bool, NoAnswer>>,
-) -> Checked {
-    Checked {
+) -> ReaderChecked {
+    ReaderChecked {
         worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus,
@@ -331,7 +331,7 @@ fn checked_with(
 }
 
 /// The tell's window, with another top-level window in front and active.
-fn behind(mut tell: UiaFocusTell) -> ListenerTell {
+fn behind(mut tell: ReaderUiaFocusTell) -> ListenerTell {
     use verbatim_model::objects::WindowRelation;
     let facts = &mut tell.window;
     if let Some(front) = facts.foreground.as_mut() {
@@ -355,7 +355,7 @@ fn behind(mut tell: UiaFocusTell) -> ListenerTell {
 fn the_arrival_chains_checks_run_in_order() {
     let repeated = || checked_with(vec![(1, Ok(true))], None);
     let unfocused = || checked_with(Vec::new(), Some(Ok(false)));
-    let foreign = |mut tell: UiaFocusTell| {
+    let foreign = |mut tell: ReaderUiaFocusTell| {
         tell.window = fixtures::window_of_class(1, "Edit");
         ListenerTell::UiaFocus(tell)
     };
@@ -405,9 +405,11 @@ fn a_repeat_check_with_no_answer_drops_nothing() {
 #[test]
 fn a_step_about_a_text_or_action_its_node_lacks_is_refused_unwritten() {
     use crate::machinery::focus::{action_subject, text_subject};
-    let element = fixtures::node(1, 1);
-    let object = fixtures::msaa_node(2, 1);
-    let window = verbatim_protocol::peer::NodeRef::Window(fixtures::sent(3, 1));
+    use verbatim_protocol::peer::{PeerGeneration, ReaderNodeRef};
+    let held = |node| fixtures::held(PeerGeneration(fixtures::request(2)), node);
+    let element = held(fixtures::node(1, 1));
+    let object = held(fixtures::msaa_node(2, 1));
+    let window = held(ReaderNodeRef::Window(fixtures::sent(3, 1)));
     assert!(text_subject(&element).is_ok());
     let refused = |node| format!("{:?}", text_subject(node));
     assert_eq!(refused(&object), "Err(Refused(NoText))");

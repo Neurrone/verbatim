@@ -3,13 +3,13 @@
 //! and travels as itself, and a form or a property a type cannot take does
 //! not decode.
 
-use super::super::batch::{Earlier, Malformed, Redirect, StepPlace, SubjectSeal};
+use super::super::batch::{Earlier, Malformed, Redirect, StepPlace};
 use super::super::fixtures::{focus_subject, sent};
 use super::super::matcher::{ApiMatcher, Is, IsAnyOf, MsaaMatcher, WrongKind};
 use super::super::properties::{CommonProperty, MsaaProperty, NodeApi, ReadSet, UiaProperty};
 use super::super::{
-    ActionNodeRef, Matcher, MsaaNodeRef, Named, NodeRef, NonEmpty, Subject, TextNodeRef,
-    UiaNodeRef, WindowNodeRef,
+    ActionNodeRef, CoreRef, Ia2Node, Matcher, MsaaNodeRef, Named, NodeRef, NonEmpty, PlainWindow,
+    ReaderNodeRef, Subject, TextNodeRef, Token,
 };
 use super::identity::msaa;
 use verbatim_model::property::{PropertyId, PropertyValue, props};
@@ -48,7 +48,7 @@ fn each_old_form_is_one_constructor_that_travels_as_itself() {
     let ids = msaa(3);
     let forms: Vec<(Subject<NodeRef>, &str)> = vec![
         (
-            Subject::node(NodeRef::Uia(sent(7, 1))),
+            Subject::from(&ReaderNodeRef::Uia(sent(7, 1))),
             r#"{"Node":{"Uia":"#,
         ),
         (
@@ -60,7 +60,7 @@ fn each_old_form_is_one_constructor_that_travels_as_itself() {
             r#"{"Earlier":{"place":2,"item":4}}"#,
         ),
         (
-            Subject::<UiaNodeRef>::token(sent(7, 1), SubjectSeal::fixture()).into(),
+            Subject::<TextNodeRef>::from(sent::<Token>(7, 1)).into(),
             r#"{"Token":"#,
         ),
         (
@@ -68,7 +68,7 @@ fn each_old_form_is_one_constructor_that_travels_as_itself() {
             r#"{"MsaaEvent":{"ids":"#,
         ),
         (
-            Subject::<UiaNodeRef>::window(window).into(),
+            Subject::<TextNodeRef>::window(window).into(),
             r#"{"UiaWindow":5}"#,
         ),
         (
@@ -76,7 +76,7 @@ fn each_old_form_is_one_constructor_that_travels_as_itself() {
             r#"{"MsaaWindow":5}"#,
         ),
         (
-            Subject::<WindowNodeRef>::plain(window).into(),
+            Subject::<CoreRef<PlainWindow>>::plain(window).into(),
             r#"{"Plain":5}"#,
         ),
         (focus_subject(), r#""Focus""#),
@@ -100,12 +100,12 @@ fn a_sealed_form_its_slot_cannot_take_does_not_decode() {
     let refused = Err(Malformed::Subject.to_string());
     // The focus, which a reader reads through UI Automation alone.
     assert!(decoded::<NodeRef>(r#""Focus""#).is_ok());
-    assert!(decoded::<UiaNodeRef>(r#""Focus""#).is_ok());
+    assert!(decoded::<TextNodeRef>(r#""Focus""#).is_ok());
     assert!(decoded::<ActionNodeRef>(r#""Focus""#).is_ok());
     assert_eq!(decoded::<MsaaNodeRef>(r#""Focus""#), refused);
-    assert_eq!(decoded::<WindowNodeRef>(r#""Focus""#), refused);
+    assert_eq!(decoded::<CoreRef<PlainWindow>>(r#""Focus""#), refused);
     // A plain window, which no text step or act takes.
-    assert!(decoded::<WindowNodeRef>(r#"{"Plain":5}"#).is_ok());
+    assert!(decoded::<CoreRef<PlainWindow>>(r#"{"Plain":5}"#).is_ok());
     assert_eq!(decoded::<TextNodeRef>(r#"{"Plain":5}"#), refused);
     assert_eq!(decoded::<ActionNodeRef>(r#"{"Plain":5}"#), refused);
     // A window read through the other API.
@@ -117,12 +117,12 @@ fn a_sealed_form_its_slot_cannot_take_does_not_decode() {
     // for: a window's own object is plain until it is read.
     let event = encoded(&Subject::<MsaaNodeRef>::event(msaa(3), Redirect::No));
     assert!(decoded::<MsaaNodeRef>(&event).is_ok());
-    assert_eq!(decoded::<super::super::Ia2NodeRef>(&event), refused);
-    assert_eq!(decoded::<UiaNodeRef>(&event), refused);
+    assert_eq!(decoded::<CoreRef<Ia2Node>>(&event), refused);
+    assert_eq!(decoded::<TextNodeRef>(&event), refused);
     // A node of another API is refused by its reference's own decode.
     let msaa_node = r#"{"Node":{"Plain":{"id":{"keeper":"Root","number":7},"window":null}}}"#;
     assert!(decoded::<MsaaNodeRef>(msaa_node).is_ok());
-    assert!(decoded::<UiaNodeRef>(msaa_node).is_err());
+    assert!(decoded::<TextNodeRef>(msaa_node).is_err());
 }
 
 /// What a reader resolves names the same thing the subject was made with.
@@ -131,14 +131,14 @@ fn a_subject_names_what_it_was_made_with() {
     let window = WindowHandle::of::<5>();
     let named = |subject: Subject<NodeRef>| format!("{:?}", subject.named());
     assert_eq!(
-        named(Subject::<UiaNodeRef>::window(window).into()),
+        named(Subject::<TextNodeRef>::window(window).into()),
         format!("{:?}", Named::UiaWindow(window))
     );
     assert_eq!(
         named(Subject::<MsaaNodeRef>::window(window).into()),
         format!("{:?}", Named::MsaaWindow(window))
     );
-    let item = Subject::<UiaNodeRef>::earlier(Earlier::fixture(StepPlace(1), Some(3)));
+    let item = Subject::<TextNodeRef>::earlier(Earlier::fixture(StepPlace(1), Some(3)));
     assert!(matches!(
         item.named(),
         Named::Earlier {
@@ -152,13 +152,13 @@ fn a_subject_names_what_it_was_made_with() {
 /// type that takes it, alone or as a subject.
 #[test]
 fn an_earlier_answer_keeps_its_place_as_it_widens() {
-    let item = Earlier::<UiaNodeRef>::fixture(StepPlace(2), Some(5));
+    let item = Earlier::<TextNodeRef>::fixture(StepPlace(2), Some(5));
     let copy = item;
     assert_eq!((copy.place(), copy.item()), (StepPlace(2), Some(5)));
     let action: Earlier<ActionNodeRef> = item.into();
     let node: Earlier<NodeRef> = action.into();
     assert_eq!((node.place(), node.item()), (StepPlace(2), Some(5)));
-    let subject: Subject<ActionNodeRef> = Subject::<UiaNodeRef>::earlier(item).into();
+    let subject: Subject<ActionNodeRef> = Subject::<TextNodeRef>::earlier(item).into();
     let subject: Subject<NodeRef> = subject.into();
     assert!(matches!(
         subject.named(),
@@ -227,12 +227,12 @@ fn each_property_is_of_the_apis_that_read_it() {
 fn a_read_set_holding_what_its_type_cannot_read_does_not_decode() {
     let uia = r#"{"common":[],"uia":["AutomationId"],"msaa":[],"ia2":[]}"#;
     assert!(serde_json::from_str::<ReadSet<NodeRef>>(uia).is_ok());
-    assert!(serde_json::from_str::<ReadSet<UiaNodeRef>>(uia).is_ok());
+    assert!(serde_json::from_str::<ReadSet<TextNodeRef>>(uia).is_ok());
     assert!(serde_json::from_str::<ReadSet<MsaaNodeRef>>(uia).is_err());
-    assert!(serde_json::from_str::<ReadSet<WindowNodeRef>>(uia).is_err());
+    assert!(serde_json::from_str::<ReadSet<CoreRef<PlainWindow>>>(uia).is_err());
     let msaa = r#"{"common":[],"uia":[],"msaa":["ChildCount"],"ia2":[]}"#;
     assert!(serde_json::from_str::<ReadSet<MsaaNodeRef>>(msaa).is_ok());
-    assert!(serde_json::from_str::<ReadSet<UiaNodeRef>>(msaa).is_err());
+    assert!(serde_json::from_str::<ReadSet<TextNodeRef>>(msaa).is_err());
     let common = r#"{"common":["AutomationId"],"uia":[],"msaa":[],"ia2":[]}"#;
     assert!(serde_json::from_str::<ReadSet<NodeRef>>(common).is_err());
     let wrong_list = r#"{"common":[],"uia":["ChildCount"],"msaa":[],"ia2":[]}"#;

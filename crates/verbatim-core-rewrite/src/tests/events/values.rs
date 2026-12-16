@@ -6,8 +6,8 @@ use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::batch::WalkEnd;
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, OutpostTell, PropertyRead, PropertyReads, RequestNumber, UiaTell,
-    fixtures,
+    AppFailure, EventKind, PropertyRead, PropertyReads, ReaderOutpostTell, ReaderUiaTell,
+    RequestNumber, fixtures,
 };
 
 use super::lists::runs_list;
@@ -25,11 +25,11 @@ use crate::{Change, Cx, Ended, HookId, On, Rewrite, Start, StateChange, ValueCha
 pub(in crate::tests) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) -> Did {
     let states = PropertyValue::States(states.iter().copied().collect());
     let changed = fixtures::changed(PropertyId::States, Ok(Some(states)));
-    let tell = UiaTell {
+    let tell = ReaderUiaTell {
         cached: PropertyReads::default(),
         ..fixtures::uia(changed, 7)
     };
-    rig.followed_pumped(crate::tests::APP, watch, OutpostTell::Uia(tell))
+    rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Uia(tell))
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -76,14 +76,14 @@ fn told_now(
     has_value: Option<bool>,
     (property, value): (PropertyId, PropertyValue),
 ) -> Did {
-    let tell = UiaTell {
+    let tell = ReaderUiaTell {
         cached: PropertyReads(vec![PropertyRead {
             id: PropertyId::HasValuePattern,
             value: Ok(has_value.map(PropertyValue::Flag)),
         }]),
         ..fixtures::uia(fixtures::changed(property, Ok(Some(value))), 7)
     };
-    rig.followed_pumped(crate::tests::APP, watch, OutpostTell::Uia(tell))
+    rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Uia(tell))
 }
 
 /// The application tells, on the focus's watch `watch`, that `property`
@@ -182,7 +182,7 @@ fn a_value_told_as_failed_is_said_as_none() {
 #[test]
 fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
     use crate::machinery::event::Said;
-    use verbatim_protocol::peer::{HungTell, ListenerTell, ProcessKey, TerminalTell, Time};
+    use verbatim_protocol::peer::{HungTell, ListenerTell, ProcessKey, ReaderTerminalTell, Time};
     let mut rig = Rig::listening_with(&[APP]);
     crate::tests::inputs::first(&mut rig);
     let watch = rig.last(crate::tests::APP);
@@ -191,15 +191,19 @@ fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
         process: ProcessKey::Run(fixtures::RUN),
         at: Time(0),
     };
-    let terminal = TerminalTell {
+    let terminal = ReaderTerminalTell {
         node: fixtures::sent(9, 1),
         cached: PropertyReads::default(),
         window: Ok(None),
         process: ProcessKey::Run(fixtures::RUN),
         at: Time(0),
     };
-    let mut did = rig.followed_pumped(crate::tests::APP, watch, OutpostTell::Hung(hung()));
-    did.push(rig.followed_pumped(crate::tests::APP, watch, OutpostTell::Terminal(terminal)));
+    let mut did = rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Hung(hung()));
+    did.push(rig.followed_pumped(
+        crate::tests::APP,
+        watch,
+        ReaderOutpostTell::Terminal(terminal),
+    ));
     did.push(rig.heard_pumped(ListenerTell::Hung(hung())));
     did.nothing();
     assert_eq!(rig.decided(), [""; 0]);

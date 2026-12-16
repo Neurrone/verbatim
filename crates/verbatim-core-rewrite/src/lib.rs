@@ -712,18 +712,18 @@
 //!
 //! ```compile_fail,E0308
 //! use verbatim_core_rewrite::{AppOutpost, Peer, Reducer};
-//! use verbatim_protocol::peer::{OutpostTell, RequestNumber};
+//! use verbatim_protocol::peer::{ReaderOutpostTell, RequestNumber};
 //!
-//! fn followed(reducer: &Reducer, follow: RequestNumber, tell: OutpostTell) {
+//! fn followed(reducer: &Reducer, follow: RequestNumber, tell: ReaderOutpostTell) {
 //!     let _ = AppOutpost::follow_event(Peer::Listener, reducer, follow, tell);
 //! }
 //! ```
 //!
 //! ```
 //! use verbatim_core_rewrite::{AppOutpost, Reducer};
-//! use verbatim_protocol::peer::{OutpostTell, ProcessRun, RequestNumber};
+//! use verbatim_protocol::peer::{ReaderOutpostTell, ProcessRun, RequestNumber};
 //!
-//! fn followed(reducer: &Reducer, run: ProcessRun, follow: RequestNumber, tell: OutpostTell) {
+//! fn followed(reducer: &Reducer, run: ProcessRun, follow: RequestNumber, tell: ReaderOutpostTell) {
 //!     let _ = AppOutpost::follow_event(AppOutpost::of(run), reducer, follow, tell);
 //! }
 //! ```

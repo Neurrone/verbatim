@@ -12,7 +12,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Order;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
 use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
-use verbatim_protocol::peer::{BaselineRef, StepFailed, Subject, TextNodeRef, Unanswered};
+use verbatim_protocol::peer::{Baseline, CoreRef, StepFailed, Subject, TextNodeRef, Unanswered};
 
 use super::cx::Cx;
 use super::drain::Drain;
@@ -49,7 +49,7 @@ const CARET_EVENTS: [EventKind; 4] = [
 pub struct CaretStart {
     /// The selection before the key, held in the outpost as NVDA holds the
     /// caret's bookmark.
-    baseline: BaselineRef,
+    baseline: CoreRef<Baseline>,
     /// The caret's line then.
     line: String,
     /// The caret's byte offset in that line.
@@ -62,7 +62,12 @@ impl CaretStart {
     /// The read before the key: the selection `baseline`, the caret's
     /// `line` and its byte `offset` in it, and the key's other `effect`.
     #[must_use]
-    pub const fn new(baseline: BaselineRef, line: String, offset: u32, effect: EffectTest) -> Self {
+    pub const fn new(
+        baseline: CoreRef<Baseline>,
+        line: String,
+        offset: u32,
+        effect: EffectTest,
+    ) -> Self {
         Self {
             baseline,
             line,
@@ -75,14 +80,14 @@ impl CaretStart {
 /// Where a pass found the caret: its selection, held in the outpost, as
 /// NVDA's `newInfo`.
 #[derive(Debug)]
-pub struct CaretAt(BaselineRef);
+pub struct CaretAt(CoreRef<Baseline>);
 
 impl CaretAt {
     /// The caret's point, the start of the selection.
     #[must_use]
     pub fn point(&self) -> Point {
         Point::Baseline {
-            baseline: self.0.clone(),
+            baseline: (&self.0).into(),
             end: SelectionEdge::Start,
         }
     }
@@ -221,7 +226,7 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
     let compare = |plan: &mut FocusPlan, of, end| -> Result<_, GaveUp> {
         let point = plan.point(&caret, of)?;
         let than = Point::Baseline {
-            baseline: start.baseline.clone(),
+            baseline: (&start.baseline).into(),
             end,
         };
         Ok(plan.about_text(|subject| ComparePoints {

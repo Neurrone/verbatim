@@ -7,11 +7,9 @@ use std::collections::BTreeMap;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::step::Found;
-use verbatim_protocol::peer::{
-    Answers, Identity, NotRead, PropertySet, Time, TokenRef, Unanswered,
-};
+use verbatim_protocol::peer::{Answers, Identity, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{OutpostTell, Told, UiaTell};
+use verbatim_protocol::peer::{CoreRef, OutpostTell, Token, Told, UiaTell};
 use verbatim_protocol::peer::{PropertyReads, SetMismatch};
 
 use crate::core::NotSend;
@@ -298,7 +296,7 @@ impl Happened {
 }
 
 /// An event's element, with its identity.
-pub type Element = (TokenRef, Identity);
+pub type Element = (CoreRef<Token>, Identity);
 
 /// What the probe's focus reactions saw, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,8 +1,8 @@
 //! Which object an event or a read is about.
 
 use super::batch::{Known, Malformed};
-use super::ids::NodeRef;
 use super::read::{PropertyReads, Reading};
+use super::reference::ReaderNodeRef;
 use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
@@ -73,7 +73,7 @@ impl Identity {
     /// [`Malformed::Properties`] unless `values` answer its API's property,
     /// and no other's.
     pub(super) fn take(
-        node: &NodeRef,
+        node: &ReaderNodeRef,
         values: &mut PropertyReads,
     ) -> Result<Option<Self>, Malformed> {
         let [runtime_id, held] = Self::PROPERTIES.map(|id| {
@@ -81,12 +81,12 @@ impl Identity {
             place.map(|place| values.0.remove(place).value)
         });
         Ok(match (node, runtime_id, held) {
-            (NodeRef::Uia(_), runtime_id @ Some(_), None) => match Self::read(runtime_id)? {
+            (ReaderNodeRef::Uia(_), runtime_id @ Some(_), None) => match Self::read(runtime_id)? {
                 Some(PropertyValue::RuntimeId(id)) => ElementKey::of(id).map(Self::element),
                 Some(_) => return Err(Malformed::Properties),
                 None => None,
             },
-            (NodeRef::Msaa(_), None, held @ Some(_)) => match Self::read(held)? {
+            (ReaderNodeRef::Msaa(_), None, held @ Some(_)) => match Self::read(held)? {
                 Some(PropertyValue::MsaaAddress(HeldIds { event, held_child })) => {
                     event.map(|ids| {
                         let held_child = Some(held_child);
@@ -96,8 +96,8 @@ impl Identity {
                 Some(_) => return Err(Malformed::Properties),
                 None => None,
             },
-            (NodeRef::Window(_), None, None) => None,
-            (NodeRef::Uia(_) | NodeRef::Msaa(_) | NodeRef::Window(_), _, _) => {
+            (ReaderNodeRef::Window(_), None, None) => None,
+            (ReaderNodeRef::Uia(_) | ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_), _, _) => {
                 return Err(Malformed::Properties);
             }
         })

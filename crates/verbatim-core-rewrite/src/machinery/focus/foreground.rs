@@ -4,7 +4,7 @@ use verbatim_model::Backend;
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{Found, Read as ReadStep};
 use verbatim_protocol::peer::{
-    Identity, MsaaNodeRef, NodeRef, NodeWindow, UiaNodeRef, WindowNodeRef,
+    CoreRef, Identity, MsaaNodeRef, NodeRef, NodeWindow, PlainWindow, UiaNode,
 };
 
 use super::candidate::window_api;
@@ -45,7 +45,7 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
             match window_api(cx, &about, (handle, Some(facts.as_ref()))).await {
                 Ok(backend) => {
                     let subject: Subject<NodeRef> = match backend {
-                        Backend::Uia => Subject::<UiaNodeRef>::window(handle).into(),
+                        Backend::Uia => Subject::<CoreRef<UiaNode>>::window(handle).into(),
                         Backend::Msaa => Subject::<MsaaNodeRef>::window(handle).into(),
                     };
                     (about, subject)
@@ -67,7 +67,7 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
             | FocusWindowRead::Hung(window),
         ) => (
             Thing::plain(),
-            Subject::<WindowNodeRef>::plain(window).into(),
+            Subject::<CoreRef<PlainWindow>>::plain(window).into(),
         ),
         Ok(FocusWindowRead::Gone) => {
             cx.with(false, |shared| {

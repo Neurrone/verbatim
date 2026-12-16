@@ -19,7 +19,7 @@ use verbatim_protocol::peer::batch::Results;
 use verbatim_protocol::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{
-    Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
+    Addressed, Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
     RequestNumber, Spent, ToAssignedOutpost, ToListener,
 };
@@ -122,7 +122,7 @@ impl Pair for FromOutpost {
             number: ask.number,
             deadline: ask.deadline,
             held: ask.held,
-            ask: OutpostAsk::Steps(ask.ask),
+            ask: OutpostAsk::Steps(Addressed::fixture(ask.ask)),
         })
     }
 
@@ -189,7 +189,7 @@ impl Pair for FromListener {
     }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
-        let batch = ListenerBatch::from(ask.ask);
+        let batch = ListenerBatch::from(Addressed::fixture(ask.ask));
         ToListener::Ask(Ask {
             number: ask.number,
             deadline: ask.deadline,

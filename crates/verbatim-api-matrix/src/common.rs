@@ -24,7 +24,9 @@ use verbatim_protocol::peer::batch::{
     ReadText, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd,
 };
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::ids::{BaselineRef, NodeRef, TextNodeRef};
+use verbatim_protocol::peer::reference::{
+    Baseline, NodeRef, ReaderNodeRef, ReaderRef, TextNodeRef,
+};
 use verbatim_protocol::peer::{FromOutpost, PropertyRead};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -276,8 +278,8 @@ pub fn reached(
     let subject = match outcomes.last() {
         Some(StepOutcome::Done(StepDone::Related(nodes))) => match nodes.as_slice() {
             [node] => match &node.node {
-                NodeRef::Uia(element) => Reached::Element(element.clone()),
-                other @ (NodeRef::Msaa(_) | NodeRef::Window(_)) => {
+                ReaderNodeRef::Uia(element) => Reached::Element(element.clone()),
+                other @ (ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_)) => {
                     panic!("{child:?} was reached as {other:?}, not an element")
                 }
             },
@@ -406,7 +408,10 @@ fn desktop_client() -> Reached {
 /// One pass of a caret key's wait on `subject`'s text, as Core's caret job
 /// asks it: the caret, then where the selection's start and end lie against
 /// the selection `from` held before the key, then the caret's line.
-pub fn caret_pass(subject: &dyn Fn() -> Subject<TextNodeRef>, from: &BaselineRef) -> Vec<Op> {
+pub fn caret_pass(
+    subject: &dyn Fn() -> Subject<TextNodeRef>,
+    from: &ReaderRef<Baseline>,
+) -> Vec<Op> {
     let caret_at = |of| Point::Of(StepPlace(0), of);
     let compared = |of, end| {
         Op::from(ComparePoints {
@@ -437,7 +442,7 @@ pub fn caret_pass(subject: &dyn Fn() -> Subject<TextNodeRef>, from: &BaselineRef
 }
 
 /// The baseline a caret step's answer holds.
-pub fn baseline(outcome: &StepOutcome) -> BaselineRef {
+pub fn baseline(outcome: &StepOutcome) -> ReaderRef<Baseline> {
     let StepOutcome::Done(StepDone::Caret(at)) = outcome else {
         panic!("not a caret's answer: {outcome:?}");
     };
@@ -602,7 +607,7 @@ pub const FOLLOW: u64 = 5;
 pub fn node_of(
     run: &mut dyn FnMut(Vec<Op>) -> Vec<StepOutcome>,
     subject: &Reached,
-) -> (NodeRef, Vec<StepOutcome>) {
+) -> (ReaderNodeRef, Vec<StepOutcome>) {
     if let Reached::Element(node) = subject {
         return (node.clone().into(), Vec::new());
     }
@@ -616,11 +621,11 @@ pub fn node_of(
 
 /// The job that finds what a follow of `node`, an element, for the base
 /// group's events registers on.
-pub fn follow(node: &NodeRef) -> Job {
-    let NodeRef::Uia(element) = node else {
+pub fn follow(node: &ReaderNodeRef) -> Job {
+    let ReaderNodeRef::Uia(element) = node else {
         panic!("a follow names an element, not {node:?}");
     };
-    let follow = Follow::of(element, FollowGroup::Base);
+    let follow = Follow::fixture(element, FollowGroup::Base);
     Job::Own(OutpostJob::Open(Opening::new(request(FOLLOW), follow)))
 }
 

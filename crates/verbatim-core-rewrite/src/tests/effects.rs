@@ -168,7 +168,7 @@ impl Rig {
             }
             ToChild::Assigned(ToAssignedOutpost::Ask(mut ask)) => {
                 let asked = match &ask.ask {
-                    OutpostAsk::Steps(batch) => self.steps(batch.steps()),
+                    OutpostAsk::Steps(batch) => self.steps(batch.as_question().steps()),
                     OutpostAsk::Follow(_) => Asked::Follow,
                     OutpostAsk::Ping => Asked::Ping,
                     OutpostAsk::Barrier => Asked::Barrier,

@@ -182,8 +182,8 @@ fn one_question_names_the_elements_of_two_events() {
             let mut plan = Plan::new();
             for element in &elements {
                 plan.add(step::Activate {
-                    subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-                        element.0.clone(),
+                    subject: Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                        &element.0,
                         verbatim_protocol::peer::SubjectSeal::fixture(),
                     )
                     .into(),
@@ -231,7 +231,7 @@ fn a_question_can_mention_another_readers_object() {
             let second = node_of(&mut cx, OTHER).await;
             let which = step::IsOneOf {
                 subject: focus_subject(),
-                candidates: Candidates::Equal(first, vec![second]),
+                candidates: Candidates::Equal((&first).into(), vec![(&second).into()]),
             };
             let _ = cx.ask(&at(OTHER, 1), which).await;
             Ok(())
@@ -255,8 +255,8 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
             let mut plan = Plan::new();
             plan.add(act(&node));
             plan.add(step::Activate {
-                subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-                    elements[0].0.clone(),
+                subject: Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                    &elements[0].0,
                     verbatim_protocol::peer::SubjectSeal::fixture(),
                 )
                 .into(),

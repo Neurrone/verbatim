@@ -183,10 +183,10 @@ enum FromListener {
 
 enum ToUnassignedOutpost { Assign(Assignment), Ping { number: RequestNumber, deadline: Option<Time>, handled: Handled }, Handled(Handled) }
 enum ToAssignedOutpost { Ask(Ask<OutpostAsk>), Cancel(Cancel), HeldView(HeldView) }
-enum OutpostAsk { Steps(Batch<OutpostStep>), Follow(Follow), Ping, Barrier }
+enum OutpostAsk { Steps(Addressed<Batch>), Follow(Addressed<Follow>), Ping, Barrier }
 enum OutpostResult { Steps(Results<OutpostDone>), Pong(Vitals), Idle }
 enum FromOutpost { Answer(Answer<OutpostResult>), Event { follow: RequestNumber, tell: Box<Tell> } }
-struct Follow { node: UiaNodeRef, group: FollowGroup, extra: Option<UiaNodeRef> }
+struct Follow { node: ReaderRef<UiaNode>, group: FollowGroup, extra: Option<ReaderRef<UiaNode>> }
 ```
 
 - An outpost writes `FromOutpost` in both its states, so a `Ping`'s answer written while unassigned and read after Core wrote `Assign` decodes in Core's `Assigned` state too.

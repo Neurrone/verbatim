@@ -21,7 +21,8 @@ use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::{
-    AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, Time, UiaProperty,
+    AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef,
+    Time, UiaProperty,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -173,7 +174,7 @@ impl Reader {
     }
 
     /// Keeps the tree's window, read with no property, and gives its name.
-    pub(super) fn keep_tree(&mut self) -> NodeRef {
+    pub(super) fn keep_tree(&mut self) -> ReaderNodeRef {
         self.script()
             .window(WindowHandle::of::<33>(), facts("SysTreeView32", NOTEPAD));
         place(self.script(), IN_TREE, true);
@@ -201,7 +202,7 @@ impl Reader {
     }
 }
 
-pub(super) fn node(done: &Done) -> NodeRef {
+pub(super) fn node(done: &Done) -> ReaderNodeRef {
     let Done::Read(read) = done else {
         panic!("{done:?}");
     };
@@ -234,7 +235,7 @@ pub(super) fn read(subject: Subject<NodeRef>, set: Vec<PropertyId>) -> Op {
     Op::Read(BatchStep::boxed(Read { subject, set }))
 }
 
-pub(super) fn is_one_of(subject: Subject<NodeRef>, known: NodeRef) -> Op {
+pub(super) fn is_one_of(subject: Subject<NodeRef>, known: ReaderNodeRef) -> Op {
     Op::IsOneOf(BatchStep::boxed(IsOneOf {
         subject,
         candidates: Candidates::Equal(known, Vec::new()),

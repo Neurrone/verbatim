@@ -1,8 +1,7 @@
 # verbatim-names-ids
 
 `#[derive(NamesIds)]`, by which a message is visited for its references to
-readers' objects ([verbatim-model](verbatim-model.md), "The rewrite's
-messages").
+readers' objects ([verbatim-protocol](verbatim-protocol.md)).
 
 It visits every field, and a field whose type does not implement the trait
 does not compile, so a new field cannot be missed. A type that has none says

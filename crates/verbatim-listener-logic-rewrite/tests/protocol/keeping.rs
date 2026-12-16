@@ -1,7 +1,7 @@
 //! The elements and probes a check keeps, and when each is released.
 
 use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::{CancelReason, Checked, EventKind, Kept, Told};
+use verbatim_protocol::peer::{CancelReason, EventKind, ReaderChecked, ReaderKept, ReaderTold};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{CheckedElement, CheckedEvent};
 use verbatim_reader_rules_rewrite::rig::{Given, unopened};
@@ -34,11 +34,11 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     };
     listening.checked(CHECK, pane);
     let told = Expected {
-        element: Told::Element {
+        element: ReaderTold::Element {
             token: token_in(0, PANE),
             runtime_id: pane_id,
         },
-        checked: Checked {
+        checked: ReaderChecked {
             probe: Some(probe(PANE, 0)),
             keyboard_focus: Some(Ok(true)),
             kept: none_kept(),
@@ -72,10 +72,10 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     };
     listening.checked(CHECK, found);
     let told = Expected {
-        checked: Checked {
+        checked: ReaderChecked {
             probe: Some(fresh),
             keyboard_focus: Some(Ok(true)),
-            kept: Kept::from_iter([(token(1), Ok(true))]),
+            kept: ReaderKept::from_iter([(token(1), Ok(true))]),
             worked: job_worked(),
         },
         ..focus_told(&late, KEY, 2, none_kept())
@@ -89,9 +89,9 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
         ..focus_found(&last, "last")
     };
     listening.checked(CHECK, found);
-    let kept = Kept::from_iter([(token(1), Ok(false)), (token(2), Ok(true))]);
+    let kept = ReaderKept::from_iter([(token(1), Ok(false)), (token(2), Ok(true))]);
     let told = Expected {
-        checked: Checked {
+        checked: ReaderChecked {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: Some(Ok(true)),
             kept,
@@ -123,7 +123,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     };
     listening.checked(CHECK, found);
     let told = Expected {
-        checked: Checked {
+        checked: ReaderChecked {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: None,
             kept: none_kept(),
@@ -149,7 +149,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     };
     listening.checked(CHECK, found);
     let told = Expected {
-        element: Told::Element {
+        element: ReaderTold::Element {
             token: token(2),
             runtime_id: other_id,
         },
@@ -170,7 +170,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
         ..focus_found(&last, "last")
     };
     listening.checked(CHECK, found);
-    let kept = Kept::from_iter([(token(0), Ok(true)), (token(1), Ok(false))]);
+    let kept = ReaderKept::from_iter([(token(0), Ok(true)), (token(1), Ok(false))]);
     assert_eq!(listening.did(), [event(focus_told(&last, KEY, 3, kept))]);
 }
 
@@ -199,7 +199,7 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
         ..focus_found(&second, "second")
     };
     listening.checked(CHECK, found);
-    let kept = Kept::from_iter([(token(0), Ok(true))]);
+    let kept = ReaderKept::from_iter([(token(0), Ok(true))]);
     assert_eq!(listening.did(), [event(focus_told(&second, KEY, 1, kept))]);
 }
 

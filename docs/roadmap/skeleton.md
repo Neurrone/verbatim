@@ -26,7 +26,7 @@ Each step comes before what is built on it, and everything that changes what a r
 
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
 2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
-3. The typed protocol: the reference only Core holds, the walk kinds' part 3 with the dialog text walk uncapped, then the focus ancestry as site 1.
+3. The typed protocol: the walk kinds' part 3 with the dialog text walk uncapped, then the focus ancestry as site 1.
 4. Tells and logging: logging's spans, then `Cached` with the one trace id, and `SpeechMark`.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
@@ -63,7 +63,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
  - [ ] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test.
  - [ ] The focus report's ancestors without their values, read through `DumpTree` instead, and its `line` key renamed `ancestry`.
- - [ ] A reference only Core holds, parsed once from the wire's form, with a short design first.
+ - [x] A reference only Core holds, parsed once from the wire's form ([the typed protocol](../design/typed-protocol.md), section 3.1). Built (Claude, 2026-12-16).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The layout's first moves: `verbatim-windows-calls`, Core's features as NVDA's objects, one tree-view rule, WinEvent table and `OBJID` module. Built (Claude, 2026-12-12).
 - [x] The model reduced to names only, with `verbatim-window-classes`. Built: f96037bf6.

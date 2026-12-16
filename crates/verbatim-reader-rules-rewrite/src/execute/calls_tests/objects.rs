@@ -5,7 +5,9 @@ use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::{AppFailure, MsaaNodeRef, NodeRef, Time};
+use verbatim_protocol::peer::{
+    AppFailure, MsaaNodeRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, Time,
+};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::{
@@ -27,7 +29,7 @@ fn a_node_is_sent_under_its_objects_api() {
     let mut reader = Reader::new();
     let tree = reader.keep_tree();
     assert!(
-        matches!(tree, NodeRef::Msaa(MsaaNodeRef::Plain(_))),
+        matches!(tree, ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(_))),
         "{tree:?}"
     );
     reader.fetches_fruit(true);
@@ -44,7 +46,7 @@ fn a_node_is_sent_under_its_objects_api() {
     place(script, IN_TREE, false);
     let folders = Subject::<MsaaNodeRef>::event(client, Redirect::No).into();
     let outcomes = reader.ask(vec![read(fruit(), Vec::new()), read(folders, Vec::new())]);
-    let nodes: Vec<NodeRef> = outcomes
+    let nodes: Vec<ReaderNodeRef> = outcomes
         .iter()
         .map(|outcome| {
             let StepOutcome::Done(done) = outcome else {
@@ -57,8 +59,8 @@ fn a_node_is_sent_under_its_objects_api() {
         matches!(
             nodes.as_slice(),
             [
-                NodeRef::Msaa(MsaaNodeRef::Plain(_)),
-                NodeRef::Msaa(MsaaNodeRef::Ia2(_))
+                ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(_)),
+                ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(_))
             ]
         ),
         "{nodes:?}"

@@ -4,9 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_protocol::peer::{
-    Ia2NodeRef, Id, Keeper, MsaaNodeRef, NodeRef, PlainMsaaNodeRef, UiaNodeRef, WindowNodeRef,
-};
+use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
 
 use crate::crew::WorkerId;
@@ -286,7 +284,7 @@ impl<P: Apis> Arena<P> {
     /// of another kind is [`NotHeld::WrongKind`], which only a defect asks.
     pub(crate) fn node(
         &self,
-        node: &NodeRef,
+        node: &ReaderNodeRef,
         names: &Names<P::Element>,
     ) -> Result<HeldObject<P>, NotHeld> {
         let held = self.object(node.id(), names)?;
@@ -340,17 +338,19 @@ impl<P: Apis> Arena<P> {
 /// reference and never asks. A window's own MSAA object, not fetched, is a
 /// plain MSAA node: whether it is `IAccessible2` is asked only as it is
 /// fetched.
-pub(crate) fn reference<P: Apis>(held: &HeldObject<P>) -> fn(Id, Option<NodeWindow>) -> NodeRef {
+pub(crate) fn reference<P: Apis>(
+    held: &HeldObject<P>,
+) -> fn(Id, Option<NodeWindow>) -> ReaderNodeRef {
     match held {
         HeldObject::Node(node) => match node.object() {
-            Object::Uia(_) => |id, window| NodeRef::Uia(UiaNodeRef::sent(id, window)),
-            Object::Msaa(object) if object.is_ia2() => {
-                |id, window| NodeRef::Msaa(MsaaNodeRef::Ia2(Ia2NodeRef::sent(id, window)))
-            }
+            Object::Uia(_) => |id, window| ReaderNodeRef::Uia(ReaderRef::sent(id, window)),
+            Object::Msaa(object) if object.is_ia2() => |id, window| {
+                ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(ReaderRef::sent(id, window)))
+            },
             Object::Msaa(_) => plain_msaa,
         },
         HeldObject::Window(_) => plain_msaa,
-        HeldObject::Plain(_) => |id, window| NodeRef::Window(WindowNodeRef::sent(id, window)),
+        HeldObject::Plain(_) => |id, window| ReaderNodeRef::Window(ReaderRef::sent(id, window)),
     }
 }
 
@@ -364,24 +364,24 @@ pub(crate) fn api<P: Apis>(node: &Node<P>) -> NodeApi {
 }
 
 /// A plain MSAA node's reference.
-fn plain_msaa(id: Id, window: Option<NodeWindow>) -> NodeRef {
-    NodeRef::Msaa(MsaaNodeRef::Plain(PlainMsaaNodeRef::sent(id, window)))
+fn plain_msaa(id: Id, window: Option<NodeWindow>) -> ReaderNodeRef {
+    ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(ReaderRef::sent(id, window)))
 }
 
 /// Whether two references name nodes of one API.
-const fn same_api(one: &NodeRef, other: &NodeRef) -> bool {
+const fn same_api(one: &ReaderNodeRef, other: &ReaderNodeRef) -> bool {
     matches!(
         (one, other),
-        (NodeRef::Uia(_), NodeRef::Uia(_))
+        (ReaderNodeRef::Uia(_), ReaderNodeRef::Uia(_))
             | (
-                NodeRef::Msaa(MsaaNodeRef::Plain(_)),
-                NodeRef::Msaa(MsaaNodeRef::Plain(_))
+                ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(_)),
+                ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(_))
             )
             | (
-                NodeRef::Msaa(MsaaNodeRef::Ia2(_)),
-                NodeRef::Msaa(MsaaNodeRef::Ia2(_))
+                ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(_)),
+                ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(_))
             )
-            | (NodeRef::Window(_), NodeRef::Window(_))
+            | (ReaderNodeRef::Window(_), ReaderNodeRef::Window(_))
     )
 }
 

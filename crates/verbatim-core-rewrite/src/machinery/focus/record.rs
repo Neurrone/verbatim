@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::iter;
 
 use verbatim_model::{Role, UtteranceId};
-use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, Object, PeerGeneration, ServedBy};
+use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, PeerGeneration, ServedBy};
 
 use super::WatchPump;
 use crate::core::{Core, NotSend};
@@ -484,7 +484,7 @@ impl Focus {
     /// The reader of the committed focus's node.
     pub(in crate::machinery) fn reader(&self) -> Option<PeerGeneration> {
         let node = self.node()?;
-        Some(node.open(&SEAL).node.object()?.of())
+        Some(node.open(&SEAL).node.object().of())
     }
 
     /// Whether the live ancestry holds a reference of the reader `run`: its
@@ -493,7 +493,7 @@ impl Focus {
         let Now::Live(live) = &self.now else {
             return false;
         };
-        let of = |node: &NodeRef| node.object().map(Object::of) == Some(run);
+        let of = |node: &NodeRef| node.object().of() == run;
         let focus = match &live.reach {
             Reach::Watched { node, .. } => of(node),
             Reach::Unfound => false,

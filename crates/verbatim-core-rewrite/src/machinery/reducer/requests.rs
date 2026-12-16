@@ -12,8 +12,8 @@ use super::inputs::Effect;
 use super::launches::EndedBy;
 use super::{Readiness, Shared};
 use crate::machinery::links::{
-    self, Asking, Child, ChildState, Delivered, Ending, GenerationRecord, Halt, MOST_HELD, Names,
-    Out, Owner, Pair, Paired, Peer, Posed, Replied, Unsent,
+    Asking, Child, ChildState, Deliver, Delivered, Ending, GenerationRecord, Halt, MOST_HELD, Out,
+    Owner, Pair, Paired, Peer, Posed, Replied, Unsent,
 };
 use crate::machinery::thing::Reader;
 use crate::machinery::tickets::{Awaited, Timed};
@@ -83,9 +83,9 @@ impl Shared {
     ) {
         match out.owner {
             Owner::Front(deliver, turn) => {
-                let probes = answer_probes(&ending);
-                let malformed = deliver(ending).malformed;
-                self.write_answered(probes, malformed);
+                let (delivered, probes) = self.parse(deliver, (from, out.program), ending);
+                let malformed = delivered.malformed;
+                self.core.verdicts.write(probes, self.core.now);
                 self.refused(from, malformed);
                 let mut turn = turn.borrow_mut();
                 if let Some(answered) = turn.run.waits.answered() {
@@ -97,9 +97,11 @@ impl Shared {
                 self.spoiled(trace, counted);
             }
             Owner::Call(deliver) => {
-                let probes = answer_probes(&ending);
-                let Delivered { outcome, malformed } = deliver(ending);
-                self.write_answered(probes, malformed);
+                let (Delivered { outcome, malformed }, probes) =
+                    self.parse(deliver, (from, out.program), ending);
+                // Before the request's job resumes, whether or not the job
+                // reads them.
+                self.core.verdicts.write(probes, self.core.now);
                 self.refused(from, malformed);
                 let cause = self.own_cause();
                 self.result(Awaited::Request(number), outcome, cause);
@@ -137,20 +139,41 @@ impl Shared {
                 self.barrier_ended(reader, answered);
             }
             Owner::Control(deliver) => {
-                let Delivered { outcome, malformed } = deliver(ending);
+                let (Delivered { outcome, malformed }, _) =
+                    self.parse(deliver, (from, out.program), ending);
                 self.refused(from, malformed);
                 self.effects.push(Effect::Answer(outcome));
             }
         }
     }
 
-    /// Writes the probes of an answer that reached its request, before the
-    /// request's job resumes, whether or not the job reads them; an answer
-    /// that did not parse writes none.
-    fn write_answered(&mut self, probes: Vec<Probe>, malformed: Option<Malformed>) {
-        if malformed.is_none() {
-            self.core.verdicts.write(probes, self.core.now);
-        }
+    /// Has `deliver` parse what the request of the program `program` ended
+    /// with, the references in its steps' results held as the objects of
+    /// the peer that answered, `from`, with the probes the answer says were
+    /// made: none of one that did not parse.
+    fn parse<T>(
+        &mut self,
+        deliver: Deliver<T>,
+        (from, program): (Option<PeerGeneration>, Option<ProcessKey>),
+        ending: Ending,
+    ) -> (Delivered<T>, Vec<Probe>) {
+        let halt = match (ending, from) {
+            (Ok(Replied::Steps(results)), Some(from)) => {
+                if let Some(linked) = self.core.links.linked(from) {
+                    let probes = results.probes();
+                    let delivered = deliver(Ok((results, linked.objects.holding(program))));
+                    let parsed = delivered.malformed.is_none();
+                    return (delivered, if parsed { probes } else { Vec::new() });
+                }
+                self.log(Decision::Defect(Defect::NoLink(from)));
+                Unanswered::Malformed.into()
+            }
+            // No result of another kind answers steps, and none comes of no
+            // peer.
+            (Ok(Replied::Pong(_) | Replied::Idle | Replied::Steps(_)), _) => Halt::Refused,
+            (Err(halt), _) => halt,
+        };
+        (deliver(Err(halt)), Vec::new())
     }
 
     fn refused(&mut self, from: Option<PeerGeneration>, malformed: Option<Malformed>) {
@@ -204,21 +227,27 @@ impl Shared {
         owner: impl FnOnce(T) -> Owner,
     ) {
         let run = self.run_of(reader);
+        let peer = run
+            .as_ref()
+            .ok()
+            .and_then(|(run, _)| Some(self.core.links.child(*run)?.0));
+        let mut names = Vec::new();
         let asked = run.map_err(NotAsked::Unanswered).and_then(|(to, pair)| {
-            let asking =
-                links::batch(posed.asked, &posed.names, to).map_err(NotAsked::Malformed)?;
+            let question = posed.asked.map_err(NotAsked::Malformed)?;
+            let (asking, taken) = question.to(to);
+            if taken.unheld {
+                let unheld = Defect::Unheld(posed.number);
+                self.log_traced(traced, Decision::Defect(unheld));
+            }
+            names = taken.holds;
             Ok((to, pair.ask(asking)))
         });
-        let run = run.ok().map(|(run, _)| run);
-        let named = posed.names.iter().flatten();
-        let mut own = named.filter(|object| Some(object.of()) == run);
-        let window = own.clone().find_map(|object| object.window().cloned());
-        let peer = run.and_then(|run| Some(self.core.links.child(run)?.0));
+        let window = names.iter().find_map(|object| object.window().cloned());
         let program = peer.and_then(Peer::program);
-        let program = program.or_else(|| own.next()?.program());
+        let program = program.or_else(|| names.first()?.program());
         let mut out = Out {
             owner: owner(posed.deliver),
-            _names: posed.names,
+            _names: names,
             program,
             // A plain window is read with no call into its application, so
             // no hang check judges it.
@@ -277,7 +306,7 @@ impl Shared {
             ask,
             out: Out {
                 owner,
-                _names: Names::new(),
+                _names: Vec::new(),
                 program: None,
                 window: None,
                 sent: self.core.now,
@@ -359,8 +388,8 @@ pub(super) fn held(
     linked: &mut GenerationRecord,
     effects: &mut Vec<Effect>,
 ) -> HeldView {
-    linked.brought.retain(|object| object.strong_count() > 0);
-    let ids = linked.held();
+    linked.objects.prune();
+    let ids = linked.objects.ids();
     let handled = linked.counted.through();
     let many = !u32::try_from(ids.len()).is_ok_and(|held| held <= MOST_HELD);
     if many && !std::mem::replace(&mut linked.crowded, true) {
@@ -398,13 +427,4 @@ enum NotAsked {
     Unanswered(Unanswered),
     /// It breaks this rule of the protocol.
     Malformed(Malformed),
-}
-
-/// Every provider probe an answer `ending` carries.
-fn answer_probes(ending: &Ending) -> Vec<Probe> {
-    match ending {
-        Ok(Replied::Steps(results)) => results.probes(),
-        Ok(Replied::Pong(_) | Replied::Idle)
-        | Err(Halt::Ended | Halt::Refused | Halt::Unanswered(_) | Halt::Withdrawn) => Vec::new(),
-    }
 }

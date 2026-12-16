@@ -24,18 +24,21 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
 "The protocol". Three things are worth knowing to read the code:
 
 - An object a reader keeps has an `Id` that the reader gives it and never uses
-  again. A reference names one, and its type says what it names (`ids.rs`):
-  a node is a `NodeRef`, whose variant is its object's API, `Uia(UiaNodeRef)`,
-  `Msaa(MsaaNodeRef)`, which is `Plain(PlainMsaaNodeRef)` or
-  `Ia2(Ia2NodeRef)`, or `Window(WindowNodeRef)` for a plain window; an
-  event's element is a `TokenRef`, a place in a text an `AnchorRef`, a
-  caret's selection a `BaselineRef`. `ActionNodeRef` is a node an action may
-  name, and `TextNodeRef` an element whose text is read. Each leaf wraps one
-  private reference, and only a reader makes one, through `Sent::sent`
-  (Core's use is refused by `xtask/src/sealing.rs`); Core reads a node's API
-  off its variant and never asks. As it travels it is the id and the
-  nearest window under its API's tag; `Answer::parse` makes it Core's own,
-  whose copies share one record of the object. A node read's identity is
+  again. A reference names one, and is one of two types (`reference.rs`),
+  each typed by the kind of object it names, such as `UiaNode`, `Token` or
+  `Anchor`: `ReaderRef<T>` in a message, the id and the nearest window, and
+  `CoreRef<T>` as Core holds it, whose copies share one record of the object
+  (`object()`) and which has no wire form. `IntoCore` makes the second from
+  the first, the only way to one, through a `Holding` of the run's
+  `HeldObjects`, which lists what Core still holds. A question goes the other
+  way: it holds what Core holds until `Addressed::to` turns it to one run of
+  a reader, and a message takes only an `Addressed` question. A node is a
+  `NodeRef`, whose variant is its object's API, which Core reads off it and
+  never asks; `ActionNodeRef` is a node an action may name, and
+  `TextNodeRef` an element whose text is read. Where a message and Core have
+  each a version of a type, the message's begins with `Reader`:
+  `ReaderNodeRef`, `ReaderCaretAt` (`text_answers.rs`), `ReaderTold`
+  (`tell.rs`, Core's in `tell/held.rs`). A node read's identity is
   taken from its reference's API alone (`Identity::take`): an element's
   runtime id, an MSAA object's address. `Checked.kept` says which of the
   earlier elements has the focus, and is read only through `Kept::of`.
@@ -54,16 +57,17 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   examples on `BatchStep` and `IsOneOf`'s `Candidates` (at least one node)
   pin these.
 - A step's subject is a `Subject<R>` (`subject.rs`), typed by the reference
-  type its slot takes: node steps take `Subject<NodeRef>`, `Activate` and
+  type its slot takes, as Core holds it (`Slot::Reader` is its form in the
+  message): node steps take `Subject<NodeRef>`, `Activate` and
   `TakeFocus` `Subject<ActionNodeRef>`, and the text steps
   `Subject<TextNodeRef>`. Its form is private, so a subject is made only by
   a constructor of a type that has that form: a node (`From<&R>`), an
   earlier step's answer (`Subject::earlier`, from an `Earlier<R>` that
   `Plan::earlier` or `Plan::item` gives of a step answering nodes of `R`),
   and the sealed forms, an event's element, a UI Automation window and the
-  program's focus on `Subject<UiaNodeRef>`, an MSAA event's object and an
+  program's focus on `Subject<CoreRef<UiaNode>>`, an MSAA event's object and an
   MSAA window on `Subject<MsaaNodeRef>`, and a plain window on
-  `Subject<WindowNodeRef>`, each sealed by the `SubjectSeal` only the batch's
+  `Subject<CoreRef<PlainWindow>>`, each sealed by the `SubjectSeal` only the batch's
   constructors hold. A subject widens to a wider slot's (`From`), never the
   other way, and is read through `Subject::named`. Each type lists the
   sealed forms it takes (`Slot::FORMS`), so a subject in a form its slot
@@ -110,10 +114,8 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   its `or_empty`. A `PropertySet` parses `PropertyReads`, refusing
   (`SetMismatch`) a missing, repeated, unasked or mistyped property, and
   keeps each field's `Result`.
-- A tell is one of the listener's `ListenerTell` (a `WinEventTell`, a
-  `UiaFocusTell`, another UI Automation event with its `Checked`, or a
-  `HungTell`) or an outpost's `OutpostTell` (a `UiaTell`, a `TerminalTell`
-  or a `HungTell`), so a reader writes only its own kinds (`tell.rs`). A
+- A tell is one of the listener's `ListenerTell` or an outpost's
+  `ReaderOutpostTell`, whose variants are the kinds each tells, so a reader writes only its own kinds (`tell.rs`). A
   `WinEventTell` is the hook's own arguments: its `WinEvent`, whose
   `DesktopSwitch` carries the input desktop's opening, its ids, its thread
   (`EventThread`, `NotReported` for Windows' 0) and time; it names no
@@ -145,7 +147,7 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   `NotResponding` or `Ended`. `Ping`, `Barrier` and an outpost's
   `Follow` are asks of their own, not steps: a follow is a standing ask, whose
   events name it and whose one answer is its ending. It names UI Automation
-  elements alone (`UiaNodeRef`), since the listener hears MSAA objects'
+  elements alone (`ReaderRef<UiaNode>`), since the listener hears MSAA objects'
   events. A `ListenerBatch` is a
   batch with no step only an outpost runs (`WaitForCaret`).
 - Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id

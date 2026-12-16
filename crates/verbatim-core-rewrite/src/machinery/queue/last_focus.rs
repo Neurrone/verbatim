@@ -7,7 +7,7 @@
 
 use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::{Identity, Kept, PeerGeneration, TokenRef};
+use verbatim_protocol::peer::{CoreRef, Identity, Kept, PeerGeneration, Token};
 
 use crate::features::CaretRead;
 use crate::machinery::failure::OrEmpty as _;
@@ -24,7 +24,7 @@ pub(crate) struct LastQueuedFocus(Option<(QueuedFocus, FocusCommit)>);
 pub(crate) enum QueuedFocus {
     /// A UI Automation focus, by the listener's token.
     Element {
-        token: TokenRef,
+        token: CoreRef<Token>,
         root: WindowHandle,
         caret: CaretTarget,
     },
@@ -112,9 +112,7 @@ impl LastQueuedFocus {
     /// names an ended generation's id.
     pub(crate) fn listener_ended(&mut self, generation: PeerGeneration) {
         if let Some(QueuedFocus::Element { token, .. }) = self.focus()
-            && token
-                .object()
-                .is_some_and(|object| object.of() == generation)
+            && token.object().of() == generation
         {
             self.0 = None;
         }

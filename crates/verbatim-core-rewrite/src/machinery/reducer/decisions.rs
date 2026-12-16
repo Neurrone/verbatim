@@ -359,6 +359,13 @@ pub enum Defect {
     Plan(PlanFault),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
+    /// This request named an object by a reader's own id, which nothing says
+    /// whose it is, and not by what Core holds; it was asked as of one
+    /// nowhere.
+    Unheld(RequestNumber),
+    /// This child's message was taken with no record of what Core holds of
+    /// its objects; it was dropped.
+    NoLink(PeerGeneration),
     /// This child found a message of Core's malformed.
     WroteMalformed(PeerGeneration),
     /// This child did not exit within the bound after it was ended.

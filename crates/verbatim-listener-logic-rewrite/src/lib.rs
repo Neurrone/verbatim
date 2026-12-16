@@ -34,9 +34,9 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
-    Answer, Ask, CancelReason, Checked, EventKind, FromListener, HungTell, ListenerAsk,
-    ListenerResult, ListenerTell, Outcome as Ending, ProcessKey, RequestNumber, Spent, Time,
-    ToListener, Told, UiaFocusTell, UiaTell, WinEventTell, Worked,
+    Answer, Ask, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
+    ListenerTell, Outcome as Ending, ProcessKey, ReaderChecked, ReaderTold, ReaderUiaFocusTell,
+    ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell, Worked,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
@@ -483,7 +483,7 @@ impl<E: Clone + Debug> Listener<E> {
         let kept = kept.into_iter();
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
         let kept = kept.collect();
-        let checked = Checked {
+        let checked = ReaderChecked {
             probe,
             keyboard_focus,
             kept,
@@ -493,12 +493,12 @@ impl<E: Clone + Debug> Listener<E> {
         let About {
             said, at, cached, ..
         } = about;
-        let tell: Box<dyn FnOnce(Told) -> FromListener> = match said {
+        let tell: Box<dyn FnOnce(ReaderTold) -> FromListener> = match said {
             // NVDA's focus handler takes no focus outside a window it found
             // (`UIAHandler/__init__.py` 874 to 958), nor does Core.
             Said::Focus => match window {
                 Ok(Some(window)) => Box::new(move |element| {
-                    let tell = UiaFocusTell {
+                    let tell = ReaderUiaFocusTell {
                         element,
                         cached,
                         window,
@@ -515,7 +515,7 @@ impl<E: Clone + Debug> Listener<E> {
                 }
             },
             Said::Uia(event) => Box::new(move |element| {
-                let tell = UiaTell {
+                let tell = ReaderUiaTell {
                     event,
                     element,
                     cached,
@@ -536,12 +536,13 @@ impl<E: Clone + Debug> Listener<E> {
         match element {
             Ok(lent) => {
                 let kept = self.reader.ids.keep(reading, lent, runtime_id.clone());
-                self.reader
-                    .send_kept(kept, |token| tell(Told::Element { token, runtime_id }));
+                self.reader.send_kept(kept, |token| {
+                    tell(ReaderTold::Element { token, runtime_id })
+                });
             }
             Err(element) => {
                 self.reader.crew.release(slot, vec![element]);
-                self.reader.send(tell(Told::Followed { runtime_id }));
+                self.reader.send(tell(ReaderTold::Followed { runtime_id }));
             }
         }
     }

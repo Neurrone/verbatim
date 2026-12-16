@@ -23,7 +23,7 @@ use crate::common::{Driver, Job, OnWorker, Outcome};
 use verbatim_protocol::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::ids::NamesIds;
-use verbatim_protocol::peer::ids::{NodeRef, TextNodeRef};
+use verbatim_protocol::peer::reference::{ReaderNodeRef, TextNodeRef};
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::platform::Abandoned;
 use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};
@@ -343,8 +343,8 @@ fn checked(
     let node = match kept.last() {
         Some(StepOutcome::Done(Done::Related(nodes))) => match nodes.as_slice() {
             [node] => match &node.node {
-                NodeRef::Uia(element) => element.clone(),
-                other @ (NodeRef::Msaa(_) | NodeRef::Window(_)) => {
+                ReaderNodeRef::Uia(element) => element.clone(),
+                other @ (ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_)) => {
                     panic!("the text field was reached as {other:?}")
                 }
             },

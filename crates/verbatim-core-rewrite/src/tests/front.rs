@@ -1,6 +1,8 @@
 //! What becomes of a wait as the user leaves its window, and of the calls in
 //! the way of a newer one.
 
+mod by_program;
+
 use crate::Drain;
 use crate::commands::Pressed;
 use std::time::Duration;
@@ -11,9 +13,9 @@ use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
-use verbatim_protocol::peer::{ListenerTell, UiaEvent, UiaTell};
+use verbatim_protocol::peer::{ListenerTell, ReaderUiaTell, UiaEvent};
 use verbatim_protocol::peer::{
-    NotRead, Outcome, Plan, ProcessKey, RequestNumber, Told, Unanswered, fixtures, step,
+    NotRead, Outcome, Plan, ProcessKey, ReaderTold, RequestNumber, Unanswered, fixtures, step,
 };
 
 use super::effects::{at, just_under, plan};
@@ -766,9 +768,9 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 
 /// The listener tells of an element of `program` in window `window`.
 fn hears(rig: &mut Rig, program: u32, window: u64) {
-    let tell = UiaTell {
+    let tell = ReaderUiaTell {
         process: ProcessKey::Run(super::rig::run(program)),
-        element: Told::Element {
+        element: ReaderTold::Element {
             token: fixtures::sent(window, window),
             runtime_id: fixtures::element_key(&[42]),
         },
@@ -784,8 +786,8 @@ fn asks_of(rig: &mut Rig, which: usize) {
         rig.probe(move |mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[which].0;
-            let subject = Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-                element.clone(),
+            let subject = Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                element,
                 verbatim_protocol::peer::SubjectSeal::fixture(),
             )
             .into();
@@ -802,8 +804,8 @@ fn calls_of(rig: &mut Rig) {
         rig.does(|cx| {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[0].0;
-            let subject = Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-                element.clone(),
+            let subject = Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                element,
                 verbatim_protocol::peer::SubjectSeal::fixture(),
             )
             .into();
@@ -977,8 +979,8 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
         rig.probe(|mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[1].0;
-            let subject = Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
-                element.clone(),
+            let subject = Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                element,
                 verbatim_protocol::peer::SubjectSeal::fixture(),
             )
             .into();

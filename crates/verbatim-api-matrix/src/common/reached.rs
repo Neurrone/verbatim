@@ -2,7 +2,7 @@
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::batch::{Earlier, Redirect, StepPlace, Subject};
-use verbatim_protocol::peer::ids::{MsaaNodeRef, NodeRef, TextNodeRef, UiaNodeRef};
+use verbatim_protocol::peer::reference::{MsaaNodeRef, NodeRef, ReaderRef, TextNodeRef, UiaNode};
 
 /// How a step names a child the matrix reached: under UI Automation the
 /// first node an earlier list step answered, or the element the worker
@@ -14,7 +14,7 @@ pub enum Reached {
     /// The first node of the answer of the step at this place.
     Item(StepPlace),
     /// An element the worker keeps.
-    Element(UiaNodeRef),
+    Element(ReaderRef<UiaNode>),
     /// An MSAA object, by its ids.
     Object(MsaaIds),
 }
@@ -39,7 +39,7 @@ impl From<Reached> for Subject<NodeRef> {
     fn from(reached: Reached) -> Self {
         match reached {
             Reached::Item(place) => Self::earlier(Earlier::fixture(place, Some(0))),
-            Reached::Element(node) => Subject::<UiaNodeRef>::from(&node).into(),
+            Reached::Element(node) => Subject::<TextNodeRef>::from(&node).into(),
             Reached::Object(ids) => Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
         }
     }

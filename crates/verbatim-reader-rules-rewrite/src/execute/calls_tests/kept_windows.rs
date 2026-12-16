@@ -168,7 +168,7 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     let outcomes = reader.ask(vec![is_one_of(client, tree.clone())]);
     assert_eq!(format!("{outcomes:?}"), "[Done(IsOneOf(None))]");
     place(reader.script(), (TREE, "SysTreeView32", REUSER), true);
-    let outcomes = reader.ask(vec![read(Subject::node(tree), Vec::new())]);
+    let outcomes = reader.ask(vec![read(Subject::from(&tree), Vec::new())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
 }
 

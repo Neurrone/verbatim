@@ -11,10 +11,10 @@ use super::batch::{
 };
 use super::failure::StepFailed;
 use super::identity::Identity;
-use super::ids::NodeRef;
 use super::program::NodeWindow;
 use super::properties::{NodeApi, ReadSet};
 use super::read::{PropertyRead, PropertyReads, answers_in_order};
+use super::reference::{Holding, IntoCore as _, NodeRef};
 use super::set::PropertySet;
 use verbatim_model::ActionName;
 use verbatim_model::objects::Probe;
@@ -36,6 +36,7 @@ pub(super) mod sealed {
 /// opens the desktop's watch:
 ///
 /// ```compile_fail
+/// use verbatim_protocol::peer::Holding;
 /// use verbatim_protocol::peer::batch::{Done, Malformed, Op};
 /// use verbatim_protocol::peer::step::Step;
 ///
@@ -49,7 +50,7 @@ pub(super) mod sealed {
 ///         self.0
 ///     }
 ///
-///     fn parse(_done: Done) -> Result<(), Malformed> {
+///     fn parse(_done: Done, _by: &mut Holding<'_>) -> Result<(), Malformed> {
 ///         Ok(())
 ///     }
 /// }
@@ -64,12 +65,12 @@ pub trait Step: Sized + sealed::Sealed {
     /// The step as it travels, run when `when` holds.
     fn op(self, when: Option<Self::Condition>) -> Op;
 
-    /// Its answer, parsed once.
+    /// Its answer, parsed once, its references held by `by`.
     ///
     /// # Errors
     ///
     /// [`Malformed`] when `done` is not an answer to it.
-    fn parse(done: Done) -> Result<Self::Answer, Malformed>;
+    fn parse(done: Done, by: &mut Holding<'_>) -> Result<Self::Answer, Malformed>;
 
     /// Its answer when its condition does not hold; `None` for a step with
     /// no condition.
@@ -116,8 +117,8 @@ impl<S: Step> Step for If<S> {
         self.0.op(when)
     }
 
-    fn parse(done: Done) -> Result<Option<S::Answer>, Malformed> {
-        S::parse(done).map(Some)
+    fn parse(done: Done, by: &mut Holding<'_>) -> Result<Option<S::Answer>, Malformed> {
+        S::parse(done, by).map(Some)
     }
 
     fn skipped() -> Option<Option<S::Answer>> {
@@ -125,48 +126,59 @@ impl<S: Step> Step for If<S> {
     }
 }
 
-/// Implements [`Step`] for the steps that travel as they are written.
+/// Implements [`Step`] for the steps that travel as they are written: those
+/// in `as_is`, whose answer Core takes as it comes, and those in `turned`,
+/// whose answer's references Core then holds.
 macro_rules! plain {
-    ($($step:ident => $answer:ty),+ $(,)?) => {
-        $(
-            impl sealed::Sealed for $step {}
+    (
+        as_is { $($step:ident => $answer:ty,)+ }
+        turned { $($turned:ident => $core:ty,)+ }
+    ) => {
+        $( plain!(@step $step => $answer, |answer, _by| answer); )+
+        $( plain!(@step $turned => $core, |answer, by| answer.into_core(by)); )+
+    };
+    (@step $step:ident => $answer:ty, |$done:ident, $by:ident| $take:expr) => {
+        impl sealed::Sealed for $step {}
 
-            impl Step for $step {
-                type Answer = $answer;
-                type Condition = <$step as Conditioned>::Condition;
+        impl Step for $step {
+            type Answer = $answer;
+            type Condition = <$step as Conditioned>::Condition;
 
-                fn op(self, when: Option<Self::Condition>) -> Op {
-                    BatchStep { step: self, when }.into()
-                }
+            fn op(self, when: Option<Self::Condition>) -> Op {
+                BatchStep { step: self, when }.into()
+            }
 
-                fn parse(done: Done) -> Result<$answer, Malformed> {
-                    match done {
-                        Done::$step(answer) => Ok(answer),
-                        _ => Err(Malformed::Kind),
-                    }
+            fn parse(done: Done, $by: &mut Holding<'_>) -> Result<$answer, Malformed> {
+                match done {
+                    Done::$step($done) => Ok($take),
+                    _ => Err(Malformed::Kind),
                 }
             }
-        )+
+        }
     };
 }
 
 plain! {
-    Test => Tested,
-    IsOneOf => Option<u32>,
-    Activate => Option<ActionName>,
-    TakeFocus => (),
-    Caret => CaretAt,
-    ReadText => Chunks,
-    ReadRange => batch::RangeText,
-    CompareSelection => verbatim_model::SelectionDifference,
-    Select => super::message::Time,
-    Locate => batch::Located,
-    MoveBySentence => SentenceMoved,
-    Visible => VisibleText,
-    Move => Moved,
-    FindText => Vec<batch::FoundText>,
-    ReadColours => Vec<Vec<verbatim_model::TerminalColourRun>>,
-    ComparePoints => Order,
+    as_is {
+        Test => Tested,
+        IsOneOf => Option<u32>,
+        Activate => Option<ActionName>,
+        TakeFocus => (),
+        ReadRange => batch::RangeText,
+        CompareSelection => verbatim_model::SelectionDifference,
+        Select => super::message::Time,
+        Locate => batch::Located,
+        FindText => Vec<batch::FoundText>,
+        ReadColours => Vec<Vec<verbatim_model::TerminalColourRun>>,
+        ComparePoints => Order,
+    }
+    turned {
+        Caret => CaretAt,
+        ReadText => Chunks,
+        MoveBySentence => SentenceMoved,
+        Visible => VisibleText,
+        Move => Moved,
+    }
 }
 
 /// The object whose properties the set `S` reads.
@@ -207,8 +219,8 @@ impl<S: PropertySet> Step for Read<S> {
         BatchStep { step, when }.into()
     }
 
-    fn parse(done: Done) -> Result<S, Malformed> {
-        ReadNode::<S>::parse(done).map(|found| found.read)
+    fn parse(done: Done, by: &mut Holding<'_>) -> Result<S, Malformed> {
+        ReadNode::<S>::parse(done, by).map(|found| found.read)
     }
 }
 
@@ -226,9 +238,9 @@ impl<S: PropertySet> Step for ReadNode<S> {
         self.0.op(when)
     }
 
-    fn parse(done: Done) -> Result<Found<S>, Malformed> {
+    fn parse(done: Done, by: &mut Holding<'_>) -> Result<Found<S>, Malformed> {
         match done {
-            Done::Read(read) => Found::parse(read),
+            Done::Read(read) => Found::parse(read, by),
             Done::Test(_)
             | Done::Related(_)
             | Done::Ancestors(_)
@@ -274,8 +286,8 @@ pub struct Found<S, N = NodeRef> {
 impl<S: PropertySet> Found<S> {
     /// The node `read` answers, its properties those the set asks of a
     /// node of its API: one its API has no read for was not asked, and is
-    /// none to the set.
-    fn parse(mut read: NodeRead) -> Result<Self, Malformed> {
+    /// none to the set. Core holds its node only once the rest is right.
+    fn parse(mut read: NodeRead, by: &mut Holding<'_>) -> Result<Self, Malformed> {
         let identity = Identity::take(&read.node, &mut read.values)?;
         let api = NodeApi::of(&read.node);
         let asked = ReadSet::of(S::PROPERTIES).asked_of(api);
@@ -296,11 +308,12 @@ impl<S: PropertySet> Found<S> {
             };
             answers.push(PropertyRead { id, value });
         }
+        let set = S::parse(PropertyReads(answers)).map_err(|_mismatch| Malformed::Properties)?;
         Ok(Self {
-            node: read.node,
+            node: read.node.into_core(by),
             window: read.window,
             identity,
-            read: S::parse(PropertyReads(answers)).map_err(|_mismatch| Malformed::Properties)?,
+            read: set,
         })
     }
 }
@@ -323,7 +336,7 @@ macro_rules! walks {
         $(#[$doc:meta])*
         $step:ident { $( $(#[$field_doc:meta])* $field:ident : $type:ty ),+ $(,)? }
         $(sent { $($sent:ident),+ })?
-        => $answer:ty, |$done:ident| $parse:expr
+        => $answer:ty, |$done:ident, $by:ident| $parse:expr
     );+ $(;)?) => {
         $(
             $(#[$doc])*
@@ -356,7 +369,7 @@ macro_rules! walks {
                     BatchStep { step, when }.into()
                 }
 
-                fn parse(done: Done) -> Result<$answer, Malformed> {
+                fn parse(done: Done, $by: &mut Holding<'_>) -> Result<$answer, Malformed> {
                     match done {
                         Done::$step($done) => $parse,
                         _ => Err(Malformed::Kind),
@@ -372,7 +385,9 @@ walks! {
     Related {
         /// Which way.
         relation: batch::Relation,
-    } => Vec<Found<S>>, |nodes| nodes.into_iter().map(Found::parse).collect();
+    } => Vec<Found<S>>, |nodes, by| {
+        nodes.into_iter().map(|node| Found::parse(node, by)).collect()
+    };
     /// Its subject's ancestors, nearest first.
     Ancestors {
         /// Where the walk stops; empty walks to the top.
@@ -385,12 +400,12 @@ walks! {
     // Core's standing verdicts on the windows the walk may cross, which
     // the request is given as it is sent (`Prepared::with_verdicts`).
     sent { verdicts }
-    => Walked<S>, |walked| Walked::parse(walked);
+    => Walked<S>, |walked, by| Walked::parse(walked, by);
     /// Its subject's descendants, in tree order.
     Descendants {
         /// How it walks.
         walk: Walk,
-    } => Tree<S>, |walked| Tree::parse(walked);
+    } => Tree<S>, |walked, by| Tree::parse(walked, by);
 }
 
 /// An [`Ancestors`]' answer.
@@ -434,8 +449,9 @@ impl<S, A> Heard<S, A> {
 }
 
 impl<S: PropertySet> Walked<S> {
-    fn parse(walked: Ancestry) -> Result<Self, Malformed> {
-        let ancestors = walked.ancestors.into_iter().map(Found::parse);
+    fn parse(walked: Ancestry, by: &mut Holding<'_>) -> Result<Self, Malformed> {
+        let ancestors = walked.ancestors.into_iter();
+        let ancestors = ancestors.map(|node| Found::parse(node, by));
         Ok(Self {
             ancestors: ancestors.collect::<Result<_, _>>()?,
             end: walked.end,
@@ -480,7 +496,7 @@ impl NodePlace {
 impl<S: PropertySet> Tree<S> {
     /// Each node, its parent checked to come earlier under the same start,
     /// and the starts checked not to go back.
-    fn parse(walked: Descended) -> Result<Self, Malformed> {
+    fn parse(walked: Descended, by: &mut Holding<'_>) -> Result<Self, Malformed> {
         let mut nodes: Vec<Branch<S>> = Vec::with_capacity(walked.nodes.len());
         for each in walked.nodes {
             let after = nodes.last().map_or(0, |last| last.root);
@@ -498,7 +514,7 @@ impl<S: PropertySet> Tree<S> {
                 }
             };
             nodes.push(Branch {
-                node: Found::parse(each.node)?,
+                node: Found::parse(each.node, by)?,
                 parent,
                 root: each.root,
             });

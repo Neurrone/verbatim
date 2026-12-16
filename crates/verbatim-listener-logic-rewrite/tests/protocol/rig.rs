@@ -10,8 +10,8 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Op};
 use verbatim_protocol::peer::fixtures::{self, request, text};
 use verbatim_protocol::peer::{
-    AppName, Ask, Cancel, CancelReason, EventKind, EventThread, FromListener, Handled, HeldView,
-    HungTell, Id, ListenerAsk, ListenerTell, Position, ProcessKey, ProcessRun, Program,
+    Addressed, AppName, Ask, Cancel, CancelReason, EventKind, EventThread, FromListener, Handled,
+    HeldView, HungTell, Id, ListenerAsk, ListenerTell, Position, ProcessKey, ProcessRun, Program,
     PropertyReads, Time, ToListener, WinEvent, WinEventTell, WorkerId,
 };
 use verbatim_reader_rules_rewrite::event::{About, CheckedEvent, EventCheck, Heard, Object, Said};
@@ -185,7 +185,7 @@ impl Listening {
 
     pub(super) fn steps(&mut self, number: u64, steps: Vec<Op>) {
         let batch = Batch::new(steps).expect("a batch");
-        let batch = ListenerBatch::from(batch);
+        let batch = ListenerBatch::from(Addressed::fixture(batch));
         self.ask(number, ListenerAsk::Steps(batch));
     }
 

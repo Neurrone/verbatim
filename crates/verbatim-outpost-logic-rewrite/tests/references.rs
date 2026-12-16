@@ -29,12 +29,12 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Earlier, Op, Point, ReadText, StepOutcome, StepPlace, Subject,
 };
-use verbatim_protocol::peer::{CancelReason, UiaNodeRef};
+use verbatim_protocol::peer::{CancelReason, ReaderRef, UiaNode};
 
 /// The focus, read by request 1 as the reading worker's first object,
 /// followed as request 20, and 63 events of it told, which with the read's
 /// answer fill Core's window of 64 unstepped messages.
-fn filled() -> (Served, UiaNodeRef) {
+fn filled() -> (Served, ReaderRef<UiaNode>) {
     let mut served = Served::new(0);
     let node = served.focused(1, kept_by(READING, 0));
     served.followed(20, &node);

@@ -3,25 +3,30 @@
 //! they were heard under (`docs/design/rewrite/design.md`, "Items"). Each
 //! kind's payload is in its variant, so a kind cannot come with another's
 //! payload, and the kind of each tell is the generated [`EventKind`], which
-//! is never sent.
+//! is never sent. A tell that holds references is declared again as Core
+//! holds it, in `held`, with the turn between the two.
 
 mod event_kinds;
+mod held;
 
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::failure::NoAnswer;
 use super::identity::Identity;
-use super::ids::{TokenRef, UiaNodeRef, names_no_ids};
+use super::ids::names_no_ids;
 use super::matcher::{WrongKind, of_kind};
 use super::message::{Time, Worked};
 use super::program::ProcessKey;
 use super::properties::UiaProperty;
 use super::read::{PropertyReads, Reading};
+use super::reference::{ReaderRef, Token, UiaNode};
 use super::window::{TellWindow, WindowFacts};
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{ThreadId, WindowHandle};
+
+pub use held::{Checked, Kept, OutpostTell, TerminalTell, Told, UiaFocusTell, UiaTell};
 
 pub use event_kinds::{EVENT_KINDS, EventKind, EventKindEntry, Merge, Teller, UiaEvent, WinEvent};
 
@@ -170,16 +175,16 @@ impl WinEventTell {
 
 /// A UI Automation focus, as the listener checked it.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct UiaFocusTell {
+pub struct ReaderUiaFocusTell {
     /// The element.
-    pub element: Told,
+    pub element: ReaderTold,
     /// The values cached with it.
     pub cached: PropertyReads,
     /// Its nearest window, with the facts it is judged on: a focus in no
     /// window found is not told, as Core takes none.
     pub window: Box<WindowFacts>,
     /// What the listener found at delivery.
-    pub checked: Checked,
+    pub checked: ReaderChecked,
     /// The program that serves it.
     pub process: ProcessKey,
     /// When the reader received it.
@@ -189,11 +194,11 @@ pub struct UiaFocusTell {
 /// A UI Automation event other than a focus, from the listener or an
 /// outpost's follow.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct UiaTell {
+pub struct ReaderUiaTell {
     /// What happened, with what its kind brings.
     pub event: UiaEvent,
     /// The element.
-    pub element: Told,
+    pub element: ReaderTold,
     /// The values cached with it.
     pub cached: PropertyReads,
     /// The window it is judged by, with the facts it is judged on.
@@ -204,7 +209,7 @@ pub struct UiaTell {
     pub at: Time,
 }
 
-impl UiaTell {
+impl ReaderUiaTell {
     /// The event's key, `None` for one never merged.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {
@@ -240,9 +245,9 @@ impl HungTell {
 /// A change signal of the terminal the follow names, told with the
 /// terminal's node.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct TerminalTell {
+pub struct ReaderTerminalTell {
     /// The terminal's node.
-    pub node: UiaNodeRef,
+    pub node: ReaderRef<UiaNode>,
     /// The values cached with it.
     pub cached: PropertyReads,
     /// The window it is judged by.
@@ -253,7 +258,7 @@ pub struct TerminalTell {
     pub at: Time,
 }
 
-impl TerminalTell {
+impl ReaderTerminalTell {
     /// The event's key: one of the follow's one node.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {
@@ -268,7 +273,7 @@ impl TerminalTell {
 /// ```compile_fail,E0599
 /// use verbatim_protocol::peer::tell::ListenerTell;
 ///
-/// fn told(tell: verbatim_protocol::peer::tell::TerminalTell) -> ListenerTell {
+/// fn told(tell: verbatim_protocol::peer::tell::ReaderTerminalTell) -> ListenerTell {
 ///     ListenerTell::Terminal(tell)
 /// }
 /// ```
@@ -277,14 +282,14 @@ pub enum ListenerTell {
     /// A `WinEvent`.
     WinEvent(WinEventTell),
     /// A UI Automation focus.
-    UiaFocus(UiaFocusTell),
+    UiaFocus(ReaderUiaFocusTell),
     /// Another UI Automation event of the desktop's, with what the listener
     /// found at its delivery.
     Uia {
         /// The event.
-        tell: UiaTell,
+        tell: ReaderUiaTell,
         /// What the listener found.
-        checked: Checked,
+        checked: ReaderChecked,
     },
     /// A UI Automation event's window was hung.
     Hung(HungTell),
@@ -331,23 +336,23 @@ impl ListenerTell {
 /// An outpost tells no `WinEvent`, which only the listener hears:
 ///
 /// ```compile_fail,E0599
-/// use verbatim_protocol::peer::tell::{OutpostTell, WinEventTell};
+/// use verbatim_protocol::peer::tell::{ReaderOutpostTell, WinEventTell};
 ///
-/// fn told(tell: WinEventTell) -> OutpostTell {
-///     OutpostTell::WinEvent(tell)
+/// fn told(tell: WinEventTell) -> ReaderOutpostTell {
+///     ReaderOutpostTell::WinEvent(tell)
 /// }
 /// ```
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub enum OutpostTell {
+pub enum ReaderOutpostTell {
     /// A UI Automation event of the followed element.
-    Uia(UiaTell),
+    Uia(ReaderUiaTell),
     /// A change signal of the followed terminal.
-    Terminal(TerminalTell),
+    Terminal(ReaderTerminalTell),
     /// A UI Automation event's window was hung.
     Hung(HungTell),
 }
 
-impl OutpostTell {
+impl ReaderOutpostTell {
     /// The program its element is of.
     #[must_use]
     pub const fn program(&self) -> ProcessKey {
@@ -381,11 +386,11 @@ impl OutpostTell {
 
 /// The UI Automation element a tell names.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub enum Told {
+pub enum ReaderTold {
     /// An element the reader keeps.
     Element {
         /// It.
-        token: TokenRef,
+        token: ReaderRef<Token>,
         /// Its runtime id.
         runtime_id: ElementKey,
     },
@@ -396,19 +401,13 @@ pub enum Told {
     },
 }
 
-impl Told {
+impl ReaderTold {
     /// Its runtime id.
     #[must_use]
     pub const fn runtime_id(&self) -> &ElementKey {
         match self {
             Self::Element { runtime_id, .. } | Self::Followed { runtime_id } => runtime_id,
         }
-    }
-
-    /// Which object it is.
-    #[must_use]
-    pub fn identity(&self) -> Identity {
-        Identity::element(self.runtime_id().clone())
     }
 }
 
@@ -459,14 +458,14 @@ impl MergeKey {
 /// What the listener found at an event's delivery, by the calls NVDA's
 /// handler for it makes.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Checked {
+pub struct ReaderChecked {
     /// The provider probe of its nearest window, when one was needed.
     pub probe: Option<Probe>,
     /// Whether the element has the keyboard focus, when read, or why the
     /// read has no answer.
     pub keyboard_focus: Option<Result<bool, NoAnswer>>,
     /// Of the elements kept with the event's runtime id.
-    pub kept: Kept,
+    pub kept: ReaderKept,
     /// The one worker job that made the calls
     /// (`docs/design/logging-latency.md`, section 5).
     pub worked: Worked,
@@ -476,20 +475,12 @@ pub struct Checked {
 /// still has the keyboard focus. Some came with other events than a focus, and
 /// a runtime id can be used again, so each answers for itself alone.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Kept(Vec<(TokenRef, Result<bool, NoAnswer>)>);
+pub struct ReaderKept(Vec<(ReaderRef<Token>, Result<bool, NoAnswer>)>);
 
-impl Kept {
-    /// Whether `element` still has the keyboard focus, or why its read has
-    /// no answer; `None` for one not among them.
-    #[must_use]
-    pub fn of(&self, element: &TokenRef) -> Option<Result<bool, NoAnswer>> {
-        let mut kept = self.0.iter();
-        kept.find_map(|(each, focused)| each.is(element).then_some(*focused))
-    }
-}
-
-impl FromIterator<(TokenRef, Result<bool, NoAnswer>)> for Kept {
-    fn from_iter<T: IntoIterator<Item = (TokenRef, Result<bool, NoAnswer>)>>(kept: T) -> Self {
+impl FromIterator<(ReaderRef<Token>, Result<bool, NoAnswer>)> for ReaderKept {
+    fn from_iter<T: IntoIterator<Item = (ReaderRef<Token>, Result<bool, NoAnswer>)>>(
+        kept: T,
+    ) -> Self {
         Self(kept.into_iter().collect())
     }
 }
@@ -580,13 +571,13 @@ mod tests {
                 assert_eq!((followed.kind(), followed.program()), (kind, run));
             }
         }
-        let hung = OutpostTell::Hung(HungTell {
+        let hung = ReaderOutpostTell::Hung(HungTell {
             window: window_of_class(1, "Window"),
             process: run,
             at: Time(0),
         });
         assert_eq!((hung.kind(), hung.program()), (EventKind::HungWindow, run));
-        let terminal = OutpostTell::Terminal(TerminalTell {
+        let terminal = ReaderOutpostTell::Terminal(ReaderTerminalTell {
             node: sent(4, 1),
             cached: PropertyReads(Vec::new()),
             window: Ok(None),

@@ -9,8 +9,8 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId};
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
-    Cancel, CancelReason, Follow, ListenerAsk, NodeRef, Object, PeerGeneration, ServedBy,
-    Unanswered, WINDOW,
+    Cancel, CancelReason, Follow, ListenerAsk, NodeRef, PeerGeneration, ServedBy, Unanswered,
+    WINDOW,
 };
 
 use super::decisions::{Decision, Defect, NotKept, Traced};
@@ -297,14 +297,13 @@ impl Shared {
     ) -> Ticket {
         let number = self.core.mint();
         if let NodeRef::Uia(element) = node {
-            let plain =
-                element
-                    .object()
-                    .and_then(Object::window)
-                    .is_some_and(|window| match window.process {
-                        ServedBy::Plain => true,
-                        ServedBy::Process(_) | ServedBy::Unreadable => false,
-                    });
+            let plain = element
+                .object()
+                .window()
+                .is_some_and(|window| match window.process {
+                    ServedBy::Plain => true,
+                    ServedBy::Process(_) | ServedBy::Unreadable => false,
+                });
             if !plain {
                 let about = Thing::from(node);
                 let posed = Posed::watch(Follow::of(element, group), about.window, number, each);

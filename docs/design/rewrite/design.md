@@ -260,14 +260,14 @@ Each process turns a message into a sealed record once, in its intake.
 
  ADR 0006's "Nodes are released by message position" stands. References are (Claude, 2026-12-04).
 
-**A reference (`NodeRef`, `TokenRef`, `AnchorRef`, `BaselineRef`) is Core's hold on an object in a reader.** The reader keeps the object while Core has any copy of it. A record or a job stores one like any other value, copies it, and drops it.
+**A reference (a `NodeRef`, or a `CoreRef<T>` to a token, an anchor or a baseline) is Core's hold on an object in a reader.** The reader keeps the object while Core has any copy of it. A record or a job stores one like any other value, copies it, and drops it.
 
-- As it travels, a reference is the object's id and nearest window. As Core holds it, it points to one shared record of the object: its id, its window, and the run of the reader that keeps it. `Answer::parse` turns one into the other before any feature sees the message. So a damaged message can name only its own reader's objects.
+- As it travels, a reference is a `ReaderRef<T>`: the object's id and nearest window. As Core holds it, it is a `CoreRef<T>`, which points to one shared record of the object: its id, its window, and the run of the reader that keeps it. They are two types, and `IntoCore` turns one into the other before any feature sees the message ([the typed protocol](../typed-protocol.md), section 3.1). So a damaged message can name only its own reader's objects.
 - An id says who keeps the object, a worker or the reader's reducer, with that keeper's count. Every read gives a new id, and no id is used again in its reader's life. So references cannot be compared with `==`: Core compares the objects, by `Identity` or by NVDA's equality, which it asks with `IsOneOf`.
 - A focus event says, of each earlier element the listener keeps with the same runtime id, whether it still has the keyboard focus. `Checked.kept` is read only through `kept.of(&reference)`, which answers for that element alone.
-- Core never makes a reference (`xtask/src/sealing.rs`).
+- Core never makes a reference: only `IntoCore` makes a `CoreRef`, and a `ReaderRef` Core wrote itself would name nothing, since addressing the question turns it into `Elsewhere`.
 
-To ask a question, the reducer takes the shared records out of its steps and keeps them with the request, so its objects live while it is out. An object of another run, or of another reader, is sent as an id that names nothing, and only the steps about it answer "not there". The question is judged by the window of the thing it is about, or else by that of the first object it names of the reader asked.
+To ask a question, the reducer addresses it to the run it asks (`Addressed::to`), which takes the shared records of that run's objects out of its steps, and keeps them with the request, so its objects live while it is out. An object of another run, or of another reader, is sent as an id that names nothing, and only the steps about it answer "not there". The question is judged by the window of the thing it is about, or else by that of the first object it names of the reader asked.
 
 **Every message Core sends a reader carries a held view:** the ids of that reader's objects that Core has a reference to, and `handled`, the position of the reader's last message Core had stepped. It is computed as the message is sent, from weak pointers to the shared records.
 

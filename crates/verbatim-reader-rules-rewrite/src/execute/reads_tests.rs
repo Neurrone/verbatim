@@ -5,13 +5,13 @@
 use std::cmp::Ordering;
 
 use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::UiaNodeRef;
+use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{BatchStep, ComparePoints, Op, Point, Subject, Visible};
 
 use super::{Misread, ProgramReads, Raw, VisibleRead};
 
-fn subject() -> Subject<UiaNodeRef> {
-    Subject::<UiaNodeRef>::window(WindowHandle::of::<1>())
+fn subject() -> Subject<TextNodeRef> {
+    Subject::<TextNodeRef>::window(WindowHandle::of::<1>())
 }
 
 /// A `Visible` at 0 and a `ComparePoints` at 1.

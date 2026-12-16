@@ -11,7 +11,8 @@ use std::marker::PhantomData;
 
 use serde::{Deserialize, Serialize};
 
-use super::ids::{NamesIds, NodeRef, SeenRef};
+use super::ids::{NamesIds, SeenRef};
+use super::reference::{NodeRef, ReaderMsaaNodeRef, ReaderNodeRef};
 use super::subject::{Ability as _, Can, Slot};
 use verbatim_model::property::{PropertyApis, PropertyId};
 
@@ -213,12 +214,12 @@ pub enum NodeApi {
 impl NodeApi {
     /// The API of the node `node` names.
     #[must_use]
-    pub const fn of(node: &NodeRef) -> Self {
+    pub const fn of(node: &ReaderNodeRef) -> Self {
         match node {
-            NodeRef::Uia(_) => Self::Uia,
-            NodeRef::Msaa(super::ids::MsaaNodeRef::Plain(_)) => Self::Msaa,
-            NodeRef::Msaa(super::ids::MsaaNodeRef::Ia2(_)) => Self::Ia2,
-            NodeRef::Window(_) => Self::Window,
+            ReaderNodeRef::Uia(_) => Self::Uia,
+            ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(_)) => Self::Msaa,
+            ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(_)) => Self::Ia2,
+            ReaderNodeRef::Window(_) => Self::Window,
         }
     }
 }
