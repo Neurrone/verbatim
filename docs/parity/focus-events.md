@@ -52,7 +52,7 @@ Verbatim stops waiting for a request whose window Windows reports hung, and watc
 
 NVDA refuses an MSAA focus that has neither the focused state itself nor an ancestor with it, looking up its parents with no limit (`shouldAllowIAccessibleFocusEvent`, `NVDAObjects/IAccessible/__init__.py` 874 to 892).
 
-Verbatim, in the rewrite's Core: looks at most 99 parents up (`MOST_ANCESTORS`, `docs/design/security-model.md`, U2), so a focus whose only focused ancestor is further up is refused and not said, where NVDA says it. **Pending** (Claude, 2026-12-16).
+Verbatim, in the rewrite's Core: looks at most 99 parents up (`MOST_ANCESTORS`, `docs/design/security-model.md`, U2), so a focus whose only focused ancestor is further up is refused and not said, where NVDA says it. **Approved** (Dickson, 2026-12-16).
 
 ### Reads of the focus NVDA makes itself
 

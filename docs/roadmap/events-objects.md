@@ -63,6 +63,9 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 - [ ] Class `ContentGenericClient`: a generic client area with content. `nvda/source/NVDAObjects/IAccessible/__init__.py:2288`. Verbatim has its choice and its unknown role, `Is::GenericClient`, built ahead of the objects row as a part of it (Claude, 2026-12-11; `docs/design/live-focus.md`, section 13.7); its display-model text waits for the display model.
 - [ ] Class `GenericWindow`: a generic window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2301`.
 - [ ] Class `WindowRoot`: the root of a top-level window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2306`. Traversal: typed-protocol section A7. Built: its container, the group box it is in (`crates/verbatim-reader-rules-rewrite/src/node/group_box.rs`). Remaining: the rest of the class.
+- [ ] A dialog's text reads inside option panes, panels, paragraphs, sections and text frames, once Verbatim has their roles. `nvda/source/NVDAObjects/behaviors.py:112`. Traversal: typed-protocol site 4.
+- [ ] An MSAA client that NVDA makes a `Dialog` by its window class is one inside another dialog's text too, so that the focus in it ends that text. `nvda/source/NVDAObjects/behaviors.py:125`. Traversal: typed-protocol site 4.
+- [ ] A read-only MSAA edit field in a dialog's text is read whole through its window's text, not as its value, once classic edit text is built. `nvda/source/NVDAObjects/behaviors.py:177`. Traversal: typed-protocol site 4.
 - [ ] Class `Groupbox`: a group box, its label read for its first control. `nvda/source/NVDAObjects/IAccessible/__init__.py:2376`. Legacy: "Native controls". Traversal: typed-protocol site 9.
 - [ ] Class `TrayClockWClass`: the taskbar clock. `nvda/source/NVDAObjects/IAccessible/__init__.py:2411`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2851 to 2852).
 - [ ] Class `OutlineItem`: a tree item read through MSAA. `nvda/source/NVDAObjects/IAccessible/__init__.py:2437`.
@@ -161,6 +164,6 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 
 ## Progress
 
-Parity: 1 of 111 NVDA items in scope done, with 1 more ruled not applicable.
+Parity: 1 of 114 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.
