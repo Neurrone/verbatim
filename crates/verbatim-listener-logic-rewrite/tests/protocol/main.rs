@@ -337,10 +337,7 @@ fn results(number: u64, steps: Vec<StepOutcome>) -> Did {
 }
 
 fn pong(number: u64, abandoned: u32) -> Did {
-    let vitals = Vitals {
-        stalled: false,
-        abandoned,
-    };
+    let vitals = Vitals { abandoned };
     answer(number, ListenerResult::Pong(vitals))
 }
 

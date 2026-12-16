@@ -7,27 +7,29 @@ mod roles;
 mod uia_values;
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::objects::HeldIds;
+use verbatim_model::objects::{ElementKey, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Rect, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{
-    AppFailure, CommonProperty, MsaaProperty, NodeRef, PropertyRead, PropertyReads, ReadSet,
-    UiaProperty,
+    AppFailure, CachedId, CommonProperty, MsaaProperty, NodeRef, PropertyRead, PropertyReads,
+    ReadSet, UiaProperty,
 };
+use verbatim_windows_calls::api::UiaCacheApi;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use crate::api_reads::{MsaaRead, UiaConversion, WindowRead, msaa_read, uia_read};
+use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
 use crate::platform::{Access, Call, CallError, PlainFacts, Platform, Value, WindowFacts, Windows};
-use crate::platform::{Apis, MsaaObject};
+use crate::platform::{Apis, CallbackApis, MsaaObject};
 
 use msaa_values::Msaa;
-use uia_values::{Calls, Uia};
+use uia_values::{Cached, Uia};
 
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
     #![expect(missing_docs, reason = "each is UI Automation's own name")]
     pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
+    pub const RUNTIME_ID: UiaPropertyId = UiaPropertyId(30000);
     pub const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
     pub const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
     pub const CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30003);
@@ -126,16 +128,23 @@ const VALUE: &[UiaPropertyId] = &[
     uia::IS_VALUE_PATTERN_AVAILABLE,
 ];
 
-/// What the code of property `id`'s conversion reads beyond its entry's
-/// own cached ids: the one list the cache is made from and the rule reads,
-/// so that no property's cache can miss what its rule asks.
-const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [UiaPropertyId] {
+/// What the rule of `read` reads beyond its entry's own ids: the one list
+/// the cache is made from and the rule reads, so that no property's cache
+/// can miss what its rule asks.
+const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
+    let conversion = match read {
+        UiaRead::Cached(id) => api_reads::cached(id).conversion,
+        UiaRead::Value => return VALUE,
+        UiaRead::RuntimeId
+        | UiaRead::TextSummary
+        | UiaRead::Suggestions
+        | UiaRead::ParentAutomationId => return &[],
+    };
     match conversion {
         UiaConversion::ControlTypeToRole
         | UiaConversion::ValueFromSelection
         | UiaConversion::ListShortcut => ROLE,
         UiaConversion::States => STATES,
-        UiaConversion::Text if matches!(id, PropertyId::Value) => VALUE,
         UiaConversion::Text
         | UiaConversion::FirstText
         | UiaConversion::Shortcut
@@ -144,15 +153,11 @@ const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [UiaP
         | UiaConversion::Rect
         | UiaConversion::Window
         | UiaConversion::Process
-        | UiaConversion::RuntimeId
         | UiaConversion::Number
         | UiaConversion::Cell
         | UiaConversion::TableCounts
-        | UiaConversion::TextSummary
-        | UiaConversion::Suggestions
         | UiaConversion::NearestWindowClass
         | UiaConversion::WinFormsComboBoxList
-        | UiaConversion::ParentAutomationId
         | UiaConversion::NearestWindowShown
         | UiaConversion::ControlAndContent => &[],
     }
@@ -168,8 +173,8 @@ pub fn cache_for(set: &[UiaProperty]) -> Vec<UiaPropertyId> {
     // its read then fails as the defect it is.
     for property in set {
         if let Some(read) = uia_read(*property) {
-            cache.extend_from_slice(read.cached);
-            cache.extend_from_slice(rule_reads(property.id(), read.conversion));
+            cache.extend_from_slice(read.ids());
+            cache.extend_from_slice(rule_reads(read));
         }
     }
     cache.sort_unstable();
@@ -211,8 +216,7 @@ pub fn read<P: Apis>(
             let mut uia = Uia {
                 platform,
                 element,
-                nearest: Nearest::Known(window),
-                calls: Calls::Made,
+                window,
                 role: None,
             };
             let set = set.of_uia();
@@ -324,20 +328,45 @@ pub fn read_plain<P: Apis>(
 ///
 /// [`Unread`] when the element or a window read is no longer there, or a
 /// call was refused.
-pub fn read_element<P: Apis>(
-    platform: &mut Platform<P>,
-    element: &P::Element,
+pub fn read_element<A: CallbackApis>(
+    api: &mut A,
+    element: &A::Element,
     nearest: Nearest,
-    set: &[UiaProperty],
+    set: &[CachedId],
 ) -> Result<PropertyReads, Unread> {
-    let mut uia = Uia {
-        platform,
+    let mut cached = Cached {
+        api,
         element,
         nearest,
-        calls: Calls::CacheOnly,
         role: None,
     };
-    answers(set.iter().map(|&p| (p.id(), p)), |p| uia.read(p))
+    answers(set.iter().map(|&id| (id.id(), id)), |id| cached.read(id))
+}
+
+/// The runtime id of an event's sender, as its key, from the event's cache,
+/// whose request always holds it ([`crate::event::uia_cache`]): what
+/// `GetRuntimeId` answers, with no call
+/// (`books/dev/src/reference/uia-bugs.md`, "UI Automation's copy of an
+/// element's runtime id lapses"). `None` for a sender that has none, as a
+/// simple MSAA child whose parent cannot be read has none.
+///
+/// # Errors
+///
+/// [`CallError::Defect`], logged, when the cache could not be read.
+pub fn cached_runtime_id<A: UiaCacheApi>(
+    api: &mut A,
+    element: &A::Element,
+) -> Call<Option<ElementKey>> {
+    Ok(match cached(api, element, uia::RUNTIME_ID)? {
+        Value::I4s(id) => crate::platform::element_key(id).ok(),
+        Value::Absent
+        | Value::Bool(_)
+        | Value::I4(_)
+        | Value::R8(_)
+        | Value::Text(_)
+        | Value::R8s(_)
+        | Value::Mixed => None,
+    })
 }
 
 /// An element's nearest window, as the reader that reads it knows it.
@@ -472,11 +501,8 @@ fn window_of(handle: i32) -> Option<WindowHandle> {
 
 /// The window an element is, from its cache, as an event's callback reads
 /// its sender: `None` when it is none, or its read failed, which is logged.
-pub fn own_window<P: Apis>(
-    platform: &mut Platform<P>,
-    element: &P::Element,
-) -> Option<WindowHandle> {
-    match own_window_read(platform, element) {
+pub fn own_window<A: UiaCacheApi>(api: &mut A, element: &A::Element) -> Option<WindowHandle> {
+    match own_window_read(api, element) {
         Ok(window) => window,
         // Logged on the defect target where it was read.
         Err(CallError::Defect) => None,
@@ -488,11 +514,11 @@ pub fn own_window<P: Apis>(
 }
 
 /// The one read of the window an element is, from its cache.
-fn own_window_read<P: Apis>(
-    platform: &mut Platform<P>,
-    element: &P::Element,
+fn own_window_read<A: UiaCacheApi>(
+    api: &mut A,
+    element: &A::Element,
 ) -> Call<Option<WindowHandle>> {
-    Ok(match cached(platform, element, uia::NATIVE_WINDOW)? {
+    Ok(match cached(api, element, uia::NATIVE_WINDOW)? {
         Value::I4(handle) => window_of(handle),
         Value::Absent
         | Value::Bool(_)
@@ -508,13 +534,12 @@ fn own_window_read<P: Apis>(
 /// read, with no call into the application, that fails only for a
 /// property the request did not hold, which is the reader asking what it
 /// did not request, a defect logged here.
-fn cached<P: Apis>(
-    platform: &mut Platform<P>,
-    element: &P::Element,
+fn cached<A: UiaCacheApi>(
+    api: &mut A,
+    element: &A::Element,
     property: UiaPropertyId,
 ) -> Call<Value> {
-    platform
-        .cached(element, property, Access::IgnoreDefault)
+    crate::platform::cached(api, element, property, Access::IgnoreDefault)
         .map_err(|error| cache_failed(property, error))
 }
 

@@ -1616,7 +1616,7 @@ pub struct Answer<R> { pub number: RequestNumber, pub outcome: Outcome<R>, pub s
 pub enum Outcome<R> { Result(R), Refused, NotThere, NotResponding, Ended }  // unchanged
 pub enum Spent { Worker(Worked), NoWorker }            // unchanged
 pub struct Worked { pub began: Time, pub took_us: u64, pub calls: u32 }  // unchanged
-pub struct Vitals { pub stalled: bool, pub abandoned: u32 }  // unchanged
+pub struct Vitals { pub abandoned: u32 }  // changed: stalled removed
 pub struct Results { pub steps: Vec<StepOutcome> }     // unchanged
 pub enum StepOutcome { Done(Done), Refused(StepRefusal), NotThere(Missing), Failed(Failure), Skipped }  // unchanged
 pub enum StepRefusal { NoText, NoSuchUnit, Unsupported, OutsideText }  // unchanged

@@ -48,7 +48,7 @@ pub use program::{
     AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
 };
 pub use properties::{
-    CommonProperty, Ia2Property, MsaaProperty, NodeApi, NotOfApi, ReadSet, UiaProperty,
+    CachedId, CommonProperty, Ia2Property, MsaaProperty, NodeApi, NotOfApi, ReadSet, UiaProperty,
 };
 pub use read::{PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use set::{PropertySet, property_set, props};

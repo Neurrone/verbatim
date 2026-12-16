@@ -222,7 +222,7 @@ impl Rig {
             .expect("the protocol's rules are kept");
         let answered = match asked {
             Asked::Registration if !self.deaf.contains(&to) => Some(Reply::Idle),
-            Asked::Ping if !self.silent.contains(&to) => Some(vitals(false, 0)),
+            Asked::Ping if !self.silent.contains(&to) => Some(vitals(0)),
             Asked::Steps(_)
             | Asked::Registration
             | Asked::Ping

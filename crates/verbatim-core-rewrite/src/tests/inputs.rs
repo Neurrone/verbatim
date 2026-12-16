@@ -617,8 +617,8 @@ pub(super) fn ids(numbers: &[u64]) -> Vec<Id> {
 }
 
 /// A ping's answer.
-pub(super) fn vitals(stalled: bool, abandoned: u32) -> Reply {
-    Reply::Pong(Vitals { stalled, abandoned })
+pub(super) fn vitals(abandoned: u32) -> Reply {
+    Reply::Pong(Vitals { abandoned })
 }
 
 /// Asks `app` about window `handle`, and says how that ended.

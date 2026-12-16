@@ -386,7 +386,7 @@ fn a_silent_peer_is_probed_and_one_that_answers_is_kept() {
     rig.pass(just_under(SILENT_FOR)).nothing();
     assert_eq!(rig.pass(Duration::from_micros(1)), ["ask 40 Ping"]);
     rig.pass(just_under(PROBED_FOR)).nothing();
-    rig.answer(APP, vitals(false, 0)).nothing();
+    rig.answer(APP, vitals(0)).nothing();
     rig.pass(just_under(SILENT_FOR)).nothing();
     assert_eq!(rig.generation(APP), outpost);
 }
@@ -464,7 +464,6 @@ fn a_peer_is_ended_for_its_vitals() {
     let mut each_logged = [
         &[],
         &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
-        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
         &[
             "malformed 4 Some(Kind)",
             "ended 40 4",
@@ -476,13 +475,11 @@ fn a_peer_is_ended_for_its_vitals() {
         &[],
         &["40 Deliberate(PipeClosed)"] as &[&str],
         &["40 Deliberate(PipeClosed)"] as &[&str],
-        &["40 Deliberate(PipeClosed)"] as &[&str],
     ]
     .into_iter();
     for (outcome, ended) in [
-        (vitals(false, MOST_ABANDONED - 1), false),
-        (vitals(false, MOST_ABANDONED), true),
-        (vitals(true, 0), true),
+        (vitals(MOST_ABANDONED - 1), false),
+        (vitals(MOST_ABANDONED), true),
         (Reply::from(activated()), true),
     ] {
         let mut rig = Rig::with(&[APP]);

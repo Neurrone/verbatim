@@ -1,46 +1,39 @@
 //! Each property's value read from a UI Automation element.
 
 use verbatim_model::objects::RuntimeId;
-use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::property::{Number, PropertyValue};
 use verbatim_model::{
     CellPosition, DEFECT_TARGET, Pid, Role, State, StateSet, TableCounts, WindowHandle,
 };
-use verbatim_protocol::peer::UiaProperty;
+use verbatim_protocol::peer::{CachedId, UiaProperty};
+use verbatim_windows_calls::api::Gated;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::roles::role_of_type;
 use super::{Nearest, cached, facts, own_window_read, parent_automation_id, rect, uia};
-use crate::api_reads::{UiaConversion, uia_read};
-use crate::platform::{Access, Apis, Call, CallError, Platform, Value, WindowFacts};
+use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
+use crate::platform::{
+    Access, Apis, Call, CallError, CallbackApis, Platform, Tally, Value, WindowFacts, WindowReads,
+};
 use crate::text;
 
-pub(super) struct Uia<'a, P: Apis> {
-    pub(super) platform: &'a mut Platform<P>,
-    pub(super) element: &'a P::Element,
+/// The values of an element's properties read from its cache and Windows'
+/// own facts alone: what an event's handler reads of its sender, and what a
+/// worker reads of the rest ([`Uia`]).
+pub(super) struct Cached<'a, A: CallbackApis> {
+    pub(super) api: &'a mut A,
+    pub(super) element: &'a A::Element,
     /// Its nearest window, as the reader knows it.
     pub(super) nearest: Nearest,
-    /// Whether its role may be judged by a call beyond the element's
-    /// cache.
-    pub(super) calls: Calls,
-    /// Its role, once judged in this read.
+    /// Its role, once judged in this read. A worker judges it first
+    /// ([`Uia::role`]); judged here it is the cache's alone, as an event's
+    /// handler's is, so a role rule that needs another element is judged at
+    /// the object's next read, which every focus and its ancestors make at
+    /// their job's turn (Claude, 2026-12-11).
     pub(super) role: Option<Role>,
 }
 
-/// Whether a UI Automation read's role may be judged by a call beyond the
-/// element's cache.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Calls {
-    /// It may: a reader's read of an object.
-    Made,
-    /// Its role is judged from the cache alone: an event's callback
-    /// reading its sender, whose role comes with the event's cache, so a
-    /// role rule that needs another element is judged at the object's next
-    /// read, which every focus and its ancestors make at their job's turn
-    /// (Claude, 2026-12-11).
-    CacheOnly,
-}
-
-impl<P: Apis> Uia<'_, P> {
+impl<A: CallbackApis> Cached<'_, A> {
     /// What Windows says of the element's nearest window.
     ///
     /// # Errors
@@ -50,7 +43,7 @@ impl<P: Apis> Uia<'_, P> {
     /// property on a path that did not read the window.
     fn nearest_facts(&mut self) -> Call<WindowFacts> {
         match self.nearest {
-            Nearest::Known(window) => facts(self.platform, window),
+            Nearest::Known(window) => facts(&mut WindowReads(&mut *self.api), window),
             Nearest::Unread => {
                 tracing::error!(target: DEFECT_TARGET,
                     "a nearest window's property was asked where the window was not read");
@@ -61,22 +54,7 @@ impl<P: Apis> Uia<'_, P> {
 
     /// A property from the element's cache ([`cached`]).
     fn cached(&mut self, property: UiaPropertyId) -> Call<Value> {
-        cached(self.platform, self.element, property)
-    }
-
-    /// The element's runtime id, read by a call of its own, which UI
-    /// Automation answers live rather than from the cache: one that failed,
-    /// or whose element has gone, is no identity, logged here as taken, and
-    /// a refusal stops the run.
-    fn runtime_id(&mut self) -> Call<Option<RuntimeId>> {
-        match self.platform.runtime_id(self.element) {
-            Ok(id) => Ok(Some(id.into())),
-            Err(CallError::Refused) => Err(CallError::Refused),
-            Err(error @ (CallError::Gone | CallError::Failed(_) | CallError::Defect)) => {
-                error.log_taken("a runtime id read, taken as no identity");
-                Ok(None)
-            }
-        }
+        cached(self.api, self.element, property)
     }
 
     fn text(&mut self, property: UiaPropertyId) -> Call<Option<String>> {
@@ -143,22 +121,14 @@ impl<P: Apis> Uia<'_, P> {
         Ok((first, second))
     }
 
-    pub(super) fn read(&mut self, property: UiaProperty) -> Call<Option<PropertyValue>> {
-        let id = property.id();
-        let entry = uia_read(property).ok_or(CallError::Defect)?;
-        // The one conversion that reads nothing from the cache.
-        if entry.conversion == UiaConversion::RuntimeId {
-            return Ok(self.runtime_id()?.map(PropertyValue::RuntimeId));
-        }
-        let [first, rest @ ..] = entry.cached else {
+    pub(super) fn read(&mut self, id: CachedId) -> Call<Option<PropertyValue>> {
+        let CachedRead { ids, conversion } = api_reads::cached(id);
+        let [first, rest @ ..] = ids else {
             return Ok(None);
         };
         let first = *first;
         let second = rest.first().copied();
-        Ok(match entry.conversion {
-            UiaConversion::Text if id == PropertyId::Value => {
-                self.value(first)?.map(PropertyValue::Text)
-            }
+        Ok(match conversion {
             UiaConversion::Text => self.text(first)?.map(PropertyValue::Text),
             UiaConversion::FirstText => {
                 let text = match (self.text(first)?, second) {
@@ -200,8 +170,6 @@ impl<P: Apis> Uia<'_, P> {
                 .count(first)?
                 .and_then(Pid::known)
                 .map(PropertyValue::Process),
-            // Read above, before the cached ids.
-            UiaConversion::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
             UiaConversion::Number => match self.cached(first)? {
                 Value::R8(number) => Some(PropertyValue::Number(Number(number))),
                 Value::Absent
@@ -231,14 +199,6 @@ impl<P: Apis> Uia<'_, P> {
                     })
                 })
             }
-            UiaConversion::TextSummary => {
-                if self.set(first)? {
-                    let text = text::summary(self.platform, self.element)?;
-                    text.map(PropertyValue::TextSummary)
-                } else {
-                    None
-                }
-            }
             UiaConversion::ValueFromSelection => Some(PropertyValue::Flag({
                 let class = self.text(uia::CLASS_NAME)?;
                 let looping = class.is_some_and(|class| class.contains("LoopingSelector"));
@@ -246,25 +206,11 @@ impl<P: Apis> Uia<'_, P> {
                 !self.set(uia::IS_VALUE_PATTERN_AVAILABLE)?
                     && (role == Role::ComboBox || (role == Role::List && looping))
             })),
-            UiaConversion::Suggestions => {
-                let id = self.text(uia::AUTOMATION_ID)?;
-                let field = self.set(uia::HAS_TEXT)?
-                    || matches!(id.as_deref(), Some("SearchTextBox" | "TextBox"));
-                if field {
-                    let open = self.platform.elements(self.element, uia::CONTROLLER_FOR)?;
-                    Some(PropertyValue::Flag(!open.is_empty()))
-                } else {
-                    None
-                }
-            }
             UiaConversion::NearestWindowClass => {
                 Some(PropertyValue::Text(self.nearest_facts()?.class))
             }
             UiaConversion::NearestWindowShown => {
                 Some(PropertyValue::Flag(self.nearest_facts()?.visible))
-            }
-            UiaConversion::ParentAutomationId => {
-                parent_automation_id(self.platform, self.element)?.map(PropertyValue::Text)
             }
             UiaConversion::ControlAndContent => Some(PropertyValue::Flag(
                 self.set(first)?
@@ -280,7 +226,7 @@ impl<P: Apis> Uia<'_, P> {
 
     /// The window the element is, from its cache.
     fn own_window(&mut self) -> Call<Option<WindowHandle>> {
-        own_window_read(self.platform, self.element)
+        own_window_read(self.api, self.element)
     }
 
     /// The access key, else the accelerator key, as one text.
@@ -306,7 +252,8 @@ impl<P: Apis> Uia<'_, P> {
         Ok(role)
     }
 
-    /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`.
+    /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`, from
+    /// the cache.
     fn judge_role(&mut self) -> Call<Role> {
         const DIALOGS: [&str; 6] = [
             "#32770",
@@ -316,20 +263,6 @@ impl<P: Apis> Uia<'_, P> {
             "Shell_Flyout",
             "Shell_SystemDialog",
         ];
-        // NVDA's `SuggestionListItem`, chosen for an element whose raw-view
-        // parent's automation id, lowercased, names a suggestions list or a
-        // context menu (`NVDAObjects/UIA/__init__.py` 1425 to 1442), sets the
-        // list item role over every other (2885 to 2891).
-        let parent = match self.calls {
-            Calls::Made => parent_automation_id(self.platform, self.element)?,
-            Calls::CacheOnly => None,
-        };
-        if parent.is_some_and(|id| {
-            let id = id.to_lowercase();
-            id == "suggestionslist" || id == "contextmenu"
-        }) {
-            return Ok(Role::ListItem);
-        }
         let class = self.text(uia::CLASS_NAME)?;
         let class = class.as_deref();
         let named = class.is_some_and(|class| DIALOGS.contains(&class));
@@ -419,6 +352,116 @@ impl<P: Apis> Uia<'_, P> {
         Ok(states)
     }
 
+    /// A cached property that is a real number, none otherwise.
+    fn real(&mut self, property: UiaPropertyId) -> Call<Option<f64>> {
+        Ok(match self.cached(property)? {
+            Value::R8(number) => Some(number),
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
+        })
+    }
+}
+
+/// A UI Automation element's properties as a worker reads them: from its
+/// cache by [`Cached`], and the ones whose read calls into the
+/// application, with the role rule that asks the element's parent.
+pub(super) struct Uia<'a, P: Apis> {
+    pub(super) platform: &'a mut Platform<P>,
+    pub(super) element: &'a P::Element,
+    /// Its nearest window.
+    pub(super) window: WindowHandle,
+    /// Its role, once judged in this read.
+    pub(super) role: Option<Role>,
+}
+
+impl<P: Apis> Uia<'_, P> {
+    pub(super) fn read(&mut self, property: UiaProperty) -> Call<Option<PropertyValue>> {
+        Ok(match uia_read(property).ok_or(CallError::Defect)? {
+            UiaRead::Cached(id) => {
+                if api_reads::cached(id).conversion.asks_role() {
+                    self.role()?;
+                }
+                self.cached().read(id)?
+            }
+            UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
+            UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
+            UiaRead::TextSummary => {
+                if self.cached().set(uia::HAS_TEXT)? {
+                    let text = text::summary(self.platform, self.element)?;
+                    text.map(PropertyValue::TextSummary)
+                } else {
+                    None
+                }
+            }
+            UiaRead::Suggestions => {
+                let mut cached = self.cached();
+                let id = cached.text(uia::AUTOMATION_ID)?;
+                let field = cached.set(uia::HAS_TEXT)?
+                    || matches!(id.as_deref(), Some("SearchTextBox" | "TextBox"));
+                if field {
+                    let open = self.platform.elements(self.element, uia::CONTROLLER_FOR)?;
+                    Some(PropertyValue::Flag(!open.is_empty()))
+                } else {
+                    None
+                }
+            }
+            UiaRead::ParentAutomationId => {
+                parent_automation_id(self.platform, self.element)?.map(PropertyValue::Text)
+            }
+        })
+    }
+
+    /// The reader of its cache, with its role once judged.
+    const fn cached(&mut self) -> Cached<'_, Gated<P, Tally>> {
+        Cached {
+            api: self.platform.api(),
+            element: self.element,
+            nearest: Nearest::Known(self.window),
+            role: self.role,
+        }
+    }
+
+    /// The role, judged once per read: NVDA's `SuggestionListItem`, chosen
+    /// for an element whose raw-view parent's automation id, lowercased,
+    /// names a suggestions list or a context menu
+    /// (`NVDAObjects/UIA/__init__.py` 1425 to 1442), sets the list item role
+    /// over every other (2885 to 2891), which the cache gives.
+    fn role(&mut self) -> Call<Role> {
+        if let Some(role) = self.role {
+            return Ok(role);
+        }
+        let parent = parent_automation_id(self.platform, self.element)?;
+        let role = if parent.is_some_and(|id| {
+            let id = id.to_lowercase();
+            id == "suggestionslist" || id == "contextmenu"
+        }) {
+            Role::ListItem
+        } else {
+            self.cached().role()?
+        };
+        self.role = Some(role);
+        Ok(role)
+    }
+
+    /// The element's runtime id, read by `GetRuntimeId`: one that failed,
+    /// or whose element has gone, is no identity, logged here as taken, and
+    /// a refusal stops the run.
+    fn runtime_id(&mut self) -> Call<Option<RuntimeId>> {
+        match self.platform.runtime_id(self.element) {
+            Ok(id) => Ok(Some(id.into())),
+            Err(CallError::Refused) => Err(CallError::Refused),
+            Err(error @ (CallError::Gone | CallError::Failed(_) | CallError::Defect)) => {
+                error.log_taken("a runtime id read, taken as no identity");
+                Ok(None)
+            }
+        }
+    }
+
     /// The `Value` pattern's value, else the `RangeValue` pattern's as a
     /// whole number (`NVDAObjects/UIA/__init__.py` 2370 to 2375); none for
     /// File Explorer's items, whose value is their name again (NVDA's
@@ -428,15 +471,16 @@ impl<P: Apis> Uia<'_, P> {
     /// progress bar its range value as a percentage of its range
     /// (`ProgressBar`, 2933 to 2952).
     fn value(&mut self, value: UiaPropertyId) -> Call<Option<String>> {
-        let class = self.text(uia::CLASS_NAME)?;
+        let mut cached = self.cached();
+        let class = cached.text(uia::CLASS_NAME)?;
         if class.as_deref() == Some("UIItem") {
             return Ok(None);
         }
-        let control_type = self.number(uia::CONTROL_TYPE)?;
+        let control_type = cached.number(uia::CONTROL_TYPE)?;
         let looping = class.is_some_and(|class| class.contains("LoopingSelector"));
         let selector = control_type == Some(uia::COMBO_BOX_TYPE)
             || (control_type == Some(uia::LIST_TYPE) && looping);
-        if selector && !self.set(uia::IS_VALUE_PATTERN_AVAILABLE)? {
+        if selector && !cached.set(uia::IS_VALUE_PATTERN_AVAILABLE)? {
             let selected = self.platform.elements(self.element, uia::SELECTED_ITEMS)?;
             let Some(first) = selected.into_iter().next() else {
                 return Ok(None);
@@ -454,13 +498,13 @@ impl<P: Apis> Uia<'_, P> {
                 },
             );
         }
-        let range = self.real(uia::RANGE_VALUE)?;
+        let range = cached.real(uia::RANGE_VALUE)?;
         if control_type == Some(uia::PROGRESS_BAR_TYPE) {
             let Some(range) = range else {
-                return self.text(value);
+                return cached.text(value);
             };
-            let low = self.real(uia::RANGE_MINIMUM)?;
-            let high = self.real(uia::RANGE_MAXIMUM)?;
+            let low = cached.real(uia::RANGE_MINIMUM)?;
+            let high = cached.real(uia::RANGE_MAXIMUM)?;
             let percent = match (low, high) {
                 (Some(low), Some(high))
                     if low.partial_cmp(&high) != Some(std::cmp::Ordering::Equal) =>
@@ -472,23 +516,9 @@ impl<P: Apis> Uia<'_, P> {
             };
             return Ok(Some(format!("{}%", percent.round_ties_even())));
         }
-        if let Some(text) = self.text(value)? {
+        if let Some(text) = cached.text(value)? {
             return Ok(Some(text));
         }
         Ok(range.map(|number| format!("{}", number.round_ties_even())))
-    }
-
-    /// A cached property that is a real number, none otherwise.
-    fn real(&mut self, property: UiaPropertyId) -> Call<Option<f64>> {
-        Ok(match self.cached(property)? {
-            Value::R8(number) => Some(number),
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        })
     }
 }

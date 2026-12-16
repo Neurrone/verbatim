@@ -26,7 +26,6 @@ use served::{
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
-use verbatim_outpost_logic_rewrite::Input;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::{request, text, window_of_class};
@@ -171,7 +170,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
         served.ask_for(number + 100, OutpostAsk::Barrier);
         served.did()
     };
-    assert_eq!(both(&mut served, 4), [pong(4, false, 1), idle(104)]);
+    assert_eq!(both(&mut served, 4), [pong(4, 1), idle(104)]);
     served.ran(late, 2, vec![found(kept_by(READING, 1))]);
     assert_eq!(
         served.did(),
@@ -180,7 +179,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
             Did::Logged("an abandoned worker's answer")
         ]
     );
-    assert_eq!(both(&mut served, 5), [pong(5, false, 0), idle(105)]);
+    assert_eq!(both(&mut served, 5), [pong(5, 0), idle(105)]);
 
     served.hold(1, &[]);
     // Its record goes, and no worker is asked to release it.
@@ -572,7 +571,7 @@ fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     assert_eq!(served.did(), [gave(READING, Given::Open(20))]);
     served.ask_for(2, OutpostAsk::Barrier);
     served.ask_for(3, OutpostAsk::Ping);
-    assert_eq!(served.did(), [pong(3, false, 0)]);
+    assert_eq!(served.did(), [pong(3, 0)]);
     served.open(20, Ok(vec![("document", NODE_WINDOW)]));
     assert_eq!(served.did(), [Did::Registers(20)]);
     served.register(20);
@@ -598,21 +597,19 @@ fn a_barrier_waits_for_no_cancelled_call_and_releases_what_it_held_once_cancelle
     assert_eq!(served.release(), (vec![kept_by(READING, 0)], vec![]));
 }
 
-/// A batch is answered once its worker has every step's outcome, and a
-/// thread that stalls is said by the next `Ping`.
+/// A batch is answered once its worker has every step's outcome.
 #[test]
 fn a_batch_answers_once_its_steps_are_done() {
     let mut served = Served::new(0);
     let node = served.focused(5, kept_by(READING, 0));
     served.send(1, vec![read(&node), focus()]);
-    served.input(Input::Stalled(true));
     assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
     let (again, focus) = (kept_by(READING, 1), kept_by(READING, 2));
     served.steps(1, vec![found(again), found(focus)]);
     let read = |id| StepOutcome::Done(Done::Read(node_read(id)));
     assert_eq!(served.did(), [answered(1, vec![read(again), read(focus)])]);
     served.ask_for(2, OutpostAsk::Ping);
-    assert_eq!(served.did(), [pong(2, true, 0)]);
+    assert_eq!(served.did(), [pong(2, 0)]);
 }
 
 /// The harness's own check: an effect never taken fails the test at its
@@ -683,10 +680,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
         let effects = outpost.unassigned(&ping, verbatim_outpost_logic_rewrite::hold_nothing);
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
-            outcome: Outcome::Result(OutpostResult::Pong(Vitals {
-                stalled: false,
-                abandoned: 0,
-            })),
+            outcome: Outcome::Result(OutpostResult::Pong(Vitals { abandoned: 0 })),
             spent: verbatim_protocol::peer::Spent::NoWorker,
         });
         let sent = [Effect::<Element, FromOutpost>::Send(answer)];
@@ -716,10 +710,7 @@ fn an_outpost_takes_only_what_its_state_can() {
     assert_eq!(text(&started), "[Start(WorkerId(0))]");
     // A `Ping`'s answer, `number`.
     let vitals = |number| {
-        let outcome = Outcome::Result(OutpostResult::Pong(Vitals {
-            stalled: false,
-            abandoned: 0,
-        }));
+        let outcome = Outcome::Result(OutpostResult::Pong(Vitals { abandoned: 0 }));
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
             outcome,

@@ -68,8 +68,6 @@ pub enum Input<E: Debug> {
     /// A `WinEvent` the hook kept, told at once: Core's drain reads its
     /// window.
     WinEvent(WinEventTell),
-    /// Whether a thread of the process that must not stall has.
-    Stalled(bool),
 }
 
 /// The listener's desktop registration, made at its start
@@ -199,7 +197,6 @@ impl<E: Clone + Debug> Listener<E> {
                 let tell = Box::new(ListenerTell::WinEvent(tell));
                 self.reader.send(FromListener::Event(tell));
             }
-            Input::Stalled(stalled) => self.reader.stalled = stalled,
         }
         self.go_on();
         Ok(self.reader.finish())

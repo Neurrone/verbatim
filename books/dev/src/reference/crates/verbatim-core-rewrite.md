@@ -604,7 +604,7 @@ Core logs `Decision::ManyHeld` once for a generation that has more than
 ## Peers
 
 A peer silent for 3 seconds is sent a `Ping`, and one silent for 6 more,
-stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
+or with too many abandoned workers is ended. `Peers`, which only jobs
 change, says which peers Core wants: one that ends is run again at once after
 its first failure, then after a wait that doubles from 1 second to 30.
 

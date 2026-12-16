@@ -56,8 +56,6 @@ pub enum Input<E: Debug> {
     Registered(FollowRegistered),
     /// An event of a follow, with the facts of its window.
     Heard(RequestNumber, TellWindow, Heard<E>),
-    /// Whether a thread of the process that must not stall has.
-    Stalled(bool),
 }
 
 /// A request Core awaits that is more than a job.
@@ -171,7 +169,6 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             }
             Input::Registered(registered) => self.registered(registered),
             Input::Heard(follow, window, heard) => self.heard(follow, window, heard),
-            Input::Stalled(stalled) => self.reader.stalled = stalled,
         }
         self.finish()
     }

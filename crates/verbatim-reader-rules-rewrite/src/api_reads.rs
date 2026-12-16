@@ -13,20 +13,86 @@
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::property::{PROPERTIES, PropertyId, ValueKind};
-use verbatim_protocol::peer::{MsaaProperty, UiaProperty};
+use verbatim_protocol::peer::{CachedId, MsaaProperty, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::values::uia;
 
-/// How UI Automation reads a property: the properties cached for it, by
-/// their UI Automation property ids, and how their values become the
-/// property's.
+/// How UI Automation reads a property: from the element's cache and the
+/// windows' own facts alone, or by a read of its own that calls into the
+/// application.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UiaRead {
-    /// The UI Automation property ids cached, in the order the conversion
-    /// reads them: none for the runtime id, which is a call of its own.
-    pub cached: &'static [UiaPropertyId],
-    /// How the cached values become the property's value.
+pub enum UiaRead {
+    /// From the cache, as [`cached`] says.
+    Cached(CachedId),
+    /// The `Value` pattern's value, else the range value as text: from the
+    /// cache, but for a combo box or a looping selector's list with no
+    /// `Value` pattern, whose value is the live name of its first selected
+    /// element.
+    Value,
+    /// The runtime id, by `GetRuntimeId`.
+    RuntimeId,
+    /// Read through the text pattern when the cached availability says
+    /// it has one, absent otherwise: the selection's text when it is not
+    /// empty, else the line at the caret, else the first line.
+    TextSummary,
+    /// Absent unless the text pattern is available or the automation id
+    /// is `SearchTextBox` or `TextBox`; then whether the controller-for
+    /// relation names any element.
+    Suggestions,
+    /// The automation id of the element's raw-view parent, read by a step
+    /// to the parent, absent when empty, never from the element's own
+    /// cache.
+    ParentAutomationId,
+}
+
+impl UiaRead {
+    /// The UI Automation property ids its entry caches: none for the
+    /// runtime id, which is a call of its own.
+    #[must_use]
+    pub const fn ids(self) -> &'static [UiaPropertyId] {
+        match self {
+            Self::Cached(id) => cached(id).ids,
+            Self::Value => &[uia::VALUE],
+            Self::RuntimeId => &[],
+            Self::TextSummary => &[uia::HAS_TEXT],
+            Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
+            Self::ParentAutomationId => &[uia::AUTOMATION_ID],
+        }
+    }
+
+    /// The kind of value it gives, which its entry's kind must be.
+    #[must_use]
+    pub const fn gives(self) -> ValueKind {
+        match self {
+            Self::Cached(id) => cached(id).conversion.gives(),
+            Self::Value | Self::ParentAutomationId => ValueKind::Text,
+            Self::RuntimeId => ValueKind::RuntimeId,
+            Self::TextSummary => ValueKind::TextSummary,
+            Self::Suggestions => ValueKind::Flag,
+        }
+    }
+
+    /// Whether the read can find no value while its element is there:
+    /// false for a read of the nearest window's facts from Windows, absent
+    /// only when that window is gone (`docs/design/rewrite/scenarios.md`,
+    /// "How each supported cell is tested").
+    #[must_use]
+    pub const fn can_miss(self) -> bool {
+        !matches!(
+            self,
+            Self::Cached(CachedId::WindowClass | CachedId::WindowShown)
+        )
+    }
+}
+
+/// How a property is read from the cache: the UI Automation property ids
+/// cached for it, and how their values become the property's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CachedRead {
+    /// The ids, in the order the conversion reads them.
+    pub ids: &'static [UiaPropertyId],
+    /// How their values become the property's value.
     pub conversion: UiaConversion,
 }
 
@@ -57,26 +123,15 @@ pub enum UiaConversion {
     Window,
     /// The process id.
     Process,
-    /// The runtime id, read by a call of its own, never from the cache,
-    /// since UI Automation answers it live.
-    RuntimeId,
     /// The one double.
     Number,
     /// The grid item's row and column, made one-based.
     Cell,
     /// The grid's row and column counts.
     TableCounts,
-    /// Read through the text pattern when the cached availability says
-    /// it has one, absent otherwise: the selection's text when it is not
-    /// empty, else the line at the caret, else the first line.
-    TextSummary,
     /// A combo box's control type with no `Value` pattern, or a list whose
     /// class name holds `LoopingSelector`.
     ValueFromSelection,
-    /// Absent unless the text pattern is available or the automation id
-    /// is `SearchTextBox` or `TextBox`; then whether the controller-for
-    /// relation names any element.
-    Suggestions,
     /// The class name of the native window handle's window, else of the
     /// nearest ancestor's window the reader knows, by `GetClassName`.
     NearestWindowClass,
@@ -86,10 +141,6 @@ pub enum UiaConversion {
     /// `System.Windows.Forms, Version=4.0.0.0`, the `Value` pattern and no
     /// `Selection` pattern; then its window's `GetComboBoxInfo` list.
     WinFormsComboBoxList,
-    /// The automation id of the element's raw-view parent, read by a step
-    /// to the parent and its live `AutomationId`, absent when empty, never
-    /// from the element's own cache.
-    ParentAutomationId,
     /// Whether the native window handle's window, else the nearest
     /// ancestor's window the reader knows, is visible, by
     /// `IsWindowVisible`.
@@ -108,34 +159,31 @@ impl UiaConversion {
             | Self::FirstText
             | Self::Shortcut
             | Self::ListShortcut
-            | Self::NearestWindowClass
-            | Self::ParentAutomationId => ValueKind::Text,
+            | Self::NearestWindowClass => ValueKind::Text,
             Self::ControlTypeToRole => ValueKind::Role,
             Self::States => ValueKind::States,
             Self::Count => ValueKind::Count,
             Self::Flag
             | Self::ValueFromSelection
-            | Self::Suggestions
             | Self::NearestWindowShown
             | Self::ControlAndContent => ValueKind::Flag,
             Self::Rect => ValueKind::Rect,
             Self::Window | Self::WinFormsComboBoxList => ValueKind::Window,
             Self::Process => ValueKind::Process,
-            Self::RuntimeId => ValueKind::RuntimeId,
             Self::Number => ValueKind::Number,
             Self::Cell => ValueKind::Cell,
             Self::TableCounts => ValueKind::TableCounts,
-            Self::TextSummary => ValueKind::TextSummary,
         }
     }
 
-    /// Whether the read can find no value while its element is there:
-    /// false for a read of the nearest window's facts from Windows, absent
-    /// only when that window is gone (`docs/design/rewrite/scenarios.md`,
-    /// "How each supported cell is tested").
+    /// Whether its rule judges the element's role, which a worker judges
+    /// with a call the cache alone does not make.
     #[must_use]
-    pub const fn can_miss(self) -> bool {
-        !matches!(self, Self::NearestWindowClass | Self::NearestWindowShown)
+    pub const fn asks_role(self) -> bool {
+        matches!(
+            self,
+            Self::ControlTypeToRole | Self::States | Self::ListShortcut | Self::ValueFromSelection
+        )
     }
 }
 
@@ -272,15 +320,14 @@ impl MsaaRead {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ia2Read {}
 
-/// How UI Automation reads `id`, `None` when it does not: exhaustive, so
-/// a new property names its read here.
+/// How the cached property `id` is read: exhaustive, so a new one names its
+/// read here.
 #[must_use]
-pub const fn uia(id: PropertyId) -> Option<UiaRead> {
-    let (cached, conversion): (&'static [UiaPropertyId], UiaConversion) = match id {
-        PropertyId::Name => (&[uia::NAME], UiaConversion::Text),
-        PropertyId::Role => (&[uia::CONTROL_TYPE], UiaConversion::ControlTypeToRole),
-        PropertyId::Value => (&[uia::VALUE], UiaConversion::Text),
-        PropertyId::States => (
+pub const fn cached(id: CachedId) -> CachedRead {
+    let (ids, conversion): (&'static [UiaPropertyId], UiaConversion) = match id {
+        CachedId::Name => (&[uia::NAME], UiaConversion::Text),
+        CachedId::Role => (&[uia::CONTROL_TYPE], UiaConversion::ControlTypeToRole),
+        CachedId::States => (
             &[
                 uia::HAS_KEYBOARD_FOCUS,
                 uia::IS_KEYBOARD_FOCUSABLE,
@@ -295,36 +342,34 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
             ],
             UiaConversion::States,
         ),
-        PropertyId::Description => (
+        CachedId::Description => (
             &[uia::FULL_DESCRIPTION, uia::HELP_TEXT],
             UiaConversion::FirstText,
         ),
-        PropertyId::KeyboardShortcut => (
+        CachedId::KeyboardShortcut => (
             &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY],
             UiaConversion::Shortcut,
         ),
-        PropertyId::PositionInSet => (&[uia::POSITION_IN_SET], UiaConversion::Count),
-        PropertyId::SetSize => (&[uia::SIZE_OF_SET], UiaConversion::Count),
-        PropertyId::Level => (&[uia::LEVEL], UiaConversion::Count),
-        PropertyId::Rect => (&[uia::BOUNDING_RECTANGLE], UiaConversion::Rect),
-        PropertyId::ClassName => (&[uia::CLASS_NAME], UiaConversion::Text),
-        PropertyId::AutomationId => (&[uia::AUTOMATION_ID], UiaConversion::Text),
-        PropertyId::NativeWindow => (&[uia::NATIVE_WINDOW], UiaConversion::Window),
-        PropertyId::Process => (&[uia::PROCESS_ID], UiaConversion::Process),
-        PropertyId::RuntimeId => (&[], UiaConversion::RuntimeId),
-        PropertyId::HasKeyboardFocus => (&[uia::HAS_KEYBOARD_FOCUS], UiaConversion::Flag),
-        PropertyId::HasTextPattern => (&[uia::HAS_TEXT], UiaConversion::Flag),
-        PropertyId::RangeValue => (&[uia::RANGE_VALUE], UiaConversion::Number),
-        PropertyId::Cell => (
+        CachedId::PositionInSet => (&[uia::POSITION_IN_SET], UiaConversion::Count),
+        CachedId::SetSize => (&[uia::SIZE_OF_SET], UiaConversion::Count),
+        CachedId::Level => (&[uia::LEVEL], UiaConversion::Count),
+        CachedId::Rect => (&[uia::BOUNDING_RECTANGLE], UiaConversion::Rect),
+        CachedId::ClassName => (&[uia::CLASS_NAME], UiaConversion::Text),
+        CachedId::AutomationId => (&[uia::AUTOMATION_ID], UiaConversion::Text),
+        CachedId::NativeWindow => (&[uia::NATIVE_WINDOW], UiaConversion::Window),
+        CachedId::Process => (&[uia::PROCESS_ID], UiaConversion::Process),
+        CachedId::HasKeyboardFocus => (&[uia::HAS_KEYBOARD_FOCUS], UiaConversion::Flag),
+        CachedId::HasTextPattern => (&[uia::HAS_TEXT], UiaConversion::Flag),
+        CachedId::RangeValue => (&[uia::RANGE_VALUE], UiaConversion::Number),
+        CachedId::Cell => (
             &[uia::GRID_ITEM_ROW, uia::GRID_ITEM_COLUMN],
             UiaConversion::Cell,
         ),
-        PropertyId::TableCounts => (
+        CachedId::TableCounts => (
             &[uia::GRID_ROW_COUNT, uia::GRID_COLUMN_COUNT],
             UiaConversion::TableCounts,
         ),
-        PropertyId::TextSummary => (&[uia::HAS_TEXT], UiaConversion::TextSummary),
-        PropertyId::ValueFromSelection => (
+        CachedId::ValueFromSelection => (
             &[
                 uia::CONTROL_TYPE,
                 uia::CLASS_NAME,
@@ -332,13 +377,9 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
             ],
             UiaConversion::ValueFromSelection,
         ),
-        PropertyId::Suggestions => (
-            &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
-            UiaConversion::Suggestions,
-        ),
-        PropertyId::HasValuePattern => (&[uia::IS_VALUE_PATTERN_AVAILABLE], UiaConversion::Flag),
-        PropertyId::WindowClass => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowClass),
-        PropertyId::ComboBoxList => (
+        CachedId::HasValuePattern => (&[uia::IS_VALUE_PATTERN_AVAILABLE], UiaConversion::Flag),
+        CachedId::WindowClass => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowClass),
+        CachedId::ComboBoxList => (
             &[
                 uia::CONTROL_TYPE,
                 uia::FRAMEWORK_ID,
@@ -349,27 +390,61 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
             ],
             UiaConversion::WinFormsComboBoxList,
         ),
-        // Read by a call to the parent, never from the element's cache.
-        PropertyId::ParentAutomationId => {
-            (&[uia::AUTOMATION_ID], UiaConversion::ParentAutomationId)
-        }
-        PropertyId::WindowShown => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowShown),
-        PropertyId::IsContent => (
+        CachedId::WindowShown => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowShown),
+        CachedId::IsContent => (
             &[uia::IS_CONTROL_ELEMENT, uia::IS_CONTENT_ELEMENT],
             UiaConversion::ControlAndContent,
         ),
-        PropertyId::ListShortcut => (
+        CachedId::ListShortcut => (
             &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY, uia::CONTROL_TYPE],
             UiaConversion::ListShortcut,
         ),
+    };
+    CachedRead { ids, conversion }
+}
+
+/// How UI Automation reads `id`, `None` when it does not: exhaustive, so
+/// a new property names its read here.
+#[must_use]
+pub const fn uia(id: PropertyId) -> Option<UiaRead> {
+    Some(match id {
+        PropertyId::Name => UiaRead::Cached(CachedId::Name),
+        PropertyId::Role => UiaRead::Cached(CachedId::Role),
+        PropertyId::States => UiaRead::Cached(CachedId::States),
+        PropertyId::Description => UiaRead::Cached(CachedId::Description),
+        PropertyId::KeyboardShortcut => UiaRead::Cached(CachedId::KeyboardShortcut),
+        PropertyId::PositionInSet => UiaRead::Cached(CachedId::PositionInSet),
+        PropertyId::SetSize => UiaRead::Cached(CachedId::SetSize),
+        PropertyId::Level => UiaRead::Cached(CachedId::Level),
+        PropertyId::Rect => UiaRead::Cached(CachedId::Rect),
+        PropertyId::ClassName => UiaRead::Cached(CachedId::ClassName),
+        PropertyId::AutomationId => UiaRead::Cached(CachedId::AutomationId),
+        PropertyId::NativeWindow => UiaRead::Cached(CachedId::NativeWindow),
+        PropertyId::Process => UiaRead::Cached(CachedId::Process),
+        PropertyId::HasKeyboardFocus => UiaRead::Cached(CachedId::HasKeyboardFocus),
+        PropertyId::HasTextPattern => UiaRead::Cached(CachedId::HasTextPattern),
+        PropertyId::RangeValue => UiaRead::Cached(CachedId::RangeValue),
+        PropertyId::Cell => UiaRead::Cached(CachedId::Cell),
+        PropertyId::TableCounts => UiaRead::Cached(CachedId::TableCounts),
+        PropertyId::ValueFromSelection => UiaRead::Cached(CachedId::ValueFromSelection),
+        PropertyId::HasValuePattern => UiaRead::Cached(CachedId::HasValuePattern),
+        PropertyId::WindowClass => UiaRead::Cached(CachedId::WindowClass),
+        PropertyId::ComboBoxList => UiaRead::Cached(CachedId::ComboBoxList),
+        PropertyId::WindowShown => UiaRead::Cached(CachedId::WindowShown),
+        PropertyId::IsContent => UiaRead::Cached(CachedId::IsContent),
+        PropertyId::ListShortcut => UiaRead::Cached(CachedId::ListShortcut),
+        PropertyId::Value => UiaRead::Value,
+        PropertyId::RuntimeId => UiaRead::RuntimeId,
+        PropertyId::TextSummary => UiaRead::TextSummary,
+        PropertyId::Suggestions => UiaRead::Suggestions,
+        PropertyId::ParentAutomationId => UiaRead::ParentAutomationId,
         PropertyId::ChildCount
         | PropertyId::FocusedWithin
         | PropertyId::MsaaAddress
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
         | PropertyId::ClientChildCount => return None,
-    };
-    Some(UiaRead { cached, conversion })
+    })
 }
 
 /// How MSAA reads `id`, `None` when it does not: exhaustive, so a new
@@ -471,8 +546,7 @@ mod tests {
         let mismatched: Vec<_> = PROPERTIES
             .iter()
             .filter(|entry| {
-                let of_uia =
-                    uia(entry.id).is_some_and(|read| read.conversion.gives() != entry.kind);
+                let of_uia = uia(entry.id).is_some_and(|read| read.gives() != entry.kind);
                 let of_msaa = msaa(entry.id).is_some_and(|read| read.gives() != entry.kind);
                 of_uia || of_msaa
             })
@@ -481,13 +555,23 @@ mod tests {
         assert_eq!(mismatched, [""; 0]);
     }
 
+    /// Each property read from the cache is read as its own.
+    #[test]
+    fn a_cached_property_is_read_as_itself() {
+        for entry in PROPERTIES {
+            if let Some(UiaRead::Cached(id)) = uia(entry.id) {
+                assert_eq!(id.id(), entry.id);
+            }
+        }
+    }
+
     /// Only the runtime id, a call of its own, caches nothing.
     #[test]
     fn only_the_runtime_id_caches_nothing() {
         for entry in PROPERTIES {
             if let Some(read) = uia(entry.id) {
-                let live = read.conversion == UiaConversion::RuntimeId;
-                assert_eq!(read.cached.is_empty(), live, "{}", entry.name);
+                let live = read == UiaRead::RuntimeId;
+                assert_eq!(read.ids().is_empty(), live, "{}", entry.name);
             }
         }
     }

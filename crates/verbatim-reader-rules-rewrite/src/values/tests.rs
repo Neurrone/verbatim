@@ -1,7 +1,7 @@
 //! The property table's conversions and NVDA's role and state rules, read
 //! from an element's cache or an MSAA object's fields over a scripted
 //! platform: each conversion as the table describes it
-//! (`verbatim_model::property::UiaConversion`), each answer asserted whole.
+//! (`crate::api_reads::UiaConversion`), each answer asserted whole.
 
 mod msaa_values;
 mod uia_values;
@@ -11,10 +11,13 @@ use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, State, StateSet, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, MsaaProperty, UiaProperty};
+use verbatim_protocol::peer::{
+    AppFailure, CachedId, MsaaProperty, PropertyReads, ReadSet, UiaProperty,
+};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use super::{Nearest, Source, WindowSet, cache_for, read, read_element, uia};
+use super::{Nearest, Object, Source, WindowSet, cache_for, read, read_element, uia};
+use crate::api_reads::{UiaRead, uia as uia_of};
 use crate::platform::Field;
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Apis, Scripted, el, scripted};
@@ -95,14 +98,44 @@ fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
     script
 }
 
-/// `set` of element `e` in `script`, each property's reading in order.
+/// `ids` as the cache answers them, none when the read of one calls into
+/// the application.
+fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
+    let each = ids.iter().map(|&id| match uia_of(id)? {
+        UiaRead::Cached(id) => Some(id),
+        UiaRead::Value
+        | UiaRead::RuntimeId
+        | UiaRead::TextSummary
+        | UiaRead::Suggestions
+        | UiaRead::ParentAutomationId => None,
+    });
+    each.collect()
+}
+
+/// `set` of element `e` in `script`, each property's reading in order: as a
+/// handler reads its sender when the cache answers every one, else as a
+/// worker reads an object.
 fn readings(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
-    let set = of_uia(set);
-    let reads = read_element(script, &el("e"), Nearest::Known(WINDOW), &set).expect("a read");
-    reads.0.into_iter().map(|read| read.value).collect()
+    let reads = match of_cache(set) {
+        Some(set) => read_element(script.api(), &el("e"), Nearest::Known(WINDOW), &set)
+            .map_err(CallError::from),
+        None => by_worker(script, set),
+    };
+    reads
+        .expect("a read")
+        .0
+        .into_iter()
+        .map(|read| read.value)
+        .collect()
+}
+
+/// `set` of element `e` in `script`, as a worker reads it.
+fn by_worker(script: &mut Scripted, set: &[PropertyId]) -> Result<PropertyReads, CallError> {
+    let object = Object::Uia(el("e"));
+    read(script, WINDOW, Source::Object(&object, &ReadSet::of(set)))
 }
 
 /// The one property `id` of an element caching `values`.

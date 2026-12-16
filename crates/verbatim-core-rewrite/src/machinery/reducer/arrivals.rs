@@ -164,7 +164,7 @@ impl Shared {
             return;
         }
         match ending {
-            Ok(Replied::Pong(vitals)) if !vitals.stalled && vitals.abandoned < MOST_ABANDONED => {
+            Ok(Replied::Pong(vitals)) if vitals.abandoned < MOST_ABANDONED => {
                 let heard = self.core.timers.at(at, Timed::Silent(probed));
                 match self.core.links.up(probed) {
                     Some(up) => up.life = Life::Heard(heard),

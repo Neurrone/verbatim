@@ -13,7 +13,7 @@ use super::others::{FilesCall, MenuCall, ProcessCall, ShellCall};
 use super::replay::Copies;
 #[cfg(test)]
 use super::tests;
-use super::uia::UiaCall;
+use super::uia::{UiaCacheCall, UiaCall};
 use crate::blob::Hash;
 use crate::json::Json;
 use crate::object::ObjectId;
@@ -28,6 +28,8 @@ pub enum Call {
     Windows(WindowsCall),
     /// A call of [`UiaApi`](super::UiaApi).
     Uia(UiaCall),
+    /// A call of [`UiaCacheApi`](super::UiaCacheApi).
+    UiaCache(UiaCacheCall),
     /// A call of [`MsaaApi`](super::MsaaApi).
     Msaa(MsaaCall),
     /// A call of [`ProcessApi`](super::ProcessApi).
@@ -52,6 +54,7 @@ impl Call {
         let (api, method) = match self {
             Self::Windows(call) => ("windows", call.method()),
             Self::Uia(call) => ("uia", call.method()),
+            Self::UiaCache(call) => ("uia_cache", call.method()),
             Self::Msaa(call) => ("msaa", call.method()),
             Self::Process(call) => ("process", call.method()),
             Self::Files(call) => ("files", call.method()),
@@ -70,6 +73,7 @@ impl Call {
         match self {
             Self::Windows(call) => call.objects(),
             Self::Uia(call) => call.objects(),
+            Self::UiaCache(call) => call.objects(),
             Self::Msaa(call) => call.objects(),
             Self::Process(call) => call.objects(),
             Self::Files(call) => call.objects(),
@@ -96,6 +100,7 @@ impl Call {
         match self {
             Self::Windows(call) => call.objects_mut(change),
             Self::Uia(call) => call.objects_mut(change),
+            Self::UiaCache(call) => call.objects_mut(change),
             Self::Msaa(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
             Self::Files(call) => call.objects_mut(change),
@@ -116,6 +121,7 @@ impl Call {
         match self {
             Self::Windows(call) => call.answered(answer),
             Self::Uia(call) => call.answered(answer),
+            Self::UiaCache(call) => call.answered(answer),
             Self::Msaa(call) => call.answered(answer),
             Self::Process(call) => call.answered(answer),
             Self::Files(call) => call.answered(answer),
@@ -137,6 +143,7 @@ impl Call {
         match self {
             Self::Windows(call) => call.answered_blobs(answer),
             Self::Uia(call) => call.answered_blobs(answer),
+            Self::UiaCache(call) => call.answered_blobs(answer),
             Self::Msaa(call) => call.answered_blobs(answer),
             Self::Process(call) => call.answered_blobs(answer),
             Self::Files(call) => call.answered_blobs(answer),
@@ -156,6 +163,7 @@ impl Serialize for Call {
         match self {
             Self::Windows(call) => call.write_args(&mut seq)?,
             Self::Uia(call) => call.write_args(&mut seq)?,
+            Self::UiaCache(call) => call.write_args(&mut seq)?,
             Self::Msaa(call) => call.write_args(&mut seq)?,
             Self::Process(call) => call.write_args(&mut seq)?,
             Self::Files(call) => call.write_args(&mut seq)?,
@@ -197,6 +205,7 @@ impl<'de> Visitor<'de> for CallVisitor {
         let call = match api {
             "windows" => WindowsCall::read_args(method, &mut seq)?.map(Call::Windows),
             "uia" => UiaCall::read_args(method, &mut seq)?.map(Call::Uia),
+            "uia_cache" => UiaCacheCall::read_args(method, &mut seq)?.map(Call::UiaCache),
             "msaa" => MsaaCall::read_args(method, &mut seq)?.map(Call::Msaa),
             "process" => ProcessCall::read_args(method, &mut seq)?.map(Call::Process),
             "files" => FilesCall::read_args(method, &mut seq)?.map(Call::Files),

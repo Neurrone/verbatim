@@ -48,7 +48,7 @@ use windows::Win32::UI::Accessibility::{
 
 use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::Apis;
+use verbatim_reader_rules_rewrite::platform::{Apis, CallbackApis};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, CallFailure, IdRequest, InMta, Uia};
 use verbatim_win32::process::QueryHandle;
@@ -61,8 +61,8 @@ use verbatim_windows_calls::api::{
 pub use system::System;
 pub use uia::{Focus, Group};
 
-/// Windows, as the readers call it, on a thread in the apartment, with its
-/// own client or the process's shared one.
+/// Windows, as the readers' workers and registration thread call it, on a
+/// thread in the apartment, with a client of its own.
 pub struct Live {
     mta: Mta,
     uia: Uia,
@@ -80,26 +80,18 @@ impl std::fmt::Debug for Live {
 
 impl Live {
     /// Windows on this thread, which `mta` says is in the apartment, with a
-    /// client of its own, as a worker's is.
+    /// client of its own.
     ///
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
     pub fn new(mta: Mta, charge: Charge) -> windows::core::Result<Self> {
-        Ok(Self::with_client(mta, Uia::new()?, charge))
-    }
-
-    /// Windows on this thread, which `mta` says is in the apartment, on the
-    /// client `uia`, the process's shared one, so that no client is made
-    /// per callback.
-    #[must_use]
-    pub fn with_client(mta: Mta, uia: Uia, charge: Charge) -> Self {
-        Self {
+        Ok(Self {
             mta,
-            uia,
+            uia: Uia::new()?,
             charge,
             programs: program::Programs::default(),
-        }
+        })
     }
 
     /// Ends it, giving back its thread's proof of the apartment.
@@ -116,6 +108,66 @@ impl Live {
 
     fn opened<'a>(&'a self, element: &'a Element) -> &'a ById {
         element.0.get(&self.mta)
+    }
+}
+
+/// Windows as a UI Automation handler calls it, on a thread in the
+/// apartment: its event's cache, the windows, the processes and the clock,
+/// and no client, so that a handler can call nothing in an application. A
+/// cached read is a call on the element:
+///
+/// ```
+/// use verbatim_live::{CallbackCalls, Element};
+/// use verbatim_windows_calls::api::UiaCacheApi;
+/// use verbatim_windows_calls::api::uia::UiaPropertyId;
+///
+/// fn in_a_handler(calls: &mut CallbackCalls, sender: &Element) {
+///     let _ = calls.cached(sender, &UiaPropertyId(30005), &true);
+/// }
+/// ```
+///
+/// A live read of a property is not its to make:
+///
+/// ```compile_fail,E0599
+/// use verbatim_live::{CallbackCalls, Element};
+/// use verbatim_windows_calls::api::UiaApi;
+/// use verbatim_windows_calls::api::uia::UiaPropertyId;
+///
+/// fn in_a_handler(calls: &mut CallbackCalls, sender: &Element) {
+///     let _ = calls.current(sender, &UiaPropertyId(30005), &true);
+/// }
+/// ```
+///
+/// nor a step of the tree:
+///
+/// ```compile_fail,E0599
+/// use verbatim_live::{CallbackCalls, Element, Request, Walker};
+/// use verbatim_windows_calls::api::UiaApi;
+/// use verbatim_windows_calls::api::uia::TreeStep;
+///
+/// fn in_a_handler(
+///     calls: &mut CallbackCalls,
+///     (walker, sender, request): (&Walker, &Element, &Request),
+/// ) {
+///     let _ = calls.walk(walker, sender, &TreeStep::Parent, request);
+/// }
+/// ```
+#[derive(Debug)]
+pub struct CallbackCalls {
+    mta: Mta,
+}
+
+impl CallbackCalls {
+    /// Windows on a handler's thread, which `mta` says is in the apartment.
+    #[must_use]
+    pub const fn new(mta: Mta) -> Self {
+        Self { mta }
+    }
+
+    /// Ends it, giving back its thread's proof of the apartment.
+    #[must_use]
+    pub fn end(self) -> Mta {
+        self.mta
     }
 }
 
@@ -189,18 +241,46 @@ impl Objects for Live {
     type Walker = Walker;
     type Condition = Condition;
     type Pattern = Pattern;
-    type Ending = std::convert::Infallible;
+    type Ending = Infallible;
+    type Blob = Vec<u8>;
+    type Miss = Infallible;
+}
+
+/// A handler is given elements and opens processes; it has no other object.
+impl Objects for CallbackCalls {
+    type Element = Element;
+    type Range = Infallible;
+    type Object = Infallible;
+    type Ia2 = Infallible;
+    type Process = Process;
+    type Request = Infallible;
+    type Walker = Infallible;
+    type Condition = Infallible;
+    type Pattern = Infallible;
+    type Ending = Infallible;
     type Blob = Vec<u8>;
     type Miss = Infallible;
 }
 
 impl Apis for Live {
     type MayBlock = MayBlock;
+}
 
-    /// Has the registration thread run `release`, after everything asked of
-    /// it before.
+/// Has the registration thread run `release`, after everything asked of it
+/// before.
+fn released(release: Box<dyn FnOnce() + Send>) {
+    verbatim_uia::Registration::release_queued(Box::new(move |_: &MayBlock| release()));
+}
+
+impl CallbackApis for Live {
     fn blocking(release: Box<dyn FnOnce() + Send>) {
-        verbatim_uia::Registration::release_queued(Box::new(move |_: &MayBlock| release()));
+        released(release);
+    }
+}
+
+impl CallbackApis for CallbackCalls {
+    fn blocking(release: Box<dyn FnOnce() + Send>) {
+        released(release);
     }
 }
 
@@ -220,10 +300,15 @@ fn joined(failed: CallFailure) -> windows::core::Error {
     error
 }
 
-/// Live's reads of windows and processes are [`System`]'s.
+/// [`Live`]'s and [`CallbackCalls`]' reads of windows, processes and the
+/// clock are [`System`]'s.
 macro_rules! forward {
     ($api:ident { $(fn $method:ident(&mut self $(, $arg:ident: $ty:ty)*) -> $answer:ty;)* }) => {
-        impl $api for Live {
+        forward!(@for Live, $api { $(fn $method($($arg: $ty),*) -> $answer;)* });
+        forward!(@for CallbackCalls, $api { $(fn $method($($arg: $ty),*) -> $answer;)* });
+    };
+    (@for $live:ident, $api:ident { $(fn $method:ident($($arg:ident: $ty:ty),*) -> $answer:ty;)* }) => {
+        impl $api for $live {
             $(
                 fn $method(&mut self $(, $arg: $ty)*) -> $answer {
                     $api::$method(&mut System $(, $arg)*)
@@ -261,11 +346,9 @@ forward!(ProcessApi {
     fn integrity(&mut self, process: &Process) -> Result<Option<u32>, Infallible>;
 });
 
-impl ClockApi for Live {
-    fn now(&mut self) -> u64 {
-        System.now()
-    }
-}
+forward!(ClockApi {
+    fn now(&mut self) -> u64;
+});
 
 /// What a thread's counted calls are charged to, which its gate asks
 /// before each (`docs/design/recording.md`, "The call gate and the call
@@ -274,8 +357,7 @@ impl ClockApi for Live {
 pub enum Charge {
     /// A worker's lease: its calls are made while the root holds it.
     Worker(Leased),
-    /// A thread whose calls are always made: the registration thread's and
-    /// a UI Automation callback's.
+    /// A thread whose calls are always made: the registration thread's.
     Unleased,
 }
 

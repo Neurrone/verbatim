@@ -1,15 +1,15 @@
-use std::sync::Arc;
-
-use crate::{Charge, Lease};
+use crate::{CallbackCalls, Lease};
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_reader_rules_rewrite::answers::{Api, failure, new_value};
-use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, ReadsBy, Runs, Value, Windows};
+use verbatim_reader_rules_rewrite::platform::{
+    Ancestor, CallError, ReadsBy, Runs, Value, WindowReads, Windows,
+};
 use verbatim_win32::threads::Mta;
+use verbatim_windows_calls::api::Recorded;
 
-use super::{WinPlatform, end, shared, worker};
-use crate::reader::events::Hearing;
+use super::{WinPlatform, end, worker};
 
 /// The client object of the desktop's window, which every session has.
 fn desktop_client() -> MsaaIds {
@@ -220,7 +220,7 @@ fn mean(mut work: impl FnMut()) -> std::time::Duration {
 /// Measures the local calls a UI Automation callback makes for an event of
 /// a followed element, on an application's window: the foreground thread's
 /// focus window, or else the foreground window. They are making the
-/// callback's platform, the follow's window's acceptance facts, the
+/// callback's API, the follow's window's acceptance facts, the
 /// sender's own window's hang check and its process's read.
 /// `books/dev/src/reference/performance.md` holds the figures. It needs the
 /// desktop, with another process's window in front, so it is ignored; run
@@ -235,25 +235,18 @@ fn measure_a_followed_events_local_calls() {
 
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
-        let hearing = Hearing::<()>::new(
-            &mta,
-            Arc::new(|()| {}),
-            verbatim_recording::recorder::unrecorded(),
-        )
-        .expect("a shared client");
-        let uia = hearing.client(&mta);
-        let mut platform = shared(
-            mta,
-            uia,
-            Charge::Unleased,
-            verbatim_recording::recorder::unrecorded(),
-        );
+        let made = |mta| {
+            let recorder = verbatim_recording::recorder::unrecorded();
+            Recorded::new(CallbackCalls::new(mta), recorder)
+        };
+        let mut api = made(mta);
+        let mut reads = WindowReads(&mut api);
         let front = verbatim_win32::window::gui_thread(verbatim_win32::window::GuiOf::Foreground)
             .and_then(|thread| thread.focus)
             .or_else(verbatim_win32::window::foreground_window_handle)
             .expect("a window in front");
         let window = WindowHandle::from(front);
-        let facts = platform.window(window).expect("a window in front");
+        let facts = reads.window(window).expect("a window in front");
         let verbatim_model::window::ServingProcess::Process(process) = facts.process else {
             panic!("its process is read: {:?}", facts.process);
         };
@@ -263,28 +256,21 @@ fn measure_a_followed_events_local_calls() {
             "the window in front is the test's"
         );
         let made = mean(|| {
-            let mta = Mta::join().expect("the apartment");
-            let uia = hearing.client(&mta);
-            let made = shared(
-                mta,
-                uia,
-                Charge::Unleased,
-                verbatim_recording::recorder::unrecorded(),
-            );
+            let made = made(Mta::join().expect("the apartment"));
             black_box(&made);
-            end(made).leave();
+            made.into_api().end().leave();
         });
-        let accepted = mean(|| drop(black_box(acceptance(&mut platform, window))));
+        let accepted = mean(|| drop(black_box(acceptance(&mut reads, window))));
         let hung = mean(|| {
-            black_box(platform.hung(window));
+            black_box(reads.hung(window));
         });
-        let running = mean(|| drop(black_box(platform.program(process))));
+        let running = mean(|| drop(black_box(reads.program(process))));
         println!(
-            "a window of class {}: platform made {made:?}, acceptance {accepted:?}, \
+            "a window of class {}: API made {made:?}, acceptance {accepted:?}, \
              hang check {hung:?}, process read {running:?}",
             facts.class
         );
-        end(platform).leave();
+        api.into_api().end().leave();
     })
     .join()
     .expect("the measuring thread");

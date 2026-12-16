@@ -52,7 +52,7 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
     rig.silent.insert(outpost);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Ping"]);
     assert_eq!(outposts(&rig), [(APP.run(), Starting(Some(CHILD)))]);
-    rig.answer(APP, vitals(false, 0)).nothing();
+    rig.answer(APP, vitals(0)).nothing();
     assert_eq!(outposts(&rig), [(APP.run(), Ready(CHILD))]);
     // Its pipe ended, its exit awaited.
     rig.lingering.insert(outpost);

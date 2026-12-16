@@ -181,7 +181,7 @@ fn a_ping_unanswered_at_assign_is_taken_after_it() {
     // Written before its `Assign`, read after it: neither malformed nor
     // late.
     assert_eq!(rig.decided(), [""; 0]);
-    let answer = super::effects::reply(oldest, &rig, ping.1, super::inputs::vitals(false, 0));
+    let answer = super::effects::reply(oldest, &rig, ping.1, super::inputs::vitals(0));
     rig.sending(oldest, answer);
     rig.done().nothing();
     assert_eq!(rig.decided(), [""; 0]);

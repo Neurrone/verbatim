@@ -71,7 +71,7 @@ fn a_listener_whose_registration_is_not_answered_is_run_again_once() {
     let missing = vec![StepOutcome::NotThere(Missing::Object)];
     let wrong = [Vec::new(), missing].map(crate::tests::inputs::answered);
     let wrong = wrong.into_iter().chain([activated()]).map(Reply::from);
-    let wrong = wrong.chain([vitals(false, 0)]);
+    let wrong = wrong.chain([vitals(0)]);
     let answers = endings()
         .into_iter()
         .map(Reply::from)
@@ -189,7 +189,7 @@ fn a_starting_listeners_process_is_taken_and_counted() {
     assert_eq!(rig.ready(Peer::Listener), ["ask Listener Ping"]);
     let told = FromListener::Process(ProcessKey::Run(crate::tests::rig::run(60)));
     assert_eq!(rig.tells(told), ["watch 60 created 1"]);
-    rig.answer(Peer::Listener, vitals(false, 0)).nothing();
+    rig.answer(Peer::Listener, vitals(0)).nothing();
     let held = &rig.peers[&listener].held;
     let second = verbatim_protocol::peer::Position(std::num::NonZeroU64::new(2).expect("2"));
     assert_eq!(

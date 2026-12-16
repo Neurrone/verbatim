@@ -33,21 +33,20 @@ pub struct Reader {
 impl Reader {
     /// A worker that keeps nothing yet, and registers nothing.
     pub fn new() -> Self {
-        Self::hearing(quiet)
+        Self::hearing(quiet())
     }
 
     /// A worker that keeps nothing yet, whose registrations' callbacks hand
     /// what they heard to `deliver`.
     pub fn delivering(deliver: Deliver) -> Self {
-        Self::hearing(|mta| {
-            Hearing::new(mta, deliver, verbatim_recording::recorder::unrecorded())
-                .expect("a shared client")
-        })
+        Self::hearing(Hearing::new(
+            deliver,
+            verbatim_recording::recorder::unrecorded(),
+        ))
     }
 
-    fn hearing(hearing: impl FnOnce(&Mta) -> Hearing<FollowHeard<Element>>) -> Self {
+    fn hearing(hearing: Hearing<FollowHeard<Element>>) -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let hearing = hearing(&mta);
         let (answered, answers) = mpsc::channel();
         let registering = Registering::start(&hearing, move |registered| {
             // The test may have stopped waiting.

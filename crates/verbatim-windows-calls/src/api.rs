@@ -54,7 +54,7 @@ pub use others::{
     MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall, ShellApi, ShellCall,
     ShellKind, Signalled, TestFault,
 };
-pub use uia::{UiaApi, UiaCall, UiaKind};
+pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind};
 
 pub use call::Call;
 pub use gate::{Count, Counted, Gate, Gated, Unmade};

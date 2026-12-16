@@ -34,8 +34,7 @@ use verbatim_win32::threads::Mta;
 /// (`verbatim_win32::calls::forbid_com`), a reader's main or hook thread,
 /// ends the process in debug builds, after writing why to standard error
 /// and the log: a final release can call into a hung application and wait
-/// for it. A client ([`crate::Uia`]) is UI Automation's own object in this
-/// process, whose release calls no application, and is let go anywhere.
+/// for it.
 ///
 /// Only a COM interface, or a wrapper of this crate's that holds nothing
 /// else that a thread could race on, is held ([`Apartment`]):
@@ -57,30 +56,18 @@ pub struct InMta<T: Apartment> {
 
 /// What [`InMta`] may hold: a COM interface, whose `AddRef` and `Release`
 /// are thread-safe, or one of this crate's wrappers of one with values
-/// that are themselves thread-safe ([`crate::ById`], [`crate::Uia`]).
+/// that are themselves thread-safe ([`crate::ById`]).
 pub trait Apartment: sealed::Sealed {}
 
 impl<T: sealed::Sealed> Apartment for T {}
 
 mod sealed {
-    pub trait Sealed {
-        /// Whether its last release can call into an application, which a
-        /// thread that must stay responsive never makes.
-        const CALLS_OUT: bool;
-    }
+    pub trait Sealed {}
 
     // Any interface, an application's proxy among them.
-    impl<T: windows::core::Interface> Sealed for T {
-        const CALLS_OUT: bool = true;
-    }
+    impl<T: windows::core::Interface> Sealed for T {}
     // An element and the `Arc` of the ids its cache holds.
-    impl Sealed for crate::ById {
-        const CALLS_OUT: bool = true;
-    }
-    // A client: UI Automation's own object in this process.
-    impl Sealed for crate::Uia {
-        const CALLS_OUT: bool = false;
-    }
+    impl Sealed for crate::ById {}
 }
 
 // SAFETY: an object made in the multithreaded apartment may be called from
@@ -116,7 +103,7 @@ impl<T: Apartment> InMta<T> {
 impl<T: Apartment> Drop for InMta<T> {
     fn drop(&mut self) {
         #[cfg(debug_assertions)]
-        if T::CALLS_OUT && verbatim_win32::calls::com_forbidden() {
+        if verbatim_win32::calls::com_forbidden() {
             released_on_a_responsive_thread();
         }
         // SAFETY: the object is dropped once, here; `into_inner` takes it

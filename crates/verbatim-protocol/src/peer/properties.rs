@@ -107,6 +107,73 @@ impl From<CommonProperty> for MsaaProperty {
     }
 }
 
+/// Declares [`CachedId`], each variant the [`PropertyId`] of its name,
+/// which must be one UI Automation reads.
+macro_rules! cached_ids {
+    ($($name:ident),* $(,)?) => {
+        /// A property UI Automation's reader answers from an element's
+        /// cache and the windows' own facts alone, with no call into the
+        /// application: all an event kind's tell can carry from its
+        /// callback. A property whose read makes a call, as the parent's
+        /// automation id does, has no variant, so no kind can name it.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum CachedId {
+            $(
+                #[doc = ::core::concat!("[`PropertyId::", ::core::stringify!($name), "`].")]
+                $name,
+            )*
+        }
+
+        impl CachedId {
+            /// The property.
+            #[must_use]
+            pub const fn id(self) -> PropertyId {
+                match self {
+                    $( Self::$name => PropertyId::$name, )*
+                }
+            }
+        }
+
+        const _: () = {
+            $( assert!(PropertyId::$name.entry().apis.uia); )*
+        };
+    };
+}
+
+cached_ids!(
+    Name,
+    Role,
+    States,
+    Description,
+    KeyboardShortcut,
+    PositionInSet,
+    SetSize,
+    Level,
+    Rect,
+    ClassName,
+    AutomationId,
+    NativeWindow,
+    Process,
+    HasKeyboardFocus,
+    HasTextPattern,
+    RangeValue,
+    Cell,
+    TableCounts,
+    ValueFromSelection,
+    HasValuePattern,
+    WindowClass,
+    ComboBoxList,
+    WindowShown,
+    IsContent,
+    ListShortcut,
+);
+
+impl From<CachedId> for UiaProperty {
+    fn from(cached: CachedId) -> Self {
+        Self { id: cached.id() }
+    }
+}
+
 /// Why an id is not a property of an API: its entry has no read of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotOfApi {

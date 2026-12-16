@@ -214,8 +214,8 @@ pub fn result(number: u64, outcome: OutpostResult) -> Did<FromOutpost> {
 }
 
 /// A `Ping`'s answer.
-pub fn pong(number: u64, stalled: bool, abandoned: u32) -> Did<FromOutpost> {
-    let vitals = Vitals { stalled, abandoned };
+pub fn pong(number: u64, abandoned: u32) -> Did<FromOutpost> {
+    let vitals = Vitals { abandoned };
     result(number, OutpostResult::Pong(vitals))
 }
 

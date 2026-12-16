@@ -554,8 +554,8 @@ window is the one its registration was given
 and hooks"). Each event of a followed element still makes these local
 calls, to Windows in this process or the kernel:
 
-- Its platform, made from the shared client: the thread's join of the
-  apartment, one lock of the client's mutex and an `AddRef`.
+- Its API, `CallbackCalls`: the thread's join of the apartment, with no
+  client and no lock.
 - The follow's window's acceptance facts
   (`verbatim_reader_rules_rewrite::event::acceptance`): seven window
   reads (`WinPlatform::window`: `IsWindow`, the class, the owner thread
@@ -578,9 +578,10 @@ Measured on this machine on 2026-12-07 in a release build by
 (`crates/verbatim-live/src/reader/platform/tests.rs`, ignored, its
 comment giving the command), on Notepad's document window and process,
 each part the mean of 20,000 runs after 1,000 to warm up, over three runs:
-making the platform 41 to 49 ns, the acceptance facts 17.3 to 18.9 µs,
+the acceptance facts 17.3 to 18.9 µs,
 the hang check 0.85 to 1.9 µs and the process read 29.2 to 30.2 µs,
-about 48 to 51 µs an event on the callback's thread.
+about 48 to 51 µs an event on the callback's thread. Making the API took
+30 ns (2026-12-16, one run).
 
 ### Speech only the reducer makes
 

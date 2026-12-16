@@ -55,9 +55,8 @@ starts its log's writer between the two calls, in its shell.
 `WinPlatform<M: Programs>` makes each of the trait's calls as one call of UI
 Automation, MSAA or Windows, on the thread that made it, which its `Mta`
 proves is in the multithreaded apartment. A worker's has a UI Automation
-client of its own (`WinPlatform::new`); a callback's and the reducer's share the
-process's client (`WinPlatform::shared`, an `AddRef` of the client
-`events::Hearing` holds). It keeps the cache requests it builds by the
+client of its own (`platform::worker`), as the registration thread's `Live`
+has. It keeps the cache requests it builds by the
 property ids they ask, and the raw and control view walkers; it judges
 nothing.
 
@@ -106,7 +105,7 @@ nothing.
   `ProviderAnswer`; a window gone fails the call, and a probe the gate
   refused is refused by the gate, never sent.
 
-The listener's platform, and every callback's and reducer's, runs each step
+The listener's workers' platform runs each step
 by calls (`Runs::Listener`), so the listener cannot build a program. It logs
 a defect at each new connection (`window_element`), and still makes it,
 since only an application's outpost connects to it anew.
@@ -130,7 +129,7 @@ listener's desktop registration and exit waits, and an outpost's follow
 registrations. The registrations (`events::Registering`) are made on the
 process's one registration thread, `verbatim_uia`'s registering thread
 (`verbatim-uia-registrations`), which also releases what a thread that must
-stay responsive dropped (`Apis::blocking`): each ask of the root is written
+stay responsive dropped (`CallbackApis::blocking`): each ask of the root is written
 in a `send` line and run there as the thread's work
 (`verbatim_uia::Registration::run_queued`), after everything asked of it
 before, taken and made through the recorded API with the shared plan
@@ -142,12 +141,16 @@ reader, the effects after it, and the inbox's items, are kept unreleased
 until the process ends; a job or an end that cannot reach its worker ends
 the process at a defect with it held. Each UI Automation
 handler builds what it heard with the shared builder
-(`verbatim_reader_rules_rewrite::event`) on its callback thread, with a
-platform made for the call from the shared client, and hands it to the reducer;
+(`verbatim_reader_rules_rewrite::event`) on its callback thread, over a
+`CallbackCalls` made for the call, recorded, and hands it to the reducer;
 the handler catches a panic and drops the event. Each handler's sink routes
 its invocation with the shared routing (`registration::heard`). A callback
-makes no call into an application: the sender's properties come from the
-event's cache, and a follow's window is the one its registration was given,
+can make no call into an application, by type: `CallbackCalls` holds the
+thread's proof of the apartment and no UI Automation client, and implements
+only `CallbackApis`, the cached read and the window, process and clock calls
+([containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md),
+section 5.1). The sender's properties, its runtime id among them, come from
+the event's cache, and a follow's window is the one its registration was given,
 the followed element's nearest window as the worker read it, whose facts
 are window functions'. Its local calls and their cost are in the
 [performance ledger](../performance.md), "An event a rewrite reader's

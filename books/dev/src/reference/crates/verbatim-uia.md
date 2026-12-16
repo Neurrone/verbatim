@@ -23,9 +23,7 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   stays UIA's default and NVDA's, since a hung window named in a focus
   `WinEvent` holds every UIA event of the listener for twice it.
 - `Uia`: a client of the multithreaded apartment, one `IUIAutomation`,
-  made per thread, or shared by `share()`, an `AddRef`, with another
-  thread of the apartment, as the rewrite's UI Automation callbacks share
-  their reader's client (`InMta`, below). The coclass is `CUIAutomation8`, as NVDA
+  made per thread. The coclass is `CUIAutomation8`, as NVDA
   creates, because only its objects implement the newer client
   interfaces such as `IUIAutomation5`. Every client turns on
   `IUIAutomation6`'s event coalescing and connection recovery, as NVDA
@@ -68,8 +66,7 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   It rests on the setup's hold, which making a client takes first, so `release_mta_usage` comes only once no
   `InMta` is left. Its drop, in debug builds, ends the process on a
   thread marked by `verbatim_win32::calls::forbid_com` (a reader's main
-  and hook threads) unless it holds a client (`Uia`), UI Automation's own
-  object in this process: the last release of an application's object can
+  and hook threads): the last release of an application's object can
   call into the application and wait for it.
 
 ## Fetching elements

@@ -6,7 +6,6 @@
 use crate::{Charge, Leased, Live};
 use verbatim_reader_rules_rewrite::platform::{Platform, Runs};
 use verbatim_recording::recorder::Recorder;
-use verbatim_uia::Uia;
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{Held, Recorded};
 
@@ -39,17 +38,6 @@ pub fn worker(
 ) -> windows::core::Result<WinPlatform> {
     let live = Live::new(mta, Charge::Worker(leased))?;
     Ok(Platform::new(Recorded::new(live, recorder), runs))
-}
-
-/// A platform on this thread, which `mta` says is in the apartment, on the
-/// process's shared client `uia`, with empty call caches, as a callback's
-/// and the hook thread's are, so that no client is made per event, its
-/// counted calls charged to `charge`. It runs every step by calls and
-/// connects to no application anew. Its calls are recorded to `recorder`.
-#[must_use]
-pub fn shared(mta: Mta, uia: Uia, charge: Charge, recorder: &'static Recorder) -> WinPlatform {
-    let live = Live::with_client(mta, uia, charge);
-    Platform::new(Recorded::new(live, recorder), Runs::Listener)
 }
 
 /// Ends a platform, giving back its thread's proof of the apartment.

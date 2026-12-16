@@ -34,7 +34,7 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
     let mut script = scripted();
     let changed = |script: &mut Scripted, property, value| {
         changed_to(property_changed(
-            script,
+            script.api(),
             (&el("e"), crate::values::Nearest::Unread),
             (property, Ok(value)),
         ))
@@ -67,7 +67,7 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
     // none.
     assert_eq!(
         changed_to(property_changed(
-            &mut script,
+            script.api(),
             (&el("e"), crate::values::Nearest::Unread),
             (PropertyId::Name, Err(AppFailure::Unreadable)),
         )),
@@ -128,7 +128,7 @@ fn a_states_change_is_told_with_the_states_read_from_the_cache() {
         script.world().caches("e", id, &value);
     }
     let changed = property_changed(
-        &mut script,
+        script.api(),
         (&el("e"), crate::values::Nearest::Unread),
         (PropertyId::States, Ok(Value::Bool(true))),
     );
@@ -143,23 +143,29 @@ fn a_states_change_is_told_with_the_states_read_from_the_cache() {
     assert!(script.world().done(), "{script:?}");
 }
 
-/// The event table names, for a UI Automation event, only properties UI
-/// Automation reads, so no event's cache logs the table's defect; a
-/// property it has no read of is logged as one, and not read.
+/// A followed property UI Automation has no read of is a defect of the
+/// followed list, logged as one, and not read; each of the list has one.
 #[test]
-fn a_ui_automation_events_cache_names_only_what_it_reads() {
-    use crate::event_source::{Source, source};
-    use verbatim_protocol::peer::tell::EVENT_KINDS;
-    let uia = EVENT_KINDS
-        .iter()
-        .filter(|kind| matches!(source(**kind), Source::Uia(_)));
+fn a_followed_property_is_one_ui_automation_reads() {
     let ((), lines) = crate::scripted::logged(|| {
-        for kind in uia {
-            drop(super::uia_cache(*kind, Some(PropertyId::Name)));
+        for (_, property) in super::FOLLOWED.iter().copied() {
+            assert!(super::uia_property(property).is_some(), "{property:?}");
         }
     });
     assert_eq!(lines, []);
     let (read, lines) = crate::scripted::logged(|| super::uia_property(PropertyId::ChildCount));
     assert_eq!(read, None);
     assert_eq!(lines, [(true, tracing::Level::ERROR)]);
+}
+
+/// Every event's cache request holds its sender's runtime id and process.
+#[test]
+fn every_events_cache_holds_its_senders_runtime_id() {
+    use verbatim_protocol::peer::tell::EVENT_KINDS;
+    for kind in EVENT_KINDS {
+        let cache = super::uia_cache(*kind, None);
+        for id in [30000, 30002] {
+            assert!(cache.iter().any(|cached| cached.0 == id), "{kind:?}: {id}");
+        }
+    }
 }

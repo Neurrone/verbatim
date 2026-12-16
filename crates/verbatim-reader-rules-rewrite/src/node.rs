@@ -438,12 +438,12 @@ pub fn nearest_window<P: Apis>(
     platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<WindowHandle>> {
-    if let Some(own) = own_window(platform, element) {
+    if let Some(own) = own_window(platform.api(), element) {
         return Ok(Some(own));
     }
     let cache = [uia::NATIVE_WINDOW];
     let above = platform.walk(element, TreeStep::Normalize, &windows(), &cache)?;
-    Ok(above.and_then(|above| own_window(platform, &above)))
+    Ok(above.and_then(|above| own_window(platform.api(), &above)))
 }
 
 /// Which interface a window is read through, `None` when its class does not
@@ -800,7 +800,7 @@ impl<P: Apis> Finder<'_, P> {
                 // (`NVDAObjects/UIA/__init__.py` 2130 to 2134, on 2156 to
                 // 2233).
                 if let Some(to) = &to
-                    && let Some(window) = own_window(self.platform, to)
+                    && let Some(window) = own_window(self.platform.api(), to)
                     && window != node.window.handle
                 {
                     let reached = Some(Object::Uia(to.clone()));
@@ -943,7 +943,7 @@ impl<P: Apis> Finder<'_, P> {
                 let Some(above) = above else {
                     return Ok(Parent::Top);
                 };
-                match own_window(self.platform, &above) {
+                match own_window(self.platform.api(), &above) {
                     Some(window) if window != node.window.handle => {
                         self.in_window(window, Some(Object::Uia(above)), crossing, cache)
                     }
@@ -1015,7 +1015,7 @@ impl<P: Apis> Finder<'_, P> {
                 }
                 Some(_) | None => None,
             },
-            Object::Uia(element) => match own_window(self.platform, element) {
+            Object::Uia(element) => match own_window(self.platform.api(), element) {
                 Some(window) if window != subject => Some((window, Some(object.clone()))),
                 Some(_) | None => None,
             },

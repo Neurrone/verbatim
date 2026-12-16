@@ -74,7 +74,9 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   `MsaaProperty` and `Ia2Property`, each an id parsed once against the
   model's table, whose `apis` name the APIs that read it, so that a
   property is asked only of a node of an API that reads it, and a
-  list `R` cannot read cannot be written. A node read answers its set's
+  list `R` cannot read cannot be written. A `CachedId` is a property UI
+  Automation answers from an element's cache alone, the only ones an event
+  kind's cached set lists (`tell/event_kinds.rs`). A node read answers its set's
   properties of its own API, which `Found` parses, a property of another
   API being none to the set.
 - A walk's `Matcher` (`matcher.rs`) is typed: `Is` and `IsAnyOf` hold a

@@ -232,7 +232,8 @@ Windows names none. `Front::judge` says by it whether a window is in front or
 under the window that is, with no call; no window stands to a missing one.
 
 `Heard` is what a callback posts, built by one builder for the product's
-callbacks and the replay alike: `uia_heard` from a UI Automation event's sender,
+callbacks and the replay alike, over `CallbackApis`, which has no call into an
+application: `uia_heard` from a UI Automation event's sender,
 cached as `uia_cache` asks, and its changed property; `win_heard` from a
 `WinEvent`'s ids and thread; each stamps the event's process, what Windows says
 of it, the time and a hung window's facts. An outpost's follow judges its
@@ -259,14 +260,20 @@ reducer's step and a test's workers and registration thread fail a test that
 dropped one (`rig::unstrayed`). An element released while a reducer steps
 (`rig::stepping`) fails it too.
 
+`platform::CallbackApis` is the APIs a UI Automation handler's code takes:
+`UiaCacheApi`, `WindowsApi`, `ProcessApi` and `ClockApi`, with what its sender's
+`UnopenedElement` needs on its way (`stray`, `blocking`). `Apis`, what a
+`Platform` is made over, is `CallbackApis` and the rest, with `MayBlock`, so a
+rule written over the first runs on both.
+
 The platform holds its APIs behind its gate (`verbatim_windows_calls::api::Gated`).
 UI Automation's and MSAA's calls are the gate's own methods, so none is made
 around it. Each call's declaration says what it counts as (a UI Automation
 call, one that also connects to a window, an MSAA call or a window
 message), or that it is made in this process and counts as nothing. Before
 each counted call the gate asks the thread's charge (`LinkApi::abandoned`):
-a worker's lease, which the root drops at its abandonment; nothing, for a
-callback's thread; or a refusal of every call, for the hook thread. A
+a worker's lease, which the root drops at its abandonment; nothing, for the
+registration thread; or a refusal of every call, for the hook thread. A
 refused call is not made, and the gate refuses every later one without
 asking again. Recording writes a `refused` line only where the gate
 refuses, and the replay's gate answers "abandoned" exactly where its turn
@@ -286,8 +293,10 @@ there as a defect, since only a worker's gate refuses. A read's property
 whose call failed is sent as `Err(kind)`; a gone object, a refusal or a
 defect fails the whole read (`values::answers`). How each API reads each
 property of the model's table is `api_reads`: an exhaustive `const fn`
-per API (`uia`, `msaa`, `ia2`) giving UI Automation's cached property ids
-and their `UiaConversion`, MSAA's call on the object or `WindowRead` of its
+per API (`uia`, `msaa`, `ia2`) giving UI Automation's read (`UiaRead`: a
+`CachedId`, a property its cache answers, whose ids and `UiaConversion`
+`api_reads::cached` gives, or one of the five reads that can call into the
+application), MSAA's call on the object or `WindowRead` of its
 window, or none, with a check made as the crate compiles that each gives a
 read exactly where the table's `apis` say that API reads the property, of
 the property's kind; a read asked of an API with none is a logged defect,
@@ -309,11 +318,16 @@ object; a UI Automation combo box or looping selector with no
 value is its range as a percentage, rounded half to even; and a toggle
 button's indeterminate state is half pressed. A text step on an element
 with no text pattern is refused `NoText`: the pattern reads give `Option`.
-`Platform::cached` answers only from the element's cache, which its request
+`platform::cached` answers only from the element's cache, which its request
 filled, with no call into the application, so its failure, a property the
-request did not hold, is a defect; the runtime id, which UI Automation reads
-live, is its own call, `Platform::runtime_id`, whose failure or gone element
-is taken as no identity. Where a failure is taken as none, `platform::or_none`
+request did not hold, is a defect. A worker reads a runtime id by a call of
+its own, `Platform::runtime_id`, whose failure or gone element is taken as
+no identity; an event's handler reads its sender's from the cache
+(`values::cached_runtime_id`), and a sender with none is not heard.
+`values::uia_values` reads an element's values in two parts: `Cached`, over
+`CallbackApis`, holds every conversion of cached values, and `Uia`, over
+`Apis`, the reads that call, with the role rule that asks the element's
+parent, whose role it hands `Cached`. Where a failure is taken as none, `platform::or_none`
 logs it once. An event whose sender's cache cannot be read, its element gone
 or the read a defect, is not heard (`event::NotHeard`), its payload's read
 included; a checked event's parent read that fails is sent as no parent,

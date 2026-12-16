@@ -60,8 +60,6 @@ pub struct Dump {
 pub struct Reader<E: Debug, M: Role<E>> {
     /// The objects Core holds ids of.
     pub ids: Ids<E>,
-    /// Whether a thread of the process that must not stall has.
-    pub stalled: bool,
     /// Its workers.
     pub crew: Crew<E, M>,
     outbox: Outbox<M>,
@@ -71,7 +69,6 @@ impl<E: Debug, M: Role<E>> Default for Reader<E, M> {
     fn default() -> Self {
         Self {
             ids: Ids::default(),
-            stalled: false,
             crew: Crew::default(),
             outbox: Outbox::default(),
         }
@@ -141,7 +138,6 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     #[must_use]
     pub fn vitals(&self) -> Vitals {
         Vitals {
-            stalled: self.stalled,
             abandoned: self.crew.abandoned(),
         }
     }

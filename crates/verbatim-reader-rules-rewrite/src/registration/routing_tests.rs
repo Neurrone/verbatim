@@ -7,7 +7,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::element_key;
-use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, ProcessRun, Program, Time};
+use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, Time};
 use verbatim_windows_calls::api::callback::UiaCallback;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
@@ -15,17 +15,17 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Desktop, heard};
 use crate::event::{Heard, Listened, Said, uia_cache};
-use crate::platform::{CallError, Value};
+use crate::platform::Value;
 use crate::scripted::{Scripted, el, scripted};
-use crate::values::uia::NAME;
+use crate::values::uia::{NAME, RUNTIME_ID};
 use verbatim_protocol::peer::UiaEvent;
 use verbatim_windows_calls::object::ObjectId;
 
 const NOTEPAD: Pid = Pid(8120);
 
-/// A platform whose sender, Notepad's, answers each id an event of `kind`
-/// telling `changed` caches, its runtime id read.
-fn sender(kind: EventKind, changed: Option<PropertyId>) -> Scripted {
+/// A platform whose sender, Notepad's, answers from its cache each id an
+/// event of `kind` telling `changed` caches, `runtime_id` its runtime id.
+fn cached_sender(kind: EventKind, changed: Option<PropertyId>, runtime_id: &Value) -> Scripted {
     let mut script = scripted();
     for property in uia_cache(kind, changed) {
         script.world().caches("sender", property, &Value::Absent);
@@ -36,9 +36,14 @@ fn sender(kind: EventKind, changed: Option<PropertyId>) -> Scripted {
     script
         .world()
         .caches("sender", UiaPropertyId(30020), &Value::I4(31));
+    script.world().caches("sender", RUNTIME_ID, runtime_id);
     script
-        .world()
-        .runtime_id(el("sender"), Ok::<_, CallError>(element_key(&[42, 1])));
+}
+
+/// [`cached_sender`] with a runtime id, and its window's and process's
+/// facts.
+fn sender(kind: EventKind, changed: Option<PropertyId>) -> Scripted {
+    let mut script = cached_sender(kind, changed, &Value::I4s(vec![42, 1]));
     let notepad = Program {
         key: ProcessKey::Run(ProcessRun {
             pid: NOTEPAD,
@@ -57,7 +62,7 @@ fn delivered(
     kind: EventKind,
     callback: UiaCallback<ObjectId>,
 ) -> Option<Heard<ObjectId>> {
-    match heard(platform, Desktop, kind, callback)? {
+    match heard(platform.api(), Desktop, kind, callback)? {
         Listened::Uia(heard) => Some(heard),
         Listened::WinEvent(tell) => panic!("a UI Automation handler heard {tell:?}"),
     }
@@ -85,6 +90,7 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
         let mut platform = sender(kind, None);
         let heard = delivered(&mut platform, kind, callback).expect("heard");
         assert_eq!((heard.about.kind(), heard.about.process), (kind, NOTEPAD));
+        assert_eq!(heard.object.runtime_id, element_key(&[42, 1]));
         assert!(platform.world().done(), "{kind:?}: {platform:?}");
     }
 }
@@ -140,22 +146,28 @@ fn an_invocation_no_handler_asks_is_dropped_unread() {
     assert!(platform.world().done(), "{platform:?}");
 }
 
-/// A sender whose runtime id cannot be read is not heard.
+/// A sender with no runtime id is not heard: one UI Automation has none
+/// for, whose cache answers that the property is not supported, as a simple
+/// MSAA child whose parent cannot be read does
+/// (`uia-facts/uia-answers-some-calls-in-the-client/`), and one whose id is
+/// empty.
 #[test]
 fn a_sender_with_no_runtime_id_is_not_heard() {
     let kind = EventKind::UiaFocus;
-    let mut platform = scripted();
-    for property in uia_cache(kind, None) {
-        platform.world().caches("sender", property, &Value::Absent);
+    for none in [Value::Absent, Value::I4s(Vec::new())] {
+        // Its process is known, so only the runtime id stops it.
+        let mut platform = cached_sender(kind, None, &none);
+        let focus = UiaCallback::Focus {
+            sender: el("sender"),
+        };
+        let (heard, lines) =
+            crate::scripted::logged(|| delivered(&mut platform, kind, focus).is_some());
+        assert!(!heard, "{none:?}");
+        assert!(
+            !lines.iter().any(|(defect, _)| *defect),
+            "{none:?}: {lines:?}"
+        );
     }
-    platform.world().runtime_id(
-        el("sender"),
-        Err::<verbatim_model::objects::ElementKey, _>(CallError::Failed(AppFailure::TimedOut)),
-    );
-    let focus = UiaCallback::Focus {
-        sender: el("sender"),
-    };
-    assert!(delivered(&mut platform, kind, focus).is_none());
 }
 
 /// A follow's change is heard with its request and the facts of the
@@ -176,7 +188,7 @@ fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
         })),
     };
     let heard = heard(
-        &mut platform,
+        platform.api(),
         super::Follow(number, WindowHandle(31)),
         kind,
         callback,

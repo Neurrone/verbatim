@@ -282,7 +282,7 @@ pub fn cached(kind: EventKind) -> PropertyReads {
     PropertyReads(
         (kind.entry().cached.iter())
             .map(|id| PropertyRead {
-                id: *id,
+                id: id.id(),
                 value: Ok(None),
             })
             .collect(),

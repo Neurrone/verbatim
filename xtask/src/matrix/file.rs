@@ -128,7 +128,7 @@ impl Row {
     /// The outcomes the test module of its cell in column `column`, an
     /// index into [`COLUMNS`], holds one test of each: its kind's, but for
     /// a read. A read that cannot miss through that column's API has no
-    /// `missing` ([`api_reads::UiaConversion::can_miss`],
+    /// `missing` ([`api_reads::UiaRead::can_miss`],
     /// [`MsaaRead::can_miss`]), and one whose `gone` is
     /// its column's `step Read`'s has no `gone` ([`Row::gone_is_step_reads`]).
     #[must_use]
@@ -181,7 +181,7 @@ impl Row {
         };
         match COLUMNS.get(column) {
             Some(&("uia" | "uia-remote")) => {
-                api_reads::uia(entry.id).is_none_or(|read| read.conversion.can_miss())
+                api_reads::uia(entry.id).is_none_or(api_reads::UiaRead::can_miss)
             }
             Some(&"msaa") => api_reads::msaa(entry.id).is_none_or(MsaaRead::can_miss),
             _ => true,

@@ -15,7 +15,7 @@ use verbatim_windows_calls::api::uia::{
     UiaPropertyId,
 };
 use verbatim_windows_calls::api::{
-    Handled, Route, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink,
+    Handled, Route, TreeScope, UiaApi, UiaCacheApi, UiaCallback, UiaEventApi, UiaSink,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -28,7 +28,8 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use crate::{
-    Condition, Element, Live, Pattern, Range, Request, Walker, code, joined, logged, program,
+    CallbackCalls, Condition, Element, Live, Pattern, Range, Request, Walker, code, joined, logged,
+    program,
 };
 
 // A worker's or the registration thread's proof opens an element there.
@@ -69,6 +70,41 @@ pub(super) fn named(read: &VARIANT) -> windows::core::Result<Option<Vec<IUIAutom
         .ok()
         .map(|element| vec![element]))
 }
+
+/// `element`'s cached `property`, on a thread `mta` says is in the
+/// apartment.
+fn cached(
+    mta: &Mta,
+    element: &Element,
+    property: UiaPropertyId,
+    ignore_default: bool,
+) -> Result<Raw, CachedFailure> {
+    match element.0.get(mta).cached(property.0, ignore_default) {
+        Ok(read) => Ok(verbatim_uia::raw_variant(&read)),
+        Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(error.code().0)),
+        Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
+    }
+}
+
+/// Both live APIs' reads of an element's cache are [`cached`].
+macro_rules! cache_api {
+    ($($live:ty),*) => {
+        $(
+            impl UiaCacheApi for $live {
+                fn cached(
+                    &mut self,
+                    element: &Element,
+                    property: &UiaPropertyId,
+                    ignore_default: &bool,
+                ) -> Result<Result<Raw, CachedFailure>, Infallible> {
+                    Ok(cached(&self.mta, element, *property, *ignore_default))
+                }
+            }
+        )*
+    };
+}
+
+cache_api!(Live, CallbackCalls);
 
 impl UiaApi for Live {
     fn cache_request(
@@ -115,21 +151,6 @@ impl UiaApi for Live {
     ) -> Result<Result<Element, i32>, Infallible> {
         let built = request.0.fill(self.opened(element).element());
         code(built.map(|built| self.element(built)))
-    }
-
-    fn cached(
-        &mut self,
-        element: &Element,
-        property: &UiaPropertyId,
-        ignore_default: &bool,
-    ) -> Result<Result<Raw, CachedFailure>, Infallible> {
-        Ok(
-            match self.opened(element).cached(property.0, *ignore_default) {
-                Ok(read) => Ok(verbatim_uia::raw_variant(&read)),
-                Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(error.code().0)),
-                Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
-            },
-        )
     }
 
     fn current(

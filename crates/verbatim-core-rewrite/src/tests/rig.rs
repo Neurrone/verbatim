@@ -388,7 +388,7 @@ impl Rig {
         let to = self.generation(peer);
         self.silent.insert(to);
         self.passing(SILENT_FOR);
-        self.answering(peer, vitals(false, 0));
+        self.answering(peer, vitals(0));
         self.asked.pop();
         self.silent.remove(&to);
         let did = self.done();

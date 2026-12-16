@@ -27,7 +27,7 @@ use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{
     ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, MsaaApi, Objects, ProcessApi,
-    Recorded, Replayed, Source, UiaApi, Unmade, WindowsApi,
+    Recorded, Replayed, Source, UiaApi, UiaCacheApi, Unmade, WindowsApi,
 };
 use verbatim_windows_calls::object::ObjectId;
 
@@ -39,6 +39,7 @@ use crate::answers::{self, Api};
 use crate::execute::Segment;
 
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
+pub use uia::cached;
 
 /// The property a window's element is read with as a property names it.
 const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
@@ -46,23 +47,13 @@ const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
 /// MSAA's `CHILDID_SELF`.
 const CHILDID_SELF: i32 = 0;
 
-/// Every API a reader calls, with what a reader's threads need of its
-/// objects.
-pub trait Apis:
-    UiaApi
-    + MsaaApi
-    + Ia2Api
-    + WindowsApi
-    + ProcessApi
-    + ClockApi
-    + LinkApi
-    + Objects<Element: Send + 'static>
+/// What a UI Automation handler calls, none of it a call into an
+/// application: its event's cache, Windows' facts of windows and processes,
+/// and the clock. A rule written over it runs on a worker too, whose
+/// [`Apis`] hold it.
+pub trait CallbackApis:
+    UiaCacheApi + WindowsApi + ProcessApi + ClockApi + Objects<Element: Send + 'static>
 {
-    /// Proof that the thread may block, which opening an element takes
-    /// ([`super::UnopenedElement::open`]): only a thread whose work may wait
-    /// on an application has one, a worker's or the registration thread's.
-    type MayBlock: Opens<Self::Element> + Clone + Debug;
-
     /// Runs `release` on a thread that may block, after everything asked of
     /// that thread before.
     fn blocking(release: Box<dyn FnOnce() + Send>);
@@ -78,6 +69,16 @@ pub trait Apis:
     }
 }
 
+/// Every API a reader's worker and registration thread call: a handler's,
+/// and those that call into applications.
+pub trait Apis: CallbackApis + UiaApi + MsaaApi + Ia2Api + LinkApi {
+    /// Proof that the thread may block, which opening an element takes
+    /// ([`super::UnopenedElement::open`]): only a thread whose work may wait
+    /// on an application has one, a worker's or the registration thread's,
+    /// so a handler's API has none.
+    type MayBlock: Opens<Self::Element> + Clone + Debug;
+}
+
 /// A replay's or a logic test's thread's proof that it may block: its
 /// elements are recording ids, which hold nothing to release.
 #[derive(Clone, Copy, Debug)]
@@ -90,7 +91,9 @@ impl<E, M: Opens<E>> Opens<Held<E>> for M {}
 
 impl<S: Source> Apis for Replayed<S> {
     type MayBlock = ReplayMayBlock;
+}
 
+impl<S: Source> CallbackApis for Replayed<S> {
     /// Runs it now: the replay's one thread may block.
     fn blocking(release: Box<dyn FnOnce() + Send>) {
         release();
@@ -106,9 +109,23 @@ impl<S: Source> Apis for Replayed<S> {
 
 impl<A: Apis + verbatim_windows_calls::api::Live> Apis for Recorded<A> {
     type MayBlock = A::MayBlock;
+}
 
+impl<A: CallbackApis + verbatim_windows_calls::api::Live> CallbackApis for Recorded<A> {
     fn blocking(release: Box<dyn FnOnce() + Send>) {
         A::blocking(release);
+    }
+}
+
+/// A worker's gate lets a handler's calls through uncounted, so the rules
+/// over them run on a worker's [`Platform::api`].
+impl<A: CallbackApis, C> CallbackApis for Gated<A, C> {
+    fn blocking(release: Box<dyn FnOnce() + Send>) {
+        A::blocking(release);
+    }
+
+    fn stray(element: Self::Element) {
+        A::stray(element);
     }
 }
 
@@ -116,7 +133,7 @@ impl<A: Apis + verbatim_windows_calls::api::Live> Apis for Recorded<A> {
 /// application anew.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runs {
-    /// The listener's, a callback's and a root's: every step by calls, and
+    /// The listener's and a root's: every step by calls, and
     /// no new connection to an application, since only an application's
     /// outpost connects to it anew (`books/dev/src/reference/uia-bugs.md`,
     /// "A new connection fails while another process's remote operation is
@@ -302,7 +319,7 @@ impl<A: Apis> Platform<A> {
         Self::answer(Api::Uia, read.map_err(Unmade::Missed))
     }
 
-    /// Takes an element dropped unopened ([`Apis::stray`]).
+    /// Takes an element dropped unopened ([`CallbackApis::stray`]).
     pub fn stray(element: A::Element) {
         A::stray(element);
     }

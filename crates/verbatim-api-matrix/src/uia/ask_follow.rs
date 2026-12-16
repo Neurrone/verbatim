@@ -3,14 +3,25 @@
 //! registration thread, as the shell asks for it, and what its callbacks
 //! hand the root.
 
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 
+use verbatim_live::reader::platform::{end, worker};
+use verbatim_live::reader::worker::Lease;
+use verbatim_live::{CallbackCalls, Charge, Live};
+use verbatim_model::objects::ElementKey;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{EventKind, UiaEvent};
 use verbatim_reader_rules_rewrite::event::Said;
+use verbatim_reader_rules_rewrite::platform::{Access, Call, Runs, Value, cached};
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
+use verbatim_reader_rules_rewrite::values::uia;
+use verbatim_recording::recorder::unrecorded;
+use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_windows_calls::api::{
+    Handled, Recorded, Route, TreeScope, UiaApi as _, UiaCallback, UiaEventApi as _, UiaSink,
+};
 
 use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, reached};
 
@@ -61,6 +72,94 @@ fn value() {
     assert_eq!(change.value(), &Ok(None));
     reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
+    drop(app);
+    the_senders_runtime_id_is_read_with_no_call();
+}
+
+/// What the callback below read of its event's sender.
+struct Sender {
+    /// The runtime id its cache holds.
+    cached: Call<Value>,
+    /// What `GetRuntimeId` answers.
+    live: Call<ElementKey>,
+}
+
+/// An event's handler, with no API but a callback's, reads its sender's
+/// runtime id from the event's cache with no call into the application:
+/// with mockapp holding its next provider call, the read answers, and
+/// the call held is the one made after it, a live read of the name. The id
+/// is the one `GetRuntimeId` answers.
+fn the_senders_runtime_id_is_read_with_no_call() {
+    let mut app = MockApp::start(Api::Uia);
+    let window = app.window();
+    let (arrived, arrival) = mpsc::channel();
+    let (holding, held) = mpsc::channel::<()>();
+    let (read, sender) = mpsc::channel();
+    let (control, controlled) = mpsc::channel();
+    let (registered, registration) = mpsc::channel();
+    let (finish, finished) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let sink = UiaSink::new(move |callback| {
+        let UiaCallback::Property { sender, .. } = callback else {
+            panic!("a property's handler heard {callback:?}");
+        };
+        let mta = Mta::join().expect("the callback's thread joins the apartment");
+        arrived.send(()).expect("the test waits");
+        let wait = held.lock().expect("one event");
+        wait.recv().expect("mockapp holds its next call");
+        let mut calls = Recorded::new(CallbackCalls::new(mta), unrecorded());
+        let cached = cached(&mut calls, &sender, uia::RUNTIME_ID, Access::IgnoreDefault);
+        let (lease, leased) = Lease::new();
+        let mta = calls.into_api().end();
+        let mut platform = worker(mta, Runs::Listener, leased, unrecorded()).expect("a platform");
+        let live = platform.runtime_id(&sender);
+        read.send(Sender { cached, live }).expect("the test waits");
+        let name = platform.current(&sender, uia::NAME, Access::IgnoreDefault);
+        control.send(name).expect("the test waits");
+        end(platform).leave();
+        drop(lease);
+    });
+    let registering = MayBlock::spawn("verbatim-matrix-registering", move |_| {
+        let mta = Mta::join().expect("the thread joins the apartment");
+        let live = Live::new(mta, Charge::Unleased).expect("a client");
+        let mut api = Recorded::new(live, unrecorded());
+        let request = api.cache_request(&vec![uia::RUNTIME_ID]);
+        let request = request.expect("a live call").expect("a request");
+        let element = api.element_from_handle(&window, &request);
+        let element = element.expect("a live call").expect("the window");
+        let group = api.create_event_handler_group();
+        let group = group.expect("a live call").expect("a group");
+        let names = Handled::Properties {
+            properties: vec![uia::NAME],
+            scope: TreeScope::Subtree,
+        };
+        let handler = api.add_handler(&group, &names, &request, Route::Desktop, sink);
+        let _handler = handler.expect("a live call").expect("a handler");
+        let added = api.add_event_handler_group(&element, &group);
+        added.expect("a live call").expect("registered");
+        registered.send(()).expect("the test waits");
+        finished.recv().expect("the test finishes");
+        let removed = api.remove_event_handler_group(&element, &group);
+        removed.expect("a live call").expect("removed");
+    })
+    .expect("the registration's thread");
+    registration.recv_timeout(WAIT).expect("registered");
+    app.apply("set-name notes Renamed");
+    arrival.recv_timeout(WAIT).expect("the event arrives");
+    app.hold();
+    holding.send(()).expect("the callback waits");
+    let Sender { cached, live } = sender
+        .recv_timeout(WAIT)
+        .expect("the sender is read while mockapp holds its next call");
+    let call = app.held();
+    app.release();
+    let name = controlled.recv_timeout(WAIT).expect("the control answers");
+    finish.send(()).expect("the registration waits");
+    registering.join().expect("the registration's thread");
+    let live = live.expect("a runtime id");
+    assert_eq!(cached, Ok(Value::I4s(live.runtime_id().0.clone())));
+    assert_eq!(name, Ok(Value::Text("Renamed".to_owned())));
+    assert_eq!(call, "FragmentRoot", "the call held is the control's");
 }
 
 /// A node gone where it stands is followed with no call into its

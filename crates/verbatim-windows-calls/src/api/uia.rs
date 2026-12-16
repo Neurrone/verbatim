@@ -172,7 +172,18 @@ pub enum ElementsOr<E> {
 pub(crate) type NamedIds = ElementsOr<<Ids as super::Objects>::Element>;
 
 api! {
-    /// UI Automation's calls.
+    /// The read of an element's cache, which calls nothing in an
+    /// application: apart from [`UiaApi`], so that a UI Automation
+    /// handler's API has it and none of the others.
+    pub trait UiaCacheApi, calls UiaCacheCall, kinds UiaCacheKind, in UiaCache, open {
+        /// `GetCachedPropertyValueEx`.
+        Cached => fn cached(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<CachedFailure>>;
+    }
+}
+
+api! {
+    /// UI Automation's calls but the read of an element's cache, which is
+    /// [`UiaCacheApi`]'s.
     pub trait UiaApi, calls UiaCall, kinds UiaKind, in Uia, gated {
         /// `CreateCacheRequest` with these properties cached and the
         /// element mode full.
@@ -191,8 +202,6 @@ api! {
         /// of an element `verbatim-uia` makes, so that its cache holds
         /// exactly what the request asks.
         Refill => fn refill(element: El, request: Rq) -> Result<El, P<i32>>, counts Uia;
-        /// `GetCachedPropertyValueEx`.
-        Cached => fn cached(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<CachedFailure>>, counts nothing;
         /// `GetCurrentPropertyValueEx`.
         Current => fn current(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<i32>>, counts Uia;
         /// `GetCurrentPropertyValueEx` of a property whose value names

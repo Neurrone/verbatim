@@ -17,13 +17,13 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf, PropertyChange,
-    PropertyReads, ServedBy, Time, UiaEvent, UiaProperty,
+    AppFailure, CachedId, EventKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
+    PropertyChange, PropertyReads, ServedBy, Time, UiaEvent, UiaProperty,
 };
 
 use crate::node::top;
-use crate::platform::{Access, Ancestor, CallError, Platform, UnopenedElement, Value, Windows};
-use crate::platform::{Apis, WindowReads};
+use crate::platform::{Access, Ancestor, UnopenedElement, Value, Windows};
+use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
 use verbatim_windows_calls::api::{ClockApi, ProcessApi, WindowsApi};
 
@@ -237,43 +237,27 @@ impl Front {
     }
 }
 
-/// The properties of an event of `kind` its callback reads from the
-/// event's cache, with `changed`, the property whose change it tells.
-fn uia_cached(
-    kind: EventKind,
-    changed: Option<PropertyId>,
-) -> (Vec<UiaProperty>, Vec<UiaProperty>) {
-    // The check worker reads the parent's id, which is a call.
-    let cached = kind.entry().cached.iter().copied();
-    let cached = cached.filter(|id| *id != PropertyId::ParentAutomationId);
-    let cached: Vec<_> = cached.filter_map(uia_property).collect();
-    let all = cached
-        .iter()
-        .copied()
-        .chain(changed.and_then(uia_property))
-        .collect();
-    (cached, all)
-}
-
-/// `id` as UI Automation reads it. The event table names only properties
-/// UI Automation reads for a UI Automation event, so one it has no read of
-/// is a defect of the table, logged and not read.
+/// A changed property as UI Automation reads it. The followed properties
+/// ([`FOLLOWED`]) are all ones it reads, so one it has no read of is a
+/// defect of theirs, logged and not read.
 fn uia_property(id: PropertyId) -> Option<UiaProperty> {
     let property = UiaProperty::of(id);
     if property.is_none() {
         tracing::error!(target: DEFECT_TARGET, ?id,
-            "a UI Automation event names a property UI Automation does not read");
+            "a followed property's change names a property UI Automation does not read");
     }
     property
 }
 
 /// The cache request of an event of `kind` that tells a change of
-/// `changed`: what its sender is to be cached with for [`uia_heard`].
+/// `changed`: what its sender is to be cached with for [`uia_heard`], its
+/// runtime id and its process always among it.
 #[must_use]
 pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropertyId> {
-    let (_, all) = uia_cached(kind, changed);
+    let cached = kind.entry().cached.iter().copied().map(UiaProperty::from);
+    let all: Vec<_> = cached.chain(changed.and_then(uia_property)).collect();
     let mut cache = values::cache_for(&all);
-    cache.push(uia::PROCESS_ID);
+    cache.extend([uia::RUNTIME_ID, uia::PROCESS_ID]);
     cache
 }
 
@@ -281,29 +265,32 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropert
 /// is `sender`, cached as [`uia_cache`] asks, and which tells `change`, a
 /// changed property with its new value, or why the value could not be
 /// read, for a property-change event:
-/// its runtime id, its own window, its process from the cache, what its
-/// kind caches, and the stamps every event takes ([`stamped`]). A property
+/// its runtime id, its own window, its process and what its kind caches,
+/// each from the cache, and the stamps every event takes ([`stamped`]). A property
 /// of the sender's nearest window is read from `nearest`, a follow's window
 /// ([`crate::run::FollowedElement`]), or else from the sender's own window, and has no value
-/// when the sender has none.
+/// when the sender has none. Its API makes no call into an application.
 ///
 /// # Errors
 ///
 /// [`NotHeard`] for an event that is not told to Core.
-pub fn uia_heard<P: Apis>(
-    platform: &mut Platform<P>,
+pub fn uia_heard<P: CallbackApis>(
+    api: &mut P,
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
     change: Option<(PropertyId, Result<Value, AppFailure>)>,
 ) -> Result<Heard<P::Element>, NotHeard> {
-    let (cached, _) = uia_cached(kind, change.as_ref().map(|(property, _)| *property));
-    let runtime_id = platform
-        .runtime_id(&sender)
-        .map_err(NotHeard::NoRuntimeId)?;
-    let window = values::own_window(platform, &sender);
+    let runtime_id = match values::cached_runtime_id(api, &sender) {
+        Ok(id) => id.ok_or(NotHeard::NoRuntimeId)?,
+        // Logged on the defect target where it was read.
+        Err(CallError::Failed(_) | CallError::Defect) => return Err(NotHeard::Defect),
+        Err(CallError::Gone) => return Err(NotHeard::Gone),
+        Err(CallError::Refused) => return Err(NotHeard::Refused),
+    };
+    let window = values::own_window(api, &sender);
     let nearest = Nearest::of(nearest, window);
     // A process that cannot be read is none: the event is not heard.
-    let process = match platform.cached(&sender, uia::PROCESS_ID, Access::Plain) {
+    let process = match cached(api, &sender, uia::PROCESS_ID, Access::Plain) {
         // A process id of 0, or below, names no process.
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().and_then(Pid::known),
         Ok(
@@ -322,14 +309,15 @@ pub fn uia_heard<P: Apis>(
             None
         }
     };
-    let cached = values::read_element(platform, &sender, nearest, &cached).map_err(not_heard)?;
-    let change = change.map(|change| property_changed(platform, (&sender, nearest), change));
+    let cached =
+        values::read_element(api, &sender, nearest, kind.entry().cached).map_err(not_heard)?;
+    let change = change.map(|change| property_changed(api, (&sender, nearest), change));
     let Some(said) = Said::of(kind, change.transpose()?) else {
         tracing::error!(target: DEFECT_TARGET, ?kind,
             "a handler heard an event of a kind no handler hears so; it is dropped");
         return Err(NotHeard::Defect);
     };
-    let about = stamped(&mut platform.reads(), said, (process, window), cached)
+    let about = stamped(&mut WindowReads(api), said, (process, window), cached)
         .ok_or(NotHeard::NoProcess)?;
     // Put on its way only once it is heard, so that no path drops it in
     // transit.
@@ -343,8 +331,8 @@ pub fn uia_heard<P: Apis>(
 /// Why a UI Automation event is not told to Core ([`uia_heard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotHeard {
-    /// Its sender's runtime id could not be read, for this error.
-    NoRuntimeId(CallError),
+    /// Its sender has no runtime id, so nothing can name it to Core.
+    NoRuntimeId,
     /// Windows names no process for it.
     NoProcess,
     /// Its sender, or a window read with it, was gone when its cache was
@@ -378,8 +366,8 @@ const fn not_heard(unread: Unread) -> NotHeard {
 /// [`NotHeard`] when the states read from the sender's cache could not be
 /// read, as the event's own read of that cache drops it: a window read with
 /// it gone (`Gone`), a refusal or a defect.
-fn property_changed<P: Apis>(
-    platform: &mut Platform<P>,
+fn property_changed<P: CallbackApis>(
+    api: &mut P,
     (sender, nearest): (&P::Element, Nearest),
     (property, value): (PropertyId, Result<Value, AppFailure>),
 ) -> Result<PropertyChange, NotHeard> {
@@ -389,9 +377,8 @@ fn property_changed<P: Apis>(
     let value = match value {
         // A failed property keeps its kind, logged as it was read.
         _ if property == PropertyId::States => {
-            let states = uia_property(property).into_iter().collect::<Vec<_>>();
-            let mut states =
-                values::read_element(platform, sender, nearest, &states).map_err(not_heard)?;
+            let mut states = values::read_element(api, sender, nearest, &[CachedId::States])
+                .map_err(not_heard)?;
             states.0.pop().map_or(Ok(None), |states| states.value)
         }
         // A new value of a type no reader reads is told as unread.

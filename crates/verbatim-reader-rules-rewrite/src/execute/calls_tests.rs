@@ -347,8 +347,8 @@ fn first_field(read: Option<MsaaRead>) -> Field {
 }
 
 /// Every UI Automation event kind's sender is read from its cache alone,
-/// with no call into the application but its runtime id, so its read is
-/// never gone nor refused: the platform answers only the calls scripted
+/// its runtime id with it, with no call into the application, so its read
+/// is never gone nor refused: the platform answers only the calls scripted
 /// here, and each kind's event is heard. A notification, whose handler
 /// is not added yet, and a property's change, which comes with its change,
 /// are heard by no handler without what they carry.
@@ -374,13 +374,13 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         script
             .world()
             .caches("sender", UiaPropertyId(30020), &Value::I4(31));
-        let runtime_id =
-            Ok::<_, CallError>(verbatim_protocol::peer::fixtures::element_key(&[42, 1]));
-        script.world().runtime_id(el("sender"), runtime_id);
+        script
+            .world()
+            .caches("sender", UiaPropertyId(30000), &Value::I4s(vec![42, 1]));
         script.world().program(Pid(8120), notepad());
         script.world().hung(WindowHandle(31), false);
         script.world().now(Time(0));
-        let heard = uia_heard(&mut script, kind, (el("sender"), None), None);
+        let heard = uia_heard(script.api(), kind, (el("sender"), None), None);
         assert!(heard.is_ok(), "{kind:?}: {heard:?}");
         assert!(script.world().done(), "{kind:?}: {script:?}");
     }

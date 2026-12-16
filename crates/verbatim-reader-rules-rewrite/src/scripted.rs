@@ -587,7 +587,11 @@ impl Source for Script {
                 self.clones.insert(clone, origin);
                 return made(clone);
             }
-            Call::Windows(_) | Call::Uia(_) | Call::Msaa(_) | Call::Process(_) => {}
+            Call::Windows(_)
+            | Call::Uia(_)
+            | Call::UiaCache(_)
+            | Call::Msaa(_)
+            | Call::Process(_) => {}
             Call::Registration(_) => panic!("the test scripted no hook"),
             Call::Files(_) => panic!("a reader reads no file while it runs"),
             Call::Menu(_) => panic!("a reader pops no menu"),

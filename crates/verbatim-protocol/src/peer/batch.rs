@@ -786,8 +786,6 @@ pub const MOST_ABANDONED: u32 = 8;
 /// How a peer is, as its [`Ping`] answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Vitals {
-    /// Whether a thread of its own that must not stall has.
-    pub stalled: bool,
     /// How many workers it has abandoned to calls that never returned.
     pub abandoned: u32,
 }

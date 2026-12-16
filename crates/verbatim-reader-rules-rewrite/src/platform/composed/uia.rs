@@ -3,15 +3,40 @@
 use verbatim_model::objects::ElementKey;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
-use verbatim_windows_calls::api::Missed;
 use verbatim_windows_calls::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
+use verbatim_windows_calls::api::{Missed, UiaCacheApi};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Apis, NATIVE_WINDOW, Platform, Runs, missed};
 use crate::answers::{self, Api};
 use crate::platform::{Access, Call, CallError, Condition, TextLength, Value, element_key};
+
+/// A property's value from an element's cache, its failure decoded once.
+///
+/// # Errors
+///
+/// [`CallError::Defect`] for a property the element's request did not hold,
+/// logged here; else the read's failure.
+pub fn cached<A: UiaCacheApi>(
+    api: &mut A,
+    element: &A::Element,
+    property: UiaPropertyId,
+    access: Access,
+) -> Call<Value> {
+    let ignore = access == Access::IgnoreDefault;
+    match api.cached(element, &property, &ignore) {
+        Ok(Ok(read)) => answers::value(&read),
+        Ok(Err(CachedFailure::Failed(code))) => Err(answers::failure(Api::Uia, code)),
+        Ok(Err(CachedFailure::NotRequested)) => {
+            tracing::error!(target: DEFECT_TARGET, property = property.0,
+                "a cached read of a property its request did not hold");
+            Err(CallError::Defect)
+        }
+        Err(miss) => Err(missed(miss)),
+    }
+}
 
 #[expect(
     clippy::missing_errors_doc,
@@ -57,17 +82,7 @@ impl<A: Apis> Platform<A> {
         property: UiaPropertyId,
         access: Access,
     ) -> Call<Value> {
-        let ignore = access == Access::IgnoreDefault;
-        match self.api.cached(element, &property, &ignore) {
-            Ok(Ok(read)) => answers::value(&read),
-            Ok(Err(CachedFailure::Failed(code))) => Err(answers::failure(Api::Uia, code)),
-            Ok(Err(CachedFailure::NotRequested)) => {
-                tracing::error!(target: DEFECT_TARGET, property = property.0,
-                    "a cached read of a property its request did not hold");
-                Err(CallError::Defect)
-            }
-            Err(miss) => Err(missed(miss)),
-        }
+        cached(&mut self.api, element, property, access)
     }
 
     /// A property's current value.
@@ -114,7 +129,9 @@ impl<A: Apis> Platform<A> {
         Ok(built)
     }
 
-    /// An element's runtime id, as its key.
+    /// An element's runtime id, as its key, by `GetRuntimeId`: a worker's
+    /// read. An event's handler reads its sender's from the event's cache
+    /// ([`crate::values::cached_runtime_id`]).
     pub fn runtime_id(&mut self, element: &A::Element) -> Call<ElementKey> {
         let read = self.api.runtime_id(element);
         element_key(Self::local(read)?)

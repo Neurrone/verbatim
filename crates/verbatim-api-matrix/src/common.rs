@@ -70,15 +70,13 @@ fn turn() -> MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A shared client whose callbacks hand their events to no one, for a
-/// worker that registers nothing.
-fn quiet(mta: &Mta) -> Hearing<FollowHeard<Element>> {
+/// Callbacks that hand their events to no one, for a worker that registers
+/// nothing.
+fn quiet() -> Hearing<FollowHeard<Element>> {
     Hearing::new(
-        mta,
         std::sync::Arc::new(|_| {}),
         verbatim_recording::recorder::unrecorded(),
     )
-    .expect("a shared client")
 }
 
 /// `steps` as a batch, each run when the ones it names are done.

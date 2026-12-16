@@ -31,7 +31,7 @@ use verbatim_windows_calls::api::{Handled, Missed, Route, TreeScope, UiaCallback
 
 use crate::answers::{self, Api};
 use crate::event::{FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard};
-use crate::platform::{Apis, Call, CallError, Platform, Value};
+use crate::platform::{Apis, Call, CallError, CallbackApis, Value, WindowReads};
 use crate::role::FollowRegistered;
 use crate::run::FollowedElement;
 
@@ -78,9 +78,9 @@ pub trait Of: Copy {
     /// # Errors
     ///
     /// Why the event is not heard.
-    fn heard<P: Apis>(
+    fn heard<P: CallbackApis>(
         self,
-        platform: &mut Platform<P>,
+        api: &mut P,
         kind: EventKind,
         sender: P::Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
@@ -98,14 +98,14 @@ impl Of for Desktop {
         Route::Desktop
     }
 
-    fn heard<P: Apis>(
+    fn heard<P: CallbackApis>(
         self,
-        platform: &mut Platform<P>,
+        api: &mut P,
         kind: EventKind,
         sender: P::Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
     ) -> Result<Listened<P::Element>, NotHeard> {
-        uia_heard(platform, kind, (sender, None), change).map(Listened::Uia)
+        uia_heard(api, kind, (sender, None), change).map(Listened::Uia)
     }
 }
 
@@ -125,16 +125,16 @@ impl Of for Follow {
         }
     }
 
-    fn heard<P: Apis>(
+    fn heard<P: CallbackApis>(
         self,
-        platform: &mut Platform<P>,
+        api: &mut P,
         kind: EventKind,
         sender: P::Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
     ) -> Result<FollowHeard<P::Element>, NotHeard> {
         let Self(number, window) = self;
-        let facts = Ok(acceptance(platform, window));
-        let heard = uia_heard(platform, kind, (sender, Some(window)), change)?;
+        let facts = Ok(acceptance(&mut WindowReads(api), window));
+        let heard = uia_heard(api, kind, (sender, Some(window)), change)?;
         Ok(FollowHeard {
             number,
             window: facts,
@@ -146,15 +146,15 @@ impl Of for Follow {
 /// What a handler of `of`'s, added to hear events of `kind`, hands the root
 /// for `callback`, the routing every callback runs, live and in replay;
 /// none for an invocation it drops, which is logged.
-pub fn heard<P: Apis, O: Of>(
-    platform: &mut Platform<P>,
+pub fn heard<P: CallbackApis, O: Of>(
+    api: &mut P,
     of: O,
     kind: EventKind,
     callback: UiaCallback<P::Element>,
 ) -> Option<O::Delivered<P::Element>> {
     let made = match callback {
         UiaCallback::Focus { sender } | UiaCallback::Event { sender, .. } => {
-            of.heard(platform, kind, sender, None)
+            of.heard(api, kind, sender, None)
         }
         UiaCallback::Property {
             sender,
@@ -165,7 +165,7 @@ pub fn heard<P: Apis, O: Of>(
             // A value of a type the readers do not read tells the change
             // with its value unread.
             let value = answers::new_value(&value);
-            of.heard(platform, kind, sender, Some((*followed, value)))
+            of.heard(api, kind, sender, Some((*followed, value)))
         }
         UiaCallback::Structure { .. } | UiaCallback::Notification { .. } => {
             tracing::error!(target: DEFECT_TARGET, ?kind,
@@ -185,15 +185,8 @@ pub fn heard<P: Apis, O: Of>(
 /// Logs why an event of `kind` is not heard.
 fn log_not_heard(kind: EventKind, not: NotHeard) {
     match not {
-        // A refusal on a callback thread, which has no gate, is a defect.
-        NotHeard::NoRuntimeId(CallError::Refused) => {
-            tracing::error!(target: DEFECT_TARGET, ?kind,
-                "a read of an event's sender's runtime id was refused; the event is dropped");
-        }
-        NotHeard::NoRuntimeId(
-            error @ (CallError::Gone | CallError::Failed(_) | CallError::Defect),
-        ) => {
-            tracing::debug!(?kind, ?error, "an event's sender's runtime id was not read");
+        NotHeard::NoRuntimeId => {
+            tracing::debug!(?kind, "an event's sender has no runtime id");
         }
         NotHeard::NoProcess => {
             tracing::debug!(?kind, "Windows names no process for an event's sender");

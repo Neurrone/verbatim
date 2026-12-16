@@ -128,10 +128,7 @@ fn asked(number: u64) -> Vec<u8> {
 fn pong(number: u64) -> String {
     let answer = FromOutpost::Answer(Answer {
         number: request(number),
-        outcome: Outcome::Result(OutpostResult::Pong(Vitals {
-            stalled: false,
-            abandoned: 0,
-        })),
+        outcome: Outcome::Result(OutpostResult::Pong(Vitals { abandoned: 0 })),
         spent: Spent::NoWorker,
     });
     text(&[Effect::<Element, FromOutpost>::Send(answer)])

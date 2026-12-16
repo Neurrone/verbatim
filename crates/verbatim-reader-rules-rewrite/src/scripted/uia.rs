@@ -7,7 +7,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
 use verbatim_windows_calls::api::Call;
 use verbatim_windows_calls::api::uia::{
-    CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaCall, UiaPropertyId,
+    CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaCacheCall, UiaCall,
+    UiaPropertyId,
 };
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::raw::Raw;
@@ -28,7 +29,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.world_fact(format!("{element} caches {}: {value:?}", property.0));
         for ignore_default in [false, true] {
-            let call = Call::Uia(UiaCall::Cached {
+            let call = Call::UiaCache(UiaCacheCall::Cached {
                 element: el(element),
                 property,
                 ignore_default,
@@ -48,7 +49,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("{element} did not request {property}"));
         for ignore_default in [false, true] {
-            let call = Call::Uia(UiaCall::Cached {
+            let call = Call::UiaCache(UiaCacheCall::Cached {
                 element: el(element),
                 property,
                 ignore_default,

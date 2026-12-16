@@ -284,10 +284,10 @@ impl<S: Served> Shell<S> {
         let deliver = Arc::new(move |delivered| {
             let _ = delivering.send(Item::Delivered(delivered));
         });
-        let hearing = Hearing::new(&mta, deliver, recorder).map_err(std::io::Error::other)?;
+        let hearing = Hearing::new(deliver, recorder);
         // The one registration thread, which makes the reader's
         // registrations and releases what a thread that must stay
-        // responsive dropped (`Apis::blocking`), running with its client
+        // responsive dropped (`CallbackApis::blocking`), running with its client
         // made before the root, so that its first registration waits for no
         // start (`docs/design/protocol.md`, change 10).
         verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;

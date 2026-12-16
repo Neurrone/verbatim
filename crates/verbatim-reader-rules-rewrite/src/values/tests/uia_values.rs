@@ -3,7 +3,7 @@
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, TableCounts, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads, ReadSet};
+use verbatim_protocol::peer::{AppFailure, CachedId, PropertyRead, PropertyReads, ReadSet};
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -11,8 +11,8 @@ use super::{
     ACCELERATOR_KEY, ACCESS_KEY, BOUNDING_RECTANGLE, BUTTON, CHECK_BOX, COMBO_BOX,
     FULL_DESCRIPTION, GRID_COLUMN_COUNT, GRID_ITEM_COLUMN, GRID_ITEM_ROW, GRID_ROW_COUNT,
     HELP_TEXT, IS_CONTENT_ELEMENT, IS_CONTROL_ELEMENT, IS_VALUE_PATTERN_AVAILABLE, LIST, LIST_ITEM,
-    POSITION_IN_SET, PROCESS_ID, RADIO_BUTTON, SEPARATOR, VALUE_VALUE, WINDOW, element, facts,
-    of_uia, one, readings, shown, states, text,
+    POSITION_IN_SET, PROCESS_ID, RADIO_BUTTON, SEPARATOR, VALUE_VALUE, WINDOW, by_worker, element,
+    facts, one, readings, shown, states, text,
 };
 use crate::platform::{Access, CallError, Condition, Value, WindowFacts};
 use crate::scripted::el;
@@ -440,18 +440,14 @@ fn a_property_whose_call_fails_carries_its_failure_and_the_rest_are_read() {
         Err::<Vec<ObjectId>, _>(CallError::Failed(AppFailure::TimedOut)),
     );
     assert_eq!(
-        readings(&mut script, &[PropertyId::Suggestions, PropertyId::Name]),
-        [Err(AppFailure::TimedOut), Ok(Some(shown("Search")))]
+        readings(&mut script, &[PropertyId::Name, PropertyId::Suggestions]),
+        [Ok(Some(shown("Search"))), Err(AppFailure::TimedOut)]
     );
 }
 
 #[test]
 fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
-    for (error, unread) in [
-        (CallError::Gone, Unread::Gone),
-        (CallError::Refused, Unread::Refused),
-        (CallError::Defect, Unread::Defect),
-    ] {
+    for error in [CallError::Gone, CallError::Refused, CallError::Defect] {
         let mut script = element(&[
             (uia::HAS_TEXT, Value::Bool(true)),
             (uia::AUTOMATION_ID, text("")),
@@ -470,15 +466,9 @@ fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
                 .elements(el("e"), uia::CONTROLLER_FOR, failed);
         }
         assert_eq!(
-            read_element(
-                &mut script,
-                &el("e"),
-                Nearest::Known(WINDOW),
-                &of_uia(&[PropertyId::Suggestions])
-            ),
-            Err(unread)
+            by_worker(&mut script, &[PropertyId::Suggestions]),
+            Err(error)
         );
-        assert_eq!(CallError::from(unread), error);
     }
 }
 
@@ -487,12 +477,7 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
     let runtime = |answer: Result<verbatim_model::objects::ElementKey, CallError>| {
         let mut script = element(&[]);
         script.world().runtime_id(el("e"), answer);
-        read_element(
-            &mut script,
-            &el("e"),
-            Nearest::Known(WINDOW),
-            &of_uia(&[PropertyId::RuntimeId]),
-        )
+        by_worker(&mut script, &[PropertyId::RuntimeId])
     };
     let value = |value| {
         Ok(PropertyReads(vec![PropertyRead {
@@ -532,10 +517,10 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
         .window(WindowHandle(256), None::<WindowFacts>);
     assert_eq!(
         read_element(
-            &mut script,
+            script.api(),
             &el("e"),
             Nearest::Known(WINDOW),
-            &of_uia(&[PropertyId::WindowClass])
+            &[CachedId::WindowClass]
         ),
         Err(Unread::Gone)
     );
@@ -543,10 +528,10 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     let mut script = element(&[]);
     assert_eq!(
         read_element(
-            &mut script,
+            script.api(),
             &el("e"),
             Nearest::Unread,
-            &of_uia(&[PropertyId::WindowClass, PropertyId::WindowShown]),
+            &[CachedId::WindowClass, CachedId::WindowShown],
         ),
         Err(Unread::Defect)
     );
@@ -635,6 +620,44 @@ fn an_element_in_a_suggestions_list_or_context_menu_is_a_list_item() {
     );
 }
 
+/// The cached rules that ask the role are given the one a worker judges by
+/// the parent, which the cache alone does not: a list in a context menu is a
+/// list item, so its shortcut is no list's.
+#[test]
+fn a_workers_role_decides_the_cached_rules_that_ask_it() {
+    let list = || {
+        element(&[
+            (uia::CONTROL_TYPE, Value::I4(LIST)),
+            (ACCESS_KEY, text("Alt+L")),
+            (ACCELERATOR_KEY, Value::Absent),
+            (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(false)),
+            (uia::CLASS_NAME, text("LoopingSelector")),
+        ])
+    };
+    let asked = [PropertyId::ListShortcut, PropertyId::ValueFromSelection];
+    assert_eq!(
+        readings(&mut list(), &asked),
+        [
+            Ok(Some(shown("Alt+L"))),
+            Ok(Some(PropertyValue::Flag(true)))
+        ]
+    );
+    let mut script = list();
+    script.world().walk(
+        el("e"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[uia::AUTOMATION_ID],
+        Ok::<_, CallError>(Some(el("p"))),
+    );
+    script
+        .world()
+        .caches("p", uia::AUTOMATION_ID, &text("ContextMenu"));
+    let reads = by_worker(&mut script, &asked).expect("a read");
+    let values: Vec<_> = reads.0.into_iter().map(|read| read.value).collect();
+    assert_eq!(values, [Ok(None), Ok(Some(PropertyValue::Flag(false)))]);
+}
+
 #[test]
 fn content_is_a_control_element_that_is_a_content_element() {
     let content = |control, content| {
@@ -654,9 +677,12 @@ fn content_is_a_control_element_that_is_a_content_element() {
 #[test]
 fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
     let mut script = element(&[(uia::NATIVE_WINDOW, Value::I4(0x300))]);
-    assert_eq!(own_window(&mut script, &el("e")), Some(WindowHandle(0x300)));
+    assert_eq!(
+        own_window(script.api(), &el("e")),
+        Some(WindowHandle(0x300))
+    );
     let mut script = element(&[(uia::NATIVE_WINDOW, text("0x300"))]);
-    assert_eq!(own_window(&mut script, &el("e")), None);
+    assert_eq!(own_window(script.api(), &el("e")), None);
 }
 
 /// NVDA's `ComboBoxWithoutValuePattern` (`NVDAObjects/UIA/__init__.py`

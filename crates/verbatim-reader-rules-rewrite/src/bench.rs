@@ -249,7 +249,7 @@ pub enum Asked<R> {
 }
 
 /// The sink of a handler of `of`'s that hears events of `kind`, as the
-/// shell's: with a platform over the recording's answers, it builds what
+/// shell's: over the recording's answers, it builds what
 /// was heard by the shared routing and keeps it in `heard` for the root.
 fn sink<S: Source + Clone + 'static, O: Of + 'static>(
     answers: S,
@@ -258,8 +258,8 @@ fn sink<S: Source + Clone + 'static, O: Of + 'static>(
     heard: Rc<RefCell<Vec<O::Delivered<Element>>>>,
 ) -> ReplayedSink {
     ReplayedSink::new(move |callback| {
-        let mut platform = Platform::new(Replayed::new(answers.clone()), Runs::Listener);
-        if let Some(delivered) = registration::heard(&mut platform, of, kind, callback) {
+        let mut api = Replayed::new(answers.clone());
+        if let Some(delivered) = registration::heard(&mut api, of, kind, callback) {
             heard.borrow_mut().push(delivered);
         }
     })

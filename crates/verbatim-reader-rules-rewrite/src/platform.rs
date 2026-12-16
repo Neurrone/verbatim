@@ -335,7 +335,10 @@ pub use verbatim_windows_calls::api::{Ancestor, ThreadWindows};
 mod composed;
 mod reads;
 
-pub use composed::{Apis, ChildId, MsaaKind, MsaaObject, Platform, ReadsBy, ReplayMayBlock, Runs};
+pub use composed::{
+    Apis, CallbackApis, ChildId, MsaaKind, MsaaObject, Platform, ReadsBy, ReplayMayBlock, Runs,
+    Tally, cached,
+};
 pub use reads::WindowReads;
 
 /// A proof that the thread may block, which opens an element of `E`: its
@@ -351,7 +354,7 @@ pub trait Opens<E> {}
 /// and the registration thread's release, which opens it there. A drop
 /// anywhere else would release the element on the dropping thread, which
 /// may be one that must not block: it is a defect, which the drop hands to
-/// its platform's [`Apis::stray`], which reports it and releases the
+/// its platform's [`CallbackApis::stray`], which reports it and releases the
 /// element on a thread that may block.
 #[derive(serde::Serialize)]
 pub struct UnopenedElement<E> {
@@ -364,8 +367,8 @@ pub struct UnopenedElement<E> {
 }
 
 impl<E> UnopenedElement<E> {
-    /// Puts an element of platform `P` on its way.
-    pub const fn of<P: Apis<Element = E>>(element: E) -> Self {
+    /// Puts an element of `P` on its way.
+    pub const fn of<P: CallbackApis<Element = E>>(element: E) -> Self {
         Self {
             element: Some(element),
             stray: P::stray,

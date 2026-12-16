@@ -7,9 +7,10 @@
 //! "Callbacks and hooks").
 //!
 //! A callback decides nothing: it stamps what Windows says now and sends
-//! it. Each runs on a thread of the apartment with a platform made for it
-//! from the process's shared client ([`Hearing`]), an `AddRef`, so no
-//! client is made per event. A panic in a UI Automation handler is caught
+//! it. Each UI Automation handler runs on a thread of the apartment over
+//! [`CallbackCalls`], which has its event's cache and Windows' own facts
+//! and no call into an application; the hook thread runs over [`System`].
+//! A panic in a UI Automation handler is caught
 //! by the handler (`verbatim_uia`'s `com::guarded`), which logs it and
 //! drops the event.
 
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use crate::Charge;
-use crate::{Live, System};
+use crate::{CallbackCalls, Live, System};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
 use verbatim_reader_rules_rewrite::event::Listened;
@@ -31,9 +32,7 @@ use verbatim_reader_rules_rewrite::registration::{
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
 use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_recording::recorder::Recorder;
-use verbatim_uia::{InMta, Uia};
 use verbatim_win32::calls;
-use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{Recorded, UiaSink, WinEventSink};
 
@@ -42,21 +41,17 @@ use crate::reader::platform::{Element, WinApis};
 /// Where callbacks hand what they heard, `D`: the root's inbox.
 pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
 
-/// What every callback of a process shares: the process's one shared
-/// client, which each callback holds again for its call (an `AddRef`), and
-/// where it hands what it heard, the reader's own kind of delivery.
+/// What every callback of a process shares: where it hands what it heard,
+/// the reader's own kind of delivery, and the recorder.
 pub struct Hearing<D> {
-    /// The shared client, locked only to take another hold on it.
-    shared: Arc<CheckedLock<InMta<Uia>>>,
     deliver: Deliver<D>,
-    /// The process's recorder, which each callback's platform records to.
+    /// The process's recorder, which each callback's calls are recorded to.
     recorder: &'static Recorder,
 }
 
 impl<D> Clone for Hearing<D> {
     fn clone(&self) -> Self {
         Self {
-            shared: Arc::clone(&self.shared),
             deliver: Arc::clone(&self.deliver),
             recorder: self.recorder,
         }
@@ -70,35 +65,16 @@ impl<D> std::fmt::Debug for Hearing<D> {
 }
 
 impl<D> Hearing<D> {
-    /// The process's shared client, made on this thread of the apartment,
-    /// with callbacks handing what they hear to `deliver`, their calls
-    /// recorded to `recorder`.
-    ///
-    /// # Errors
-    ///
-    /// The COM error when the client cannot be made.
-    pub fn new(
-        mta: &Mta,
-        deliver: Deliver<D>,
-        recorder: &'static Recorder,
-    ) -> windows::core::Result<Self> {
-        let shared = InMta::new(mta, Uia::new()?);
-        Ok(Self {
-            shared: Arc::new(CheckedLock::new(shared)),
-            deliver,
-            recorder,
-        })
+    /// Callbacks handing what they hear to `deliver`, their calls recorded
+    /// to `recorder`.
+    #[must_use]
+    pub const fn new(deliver: Deliver<D>, recorder: &'static Recorder) -> Self {
+        Self { deliver, recorder }
     }
 
     /// The process's recorder.
     pub(crate) const fn recorder(&self) -> &'static Recorder {
         self.recorder
-    }
-
-    /// Another hold on the shared client, for this thread of the apartment.
-    pub(crate) fn client(&self, mta: &Mta) -> Uia {
-        let shared = self.shared.lock();
-        shared.get(mta).share()
     }
 
     /// Hands `delivered` to the root.
@@ -168,9 +144,9 @@ impl Registers for FromOutpost {
 }
 
 /// The sink of a handler of `of`'s that hears events of `kind`: on UI
-/// Automation's thread, with a platform made for the call from the
-/// process's shared client, it builds what was heard by the shared routing
-/// (`registration::heard`) and hands it to the root.
+/// Automation's thread, over an API made for the call, which holds only the
+/// thread's proof of the apartment, it builds what was heard by the shared
+/// routing (`registration::heard`) and hands it to the root.
 fn sink<O: Of + Send + Sync + 'static>(
     hearing: &Hearing<O::Delivered<Element>>,
     of: O,
@@ -189,11 +165,9 @@ where
                 return;
             }
         };
-        let uia = hearing.client(&mta);
-        let mut platform =
-            crate::reader::platform::shared(mta, uia, Charge::Unleased, hearing.recorder());
-        let delivered = registration::heard(&mut platform, of, kind, callback);
-        crate::reader::platform::end(platform).leave();
+        let mut api = Recorded::new(CallbackCalls::new(mta), hearing.recorder());
+        let delivered = registration::heard(&mut api, of, kind, callback);
+        api.into_api().end().leave();
         if let Some(delivered) = delivered {
             hearing.deliver(delivered);
         }
@@ -215,7 +189,7 @@ enum Asked<S: Registers> {
 
 /// The registrations of the process, made on its one registration thread,
 /// `verbatim_uia`'s registering thread, which also releases what a thread
-/// that must stay responsive dropped (`Apis::blocking`): each ask the root
+/// that must stay responsive dropped (`CallbackApis::blocking`): each ask the root
 /// makes runs there as work of that thread's, after everything asked of it
 /// before, through the recorded API with the plan
 /// (`registration::Registrar`), so that every handler is added and removed
@@ -462,6 +436,8 @@ impl Hooks {
 mod tests {
     use verbatim_reader_rules_rewrite::event::FOLLOWED;
 
+    use verbatim_windows_calls::api::{Recorded, UiaApi as _};
+
     use super::forbid_com;
 
     /// The environment variable that makes the test below its own child.
@@ -476,14 +452,8 @@ mod tests {
     fn an_element_released_on_a_refusing_thread_ends_the_process() {
         if std::env::var_os(RELEASING).is_some() {
             let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
-            let uia = verbatim_uia::Uia::new().expect("a client");
-            let mut platform = crate::reader::platform::shared(
-                mta,
-                uia,
-                crate::Charge::Unleased,
-                verbatim_recording::recorder::unrecorded(),
-            );
-            let api = platform.api();
+            let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
+            let mut api = Recorded::new(live, verbatim_recording::recorder::unrecorded());
             let request = api.cache_request(&Vec::new()).unwrap().unwrap();
             let first = api
                 .root_element(&request)

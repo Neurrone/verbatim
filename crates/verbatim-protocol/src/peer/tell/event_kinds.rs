@@ -2,10 +2,10 @@
 //! tell carries and how it merges, with the events and the kinds it generates.
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::property::PropertyId;
 use verbatim_model::{NotificationKind, NotificationProcessing, Percent};
 
 use super::PropertyChange;
+use crate::peer::CachedId;
 
 // Every UI Automation kind whose element can be outside the focus ancestry
 // caches its role and whether it has a text pattern, from NVDA's base cache
@@ -16,57 +16,56 @@ use super::PropertyChange;
 
 /// What a UI Automation focus or menu opening carries: what Core's
 /// native-element test, its overrides and its rules for an application's
-/// elements read. The parent's automation id is the check thread's read,
-/// present only for the task switcher's item.
-pub(super) const UIA_FOCUS_CACHED: &[PropertyId] = &[
-    PropertyId::Name,
-    PropertyId::Role,
-    PropertyId::ClassName,
-    PropertyId::AutomationId,
-    PropertyId::NativeWindow,
-    PropertyId::Process,
-    PropertyId::HasTextPattern,
-    PropertyId::ParentAutomationId,
+/// elements read. The task switcher's item carries its parent's automation
+/// id too, which the check worker reads.
+pub(super) const UIA_FOCUS_CACHED: &[CachedId] = &[
+    CachedId::Name,
+    CachedId::Role,
+    CachedId::ClassName,
+    CachedId::AutomationId,
+    CachedId::NativeWindow,
+    CachedId::Process,
+    CachedId::HasTextPattern,
 ];
 
 /// What an element's selection carries.
-const ELEMENT_SELECTED_CACHED: &[PropertyId] = &[
-    PropertyId::Name,
-    PropertyId::Role,
-    PropertyId::States,
-    PropertyId::ClassName,
-    PropertyId::NativeWindow,
-    PropertyId::Process,
-    PropertyId::HasTextPattern,
+const ELEMENT_SELECTED_CACHED: &[CachedId] = &[
+    CachedId::Name,
+    CachedId::Role,
+    CachedId::States,
+    CachedId::ClassName,
+    CachedId::NativeWindow,
+    CachedId::Process,
+    CachedId::HasTextPattern,
 ];
 
 /// What a window's opening carries: the name, which a toast is spoken by
 /// (Claude, 2026-11-22).
-const WINDOW_OPENED_CACHED: &[PropertyId] = &[
-    PropertyId::Name,
-    PropertyId::ClassName,
-    PropertyId::NativeWindow,
-    PropertyId::Role,
-    PropertyId::HasTextPattern,
+const WINDOW_OPENED_CACHED: &[CachedId] = &[
+    CachedId::Name,
+    CachedId::ClassName,
+    CachedId::NativeWindow,
+    CachedId::Role,
+    CachedId::HasTextPattern,
 ];
 
 /// What a notification and a progress bar's change carry.
-const ANNOUNCED_CACHED: &[PropertyId] = &[
-    PropertyId::ClassName,
-    PropertyId::AutomationId,
-    PropertyId::NativeWindow,
-    PropertyId::Process,
-    PropertyId::Role,
-    PropertyId::HasTextPattern,
+const ANNOUNCED_CACHED: &[CachedId] = &[
+    CachedId::ClassName,
+    CachedId::AutomationId,
+    CachedId::NativeWindow,
+    CachedId::Process,
+    CachedId::Role,
+    CachedId::HasTextPattern,
 ];
 
 /// What a followed property's change carries: the Value pattern's presence
 /// decides whether a told range value is the control's value, as only a
 /// control with no Value pattern has its range value as its value.
-const PROPERTY_CHANGED_CACHED: &[PropertyId] = &[
-    PropertyId::HasTextPattern,
-    PropertyId::Role,
-    PropertyId::HasValuePattern,
+const PROPERTY_CHANGED_CACHED: &[CachedId] = &[
+    CachedId::HasTextPattern,
+    CachedId::Role,
+    CachedId::HasValuePattern,
 ];
 
 /// Who tells Core of a kind of event (ADR 0003, "Who holds what": each
@@ -117,7 +116,7 @@ pub struct EventKindEntry {
     pub teller: Teller,
     /// The properties its tell carries, read from the event's cache with
     /// no call. Empty for a `WinEvent`, which carries only its arguments.
-    pub cached: &'static [PropertyId],
+    pub cached: &'static [CachedId],
     /// Which waiting event a newer one replaces.
     pub merge: Merge,
 }
