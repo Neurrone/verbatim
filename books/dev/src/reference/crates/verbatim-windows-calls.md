@@ -17,7 +17,7 @@ Verbatim's calls into Windows and applications: the API traits at that boundary,
 
 `failure` holds the one error of every call into an application, which the wrapper crates ([verbatim-uia](verbatim-uia.md), [verbatim-ia2](verbatim-ia2.md)) and the readers' `Platform` answer as `Call<T>`:
 
-- `CallError` is `Gone`, what the call was made on is no longer there, by its answer's code or by a look at the subject (`GoneBy`); `Failed(AppFailure)`, the application's failure; `Refused`, a gate refused the call, so it was not made; or `Defect`, Verbatim's own bug. `Refused` is made only from the gate's `Abandoned`, so an application that answers `E_ABORT` is a `Failed`, and no code is compared to learn that a gate refused. `code()` gives back the code the call answered, for a recording.
+- `CallError` is `Gone`, what the call was made on is no longer there, by its answer's code or by a look at the subject (`GoneBy`); `Failed(AppFailure)`, the application's failure; `Refused`, a gate refused the call, so it was not made; or `Defect`, Verbatim's own bug. Only the readers' gate, in their `Platform`, makes a `Refused`: no wrapper does, though its calls answer this type too (Claude, 2026-12-16). So an application that answers `E_ABORT` is a `Failed`, and no code is compared to learn that a gate refused. `code()` gives back the code the call answered, for a recording.
 - `failure(api, code)` is the one decode of a code, `Api` deciding which codes mean gone.
 - `AppFailure` and its `FailureCode` also cross the pipe, in [verbatim-protocol](verbatim-protocol.md)'s messages. `NAMED` is the only list of the codes a log names.
 

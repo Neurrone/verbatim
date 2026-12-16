@@ -71,6 +71,7 @@ mod tests {
 
     #[test]
     fn take_failed_reads_returns_and_resets_this_threads_count() {
+        let before = verbatim_win32::calls::peek();
         let _ = take_failed_reads();
         count_failed_read();
         count_failed_read();
@@ -82,6 +83,6 @@ mod tests {
             .join()
             .expect("the thread ran");
         assert_eq!(take_failed_reads(), 0);
-        assert!(verbatim_win32::calls::take().is_empty());
+        assert_eq!(verbatim_win32::calls::peek(), before);
     }
 }

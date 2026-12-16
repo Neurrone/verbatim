@@ -87,14 +87,14 @@ pub trait ByIdExt {
 
 impl ByIdExt for IUIAutomationElement {
     fn current_value(&self, property: i32, ignore_default: bool) -> Call<VARIANT> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: a live element; the id is a plain value.
         unsafe { self.GetCurrentPropertyValueEx(UIA_PROPERTY_ID(property), ignore_default) }
             .called()
     }
 
     fn set_focus(&self) -> Call<()> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: a live element.
         unsafe { self.SetFocus() }.called()
     }

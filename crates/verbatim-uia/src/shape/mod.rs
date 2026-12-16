@@ -665,7 +665,7 @@ impl Live {
         walker: &IUIAutomationTreeWalker,
         direction: Direction,
     ) -> Call<Option<Self>> {
-        verbatim_win32::calls::count(verbatim_model::CallKind::Uia)?;
+        verbatim_win32::calls::count(verbatim_model::CallKind::Uia);
         let element = &self.element;
         let found = match direction {
             // SAFETY: the walker and the element are live COM objects.

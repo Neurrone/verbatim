@@ -148,10 +148,9 @@ pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
 ///
 /// # Errors
 ///
-/// [`CallError::Gone`] for a window gone, and [`CallError::Refused`], with
-/// nothing sent, once the worker making it was abandoned.
+/// [`CallError::Gone`] for a window gone.
 pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
-    verbatim_win32::calls::count(CallKind::WindowMessage)?;
+    verbatim_win32::calls::count(CallKind::WindowMessage);
     let verdict = raw_probe_verdict(raw_probe_parts(hwnd));
     tracing::debug!(hwnd, ?verdict, "raw probe");
     verdict

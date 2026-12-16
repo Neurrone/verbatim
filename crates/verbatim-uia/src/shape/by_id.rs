@@ -66,7 +66,7 @@ impl Uia {
     ///
     /// The call's error when there is none or the call fails.
     pub fn focused_by(&self, request: &IdRequest) -> Call<ById> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         count_connection();
         // SAFETY: a live client and cache request.
         let element =
@@ -81,7 +81,7 @@ impl Uia {
     ///
     /// The call's error when the window has none or the call fails.
     pub fn window_element_by(&self, hwnd: isize, request: &IdRequest) -> Call<ById> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         count_connection();
         // SAFETY: a live client and cache request; an invalid handle fails
         // the call.

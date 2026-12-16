@@ -21,7 +21,7 @@ Public API:
   itself; the count also runs the debug-build lock check
   (`verbatim_win32::held_locks::check`). Each answers `Call<T>`
   ([verbatim-windows-calls](verbatim-windows-calls.md), `failure`), so a
-  gone object, a failed call and a refused one are apart:
+  gone object and a failed call are apart:
   `Accessible::of_event` (`AccessibleObjectFromEvent`, at the child id it
   answers), `text_field` (a `TextField`, empty for none), `role_value`,
   `state_value`, `location_read`, `parent` (`accParent`, then a counted

@@ -51,19 +51,11 @@ Public API:
   It does not hold the apartment for the process; UI Automation's setup
   does, before any client is made (`verbatim-uia`'s `InMta`).
 - `calls` — the one per-thread count of the calls the MSAA and UIA
-  clients make: `count(kind)` counts one once `check()` lets it through,
-  and runs the debug-build lock check first; `count_connection()` marks
-  the call just counted as a connection to a window by its handle;
-  `take()` returns the thread's `CallCounts` since the last take and
-  resets them, and `peek()` returns them without resetting. Beside the
-  count is a call gate a thread may install, bound to its charge
-  (`calls::install`, the `calls::Charge` trait), and uninstall
-  (`calls::uninstall`): `check()` fails with `Abandoned` once the charge is
-  abandoned, so the call is not made, and the wrappers answer it as
-  `CallError::Refused` ([verbatim-windows-calls](verbatim-windows-calls.md),
-  `failure`), a variant no application's code becomes.
-  A thread with no gate makes every call. The rewrite's readers gate and
-  count in their `Platform` (`verbatim-reader-rules-rewrite`'s crate
+  clients make: `count(kind)` counts one, after the debug-build lock
+  check; `count_connection()` marks the call just counted as a connection
+  to a window by its handle; `peek()` returns the thread's `CallCounts`.
+  It refuses no call: the readers gate their calls, and count those they
+  report, in their `Platform` (`verbatim-reader-rules-rewrite`'s crate
   guide, "The platform").
   `forbid_com()` marks the calling thread, for its life, as one that
   must stay responsive and so releases no COM object of an

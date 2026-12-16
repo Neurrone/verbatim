@@ -46,8 +46,7 @@ mod tests {
 
     use super::Called as _;
 
-    /// An application's own `E_ABORT` is its failure, with its code; only
-    /// the gate's refusal, which has none, is [`CallError::Refused`]. A
+    /// An application's own `E_ABORT` is its failure, with its code. A
     /// disconnected object is gone, with the code that said so.
     #[test]
     fn an_applications_abort_is_its_failure() {

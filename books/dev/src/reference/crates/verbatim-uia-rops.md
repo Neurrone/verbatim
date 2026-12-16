@@ -122,7 +122,6 @@ A failed run is an `Error`:
   the application's.
 - `Unsupported(opcode)`: the provider lacks an instruction.
 - `Execute`: the call itself failed.
-- `Refused`: the thread's call gate refused the run, so it was not made.
 - `Failed(Failure)`: the program stopped with a failure status
   (`MalformedBytecode`, `InstructionLimitExceeded`, `UnhandledException`,
   or `ExecutionFailure`), with the extended HRESULT, the failing

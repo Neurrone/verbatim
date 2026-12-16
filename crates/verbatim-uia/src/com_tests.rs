@@ -185,33 +185,12 @@ fn a_null_object_is_nothing_found_or_a_failure_with_no_code() {
     assert_eq!(Err::<(), _>(failure(E_FAIL)).found(), failed);
 }
 
-/// A charge whose worker is abandoned.
-struct Dead;
-
-impl verbatim_win32::calls::Charge for Dead {
-    fn is_dead(&self) -> bool {
-        true
-    }
-}
-
-/// A call an application answers with `E_ABORT` failed, with that code; one
-/// the gate refused was not made, and no code says so.
+/// A call an application answers with `E_ABORT` failed, with that code: it
+/// is no call Verbatim did not make.
 #[test]
-fn an_applications_abort_and_the_gates_refusal_are_apart() {
-    use crate::ElementExt as _;
+fn an_applications_abort_is_its_failure() {
     let aborted = Err(CallError::Failed(AppFailure::of_code(E_ABORT.0)));
     assert_eq!(called(E_ABORT), aborted);
-    std::thread::spawn(|| {
-        let uia = crate::Uia::new().expect("a client");
-        let root = uia.root_element().expect("the desktop's root");
-        verbatim_win32::calls::install(std::sync::Arc::new(Dead));
-        let refused = root.has_keyboard_focus();
-        verbatim_win32::calls::uninstall();
-        assert_eq!(refused, Err(CallError::Refused));
-        assert!(root.has_keyboard_focus().is_ok());
-    })
-    .join()
-    .expect("the gated thread");
 }
 
 /// The array a variant holds, which stays the variant's.

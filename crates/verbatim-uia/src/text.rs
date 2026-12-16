@@ -103,7 +103,7 @@ pub trait TextPatternExt {
 
 impl TextPatternExt for IUIAutomationTextPattern {
     fn selection(&self) -> Call<Vec<IUIAutomationTextRange>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live pattern object; a gone provider fails the
         // call.
         let array = unsafe { self.GetSelection() }.called()?;
@@ -111,13 +111,13 @@ impl TextPatternExt for IUIAutomationTextPattern {
     }
 
     fn document_range(&self) -> Call<IUIAutomationTextRange> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `selection`.
         unsafe { self.DocumentRange() }.called()
     }
 
     fn visible_ranges(&self) -> Call<Vec<IUIAutomationTextRange>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `selection`.
         let array = unsafe { self.GetVisibleRanges() }.called()?;
         ranges_of(&array)
@@ -244,8 +244,7 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// [`CallError::Gone`] when the range's provider is gone, and
-    /// [`CallError::Refused`] when the call gate refused a read.
+    /// [`CallError::Gone`] when the range's provider is gone.
     fn attributes(&self, attributes: &[UIA_TEXTATTRIBUTE_ID]) -> Call<Vec<VARIANT>>;
 
     /// The sub-range of this range holding `text`, matched case
@@ -260,7 +259,7 @@ pub trait TextRangeExt {
 
 impl TextRangeExt for IUIAutomationTextRange {
     fn clone_range(&self) -> Call<IUIAutomationTextRange> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live range; a gone provider fails the call.
         unsafe { self.Clone() }.called()
     }
@@ -271,7 +270,7 @@ impl TextRangeExt for IUIAutomationTextRange {
         other: &IUIAutomationTextRange,
         other_endpoint: Endpoint,
     ) -> Call<i32> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: both ranges are live; the endpoints are plain values.
         unsafe {
             self.CompareEndpoints(uia_endpoint(endpoint), other, uia_endpoint(other_endpoint))
@@ -280,13 +279,13 @@ impl TextRangeExt for IUIAutomationTextRange {
     }
 
     fn expand(&self, unit: TextUnit) -> Call<()> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `clone_range`; the unit is a plain value.
         unsafe { self.ExpandToEnclosingUnit(unit) }.called()
     }
 
     fn move_by(&self, unit: TextUnit, count_by: i32) -> Call<i32> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `expand`.
         let moved = unsafe { self.Move(unit, count_by) }.called()?;
         Ok(signed_move(count_by, moved))
@@ -298,7 +297,7 @@ impl TextRangeExt for IUIAutomationTextRange {
         other: &IUIAutomationTextRange,
         other_endpoint: Endpoint,
     ) -> Call<()> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `compare_endpoints`.
         unsafe {
             self.MoveEndpointByRange(uia_endpoint(endpoint), other, uia_endpoint(other_endpoint))
@@ -312,7 +311,7 @@ impl TextRangeExt for IUIAutomationTextRange {
         unit: TextUnit,
         count_by: i32,
     ) -> Call<i32> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `expand`.
         let moved =
             unsafe { self.MoveEndpointByUnit(uia_endpoint(endpoint), unit, count_by) }.called()?;
@@ -320,20 +319,20 @@ impl TextRangeExt for IUIAutomationTextRange {
     }
 
     fn text(&self, max: i32) -> Call<Vec<u16>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `clone_range`; the returned string is owned here.
         let text = unsafe { self.GetText(max) }.called()?;
         Ok(text.to_vec())
     }
 
     fn select(&self) -> Call<()> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `clone_range`.
         unsafe { self.Select() }.called()
     }
 
     fn bounding_rectangles(&self) -> Call<Vec<f64>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `clone_range`; the returned array of doubles is owned
         // here and taken, destroyed once, by the helper.
         let array = unsafe { self.GetBoundingRectangles() }.called()?;
@@ -343,7 +342,7 @@ impl TextRangeExt for IUIAutomationTextRange {
     }
 
     fn attribute(&self, attribute: UIA_TEXTATTRIBUTE_ID) -> Call<VARIANT> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `clone_range`; the attribute id is a plain value.
         unsafe { self.GetAttributeValue(attribute) }.called()
     }
@@ -351,7 +350,7 @@ impl TextRangeExt for IUIAutomationTextRange {
     fn attributes(&self, attributes: &[UIA_TEXTATTRIBUTE_ID]) -> Call<Vec<VARIANT>> {
         // A local query of the client's range object.
         if let Ok(range) = self.cast::<IUIAutomationTextRange3>() {
-            count(CallKind::Uia)?;
+            count(CallKind::Uia);
             // SAFETY: `range` is a live range; the ids are plain values, and
             // the returned SAFEARRAY is owned here.
             match unsafe { range.GetAttributeValues(attributes) }.called() {
@@ -375,7 +374,6 @@ impl TextRangeExt for IUIAutomationTextRange {
             .iter()
             .map(|&attribute| match self.attribute(attribute) {
                 Ok(value) => Ok(value),
-                // The gate's refusal is Verbatim's own, and stops the run.
                 Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Defect)) => {
                     Err(error)
                 }
@@ -386,7 +384,7 @@ impl TextRangeExt for IUIAutomationTextRange {
     }
 
     fn find_text(&self, text: &str, backward: bool) -> Call<Option<IUIAutomationTextRange>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `clone_range`; the string is owned for the call.
         // Nothing found is a null range.
         unsafe { self.FindText(&BSTR::from(text), backward, false) }.found()
@@ -400,7 +398,7 @@ impl TextRangeExt for IUIAutomationTextRange {
     }
 
     fn language(&self) -> Call<Language> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `clone_range`; the attribute id is a plain value.
         let value = unsafe { self.GetAttributeValue(UIA_CultureAttributeId) }.called()?;
         if crate::is_mixed(&value) {

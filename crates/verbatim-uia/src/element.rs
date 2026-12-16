@@ -187,13 +187,13 @@ fn fetch_times_out(pattern: UIA_PATTERN_ID) -> bool {
 
 impl ElementExt for IUIAutomationElement {
     fn current_control_type(&self) -> Call<UIA_CONTROLTYPE_ID> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live element (see the module comment).
         unsafe { self.CurrentControlType() }.called()
     }
 
     fn current_i32_ignoring_default(&self, property: UIA_PROPERTY_ID) -> Call<Option<i32>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live element (see the module comment); the
         // property id is a plain value.
         let value = unsafe { self.GetCurrentPropertyValueEx(property, true) }.called()?;
@@ -201,7 +201,7 @@ impl ElementExt for IUIAutomationElement {
     }
 
     fn current_containing_grid(&self) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live element (see the module comment); the
         // property id is a plain value.
         let value = unsafe { self.GetCurrentPropertyValue(UIA_GridItemContainingGridPropertyId) }
@@ -210,7 +210,7 @@ impl ElementExt for IUIAutomationElement {
     }
 
     fn current_bool(&self, property: UIA_PROPERTY_ID) -> Call<bool> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live element (see the module comment); the
         // property id is a plain value.
         let value = unsafe { self.GetCurrentPropertyValue(property) }.called()?;
@@ -218,7 +218,7 @@ impl ElementExt for IUIAutomationElement {
     }
 
     fn has_keyboard_focus(&self) -> Call<bool> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live element (see the module comment).
         unsafe { self.CurrentHasKeyboardFocus() }
             .called()
@@ -226,14 +226,14 @@ impl ElementExt for IUIAutomationElement {
     }
 
     fn build_updated_cache(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` and `cache` are live COM objects (see the module
         // comment); a gone element fails the call.
         unsafe { self.BuildUpdatedCache(cache) }.called()
     }
 
     fn current_pattern<T: Interface>(&self, pattern: UIA_PATTERN_ID) -> Call<Option<T>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         let fetched = if fetch_times_out(pattern) {
             Err(windows::core::Error::from(windows::core::HRESULT(
                 windows::Win32::UI::Accessibility::UIA_E_TIMEOUT.cast_signed(),
@@ -250,7 +250,7 @@ impl ElementExt for IUIAutomationElement {
     }
 
     fn controller_for(&self) -> Call<Vec<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` is a live element (see the module comment).
         let array = unsafe { self.CurrentControllerFor() }.called()?;
         Ok(elements_of(&array))
@@ -261,7 +261,7 @@ impl ElementExt for IUIAutomationElement {
         scope: TreeScope,
         condition: &IUIAutomationCondition,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self` and `condition` are live COM objects (see the
         // module comment); `scope` is a plain value.
         unsafe { self.FindFirst(scope, condition) }.found()
@@ -273,7 +273,7 @@ impl ElementExt for IUIAutomationElement {
         condition: &IUIAutomationCondition,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `find_first`.
         unsafe { self.FindFirstBuildCache(scope, condition, cache) }.found()
     }
@@ -388,7 +388,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: the walker, `element`, and `cache` are live COM objects
         // (see the module comment).
         unsafe { self.GetParentElementBuildCache(element, cache) }.found()
@@ -399,7 +399,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `parent`.
         unsafe { self.GetNextSiblingElementBuildCache(element, cache) }.found()
     }
@@ -409,7 +409,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `parent`.
         unsafe { self.GetPreviousSiblingElementBuildCache(element, cache) }.found()
     }
@@ -419,7 +419,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `parent`.
         unsafe { self.GetFirstChildElementBuildCache(element, cache) }.found()
     }
@@ -429,7 +429,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `parent`.
         unsafe { self.GetLastChildElementBuildCache(element, cache) }.found()
     }
@@ -439,7 +439,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<Option<IUIAutomationElement>> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: as in `parent`.
         unsafe { self.NormalizeElementBuildCache(element, cache) }.found()
     }
@@ -450,7 +450,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
 pub(crate) fn current_selection(
     pattern: &IUIAutomationSelectionPattern,
 ) -> Call<Vec<IUIAutomationElement>> {
-    count(CallKind::Uia)?;
+    count(CallKind::Uia);
     // SAFETY: `pattern` is a live pattern object (see the module comment).
     let array = unsafe { pattern.GetCurrentSelection() }.called()?;
     Ok(elements_of(&array))
@@ -458,21 +458,21 @@ pub(crate) fn current_selection(
 
 /// Invokes an `Invoke` pattern. Cross-process.
 pub(crate) fn invoke(pattern: &IUIAutomationInvokePattern) -> Call<()> {
-    count(CallKind::Uia)?;
+    count(CallKind::Uia);
     // SAFETY: `pattern` is a live pattern object (see the module comment).
     unsafe { pattern.Invoke() }.called()
 }
 
 /// Toggles a `Toggle` pattern. Cross-process.
 pub(crate) fn toggle(pattern: &IUIAutomationTogglePattern) -> Call<()> {
-    count(CallKind::Uia)?;
+    count(CallKind::Uia);
     // SAFETY: `pattern` is a live pattern object (see the module comment).
     unsafe { pattern.Toggle() }.called()
 }
 
 /// Selects a `SelectionItem` pattern's element. Cross-process.
 pub(crate) fn select(pattern: &IUIAutomationSelectionItemPattern) -> Call<()> {
-    count(CallKind::Uia)?;
+    count(CallKind::Uia);
     // SAFETY: `pattern` is a live pattern object (see the module comment).
     unsafe { pattern.Select() }.called()
 }

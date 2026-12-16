@@ -148,7 +148,7 @@ impl Uia {
         first: &IUIAutomationElement,
         second: &IUIAutomationElement,
     ) -> Call<bool> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         // SAFETY: `self.client` is a live IUIAutomation, and both elements
         // are live elements.
         unsafe { self.client.CompareElements(first, second) }
@@ -182,7 +182,7 @@ impl Uia {
     /// Returns the call's error if there is no focused element or the call
     /// fails, and an error when the proxy rule refuses the element.
     fn focused_element(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         verbatim_win32::calls::count_connection();
         // A new connection to the focused application, made only by that
         // application's outpost (`books/dev/src/explanation/design/listener-without-connections.md`,
@@ -282,7 +282,7 @@ impl Uia {
         hwnd: isize,
         cache: &IUIAutomationCacheRequest,
     ) -> Call<IUIAutomationElement> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         verbatim_win32::calls::count_connection();
         // A new connection to the window by its handle, which returns UIA's
         // client-side window proxy in place of the application's element
@@ -384,7 +384,7 @@ impl Uia {
     ///
     /// Returns the call's error if the handle has no UIA element or the call fails.
     pub fn window_live(&self, hwnd: isize) -> Call<Live> {
-        count(CallKind::Uia)?;
+        count(CallKind::Uia);
         verbatim_win32::calls::count_connection();
         // SAFETY: HWND wraps a caller-supplied handle; ElementFromHandle
         // tolerates an invalid handle by returning an error.
@@ -417,8 +417,8 @@ impl Uia {
     ///
     /// Returns the call's error when the cache request cannot be made, and a
     /// call's error when the provider did not answer within UIA's
-    /// transaction timeout, the container or its selected item is
-    /// gone, or the call gate refused it: none says nothing is selected.
+    /// transaction timeout, or the container or its selected item is
+    /// gone: none says nothing is selected.
     pub fn selected<S: Shape>(
         &self,
         container: &Live,

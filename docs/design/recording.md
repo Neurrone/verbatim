@@ -1674,14 +1674,14 @@ Each item the door names, classified by following its uses in Core's shell (Clau
 
 #### The call gate and the call counts
 
-The thread-local gate (`crates/verbatim-win32/src/calls.rs`: `install`, `check`, `uninstall` and `take`'s counts) moves into `Platform<A>`, which holds the gate and the count.
+`Platform<A>` holds the gate and the count; the wrappers hold no gate.
 
 - **The gate.** Before each counted call, `Platform` asks its gate. The gate reads its worker's charge through the API, as `LinkApi::abandoned`, so live reads the charge and replay reads the log.
   - `Recorded` writes a `refused` line only when the gate refuses, so a call let through writes nothing more.
   - `Replayed` answers `abandoned` true exactly where the log holds a `refused` line next for that turn.
 
   A refusal is thus decided in `Platform`, where the replay runs it, and recorded where it happens.
-- **Which calls count.** Whether a call counts is a property of its call enum's variant, one exhaustive match with no wildcard. `Platform` counts each counted call it lets through, and the worker's neutral half takes the count around each entry, as `take` does now.
+- **Which calls count.** Whether a call counts is a property of its call enum's variant, one exhaustive match with no wildcard. `Platform` counts each counted call it lets through, and the worker's neutral half takes the count around each entry (`Platform::take_counts`).
 - **The reader's main thread.** It is given only `LinkApi` and `ClockApi`, so it cannot make a counted call at all, and the `Refusing` gate (`crates/verbatim-live/src/reader/events.rs` 125 to 138) goes. Its check that it releases no application's COM object (`forbid_com`) stays in `Live`, set by `Live::start` for that thread.
 
 #### Object references
@@ -1765,7 +1765,7 @@ None in a reducer:
 
 - `Replayed` holds the turn's cursor, the used lines and the map from each live id to its recorded object, as the replay's `World` does now.
 - `Recorded<A>` holds `A` and its recorder.
-- The gate is the value `Platform` holds in place of the thread-local, with the same states: open, or abandoned.
+- The gate is the value `Platform` holds in one of two states: open, or abandoned.
 
 #### What it replaces, and what relied on it
 

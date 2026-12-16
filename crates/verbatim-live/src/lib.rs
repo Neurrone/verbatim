@@ -295,8 +295,8 @@ fn code<T>(made: Call<T>) -> Result<Result<T, i32>, Infallible> {
 }
 
 /// The code a failed call answered, which the API gives and a recording
-/// holds. A wrapper here answers no other error: this thread installed no
-/// gate of the wrappers', whose calls the API's own gate refuses first.
+/// holds. A wrapper answers no other error: the gate that refuses a call
+/// is above this API, so a refused one is never made here.
 fn failed(error: CallError) -> i32 {
     error.code().unwrap_or_else(|| {
         tracing::error!(target: DEFECT_TARGET, %error, "a wrapper's error has no code");

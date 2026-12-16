@@ -25,7 +25,11 @@ pub enum CallError {
     Failed(AppFailure),
     /// It was not made: its worker was abandoned, so it makes no further
     /// call into the application. No fact about the application, so no
-    /// step takes it for one, and no message carries it.
+    /// step takes it for one, and no message carries it. Only the readers'
+    /// gate says it, in their `Platform`: no wrapper in `verbatim-uia` or
+    /// `verbatim-ia2` does, though their calls answer this type too, since
+    /// one type for both is worth more than a wrapper's unable to say it
+    /// (Claude, 2026-12-16).
     Refused,
     /// Verbatim broke its own rule, logged on its defect target where it
     /// was found.
@@ -52,12 +56,6 @@ impl fmt::Display for Abandoned {
 }
 
 impl std::error::Error for Abandoned {}
-
-impl From<Abandoned> for CallError {
-    fn from(Abandoned: Abandoned) -> Self {
-        Self::Refused
-    }
-}
 
 impl CallError {
     /// The code the call failed with, 0 for a failure that gave none:
@@ -249,9 +247,7 @@ pub const NAMED: &[(i32, &str)] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Abandoned, Api, AppFailure, CallError, FailureCode, GoneBy, NAMED, NotAFailure, failure,
-    };
+    use super::{Api, AppFailure, CallError, FailureCode, GoneBy, NAMED, NotAFailure, failure};
     use crate::gone::{RPC_E_DISCONNECTED, RPC_S_SERVER_UNAVAILABLE};
 
     /// Every named code but the timeout is a `Code`, the timeout is
@@ -323,9 +319,7 @@ mod tests {
             assert_eq!(answered.code(), Some(abort));
             assert_eq!(answered.to_string(), "failed: E_ABORT (0x80004004)");
         }
-        let refused = CallError::from(Abandoned);
-        assert_eq!(refused, CallError::Refused);
-        assert_eq!(refused.code(), None);
+        assert_eq!(CallError::Refused.code(), None);
     }
 
     /// Every failed call's error gives back the code it was decoded from,

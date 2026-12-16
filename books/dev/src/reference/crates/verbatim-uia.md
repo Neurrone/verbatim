@@ -328,8 +328,7 @@ safe to call.
 Every wrapper that calls into an application answers `Call<T>`, whose
 `CallError` ([verbatim-windows-calls](verbatim-windows-calls.md),
 `failure`) is decoded where the call was made (`com.rs`, `Called`): a gone
-element, a timeout, another failure by its code, and a call the gate
-refused are apart. A null object where UI Automation answers none is
+element, a timeout and another failure by its code are apart. A null object where UI Automation answers none is
 `Ok(None)`. Setting up the client and its threads calls no application, and
 keeps the `windows` crate's error.
 
@@ -563,8 +562,8 @@ shapes, are described in legacy:books/dev/src/reference/crates/verbatim-outpost.
   outcome, a pure function: exactly `0x10000` is `RawProbe::Provider`;
   any other answer is `Answered` (no provider); a failure is `TimedOut`
   (or judged hung) or `Failed` with its error, a window of higher
-  integrity's denial among them. A window gone and a probe the gate refused
-  told nothing of the window, and are the call's error. `RawProbe::answer` parses it into the
+  integrity's denial among them. A window gone told nothing, and is the
+  call's error. `RawProbe::answer` parses it into the
   model's `ProviderAnswer` (a provider, none, a timeout, or a failed
   message). The probe's memory cost in the application is
   risk 7 of `books/dev/src/explanation/design/listener-without-connections.md`.
@@ -588,8 +587,7 @@ shapes, are described in legacy:books/dev/src/reference/crates/verbatim-outpost.
 ## Counting calls
 
 Each call is counted in `verbatim_win32::calls`' per-thread count
-([verbatim-win32](verbatim-win32.md)), once the thread's call gate lets it
-be made. Every call that reaches the application is counted where it
+([verbatim-win32](verbatim-win32.md)). Every call that reaches the application is counted where it
 is made: the `*BuildCache` fetches and tree-walker steps,
 `BuildUpdatedCache`, `FindFirst`, `CurrentControllerFor`, pattern fetches
 and methods, `NormalizeElementBuildCache`, and the provider checks' text

@@ -112,7 +112,7 @@ impl Accessible {
     /// The call's error.
     pub fn location_read(&self) -> Call<Rect> {
         let (mut left, mut top, mut width, mut height) = (0i32, 0i32, 0i32, 0i32);
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface, an integer child `VARIANT`, and four
         // local out-parameters.
         unsafe {
@@ -141,9 +141,9 @@ impl Accessible {
     /// # Errors
     ///
     /// The error of `accParent`, or of the query for another reason than
-    /// the parent's not being an `IAccessible`, the gate's refusal included.
+    /// the parent's not being an `IAccessible`.
     pub fn parent(&self) -> Call<Option<Self>> {
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface; the method takes no other arguments.
         let parent = unsafe { self.object.accParent() }.called()?;
         Ok(cast_remote::<IAccessible>(&parent)?.map(|parent| Self::new(parent, CHILDID_SELF)))
@@ -155,7 +155,7 @@ impl Accessible {
     ///
     /// The call's error.
     pub fn child_count(&self) -> Call<i32> {
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface; the method takes no other arguments.
         unsafe { self.object.accChildCount() }.called()
     }
@@ -169,7 +169,7 @@ impl Accessible {
         let max = max.min(MAX_CHILDREN);
         let mut buffer: Vec<VARIANT> = (0..max).map(|_| VARIANT::default()).collect();
         let mut obtained = 0i32;
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface; `buffer` is a local slice of `max` empty
         // `VARIANT`s, which the call fills no further than its length, and
         // `obtained` a local it writes the count to.
@@ -182,7 +182,7 @@ impl Accessible {
 
     /// `accNavigate` in the MSAA direction `navdir`, from this child id.
     pub(crate) fn navigate(&self, navdir: i32) -> Call<Related> {
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface and an integer child `VARIANT`.
         let result =
             unsafe { self.object.accNavigate(navdir, &child_variant(self.child)) }.called()?;
@@ -191,7 +191,7 @@ impl Accessible {
 
     /// `accFocus`: the child or object within this one that has the focus.
     pub(crate) fn focus(&self) -> Call<Related> {
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface; the method takes no other arguments.
         let focus = unsafe { self.object.accFocus() }.called()?;
         Ok(related(&focus))
@@ -209,13 +209,12 @@ impl Accessible {
     ///
     /// # Errors
     ///
-    /// The error of a query or service that failed otherwise, or of the
-    /// gate's count.
+    /// The error of a query or service that failed otherwise.
     pub fn ia2(&self) -> Call<Option<Ia2>> {
         let Some(provider) = cast_remote::<IServiceProvider>(&self.object)? else {
             return Ok(None);
         };
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         let mut answer: *mut c_void = std::ptr::null_mut();
         // SAFETY: a live interface, two GUIDs that outlive the call, and a
         // local out-parameter, which a success fills with an owned
@@ -248,7 +247,7 @@ impl Accessible {
     /// # Errors
     ///
     /// The error of the query for another reason than the interface's
-    /// absence, the gate's count included.
+    /// absence.
     pub fn has_identity(&self) -> Call<bool> {
         cast_remote::<IAccIdentity>(&self.object).map(|identity| identity.is_some())
     }
@@ -262,14 +261,14 @@ impl Accessible {
     /// # Errors
     ///
     /// The error of a call that failed: the interface's query for another
-    /// reason than its absence, the gate's count, or `GetIdentityString`.
+    /// reason than its absence, or `GetIdentityString`.
     pub fn identity_string(&self) -> Call<Option<Vec<u8>>> {
         let Some(identity) = cast_remote::<IAccIdentity>(&self.object)? else {
             return Ok(None);
         };
         let mut data: *mut u8 = std::ptr::null_mut();
         let mut length = 0u32;
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface and two local out-parameters.
         unsafe {
             identity.GetIdentityString(self.child.cast_unsigned(), &raw mut data, &raw mut length)
@@ -307,7 +306,7 @@ impl Accessible {
     pub fn of_event(hwnd: isize, id_object: i32, id_child: i32) -> Call<Self> {
         let mut object: Option<IAccessible> = None;
         let mut child = VARIANT::default();
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: as in `from_event`.
         unsafe {
             AccessibleObjectFromEvent(
@@ -333,7 +332,7 @@ impl Accessible {
     ///
     /// The call's error.
     pub fn text_field(&self, field: TextField) -> Call<String> {
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         let child = child_variant(self.child);
         let object = &self.object;
         let text = match field {
@@ -357,7 +356,7 @@ impl Accessible {
     ///
     /// The call's error.
     pub fn role_value(&self) -> Call<VARIANT> {
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface and an integer child `VARIANT`.
         unsafe { self.object.get_accRole(&child_variant(self.child)) }.called()
     }
@@ -368,7 +367,7 @@ impl Accessible {
     ///
     /// The call's error.
     pub fn state_value(&self) -> Call<VARIANT> {
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface and an integer child `VARIANT`.
         unsafe { self.object.get_accState(&child_variant(self.child)) }.called()
     }
@@ -415,7 +414,7 @@ impl Accessible {
     /// The call's error.
     pub fn window_read(&self) -> Call<Option<isize>> {
         let mut hwnd = HWND::default();
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: as in `window`.
         unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }.called()?;
         Ok((!hwnd.0.is_null()).then_some(handle_value(hwnd)))
@@ -429,7 +428,7 @@ impl Accessible {
     /// The call's error.
     pub fn take_focus(&self) -> Call<()> {
         const SELFLAG_TAKEFOCUS: i32 = 0x1;
-        count(CallKind::Msaa)?;
+        count(CallKind::Msaa);
         // SAFETY: a live interface, a flag and an integer child `VARIANT`.
         unsafe {
             self.object
@@ -496,7 +495,7 @@ impl Related {
     /// # Errors
     ///
     /// The query's error for another reason than the object's not being an
-    /// `IAccessible`, the gate's refusal included.
+    /// `IAccessible`.
     fn reached(&self) -> Call<Reached> {
         Ok(match self {
             Self::Nothing | Self::Object(None) => Reached::Nothing,
@@ -517,9 +516,9 @@ impl Related {
 ///
 /// # Errors
 ///
-/// The query's failure for another reason, or the gate's refusal.
+/// The query's failure for another reason.
 fn cast_remote<T: Interface>(object: &impl Interface) -> Call<Option<T>> {
-    count(CallKind::Msaa)?;
+    count(CallKind::Msaa);
     match object.cast::<T>() {
         Ok(object) => Ok(Some(object)),
         Err(error) if error.code() == E_NOINTERFACE => Ok(None),

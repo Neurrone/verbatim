@@ -12,9 +12,8 @@
 //!   executable.
 //! - [`held_locks`]: the debug-build check that no call into an
 //!   application is made under one of the outpost's locks.
-//! - [`calls`]: the call gate an outpost's worker installs, which refuses
-//!   every counted call once the worker is abandoned and tests a window
-//!   message's window with the outpost's reader.
+//! - [`calls`]: each thread's count of the calls the backends make, and the
+//!   mark of a thread that releases no COM object.
 //! - [`duplication`]: Desktop Duplication of the screen, for a video.
 //! - [`machine`]: the Windows a recording is made on.
 //! - [`segment`]: a recording's memory-mapped segment files.
