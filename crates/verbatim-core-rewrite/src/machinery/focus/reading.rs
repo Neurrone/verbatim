@@ -168,7 +168,9 @@ pub(super) async fn read_dialogs(
         // A node of the outpost, else the MSAA object by its ids, else a
         // UI Automation element the listener read, by its window, which is
         // the dialog only when the window's element is: its identity is
-        // checked below.
+        // checked below. An MSAA dialog the reader did not keep, whose ids
+        // name no window, is walked from there too: the window's element
+        // never compares equal to it, so it is said without its text.
         let ids = unnamed.identity.as_ref().and_then(Identity::event_ids);
         let (subject, include_subject) = match (node, ids.and_then(EventIds::msaa_ids)) {
             (Some(node), _) => (Subject::<NodeRef>::from(*node), false),

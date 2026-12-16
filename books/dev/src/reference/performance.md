@@ -93,12 +93,12 @@ The rules for the edge cases, each with its reason:
   Verbatim's control; nor are event subscriptions, which run on their
   own threads and belong to no one event.
 
-`verbatim-uia` and `verbatim-ia2` count calls per thread at the call. An
-outpost's worker is the only thread that calls into the application, so
-its count is exactly its current entry's. Every counted call it makes
-first asks its `Platform`'s gate, which reads one atomic count, takes no
-lock, and refuses only an abandoned worker's calls, adding no call and no
-wake-up.
+An entry's count is its worker's `Platform`'s, which the worker takes with
+`take_counts` around each entry. `verbatim-uia` and `verbatim-ia2` also
+count calls per thread at the call, a count that grows over its thread's
+life. Every counted call a worker makes first asks its `Platform`'s gate,
+which reads one atomic count, takes no lock, and refuses only an abandoned
+worker's calls, adding no call and no wake-up.
 
 Core's shell checks a request's window live before sending it, and every
 half second for each request out and each window Core watches for
