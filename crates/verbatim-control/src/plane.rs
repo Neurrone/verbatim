@@ -8,9 +8,9 @@
 //! It answers what needs nothing of Core's itself, and hands the rest to
 //! Core through a [`CoreSink`] with a [`Responder`] whose answer, or drop,
 //! posts the one reply back. Core's thread only posts to it
-//! ([`PlaneInbox`]) and takes no lock. A connection's requests are answered
-//! one at a time, in order: while one is out to Core, the next line waits
-//! in the connection's bytes.
+//! ([`PlaneInbox`]), which takes no lock. A connection's requests are
+//! answered one at a time, in order: while one is out to Core, the next line
+//! waits in the connection's bytes.
 
 mod pipe;
 mod posting;
@@ -31,7 +31,7 @@ use verbatim_model::Pid;
 use pipe::{build_owner_only_security_descriptor, pipe_handle};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
-use serving::{Accepting, History, Life, Plane, Synth};
+use serving::{Accepting, History, Life, Plane, Speech};
 
 /// How many bytes one read of a connection asks for.
 const READ_SIZE: usize = 4096;
@@ -222,9 +222,7 @@ impl ControlPlane {
                     history: History::Keeping(Vec::new()),
                     life: Life::Serving,
                     core,
-                    synth: Synth::NotStarted,
-                    // Nothing has played before speech hands over its own.
-                    latency: LatencyReader::new(|_| Vec::new()),
+                    speech: Speech::NotStarted,
                 };
                 plane.accept(file);
                 plane.run();

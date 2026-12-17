@@ -90,7 +90,7 @@ enum Command {
         /// `shift+tab`.
         keys: Vec<String>,
     },
-    /// Print the latency timelines of recent announcements that played,
+    /// Print the latency timelines of the recent traces whose first utterance played,
     /// each with one line per stage, its time and any count of asks or calls.
     Latency {
         /// At most this many timelines, newest first.
@@ -377,13 +377,14 @@ fn latency(client: &mut Client, last: u32) -> io::Result<()> {
 
 /// A latency timeline's lines: its moments, then each stage, indented.
 fn latency_lines(record: &LatencyRecord) -> Vec<String> {
-    let began = record.event_observed_at;
+    let began = record.began_at;
     let moments = format!(
-        "trace {}: began {}, speech queued {} ms, audio started {} ms",
+        "trace {}: began {}, speech queued {} ms, audio started {} ms, {} ms of it waiting behind earlier speech",
         record.trace_id,
         timestamp::local(began),
         delta_tenths(record.speech_queued_at, began),
         delta_tenths(record.audio_started_at, began),
+        Tenths(record.waited_us),
     );
     let stages = record
         .stages
@@ -538,9 +539,10 @@ mod tests {
         let stage = |kind, duration_us| LatencyStage { kind, duration_us };
         let lines = latency_lines(&LatencyRecord {
             trace_id: "listener-1.1:17".parse().expect("a trace id"),
-            event_observed_at: began,
+            began_at: began,
             speech_queued_at: Time(1_008_900),
             audio_started_at: Time(1_011_750),
+            waited_us: 1_250,
             stages: vec![
                 stage(LatencyStageKind::ListenerQueue, 150),
                 stage(LatencyStageKind::Reads { calls: 36 }, 8_000),
@@ -549,7 +551,7 @@ mod tests {
         });
         let began = timestamp::local(began);
         let moments = format!(
-            "trace listener-1.1:17: began {began}, speech queued +8.9 ms, audio started +11.8 ms"
+            "trace listener-1.1:17: began {began}, speech queued +8.9 ms, audio started +11.8 ms, 1.3 ms of it waiting behind earlier speech"
         );
         assert_eq!(
             lines,

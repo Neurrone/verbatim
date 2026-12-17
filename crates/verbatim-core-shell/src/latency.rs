@@ -11,9 +11,9 @@
 //! frame writes none. A record leaves at its line or its end; past
 //! [`CAPACITY`] live records, the oldest leaves unwritten.
 //!
-//! With its line goes its [`LatencyRecord`], of the same stages and without
-//! its text; the last [`FINISHED`] are kept, for the control plane's
-//! `Latency` ([`Ledger::reader`]).
+//! Its line is made from its [`LatencyRecord`], with its text and the last
+//! key beside it; the last [`FINISHED`] records are kept, for the control
+//! plane's `Latency` ([`Ledger::reader`]).
 
 use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
@@ -359,7 +359,9 @@ impl Ledger {
     }
 
     /// The last finished records, at most `last_n`, newest first, copied
-    /// out under the lock.
+    /// out under the lock, which Core's thread takes in [`Ledger::said`] and
+    /// speech's threads in their callbacks: each waits for at most the copy
+    /// of [`FINISHED`] records.
     fn latest(&self, last_n: u32) -> Vec<LatencyRecord> {
         let last_n = usize::try_from(last_n).unwrap_or(usize::MAX);
         let records = self.records();
@@ -542,7 +544,7 @@ fn speech_stages(
     Ok(stages)
 }
 
-/// The utterance's line and its record, of the same stages, or the two
+/// The utterance's record, and its line made from the record, or the two
 /// stamps out of order that leave it neither.
 fn finish(
     heard: &Heard,
@@ -551,40 +553,56 @@ fn finish(
     heard_at: Option<Time>,
 ) -> Result<(String, LatencyRecord), Backwards> {
     let cause = heard.path.cause();
-    let began = cause.began().at();
-    let event_side = heard.queued.since(began)?;
-    let started = speech.map_or(heard.queued, |speech| speech.began);
-    let waited = started.since(heard.queued)?;
-    let speech_side = played.since(started)?;
+    let waited_us = match speech {
+        Some(speech) => speech.began.since(heard.queued)?,
+        None => 0,
+    };
     let mut stages = event_stages(heard)?;
-    let sounds = speech_stages(speech, played, heard_at)?;
-    let last_key = match heard.last_key {
-        SeenKey::Pressed { at, typed } if at <= heard.queued => {
+    stages.extend(speech_stages(speech, played, heard_at)?);
+    let record = LatencyRecord {
+        trace_id: cause.trace(),
+        began_at: cause.began().at(),
+        speech_queued_at: heard.queued,
+        audio_started_at: played,
+        waited_us,
+        stages,
+    };
+    let line = line(&record, &heard.text, heard.last_key)?;
+    Ok((line, record))
+}
+
+/// The line of `record`, with the text spoken and the last key, which the
+/// record does not hold, or the two of its moments out of order.
+fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String, Backwards> {
+    let queued = record.speech_queued_at;
+    let waited = record.waited_us;
+    let to_speech = queued.since(record.began_at)?;
+    let to_sound = record
+        .audio_started_at
+        .since(Time(queued.0.saturating_add(waited)))?;
+    // The event side's stages end at the speech queue.
+    let mut sides = record
+        .stages
+        .split_inclusive(|stage| stage.kind == Kind::ToSpeech);
+    let event = sides.next().unwrap_or_default();
+    let speech = sides.next().unwrap_or_default();
+    let last_key = match last_key {
+        SeenKey::Pressed { at, typed } if at <= queued => {
             let kind = if typed { "typed text" } else { "typed nothing" };
-            let from = Tenths(heard.queued.since(at)?);
+            let from = Tenths(queued.since(at)?);
             format!(" From the last key to speech {from}, a key that {kind}.")
         }
         SeenKey::Pressed { .. } | SeenKey::NoneYet => String::new(),
     };
-    let line = format!(
-        "{} ms for {:?}: {} ms to speech and {} ms to sound, not counting {} ms waiting behind earlier speech. Event: {}. Speech: {}.{last_key}",
-        Tenths(event_side.saturating_add(speech_side)),
-        heard.text,
-        Tenths(event_side),
-        Tenths(speech_side),
+    Ok(format!(
+        "{} ms for {text:?}: {} ms to speech and {} ms to sound, not counting {} ms waiting behind earlier speech. Event: {}. Speech: {}.{last_key}",
+        Tenths(to_speech.saturating_add(to_sound)),
+        Tenths(to_speech),
+        Tenths(to_sound),
         Tenths(waited),
-        listed(&stages),
-        listed(&sounds),
-    );
-    stages.extend(sounds);
-    let record = LatencyRecord {
-        trace_id: cause.trace(),
-        event_observed_at: began,
-        speech_queued_at: heard.queued,
-        audio_started_at: played,
-        stages,
-    };
-    Ok((line, record))
+        listed(event),
+        listed(speech),
+    ))
 }
 
 #[cfg(test)]

@@ -219,9 +219,7 @@ impl Speech {
             prioritize_role("the audio events delivery", ThreadPriority::Highest);
         }));
         let (posts, waiting) = queue;
-        let synthesizer = plane.clone();
-        // Before anything can play. A plane gone means the process is ending.
-        let _ = plane.latency(ledger.reader());
+        let started = plane.clone();
         let (manager, token, settings_lane) = SpeechManager::new(SpeechManagerConfig {
             registry,
             initial_synth,
@@ -239,9 +237,10 @@ impl Speech {
             ),
         })
         .map_err(std::io::Error::other)?;
-        // A plane gone means the process is ending.
         let host = manager.settings_host();
-        let _ = synthesizer.synthesizer(SynthName::new(move || host.active_synthesizer().id.0));
+        let synthesizer = SynthName::new(move || host.active_synthesizer().id.0);
+        // A plane gone means the process is ending.
+        let _ = started.speech_ready(synthesizer, ledger.reader());
         Ok(Self {
             manager,
             token,

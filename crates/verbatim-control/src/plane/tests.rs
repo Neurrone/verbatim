@@ -407,7 +407,9 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
     for (id, synth) in [(2, None), (3, Some("espeak"))] {
         if synth.is_some() {
             let name = SynthName::new(|| "espeak".to_owned());
-            rig.plane.inbox().synthesizer(name).expect("posted");
+            let latency = LatencyReader::new(|_| Vec::new());
+            let inbox = rig.plane.inbox();
+            inbox.speech_ready(name, latency).expect("posted");
         }
         client.send(id, Request::Status);
         let Forwarded::Status(reply) = rig.forwarded() else {
@@ -444,17 +446,18 @@ fn a_request_not_built_is_answered_with_its_error() {
 }
 
 /// The latency records are read on the plane's own thread, as many as the
-/// client asks for, and nothing is forwarded to Core; before speech hands
-/// over their reader there are none.
+/// client asks for, and nothing is forwarded to Core; before speech has
+/// started there are none.
 #[test]
 fn latency_is_answered_on_the_planes_thread() {
     let rig = Rig::new();
     let mut client = rig.client();
     let record = LatencyRecord {
         trace_id: "listener-1.1:7".parse().expect("a trace id"),
-        event_observed_at: Time(1),
+        began_at: Time(1),
         speech_queued_at: Time(5),
         audio_started_at: Time(9),
+        waited_us: 2,
         stages: vec![LatencyStage {
             kind: LatencyStageKind::Reads { calls: 3 },
             duration_us: 4,
@@ -472,7 +475,9 @@ fn latency_is_answered_on_the_planes_thread() {
         let _ = read.send((last_n, thread::current().name().map(str::to_owned)));
         vec![given.clone()]
     });
-    rig.plane.inbox().latency(reader).expect("posted");
+    let name = SynthName::new(|| "espeak".to_owned());
+    let inbox = rig.plane.inbox();
+    inbox.speech_ready(name, reader).expect("posted");
     client.send(3, Request::Latency { last_n: 3 });
     assert_eq!(client.frame(), reply(3, vec![record]));
     let on = Some("verbatim-control-plane".to_owned());

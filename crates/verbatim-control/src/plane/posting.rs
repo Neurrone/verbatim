@@ -189,10 +189,11 @@ pub(super) enum ToPlane {
         ticket: Ticket,
         answered: Answered,
     },
-    /// Speech has started: the plane reads the active synthesizer from it.
-    Synthesizer(SynthName),
-    /// Speech is starting: the plane reads the latency records with it.
-    Latency(LatencyReader),
+    /// Speech has started: what the plane reads of it.
+    SpeechReady {
+        synthesizer: SynthName,
+        latency: LatencyReader,
+    },
     Finish,
 }
 
@@ -217,24 +218,25 @@ impl PlaneInbox {
         self.send("a frame", ToPlane::Broadcast(broadcast))
     }
 
-    /// Hands the plane the active synthesizer's reader, once speech has
-    /// started; before, a `Status` reply names none.
+    /// Tells the plane that speech has started, with the readers of its
+    /// active synthesizer and of its latency records; before, a `Status`
+    /// reply names no synthesizer, and a `Latency` reply is empty.
     ///
     /// # Errors
     ///
     /// The plane's thread is gone, or its port refused the wake.
-    pub fn synthesizer(&self, name: SynthName) -> Result<(), PlaneGone> {
-        self.send("the synthesizer", ToPlane::Synthesizer(name))
-    }
-
-    /// Hands the plane the latency records' reader, before anything is
-    /// said; until then a `Latency` reply is empty.
-    ///
-    /// # Errors
-    ///
-    /// The plane's thread is gone, or its port refused the wake.
-    pub fn latency(&self, reader: LatencyReader) -> Result<(), PlaneGone> {
-        self.send("the latency records' reader", ToPlane::Latency(reader))
+    pub fn speech_ready(
+        &self,
+        synthesizer: SynthName,
+        latency: LatencyReader,
+    ) -> Result<(), PlaneGone> {
+        self.send(
+            "speech's start",
+            ToPlane::SpeechReady {
+                synthesizer,
+                latency,
+            },
+        )
     }
 
     fn send(&self, what: &str, item: ToPlane) -> Result<(), PlaneGone> {

@@ -91,14 +91,26 @@ The subcommands:
   interactive desktop to land anywhere (see [Troubleshooting](troubleshooting.md)). It
   passes through Verbatim's keyboard hook like typed keys, so each key-down
   cancels speech, and a lone `shift` pauses or resumes it.
-- `latency --last N` prints the latency of the N most recent announcements
-  that finished and played (default 10, at most the last 100), newest first:
-  the trace, when it began, and the milliseconds from then to the speech
-  queued and to the audio started, then one indented line per stage it
-  passed, such as `reads: 8.0 ms, 36 calls`. The stages are those of the log
-  line below, whatever level the log is at, and the text spoken is not kept:
-  find it in the log by the trace. The time to the audio started includes any
-  wait behind earlier speech, which the log line gives apart. To compare a UIA application's
+- `latency --last N` prints the N newest latency records (default 10, at
+  most the last 100), newest first: the trace, when it began, and the
+  milliseconds from then to the speech queued and to the audio started, with
+  how much of the latter was the wait behind earlier speech, then one
+  indented line per stage it passed, such as `reads: 8.0 ms, 36 calls`. The
+  stages are those of the log line below, and are kept whatever level the log
+  is at. The text spoken is not kept: the trace finds it in the log's line,
+  which is written only at `input_output` or `debug`. A record is of the
+  first utterance of a trace, kept once its first frame has played, even if it
+  is cut later. These have no record:
+  - a later utterance of a trace whose first one was measured, also when that
+    first one was dropped before it played. Only the newest 256 traces are
+    remembered, so one that speaks again after 256 others is measured again;
+  - an utterance whose first frame the audio device timed at a moment that
+    could not be placed on the run's clock, which logs a warning;
+  - one with two stamps out of order, which logs a defect;
+  - one pushed out, before its record was made, by 256 later ones not yet ended;
+  - the words a theme speaks for an earcon.
+
+  To compare a UIA application's
   focus reads with and without remote operations, set
   `remote_operations = false` under `[uia]` in `settings.toml` next to
   `verbatim.exe` and restart Verbatim: its outposts then read every UIA
@@ -107,7 +119,7 @@ The subcommands:
 
 Verbatim's own log, `logs\<pid>\verbatim.log` beside its executable for the
 launch whose guardian has that process id, also carries one line per
-announcement when
+trace, for its first utterance, when
 `log_level` in `settings.toml` is `"input_output"` or `"debug"`
 ([verbatim-log](../reference/crates/verbatim-log.md)), written once the audio device's
 clock has passed its first frame; with no such clock (the silent device of

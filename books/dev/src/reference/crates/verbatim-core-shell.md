@@ -294,10 +294,12 @@ first utterance said. The ledger keeps at most 256 live records, the
 oldest leaving unwritten past that. The line is formatted outside the
 lock.
 
-With the line is made the control protocol's `LatencyRecord`, from the one
-list of stages and without the text spoken. The ledger keeps the last 100,
-and `Ledger::reader` gives the control plane's thread the way to copy them
-out under the lock, which answers `Latency` without Core's thread.
+The line is made from the control protocol's `LatencyRecord`, with the text
+spoken and the last key, which the record does not hold, beside it. The
+ledger keeps the last 100 records, and `Ledger::reader` gives the control
+plane's thread the way to copy them out under the lock, which answers
+`Latency` without a request to Core's thread. `Ledger::said`, on Core's
+thread, and speech's callbacks can wait for that copy, at most 100 records.
 
 One line per trace, written by `latency!` with its trace, when
 the device's clock passes the first frame, or, with no clock, when the
@@ -369,9 +371,11 @@ client is answered `Ok` once the GUI's channel takes the post, or with
 `MENU_ENDED`'s error once the GUI's loop has ended
 (`control::answer_open_menu`).
 The hook's report that it handled the harness's numbered key is stepped
-as `Input::HarnessKey`. Once speech has started it posts the plane a
-reader of the active synthesizer (`SynthName`), which the plane reads as
-it writes a `Status` reply; before then a reply names none. Speech's
+as `Input::HarnessKey`. Once speech has started it posts the plane, in one call
+(`PlaneInbox::speech_ready`), a reader of the active synthesizer
+(`SynthName`), which the plane reads as it writes a `Status` reply, and one
+of the latency records (`LatencyReader`), which it reads for a `Latency`
+reply; before then the one names none and the other is empty. Speech's
 events post, through the plane's `Broadcast` constructors, `Speech` as an
 utterance is queued, `SpeechStarted`, `Sound` and `SpeechPaused`, and
 `SpeechEnded` before Core is told of the end, so a harness answered idle

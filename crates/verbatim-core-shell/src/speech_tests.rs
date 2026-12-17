@@ -145,6 +145,63 @@ fn cores_speech_frame_carries_its_keys_time() {
     );
 }
 
+/// Speech as it starts hands the plane its ledger's records: what the
+/// ledger then finishes is what the plane answers `Latency` with.
+#[test]
+fn started_speechs_records_are_the_planes_answer() {
+    use verbatim_control::client::Client;
+    use verbatim_control::plane::ControlPlane;
+    use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+    use verbatim_core_rewrite::Unsaid;
+    use verbatim_live::core_shell::door::link::{RootPort, port_queue};
+    use verbatim_protocol::cause::{Began, Cause};
+    use verbatim_protocol::peer::Time;
+
+    let pipe = crate::shell::test_pipe();
+    let plane = ControlPlane::start_on(&pipe, Box::new(drop)).expect("the plane");
+    let port = RootPort::<crate::shell::ToCore>::new().expect("Core's port");
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let core = crate::shell::CoreInbox::new(port.inbox(), recorder);
+    let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
+    let ledger = std::sync::Arc::new(crate::latency::Ledger::new(last_key));
+    let start = super::SpeechStart {
+        section: SpeechConfig {
+            synthesizer: Some("capture".to_owned()),
+            ..SpeechConfig::default()
+        },
+        theme: super::ActiveTheme::new(
+            super::LoadedTheme::builtin().theme,
+            |_| None,
+            verbatim_config::Settings::default().theme.options,
+        ),
+        host: std::path::PathBuf::new(),
+        audio: crate::harness::Audio::Silent,
+        record: None,
+    };
+    let queue = port_queue().expect("speech's port");
+    let inboxes = (core, plane.inbox());
+    let _speech = super::Speech::start(start, queue, inboxes, ledger.clone()).expect("speech");
+
+    let cause = Cause::new(trace(17), Began::Key(Time(1_000)), Time(1_100));
+    let ran = (Time(1_100), Time(1_100));
+    let path = Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]).said(Time(1_200));
+    ledger.said(CORES, path);
+    ledger.queued(CORES, "hello", Time(1_300));
+    ledger.audio_started(CORES, false, Time(2_000));
+
+    let mut client = Client::connect_pipe_named(&pipe).expect("a client");
+    let answer = client.request(Request::Latency { last_n: 10 });
+    let Ok(Frame::Reply {
+        payload: ReplyPayload::Latency(records),
+        ..
+    }) = answer
+    else {
+        panic!("a latency reply: {answer:?}");
+    };
+    let traces: Vec<TraceId> = records.iter().map(|record| record.trace_id).collect();
+    assert_eq!(traces, [trace(17)]);
+}
+
 /// `frame` with the time of its own moment, its `at` or `queued_at`, written
 /// as `_`.
 fn strip_times(frame: &str) -> String {

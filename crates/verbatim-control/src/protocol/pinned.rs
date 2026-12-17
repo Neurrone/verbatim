@@ -301,9 +301,10 @@ fn every_reply_is_pinned() {
             ReplyPayload::Latency(vec![
                 LatencyRecord {
                     trace_id: trace(),
-                    event_observed_at: Time(1),
+                    began_at: Time(1),
                     speech_queued_at: Time(2),
-                    audio_started_at: Time(3),
+                    audio_started_at: Time(10),
+                    waited_us: 7,
                     stages: vec![
                         LatencyStage {
                             kind: LatencyStageKind::Reads { calls: 5 },
@@ -315,7 +316,7 @@ fn every_reply_is_pinned() {
                         },
                     ],
                 },
-            ]) => r#"{"Latency":[{"trace_id":"listener-1.2:481","event_observed_at":1,"speech_queued_at":2,"audio_started_at":3,"stages":[{"kind":{"Reads":{"calls":5}},"duration_us":6},{"kind":"Reducer","duration_us":4}]}]}"#,
+            ]) => r#"{"Latency":[{"trace_id":"listener-1.2:481","began_at":1,"speech_queued_at":2,"audio_started_at":10,"waited_us":7,"stages":[{"kind":{"Reads":{"calls":5}},"duration_us":6},{"kind":"Reducer","duration_us":4}]}]}"#,
         ],
         ReplyPayload::DumpTree { .. } => [
             ReplyPayload::DumpTree { root, truncated: true, locations: false } => r#"{"DumpTree":{"root":{"role":{"Ok":"Button"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":null,"top_level_client":false},"children":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":"about","keyboard_shortcut":"Alt+O","position_in_set":5,"set_size":6,"level":7,"rect":{"left":-1,"top":2,"width":3,"height":4},"top_level_client":true,"class_name":"Button","cell":{"row":8,"column":9,"table":10},"table_counts":{"rows":11,"columns":12},"parent_automation_id":"parent","window":13,"above_boundary":true,"desktop_window":true,"uia_layout":true,"described":true},"children":[]}]},"truncated":true,"locations":false}}"#,

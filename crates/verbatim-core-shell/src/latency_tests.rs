@@ -307,7 +307,7 @@ fn stages(record: &LatencyRecord) -> Vec<(Kind, u64)> {
 fn adds_up(record: &LatencyRecord, speech: usize) {
     let events = &record.stages[..record.stages.len() - speech];
     let sum: u64 = events.iter().map(|stage| stage.duration_us).sum();
-    let whole = record.speech_queued_at.since(record.event_observed_at);
+    let whole = record.speech_queued_at.since(record.began_at);
     assert_eq!(Ok(sum), whole);
 }
 
@@ -323,7 +323,7 @@ fn a_checked_event_has_its_wait_in_the_listeners_queue() {
         "{line}"
     );
     let moments = [
-        record.event_observed_at,
+        record.began_at,
         record.speech_queued_at,
         record.audio_started_at,
     ];
@@ -361,6 +361,74 @@ fn an_unchecked_event_has_no_listeners_stage() {
     );
     assert_eq!(stages(&record)[0], (Kind::ReaderToCore, 1_000));
     adds_up(&record, 3);
+}
+
+/// The wait behind earlier speech is the record's as it is the line's, and
+/// counts neither to speech nor to sound.
+#[test]
+fn a_wait_behind_earlier_speech_is_the_records_and_the_lines() {
+    let (ledger, _) = ledger();
+    let utterance = UtteranceId(1);
+    ledger.said(utterance, key_path(17));
+    ledger.queued(utterance, "x", Time(9_900));
+    ledger.synthesis_started(utterance, Time(15_000));
+    ledger.audio_started(utterance, false, Time(17_000));
+    let [(_, line)] = &lines()[..] else {
+        panic!("one line")
+    };
+    assert!(
+        line.starts_with(
+            "10.9 ms for \"x\": 8.9 ms to speech and 2.0 ms to sound, not counting 5.1 ms waiting behind earlier speech. "
+        ),
+        "{line}"
+    );
+    let record = ledger.latest(1).remove(0);
+    let moments = [
+        record.began_at,
+        record.speech_queued_at,
+        record.audio_started_at,
+    ];
+    assert_eq!(moments, [Time(1_000), Time(9_900), Time(17_000)]);
+    assert_eq!(record.waited_us, 5_100);
+}
+
+/// With no synthesis started there is no wait to tell, in the line or the
+/// record: all the time from the queue is to sound.
+#[test]
+fn an_utterance_whose_synthesis_never_started_has_no_wait() {
+    let (ledger, _) = ledger();
+    let utterance = UtteranceId(1);
+    ledger.said(utterance, key_path(17));
+    ledger.queued(utterance, "x", Time(9_900));
+    ledger.audio_started(utterance, false, Time(17_000));
+    let [(_, line)] = &lines()[..] else {
+        panic!("one line")
+    };
+    assert!(
+        line.starts_with(
+            "16.0 ms for \"x\": 8.9 ms to speech and 7.1 ms to sound, not counting 0.0 ms waiting behind earlier speech. "
+        ),
+        "{line}"
+    );
+    assert!(line.ends_with(" Speech: ."), "{line}");
+    assert_eq!(ledger.latest(1)[0].waited_us, 0);
+}
+
+/// A synthesis started before the queue, or a first frame before the
+/// synthesis, leaves neither line nor record, with a defect.
+#[test]
+fn speech_stamps_out_of_order_leave_neither() {
+    for (started, played) in [(9_800, 12_000), (15_000, 14_000)] {
+        let (ledger, _) = ledger();
+        let utterance = UtteranceId(1);
+        ledger.said(utterance, key_path(17));
+        ledger.queued(utterance, "x", Time(9_900));
+        ledger.synthesis_started(utterance, Time(started));
+        let count = defects(|| ledger.audio_started(utterance, false, Time(played)));
+        assert_eq!(count, 1);
+        assert_eq!(lines(), []);
+        assert_eq!(finished(&ledger, 1), []);
+    }
 }
 
 /// Every stage a job's waits and a synthesizer host give reaches the

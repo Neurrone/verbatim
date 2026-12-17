@@ -1,4 +1,4 @@
-//! One announcement's latency, stage by stage.
+//! A trace's latency, stage by stage: its first utterance's.
 
 use std::fmt;
 
@@ -6,24 +6,28 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::Time;
 
-/// The latency of one finished announcement that played: its moments and
-/// its stages, and nothing of what it said
+/// The latency of the first utterance of one trace, once it has played: its
+/// moments and its stages, and nothing of what it said
 /// (`docs/design/logging-latency.md`, section 4.5).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LatencyRecord {
-    /// The trace the announcement belongs to.
+    /// The trace the utterance is the first of.
     pub trace_id: TraceId,
     /// When its trace began: the hook saw the key, the reader received the
     /// event, speech reached the mark, or Core took an input of its own.
-    pub event_observed_at: Time,
-    /// When the announcement entered the speech queue.
+    pub began_at: Time,
+    /// When the utterance entered the speech queue.
     pub speech_queued_at: Time,
     /// When the audio device took its first frame.
     pub audio_started_at: Time,
+    /// How long it waited behind earlier speech, in microseconds: from
+    /// `speech_queued_at` to its synthesis starting. 0 for one whose
+    /// synthesis never started, whatever it waited.
+    pub waited_us: u64,
     /// How long each stage it passed took, in pipeline order. A stage it
     /// did not pass is left out. Those up to
     /// [`ToSpeech`](LatencyStageKind::ToSpeech) add up to the time from
-    /// `event_observed_at` to `speech_queued_at`.
+    /// `began_at` to `speech_queued_at`.
     pub stages: Vec<LatencyStage>,
 }
 
@@ -38,8 +42,8 @@ pub struct LatencyStage {
 
 /// The stages of an announcement's latency, in pipeline order
 /// (`docs/design/logging-latency.md`, section 4.2). Time spent waiting
-/// behind earlier speech is not a stage: it is the queue doing its job, not
-/// latency.
+/// behind earlier speech is not a stage but
+/// [`LatencyRecord::waited_us`]: it is the queue doing its job, not latency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LatencyStageKind {
     /// From the keyboard hook seeing a key to the step of Core's that took

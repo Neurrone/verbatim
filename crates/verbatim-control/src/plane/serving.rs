@@ -35,15 +35,18 @@ pub(super) struct Plane {
     pub(super) history: History,
     pub(super) life: Life,
     pub(super) core: CoreSink,
-    pub(super) synth: Synth,
-    pub(super) latency: LatencyReader,
+    pub(super) speech: Speech,
 }
 
-/// Where the active synthesizer is read from.
-pub(super) enum Synth {
-    /// Speech has not started: a `Status` reply names none.
+/// What the plane reads of speech.
+pub(super) enum Speech {
+    /// A `Status` reply names no synthesizer, and nothing has played, so a
+    /// `Latency` reply is empty.
     NotStarted,
-    Started(SynthName),
+    Started {
+        synthesizer: SynthName,
+        latency: LatencyReader,
+    },
 }
 
 /// The pipe instance waiting for its client.
@@ -306,8 +309,15 @@ impl Plane {
         match item {
             ToPlane::Broadcast(Broadcast { frame, audience }) => self.broadcast(&frame, audience),
             ToPlane::Answer { ticket, answered } => self.answered(ticket, answered),
-            ToPlane::Synthesizer(name) => self.synth = Synth::Started(name),
-            ToPlane::Latency(reader) => self.latency = reader,
+            ToPlane::SpeechReady {
+                synthesizer,
+                latency,
+            } => {
+                self.speech = Speech::Started {
+                    synthesizer,
+                    latency,
+                }
+            }
             ToPlane::Finish => self.finish(),
         }
     }
@@ -427,9 +437,9 @@ impl Plane {
                 payload: ReplyPayload::Status(StatusInfo {
                     pid: status.pid,
                     version: status.version,
-                    active_synth: match &self.synth {
-                        Synth::NotStarted => None,
-                        Synth::Started(name) => Some((name.0)()),
+                    active_synth: match &self.speech {
+                        Speech::NotStarted => None,
+                        Speech::Started { synthesizer, .. } => Some((synthesizer.0)()),
                     },
                     outposts: status.outposts,
                     ready: status.ready,
@@ -552,7 +562,10 @@ impl Plane {
                 Forwarded::OpenMenu(responder())
             }
             Request::Latency { last_n } => {
-                let records = (self.latency.0)(last_n);
+                let records = match &self.speech {
+                    Speech::NotStarted => Vec::new(),
+                    Speech::Started { latency, .. } => (latency.0)(last_n),
+                };
                 connection.send(&reply(ReplyPayload::Latency(records)));
                 return;
             }

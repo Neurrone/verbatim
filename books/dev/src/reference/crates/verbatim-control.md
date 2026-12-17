@@ -58,9 +58,12 @@ version changed.
   queue, the front's request and the ids Core holds of each reader. The focus
   alone has its value, in the same JSON object as the fields every entry has;
   a client reads an ancestor's with `DumpTree`.
-- **`Latency`.** The last announcements that finished and played, newest
-  first, at most as many as asked for and at most 100. A record holds its
-  trace, three moments and its stages, and nothing of what was said. A
+- **`Latency`.** The last records, newest first, at most as many as asked
+  for and at most 100, each of the first utterance of a trace, kept once its
+  first frame has played, even if it is cut later; [the inspect
+  guide](../../how-to/inspect.md) lists what has none. A record holds its
+  trace, three moments, its wait behind earlier speech and its stages, and
+  nothing of what was said. A
   `LatencyStageKind` with a count of asks or calls carries it, and gives the
   label and count that Core's log line shows too; `Tenths` shows a length of
   time as both do.
@@ -166,12 +169,16 @@ synthesizer from the `SynthName` speech posted once it started, as it writes
 the reply, and names none before then. An answer for a connection already
 closing is dropped with a debug line; one for a request the connection is not
 waiting on is a defect, logged. It answers `Latency` through the
-`LatencyReader` speech posted as it started, which copies the records out of
+`LatencyReader` speech posted with the `SynthName`
+(`PlaneInbox::speech_ready`), which copies the records out of
 the latency ledger under its lock
 ([verbatim-core-shell](verbatim-core-shell.md), "The latency ledger"), and
 answers with none before then, when nothing has played.
 
-Core's thread only posts to it, never waits on it, and takes no lock: each
+Core's thread only posts to it, which takes no lock and waits on nothing. The plane
+does hold the latency ledger's lock while it copies records out, and Core's
+thread takes that lock as it hands speech an utterance (`Ledger::said`), so it
+can wait there for a copy of at most 100 records. Each
 frame is posted once, and the plane copies it to each subscriber's queue,
 speech frames to the startup history too until the first speech subscriber
 takes it, so a test that subscribes once Verbatim is ready still hears its

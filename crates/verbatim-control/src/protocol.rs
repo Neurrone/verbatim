@@ -58,8 +58,9 @@ pub use state::{
 /// [`NodeDetails`](verbatim_model::NodeDetails), which leaves an empty field
 /// out by design. Its [`Frame::Event`] says which entry of Core's queue
 /// started running, where it carried an application's event. Its latency
-/// record is of a finished announcement that played, so it gives every
-/// moment, and its [`LatencyStageKind`] has fourteen more stages, where the
+/// record is of the first utterance of a trace, once its first frame has
+/// played, so it gives every moment, the first as `began_at`, and the wait
+/// behind earlier speech as `waited_us`; its [`LatencyStageKind`] has fourteen more stages, where the
 /// time before the reducer went, four of them with a count of asks or calls.
 pub const PROTOCOL_VERSION: u32 = 8;
 
@@ -112,8 +113,10 @@ pub enum Request {
         /// `shift+tab`.
         keys: Vec<String>,
     },
-    /// Asks for the latency of recent announcements that finished and
-    /// played, of which Verbatim keeps the last 100.
+    /// Asks for the latency records Verbatim keeps, the last 100: each of
+    /// the first utterance of a trace, kept once its first frame has
+    /// played, even if it is cut later. A trace's later utterances have
+    /// none.
     Latency {
         /// At most this many, the newest; 0 asks for none.
         last_n: u32,
@@ -280,8 +283,8 @@ pub enum ReplyPayload {
     Ok,
     /// Answer to [`Request::Status`].
     Status(StatusInfo),
-    /// Answer to [`Request::Latency`], newest first; empty when nothing
-    /// has played.
+    /// Answer to [`Request::Latency`], newest first; empty when no trace's
+    /// first utterance has played.
     Latency(Vec<LatencyRecord>),
     /// Answer to [`Request::DumpTree`]: the walked tree, and whether it is
     /// incomplete.

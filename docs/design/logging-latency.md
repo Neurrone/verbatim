@@ -13,7 +13,7 @@ Terms used below:
 - Trace id: a trace's name, `TraceId`: who began it and its number there, such as `listener-1.2:481` (section 3.7).
 - Cause: where a trace began and when.
 - Path: what Core hands the speech side with an utterance: its cause and the times and figures of the job that said it.
-- Ledger: the latency record's one owner, which completes each announcement's record from its path and the speech side's stamps, keeps the recent ones, and writes each once to the log.
+- Ledger: the latency record's one owner, which completes the record of each trace's first utterance from its path and the speech side's stamps, writes its line once to the log, and keeps the recent ones.
 - Spent: a reader's account of the one worker job behind an answer or a check: when it began, how long it took, and the calls into the application it made.
 - The writer: each process's one log-writing thread, `verbatim-log`, the worker of `tracing-appender`'s non-blocking writer (section 3.4).
 
@@ -56,8 +56,8 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 | `SpeechEvents` callbacks | `verbatim-speech/src/events.rs` | kept in the skeleton, feeding the ledger; the speech reducer's own inputs from the product phase (section 6) |
 | `Input::ErrorLogged` from `ErrorSoundLayer`, every error logged in Core's process playing the error sound | `verbatim-app/src/error_sound.rs` | built in part A, by this item: the layer in Core's setup posts `Item::ErrorLogged` to Core's thread, whose shell plays the error indication, with no input to Core's reducer; the rule approved in the parity ledger (`docs/parity/system.md`, "The error sound") |
 | `Request::Latency { last_n }`, `SubscribeSpeech`, `SubscribeEvents`, `DumpRecorder` | `verbatim-control/src/protocol.rs` | `Latency` in part B (section 4.5); the speech frames in part A; `DumpRecorder` with the input ring's dump |
-| `cargo xtask measure` and `trace scenario` flags and environment | `xtask/src/perf.rs` | unchanged; they drive the rewrite when the harness moves onto it (live focus's harness item); `CARGO_TARGET_DIR` is its own skeleton item |
-| The measure set, `measure_` scenarios | `verbatim-e2e/src/scenarios/measure.rs` | unchanged; run on the rewrite by live focus's measurements (section 12) |
+| `cargo xtask measure` and `trace scenario` flags and environment | `xtask/src/perf.rs` | `measure` removed with the old app's code; `trace scenario` kept, in the same file; `CARGO_TARGET_DIR` is its own skeleton item |
+| The measure set, `measure_` scenarios | `verbatim-e2e/src/scenarios/measure.rs` | removed with the old app's code |
 
 ### Outputs of the old app
 
@@ -76,11 +76,11 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 | The latency line, its grammar and its last-key sentence | `latency.rs`; inspect.md | kept with new stages (section 4.3) |
 | `LatencyRecord`, `LatencyStage`, `LatencyStageKind` (version 6's eleven kinds), `ReplyPayload::Latency` | `verbatim-control/src/protocol/latency.rs` and `verbatim-control/src/protocol.rs` | part B: version 8 (section 4.5) |
 | Frames `Speech { trace_id, event_observed_at, queued_at }`, `SpeechStarted`, `SpeechEnded`, `Sound`, `SpeechPaused`, `Event { trace_id, at, .. }` | `protocol.rs` | same frames, each time a `Time`; `trace_id` is the trace id's text and `event_observed_at` the cause's time (section 4.5) |
-| The ledger's ring: 256 timelines, 1 MiB, the owed timeline kept from eviction | `latency.rs` | kept (section 4.4) |
-| `stages.txt` and `TOTALS` | `perf.rs` | kept; `TOTALS` replaced by the line's totals (section 4.6) |
+| The ledger's ring: 256 timelines, 1 MiB, the owed timeline kept from eviction | `latency.rs` | at most 256 live records, the oldest leaving unwritten past that, and the last 100 finished ones, with no bound in bytes (section 4.4) |
+| `stages.txt` and `TOTALS` | `perf.rs` | removed with `cargo xtask measure`: nothing in the repository parses the line |
 | CI's upload of `target/debug/logs/` after a failed unit-test job | `.github/workflows/ci.yml` | unchanged: a test launches with no guardian, so its children's logs stay under its own pid |
 | The `crossing` example's child log | `parent` in `verbatim-process/examples/crossing/parent.rs` | unchanged, under its own pid |
-| The harness's defect check, fallback check, a trace's lines across every log, the latency report from speech frames, `measure-truth.jsonl`, the check that `listener.log` exists, an outpost's log found by name | `artifacts.rs`; `scenario.rs`; `speech.rs`; `measure.rs` | kept when the harness moves onto the rewrite, an outpost's log found by its assignment line (section 3.6) |
+| The harness's defect check, fallback check, a trace's lines across every log, the latency report from speech frames, `measure-truth.jsonl`, the check that `listener.log` exists, an outpost's log found by name | `artifacts.rs`; `scenario.rs`; `speech.rs`; `measure.rs` | kept when the harness moves onto the rewrite, an outpost's log found by its assignment line (section 3.6), except `measure-truth.jsonl`, removed with the measure set |
 | `verbatim-inspect latency`, `watch-speech`, `watch-events`, `dump-recorder` | `verbatim-inspect/src/main.rs` | unchanged commands over the same frames |
 | Flight dumps | `verbatim-app/src/flight_dump.rs` | the input ring's dump (skeleton.md, "The trace") |
 | The documents: inspect.md, measuring.md, e2e.md, performance.md's latency figures, verbatim-app.md (the ledger), verbatim-control.md, verbatim-e2e.md, verbatim-process.md (the launch logs), verbatim-synth-host.md, troubleshooting.md, testing.md 77 | | each rewritten with the build that changes what it describes: verbatim-process.md and verbatim-core-shell.md with part A, verbatim-control.md and inspect.md with part B |
@@ -92,8 +92,8 @@ No old input or output these greps found is left unmapped. Three go with no repl
 | Record | Holds | Never holds |
 |---|---|---|
 | The input ring, per reducer (design.md, "The trace"), and the run recording when on (`recording.md`) | every input of the reducer as it arrived, with its time, the times inside it included (a key's `at`, a tell's `at`, an answer's `Spent`) | the latency record's durations |
-| The log, per process | Core's decisions, each process's lifecycle (start, ready, launch, assignment, exit code, stall), defects, fallbacks, one latency line per announcement; routine detail at `debug`, such as a reader's line per event's arrival | at `info`, nothing per input and no text a user typed, read or heard |
-| The latency record, the ledger's | per announcement: its trace, its text, the durations computed from its path and the speech side's stamps, and the three times `LatencyRecord` requires | any other stamp once the record is complete |
+| The log, per process | Core's decisions, each process's lifecycle (start, ready, launch, assignment, exit code, stall), defects, fallbacks, one latency line per trace; routine detail at `debug`, such as a reader's line per event's arrival | at `info`, nothing per input and no text a user typed, read or heard |
+| The latency record, the ledger's | while live, an utterance's path, its text, and the stamps of the stage it has reached; once finished, its `LatencyRecord`: its trace, three moments, its wait behind earlier speech and its stages | once finished, the text, the last key and any other stamp |
 
 The log's lines of each event's arrival are diagnostics, written when the events category is switched on: the record of inputs is the input ring's and the recording's.
 
@@ -264,20 +264,20 @@ The table holds seventeen event-side stages, three of them version 6's (hook to 
 
 ### 4.3 The line (part A)
 
-One line per announcement, written by `latency!` at `input_output`, since it holds the text spoken, when the device's clock passes the first frame, or, with no clock, when the device takes it, or when the utterance ends first, as today (inspect.md). Its grammar is today's, so `perf.rs` and the old builds' lines parse alike:
+One line per trace, for its first utterance, written by `latency!` at `input_output`, since it holds the text spoken, when the device's clock passes the first frame, or, with no clock, when the device takes it, or when the utterance ends first, as today (inspect.md). Its grammar is the old builds':
 
 `12.3 ms for "Voice combo box": 9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0. From the last key to speech 9.5, a key that typed nothing.` with `[listener-1.1:17]`, its trace, before it.
 
-- A count is in parentheses with no comma, "(n calls)" or "(n asks)", so a stage list still splits at ", " and `perf.rs` strips both alike.
-- The rules kept: time waiting behind earlier speech is reported and not counted; a stage the announcement did not pass is left out; one line per trace, for its first utterance queued, as today; the last-key sentence, measured whatever trace the speech came on.
-- "Reducer" changes meaning from the old app's (one reader message's reduction) to the saying job's own steps; the measurement report says so beside any comparison of it.
-- The line and the record of section 4.4 are made together from one list of the protocol's `LatencyStage`s, whose kinds give the line's labels and counts (`finish` in `latency.rs`), so neither can have a stage the other lacks.
+- A count is in parentheses with no comma, "(n calls)" or "(n asks)", so a stage list splits at ", ".
+- The rules kept: time waiting behind earlier speech is reported and not counted; a stage the announcement did not pass is left out; one line per trace, for its first utterance said; the last-key sentence, measured whatever trace the speech came on.
+- "Reducer" changes meaning from the old app's (one reader message's reduction) to the saying job's own steps, so the two builds' figures for it do not compare.
+- The line is made from the record of section 4.4, with the text and the last key beside it (`finish` and `line` in `latency.rs`), so it holds no time or stage of its own. To speech is from `began_at` to `speech_queued_at`; the wait is `waited_us`; to sound is the rest of the time to `audio_started_at`; the labels and counts are those of the stages' kinds.
 
 ### 4.4 The ledger (part A)
 
 - One owner of the latency record: the ledger, in Core's process. It holds each utterance's record from its `Say` until its line is written or the utterance ends, at most 256 live records, the oldest leaving unwritten past that (Claude, 2026-12-10).
 - Each record's life is one value: `Said { path } | Queued { path, queued, last_key } | Started { .. } | Playing { .. }`, the speech stamps held in the variant reached, replacing the old ledger's flags; a record leaves at its line. An utterance cut, dropped as stale or failed before its first frame drops its record with no line.
-- With an utterance's line, its finished `LatencyRecord` joins the last 100 finished, the oldest leaving past that (Dickson, 2026-12-18). So each is of an announcement that played and had its line, and it holds nothing of what was said. It is kept whatever level the log is at.
+- With an utterance's line, its finished `LatencyRecord` joins the last 100 finished, the oldest leaving past that (Dickson, 2026-12-18). So each is of the first utterance of a trace, kept once its first frame has played, even if it is cut later, and it holds nothing of what was said. What has no record is what has no line, which inspect.md lists. It is kept whatever level the log is at.
 - One line per trace: the ledger keeps the newest 256 traces measured, and an utterance of one of them is not measured again. Each reader numbers its own traces, so no order of two numbers says which spoke first.
 - A device clock's time that cannot be placed on the run's clock leaves the utterance no line, with a warning and not a defect, since the device's clock is not Verbatim's: a defect would play the error sound, and a theme that speaks that event as words would then speak it again for each of its own utterances (Claude, 2026-12-17).
 - Each callback reads the run's clock once for its event and hands that time to the ledger; the speech frame's queue time and the ledger's are one reading, and the device clock's time and a mark's `reached` are the callback's own `Instant`, placed on the run's clock. The line is formatted outside the ledger's lock.
@@ -287,13 +287,8 @@ One line per announcement, written by `latency!` at `input_output`, since it hol
 
 - Part A: `Speech { trace_id, event_observed_at, queued_at }`, from version 8 the trace id as its text, which names the Core generation and so never recurs in a launch, and each time a `Time` on the run's clock; `event_observed_at` is the cause's time for `Key` and `Event`, and `None` for `Mark` and `Core`, as today's speech with no operating-system event behind it has none. The skeleton's `ToCoreEvents::utterance_queued` (`speech.rs` 365) feeds the ledger and builds the frame from the time the ledger's record gives, replacing the placeholder `None`. So the harness's filing of an utterance under a step by its event keeps its meaning.
 - `Event { trace_id, at, .. }`: one for each queue entry as its job starts, on the entry's trace ([verbatim-core-rewrite](../../books/dev/src/reference/crates/verbatim-core-rewrite.md), "The event stream").
-- Part B: `Latency { last_n }`, answered with the ledger's last finished records, newest first. Each of a `LatencyRecord`'s moments is a `Time` on the run's clock and always there, and each stage's length is in microseconds. The stages that have a count carry it in their `LatencyStageKind`, as `Reads { calls }` and `ToReaders { asks }`, so no other stage can have one (Claude, 2026-12-18). A stage the announcement did not pass is left out.
-- The control plane's own thread answers it, as it answers `SendKeys` itself (Dickson, 2026-12-17), copying the records out under the ledger's lock; so Core's thread gains no request and takes no lock for it. Speech hands the plane a `LatencyReader` as it starts, as it hands over the active synthesizer's name, since the control crate does not depend on Core's shell (Claude, 2026-12-18). Until then nothing has played, and the answer is empty.
-
-### 4.6 `cargo xtask measure` and `perf.rs` (part A)
-
-- `stages_report` reads the same lines. It keeps every stage it finds, takes a trailing parenthesised count as a figure of its own ("reads: calls", "to the readers: asks"), and replaces `TOTALS` with the line's totals, the total, "to speech" and "to sound", and the reported wait behind earlier speech. `from the last key to speech` stays.
-- A test parses one of today's lines and one of the new, and is shown failing on a line with a comma inside a count.
+- Part B: `Latency { last_n }`, answered with the ledger's last finished records, newest first, which section 4.4 defines. Each of a `LatencyRecord`'s moments is a `Time` on the run's clock and always there: `began_at`, when the trace began, for a mark and one of Core's own inputs too, where a `Speech` frame's `event_observed_at` is none; `speech_queued_at`; and `audio_started_at`. The wait behind earlier speech, `waited_us`, and each stage's length are in microseconds; the wait is 0 when synthesis never started (Claude, 2026-12-18). The stages that have a count carry it in their `LatencyStageKind`, as `Reads { calls }` and `ToReaders { asks }`, so no other stage can have one (Claude, 2026-12-18). A stage the announcement did not pass is left out.
+- The control plane's own thread answers it, as it answers `SendKeys` itself (Dickson, 2026-12-17), copying the records out under the ledger's lock; so Core's thread gains no request. Core's thread takes that lock in `Ledger::said`, and speech's threads in their callbacks, so each can wait for the copy, which is of at most 100 records. Speech hands the plane a `LatencyReader` once it has started, in the one call that hands over the active synthesizer's name, so neither can be left out, since the control crate does not depend on Core's shell (Claude, 2026-12-18). Until then nothing has played, and the answer is empty.
 
 ## 5. Additions to the protocol (part A, the protocol's change 20)
 
@@ -368,7 +363,7 @@ A process's log has no limit of size or age, and the last ten launches are kept 
 
 His already: the fourteen new `LatencyStageKind`s (section 4.2) and a count on a stage, thirteen approved on 2026-12-07 and "waiting in the listener's queue" on 2026-12-17, in control protocol version 8; the last 100 finished records with no spoken text (2026-12-18); the control connection's own thread answering `Latency` (2026-12-17), reading the ledger under its lock as it answers `SendKeys` itself, so Core's thread gains no request and no lock, where a request posted to Core's thread would wake Core per `Latency` and hold the lock there; the guardian taking the writer, and its pruning of the launch folders; the writer on `tracing-appender` in lossy mode with its bound in lines, the count of dropped lines failing an end-to-end run, and the trace in spans in the readers and shells.
 
-Recorded as Claude's, for Dickson to reverse: the levels in 3.2 and 3.4 (2026-12-07, aligned with failed calls 2026-12-10); Core's filter handed to its children (2026-12-07); the caller of the queueing call naming the cause; `said` stamped by the shell; the figures on `Turn`, derived from times already held; `starting` taken from `Out.sent` before `send` overwrites it; `Spent` as one job's `Worked { began, took_us, calls }`; the last key's nonzero-time rule (2026-12-10); the log files' names; the log folder handed in `VERBATIM_LOG_FOLDER`, with its `folder:` and `unmade` values (2026-12-10); `log::finish()` on deliberate ends only (2026-12-10); drained entries carrying their tell's cause (2026-12-10); the panic line in the runtime's form, written directly (2026-12-10); `Event.at` moved into the cause and `Found` split from the wire's `Checked`; dues and late results beginning their own traces; the stage labels, with "sleeping" and "running other jobs" (2026-12-10); `TOTALS` replaced by the line's totals; the build split into parts A and B (2026-12-10).
+Recorded as Claude's, for Dickson to reverse: the levels in 3.2 and 3.4 (2026-12-07, aligned with failed calls 2026-12-10); Core's filter handed to its children (2026-12-07); the caller of the queueing call naming the cause; `said` stamped by the shell; the figures on `Turn`, derived from times already held; `starting` taken from `Out.sent` before `send` overwrites it; `Spent` as one job's `Worked { began, took_us, calls }`; the last key's nonzero-time rule (2026-12-10); the log files' names; the log folder handed in `VERBATIM_LOG_FOLDER`, with its `folder:` and `unmade` values (2026-12-10); `log::finish()` on deliberate ends only (2026-12-10); drained entries carrying their tell's cause (2026-12-10); the panic line in the runtime's form, written directly (2026-12-10); `Event.at` moved into the cause and `Found` split from the wire's `Checked`; dues and late results beginning their own traces; the stage labels, with "sleeping" and "running other jobs" (2026-12-10); the build split into parts A and B (2026-12-10).
 
 ## 10. Tables
 
@@ -393,7 +388,7 @@ Recorded as Claude's, for Dickson to reverse: the levels in 3.2 and 3.4 (2026-12
 | A finished latency record | the ledger | the ledger, once, with the log line | `Latency` |
 | The log filter | each process, at its start | `RUST_LOG`, Core's `log_level`; Core for a child | the subscriber |
 | The launch's log folder | the guardian | the guardian, at its start | Core's setup, from `VERBATIM_LOG_FOLDER`; `child_log_handle` |
-| A log file | its process's writer; a child's file is one of its launch resources | the writer; the panic hook once | the harness, `perf.rs` |
+| A log file | its process's writer; a child's file is one of its launch resources | the writer; the panic hook once | the harness |
 
 No fact is held twice, checked by grep:
 
@@ -517,13 +512,13 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 | Piece | Per event | Measured by |
 |---|---|---|
 | `Spent` on an answer or checked tell | about 71 bytes JSON, two clock reads per worker job; no call, write or wake | an encoder test pins the size |
-| The cause, `joined`, `ran`, `Asks` | about 40 bytes per waiting entry, about 120 on the turn, a few additions per answer, on Core's thread | Core's processor time per event, in live focus's measurements |
+| The cause, `joined`, `ran`, `Asks` | about 40 bytes per waiting entry, about 120 on the turn, a few additions per answer, on Core's thread | Core's processor time per event, not taken here |
 | The path on `Say` | about 160 bytes moved per utterance, one clock read on Core's shell thread | as above |
-| The ledger | one record per utterance until its line, at most 256; then one short lock more, on the speech callback's thread, to keep its finished record, of which 100 are kept; no wake | by the code |
-| Logging at `info` | none per key, event or announcement, in any process | wake-ups of `verbatim-log` per announcement, in live focus's measurements |
+| The ledger | one record per utterance until its line, at most 256; then one short lock more, on the speech callback's thread, to keep its finished record, of which 100 are kept; no wake; while a client's `Latency` is answered, a wait for the copy of at most 100 records | by the code |
+| Logging at `info` | none per key, event or announcement, in any process | wake-ups of `verbatim-log` per announcement, not taken here |
 | Logging at `debug` in the harness | a format and a send per line on the logging thread, the write moved to the writer; the harness runs at `input_output` (section 3.6) | the outpost's event thread's processor time in `conhost_flood` at the harness's default filter, before and after, measured once the rewrite has a terminal feature (`live-focus.md` 8.3) |
 
-The measured figures need the rewrite to run live with the harness on it, which live focus's build brings: `cargo xtask measure` and `measure_keys_text_box` against the rewrite belong with live focus's measurements (`live-focus.md` 8.4); `conhost_flood` (at `info` and at the harness's debug filter) waits for the rewrite's terminal feature, since it waits for terminal speech (`live-focus.md` 8.3). This design names them there; it does not run them.
+The measured figures need the rewrite to run live, so this design does not take them. The repository has no command that takes Core's processor time per event or the wake-ups per announcement over a set of scenarios; `cargo xtask trace scenario` gives one scenario's. `conhost_flood` (at `info` and at the harness's debug filter) waits for the rewrite's terminal feature, since it waits for terminal speech (`live-focus.md` 8.3).
 
 ## 12. Tests and evidence
 
@@ -535,7 +530,6 @@ Chosen from design.md, "Three kinds of test": this is logic that needs no record
 - The ledger: one line per trace; a cut before the first frame writes none; with and without the device clock; ended before the clock; eviction keeps an owed record; the last key later than the queue leaves out the sentence; a zero word decodes as `NoneYet`.
 - The setup: a malformed filter in each process is passed over with one warning (the guardian's case shown failing on today's code); `VERBATIM_LOG_FOLDER` missing fails Core's start.
 - The writer: a line that finds the queue full or whose write fails is counted in the closing line, and the harness fails a run whose count is above zero or a deliberate end with no closing line; `log::finish()` writes what was queued, each line in one write, and waits for neither a blocked nor a panicked writer; several processes' lines in one file stay whole; a line logged inside a reader's or a shell's span carries its trace id; an end whose log is stalled and whose queue is full returns within its bound, shown waiting for ever on a pipe that nobody reads while standard output was still that pipe; a child process that panics writes the panic line `defect_lines` matches, and so do the guardian and the synthesizer host, each shown failing with the runtime's own line; a panic on the writer thread ends the process with its panic line and does not hang; a reader that ends on a defect has its defect line in its file;.
-- `perf.rs`: a line of today and one of the new parse to the same labels; a count with a comma fails.
 
 End-to-end evidence: the harness launches the old `verbatim.exe` until live focus moves it, and the slice is spoken live only from live focus. So this build's evidence is the unit tests above and one hand-started run of `verbatim-guardian.exe`: its folder holds `listener.log` and the outposts' logs, Core's lines are in the guardian's standard error with their traces, and the latency line is in the log for a spoken announcement; with part B approved and built, `verbatim-inspect latency` against that run as well.
 
@@ -552,7 +546,7 @@ End-to-end evidence: the harness launches the old `verbatim.exe` until live focu
 
 ## 14. Size
 
-NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; NVDA has no latency record. Today's: the old ledger, legacy:old/verbatim-app/src/latency.rs, 1,103 lines, 673 without its tests (tests from line 674); the rewrite's logging built so far about 150 (`log.rs` 107 with tests, the filter chain 30, the guardian's setup 12). Estimated here, without tests: the setup, writer, folder, `finish` and panic line 200; the ledger 380; Core's cause, figures and path 110; `Spent` 30; the speech frame and `say_as` 20; `perf.rs` 40; part B's stages and answer 60. About 840, about 1.2 times NVDA's logging, a figure to report.
+NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; NVDA has no latency record. Today's: the old ledger, legacy:old/verbatim-app/src/latency.rs, 1,103 lines, 673 without its tests (tests from line 674); the rewrite's logging built so far about 150 (`log.rs` 107 with tests, the filter chain 30, the guardian's setup 12). Estimated here, without tests: the setup, writer, folder, `finish` and panic line 200; the ledger 380; Core's cause, figures and path 110; `Spent` 30; the speech frame and `say_as` 20; part B's stages and answer 60. About 800, about 1.1 times NVDA's logging, a figure to report.
 
 ## 15. Limits
 
@@ -571,7 +565,7 @@ NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; 
 - A write to a child that fails only as it completes, a message Core cannot decode, and an answer whose request is gone are logged with no trace; the last names the request's number.
 - The pipe alone is not a stage: the crossings include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself.
 - Until live focus removes the outpost's caret watch, a watched request's wait for the caret is counted in "to the readers".
-- In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech reducer.
+- In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech reducer, and can wait there for one copy of at most 100 records (section 4.5).
 - A hung window's event and its hung tell share an id, so at most one has a latency line. A trace whose first utterance is cut before its first frame has no line for its later ones, and one that speaks again after 256 others were measured has a second.
 - A listener batch handled across workers sends only the last worker's `Worked`.
 - The synthesizer host may write no closing line at a quit: Core's job can end it first.
