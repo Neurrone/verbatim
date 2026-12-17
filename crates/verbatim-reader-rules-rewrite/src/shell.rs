@@ -86,7 +86,8 @@ pub enum Stop {
     Ends(ReaderEnd),
 }
 
-/// A frame whose body did not decode as the message expected.
+/// A frame whose body did not decode as the message expected: why, quoting
+/// none of the body.
 #[derive(Debug)]
 pub struct Undecoded(pub String);
 
@@ -103,7 +104,7 @@ impl From<Undecoded> for Stop {
 ///
 /// The body is not the message.
 pub fn decode<M: DeserializeOwned>(body: &[u8]) -> Result<M, Undecoded> {
-    serde_json::from_slice(body).map_err(|error| Undecoded(error.to_string()))
+    serde_json::from_slice(body).map_err(|error| Undecoded(log::json_error(&error)))
 }
 
 /// What a reader's other threads hand its main thread, in its inbox.

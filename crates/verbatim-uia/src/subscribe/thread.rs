@@ -74,7 +74,7 @@ pub(super) fn send_to_registrar(
         Ok(commands) => commands,
         Err(error) => {
             // It is decoded here, so what it says is logged here.
-            log::debug!(Category::Uia, %error, "the UIA registering thread does not run");
+            log::handled!(Category::Uia, %error, "the UIA registering thread does not run");
             return Err((failure(Api::Uia, error.code().0), Box::new(command)));
         }
     };
@@ -222,7 +222,7 @@ pub fn kept_for_tests() -> usize {
 /// The error for a registering thread that ended before it answered, which
 /// made no registration: a failure, with `E_FAIL`.
 pub(super) fn ended() -> CallError {
-    log::debug!(
+    log::handled!(
         Category::Uia,
         "the UIA registering thread ended before it answered"
     );
@@ -501,13 +501,23 @@ fn serve(
     // SAFETY: removing the registering client's own registrations, before
     // teardown.
     let removed = unsafe { client.uia.client().RemoveAllEventHandlers() };
-    log::debug!(
-        Category::Uia,
-        result = ?removed,
-        open = followers.len(),
-        closed_with_live_handlers = unremoved.len(),
-        "the UIA registering thread ends: RemoveAllEventHandlers"
-    );
+    let (open, closed_with_live_handlers) = (followers.len(), unremoved.len());
+    if let Err(error) = removed {
+        log::handled!(
+            Category::Uia,
+            %error,
+            open,
+            closed_with_live_handlers,
+            "RemoveAllEventHandlers failed as the UIA registering thread ends"
+        );
+    } else {
+        log::debug!(
+            Category::Uia,
+            open,
+            closed_with_live_handlers,
+            "the UIA registering thread ends: RemoveAllEventHandlers"
+        );
+    }
     // The commands not made, the handlers, the cache requests, the groups,
     // the elements, and the client are released before the thread leaves
     // the apartment `Uia::new` joined it to.
@@ -541,9 +551,9 @@ pub(super) fn timed_out(registration: u64, elapsed: Duration) -> bool {
 
 /// Logs one registration call into an application, `call` on `element`,
 /// with its result and how long it took: as routine detail, or as handled
-/// when it took longer than UIA's connection timeout, or when it is a
-/// removal (`removal`) that failed, whatever its time, since the group it
-/// leaves live goes on delivering. The element is named by its runtime id,
+/// when it took longer than UIA's connection timeout or failed, a failed
+/// removal's (`removal`) saying that the group it leaves live goes on
+/// delivering. The element is named by its runtime id,
 /// which is local; its window would take a cached read the caller's
 /// element is not known to hold, or a call into the application that has
 /// just failed to answer.
@@ -574,12 +584,20 @@ pub(super) fn log_call(
             elapsed_ms,
             "{call} failed; the group stays live"
         );
+    } else if result.is_err() {
+        log::handled!(
+            Category::Uia,
+            registration,
+            runtime_id = ?crate::com::runtime_id(element),
+            ?result,
+            elapsed_ms,
+            "{call} failed"
+        );
     } else {
         log::debug!(
             Category::Uia,
             registration,
             runtime_id = ?crate::com::runtime_id(element),
-            ?result,
             elapsed_ms,
             "{call}"
         );
@@ -663,7 +681,17 @@ fn open_prepared(
         })
     });
     let elapsed_ms = started.elapsed().as_millis();
-    log::debug!(Category::Uia, key, result = ?opened, elapsed_ms, "a keyed UIA registration");
+    if let Err(error) = &opened {
+        log::handled!(
+            Category::Uia,
+            key,
+            ?error,
+            elapsed_ms,
+            "a keyed UIA registration failed"
+        );
+    } else {
+        log::debug!(Category::Uia, key, elapsed_ms, "a keyed UIA registration");
+    }
     opened
 }
 

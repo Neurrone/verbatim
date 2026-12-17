@@ -364,6 +364,17 @@ fn a_message_round_trips_through_the_codec_and_a_raw_section_is_refused() {
         .expect("read")
         .expect("a frame");
     assert!(decode::<Note>(read.parts()).is_err());
+
+    // Another message's frame says where it went wrong, not what it held:
+    // the line it is logged in is written at the default level.
+    let frame = encode(&"a name").expect("framed");
+    let read = read_frame(&mut frame.as_slice())
+        .expect("read")
+        .expect("a frame");
+    let Err(Undecoded(why)) = decode::<Note>(read.parts()) else {
+        panic!("another message's frame decoded");
+    };
+    assert_eq!(why, "JSON of another shape at line 1, column 8");
 }
 
 /// Core's side of a test: the I/O thread's port and set, and Core's port,

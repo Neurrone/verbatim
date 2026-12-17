@@ -138,7 +138,12 @@ impl fmt::Display for ThemeError {
         match self {
             Self::Io(path, error) => write!(f, "theme I/O error at {}: {error}", path.display()),
             Self::Parse(path, error) => {
-                write!(f, "theme parse error in {}: {error}", path.display())
+                write!(
+                    f,
+                    "theme parse error in {}: {}",
+                    path.display(),
+                    crate::place(error)
+                )
             }
             Self::Serialize(error) => write!(f, "theme serialize error: {error}"),
             Self::InvalidId(id) => write!(f, "`{id}` is not a valid theme id"),

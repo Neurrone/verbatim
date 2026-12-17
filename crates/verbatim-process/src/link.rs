@@ -22,6 +22,7 @@ use std::io;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use verbatim_log::json_error;
 
 use crate::transport::{Parts, put_frame};
 
@@ -32,7 +33,8 @@ pub use root_port::{
     Woke,
 };
 
-/// A frame whose body did not decode as the message expected.
+/// A frame whose body did not decode as the message expected: why, quoting
+/// none of the body ([`json_error`]).
 #[derive(Debug)]
 pub struct Undecoded(pub String);
 
@@ -60,7 +62,7 @@ pub fn decode<M: DeserializeOwned>(parts: Parts<'_>) -> Result<M, Undecoded> {
     let body = parts
         .without_raw()
         .map_err(|error| Undecoded(error.to_string()))?;
-    serde_json::from_slice(body).map_err(|error| Undecoded(error.to_string()))
+    serde_json::from_slice(body).map_err(|error| Undecoded(json_error(&error)))
 }
 
 /// How a pipe's frames are decoded: as the message of the pair its peer

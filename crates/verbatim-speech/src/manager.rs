@@ -608,10 +608,17 @@ fn playback_listener(
             trace_id,
             ending,
         } => {
-            log::debug!(
-                Category::Speech,
-                %utterance, trace = %trace_id, ?ending, "utterance_ended"
-            );
+            if let UtteranceEnding::Failed(why) = &ending {
+                log::handled!(
+                    Category::Speech,
+                    %utterance, trace = %trace_id, why, "an utterance failed"
+                );
+            } else {
+                log::debug!(
+                    Category::Speech,
+                    %utterance, trace = %trace_id, ?ending, "utterance_ended"
+                );
+            }
             events.utterance_ended(utterance, trace_id, &ending, now);
             let _ = inbox::post(&*queue_tx, QueueEvent::Ended(utterance, ending));
         }

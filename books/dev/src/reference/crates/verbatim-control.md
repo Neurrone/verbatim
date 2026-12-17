@@ -247,7 +247,7 @@ each frame is posted once, and the plane copies it to each subscriber's
 queue, speech frames to the startup history too until the first speech
 subscriber takes it. The order the port gets posts in is the one order
 of every frame and answer. A subscriber with 256 frames queued is
-dropped, with a warning, and the others go on; a connection whose read
+dropped, logged as handled, and the others go on; a connection whose read
 has ended and whose writer has settled is dropped. `finish` posts
 `Finish` and waits up to its bound: the plane stops accepting and
 reading, writes what was queued before it to each connection, closes it,

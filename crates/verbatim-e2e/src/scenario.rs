@@ -225,8 +225,11 @@ pub fn is_audible() -> bool {
 /// scenario launches, in `RUST_LOG`'s syntax: [`Scenario::launch`] passes
 /// it to Verbatim as `RUST_LOG`, which its outposts inherit, so a run can
 /// log what it does not by default (a category's routine detail, such as
-/// `verbatim::uia=trace`). Unset, Verbatim logs at its reader's level
-/// ([`Images`]); set but empty, as its own configuration says.
+/// `warn,verbatim=debug,verbatim::uia=trace`; the category alone writes
+/// nothing else). Unset, Verbatim logs at its reader's level ([`Images`]).
+/// The lines a run is judged by, defects and UI Automation fallbacks, are
+/// added to it, so one that turns them off is overridden and an empty one
+/// writes them alone.
 pub const RUST_LOG_ENV: &str = "VERBATIM_E2E_RUST_LOG";
 
 /// One application a scenario launched, for cleanup.

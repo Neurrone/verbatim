@@ -34,7 +34,7 @@ Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker
 ### 1.2 Mechanisms
 
 - **One catch, one hook.** `verbatim_process::panics::catching(edge, body)` runs `body` under `catch_unwind` and returns `Result<T, Panicked>`, where `Panicked` carries the payload and the edge's name. While `body` runs, a thread-local mark says the thread is catching; `catching` sets it and restores its previous value when `catch_unwind` returns, on both paths. `panics::install(policy)`, the first call of each `main`, sets the one panic hook, which captures its process's `Policy` and on a panic:
-  - logs the payload, the location and the thread's name on the defect target, taking no lock but the log's;
+  - logs the payload, the location and the thread's name in the panic line, which fails a scenario as a defect does, taking no lock but standard error's;
   - in a debug build, aborts the process at once when the payload is a failed lock check, `LockHeldAcrossCall`, on every thread, catching or not, as `verbatim_uia::com::guarded` does today through `abort_if_lock_check`, since "a program answered as panicked could still pass a scenario" (`crates/verbatim-win32/src/held_locks.rs`);
   - on a catching thread, returns, so the panic unwinds to its `catching`; in Core it first runs the guardian's crash handshake, on every thread but the keyboard hook thread ([the guardian](guardian.md), section 9). After that catch, a Core thread other than Core's own calls `core_exit::release`, which posts `ReleaseHeldKeys` and parks with no second handshake, so the crash record is claimed once;
   - on any other thread, carries out its process's policy at once, never returning, so nothing unwinds: `Policy::Core` runs the guardian's `core_exit::restart` (the crash handshake, then `core_exit::release`; [the guardian](guardian.md), section 2.2), and `Policy::Ends` ends the process with `end_without_detach(ReaderEnd::Panicked.code())`.
@@ -217,9 +217,9 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 
 | Failure | Parsed into | What it becomes |
 |---|---|---|
-| A panic's payload | `Panicked { edge, payload }` | logged on the defect target; then section 1's rule |
+| A panic's payload | `Panicked { edge, payload }` | written in the panic line; then section 1's rule |
 | A native exception in a child | its exception code as the exit code | `ChildEnd::Crashed(code)` in Core |
-| `RegisterRawInputDevices` | `Result` | logged on the defect target; the hook runs uncounted |
+| `RegisterRawInputDevices` | `Result` | logged as a defect; the hook runs uncounted |
 | `GetRawInputData` | `Result` | logged at warning once per failure kind; the transition is not counted |
 | A replacement worker's thread that cannot start | `Result` | the reader ends `StartFailed`, as built |
 | A worker channel closed when the reducer ends a worker | as built, `defect_holding` | the reader ends `Defect`; after this design only a defect can close it, since a panicked worker waits for its end |

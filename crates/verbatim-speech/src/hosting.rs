@@ -318,8 +318,10 @@ fn pcm_samples((start, length): (usize, usize), raw: Option<&[u8]>) -> io::Resul
         .collect())
 }
 
+/// A message read from its JSON, whose error quotes none of it: a command
+/// holds the text to speak, and a host logs the error.
 fn parse_json<T: DeserializeOwned>(body: &[u8]) -> io::Result<T> {
-    serde_json::from_slice(body).map_err(|error| invalid(&error.to_string()))
+    serde_json::from_slice(body).map_err(|error| invalid(&verbatim_log::json_error(&error)))
 }
 
 fn invalid(detail: &str) -> io::Error {

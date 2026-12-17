@@ -69,7 +69,7 @@ pub(crate) fn checked(
     if !served_only_by_uia_proxies(&description) {
         return Ok(element);
     }
-    log::debug!(
+    log::handled!(
         Category::Uia,
         window,
         "a lookup served only by UIA's proxies is not answered"

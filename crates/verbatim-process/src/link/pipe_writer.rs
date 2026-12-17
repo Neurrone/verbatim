@@ -192,8 +192,8 @@ impl PipeWriter {
     /// # Errors
     ///
     /// Returns the error of the write that failed, the writer having
-    /// failed with it; or an error, the writer left as it was, when no
-    /// write is in flight.
+    /// failed with it; or an error, logged as a defect and the writer left
+    /// as it was, when the completion is not its write's.
     pub fn complete(&mut self, completion: &Completion) -> io::Result<()> {
         let (file, write, mut queued, closing) =
             match std::mem::replace(&mut self.writing, Writing::Failed) {
@@ -209,9 +209,9 @@ impl PipeWriter {
                 } => (file, write, queued, true),
                 other @ (Writing::Idle { .. } | Writing::Closed | Writing::Failed) => {
                     self.writing = other;
-                    return Err(io::Error::other(
-                        "a write's completion with no write in flight",
-                    ));
+                    let unowned = "a write's completion with no write in flight";
+                    log::defect!(Category::Processes, state = ?self.state(), "{unowned}");
+                    return Err(io::Error::other(unowned));
                 }
             };
         let slot = match write.complete(&file, completion) {
@@ -237,7 +237,9 @@ impl PipeWriter {
                         queued,
                     }
                 };
-                return Err(io::Error::other("a completion that is not the write's"));
+                let unowned = "a completion that is not the write's";
+                log::defect!(Category::Processes, state = ?self.state(), "{unowned}");
+                return Err(io::Error::other(unowned));
             }
         };
         self.write_queued(file, slot, &mut queued, closing)

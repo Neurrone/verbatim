@@ -13,6 +13,7 @@ use verbatim_agent::protocol::EventOutcome;
 use verbatim_config::Settings;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+use verbatim_log::Level;
 
 use super::collected::crash_dumps;
 use super::documents::{Opened, close_notepad_tabs, close_opened, open_document, open_in_front};
@@ -42,6 +43,20 @@ pub(super) fn ready_timeout(folder: Option<&RunFolder>) -> Duration {
         Some(_) => RECORDED_READY_TIMEOUT,
         None => READY_TIMEOUT,
     }
+}
+
+/// The filter Verbatim is launched with: `given`, [`RUST_LOG_ENV`]'s, else
+/// `level`'s, with every line the run is judged by written whatever it says.
+///
+/// # Errors
+///
+/// `given` is no filter: Verbatim would pass it over, the judged lines' with
+/// it.
+fn launch_filter(given: Option<String>, level: Level) -> io::Result<String> {
+    let filter = verbatim_log::with_judged(&given.unwrap_or_else(|| level.filter()));
+    verbatim_process::log::check_filter(&filter)
+        .map_err(|error| io::Error::other(format!("{RUST_LOG_ENV} is no log filter: {error}")))?;
+    Ok(filter)
 }
 
 /// How [`Scenario::launch`] launches a program and brings its window
@@ -347,10 +362,8 @@ impl Scenario {
             if !is_audible() {
                 env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
-            let filter = std::env::var(RUST_LOG_ENV).unwrap_or_else(|_| images.level.filter());
-            if !filter.is_empty() {
-                env.push(("RUST_LOG".to_owned(), filter));
-            }
+            let filter = launch_filter(std::env::var(RUST_LOG_ENV).ok(), images.level)?;
+            env.push(("RUST_LOG".to_owned(), filter));
             let launch_env = env[1..].to_vec();
             let launched =
                 agent.launch_verbatim(&exe_str, &arguments, &run_dir, &env, &stderr_path);
@@ -636,5 +649,32 @@ pub(super) fn require_ready(control: &mut ControlClient) -> io::Result<()> {
         Err(io::Error::other(format!(
             "Verbatim set its readiness event but its status is not ready: {status:?}"
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Level, launch_filter};
+
+    /// Verbatim is launched with the filter given, or its reader's level's,
+    /// and the judged lines after it.
+    #[test]
+    fn every_launch_writes_the_lines_it_is_judged_by() {
+        let level = Level::InputOutput;
+        for (given, starts) in [
+            (None, level.filter()),
+            (
+                Some("verbatim::uia=trace"),
+                "verbatim::uia=trace".to_owned(),
+            ),
+            (Some("warn,verbatim=info"), "warn,verbatim=info".to_owned()),
+            (Some(""), String::new()),
+        ] {
+            let filter = launch_filter(given.map(str::to_owned), level).unwrap();
+            assert_eq!(filter, verbatim_log::with_judged(&starts));
+            assert!(filter.contains("verbatim::defect::uia=error"), "{filter}");
+        }
+        let malformed = launch_filter(Some("verbatim=loud".to_owned()), level);
+        assert!(malformed.is_err(), "{malformed:?}");
     }
 }

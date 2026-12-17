@@ -216,7 +216,12 @@ impl fmt::Display for ConfigError {
         match self {
             Self::Io(path, error) => write!(f, "config I/O error at {}: {error}", path.display()),
             Self::Parse(path, error) => {
-                write!(f, "config parse error in {}: {error}", path.display())
+                write!(
+                    f,
+                    "config parse error in {}: {}",
+                    path.display(),
+                    place(error)
+                )
             }
             Self::Serialize(error) => write!(f, "config serialize error: {error}"),
         }
@@ -230,6 +235,19 @@ impl std::error::Error for ConfigError {
             Self::Parse(_, error) => Some(error),
             Self::Serialize(error) => Some(error),
         }
+    }
+}
+
+/// Where in its file `error` is: the first line `toml` writes of it, without
+/// the rest, which quotes the file. A log's line holds it at the default
+/// level.
+fn place(error: &toml::de::Error) -> String {
+    let said = error.to_string();
+    let first = said.lines().next().unwrap_or_default();
+    if first.starts_with("TOML parse error at line ") {
+        first.to_owned()
+    } else {
+        "TOML parse error".to_owned()
     }
 }
 
@@ -513,7 +531,7 @@ mod tests {
                 .err()
                 .map(|error| error.to_string()),
             Some(format!(
-                "config parse error in {}: TOML parse error at line 1, column 13\n  |\n1 | not = [valid\n  |             ^\nunclosed array, expected `]`\n",
+                "config parse error in {}: TOML parse error at line 1, column 13",
                 root.join(ConfigStore::SETTINGS_FILE).display()
             ))
         );

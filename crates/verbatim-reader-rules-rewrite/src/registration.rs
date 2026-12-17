@@ -499,9 +499,23 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
             self.remove(api, made);
         }
         let removed = made(api.remove_all_event_handlers());
-        log::debug!(Category::Uia, result = ?removed, unremoved = self.unremoved.len(),
-            unremoved_focus = self.unremoved_focus.len(),
-            "the registration thread ends: RemoveAllEventHandlers");
+        let (unremoved, unremoved_focus) = (self.unremoved.len(), self.unremoved_focus.len());
+        if let Err(error) = removed {
+            log::handled!(
+                Category::Uia,
+                ?error,
+                unremoved,
+                unremoved_focus,
+                "RemoveAllEventHandlers failed as the registration thread ends"
+            );
+        } else {
+            log::debug!(
+                Category::Uia,
+                unremoved,
+                unremoved_focus,
+                "the registration thread ends: RemoveAllEventHandlers"
+            );
+        }
     }
 
     /// Builds the group of `parts` for `of`: each part's handler with its

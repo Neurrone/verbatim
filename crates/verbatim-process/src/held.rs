@@ -79,7 +79,7 @@ impl Target {
             Exit::Runs => Ok(target),
             // Not known to have exited: held, and judged at each read.
             Exit::WaitFailed(code) => {
-                log::handled!(
+                log::defect!(
                     Category::Processes,
                     error = %code_error(code), "a held process's exit could not be read"
                 );
@@ -94,7 +94,7 @@ impl Target {
     pub fn known_exited(&self) -> bool {
         let exit = run::exit(&self.process);
         if let Exit::WaitFailed(code) = exit {
-            log::handled!(
+            log::defect!(
                 Category::Processes,
                 error = %code_error(code), "a held process's exit could not be read"
             );

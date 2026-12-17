@@ -183,19 +183,43 @@ impl Decision {
             | Self::NoDialogText(_)
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
+            | Self::WatchEnded(_, WatchEnd::Refused | WatchEnd::Unanswered(_))
+            | Self::Refused(Refusal::Unread(_) | Refusal::Due | Refusal::Hung)
+            | Self::Dropped(Dropped::Unread | Dropped::ReaderBroke | Dropped::ReaderEnded)
             | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
             Self::Entry { .. }
             | Self::Runs { .. }
             | Self::Late(_)
             | Self::Untaken(_)
             | Self::Replaced(_)
-            | Self::WatchEnded(..)
+            | Self::WatchEnded(_, WatchEnd::Followed)
             | Self::Aborted(..)
             | Self::Left(_)
             | Self::NotFocused(_)
             | Self::Refocused(_)
-            | Self::Refused(_)
-            | Self::Dropped(_)
+            | Self::Refused(
+                Refusal::MenuBar
+                | Refusal::Followed
+                | Refusal::NotNative
+                | Refusal::Repeat
+                | Refusal::Acceptance(_)
+                | Refusal::NoKeyboardFocus
+                | Refusal::Sdm
+                | Refusal::UiaWindow
+                | Refusal::NotFocused
+                | Refusal::NotInFront
+                | Refusal::FocusWithin
+                | Refusal::SameIds
+                | Refusal::NotMenu
+                | Refusal::ShowObject
+                | Refusal::WordDocument
+                | Refusal::NoQueuedFocus
+                | Refusal::Ignored
+                | Refusal::Unserved
+                | Refusal::Cursor
+                | Refusal::Destroy,
+            )
+            | Self::Dropped(Dropped::NeverCommitted | Dropped::WindowGone | Dropped::NoFocus)
             | Self::Repeat
             | Self::Skipped
             | Self::Faked
@@ -427,4 +451,24 @@ pub enum Defect {
     /// one of the wrong kind, which the listener's rule gives every one:
     /// the focus is dropped.
     Uncached,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Decision, Dropped, Refusal, Severity};
+
+    /// An event let go because something went wrong is logged as that, and
+    /// one NVDA's rules let go as routine detail.
+    #[test]
+    fn an_event_lost_to_a_failure_is_no_routine_detail() {
+        for (decision, severity) in [
+            (Decision::Refused(Refusal::Hung), Severity::DebugWarning),
+            (Decision::Refused(Refusal::Due), Severity::DebugWarning),
+            (Decision::Refused(Refusal::NotNative), Severity::Debug),
+            (Decision::Dropped(Dropped::Unread), Severity::DebugWarning),
+            (Decision::Dropped(Dropped::WindowGone), Severity::Debug),
+        ] {
+            assert_eq!(decision.severity(), severity, "{decision:?}");
+        }
+    }
 }

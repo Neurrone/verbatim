@@ -352,6 +352,37 @@ fn written_with(filter: &str) -> Vec<(&'static str, Vec<String>)> {
         .collect()
 }
 
+/// With the judged lines added, every filter writes every defect and every
+/// fallback, whatever else it writes: a category's detail alone, the
+/// measuring filter, none, one that turns everything off, and ones that turn
+/// the judged lines off by name.
+#[test]
+fn every_filter_with_the_judged_lines_writes_them() {
+    let all: Vec<String> = Category::ALL
+        .iter()
+        .map(|category| category.word().to_owned())
+        .collect();
+    for filter in [
+        "verbatim::uia=trace",
+        "warn,verbatim=info",
+        "",
+        "off",
+        "warn,verbatim=debug,verbatim::defect=off,verbatim::uia_classic_fallback=off",
+        "verbatim::defect::uia=off,verbatim::uia_classic_fallback::uia=off",
+    ] {
+        let mut written = written_with(&verbatim_log::with_judged(filter));
+        written.retain(|(word, _)| ["defect", "uia-classic-fallback"].contains(word));
+        assert_eq!(
+            written,
+            [
+                ("defect", all.clone()),
+                ("uia-classic-fallback", vec!["uia".to_owned()])
+            ],
+            "{filter}"
+        );
+    }
+}
+
 /// Each level writes the calls it names in every category, but routine
 /// detail, which `debug` writes in `General` alone until a category is
 /// switched on.

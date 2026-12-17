@@ -60,7 +60,9 @@ impl Level {
     /// The lines it writes, as the text of a `RUST_LOG` filter
     /// (`tracing-subscriber`'s `EnvFilter`), third-party crates' at `warn`.
     /// A developer switches a category's detail on by adding its target at
-    /// `trace`, such as `verbatim::uia=trace`.
+    /// `trace` to a level's filter, such as
+    /// `warn,verbatim=debug,verbatim::uia=trace`: the target alone writes
+    /// that category's lines and no other.
     #[must_use]
     pub fn filter(self) -> String {
         let own = |kind: LineKind| format!("warn,{OWN}={}", directive(kind));
@@ -77,6 +79,28 @@ impl Level {
             ),
         }
     }
+}
+
+/// `filter`, the text of a `RUST_LOG` filter or empty, with every line the
+/// end-to-end harness judges ([`LineKind::judged`]) written whatever it
+/// says: a filter's longest target wins, and of two alike the later, so
+/// each judged line's own target is named, last.
+#[must_use]
+pub fn with_judged(filter: &str) -> String {
+    let judged = LineKind::ALL
+        .into_iter()
+        .filter(|kind| kind.judged())
+        .flat_map(|kind| {
+            Category::ALL
+                .iter()
+                .map(move |category| format!("{}={}", category.target(kind), directive(kind)))
+        });
+    let given = (!filter.is_empty()).then(|| filter.to_owned());
+    given
+        .into_iter()
+        .chain(judged)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// `kind`'s `tracing` level as a filter names it.

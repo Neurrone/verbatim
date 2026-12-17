@@ -131,8 +131,8 @@ each utterance and writes its mirror when they differ from it. Any other failure
 ends the new host too, so none of its replies can reach a later request,
 and leaves the values as they were, to give the next host. Only the new
 host's values are taken from its description; its settings and
-capabilities stay those of the first. Restarts log a warning under the
-`verbatim::speech` target.
+capabilities stay those of the first. Restarts log a warning in the
+`Synthesizers` category.
 
 A host that died between requests is found before the next one when it
 can be. Between requests a host sends only the last frames of draining

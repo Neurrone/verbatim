@@ -132,8 +132,11 @@ cleanup step that fails too is appended to the original error
 artifacts.
 
 Verbatim is launched with `RUST_LOG` set from `RUST_LOG_ENV`
-(`VERBATIM_E2E_RUST_LOG`), or the filter of `Images::level`, `input_output`, when it is unset; the
-tooling guide lists the filter and what it logs.
+(`VERBATIM_E2E_RUST_LOG`), or the filter of `Images::level`,
+`input_output`, when it is unset. `launch_filter` adds the lines a run is
+judged by, defects and UI Automation fallbacks, to either
+(`verbatim_log::with_judged`), and refuses a malformed one; the tooling
+guide lists the filter and what it logs.
 
 Every scenario then starts by asserting the startup speech exactly
 (`registry::startup_speech`): the start sound (Verbatim speaks no start

@@ -7,6 +7,12 @@
 //! first sample reaches the mixer. Each utterance is converted on its own:
 //! [`Converter::finish`] flushes the resampler's tail and resets it, so one
 //! utterance's audio never bleeds into the next.
+//!
+//! A resampler that fails loses audio, so its lines are warnings and never
+//! defects, though only Verbatim's own code could cause most of them: in
+//! Core's process a defect plays the error sound, which a theme may speak,
+//! through this converter, and a converter that failed again would log again
+//! without end.
 
 use std::num::{NonZeroU16, NonZeroUsize};
 
@@ -159,7 +165,7 @@ impl Converter {
             let frames = resampling.process(channels, partial);
             resampling.pending.clear();
             if frames == 0 {
-                log::handled!(
+                log::warning!(
                     Category::Audio,
                     frames_out = resampling.frames_out,
                     expected,
@@ -195,7 +201,7 @@ impl Resampling {
         // nothing is resampled.
         let length = CHUNK_FRAMES.saturating_mul(channels.get());
         let Some(chunk) = self.pending.get(..length) else {
-            log::handled!(
+            log::warning!(
                 Category::Audio,
                 length,
                 pending = self.pending.len(),
@@ -206,7 +212,7 @@ impl Resampling {
         let input = match InterleavedSlice::new(chunk, channels.get(), CHUNK_FRAMES) {
             Ok(input) => input,
             Err(error) => {
-                log::handled!(Category::Audio, %error, "a resampler chunk that is not a buffer");
+                log::warning!(Category::Audio, %error, "a resampler chunk that is not a buffer");
                 return 0;
             }
         };
@@ -214,7 +220,7 @@ impl Resampling {
         {
             Ok(output) => output,
             Err(error) => {
-                log::handled!(Category::Audio, %error, "a resampler output that is not a buffer");
+                log::warning!(Category::Audio, %error, "a resampler output that is not a buffer");
                 return 0;
             }
         };
@@ -228,7 +234,7 @@ impl Resampling {
             // cannot happen; dropping the chunk keeps audio flowing if it
             // ever does.
             Err(error) => {
-                log::handled!(Category::Audio, %error, "the resampler failed on a chunk");
+                log::warning!(Category::Audio, %error, "the resampler failed on a chunk");
                 0
             }
         }
@@ -257,7 +263,7 @@ impl Resampling {
         let end = keep.saturating_mul(channels.get()).saturating_add(start);
         // The resampler writes at most the output buffer's frames.
         let Some(kept) = self.output.get(start..end) else {
-            log::handled!(
+            log::warning!(
                 Category::Audio,
                 start,
                 end,

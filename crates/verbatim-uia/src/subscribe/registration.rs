@@ -88,12 +88,20 @@ impl Registration {
                 elapsed_ms,
                 "a UIA subscription's first registration took longer than UIA's connection timeout"
             );
+        } else if result.is_err() {
+            log::handled!(
+                Category::Uia,
+                registration = id,
+                to,
+                result = ?result,
+                elapsed_ms,
+                "a UIA subscription's first registration failed"
+            );
         } else {
             log::debug!(
                 Category::Uia,
                 registration = id,
                 to,
-                result = ?result,
                 elapsed_ms,
                 "a UIA subscription's first registration"
             );

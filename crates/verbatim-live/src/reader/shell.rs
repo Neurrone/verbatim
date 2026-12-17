@@ -548,7 +548,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     }
 
     fn logged(&mut self, what: &'static str) {
-        verbatim_log::debug!(Category::Processes, what, "the root dropped something");
+        verbatim_log::handled!(Category::Processes, what, "the root dropped something");
     }
 
     fn defect(&mut self, what: &'static str) {

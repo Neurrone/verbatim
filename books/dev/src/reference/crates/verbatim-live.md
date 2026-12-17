@@ -101,7 +101,7 @@ nothing.
   integers, so no other can be asked for.
 - `provider` is the raw probe, parsed by `answers::windows::provider`: a
   provider, none, a timeout or a failed message, each its own
-  `ProviderAnswer`; a window gone fails the call, and a probe the gate
+  `ProviderAnswer`, the last two logged as handled; a window gone fails the call, and a probe the gate
   refused is refused by the gate, never sent.
 
 The listener's workers' platform runs each step

@@ -219,10 +219,17 @@ impl Plane {
                 Ok((_, Ok(_))) if matches!(self.life, Life::Serving) => self.connected(file),
                 Ok((_, Ok(_))) => drop(file),
                 Ok((_, Err(error))) => {
-                    log::debug!(
-                        Category::Control,
-                        %error, "a control pipe instance's wait for a client ended"
-                    );
+                    if matches!(self.life, Life::Serving) {
+                        log::handled!(
+                            Category::Control,
+                            %error, "a control pipe instance's wait for a client failed"
+                        );
+                    } else {
+                        log::debug!(
+                            Category::Control,
+                            %error, "a control pipe instance's wait for a client ended"
+                        );
+                    }
                     drop(file);
                     self.listen();
                 }
@@ -241,7 +248,7 @@ impl Plane {
         };
         if connection.writer.owns(completion) {
             if let Err(error) = connection.writer.complete(completion) {
-                log::debug!(Category::Control, %error, "a control connection's write failed");
+                log::handled!(Category::Control, %error, "a control connection's write failed");
             }
         } else if let Reading::InFlight(read) =
             mem::replace(&mut connection.reading, Reading::Ended)
@@ -256,7 +263,7 @@ impl Plane {
                 }
                 Ok((_, ended)) => {
                     if let Err(error) = ended {
-                        log::debug!(Category::Control, %error, "a control connection's read ended");
+                        log_read_ended(&error, connection.session);
                     }
                     connection.writer.close();
                 }
@@ -601,7 +608,7 @@ impl Connection {
                     return;
                 }
                 Started::Failed(_, error) => {
-                    log::debug!(Category::Control, %error, "a control connection's read ended");
+                    log_read_ended(&error, self.session);
                     self.reading = Reading::Ended;
                     self.writer.close();
                     return;
@@ -640,7 +647,7 @@ impl Connection {
         match self.writer.send(line) {
             Ok(()) => self.frames = self.frames.saturating_add(1),
             Err(Unsent::Failed(error)) => {
-                log::debug!(Category::Control, %error, "a control connection's write failed");
+                log::handled!(Category::Control, %error, "a control connection's write failed");
                 self.close();
             }
             Err(Unsent::Ended) => {
@@ -660,6 +667,16 @@ impl Connection {
             read.cancel(&self.file);
         }
         self.writer.close();
+    }
+}
+
+/// Logs a read that ended with `error`: as routine when the client left, or
+/// when the plane cancelled it, its session closing; else as a failure.
+fn log_read_ended(error: &io::Error, session: Session) {
+    if session == Session::Closing || error.kind() == io::ErrorKind::BrokenPipe {
+        log::debug!(Category::Control, %error, "a control connection's read ended");
+    } else {
+        log::handled!(Category::Control, %error, "a control connection's read failed");
     }
 }
 

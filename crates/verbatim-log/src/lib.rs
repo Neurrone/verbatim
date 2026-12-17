@@ -43,10 +43,12 @@
     )
 )]
 
+mod json;
 mod level;
 mod line;
 
-pub use level::{Level, LevelSetting};
+pub use json::json_error;
+pub use level::{Level, LevelSetting, with_judged};
 pub use line::{Head, Line};
 #[doc(hidden)]
 pub use tracing as __tracing;
@@ -55,8 +57,8 @@ use tracing::Metadata;
 /// Declares [`Category`] and its targets, each category once.
 macro_rules! categories {
     ($($(#[$doc:meta])* $variant:ident $word:literal,)+) => {
-        /// What part of Verbatim a line is about. It narrows routine
-        /// detail alone ([`debug!`]): no category hides any other line.
+        /// What part of Verbatim a line is about. At a [`Level`] it narrows
+        /// routine detail alone ([`debug!`]).
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Category {
             $($(#[$doc])* $variant,)+
@@ -194,6 +196,22 @@ impl LineKind {
                 tracing::Level::DEBUG
             }
             Self::Debug => tracing::Level::TRACE,
+        }
+    }
+
+    /// Whether the end-to-end harness fails a run on one, so that no
+    /// filter it launches with hides it ([`with_judged`]) and no bound
+    /// drops it.
+    #[must_use]
+    pub const fn judged(self) -> bool {
+        match self {
+            Self::Defect | Self::UiaClassicFallback => true,
+            Self::Error
+            | Self::Warning
+            | Self::Info
+            | Self::DebugWarning
+            | Self::InputOutput
+            | Self::Debug => false,
         }
     }
 

@@ -163,11 +163,18 @@ impl Follower {
                     elapsed_ms,
                     "AddFocusChangedEventHandler took longer than UIA's connection timeout"
                 );
+            } else if added.is_err() {
+                log::handled!(
+                    Category::Uia,
+                    registration = id,
+                    result = ?added,
+                    elapsed_ms,
+                    "AddFocusChangedEventHandler failed"
+                );
             } else {
                 log::debug!(
                     Category::Uia,
                     registration = id,
-                    result = ?added,
                     elapsed_ms,
                     "AddFocusChangedEventHandler"
                 );

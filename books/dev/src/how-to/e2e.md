@@ -204,7 +204,12 @@ The harness reads these; set them in the terminal that runs `cargo test`.
 - `VERBATIM_E2E_RUST_LOG`: passed to the Verbatim a scenario launches as
   `RUST_LOG`, which Core hands to its readers. Unset, Verbatim logs at
   `input_output`, its gestures, the text it speaks and its latency lines
-  among them; set but empty, Verbatim logs as its own configuration says.
+  among them. To add a category's routine detail, give the whole filter,
+  `warn,verbatim=debug,verbatim::uia=trace`: the category alone writes its
+  own lines and no others. The lines a run is judged by, defects and UI
+  Automation fallbacks, are always added, so a filter that turns them off
+  is overridden, and an empty one writes them alone. A malformed filter
+  fails the run.
 - `VERBATIM_E2E_SKIP_LOCAL_ONLY=1`: the run is not on a Windows 11
   desktop, so a local-only scenario run with it set fails ("Local-only
   scenarios" below). Unset, empty, or `0` runs them; any other value fails

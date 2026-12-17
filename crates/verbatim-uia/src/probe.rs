@@ -153,7 +153,15 @@ pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
 pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
     verbatim_win32::calls::count(CallKind::WindowMessage);
     let verdict = raw_probe_verdict(raw_probe_parts(hwnd));
-    log::debug!(Category::Uia, hwnd, ?verdict, "raw probe");
+    match &verdict {
+        Ok(RawProbe::TimedOut | RawProbe::Failed(_))
+        | Err(CallError::Failed(_) | CallError::Refused | CallError::Defect) => {
+            log::handled!(Category::Uia, hwnd, ?verdict, "raw probe");
+        }
+        Ok(RawProbe::Provider | RawProbe::Answered(_)) | Err(CallError::Gone(_)) => {
+            log::debug!(Category::Uia, hwnd, ?verdict, "raw probe");
+        }
+    }
     verdict
 }
 

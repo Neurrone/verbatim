@@ -1,7 +1,8 @@
 # verbatim-log
 
 Verbatim's one way to log, in every process. It is a vocabulary crate held
-to the determinism rule, whose one dependency is `tracing`. It holds the
+to the determinism rule, whose dependencies are `tracing` and `serde`'s
+crates. It holds the
 calls, the levels a user chooses among, the categories every call names and
 the form of a line; [verbatim-process](verbatim-process.md), `log`, writes
 the lines. What each level is for is in
@@ -37,13 +38,14 @@ the line's brackets.
 `defect!` and `error!` play the error sound when logged in Core's process. An
 application's failure is never above `handled!`. At `info`, no line may hold
 text a user typed, read or heard, and none may be written per key, event or
-utterance. `uia_classic_fallback!` and `latency!` name no category, since
+utterance. A JSON error's message can quote what it read, so a line holds
+`json_error(&error)`, its class and place. `uia_classic_fallback!` and `latency!` name no category, since
 each is always about the same one.
 
 Clippy's `disallowed_macros` refuses `tracing`'s own level macros in every
-crate. `tracing::event!` is not refused by Clippy, which would report it
-through these calls too; only `verbatim-process` depends on `tracing`
-outside tests.
+crate. The limit: `tracing::event!` is not refused, since Clippy would report
+it through these calls too and no `allow` reaches inside them. Only this
+crate and `verbatim-process` depend on `tracing` outside tests.
 
 ## The types
 
@@ -54,9 +56,14 @@ outside tests.
   `Unknown(String)`, text that names no level.
 - `Category` — what a line is about, declared once by `categories!` in
   `lib.rs`. `word()` is its word in a line. Its routine detail is switched on
-  with `verbatim::<word>=trace` in `RUST_LOG`.
+  by adding `verbatim::<word>=trace` to a level's filter in `RUST_LOG`, such as
+  `warn,verbatim=debug,verbatim::uia=trace`; alone it writes that category's
+  lines and no others.
 - `LineKind` — what a line says happened, one for each kind of call; `word()`
-  is its word in a line, and `LineKind::of(metadata)` reads an event's.
+  is its word in a line, `LineKind::of(metadata)` reads an event's, and
+  `judged()` says whether the harness fails a run on one. `with_judged(filter)`
+  is a filter with those lines written whatever it says, which the harness
+  launches with.
 - `Head` and `Line` — the form of a line, written by `Head`'s `Display` and
   read back by `Line::parse`, which the end-to-end harness judges logs with.
   A panic's line is no call's and is not parsed.

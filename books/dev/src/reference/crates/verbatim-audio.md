@@ -418,7 +418,9 @@ few milliseconds before an utterance's first sample reaches the mixer;
 its start-up delay is discarded so the first frames carry audio. Each
 utterance is converted on its own: finishing an utterance flushes the
 resampler's tail and resets it, so one utterance's audio never bleeds
-into the next. A mark is placed after the frames converted so far, so it
+into the next. A failure of the resampler loses audio and is logged as a
+warning, never a defect: a defect plays the error sound, which a theme may
+speak, through the same converter. A mark is placed after the frames converted so far, so it
 can be heard up to a few milliseconds early.
 
 `SilentDevice`: a 48 kHz stereo device with a 40 ms queue, the usual

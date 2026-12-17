@@ -252,7 +252,13 @@ pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
     Ok(match probed(raw) {
         Probed::Provider => ProviderAnswer::Provider,
         Probed::Answered(_) => ProviderAnswer::NoProvider,
-        Probed::TimedOut => ProviderAnswer::TimedOut,
+        Probed::TimedOut => {
+            log::handled!(
+                Category::Uia,
+                "the provider probe timed out; it answers timed out"
+            );
+            ProviderAnswer::TimedOut
+        }
         Probed::Failed(code) => {
             log::handled!(
                 Category::Uia,

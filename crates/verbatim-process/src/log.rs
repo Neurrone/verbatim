@@ -166,6 +166,18 @@ impl Chosen {
     }
 }
 
+/// Whether `text` is a filter `RUST_LOG` can hold, which a process that is
+/// given any other passes over.
+///
+/// # Errors
+///
+/// Why it is none.
+pub fn check_filter(text: &str) -> Result<(), String> {
+    EnvFilter::try_new(text)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 /// The launch's log folder as the guardian made it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogFolder {
@@ -433,14 +445,10 @@ impl<'a> MakeWriter<'a> for ToChannel {
     }
 
     fn make_writer_for(&'a self, meta: &Metadata<'_>) -> LineBuffer {
-        let judged = match LineKind::of(meta).0 {
-            LineKind::Defect | LineKind::UiaClassicFallback => Judged::Yes,
-            LineKind::Error
-            | LineKind::Warning
-            | LineKind::Info
-            | LineKind::DebugWarning
-            | LineKind::InputOutput
-            | LineKind::Debug => Judged::No,
+        let judged = if LineKind::of(meta).0.judged() {
+            Judged::Yes
+        } else {
+            Judged::No
         };
         LineBuffer {
             bytes: Vec::new(),

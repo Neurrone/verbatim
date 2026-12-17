@@ -402,8 +402,8 @@ pub fn fallback_lines(file: &str, text: &str) -> Vec<String> {
 /// holds `token`, the run's own random text in its documents' and windows'
 /// names, at the default level, prefixed with the file's name. A log holds
 /// no text a user typed, read or heard at that level
-/// (`docs/design/logging-latency.md`, section 3.4), so a run whose logs
-/// hold one fails.
+/// (`docs/design/logging-latency.md`, section 3.2), so a run whose logs
+/// hold one fails (section 3.6).
 #[must_use]
 pub fn content_lines(file: &str, text: &str, token: &str) -> Vec<String> {
     lines_where(file, text, |line| {

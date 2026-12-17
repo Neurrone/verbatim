@@ -147,12 +147,12 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let Some(name) = arguments.log_name.clone() else {
-        report_error!(
-            "Verbatim's Core cannot start: its guardian gave it no {}",
-            log::LOG_NAME
-        );
-        end_without_detach(CoreEnd::StartFailed.code());
+    let name = match arguments.log_name() {
+        Ok(name) => name,
+        Err(miss) => {
+            report_error!("Verbatim's Core cannot start: {miss}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
     };
     let (filter, recorder) = start_log(name, logs, chosen, (&arguments, &read));
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
@@ -396,6 +396,13 @@ impl verbatim_live::Logged for Arguments {
 }
 
 impl Arguments {
+    /// Core's name in the log, or why Core cannot start without it.
+    fn log_name(&self) -> Result<log::ProcessName, String> {
+        self.log_name
+            .clone()
+            .ok_or_else(|| format!("its guardian gave it no {}", log::LOG_NAME))
+    }
+
     /// Parses the arguments, as `args_os` gives them; one Core does not
     /// know, or one that is not Unicode, is reported and passed over.
     ///
@@ -539,5 +546,28 @@ mod tests {
         );
         let plain = Arguments::parse(line("--extensions-off")).unwrap();
         assert_eq!(plain.log(pid), None);
+    }
+
+    /// Core takes its name in the log from its guardian, and refuses to
+    /// start with none: not given, given with no value, or no name.
+    #[test]
+    fn core_refuses_a_missing_or_malformed_log_name() {
+        let name = |arguments: &[&str]| {
+            let line = arguments.iter().map(OsString::from).collect();
+            Arguments::parse(line).unwrap().log_name()
+        };
+        assert_eq!(
+            name(&["--log-name", "core-1"]).map(|name| name.as_str().to_owned()),
+            Ok("core-1".to_owned())
+        );
+        let refused = Err("its guardian gave it no --log-name".to_owned());
+        for missing in [
+            &["--extensions-off"][..],
+            &["--log-name"],
+            &["--log-name", ""],
+            &["--log-name", "core 1"],
+        ] {
+            assert_eq!(name(missing), refused, "{missing:?}");
+        }
     }
 }

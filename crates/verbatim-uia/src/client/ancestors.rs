@@ -183,11 +183,19 @@ impl Uia {
                 "UIA ancestor walk"
             );
         };
+        let ran_out = |hops: u32| {
+            log::handled!(
+                Category::Uia,
+                hops,
+                elapsed_us = started.elapsed().as_micros(),
+                "UIA ancestor walk ran out of time"
+            );
+        };
         let out_of_time = || out_of_time.is_some_and(|out_of_time| out_of_time());
         loop {
             if out_of_time() {
                 chain.reverse();
-                log(hops, "out of time");
+                ran_out(hops);
                 return Ok((chain, None, AncestorWalk::Cut(cut_from(&trail))));
             }
             if let Some(across) =
@@ -215,7 +223,7 @@ impl Uia {
                 Err(hop) => {
                     chain.reverse();
                     if out_of_time() {
-                        log(hops, "out of time");
+                        ran_out(hops);
                         return Ok((chain, None, AncestorWalk::Cut(cut_from(&trail))));
                     }
                     let at_root = self

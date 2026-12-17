@@ -37,7 +37,15 @@ impl tracing::Subscriber for Lines {
 
 /// Runs `work` with every line it logs taken by the returned [`Lines`].
 pub(crate) fn logged<T>(work: impl FnOnce() -> T) -> (T, Vec<LineKind>) {
+    std::sync::LazyLock::force(&ANOTHER);
     let lines = std::sync::Arc::new(Lines::default());
     let got = tracing::subscriber::with_default(std::sync::Arc::clone(&lines), work);
     (got, lines.taken())
 }
+
+/// While one subscriber alone lives, `tracing` asks a call's first caller's
+/// own subscriber whether the call is wanted, and keeps the answer for every
+/// thread: none, when that caller is another test's thread, which silences
+/// the call here. A second subscriber that always lives has it ask them all.
+static ANOTHER: std::sync::LazyLock<tracing::Dispatch> =
+    std::sync::LazyLock::new(|| tracing::Dispatch::new(Lines::default()));

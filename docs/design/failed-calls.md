@@ -72,7 +72,7 @@ pub enum NoAnswer {
     Gone,
     /// It failed, so.
     Failed(AppFailure),
-    /// The reader broke its own rule, logged on its defect target where it was found.
+    /// The reader broke its own rule, logged as a defect where it was found.
     Defect,
 }
 
@@ -85,7 +85,7 @@ pub enum Failure {
     PastDue,
     /// A text read the application answered with no unit (`protocol.md`, the `NonEmpty` rule).
     NoUnit,
-    /// Verbatim broke its own rule, logged on its defect target where it was found.
+    /// Verbatim broke its own rule, logged as a defect where it was found.
     Defect,
 }
 ```
@@ -158,7 +158,7 @@ const NAMED: &[(i32, &str)] = &[ /* UIA_E_TIMEOUT, UIA_E_ELEMENTNOTAVAILABLE, E_
 A refusal is a fact about Verbatim's worker, not the application, and only an abandoned worker meets one. It never crosses the pipe:
 
 - On a worker: a step whose call is refused answers `Unanswered::Abandoned`, a reader-internal variant with no `StepOutcome`; the run stops there, and the worker completes with a new `worker::Outcome::Abandoned` (`verbatim-reader-rules-rewrite/src/worker.rs` 82). The crew drops an abandoned worker's completion, whatever it is (`crew.rs` 266 to 278), and a live worker's gate is never dead, so a live worker completing `Abandoned` is a defect the crew logs and answers as the step failed with `Failure::Defect`.
-- On a callback thread, which builds a tell's checks and reads (`event.rs`): no worker's lease is behind such a thread's calls (`Charge::Unleased`, `crates/verbatim-live/src/lib.rs`), so a refusal there is a defect. `sendable` gives `Err(Abandoned)`, which the taker logs on the defect target and sends as `NoAnswer::Defect`. `NotHeard::Refused` (`uia_heard` in `event.rs`, logged at `events.rs` 278 to 281) stays the defect-only path it is today.
+- On a callback thread, which builds a tell's checks and reads (`event.rs`): no worker's lease is behind such a thread's calls (`Charge::Unleased`, `crates/verbatim-live/src/lib.rs`), so a refusal there is a defect. `sendable` gives `Err(Abandoned)`, which the taker logs as a defect and sends as `NoAnswer::Defect`. `NotHeard::Refused` (`uia_heard` in `event.rs`, logged at `events.rs` 278 to 281) stays the defect-only path it is today.
 - The ruling of `protocol.md` line 22 answered a refused "still there" check `Failed`; that answer was never sent, since the refused worker's answer is dropped, so no behaviour Core sees depends on it.
 
 ### What crosses the pipe
@@ -216,8 +216,8 @@ and the shell's inputs to Core's reducer (`Input` in `crates/verbatim-core-rewri
 
 ### Logging as it exists
 
-- `verbatim-reader-windows` logs with `tracing` (41 lines, `grep -rn "tracing::\|DEFECT_TARGET" crates/verbatim-reader-windows/src`), defects on `verbatim_model::DEFECT_TARGET`.
-- `verbatim-reader-rules-rewrite`, `verbatim-outpost-logic-rewrite` and `verbatim-listener-logic-rewrite` log nothing directly (0 lines by the same grep). The roots log through `Effect::Log(&'static str)` and `Effect::Defect(&'static str)` (`reader.rs` 43 to 46), which the shell writes at debug and on the defect target (`shell.rs` 655 to 658); these carry no value.
+- `verbatim-reader-rules-rewrite`, whose code runs on the workers and the callback threads, logs through [verbatim-log](../../books/dev/src/reference/crates/verbatim-log.md), a defect with `defect!`.
+- The roots log through `Effect::Log(&'static str)` and `Effect::Defect(&'static str)` (`crates/verbatim-reader-rules-rewrite/src/reader.rs`), which the shell writes with `handled!` and `defect!` (`logged` and `defect` in `crates/verbatim-live/src/reader/shell.rs`); these carry no value.
 - Core logs through `Decision` (`Effect` in `reducer/inputs.rs` and `Traced` and `Decision` in `reducer/decisions.rs`); `GaveUp` carries the job's failure by `Debug`.
 - Workers already log (`worker.rs` 115); logging and latency (`docs/design/logging-latency.md` 3.2) puts every failed call a taker handles and Core's decisions at `debug`, keeping `warn` for Verbatim's own non-routine failures, and routes every thread's lines through one writer (3.4) without changing call sites.
 
@@ -323,7 +323,7 @@ A failure taken by `.ok()`, `is_err()`, `unwrap_or` or a catch-all arm, found by
 
 ### Defects
 
-Every failure made for Verbatim's own logic bug, in one list. Each is logged on the defect target where it is found and answered `Defect` (`CallError::Defect`, `NoAnswer::Defect` or `Failure::Defect`):
+Every failure made for Verbatim's own logic bug, in one list. Each is logged as a defect where it is found and answered `Defect` (`CallError::Defect`, `NoAnswer::Defect` or `Failure::Defect`):
 
 - the text counts past `i32`: `platform.rs` 49 (every caller passes a count bounded by `MAX_CHUNK_BYTES` or `MAX_RANGE_BYTES`, `text.rs` 248, 255, 314, 347) and `text.rs` 345 (`passed` is a prefix of a held chunk, `execute/text.rs` 459);
 - the window message's `platform.rs` 624 (a message not of integers, already logged), 627 and 630 (conversions that cannot fail on a 64-bit target), and the condition at 813 (already logged);
@@ -506,7 +506,7 @@ No resource is added. A failure is a `Copy` value that lives in its message.
 
 - **The AsOf item.** This build keeps no new fact: every failure lives in its message and is read within the job that receives it. The focus ancestry's kept `FocusRead` changes only its fields' type, so AsOf's wrapping of the committed ancestry (`skeleton.md` 76) applies to it unchanged.
 - **A forced reshape is described in its doc comment.** `or_empty`'s doc comment, in `verbatim-core-rewrite`, cites the NVDA getters of section 2 and says the reshape: NVDA empties a failed read where it calls; Verbatim carries it to Core, which empties it where it is used. The model's comments cite no NVDA source.
-- **No fallback that could only be a logic bug.** Each failure made for Verbatim's own bug is `Defect`, logged on the defect target (section 5, "Defects"); the walkers' read-back goes by construction; the cached read's fold to `Absent` goes. `or_empty` is no silent default: it is named, cited and used where NVDA's own rule is to empty, and every failure it empties was logged by its taker.
+- **No fallback that could only be a logic bug.** Each failure made for Verbatim's own bug is `Defect`, logged as a defect (section 5, "Defects"); the walkers' read-back goes by construction; the cached read's fold to `Absent` goes. `or_empty` is no silent default: it is named, cited and used where NVDA's own rule is to empty, and every failure it empties was logged by its taker.
 - **Parse rather than validate.** The code is decoded once into `CallError`; `FailureCode` holds only a failure code, by its parse on the wire; a refusal cannot be written into a message; a miss (no text pattern) is an `Option`, not a failure.
 
 ## 11. Replaced code, and what relies on it
@@ -565,7 +565,7 @@ About 610 production lines and 400 test lines, against about 90 lines of NVDA fo
 | The platform's `cached` answers only from the cache: the runtime id, answered live, is its own call, whose failure is no identity | Claude, 2026-12-10 (amendment, after the build's review) | both platforms answered the runtime id through `cached` with a live `GetRuntimeId`, so the ruling above made a focus whose element closed mid-read a defect, given up unspoken, where it had been spoken |
 | `StepFailed::NotThere`'s misread fold is a defect, its unconditioned-skip fold malformed, its `Missing` fold kept | Claude, 2026-12-10 | each stood for a bug or a fact no rule tells apart |
 | The window message's failure carries its `HRESULT`, read before `IsWindow` | Claude, 2026-12-10 (ruling) | `IsWindow` may overwrite the last error |
-| Failures are logged at debug by their taker, defects on the defect target where found | Claude, 2026-12-10 | the item's "every place that takes a failure logs it"; debug is the old code's level and keeps an event to no line at info |
+| A failure is logged by its taker with `handled!`, a defect with `defect!` where it is found | Claude, 2026-12-10 | the item's "every place that takes a failure logs it"; `debug_warning` keeps an event to no line at `info` |
 | A refusal is a variant of its own and no code becomes it | Claude, 2026-12-16 | an application may answer `E_ABORT`, the code a refusal once had |
 | A text subject with no pattern is refused `NoText`, not failed. Extra scope beyond the item, about 30 lines | Claude, 2026-12-10 | no kind is true of it: no call failed, the element has no pattern; an MSAA object without text already answers `NoText`, and both give up silently |
 | `verbatim-reader-rules-rewrite` depends on `tracing` | Claude, 2026-12-10 | its takers run on workers and callbacks, where the readers already log; allowed on the reducer path (`xtask/src/tiers.rs` 221) |
