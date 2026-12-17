@@ -74,6 +74,67 @@ pub struct ReportedEntry {
 }
 
 impl ReportedAncestry {
+    /// A focus with two ancestors, each field set, each to a value no other
+    /// field has, for a test of where each field goes.
+    ///
+    /// # Panics
+    ///
+    /// Never: the thread id it names is not 0.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    #[expect(clippy::expect_used, reason = "a test's thread id, not 0")]
+    pub fn fixture() -> Self {
+        use verbatim_model::{Pid, State, StateSet, ThreadId, WindowHandle};
+        use verbatim_protocol::peer::{ProcessKey, ProcessRun, ProgramOf, ServedBy};
+
+        let window = |handle, process| NodeWindow {
+            handle,
+            top_level: WindowHandle::of::<20>(),
+            root_owner: WindowHandle::of::<21>(),
+            process,
+            program: ProgramOf::NotRead,
+            thread: ThreadId::new(22).expect("not 0"),
+        };
+        let run = ProcessRun {
+            pid: Pid::of::<11>(),
+            created: 12,
+        };
+        Self {
+            focus: ReportedFocus {
+                entry: ReportedEntry {
+                    role: Ok(Some(Role::Button)),
+                    name: Ok(Some("the focus's name".to_owned())),
+                    states: Ok(Some(StateSet::new().with(State::Focused))),
+                    window: window(
+                        WindowHandle::of::<10>(),
+                        ServedBy::Process(ProcessKey::Run(run)),
+                    ),
+                    app: AppName::of("the focus's app"),
+                },
+                value: Ok(Some("the focus's value".to_owned())),
+            },
+            ancestors: vec![
+                ReportedEntry {
+                    role: Ok(Some(Role::Pane)),
+                    name: Ok(Some("the parent's name".to_owned())),
+                    states: Ok(Some(StateSet::new().with(State::Focusable))),
+                    window: window(
+                        WindowHandle::of::<13>(),
+                        ServedBy::Process(ProcessKey::Unopenable(Pid::of::<14>())),
+                    ),
+                    app: AppName::of("the parent's app"),
+                },
+                ReportedEntry {
+                    role: Err(AppFailure::TimedOut),
+                    name: Err(AppFailure::Unreadable),
+                    states: Ok(None),
+                    window: window(WindowHandle::of::<15>(), ServedBy::Plain),
+                    app: AppName::NotRead,
+                },
+            ],
+        }
+    }
+
     /// The focus.
     #[must_use]
     pub const fn focus(&self) -> &ReportedFocus {

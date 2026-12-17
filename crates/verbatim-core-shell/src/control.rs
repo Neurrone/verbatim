@@ -228,10 +228,18 @@ fn entry_reply(entry: &ReportedEntry) -> AncestryEntry {
 mod tests {
     use verbatim_control::plane::Forwarded;
     use verbatim_control::protocol;
-    use verbatim_core_rewrite::Outstanding;
-    use verbatim_model::Pid;
+    use verbatim_control::protocol::{
+        AncestryEntry, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
+        PendingEntry, WaitsAt,
+    };
+    use verbatim_core_rewrite::{Committed, FocusReport, Outstanding, ReportedAncestry};
+    use verbatim_model::{Pid, Role, State, StateSet, WindowHandle};
+    use verbatim_protocol::peer::{
+        AppFailure, AppName, Id, Keeper, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
+        ServedBy, Time,
+    };
 
-    use super::{Control, outstanding_reply};
+    use super::{Control, focus_reply, outstanding_reply};
 
     /// The plane's failure is the one forwarded item that ends Core; each
     /// request keeps what it carries.
@@ -261,5 +269,111 @@ mod tests {
                 dues: 9,
             }
         );
+    }
+    /// [`ReportedAncestry::fixture`] in the protocol's shape.
+    fn ancestry() -> FocusAncestry {
+        FocusAncestry {
+            focus: FocusEntry {
+                entry: AncestryEntry {
+                    role: Ok(Some(Role::Button)),
+                    name: Ok(Some("the focus's name".to_owned())),
+                    states: Ok(Some(StateSet::new().with(State::Focused))),
+                    window: WindowHandle::of::<10>(),
+                    served_by: ServedBy::Process(ProcessKey::Run(ProcessRun {
+                        pid: Pid::of::<11>(),
+                        created: 12,
+                    })),
+                    app: AppName::of("the focus's app"),
+                },
+                value: Ok(Some("the focus's value".to_owned())),
+            },
+            ancestors: vec![
+                AncestryEntry {
+                    role: Ok(Some(Role::Pane)),
+                    name: Ok(Some("the parent's name".to_owned())),
+                    states: Ok(Some(StateSet::new().with(State::Focusable))),
+                    window: WindowHandle::of::<13>(),
+                    served_by: ServedBy::Process(ProcessKey::Unopenable(Pid::of::<14>())),
+                    app: AppName::of("the parent's app"),
+                },
+                AncestryEntry {
+                    role: Err(AppFailure::TimedOut),
+                    name: Err(AppFailure::Unreadable),
+                    states: Ok(None),
+                    window: WindowHandle::of::<15>(),
+                    served_by: ServedBy::Plain,
+                    app: AppName::NotRead,
+                },
+            ],
+        }
+    }
+
+    /// Every field of Core's focus report reaches its own field of the
+    /// reply, whichever way the focus is committed: each is set, and each to
+    /// a value no other has.
+    #[test]
+    fn the_focus_report_is_written_field_for_field() {
+        let number = |number| RequestNumber(std::num::NonZeroU64::new(number).expect("not 0"));
+        let id = |number| Id::mint(Keeper::Root, number);
+        for (committed, focus) in [
+            (Committed::None, CommittedFocus::None),
+            (
+                Committed::Live(1, ReportedAncestry::fixture()),
+                CommittedFocus::Live {
+                    commit: 1,
+                    ancestry: ancestry(),
+                },
+            ),
+            (
+                Committed::Detached(2, ReportedAncestry::fixture()),
+                CommittedFocus::Detached {
+                    commit: 2,
+                    ancestry: ancestry(),
+                },
+            ),
+        ] {
+            let held = vec![
+                (PeerGeneration(number(35)), vec![id(36), id(37)]),
+                (PeerGeneration(number(39)), vec![id(40)]),
+            ];
+            let report = FocusReport::fixture(committed, held);
+            let waits = report.pending()[0].1.expect("the front waits").at();
+            assert_ne!(waits.line(), waits.column(), "a swap would show");
+            assert_eq!(
+                focus_reply(&report),
+                protocol::FocusReport {
+                    focus,
+                    pending: vec![
+                        PendingEntry {
+                            job: "the front".to_owned(),
+                            waits: Some(WaitsAt {
+                                file: waits.file().to_owned(),
+                                line: waits.line(),
+                                column: waits.column(),
+                            }),
+                        },
+                        PendingEntry {
+                            job: "the next".to_owned(),
+                            waits: None,
+                        },
+                    ],
+                    asked: Some(AskedRequest {
+                        number: number(31),
+                        program: Some(Pid::of::<32>()),
+                        due: Some(Time(33)),
+                    }),
+                    held: vec![
+                        HeldIds {
+                            reader: PeerGeneration(number(35)),
+                            ids: vec![id(36), id(37)],
+                        },
+                        HeldIds {
+                            reader: PeerGeneration(number(39)),
+                            ids: vec![id(40)],
+                        },
+                    ],
+                }
+            );
+        }
     }
 }

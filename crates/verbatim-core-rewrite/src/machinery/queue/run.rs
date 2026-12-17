@@ -26,6 +26,16 @@ pub struct WaitPoint {
 }
 
 impl WaitPoint {
+    /// The caller's line of code, where `job` waits, for a test of a report.
+    #[cfg(any(test, feature = "sim"))]
+    #[track_caller]
+    pub(in crate::machinery) fn fixture(job: &'static str) -> Self {
+        Self {
+            job,
+            at: Location::caller(),
+        }
+    }
+
     /// The job's name.
     #[must_use]
     pub const fn job(&self) -> &'static str {

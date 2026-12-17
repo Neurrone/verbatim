@@ -35,6 +35,30 @@ pub struct AskedRequest {
 }
 
 impl FocusReport {
+    /// One of `focus` and `held`, whose ids are the test's since Core mints
+    /// none, with each other field set, each to a value no other field nor
+    /// [`ReportedAncestry::fixture`](crate::ReportedAncestry::fixture) has,
+    /// for a test of where each field goes.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn fixture(focus: Committed, held: Vec<(PeerGeneration, Vec<Id>)>) -> Self {
+        use std::num::NonZeroU64;
+
+        Self {
+            focus,
+            pending: vec![
+                ("the front", Some(WaitPoint::fixture("the front"))),
+                ("the next", None),
+            ],
+            asked: Some(AskedRequest {
+                number: RequestNumber(NonZeroU64::MIN.saturating_add(30)),
+                program: Some(Pid::of::<32>()),
+                due: Some(Time(33)),
+            }),
+            held,
+        }
+    }
+
     /// The committed focus.
     #[must_use]
     pub const fn focus(&self) -> &Committed {
