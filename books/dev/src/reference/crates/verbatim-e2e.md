@@ -120,10 +120,10 @@ scenario, recorded or not, and recording changes nothing else:
    Verbatim to set it once it is ready for input; then opens the command
    and speech connections and checks the status reports it ready. When
    Verbatim exits first, or is still running when the wait ends, the
-   failure says which and names its stderr log; Verbatim is ended, and its
-   stderr log, read then, travels with the error (`StartFailure`), so the
-   runner writes it to the scenario's artifacts as `stderr.log` though no
-   scenario was made.
+   failure says which; Verbatim is ended, and the standard error it was
+   given and its launch's `verbatim.log`, read then, travel with the error
+   (`StartFailure`), so the runner writes them to the scenario's artifacts
+   though no scenario was made.
 
 A step that fails after the start has opened something still cleans up
 what it opened (the recording, Verbatim, the Notepad document); a
@@ -485,8 +485,8 @@ input methods above:
   must exit with code 0, its outposts and listener shut down cleanly and
   its speech connection end with nothing more said, and the second must
   become ready; the scenario goes on with the second, whose startup speech
-  it asserts next on the same timeline. The first's stderr log and outpost
-  logs are collected into a `replaced-<pid>` folder of the artifacts.
+  it asserts next on the same timeline. The first's logs
+  are collected into a `replaced-<pid>` folder of the artifacts.
   Until the second is connected to there is no control connection, so a
   failure on the way leaves `quit_verbatim` to end every Verbatim the
   scenario started by its process id, waiting for each job to empty, and
@@ -625,8 +625,8 @@ process the agent did not launch fails the run
 (`Scenario::foreign_terminal_windows`); Verbatim is launched with
 `AgentClient::launch_verbatim`, which has the agent name every such
 Windows Terminal, and the console hosts it runs, for Verbatim to ignore
-(`VERBATIM_IGNORE_PIDS`); and the run fails if Verbatim's log folder holds
-an outpost log named for one of them (`Scenario::collect_run_artifacts`).
+(`VERBATIM_IGNORE_PIDS`); and the run fails if an outpost's log says it was given one of them
+(`artifacts::assigns`).
 
 ## The run
 
@@ -646,8 +646,10 @@ child's, that states a defect of Verbatim's own, a panic or a `defect`
 line (`artifacts::defect_lines`), such as an answer no request can have; on
 every line of the default level that holds the run's own random text, the
 name of its documents and windows (`artifacts::content_lines`), since at
-that level a log holds no text a user typed, read or heard; and on every
-`uia-classic-fallback` line of an outpost's log
+that level a log holds no text a user typed, read or heard; on a log that
+lost lines, or that has no closing line though the launch's logs say its
+process ended deliberately (`artifacts::end_problems`); and on every
+`uia-classic-fallback` line
 (`artifacts::fallback_lines`; `books/dev/src/how-to/e2e.md`,
 "Remote-operation fallbacks fail a scenario"), while a warning about an application misbehaving fails
 nothing;

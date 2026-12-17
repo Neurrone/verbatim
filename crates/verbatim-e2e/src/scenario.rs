@@ -88,6 +88,8 @@ use starting::{NvdaRun, no_verbatim};
 /// File names the artifact collectors write under, inside the directory
 /// [`crate::artifacts::scenario_dir`] names.
 const TIMELINE_FILE_NAME: &str = "timeline.txt";
+/// What the guardian wrote to the standard error it was launched with, before
+/// its launch's log was made.
 const STDERR_FILE_NAME: &str = "stderr.log";
 const LATENCY_FILE_NAME: &str = "latency.csv";
 /// The wait chains recorded when a window did not open or take the

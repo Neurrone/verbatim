@@ -14,15 +14,15 @@ use verbatim_agent::protocol::EventOutcome;
 use verbatim_config::Settings;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_log::{Level, NoSelection, Selection};
+use verbatim_log::{Level, NoSelection, Selection, VERBATIM_LOG};
 
 use super::collected::crash_dumps;
 use super::documents::{Opened, close_notepad_tabs, close_opened, open_document, open_in_front};
 use super::dumps::ToDump;
 use super::foreground::{describe_window, describe_windows};
 use super::images::{
-    Images, REWRITE, VERBATIM_EXE_ENV, build_default_source_binaries, stage_binaries,
-    verbatim_exe_path, verbatim_stderr_log_path,
+    Images, REWRITE, VERBATIM_EXE_ENV, build_default_source_binaries, launch_logs_dir,
+    stage_binaries, verbatim_exe_path, verbatim_stderr_log_path,
 };
 use super::settings::{run_settings, write_remote_settings, write_settings};
 use super::{
@@ -391,13 +391,13 @@ impl Scenario {
                     })
                 }
                 Ok(EventOutcome::Exited { exit_code }) => Err(io::Error::other(format!(
-                    "Verbatim exited ({exit_code:?}) before it was ready; see {stderr_path}, \
-                     {STDERR_FILE_NAME} in the scenario's artifacts"
+                    "Verbatim exited ({exit_code:?}) before it was ready; see \
+                     {STDERR_FILE_NAME} and {VERBATIM_LOG} in the scenario's artifacts"
                 ))),
                 Ok(EventOutcome::TimedOut) => Err(io::Error::other(format!(
                     "Verbatim did not say it was ready within {waited:?}, and was still \
-                     running when the wait ended; see {stderr_path}, {STDERR_FILE_NAME} in the \
-                     scenario's artifacts"
+                     running when the wait ended; see {STDERR_FILE_NAME} and {VERBATIM_LOG} in \
+                     the scenario's artifacts"
                 ))),
                 Err(error) => Err(error),
             };
@@ -406,19 +406,29 @@ impl Scenario {
                 Err(error) => {
                     let killed = agent.kill_process(verbatim_pid).map(|_| ());
                     let mut error = with_cleanup(error, "ending Verbatim", killed);
-                    // Read once Verbatim is ended, so it holds all it wrote; the
-                    // runner writes it to the scenario's artifacts
+                    // Read once Verbatim is ended, so they hold all it wrote; the
+                    // runner writes them to the scenario's artifacts
                     // ([`write_start_failure`]), as no scenario is made to
-                    // collect it.
-                    let stderr_log = match agent.read_whole_file(&stderr_path) {
-                        Ok(bytes) => Some(bytes),
-                        Err(read) => {
-                            error =
-                                with_cleanup(error, &format!("reading {stderr_path}"), Err(read));
-                            None
+                    // collect them. One that cannot be read, such as the
+                    // launch's log of a guardian that refused to start, is
+                    // said in the error.
+                    let launch_log = format!(
+                        r"{}\{VERBATIM_LOG}",
+                        launch_logs_dir(&run_dir, verbatim_pid)
+                    );
+                    let mut logs = Vec::new();
+                    for (name, path) in [
+                        (STDERR_FILE_NAME, &stderr_path),
+                        (VERBATIM_LOG, &launch_log),
+                    ] {
+                        match agent.read_whole_file(path) {
+                            Ok(bytes) => logs.push((name, bytes)),
+                            Err(read) => {
+                                error = with_cleanup(error, &format!("reading {path}"), Err(read));
+                            }
                         }
-                    };
-                    return Err(StartFailure::error(&error, stderr_log));
+                    }
+                    return Err(StartFailure::error(&error, logs));
                 }
             };
             Ok(Started {

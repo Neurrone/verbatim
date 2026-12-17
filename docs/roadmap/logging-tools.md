@@ -4,14 +4,15 @@ User-facing logging, the log viewer and its commands, the speech viewer, and the
 
 Rules: NVDA's behaviour in [logging](../nvda/logging.md); [the security model](../design/security-model.md), L3.
 
-Designs: [the levels, the categories and the line](../design/logging-latency.md), section 3.2; to be written, logging to a file over the in-memory ring, and the tracing spans, standard error and panic dumps brought into one log.
+Designs: [the levels, the categories and the line](../design/logging-latency.md), section 3.2; each launch's log files, section 3.3; to be written, the in-memory ring, and the tracing spans and panic dumps brought into one log.
 
 ## The work
 
 ### Own work
 
 - [x] User-facing log levels, `settings.toml`'s `log_level`, and categories, one typed call each ([verbatim-log](../../books/dev/src/reference/crates/verbatim-log.md)).
-- [ ] Settings that switch categories on, logging to a file, and one log for tracing, standard error and panic dumps.
+- [x] Logging to a file: each launch's folder, with standard error and panic lines in `verbatim.log`.
+- [ ] Settings that switch categories on, and one log for tracing and panic dumps.
 - [ ] The log viewer readable with Verbatim at every level and category.
 - [ ] Commands to open the log viewer, report the most recent error and cycle the log level at run time.
 - [ ] The in-memory log ring and a minimal log viewer window, built during the extension host piece so that module failures and rule provenance can be read; the Verbatim+F1 focus report is `navigatorObject_devInfo` below.

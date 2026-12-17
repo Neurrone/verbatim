@@ -237,13 +237,15 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Ready`: logged as information, and the harness's ready event set, when it
   named one.
 - `OutpostEnded`: posted once to the control plane, which writes it to
-  its event subscribers; `Decision::Exited` logs the exit.
+  its event subscribers; `Decision::Exited` logs the exit. The shell
+  also says which child's log must have a closing line, by its exit code
+  (`log::exit_read`), a quit's readers among them.
 - `Answer`: given, which posts the reply to the control plane.
   `AnswerAfterSpeech`: given once the speech queue has taken everything
   posted before it (`SpeechManager::after_queued`), so on a speech
   connection every utterance Core said first arrives before it.
 - `Exit`: the control plane writes what was posted to it, up to one
-  second (`ControlPlane::finish`), the log writes what is queued
+  second (`ControlPlane::finish`), the log writes its closing line
   (`log::finish`), and the process ends with code 0.
 - `Say(id, key, speech, unsaid)`: stamped `said` on the run's clock as
   the shell applies it, which completes its path (`Unsaid::said`); the

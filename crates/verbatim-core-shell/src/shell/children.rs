@@ -179,11 +179,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 let Item::Exited(Exit(generation)) = self.recorder.take(item) else {
                     continue;
                 };
-                let read = self
-                    .table
-                    .exited(generation, |child| self.windows.exit_code(child.pid));
                 // Core has stepped its last: the exit is logged, not stepped.
-                drop(exit_input(generation, read));
+                drop(self.take_exit(generation));
             }
         }
     }
@@ -466,9 +463,16 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// process calls while its handle is held, and parsed once.
     pub(super) fn exited(&mut self, exit: &Exit) -> Vec<Input> {
         let Exit(generation) = *exit;
-        let read = self
-            .table
-            .exited(generation, |child| self.windows.exit_code(child.pid));
+        self.take_exit(generation)
+    }
+
+    /// The input of the exit of `generation`'s child, logged.
+    fn take_exit(&mut self, generation: PeerGeneration) -> Vec<Input> {
+        let read = self.table.exited(generation, |child| {
+            let read = self.windows.exit_code(child.pid);
+            crate::log::exit_read(&child.log_name, &read);
+            read
+        });
         exit_input(generation, read)
     }
 }

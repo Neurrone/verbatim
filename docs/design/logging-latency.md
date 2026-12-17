@@ -69,7 +69,7 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 | Target `verbatim::stage`: the listener's command hop, the supervisor's two pong hops, the synthesizer host's request and audio | `verbatim-listener`, `verbatim-supervisor`, `verbatim-synth-host` | the host's two kept with the host, as routine detail about synthesizers; the other three go with their crates: an ask's two crossings are stages of the line (section 4.2) |
 | Target `request_hop` | `verbatim-app`, `verbatim-supervisor` | go with their crates; the same crossings, per ask, in the line |
 | Targets `verbatim::speech`, `verbatim::audio`, `verbatim::synth::onecore` | their kept crates | the speech, audio and synthesizers categories |
-| Core's standard error, kept by the harness as `stderr.log` | `STDERR_FILE_NAME` in `scenario.rs` | kept: the guardian and Core write standard error (section 3.3) |
+| Core's standard error, kept by the harness as `stderr.log` | `STDERR_FILE_NAME` in `scenario.rs` | the launch's `verbatim.log`, the guardian's, Core's and the recording process's (section 3.3); `stderr.log` keeps what the guardian says before that file is made |
 | Colour codes | `tracing_subscriber::fmt()` defaults | none: the one setup writes `with_ansi(false)`, as Core and the guardian already do |
 | `logs\<pid>\` per launch, ten kept | `launch_log_dir` in `verbatim-process/src/launch_logs.rs` | kept; keyed by the guardian's pid (section 3.3) |
 | Old child log names `listener.log`, `outpost-<image>-<pid>.log`, `outpost-<pid>.log`, `outpost-spare-<n>.log` | `verbatim-supervisor/src/process.rs` 75 | `listener.log`, `outpost-<generation>.log`, as built |
@@ -130,27 +130,30 @@ The log's lines of each event's arrival are diagnostics, written when the events
 
 | Process | Log |
 |---|---|
-| The guardian | its standard error |
-| Core | the standard error the guardian passes it (guardian.md, section 1, "standard handles"), so one file holds the guardian's and every Core generation's lines |
+| The guardian | `<folder>\verbatim.log`, which it opens for appending once the folder is made and makes its own standard error for the rest of its life |
+| Core | `<folder>\verbatim.log`, the standard error the guardian passes it (guardian.md, section 1, "standard handles"), so one file holds the guardian's and every Core generation's lines, however Verbatim was started |
 | The listener | `<folder>\listener.log` |
-| An outpost | `<folder>\outpost-<generation>.log`; it starts unassigned, so its first info line at `Assign` names its program's run and image |
+| An outpost | `<folder>\outpost-<generation>.log`; it starts unassigned, and its info line at `Assign`, `the outpost has its program`, names the program's run, its `pid` and when it was `created`. It names no image: reading one is a call the recording would hold (Claude, 2026-12-17) |
 | A synthesizer host | `<folder>\synth-<synthesizer>.log`, launched by the speech side in Core's process (`verbatim-synth-hosted/src/lib.rs` 295) |
-| The recording process | the standard error the guardian passes it, the guardian's own, as Core's (`recording.md` 7.3) |
+| The recording process | `<folder>\verbatim.log`, the standard error the guardian passes it, as Core's (`recording.md` 7.3) |
 
 - The folder is `logs\<guardian's pid>` beside the executables. The guardian creates it and prunes the older launches (`KEPT_LAUNCH_LOGS`, ten, unchanged) once, at its own start, and hands it to each Core generation in a variable of Core's launch environment, `VERBATIM_LOG_FOLDER`, beside `VERBATIM_CLOCK_OFFSET_US`. Reason: the guardian's page has no pid field, and the environment carries the facts fixed for the guardian's whole run, while a fact that can change between generations goes on Core's command line, as `--extensions-off` and the recording's arguments do (`recording.md` 3.10).
 - The variable's value is `folder:` followed by the path, or exactly `unmade` when the guardian could not create it, so no path can be read as `Unmade`. Core's setup parses it once at start into `LogFolder::Folder(PathBuf) | LogFolder::Unmade`, and refuses a missing or malformed value as a start failure, as it refuses malformed recording arguments (`recording.md` 3.10). Core no longer calls `prepare_launch_logs` (`main.rs` 125). `child_log_handle` (`verbatim-process/src/launch_logs.rs`) takes the folder from the setup's one value, so the readers' launches and the synthesizer host's alike write there; a process with no guardian (the old app, a unit test, the `crossing` example) resolves it from its own pid, as today.
-- Each child's file is opened for appending (`FILE_APPEND_DATA`, as built), passed as its standard error, and closed in Core once the child has inherited it (`spawn_contained` in `launch.rs`). Generations restart with each Core, so a name can recur within one folder; appending keeps both.
-- Size: the writer's queue is bounded in lines, `tracing-appender`'s lossy mode. Past the bound a line is dropped, whatever its target, and counted by the writer's error counter. Each process writes the count at a deliberate end, in its end line, `the log ends dropped=N`, and the end-to-end harness fails a run in which any log's count is above zero, so a dropped defect line still fails the run. The bound's figure is set above the largest debug log measured, about 111,000 lines for a `conhost_flood` (measuring.md). A process keeps the last 15 minutes of its log, to be tuned once the real rate is measured: `tracing-appender`'s rolling file starts a new file each minute and keeps the newest 15 (`Rotation::MINUTELY`, `max_log_files(15)`), in place of a lifetime cap. This bounds the log's age, not its size: a flood fills its minutes' files at the rate it writes.
+- Every file is opened for appending alone (`append_to` in `launch_logs.rs`), shared for reading and writing and not for deleting, so a person, the harness or an antivirus program can read or copy it while Verbatim runs. A child's is passed as its standard error and closed in Core once the child has inherited it (`spawn_contained` in `launch.rs`). Generations restart with each Core, so a name can recur within one folder; appending keeps both.
+- Three processes write `verbatim.log`, so each line reaches it in one write, which Windows appends whole: the writer writes a line at a time, and the panic line and `report_error!` format theirs first.
+- Until `verbatim.log` is open the guardian writes to the standard error it was given: a refused start, a folder that cannot be made or a file that cannot be opened. The last two are warned of there, and the whole log follows them.
+- A log is one file from its process's start to its end, with no limit of size or age, and nothing is deleted during a run; the last ten launches are kept.
+- The writer's queue is bounded in lines, `LINES`, 16,384. Past it a line is dropped, whatever it says, and counted, with each line whose write failed. Each process writes the count at a deliberate end, in its closing line, `the log ends dropped=N`. Reason for the figure (Claude, 2026-12-17): the queue's slots, 32 bytes each, are committed as the log starts, so the crate's own 128,000 cost 4 MiB in every process and 16,384 cost half of one, and the writer takes a line from the queue every 3 microseconds or so, so the queue fills only when a process logs faster than that for more than 16,384 lines together.
 
 ### 3.4 The writer, `verbatim-log`
 
 - Each process has one writer thread: `tracing-appender`'s non-blocking writer in lossy mode, its worker named `verbatim-log` and the one thread that writes the log file. The subscriber formats a line on the thread that logs and hands it to the writer's queue. Reason: no root may block on I/O (CLAUDE.md, "Design principles"), and a file write can block on a full disk, an antivirus scan or the harness copying the file.
-- It replaces the hand-written writer part A built (`crates/verbatim-process/src/log.rs`): its `ToWriter` input, its byte bound and lifetime cap with the judged lines exempt from both, and its `Finish` handshake. The queue's bound counts lines, and no target is exempt from it (section 3.3).
-- The recording's segment work, which the hand-written writer serves as `ToWriter::Segment` (`recording.md` 8.2), cannot go on `tracing-appender`'s queue, which carries lines only. A segment thread of its own in each process, started only in a recorded run, makes, touches and unmaps a log's segments ahead of need, so no reducer appending to the recording waits on the file system (`recording.md` 8.2).
-- The guardian takes the writer too, under the same ruling, so its thread, which judges Core's hangs, never blocks on a write to standard error: a guardian whose own log write stalled would judge a hang late exactly when the disk is slow. `guardian.md` section 1 changes with this build: "one thread, the writer, and a short-lived one per minidump".
+- The recording's segment work (`recording.md` 8.2) cannot go on the writer's queue, which carries lines only. A segment thread of its own in each process, started only in a recorded run, makes, touches and unmaps a log's segments ahead of need, so no reducer appending to the recording waits on the file system.
+- The guardian takes the writer too, so its thread, which judges Core's hangs, never blocks on a log write: a guardian whose own log write stalled would judge a hang late exactly when the disk is slow.
 - What a reducer pays per line: the format, a few microseconds, and one channel send, which wakes the writer when it sleeps. At `info`, no process logs anything per key, event or announcement. The hook and audio threads log only defects, and capture no backtrace (containment.md 48).
 - Core's shell writes the reducer's `Effect::Log(Traced, Decision)` (section 7) with its trace, each as `Decision::severity` says: `Defect` and `Malformed` as defects; `ManyHeld` as a warning; `Ended` and `Exited` as information; a miss or a limit met, such as `GaveUp`, `NoObject` or `DialogTextCut`, or an event let go because a read failed, as handled; every other decision, `Entry` and `Runs` among them, as routine detail. It writes each gesture as `input <gesture>` when it takes the key from the hook, whose thread may not log. A child's end is logged as a defect for `Deliberate(Malformed)`, `Deliberate(Defect)`, `Deliberate(Panicked)`, `Crashed` and `Unknown` (`log::child_end`), so a reader's native crash, which leaves no line in its own log, still fails a run.
-- Which ends write queued lines: a deliberate end, and only it. `log::finish()` writes the end line with the count of dropped lines and drops the writer's guard, whose drop writes what is queued; once the recording's writers land it takes the `Quit` token that `recorder::quit()` returns, so a log's `stopped` line comes first (`recording.md` 8.2); it is a call of its own, made on the thread that decides the end: a reader's clean end and its end at a defect, on its main thread; Core's `end` for a quit, a session's end or a replacement, on Core's thread; the guardian's exit, on its main thread. It is never called by `end_without_detach`, a panic hook or the writer, so a panic on the hook thread, inside a procedure that must not wait, or on the writer itself, never waits for the writer. Every other end (a panic, a crash, a start failure) writes only its direct line: the panic line (section 3.5) or `report_error!`'s start failure. A defect a reader ends on, written through the channel, therefore reaches the file; Core's end after a panic, `Ended::Panicked` or a restart posted by another thread's panic, does not call it, since the writer may be the thread that panicked.
+- Which ends write queued lines: a deliberate end, and only it. `log::finish()` queues the closing line and drops the writer's guard, whose drop waits for what is queued to be written, at most 1.1 seconds; it takes the `Quit` token that `recorder::quit()` returns, so a recording's `stopped` line comes first (`recording.md` 8.2). It is called on the thread that decides the end: a reader's clean end and its end at a defect, on its main thread; Core's quit or replacement and the end of its GUI's loop, on Core's thread; every end of the guardian once its log has started but the session's, the recording process's and the synthesizer host's, on their main threads. It is never called by `end_without_detach`, a panic hook, the hook thread or the writer, so none of them waits for the writer. Every other end (a panic, a crash, a start failure, an end by force) writes only its direct line, if any: the panic line (section 3.5) or `report_error!`'s. Core's end after a panic does not call it, since the writer may be the thread that panicked; nor does the guardian's at the session's end, inside its window's procedure, which Windows may end at any moment.
+- Whose log must have a closing line is said by the log itself, `a process ended deliberately process=<name>` (`log::ended`): by Core of each reader whose exit code is of an end that calls `log::finish`, by the guardian of a Core that stopped, and by the guardian and the recording process of themselves, which have no parent here. A parent says it, so that a child whose last lines were lost is still found out. Nothing says it of the synthesizer host, which Core's job can end by force at any point of its own end.
 
 ### 3.5 The defect channel, and the panic line
 
@@ -161,7 +164,8 @@ The panic hook writes one line itself, straight to standard error with one block
 ### 3.6 What the harness does with logs
 
 - It runs a scenario at `input_output`, the filter taken from `Level`, so a run's log keeps its gestures, its spoken text and its latency lines. `VERBATIM_E2E_LOG` names another level, or `debug` with categories, parsed as a `Selection`; any other value fails the launch. The lines it judges, defects and fallbacks, are added to either (`Selection::filter_with_judged`), so no value hides them.
-- It collects the guardian's `stderr.log` and every file of `logs\<guardian pid>\`, and fails the run on every defect and panic line, and on every fallback line of a child's log.
+- It collects every file of `logs\<guardian pid>\`, and the standard error the guardian was launched with as `stderr.log`, which holds only what the guardian said before its log was made. It fails the run on every defect and panic line, on every fallback line, and on an outpost given a program Verbatim was told to ignore.
+- It fails the run on a closing line whose count is above zero, and on a process said to have ended deliberately with fewer closing lines than such ends (`artifacts::end_problems`).
 - It also fails the run on a defect, an error, a warning or an information line that holds the run's own random text, which names its documents and windows (`artifacts::content_lines`).
 - A failed step's report shows the lines of its trace, by the id in their brackets (`artifacts::failure_lines`). Core's lines carry it; a reader's will once the trace id comes from its span (section 3.7).
 
@@ -360,7 +364,7 @@ Waiting for him: part B; part A goes ahead without it:
 2. **Which thread answers `Latency`.** Recommended: the control plane's thread reads the ledger under its lock, as it answers `SendKeys` itself, so Core's thread gains no request and no lock. The alternative, a request posted to Core's thread, wakes Core per `Latency` and holds the lock there.
 3. **The scope moves.** The item's sub-items "The trace written beside a dump of Core" and "The measurement of the 1-second silence across a Core restart" cannot be built here: the first needs the input ring (skeleton.md, "The trace's ring"), the second the harness launching the guardian with `--judge-steps` and the control plane's `InjectFault`, neither built. Recommended: the dump's trace moves to the trace's ring item; the silence measurement to containment's `InjectFault` sub-item, or to live focus's move of the harness onto the guardian, whichever is built later.
 
-A process keeps the last 15 minutes of its log (section 3.3).
+A process's log has no limit of size or age, and the last ten launches are kept (section 3.3).
 
 His already: the guardian taking the writer, and its pruning of the launch folders; the writer on `tracing-appender` in lossy mode with its bound in lines, the count of dropped lines failing an end-to-end run, and the trace in spans in the readers and shells.
 
@@ -378,7 +382,7 @@ Recorded as Claude's, for Dickson to reverse: the levels in 3.2 and 3.4 (2026-12
 | When an entry joined, when its job ran | `Waiting.joined`, then `Turn.joined`; `Turn.ran` | the reducer | the reducer, at `say` |
 | A job's asks' figures | `Turn.asks` | the reducer, at each delivery to the front, at `send`, at a sleep's and a pause's end | the reducer, at `say` |
 | When a sleep or a drain's pause began | `Waits::Sleep.slept_at` (jobs and pump's build), `Paused.paused_at` | the reducer, as the job waits | the reducer, at the wait's end |
-| The count of dropped lines | the writer's error counter | the writer, at each drop | the end line, at `log::finish()`; the harness |
+| The count of lost lines | the writer: the crate's count of those dropped at a full queue, and the sink's of failed writes | the thread that logs, at each drop; the writer's thread, at each failed write | the closing line, at `log::finish()`; the harness |
 | A worker job's figures | the reader's worker, carried in `Worked` | the worker thread | Core's reducer |
 | When speech reached a mark | the speech side | its delivery thread | the reducer, as `Began::Mark` |
 | An utterance's path | the ledger's record of the utterance | the reducer makes `Unsaid`; the shell makes the `Path` and hands it over | the ledger |
@@ -448,7 +452,7 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 |---|---|---|---|
 | The ledger's mutex (skeleton) | Core's shell thread (`said`), the speech callback threads (stamps, the line), the control plane's thread (part B, `Latency`) | each for one short lock; the ledger writes its line through the channel and makes no call under the lock | Core's process end |
 | A process's log file handle: standard error | the writer thread; the panic hook, on any thread, once | the writer on each write; the panicking thread on its one write | the process's end |
-| The guardian's and Core's one standard error file | the guardian's writer and panic hook; every Core generation's writer and panic hook | each on its own writes; every line is one write, whole lines only on a handle opened for appending, which whoever opens the file must use (the harness's move, section 3.6) | the last of the two processes to end |
+| `verbatim.log`, the guardian's, Core's and the recording process's standard error | the writer, the panic hook and `report_error!` of each | each on its own writes; every line is one write on a handle opened for appending | the last of the processes to end |
 | The writer's queue | every thread that logs sends; the writer receives | no sender blocks: in lossy mode a line past the bound is dropped and counted | the process's end |
 | `LastKey` | the hook thread stores; the ledger loads under a speech callback | neither | Core's process end |
 | A child's log file handle in Core | Core's launch thread, or the synthesizer host's launching thread, opens it and closes it once the child has inherited it | neither | that thread |
@@ -469,15 +473,16 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 | Failure | Becomes |
 |---|---|
 | `child_log_handle` returns `None` (`launch_logs.rs`: the folder or file could not be made) | the child is launched unredirected, as today, with a warning in Core's log naming the file; the child's own lines are lost, its end still judged by `log::child_end`. With `LogFolder::Unmade`, no child file is attempted and the one warning is at Core's start |
-| A write by the writer fails | the line is lost |
-| The queue past its bound in lines | the line dropped and counted, whatever its target; a count above zero fails an end-to-end run |
+| A write by the writer fails | the line is lost and counted, and the writer goes on; the failed writes of lines still queued as `log::finish()` starts are not in the count |
+| The writer's thread cannot start | the crate panics, so the process ends with a panic line |
+| The queue past its bound in lines | the line dropped and counted, whatever it says; a count above zero fails an end-to-end run. A closing line that finds it full is lost, and its absence fails the run |
 | A malformed filter, or a level of no name | passed over, and one warning naming its source and text |
 | `VERBATIM_LOG_FOLDER` missing or malformed in Core | Core's start fails, as any start failure does |
 | The guardian cannot create the folder | `VERBATIM_LOG_FOLDER` says `Unmade`, with a warning in the guardian's log |
 | The panic hook's write fails | ignored: the process is ending, and its end is judged by its parent |
 | A `Worked` that overflows | a malformed message, a reader's defect (protocol.md, change 6) |
 | A stamp earlier than the one it is measured from | `Backwards`: a defect line, and the record writes no line |
-| The guard's drop held by a stalled disk | the process's end waits; Core's end is judged by the guardian's hang judgement, a child's by Core's `EndChild` |
+| The guard's drop held by a stalled disk | the process's end goes on after 1.1 seconds, and the lines not written, the closing one among them, are lost |
 
 ### Test tools
 
@@ -491,7 +496,7 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 
 ### Lifecycle states added and removed
 
-- Added: the ledger record's `Said | Queued | Started | Playing | Unmeasured`; the writer thread, from the process's start to its end. Removed with the hand-written writer: `Finish`'s one answer and the queued-bytes count.
+- Added: the ledger record's `Said | Queued | Started | Playing | Unmeasured`; the writer thread, from the process's start to its end.
 - Removed: the old ledger's flags and optional stamps; the per-message replacement rule of `event_received`; Core's prune at each Core start; the old design's running `Spent` in the reader's request record, not built.
 - Timers: none. Waiting states: the writer's queue.
 
@@ -501,8 +506,8 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 |---|---|---|---|---|---|
 | A trace | its last entry runs | a job gives up | the half-second check gives up its request | Core's exit | a key's cut ends its jobs (`latest_key`) |
 | An utterance's record | its line is written | the utterance fails | eviction from the ring | Core's exit | stopping all speech or dropping stale speech drops it |
-| The writer thread | its guard's drop, after writing what is queued | a write error: the line is lost | the bound drops lines and counts them | the process's end | |
-| A log file | closed with its process | | its last 15 minutes kept (section 3.3) | | pruned after ten launches |
+| The writer thread | its guard's drop, after writing what is queued, at most 1.1 seconds | a failed write: the line is lost and counted | the bound drops lines and counts them | the process's end | |
+| A log file | closed with its process | | no limit of size or age | | pruned after ten launches |
 
 ## 11. Cost per event, and its measurement
 
@@ -526,7 +531,7 @@ Chosen from design.md, "Three kinds of test": this is logic that needs no record
 - The model: a `Worked` that overflows does not decode, shown failing on a decoder that accepts it.
 - The ledger: one line per trace; a cut before the first frame writes none; with and without the device clock; ended before the clock; eviction keeps an owed record; the last key later than the queue leaves out the sentence; a zero word decodes as `NoneYet`.
 - The setup: a malformed filter in each process is passed over with one warning (the guardian's case shown failing on today's code); `VERBATIM_LOG_FOLDER` missing fails Core's start.
-- The writer: past the bound a line is dropped and the end line counts it, and the harness fails a run whose count is above zero, shown failing on a harness that ignores the count; `log::finish()` writes what was queued; a line logged inside a reader's or a shell's span carries its trace id; a child process that panics writes the runtime's panic line, which `defect_lines` matches, shown failing on today's "name panicked:" form; a panic on the writer thread ends the process with its panic line and does not hang; a reader that ends on a defect has its defect line in its file;.
+- The writer: a line that finds the queue full or whose write fails is counted in the closing line, and the harness fails a run whose count is above zero or a deliberate end with no closing line; `log::finish()` writes what was queued, each line in one write, and waits for neither a blocked nor a panicked writer; several processes' lines in one file stay whole; a line logged inside a reader's or a shell's span carries its trace id; a child process that panics writes the runtime's panic line, which `defect_lines` matches, shown failing on today's "name panicked:" form; a panic on the writer thread ends the process with its panic line and does not hang; a reader that ends on a defect has its defect line in its file;.
 - `perf.rs`: a line of today and one of the new parse to the same labels; a count with a comma fails.
 
 End-to-end evidence: the harness launches the old `verbatim.exe` until live focus moves it, and the slice is spoken live only from live focus. So this build's evidence is the unit tests above and one hand-started run of `verbatim-guardian.exe`: its folder holds `listener.log` and the outposts' logs, Core's lines are in the guardian's standard error with their traces, and the latency line is in the log for a spoken announcement; with part B approved and built, `verbatim-inspect latency` against that run as well.
@@ -552,6 +557,7 @@ NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; 
 - A due's or late result's speech is measured from the due or the result, not from the key behind it; the last-key sentence gives the key's figure.
 - Lines queued but not written are lost on every end that is not deliberate: a crash, a panic on any thread, a start failure; its panic line, its input ring and its recording are not.
 - A line dropped past the writer's bound is lost, a defect line included: its run fails by the count, but the line's text is gone.
+- The guardian's end with its session writes no closing line, and may lose its last lines.
 - A step's own work shows in the stage after its stamp, never on its own.
 - Trace numbers recur after a Core restart.
 - The pipe alone is not a stage: the crossings include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself.
@@ -559,4 +565,4 @@ NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; 
 - In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech reducer.
 - A trace whose first speech is said after a later trace's has no line, since the ledger judges one line per trace by the newest trace measured.
 - A listener batch handled across workers sends only the last worker's `Worked`.
-- The synthesizer host writes no end line at quit: it is killed with Core's job.
+- The synthesizer host may write no closing line at a quit: Core's job can end it first.

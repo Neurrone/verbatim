@@ -5,14 +5,16 @@
 //! profile first in an instrumented build ([`write_coverage_profile`]).
 //! The outpost and the focus listener both use them.
 
-/// Writes a line to standard error, as `eprintln!` does, but ignores a
-/// failed write instead of panicking: a full disk or a closed pipe under
-/// redirected output must not take the process down.
+/// Writes a line to standard error, as `eprintln!` does, but in one write,
+/// since the guardian's, Core's and the recording process's lines share one
+/// file, and ignoring a failed write instead of panicking: a full disk or a
+/// closed pipe under redirected output must not take the process down.
 #[macro_export]
 macro_rules! report_error {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), $($arg)*);
+        let line = ::std::format!("{}\n", ::std::format_args!($($arg)*));
+        let _ = ::std::io::stderr().write_all(line.as_bytes());
     }};
 }
 

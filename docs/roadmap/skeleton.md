@@ -87,7 +87,8 @@ Each step comes before what is built on it, and everything that changes what a r
 ### Logging and latency
 
 - [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B waits for Dickson, and the control plane answers `Latency` as not yet rebuilt.
- - [ ] Logging on `tracing-appender` and spans, in place of the hand-written writer thread; a run with dropped lines fails end to end (sections 3.3, 3.4 and 3.7).
+ - [x] Logging on `tracing-appender`, with one file for the guardian, Core and the recording process; a run whose logs lost lines or were not closed fails end to end (sections 3.3, 3.4 and 3.6). Built (Claude, 2026-12-17).
+ - [ ] The trace in spans (section 3.7).
  - [ ] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7).
  - [ ] The 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 6).
 

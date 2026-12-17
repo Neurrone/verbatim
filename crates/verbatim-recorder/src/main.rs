@@ -48,10 +48,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = log::start(log::ProcessName::recorder(), None, log::Chosen::from_env()) {
-        report_error!("the recording process cannot start its log: {error}");
-        return ExitCode::FAILURE;
-    }
+    log::start(log::ProcessName::recorder(), None, log::Chosen::from_env());
     let done = match command {
         RecorderCommand::Record(start) => record::run(start),
         RecorderCommand::Finalize(folder) => finish::finalize_command(&folder),
@@ -63,6 +60,7 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     };
+    log::ended(&log::ProcessName::recorder());
     log::finish(recorder::quit());
     code
 }

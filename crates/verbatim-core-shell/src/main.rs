@@ -463,10 +463,7 @@ fn start_log(
 ) -> (String, &'static Recorder) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
-    if let Err(error) = log::start(name, Some(logs), chosen) {
-        report_error!("Verbatim's Core cannot start: {error}");
-        end_without_detach(CoreEnd::StartFailed.code());
-    }
+    log::start(name, Some(logs), chosen);
     if unmade {
         verbatim_log::warning!(
             Category::Processes,

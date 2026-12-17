@@ -11,8 +11,7 @@ use super::runner_load::read_runner_load;
 use super::starting::StartFailure;
 use super::wait_chains::window_wait_chains;
 use super::{
-    LAUNCHED_PROCESS_FILE_STEM, PROCESS_DUMP_TIMEOUT, RUNNER_LOAD_FILE_STEM, STDERR_FILE_NAME,
-    WAIT_CHAINS_FILE_NAME,
+    LAUNCHED_PROCESS_FILE_STEM, PROCESS_DUMP_TIMEOUT, RUNNER_LOAD_FILE_STEM, WAIT_CHAINS_FILE_NAME,
 };
 use crate::agent_client::AgentClient;
 
@@ -82,19 +81,21 @@ impl LaunchEvidence {
 }
 
 /// Writes what a failed start's `error` carries to the scenario's
-/// artifacts in `dir`: Verbatim's stderr log, as [`STDERR_FILE_NAME`],
-/// when the start failed once Verbatim was launched ([`StartFailure`]).
+/// artifacts in `dir`: the logs read when the start failed once Verbatim was
+/// launched ([`StartFailure`]).
 /// Writes nothing otherwise.
 pub(crate) fn write_start_failure(dir: &Path, error: &io::Error) -> io::Result<()> {
-    let Some(log) = error
+    let Some(failure) = error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<StartFailure>())
-        .and_then(|failure| failure.stderr_log.as_deref())
     else {
         return Ok(());
     };
     fs::create_dir_all(dir)?;
-    fs::write(dir.join(STDERR_FILE_NAME), log)
+    for (name, log) in &failure.logs {
+        fs::write(dir.join(name), log)?;
+    }
+    Ok(())
 }
 
 /// What was recorded of the launch `error` failed on, when a window wait

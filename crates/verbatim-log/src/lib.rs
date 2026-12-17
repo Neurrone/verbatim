@@ -46,11 +46,13 @@
 mod json;
 mod level;
 mod line;
+mod messages;
 mod selection;
 
 pub use json::json_error;
 pub use level::{Level, LevelSetting};
 pub use line::{Head, Line};
+pub use messages::{ASSIGNED, ENDED, LOG_ENDS, VERBATIM_LOG};
 pub use selection::{NoSelection, Selection};
 #[doc(hidden)]
 pub use tracing as __tracing;
@@ -208,8 +210,7 @@ impl LineKind {
     }
 
     /// Whether the end-to-end harness fails a run on one, so that no
-    /// level it launches with hides it ([`Selection::filter_with_judged`]) and
-    /// no bound drops it.
+    /// level it launches with hides it ([`Selection::filter_with_judged`]).
     #[must_use]
     pub const fn judged(self) -> bool {
         match self {

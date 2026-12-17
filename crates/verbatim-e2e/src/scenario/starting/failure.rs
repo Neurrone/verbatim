@@ -30,25 +30,25 @@ pub(in crate::scenario) fn with_cleanup(
     io::Error::new(error.kind(), format!("{error}{note}"))
 }
 
-/// A start that failed once Verbatim was launched, with Verbatim's stderr
-/// log as read after it was ended: the error such a start returns, so the
-/// runner can write the log to the scenario's artifacts
+/// A start that failed once Verbatim was launched, with the logs read after
+/// it was ended, each by the name it is kept under: the error such a start
+/// returns, so the runner can write them to the scenario's artifacts
 /// ([`write_start_failure`](crate::scenario::launch_evidence::write_start_failure)) though no [`Scenario`](crate::scenario::Scenario) was made to collect
 /// it.
 #[derive(Debug)]
 pub(in crate::scenario) struct StartFailure {
     message: String,
-    pub(in crate::scenario) stderr_log: Option<Vec<u8>>,
+    pub(in crate::scenario) logs: Vec<(&'static str, Vec<u8>)>,
 }
 
 impl StartFailure {
-    /// `error`'s message with `stderr_log`, as an I/O error of its kind.
-    pub(super) fn error(error: &io::Error, stderr_log: Option<Vec<u8>>) -> io::Error {
+    /// `error`'s message with `logs`, as an I/O error of its kind.
+    pub(super) fn error(error: &io::Error, logs: Vec<(&'static str, Vec<u8>)>) -> io::Error {
         io::Error::new(
             error.kind(),
             Self {
                 message: error.to_string(),
-                stderr_log,
+                logs,
             },
         )
     }
@@ -68,18 +68,23 @@ mod tests {
 
     use verbatim_test_temp::TempFolder;
 
+    use verbatim_log::VERBATIM_LOG;
+
     use super::*;
     use crate::scenario::STDERR_FILE_NAME;
     use crate::scenario::launch_evidence::write_start_failure;
 
     /// A cleanup that fails after a start failed is appended to the
-    /// start's error, which keeps its cause and the stderr log it carries
+    /// start's error, which keeps its cause and the logs it carries
     /// for the scenario's artifacts.
     #[test]
     fn a_failed_cleanup_is_appended_to_the_start_failure_it_followed() {
         let start = StartFailure::error(
             &io::Error::other("Verbatim did not say it was ready"),
-            Some(b"log".to_vec()),
+            vec![
+                (STDERR_FILE_NAME, b"early".to_vec()),
+                (VERBATIM_LOG, b"log".to_vec()),
+            ],
         );
         let error = with_cleanup(
             start,
@@ -92,6 +97,8 @@ mod tests {
         );
         let dir = TempFolder::new("e2e-start-failure");
         write_start_failure(&dir, &error).expect("writes");
-        assert_eq!(fs::read(dir.join(STDERR_FILE_NAME)).expect("reads"), b"log");
+        let kept = |name| fs::read(dir.join(name)).expect("reads");
+        assert_eq!(kept(STDERR_FILE_NAME), b"early");
+        assert_eq!(kept(VERBATIM_LOG), b"log");
     }
 }

@@ -11,12 +11,13 @@
 //! [`scenario_dir`] functions a scenario subprocess used, so both sides
 //! agree on where a run's artifacts are.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use verbatim_log::{Line, LineKind};
+use verbatim_log::{ASSIGNED, ENDED, LOG_ENDS, Line, LineKind};
 use verbatim_model::TraceId;
 
 use crate::speech::LatencyRow;
@@ -412,6 +413,66 @@ pub fn content_lines(file: &str, text: &str, token: &str) -> Vec<String> {
     })
 }
 
+/// What the ends of a launch's processes say against its `logs`, each a
+/// file's name and its text: a closing line whose count of lines lost is not
+/// zero, and a process said to have ended deliberately whose log has no
+/// closing line for that end (`docs/design/logging-latency.md`, section
+/// 3.4). A process ended by force, which no line says ended deliberately,
+/// is asked for none.
+#[must_use]
+pub fn end_problems(logs: &[(String, String)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut ended = BTreeMap::<&str, usize>::new();
+    let mut closed = BTreeMap::<&str, usize>::new();
+    for (file, text) in logs {
+        for line in text.lines() {
+            let Some(read) = Line::parse(line) else {
+                continue;
+            };
+            if let Some(fields) = read.said.strip_prefix(LOG_ENDS) {
+                *closed.entry(read.head.process).or_default() += 1;
+                if fields != " dropped=0" {
+                    problems.push(format!("a log lost lines: {file}: {line}"));
+                }
+            } else if let Some(fields) = read.said.strip_prefix(ENDED) {
+                match field(fields, "process") {
+                    Some(process) => *ended.entry(process).or_default() += 1,
+                    None => problems.push(format!("an end names no process: {file}: {line}")),
+                }
+            }
+        }
+    }
+    for (process, ended) in ended {
+        let closed = closed.get(process).copied().unwrap_or_default();
+        if closed < ended {
+            problems.push(format!(
+                "{process} ended deliberately and its log has no closing line, so its last lines are lost (ends: {ended}, closing lines: {closed})"
+            ));
+        }
+    }
+    problems
+}
+
+/// Whether `log`, an outpost's, says it was given the program whose process
+/// id is `pid`.
+#[must_use]
+pub fn assigns(log: &str, pid: u32) -> bool {
+    let pid = pid.to_string();
+    log.lines().filter_map(Line::parse).any(|read| {
+        read.said
+            .strip_prefix(ASSIGNED)
+            .is_some_and(|fields| field(fields, "pid") == Some(pid.as_str()))
+    })
+}
+
+/// The value of the field `name` among `fields`, a line's after its
+/// message, for a value of one word.
+fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
+    fields
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix(name)?.strip_prefix('='))
+}
+
 /// The lines of `text`, a file named `file`, that `wanted` takes, each
 /// prefixed with the file's name.
 fn lines_where(file: &str, text: &str, wanted: impl Fn(&str) -> bool) -> Vec<String> {
@@ -510,7 +571,7 @@ mod tests {
         // Each line carrying the trace is shown, and the other trace's
         // lines are not.
         fs::write(
-            dir.join("stderr.log"),
+            dir.join("verbatim.log"),
             format!(
                 "2026-10-09T09:59:55.500000Z core-1 input-output keyboard [{trace}] input\n\
                  2026-10-09T09:59:58.000000Z core-1 input-output keyboard [{other}] input\n\
@@ -530,7 +591,7 @@ mod tests {
             lines,
             [
                 format!(
-                    "stderr.log: 2026-10-09T09:59:55.500000Z core-1 input-output keyboard [{trace}] input"
+                    "verbatim.log: 2026-10-09T09:59:55.500000Z core-1 input-output keyboard [{trace}] input"
                 ),
                 format!(
                     "outpost-conhost-7.log: 2026-10-09T09:59:58.200000Z outpost-7 debug uia [{trace}] a watch is open"
@@ -664,14 +725,14 @@ mod tests {
         ];
         let log = [others[0], defect, others[1], panic, others[2]].join("\n");
         assert_eq!(
-            defect_lines("stderr.log", &log),
+            defect_lines("verbatim.log", &log),
             [
-                format!("stderr.log: {defect}"),
-                format!("stderr.log: {panic}")
+                format!("verbatim.log: {defect}"),
+                format!("verbatim.log: {panic}")
             ]
         );
         assert_eq!(
-            defect_lines("stderr.log", &others.join("\n")),
+            defect_lines("verbatim.log", &others.join("\n")),
             Vec::<String>::new()
         );
     }
@@ -700,6 +761,88 @@ mod tests {
         );
     }
 
+    /// A log at `name` of the lines `said`, each as `process` writes it.
+    fn log_of(name: &str, said: &[(&str, &str)]) -> (String, String) {
+        let lines: Vec<String> = said
+            .iter()
+            .map(|(process, said)| {
+                format!("2026-12-17T09:52:33.611204Z {process} info processes [-] {said}\n")
+            })
+            .collect();
+        (name.to_owned(), lines.concat())
+    }
+
+    /// A launch each of whose deliberate ends has its closing line has no
+    /// problem, a process ended by force among them: the host here, which
+    /// no line says ended, and an outpost Core ended.
+    #[test]
+    fn a_launch_whose_logs_are_closed_has_no_end_problem() {
+        let logs = [
+            log_of(
+                "verbatim.log",
+                &[
+                    ("core-1", "a process ended deliberately process=listener"),
+                    (
+                        "core-1",
+                        "Core decided decision=Exited(PeerGeneration(RequestNumber(9)), EndedByCore)",
+                    ),
+                    ("core-1", "the log ends dropped=0"),
+                    ("guardian", "a process ended deliberately process=core-1"),
+                    ("guardian", "a process ended deliberately process=guardian"),
+                    ("guardian", "the log ends dropped=0"),
+                ],
+            ),
+            log_of("listener.log", &[("listener", "the log ends dropped=0")]),
+            log_of("outpost-9.log", &[("outpost-9", "reading")]),
+            log_of("synth-espeak.log", &[("synth-espeak", "ready")]),
+        ];
+        assert_eq!(end_problems(&logs), Vec::<String>::new());
+    }
+
+    /// Lines lost fail a run, and so does a deliberate end with no closing
+    /// line, counted for a name two processes had in turn.
+    #[test]
+    fn a_log_that_lost_lines_or_was_not_closed_is_a_problem() {
+        let logs = [
+            log_of(
+                "verbatim.log",
+                &[
+                    ("core-1", "a process ended deliberately process=listener"),
+                    ("core-1", "a process ended deliberately process=listener"),
+                    ("core-1", "a process ended deliberately process=outpost-3"),
+                    ("core-1", "the log ends dropped=0"),
+                ],
+            ),
+            log_of("listener.log", &[("listener", "the log ends dropped=0")]),
+            log_of("outpost-3.log", &[("outpost-3", "the log ends dropped=12")]),
+        ];
+        assert_eq!(
+            end_problems(&logs),
+            [
+                "a log lost lines: outpost-3.log: 2026-12-17T09:52:33.611204Z outpost-3 info processes [-] the log ends dropped=12",
+                "listener ended deliberately and its log has no closing line, so its last lines are lost (ends: 2, closing lines: 1)",
+            ]
+        );
+    }
+
+    /// An outpost is told by the program its log says it has.
+    #[test]
+    fn an_outpost_is_told_by_the_program_it_was_given() {
+        let (_, log) = log_of(
+            "outpost-7.log",
+            &[(
+                "outpost-7",
+                "the outpost has its program pid=29864 created=134",
+            )],
+        );
+        assert!(assigns(&log, 29864));
+        assert!(!assigns(&log, 2986));
+        assert!(!assigns(&log, 129_864));
+        assert!(!assigns(&log, 134));
+        let (_, spare) = log_of("outpost-9.log", &[("outpost-9", "started pid=29864")]);
+        assert!(!assigns(&spare, 29864));
+    }
+
     /// The run's own text in a line written at the default level is found,
     /// and the same text in spoken text and routine detail is not.
     #[test]
@@ -710,12 +853,12 @@ mod tests {
         };
         let log = LineKind::ALL.map(|kind| line(kind.word())).join("\n");
         assert_eq!(
-            content_lines("stderr.log", &log, "mxpybwaz"),
+            content_lines("verbatim.log", &log, "mxpybwaz"),
             ["defect", "error", "warning", "info"]
-                .map(|word| format!("stderr.log: {}", line(word)))
+                .map(|word| format!("verbatim.log: {}", line(word)))
         );
         assert_eq!(
-            content_lines("stderr.log", &log, "another"),
+            content_lines("verbatim.log", &log, "another"),
             Vec::<String>::new()
         );
     }

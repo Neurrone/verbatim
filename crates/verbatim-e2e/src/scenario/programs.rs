@@ -5,8 +5,11 @@ use std::time::Duration;
 
 use verbatim_agent::protocol::{EventOutcome, ProcessExit, ProcessInfo, ProcessState, WindowInfo};
 
+use verbatim_log::VERBATIM_LOG;
+
 use super::cleanup::{Closing, close_launch};
 use super::documents::launch_action;
+use super::images::launch_logs_dir;
 use super::starting::{Launch, Start};
 use super::{Launched, Scenario, WINDOW_TIMEOUT, harness_marker};
 
@@ -87,17 +90,20 @@ impl Scenario {
         self.agent.list_folders(path)
     }
 
-    /// Verbatim's stderr log as it stands, read from the agent's machine:
-    /// complete once Verbatim has quit, as it has by a scenario's
-    /// teardown.
+    /// The log of the guardian, Core and the recording process as it stands,
+    /// read from the agent's machine: complete once Verbatim has quit, as it
+    /// has by a scenario's teardown.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, or in compare mode, which
     /// has no Verbatim.
     pub fn verbatim_log(&mut self) -> io::Result<String> {
-        self.pid("read its log")?;
-        let bytes = self.agent.read_whole_file(&self.stderr_log_path)?;
+        let pid = self.pid("read its log")?;
+        let folder = launch_logs_dir(&self.run_dir, pid);
+        let bytes = self
+            .agent
+            .read_whole_file(&format!(r"{folder}\{VERBATIM_LOG}"))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 

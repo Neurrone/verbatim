@@ -4,8 +4,10 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::{fs, io};
 
+use verbatim_log::VERBATIM_LOG;
+
 use super::dumps::write_process_dump;
-use super::images::Images;
+use super::images::{Images, launch_logs_dir};
 use super::launch_evidence::write_launch_evidence;
 use super::{
     CRASH_DUMP_FOLDER, LATENCY_FILE_NAME, NOT_RESPONDING_DUMP_FILE_STEM,
@@ -27,16 +29,18 @@ impl Scenario {
     }
 
     /// Collects the run's artifacts into `dir`, once Verbatim has exited:
-    /// the timeline, the latency report, Verbatim's stderr log and every
-    /// outpost and listener log of this launch, Verbatim's audio, and the
+    /// the timeline, the latency report, the standard error the guardian
+    /// was launched with, every log of this launch's folder, Verbatim's
+    /// audio, and the
     /// crash dumps of Verbatim's processes written during the run. Returns
     /// every artifact that could not be collected, every crash dump, every
     /// line of those logs stating a defect of Verbatim's own
     /// ([`crate::artifacts::defect_lines`]) or holding the run's own text at
-    /// the default level ([`crate::artifacts::content_lines`]), and every outpost started
-    /// for a process Verbatim was told to ignore, its log named for that
-    /// process, each a failure of the run, and every line of an outpost's
-    /// log saying it fell back from a remote operation
+    /// the default level ([`crate::artifacts::content_lines`]), every lost
+    /// line or missing closing line ([`crate::artifacts::end_problems`]),
+    /// every outpost given a process Verbatim was told to ignore
+    /// ([`crate::artifacts::assigns`]), and every line saying a reader fell
+    /// back from a remote operation
     /// ([`crate::artifacts::fallback_lines`]), each a failure. In compare
     /// mode, which has no Verbatim, only the timeline.
     pub fn collect_run_artifacts(&mut self, dir: &Path) -> Vec<String> {
@@ -110,7 +114,7 @@ impl Scenario {
             )),
         }
         match self.pid("collect the logs of") {
-            Ok(pid) => problems.extend(self.collect_outpost_logs(pid, dir)),
+            Ok(pid) => problems.extend(self.collect_launch_logs(pid, dir)),
             Err(error) => problems.push(error.to_string()),
         }
         for (pid, stderr_path) in self.replaced.clone() {
@@ -132,7 +136,7 @@ impl Scenario {
             } else {
                 problems.extend(collected_failures(&replaced_dir.join(STDERR_FILE_NAME)));
             }
-            problems.extend(self.collect_outpost_logs(pid, &replaced_dir));
+            problems.extend(self.collect_launch_logs(pid, &replaced_dir));
         }
         problems.extend(self.collect_crash_dumps(dir));
         problems
@@ -157,41 +161,53 @@ impl Scenario {
         csv
     }
 
-    /// Fetches every outpost and listener log the Verbatim launch `pid`
-    /// wrote, from `logs\<pid>` next to its executable, into `dir`.
-    fn collect_outpost_logs(&mut self, pid: u32, dir: &Path) -> Vec<String> {
-        let logs_dir = format!(r"{}\logs\{pid}", self.run_dir);
+    /// Fetches every log the Verbatim launch `pid` wrote into `dir`, from
+    /// its folder ([`launch_logs_dir`]), and checks them.
+    fn collect_launch_logs(&mut self, pid: u32, dir: &Path) -> Vec<String> {
+        let logs_dir = launch_logs_dir(&self.run_dir, pid);
         let names = match self.agent.list_files(&logs_dir) {
             Ok(names) => names,
             Err(error) => return vec![format!("could not list {logs_dir}: {error}")],
         };
         let mut problems = Vec::new();
-        if !names.iter().any(|name| name == "listener.log") {
-            problems.push(format!(
-                "{logs_dir} holds no listener.log; the focus listener never started"
-            ));
+        for (wanted, missing) in [
+            (VERBATIM_LOG, "the guardian and Core wrote no log there"),
+            ("listener.log", "the focus listener never started"),
+        ] {
+            if !names.iter().any(|name| name == wanted) {
+                problems.push(format!("{logs_dir} holds no {wanted}; {missing}"));
+            }
         }
+        let mut logs = Vec::new();
         for name in &names {
             let remote_path = format!(r"{logs_dir}\{name}");
             // In chunks: an outpost's debug log over a long flood is larger
             // than one read may be.
             if let Err(error) = self.agent.copy_file(&remote_path, &dir.join(name)) {
                 problems.push(format!("could not collect {remote_path}: {error}"));
-            } else {
-                problems.extend(collected_failures(&dir.join(name)));
-                problems.extend(collected_fallbacks(&dir.join(name)));
+                continue;
             }
+            let path = dir.join(name);
+            let text = match fs::read(&path) {
+                Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+                Err(error) => {
+                    let path = path.display();
+                    problems.push(format!("could not read {path} to check it: {error}"));
+                    continue;
+                }
+            };
+            problems.extend(log_failures(&path, &text));
+            problems.extend(fallbacks(&path, &text));
+            logs.push((path.display().to_string(), text));
         }
+        problems.extend(crate::artifacts::end_problems(&logs));
         for pid in &self.ignored {
-            let watching = names.iter().find(|name| {
-                outpost_log_names(name, *pid)
-                    || (name.starts_with(SPARE_LOG_PREFIX)
-                        && fs::read_to_string(dir.join(name))
-                            .is_ok_and(|log| log_assigns(&log, *pid)))
-            });
-            if let Some(name) = watching {
+            let given = logs
+                .iter()
+                .find(|(_, log)| crate::artifacts::assigns(log, *pid));
+            if let Some((file, _)) = given {
                 problems.push(format!(
-                    "an outpost was started for process {pid}, which Verbatim was told to ignore (the owner's Windows Terminal): {name}"
+                    "an outpost was started for process {pid}, which Verbatim was told to ignore (the owner's Windows Terminal): {file}"
                 ));
             }
         }
@@ -347,75 +363,13 @@ fn collected_failures(path: &Path) -> Vec<String> {
     }
 }
 
-/// Every remote-operation fallback the log collected as `path` holds
-/// ([`crate::artifacts::fallback_lines`]), each a failure, or the failure
-/// to read it.
-fn collected_fallbacks(path: &Path) -> Vec<String> {
-    match fs::read(path) {
-        Ok(bytes) => crate::artifacts::fallback_lines(
-            &path.display().to_string(),
-            &String::from_utf8_lossy(&bytes),
-        )
+/// Every remote-operation fallback the log `text`, collected as `path`,
+/// holds ([`crate::artifacts::fallback_lines`]), each a failure.
+fn fallbacks(path: &Path, text: &str) -> Vec<String> {
+    crate::artifacts::fallback_lines(&path.display().to_string(), text)
         .into_iter()
-        .map(|line| format!("an outpost fell back from a remote operation: {line}"))
-        .collect(),
-        Err(error) => vec![format!(
-            "could not read {} to check it for remote-operation fallbacks: {error}",
-            path.display()
-        )],
-    }
-}
-
-/// How the log of a spare outpost is named, `outpost-spare-<launch>.log`:
-/// its application is not known when the log is opened, so its assignment
-/// line names it ([`log_assigns`]).
-const SPARE_LOG_PREFIX: &str = "outpost-spare-";
-
-/// Whether `log`, an outpost's log, has the line an outpost writes when it
-/// starts watching process `pid`: "watching its application", with
-/// `target_pid=<pid>`, read with its colours' escape sequences removed.
-fn log_assigns(log: &str, pid: u32) -> bool {
-    let wanted = format!("target_pid={pid}");
-    log.lines().any(|line| {
-        let plain = strip_ansi(line);
-        plain.contains("watching its application")
-            && plain.split_whitespace().any(|field| field == wanted)
-    })
-}
-
-/// `line` without its terminal colour escape sequences (`ESC [ ... m`).
-fn strip_ansi(line: &str) -> String {
-    let mut plain = String::with_capacity(line.len());
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            plain.push(c);
-        }
-    }
-    plain
-}
-
-/// Whether `name` is the log of an outpost started for process `pid`, as
-/// the supervisor names it: `outpost-<image>-<pid>.log`, or
-/// `outpost-<pid>.log` when the image could not be read.
-fn outpost_log_names(name: &str, pid: u32) -> bool {
-    if name.starts_with(SPARE_LOG_PREFIX) {
-        return false;
-    }
-    let Some(stem) = name
-        .strip_prefix("outpost-")
-        .and_then(|rest| rest.strip_suffix(".log"))
-    else {
-        return false;
-    };
-    let pid_part = stem.rsplit('-').next().unwrap_or(stem);
-    pid_part == pid.to_string()
+        .map(|line| format!("a reader fell back from a remote operation: {line}"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -434,10 +388,10 @@ mod tests {
              2026-12-17T09:52:33.590114Z core-1 input-output speech [3] speaking \"{title}\"\n\
              2026-12-17T09:52:33.590115Z core-1 warning gui [-] no window titled \"{title}\"\n"
         );
-        let failures = log_failures(Path::new("stderr.log"), &log);
+        let failures = log_failures(Path::new("verbatim.log"), &log);
         let said: Vec<&str> = failures
             .iter()
-            .filter_map(|failure| failure.split(": stderr.log: ").next())
+            .filter_map(|failure| failure.split(": verbatim.log: ").next())
             .collect();
         assert_eq!(
             said,
@@ -448,33 +402,5 @@ mod tests {
             ],
             "{failures:?}"
         );
-    }
-
-    #[test]
-    fn an_outpost_log_is_told_by_the_pid_it_ends_with() {
-        assert!(outpost_log_names(
-            "outpost-windowsterminal-29864.log",
-            29864
-        ));
-        assert!(outpost_log_names("outpost-29864.log", 29864));
-        assert!(!outpost_log_names(
-            "outpost-windowsterminal-129864.log",
-            29864
-        ));
-        assert!(!outpost_log_names("listener.log", 29864));
-        assert!(!outpost_log_names("synth-espeak.log", 29864));
-        assert!(!outpost_log_names("outpost-spare-7.log", 7));
-    }
-
-    #[test]
-    fn a_spare_outposts_log_is_told_by_its_assignment_line() {
-        let log = "\u{1b}[2m2026-10-16T07:01:28.355579Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m \u{1b}[2mverbatim_outpost::outpost\u{1b}[0m\u{1b}[2m:\u{1b}[0m watching its application \u{1b}[3mtarget_pid\u{1b}[0m\u{1b}[2m=\u{1b}[0m29864 \u{1b}[3mimage\u{1b}[0m\u{1b}[2m=\u{1b}[0m\"windowsterminal\"\n";
-        assert!(log_assigns(log, 29864));
-        assert!(!log_assigns(log, 2986));
-        assert!(!log_assigns(log, 129_864));
-        assert!(!log_assigns(
-            "a spare, waiting for its application\n",
-            29864
-        ));
     }
 }

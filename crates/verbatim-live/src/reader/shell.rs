@@ -178,13 +178,9 @@ pub(crate) fn install_panic_hook() {
 }
 
 /// Starts the reader's log, whose lines name it `name`, on standard error, which Core made its log
-/// file (`docs/design/logging-latency.md`, section 3.1); a log that cannot
-/// start ends the process as `StartFailed`.
+/// file (`docs/design/logging-latency.md`, section 3.1).
 pub(crate) fn start_log(name: &log::ProcessName) {
-    if let Err(error) = log::start(name.clone(), None, log::Chosen::from_env()) {
-        verbatim_process::report_error!("the reader's log cannot start: {error}");
-        start_failed();
-    }
+    log::start(name.clone(), None, log::Chosen::from_env());
 }
 
 /// Ends the process as `StartFailed`, for a reader that could not start

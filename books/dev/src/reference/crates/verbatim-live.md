@@ -268,7 +268,7 @@ which the reader's answer carries as its `Spent`, until `ToWorker::End`.
 Each reader's executable starts its log with
 `verbatim_process::log::start`; the shell's panic hook writes the
 runtime's panic line straight to standard error, and its deliberate ends
-write what the log has queued (`log::finish`). One that cannot join UI Automation gives
+write the log's closing line (`log::finish`). One that cannot join UI Automation gives
 `Done::Unstarted` alone and ends, and the shell ends the reader cleanly as
 `StartFailed`. It then lets go of its objects, releases
 UI Automation's objects of the thread and leaves the apartment.

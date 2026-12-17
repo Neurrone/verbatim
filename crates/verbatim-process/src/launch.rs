@@ -25,6 +25,7 @@ use windows::core::PWSTR;
 
 use crate::inherited::{set_inheritable, to_io};
 use crate::launch_logs::child_log_handle;
+use crate::log::ProcessName;
 use crate::{ChildSpec, Contained, arguments, usize_from};
 
 /// The child's ends of two pipes the caller made, for
@@ -70,6 +71,8 @@ pub struct Kept {
     pub process: QueryHandle,
     /// The process's id.
     pub pid: Pid,
+    /// Its name in the log.
+    pub log_name: ProcessName,
 }
 
 impl Kept {
@@ -99,7 +102,12 @@ pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Kept> {
     let (job, process, pid) = launch_in_job(spec, ends, JobEnd::Kept)?;
     let pid = Pid::known(pid)
         .ok_or_else(|| io::Error::other("Windows gave the launched process no id"))?;
-    Ok(Kept { job, process, pid })
+    Ok(Kept {
+        job,
+        process,
+        pid,
+        log_name: spec.log_name.clone(),
+    })
 }
 
 /// What closing a child's job does.

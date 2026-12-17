@@ -10,13 +10,16 @@ use verbatim_agent::protocol::{
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{Frame, Request};
 
+use verbatim_log::VERBATIM_LOG;
+
 use super::collected::is_exception_code;
 use super::images::{Images, SYNTH_HOST_IMAGE};
 use super::starting::{
     READY_EVENT_ENV, connect_with, no_verbatim, ready_event_name, ready_timeout, require_ready,
 };
 use super::{
-    JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, Scenario, VerbatimRun, VerbatimState, WINDOW_TIMEOUT,
+    JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, STDERR_FILE_NAME, Scenario, VerbatimRun,
+    VerbatimState, WINDOW_TIMEOUT,
 };
 use crate::run_recording::RunFolder;
 use crate::{ENDPOINT_ENV, endpoint};
@@ -169,8 +172,7 @@ impl Scenario {
             EventOutcome::Signalled => {}
             EventOutcome::Exited { exit_code } => {
                 return Err(io::Error::other(format!(
-                    "the second Verbatim exited ({exit_code:?}) before it was ready; see {}",
-                    self.stderr_log_path
+                    "the second Verbatim exited ({exit_code:?}) before it was ready; see {VERBATIM_LOG} and {STDERR_FILE_NAME} in the scenario's artifacts"
                 )));
             }
             EventOutcome::TimedOut => {

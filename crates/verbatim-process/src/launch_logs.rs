@@ -1,18 +1,16 @@
 //! The files a launched child's standard output and error go to.
 
 use std::fs;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, IntoRawHandle};
 use std::path::{Path, PathBuf};
 
-use verbatim_log::Category;
+use verbatim_log::{Category, VERBATIM_LOG};
 use windows::Win32::Foundation::HANDLE;
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    OPEN_ALWAYS,
-};
-use windows::core::PCWSTR;
+use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+use windows::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 
-use crate::launch::close_handle;
+use crate::inherited::to_io;
 use crate::log::{self, ProcessName};
 
 /// How many Verbatim launches keep their log directories: this one and the
@@ -69,6 +67,37 @@ pub fn make_launch_logs(exe_dir: &Path) -> std::io::Result<PathBuf> {
     Ok(own)
 }
 
+/// Makes [`VERBATIM_LOG`] in `folder`, the launch's, this process's standard
+/// error for the rest of its life, so that every line it writes, its panic
+/// line among them, goes there, and so does every line of a child it passes
+/// its standard error on to. The standard error it was given stays open and
+/// is written no more.
+///
+/// # Errors
+///
+/// The error of a file that could not be opened or made standard error; the
+/// one the process was given then stays.
+pub fn write_errors_to(folder: &Path) -> std::io::Result<()> {
+    let file = append_to(&folder.join(VERBATIM_LOG))?;
+    // SAFETY: a file handle just opened, given up below, so it stays open
+    // for the process's life.
+    unsafe { SetStdHandle(STD_ERROR_HANDLE, HANDLE(file.as_raw_handle())) }.map_err(to_io)?;
+    let _ = file.into_raw_handle();
+    Ok(())
+}
+
+/// Opens the log file at `path`, created if needed, for appending alone:
+/// Windows writes each call's bytes at the file's end in one step, so the
+/// lines of several processes in one file never split each other. Anyone
+/// may read it meanwhile, or write it, and no one may delete it.
+fn append_to(path: &Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
+        .open(path)
+}
+
 /// Opens (creating if needed) the log file a spawned child's output is
 /// redirected into, returning an append-mode handle, not yet inheritable,
 /// or `None`
@@ -88,33 +117,8 @@ pub(super) fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<HA
         );
         return None;
     }
-    let path = dir.join(format!("{}.log", name.as_str()));
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    // SAFETY: `wide` is a NUL-terminated path alive across the call; no
-    // security attributes, so the handle is not inheritable; append-mode
-    // writes are atomic at end of file, so concurrent writers do not
-    // interleave.
-    let handle = unsafe {
-        CreateFileW(
-            PCWSTR(wide.as_ptr()),
-            FILE_APPEND_DATA.0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            None,
-            OPEN_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL,
-            None,
-        )
-    };
-    match handle {
-        Ok(handle) if !handle.is_invalid() => Some(handle),
-        Ok(handle) => {
-            close_handle(handle);
-            None
-        }
+    match append_to(&dir.join(format!("{}.log", name.as_str()))) {
+        Ok(file) => Some(HANDLE(file.into_raw_handle())),
         Err(error) => {
             verbatim_log::warning!(Category::General, %error, "could not open a child log file");
             None

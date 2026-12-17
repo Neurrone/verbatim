@@ -40,19 +40,10 @@ use std::sync::Arc;
 use verbatim_log::Category;
 use verbatim_process::event::Event;
 use verbatim_process::log;
+use verbatim_process::report_error;
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{SynthDriver, SynthError};
 use verbatim_synth_host::{parse_args, serve};
-
-/// Writes a line to standard error, as `eprintln!` does, but ignores a
-/// failed write instead of panicking: a full disk or a closed pipe under
-/// redirected output must not take the process down.
-macro_rules! report_error {
-    ($($arg:tt)*) => {{
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), $($arg)*);
-    }};
-}
 
 fn main() -> ExitCode {
     let Some((pipe_in, pipe_out, synth)) = parse_args(&std::env::args().collect::<Vec<_>>()) else {
@@ -63,10 +54,7 @@ fn main() -> ExitCode {
     };
     // Core redirects this process's output to a log file of its own.
     let name = log::ProcessName::synth(&synth);
-    if let Err(error) = log::start(name, None, log::Chosen::from_env()) {
-        report_error!("the synthesizer host's log cannot start: {error}");
-        return ExitCode::FAILURE;
-    }
+    log::start(name, None, log::Chosen::from_env());
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         log::finish(verbatim_recording::recorder::quit());

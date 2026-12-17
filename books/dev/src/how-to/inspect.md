@@ -98,7 +98,9 @@ The subcommands:
   focus's ancestors with the classic walk, one call per ancestor. The
   default is on.
 
-Verbatim's own log also carries one line per announcement when
+Verbatim's own log, `logs\<pid>\verbatim.log` beside its executable for the
+launch whose guardian has that process id, also carries one line per
+announcement when
 `log_level` in `settings.toml` is `"input_output"` or `"debug"`
 ([verbatim-log](../reference/crates/verbatim-log.md)), written once the audio device's
 clock has passed its first frame; with no such clock (the silent device of

@@ -91,7 +91,7 @@ use verbatim_win32::threads::MayBlock;
 
 pub use inherited::{InheritedPipes, inherited_pipe_handles, take_inherited_pipes};
 pub use launch::{ChildEnds, Kept, KillOnClose, command_line, launch_kept, launch_with_ends};
-pub use launch_logs::{launch_log_dir, make_launch_logs};
+pub use launch_logs::{launch_log_dir, make_launch_logs, write_errors_to};
 
 // Every target Verbatim builds for has a `usize` at least as wide as a
 // `u32`, which `usize_from` relies on.

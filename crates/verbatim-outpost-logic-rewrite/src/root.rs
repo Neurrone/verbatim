@@ -46,7 +46,8 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
 /// Holds the run `assignment` names through `api`, or ends the outpost
 /// before it answers anything, as [`Unheld::end`] says.
 fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Process, Stop> {
-    hold_run(api, assignment.program).map_err(|unheld| {
+    let program = assignment.program;
+    let held = hold_run(api, program).map_err(|unheld| {
         if unheld != Unheld::Gone {
             log::handled!(
                 Category::Processes,
@@ -56,7 +57,15 @@ fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Proces
             );
         }
         Stop::Ends(unheld.end())
-    })
+    })?;
+    log::info!(
+        Category::Processes,
+        pid = program.pid.get(),
+        created = program.created,
+        "{}",
+        log::ASSIGNED
+    );
+    Ok(held)
 }
 
 impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {

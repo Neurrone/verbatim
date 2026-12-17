@@ -67,7 +67,7 @@ pub mod guardian {
 pub mod run {
     pub use verbatim_process::clock::{Unplaced, at_us, hand_on, now_us};
     pub use verbatim_process::log::{
-        Chosen, FOLDER_VARIABLE, LOG_NAME, LogFolder, ProcessName, finish, on_error, start,
+        Chosen, FOLDER_VARIABLE, LOG_NAME, LogFolder, ProcessName, ended, finish, on_error, start,
         write_panic_line,
     };
     pub use verbatim_process::report_error;

@@ -137,7 +137,8 @@ fn resolve_verbatim_exe_path(override_path: Option<String>) -> PathBuf {
 }
 
 /// The name of the file a launched Verbatim's stdout and stderr are captured
-/// into, next to its executable.
+/// into, next to its executable: what the guardian writes before its
+/// launch's log is made, such as why it refused to start.
 pub const VERBATIM_STDERR_LOG_NAME: &str = "stderr-e2e.log";
 
 /// The path a launched Verbatim's stdout and stderr are captured into (see
@@ -152,6 +153,12 @@ pub(super) fn verbatim_stderr_log_path(exe_dir: &Path) -> io::Result<String> {
         .to_str()
         .map(str::to_owned)
         .ok_or_else(|| io::Error::other("stderr log path is not valid UTF-8"))
+}
+
+/// The folder the Verbatim launched from `run_dir` with the guardian `pid`
+/// writes its logs to.
+pub(super) fn launch_logs_dir(run_dir: &str, pid: u32) -> String {
+    format!(r"{run_dir}\logs\{pid}")
 }
 
 /// The packages whose binaries a scenario runs beside the reader's own:

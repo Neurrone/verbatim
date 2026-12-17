@@ -72,3 +72,7 @@ their lines with [verbatim-test-log](verbatim-test-log.md).
 - `Head` and `Line` — the form of a line, written by `Head`'s `Display` and
   read back by `Line::parse`, which the end-to-end harness judges logs with.
   A panic's line is no call's and is not parsed.
+- `LOG_ENDS`, `ENDED` and `ASSIGNED` — the messages the harness finds the
+  closing line, a deliberate end and an outpost's program by, and
+  `VERBATIM_LOG`, the name of the launch's file the guardian, Core and the
+  recording process share (`messages.rs`).

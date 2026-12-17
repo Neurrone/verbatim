@@ -35,7 +35,7 @@ Public API:
   `overlapped::pipe`s.
 - `launch_kept(spec, ends)` — launches as `launch_with_ends` does, but in a
   job that does not kill on close, and returns a `Kept`: the `job`, the
-  `process` handle and the `pid`, whose drop lets the child run.
+  `process` handle, the `pid` and the `log_name`, whose drop lets the child run.
   `terminate(code)` ends everything in the job with `code` without
   waiting. Core's shell reads a child's exit code through its recorded
   process calls, not on the `Kept`.
@@ -72,6 +72,9 @@ Public API:
 - `make_launch_logs(exe_dir)` — makes that directory and prunes the older
   launches (see Logs below), answering the directory or the error of one
   that could not be made; the guardian calls it once at its start.
+- `write_errors_to(folder)` — makes `verbatim.log` (`verbatim_log::VERBATIM_LOG`)
+  in the launch's folder this process's standard error for the rest of its
+  life; the guardian's, which Core and the recording process inherit.
 - `inherited_pipe_handles(pipe_in, pipe_out)` — the child side: turns
   the two handle values its command line carried into the `OwnedHandle`s
   it reads commands from and writes messages to, whether its ends are
@@ -430,26 +433,30 @@ Public API:
   own, and Core each reader its own, as `--log-name` (`LOG_NAME`).
   `Chosen::from_settings(setting)` is Core's filter, `RUST_LOG` when it
   parses, else the level's, and `Chosen::from_env()` every other process's,
-  `RUST_LOG` else `info`; one passed over is logged once. Every thread formats its own line and sends it to the
-  writer, the one thread that writes standard error, so no thread blocks
-  on a write. A defect's or a UI Automation fallback's line (`Judged`)
-  is always kept; past `CAP` (64 MiB) written or `BOUND` (64 MiB) queued,
-  an ordinary line is dropped and counted. The writer writes at most
-  `BATCH` (64 KiB) at a time. `finish(quit)`, called on a deliberate end
-  alone, with the recorder's `Quit` token, waits
-  for what is queued to be written and for the end's line, `the log ends
-  dropped=N`; a panic or crash ends with what was written. `on_error(hook)`
+  `RUST_LOG` else `info`; one passed over is logged once. Every thread formats its own line and queues it for the
+  writer, `tracing-appender`'s non-blocking one in its lossy mode, whose
+  thread is the one that writes standard error, so no thread blocks
+  on a write. Each line is one write, so the processes that share a file
+  never split each other's. A line that finds `LINES` queued is dropped and
+  counted, as is one whose write fails. `finish(quit)`, called on a deliberate end
+  alone, with the recorder's `Quit` token, queues the closing line, `the log ends
+  dropped=N`, and waits for the queue to be written, at most 1.1 seconds; a
+  panic or crash ends with what was written. `ended(process)` says that a
+  process ended by a path that calls `finish`, which the end-to-end harness
+  then holds its log to. `on_error(hook)`
   runs `hook` for each error logged (Core plays its error sound from it).
   `write_panic_line(info)` writes the runtime's own panic line straight to
   standard error, for a panic hook, so a panic on the writer is still
-  told. A second start says so on standard error and changes nothing.
+  told. A second start says so on standard error and changes nothing, and
+  a writer whose thread cannot start is a panic.
   `handed`, Core's alone, keeps the launch's log folder, which the
   guardian hands Core in `VERBATIM_LOG_FOLDER` (`FOLDER_VARIABLE`) as
   `folder:<path>` or `unmade` and `LogFolder::parse` refuses otherwise;
   `launch_folder(exe_dir)` answers it for a child's log file, and for a
   process with no guardian `launch_log_dir`.
 - `child` — what a child does as it starts and ends:
-  `report_error!` writes to standard error without panicking, and
+  `report_error!` writes one line to standard error, in one write and
+  without panicking, and
   `end_without_detach(code)` ends the process with `TerminateProcess`, so
   no DLL's detach code runs (`books/dev/src/explanation/architecture.md`, "Containment and ending"),
   after `write_coverage_profile`, which in a build instrumented for

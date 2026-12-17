@@ -96,12 +96,25 @@ fn main() -> ExitCode {
         report_error!("Verbatim cannot find its own folder");
         return ExitCode::FAILURE;
     };
+    let unread_station = match check_interactive_session() {
+        Ok(unread) => unread,
+        Err(refusal) => {
+            report_error!("Verbatim cannot start: {refusal}");
+            return ExitCode::FAILURE;
+        }
+    };
     // The launch's log folder, made and pruned once, before any Core
     // starts, and handed to each Core generation
     // (`docs/design/logging-latency.md`, section 3.3).
     let (logs, unmade) = match verbatim_process::make_launch_logs(&folder) {
         Ok(path) => (LogFolder::Folder(path), None),
         Err(error) => (LogFolder::Unmade, Some(error)),
+    };
+    // From here the guardian's standard error is the launch's
+    // `verbatim.log`, which Core and the recording process inherit.
+    let unsaved = match &logs {
+        LogFolder::Folder(path) => verbatim_process::write_errors_to(path).err(),
+        LogFolder::Unmade => None,
     };
     #[expect(
         unsafe_code,
@@ -111,14 +124,24 @@ fn main() -> ExitCode {
     unsafe {
         std::env::set_var(log::FOLDER_VARIABLE, logs.value());
     };
-    if let Err(error) = log::start(log::ProcessName::guardian(), None, log::Chosen::from_env()) {
-        report_error!("Verbatim cannot start: {error}");
-        return ExitCode::FAILURE;
-    }
+    log::start(log::ProcessName::guardian(), None, log::Chosen::from_env());
     if let Some(error) = unmade {
         verbatim_log::warning!(
             Category::Processes,
-            %error, "the launch's log folder could not be made; no child has a log file"
+            %error, "the launch's log folder could not be made; no process has a log file"
+        );
+    }
+    if let Some(error) = unsaved {
+        verbatim_log::warning!(
+            Category::Processes,
+            %error, "the launch's log file could not be opened; the guardian, Core and the recording process write to standard error"
+        );
+    }
+    if let Some(error) = unread_station {
+        verbatim_log::warning!(
+            Category::Processes,
+            error,
+            "this process's window station could not be read; starting"
         );
     }
     let mut judge_steps = false;
@@ -133,12 +156,6 @@ fn main() -> ExitCode {
             );
         }
     }
-    if let Err(refusal) = check_interactive_session() {
-        verbatim_log::error!(Category::Processes, refusal, "Verbatim cannot start");
-        report_error!("Verbatim cannot start: {refusal}");
-        log::finish(recorder::quit());
-        return ExitCode::FAILURE;
-    }
     let name = match instance_name() {
         Ok(name) => match test_setting(TEST_INSTANCE) {
             Some(suffix) => format!("{name}-{}", suffix.display()),
@@ -149,20 +166,13 @@ fn main() -> ExitCode {
                 Category::Processes,
                 %error, "the instance pipe's name could not be read"
             );
-            log::finish(recorder::quit());
-            return ExitCode::FAILURE;
+            return end(ExitCode::FAILURE);
         }
     };
     let pipe = match launch::launch(&name, &own) {
         Launch::Guardian(pipe) => pipe,
-        Launch::Exit(LaunchEnd::Declined) => {
-            log::finish(recorder::quit());
-            return ExitCode::SUCCESS;
-        }
-        Launch::Exit(LaunchEnd::Failed) => {
-            log::finish(recorder::quit());
-            return ExitCode::FAILURE;
-        }
+        Launch::Exit(LaunchEnd::Declined) => return end(ExitCode::SUCCESS),
+        Launch::Exit(LaunchEnd::Failed) => return end(ExitCode::FAILURE),
     };
     verbatim_log::info!(
         Category::Processes,
@@ -202,25 +212,26 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     };
+    end(code)
+}
+
+/// Every end of the guardian once its log has started: the log's closing
+/// line, then `code`.
+fn end(code: ExitCode) -> ExitCode {
+    log::ended(&log::ProcessName::guardian());
     log::finish(recorder::quit());
     code
 }
 
-/// Refuses a session no screen reader can work in, as `verbatim-app`
-/// does: one whose window station is not interactive.
-fn check_interactive_session() -> Result<(), String> {
+/// Refuses a session no screen reader can work in: one whose window station
+/// is not interactive. A station that cannot be read is not known to be a
+/// service's, so the start goes on, and the error is given to be logged.
+fn check_interactive_session() -> Result<Option<String>, String> {
     let session = verbatim_process::session::current()
         .map_err(|error| format!("could not read this process's session: {error}"))?;
     match session.station {
-        Station::Interactive => Ok(()),
-        // Not known to be a service's: the start goes on, and says why.
-        Station::Unread(error) => {
-            verbatim_log::warning!(
-                Category::Processes,
-                %error, "this process's window station could not be read; starting"
-            );
-            Ok(())
-        }
+        Station::Interactive => Ok(None),
+        Station::Unread(error) => Ok(Some(error.to_string())),
         Station::NotInteractive => Err(format!(
             "this process's window station is not interactive (session {}), so no screen reader can work here. It was probably started from a non-interactive context such as WinRM, PowerShell Direct, or a service, rather than from the signed-in user's desktop.",
             session.id

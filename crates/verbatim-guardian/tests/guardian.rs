@@ -20,14 +20,15 @@
     clippy::wildcard_enum_match_arm
 )]
 
-use std::io::{BufRead, BufReader};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, Request};
+use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened, instance_name};
@@ -105,9 +106,53 @@ impl Drop for Names {
     }
 }
 
-/// A running guardian, its log's lines read on a thread.
+/// The launch's log, read as it is written: each line of the
+/// [`VERBATIM_LOG`] of `folder` sent to `lines`, until `process`, the
+/// guardian, has exited and the file is read to its end. A file an earlier
+/// process of the same id left, which the guardian replaces, is older than
+/// `launched` and passed over.
+fn follow(
+    folder: &Path,
+    launched: SystemTime,
+    process: &ProcessHandle,
+    lines: &std::sync::mpsc::Sender<String>,
+) {
+    let path = folder.join(VERBATIM_LOG);
+    let mut file = None;
+    let mut unread = Vec::new();
+    loop {
+        // Before the read, so that the read after the exit is whole; a file
+        // gives nothing to wait for its next line on.
+        let exited = process
+            .wait_exit(Duration::from_millis(5))
+            .expect("the wait");
+        if file.is_none() {
+            file = std::fs::File::open(&path).ok().filter(|file| {
+                let made = file.metadata().and_then(|metadata| metadata.created());
+                made.is_ok_and(|made| made >= launched)
+            });
+        }
+        if let Some(file) = &mut file {
+            file.read_to_end(&mut unread).expect("the log is read");
+        }
+        while let Some(end) = unread.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = unread.drain(..=end).collect();
+            let line = String::from_utf8(line).expect("a line of text");
+            if lines.send(line.trim_end().to_owned()).is_err() {
+                return;
+            }
+        }
+        if exited {
+            return;
+        }
+    }
+}
+
+/// A running guardian, its launch's log followed on a thread.
 struct Guardian {
     child: Child,
+    /// The launch's log folder.
+    logs: PathBuf,
     lines: Receiver<String>,
     log: Vec<String>,
 }
@@ -137,24 +182,21 @@ impl Guardian {
             .env("RUST_LOG", filter)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::null());
         match fault {
             Some(fault) => command.env("VERBATIM_TEST_FAULT", fault),
             None => command.env_remove("VERBATIM_TEST_FAULT"),
         };
-        let mut child = command.spawn().expect("the guardian starts");
-        let stderr = child.stderr.take().expect("its log");
+        let launched = SystemTime::now();
+        let child = command.spawn().expect("the guardian starts");
+        let logs = exe.with_file_name("logs").join(child.id().to_string());
+        let process = ProcessHandle::open(child.id(), Access::Watch).expect("the guardian opens");
         let (send, lines) = channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines() {
-                let Ok(line) = line else { return };
-                if send.send(line).is_err() {
-                    return;
-                }
-            }
-        });
+        let folder = logs.clone();
+        std::thread::spawn(move || follow(&folder, launched, &process, &send));
         Self {
             child,
+            logs,
             lines,
             log: Vec::new(),
         }
@@ -195,8 +237,7 @@ impl Guardian {
         }
     }
 
-    /// Every line of its log until it closes, as the guardian exits, read
-    /// after its exit.
+    /// Every line of its launch's log, read after its exit.
     fn whole_log(&mut self) -> &[String] {
         let until = Instant::now() + BOUND;
         loop {
@@ -351,6 +392,96 @@ fn a_quit_ends_core_and_its_gui() {
         "{log:#?}"
     );
     assert_eq!(names.dumps(), Vec::<String>::new());
+}
+
+/// The launch's folder holds the guardian's and Core's lines in one file,
+/// which others may read and copy while Verbatim runs but none may delete,
+/// and beside it each child's; a quit leaves every process that ended
+/// deliberately a closing line.
+#[test]
+fn a_launch_s_folder_holds_every_log() {
+    let names = Names::new("logs");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    // Its listener is launched, so Core's quit waits for the listener's exit.
+    guardian.expect_once("Core is ready");
+    let log = guardian.logs.join(VERBATIM_LOG);
+    let copy = names.dumps.with_extension("copies");
+    std::fs::create_dir_all(&copy).expect("a folder for the copy");
+    std::fs::copy(&log, copy.join(VERBATIM_LOG)).expect("the log is copied while it is written");
+    assert!(std::fs::remove_file(&log).is_err(), "the log is deleted");
+    // Opened before the quit: another test's launch may remove an ended
+    // launch's folder, past the ten it keeps.
+    let mut reading =
+        std::fs::File::open(guardian.logs.join("listener.log")).expect("the listener's log");
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    let whole = guardian.whole_log().join("\n");
+    for process in ["guardian", "core-1"] {
+        let closing = format!(" {process} info general [-] the log ends dropped=0");
+        assert!(whole.contains(&closing), "{process}: {whole}");
+    }
+    let mut listener = String::new();
+    reading.read_to_string(&mut listener).expect("it is read");
+    assert!(
+        listener.contains("the log ends dropped=0"),
+        "the listener's: {listener}"
+    );
+    for ended in ["guardian", "core-1", "listener"] {
+        let line = format!("{} process={ended}", verbatim_log::ENDED);
+        assert!(whole.contains(&line), "{ended}: {whole}");
+    }
+}
+
+/// A launch refused before its folder is made says why on the standard
+/// error it was given, and makes no folder.
+#[test]
+fn a_refused_launch_says_why_on_its_own_standard_error() {
+    let mut child = Command::new(GUARDIAN)
+        .args(["--record", "loud", "--record-folder", r"C:\verbatim-none"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the guardian starts");
+    let logs = Path::new(GUARDIAN)
+        .with_file_name("logs")
+        .join(child.id().to_string());
+    let _ = std::fs::remove_dir_all(&logs);
+    let mut given = String::new();
+    let mut error = child.stderr.take().expect("its standard error");
+    error.read_to_string(&mut given).expect("it is read");
+    assert!(!child.wait().expect("it exits").success());
+    assert!(given.contains("Verbatim cannot start"), "{given}");
+    assert!(!logs.exists(), "{}", logs.display());
+}
+
+/// A guardian that cannot make its launch's folder, here as a file has the
+/// name of the folder it goes in, warns on the standard error it was given
+/// and writes its whole log there. It is a copy with no Core beside it, so
+/// it ends once it fails to start one.
+#[test]
+fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
+    let names = Names::new("unmade");
+    let copies = names.dumps.with_extension("copies");
+    std::fs::create_dir_all(&copies).expect("a folder for the copy");
+    std::fs::write(copies.join("logs"), "a file").expect("a file named logs");
+    let exe = copies.join("verbatim-guardian.exe");
+    std::fs::copy(GUARDIAN, &exe).expect("the guardian is copied");
+    let output = Command::new(&exe)
+        .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
+        .env("VERBATIM_GUARDIAN_TEST_INSTANCE", &names.instance)
+        .env("RUST_LOG", "info")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the guardian runs");
+    let given = String::from_utf8_lossy(&output.stderr);
+    for wanted in [
+        "the launch's log folder could not be made",
+        "the log ends dropped=0",
+    ] {
+        assert!(given.contains(wanted), "{wanted}: {given}");
+    }
 }
 
 /// Core plays the start sound before anything else, and, at a quit, the

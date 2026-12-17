@@ -178,6 +178,7 @@ impl Guardian<'_> {
         let then = judge_exit(asked, exit, self.session, &mut self.breaker, now);
         if exit == CoreExit::Ended(CoreEnd::Stopped) {
             log::info!(Category::Processes, pid = core.pid, ?then, "Core exited");
+            verbatim_process::log::ended(&ProcessName::core(core.generation));
         } else {
             log::defect!(
                 Category::Processes,

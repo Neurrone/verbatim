@@ -6,22 +6,28 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{
-    BATCH, BOUND, Chosen, Counts, FolderMiss, Judged, LogFolder, Passed, ProcessName, ToWriter,
-    finish, finish_on, send, start, start_writing, write,
+    Chosen, FolderMiss, LINES, LogFolder, Passed, ProcessName, Writer, finish, start, start_writing,
 };
 use verbatim_log::{Category, Level, LevelSetting, Line, LineKind, Selection};
 
 /// The variable naming the case a child runs.
 const CHILD: &str = "VERBATIM_LOG_TEST_CHILD";
 
+/// The variable naming the folder of the child that redirects its standard
+/// error.
+const FOLDER: &str = "VERBATIM_LOG_TEST_FOLDER";
+
+/// The writes a sink was given, in order.
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
 /// A sink that records each write, in order.
 struct Recorder {
-    did: Arc<Mutex<Vec<Vec<u8>>>>,
+    did: Writes,
 }
 
 impl Write for Recorder {
@@ -35,43 +41,28 @@ impl Write for Recorder {
     }
 }
 
-fn line(text: &str) -> ToWriter {
-    ToWriter::Line {
-        bytes: text.as_bytes().to_vec(),
-        judged: Judged::No,
+impl Writer {
+    /// Queues `text` as a formatted line.
+    fn line(&self, text: &str) {
+        self.lines.clone().write_all(text.as_bytes()).unwrap();
     }
 }
 
-fn judged(text: &str) -> ToWriter {
-    ToWriter::Line {
-        bytes: text.as_bytes().to_vec(),
-        judged: Judged::Yes,
-    }
-}
-
-/// Runs a writer over what `inputs` queue before it starts, with a cap of
-/// `cap`, until it finishes; what it did, as text, and its answer.
-fn written(inputs: Vec<ToWriter>, cap: usize) -> (Vec<String>, u64) {
-    let (sender, inbox) = channel();
-    for input in inputs {
-        sender.send(input).unwrap();
-    }
+/// A writer of `limit` lines to a [`Recorder`], and what it writes.
+fn recording(limit: usize) -> (Writer, Writes) {
     let did = Arc::new(Mutex::new(Vec::new()));
     let sink = Recorder {
         did: Arc::clone(&did),
     };
-    let counts = Arc::new(Counts::default());
-    let writer_counts = Arc::clone(&counts);
-    let writer = std::thread::spawn(move || {
-        write(&inbox, sink, (&writer_counts, cap, &name()));
-    });
-    let finished = finish_on(&sender).expect("the writer answers");
-    writer.join().unwrap();
-    let did = did.lock().unwrap().clone();
-    let text = did
-        .into_iter()
-        .map(|bytes| String::from_utf8(bytes).unwrap());
-    (text.collect(), finished.dropped)
+    (Writer::new(name(), limit, sink), did)
+}
+
+/// The writes of `did`, as text.
+fn texts(did: &Mutex<Vec<Vec<u8>>>) -> Vec<String> {
+    let did = did.lock().unwrap();
+    did.iter()
+        .map(|bytes| String::from_utf8(bytes.clone()).unwrap())
+        .collect()
 }
 
 /// A process's name.
@@ -95,75 +86,102 @@ fn untimed(text: &str) -> String {
         .collect()
 }
 
-/// Past the cap, ordinary lines go, counted, with one warning, and judged
-/// lines stay.
+/// The end writes what was queued, each line in one write of its own, then
+/// the closing line; a second end writes nothing.
 #[test]
-fn past_the_cap_ordinary_lines_go_and_judged_lines_stay() {
-    let inputs = vec![
-        line("first 60 bytes......................................\n"),
-        line("over the cap........................................\n"),
-        judged("a defect............................................\n"),
-        line("over the cap again\n"),
-    ];
-    let (did, dropped) = written(inputs, 100);
-    assert_eq!(dropped, 2);
-    let did: Vec<String> = did.iter().map(|text| untimed(text)).collect();
+fn the_end_writes_each_queued_line_whole_then_the_closing_line() {
+    let (writer, did) = recording(LINES);
+    let long = format!("{}\n", "x".repeat(200_000));
+    writer.line("one\n");
+    writer.line(&long);
+    writer.finish();
+    writer.finish();
+    let did = texts(&did);
+    assert_eq!(did.len(), 3, "{did:?}");
+    assert_eq!(did[..2], ["one\n".to_owned(), long]);
     assert_eq!(
-        did,
-        [
-            "first 60 bytes......................................\n\
-             <time> test-1 warning general [-] the log reached its cap of 100 bytes; ordinary lines are dropped from here\n\
-             a defect............................................\n",
-            "<time> test-1 info general [-] the log ends dropped=2\n",
-        ]
+        untimed(&did[2]),
+        "<time> test-1 info general [-] the log ends dropped=0\n"
     );
 }
 
-/// `Finish` writes what was queued before it, then the end's line.
-#[test]
-fn finish_writes_what_was_queued() {
-    let (did, _) = written(vec![line("one\n"), judged("two\n")], usize::MAX);
-    assert_eq!(did.len(), 2, "{did:?}");
-    assert_eq!(did[0], "one\ntwo\n");
-    assert!(
-        did[1].ends_with(" test-1 info general [-] the log ends dropped=0\n"),
-        "{did:?}"
-    );
+/// A sink whose every write waits until the test lets it go, first saying
+/// it has begun.
+struct Waits {
+    begun: Sender<()>,
+    go: Receiver<()>,
+    sink: Recorder,
 }
 
-/// A line longer than a batch is written whole and alone, and the lines
-/// after it in the next write.
-#[test]
-fn a_line_over_a_batch_is_written_whole_and_alone() {
-    let long = format!("{}\n", "x".repeat(BATCH + 100));
-    let (did, _) = written(vec![line(&long), line("after\n")], usize::MAX);
-    assert_eq!(did[0], long);
-    assert_eq!(did[1], "after\n");
+impl Write for Waits {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let _ = self.begun.send(());
+        // Closed once the test lets every later write go.
+        let _ = self.go.recv();
+        self.sink.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
-/// Past the bound, an ordinary line is dropped as it is sent, and a
-/// judged one still queued.
+/// A writer of two lines whose sink waits, with its first line begun: what
+/// it writes, and the end that lets its writes go as it drops.
+fn waiting() -> (Writer, Writes, Sender<()>) {
+    let did = Arc::new(Mutex::new(Vec::new()));
+    let ((begun, first), (release, go)) = (channel(), channel());
+    let sink = Waits {
+        begun,
+        go,
+        sink: Recorder {
+            did: Arc::clone(&did),
+        },
+    };
+    let writer = Writer::new(name(), 2, sink);
+    writer.line("begun\n");
+    first
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the write begins");
+    (writer, did, release)
+}
+
+/// A line that finds the queue full is dropped and counted, whatever it
+/// says, the logging thread waiting for nothing, and the closing line gives
+/// the count.
 #[test]
-fn past_the_bound_ordinary_lines_are_dropped_as_sent() {
-    let (sender, inbox) = channel::<ToWriter>();
-    let counts = Counts::default();
-    counts
-        .queued
-        .store(BOUND - 2, std::sync::atomic::Ordering::Relaxed);
-    send(&sender, &counts, b"ordinary\n".to_vec(), Judged::No);
-    send(&sender, &counts, b"judged\n".to_vec(), Judged::Yes);
-    assert_eq!(counts.dropped(), 1);
-    let queued: Vec<_> = inbox.try_iter().collect();
-    assert!(
-        matches!(
-            &queued[..],
-            [ToWriter::Line {
-                judged: Judged::Yes,
-                ..
-            }]
-        ),
-        "{queued:?}"
-    );
+fn a_line_that_finds_the_queue_full_is_dropped_and_counted() {
+    let (writer, did, release) = waiting();
+    for text in ["two\n", "three\n", "four\n", "five\n"] {
+        writer.line(text);
+    }
+    assert_eq!(writer.dropped(), 2);
+    drop(release);
+    // The end queues its line only once there is room.
+    let until = Instant::now() + Duration::from_secs(30);
+    while did.lock().unwrap().len() < 3 {
+        assert!(Instant::now() < until, "the queued lines are written");
+        std::thread::yield_now();
+    }
+    writer.finish();
+    let did = texts(&did);
+    assert_eq!(did[..3], ["begun\n", "two\n", "three\n"]);
+    assert!(did[3].ends_with(" the log ends dropped=2\n"), "{did:?}");
+}
+
+/// The end gives up on a write that blocks, within a bound the test leaves
+/// far above the crate's, and the log has no closing line.
+#[test]
+fn the_end_does_not_wait_for_a_write_that_blocks() {
+    let (writer, did, release) = waiting();
+    let (ended, end) = channel();
+    std::thread::spawn(move || {
+        writer.finish();
+        ended.send(())
+    });
+    assert_eq!(end.recv_timeout(Duration::from_secs(30)), Ok(()));
+    assert_eq!(texts(&did), Vec::<String>::new());
+    drop(release);
 }
 
 /// A sink that panics, as a writer's write could.
@@ -179,29 +197,33 @@ impl Write for Panics {
     }
 }
 
-/// A writer that panicked answers no `Finish`, and the end goes on rather
-/// than wait.
+/// A writer that panicked is not waited for by the end.
 #[test]
-fn a_finish_after_the_writer_panicked_does_not_wait() {
-    let (sender, inbox) = channel();
-    sender.send(line("one\n")).unwrap();
-    let writer = std::thread::spawn(move || {
-        let counts = Counts::default();
-        write(&inbox, Panics, (&counts, usize::MAX, &name()));
+fn an_end_after_the_writer_panicked_does_not_wait() {
+    let writer = Writer::new(name(), LINES, Panics);
+    writer.line("one\n");
+    let (ended, end) = channel();
+    std::thread::spawn(move || {
+        writer.finish();
+        ended.send(())
     });
-    assert!(writer.join().is_err());
-    let (answered, answer) = channel();
-    std::thread::spawn(move || answered.send(finish_on(&sender)));
-    let finished = answer.recv_timeout(Duration::from_secs(30));
-    assert_eq!(finished, Ok(None));
+    assert_eq!(end.recv_timeout(Duration::from_secs(30)), Ok(()));
 }
 
-/// A sink whose every write fails, as a closed standard error's does.
-struct Fails;
+/// A sink whose first two writes fail, as a full disk's do until there is
+/// room.
+struct FailsTwice {
+    left: u32,
+    sink: Recorder,
+}
 
-impl Write for Fails {
-    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-        Err(std::io::Error::other("refused on purpose"))
+impl Write for FailsTwice {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.left > 0 {
+            self.left -= 1;
+            return Err(std::io::Error::other("refused on purpose"));
+        }
+        self.sink.write(bytes)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -209,20 +231,94 @@ impl Write for Fails {
     }
 }
 
-/// A batch whose write fails counts each of its lines dropped.
+/// A line whose write fails is counted with those dropped, and the writer
+/// goes on.
 #[test]
-fn a_failed_write_drops_every_line_of_its_batch() {
-    let (sender, inbox) = channel();
+fn a_line_whose_write_fails_is_counted() {
+    let did = Arc::new(Mutex::new(Vec::new()));
+    let sink = FailsTwice {
+        left: 2,
+        sink: Recorder {
+            did: Arc::clone(&did),
+        },
+    };
+    let writer = Writer::new(name(), LINES, sink);
     for text in ["one\n", "two\n", "three\n"] {
-        sender.send(line(text)).unwrap();
+        writer.line(text);
     }
-    let writer = std::thread::spawn(move || {
-        let counts = Counts::default();
-        write(&inbox, Fails, (&counts, usize::MAX, &name()));
-    });
-    let finished = finish_on(&sender).expect("the writer answers");
-    writer.join().unwrap();
-    assert_eq!(finished.dropped, 3);
+    let until = Instant::now() + Duration::from_secs(30);
+    while did.lock().unwrap().is_empty() {
+        assert!(Instant::now() < until, "the third line is written");
+        std::thread::yield_now();
+    }
+    writer.finish();
+    let did = texts(&did);
+    assert_eq!(did[0], "three\n");
+    assert!(did[1].ends_with(" the log ends dropped=2\n"), "{did:?}");
+}
+
+/// Several processes append to one file, as the guardian, Core and the
+/// recording process do, each through a writer of its own, and no line is
+/// split or lost; and it can be read meanwhile.
+#[test]
+fn several_processes_lines_in_one_file_stay_whole() {
+    const EACH: usize = 2_000;
+    let folder = verbatim_test_temp::TempFolder::new("log-one-file");
+    let path = folder.path().join("verbatim.log");
+    let children: Vec<_> = (0..3)
+        .map(|_| {
+            let file = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&path)
+                .unwrap();
+            child_command("many").stderr(file).spawn().unwrap()
+        })
+        .collect();
+    assert!(std::fs::read(&path).is_ok(), "it is read while written");
+    for child in children {
+        let pid = child.id();
+        assert_eq!(output(child).status.code(), Some(0), "{pid}");
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for line in text.lines() {
+        let parsed = Line::parse(line).unwrap_or_else(|| panic!("a split line: {line:?}"));
+        if parsed.said.starts_with("the log ends") {
+            assert!(line.ends_with(" dropped=0"), "{line}");
+            continue;
+        }
+        let filler = parsed.said.rsplit('=').next().unwrap();
+        assert_eq!(filler, "y".repeat(filler.len()), "a split line: {line:?}");
+        *counts.entry(parsed.head.process.to_owned()).or_default() += 1;
+    }
+    let counts: Vec<usize> = counts.into_values().collect();
+    assert_eq!(counts, [EACH; 3]);
+}
+
+/// The log's file takes over the process's standard error: its log, its
+/// `report_error!` lines and its panic line are there, its own standard
+/// error has only what came before, and a child given its standard error
+/// writes there too.
+#[test]
+fn standard_error_becomes_the_launch_s_log_file() {
+    let folder = verbatim_test_temp::TempFolder::new("log-standard-error");
+    let mut command = child_command("redirected");
+    command.env(FOLDER, folder.path()).stderr(Stdio::piped());
+    let output = output(command.spawn().unwrap());
+    let given = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{given}");
+    assert!(given.contains("before the file"), "{given}");
+    assert!(!given.contains("after the file"), "{given}");
+    let log = std::fs::read_to_string(folder.path().join(verbatim_log::VERBATIM_LOG)).unwrap();
+    for wanted in [
+        "a line after the file",
+        "an error after the file",
+        "' panicked at ",
+        "a child after the file",
+    ] {
+        assert!(log.contains(wanted), "{wanted}: {log}");
+    }
 }
 
 /// The launch folder's variable: `folder:` and a path, or `unmade`.
@@ -431,51 +527,6 @@ fn each_level_writes_its_calls() {
     );
 }
 
-/// The writer each event asks for, kept as its kind and whether a bound may
-/// drop its line.
-#[derive(Clone, Default)]
-struct Judging(Arc<Mutex<Vec<(LineKind, Judged)>>>);
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Judging {
-    type Writer = std::io::Sink;
-
-    fn make_writer(&'a self) -> std::io::Sink {
-        std::io::sink()
-    }
-
-    fn make_writer_for(&'a self, meta: &tracing::Metadata<'_>) -> std::io::Sink {
-        let judged = super::ToChannel.make_writer_for(meta).judged;
-        self.0.lock().unwrap().push((LineKind::of(meta).0, judged));
-        std::io::sink()
-    }
-}
-
-/// No bound drops a line the harness judges, a defect's and a UI Automation
-/// fallback's, and one may drop any other.
-#[test]
-fn no_bound_drops_a_defect_or_a_fallback() {
-    use tracing_subscriber::layer::SubscriberExt as _;
-    let judging = Judging::default();
-    let lines = tracing_subscriber::fmt::layer().with_writer(judging.clone());
-    let subscriber = tracing_subscriber::registry().with(lines);
-    tracing::subscriber::with_default(subscriber, log_one_of_each);
-    let seen = judging.0.lock().unwrap();
-    for kind in LineKind::ALL {
-        let judged = match kind {
-            LineKind::Defect | LineKind::UiaClassicFallback => Judged::Yes,
-            LineKind::Error
-            | LineKind::Warning
-            | LineKind::Info
-            | LineKind::DebugWarning
-            | LineKind::InputOutput
-            | LineKind::Debug => Judged::No,
-        };
-        let mut of_kind = seen.iter().filter(|(seen, _)| *seen == kind).peekable();
-        assert!(of_kind.peek().is_some(), "{kind:?} is logged");
-        assert!(of_kind.all(|(_, seen)| *seen == judged), "{kind:?}");
-    }
-}
-
 /// The line's form: the trace id in its place, the message, then the
 /// fields, and no text making two lines of one.
 #[test]
@@ -596,8 +647,13 @@ fn an_error_runs_the_hook_unless_the_log_is_off() {
 /// Runs this test binary again as a child running `case`, and gives what
 /// it wrote and how it ended, failing if it runs 60 seconds.
 fn child(case: &str) -> Output {
-    let exe = std::env::current_exe().unwrap();
-    let child = Command::new(exe)
+    output(child_command(case).stderr(Stdio::piped()).spawn().unwrap())
+}
+
+/// The command of a child running `case`.
+fn child_command(case: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args([
             "--exact",
             "log::tests::run_child",
@@ -606,10 +662,12 @@ fn child(case: &str) -> Output {
         ])
         .env(CHILD, case)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stdout(Stdio::piped());
+    command
+}
+
+/// What `child` wrote and how it ended, failing if it runs 60 seconds.
+fn output(child: std::process::Child) -> Output {
     let (ended, end) = channel();
     std::thread::spawn(move || ended.send(child.wait_with_output()));
     end.recv_timeout(Duration::from_secs(60))
@@ -634,7 +692,7 @@ fn run_child() {
     }));
     match case.as_str() {
         "panic" => {
-            start(name(), None, info()).unwrap();
+            start(name(), None, info());
             let panics = std::thread::Builder::new()
                 .name("verbatim-test".to_owned())
                 .spawn(|| panic!("on purpose"))
@@ -642,17 +700,42 @@ fn run_child() {
             let _ = panics.join();
         }
         "writer" => {
-            start_writing(name(), None, info(), Panics).unwrap();
+            start_writing(name(), None, info(), Panics);
             verbatim_log::info!(Category::General, "a line the writer panics on");
             // Were the hook not to end the process, the end would not wait.
             finish(verbatim_recording::recorder::quit());
             crate::child::end_without_detach(0);
         }
         "defect" => {
-            start(name(), None, info()).unwrap();
+            start(name(), None, info());
             verbatim_log::defect!(Category::General, "a defect on purpose");
             finish(verbatim_recording::recorder::quit());
             crate::child::end_without_detach(4);
+        }
+        "many" => {
+            let process = ProcessName::parse(&format!("many-{}", std::process::id())).unwrap();
+            start(process, None, info());
+            // Of lengths that differ, one past a memory page.
+            for line in 0..2_000 {
+                let filler = "y".repeat(line % 7 * 900);
+                verbatim_log::info!(Category::General, line, filler = %filler, "one of many");
+            }
+            finish(verbatim_recording::recorder::quit());
+            crate::child::end_without_detach(0);
+        }
+        "redirected" => {
+            crate::report_error!("before the file");
+            let folder = std::env::var_os(FOLDER).unwrap();
+            crate::write_errors_to(std::path::Path::new(&folder)).unwrap();
+            start(name(), None, info());
+            verbatim_log::info!(Category::General, "a line after the file");
+            crate::report_error!("an error after the file");
+            let child = Command::new("cmd.exe")
+                .args(["/c", "echo a child after the file 1>&2"])
+                .status();
+            assert!(child.unwrap().success());
+            finish(verbatim_recording::recorder::quit());
+            panic!("on purpose");
         }
         "error" | "off" => {
             static HOOKED: std::sync::atomic::AtomicBool =
@@ -662,7 +745,7 @@ fn run_child() {
             } else {
                 Level::Info
             };
-            start(name(), None, Chosen::of(None, &LevelSetting::Known(level))).unwrap();
+            start(name(), None, Chosen::of(None, &LevelSetting::Known(level)));
             super::on_error(|| HOOKED.store(true, std::sync::atomic::Ordering::Relaxed));
             verbatim_log::error!(Category::General, "an error on purpose");
             finish(verbatim_recording::recorder::quit());

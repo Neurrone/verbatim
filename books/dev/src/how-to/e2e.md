@@ -568,15 +568,20 @@ losing any of them fails the run:
   modules, for a debugger such as WinDbg. The agent writes it into the
   run's folder for harness files, and the harness copies it here and
   deletes it there.
-- `stderr.log`: Verbatim's captured standard output and error, with its
-  latency lines. When Verbatim did not become ready, the
-  launch fails before any other artifact is collected, and the runner
-  writes this file from the failed launch's error.
 - Every file of the launch's log directory, `logs\<pid>` next to the
-  launched executable, the listener's `listener.log` among them; a
-  scenario fails when it holds no `listener.log`.
+  launched executable: `verbatim.log`, with the guardian's, Core's and the
+  recording process's lines, the latency lines among them, and a file for
+  each child, such as `listener.log`. A scenario fails when either of those
+  two is missing, when a log lost lines (`the log ends dropped=N`, above
+  zero), or when a process that ended deliberately has no such closing
+  line.
+- `stderr.log`: what Verbatim wrote to the standard output and error it was
+  launched with, which is empty unless its start was refused or its log
+  could not be made. When Verbatim did not become ready, the launch fails
+  before any other artifact is collected, and the runner writes this file
+  and `verbatim.log` from the failed launch's error.
 - `replaced-<pid>`, only for a scenario that started a second Verbatim:
-  the replaced Verbatim's `stderr.log` and the files of its log directory.
+  the same files of the replaced Verbatim.
 - `recording/`: the recording's folder as the recording process left it
   ("Hearing and recording a run" below), the video `video.mp4` among its
   files, and `recording-2/` for a second start's.
