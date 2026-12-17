@@ -207,7 +207,7 @@ and the shell's inputs to Core's reducer (`Input` in `crates/verbatim-core-rewri
 | `NodeWindow.process: ServedBy`, `.program: ProgramOf`; `Program.name: AppName`; `ProcessKey::Unopenable` | `peer/program.rs` 23, 87, 115, 136, 153 | reads of Windows, not calls into an application, each miss its own variant (`protocol.md`, change 19) |
 | `WindowFacts`' options | `peer/window.rs` 16 to 58 | reads of Windows; `parent_class` folds "no parent" with "parent gone", a race of Windows' own reads |
 | `WindowFacet.process: Option<Pid>` | `tell.rs` 72 | a read of Windows; ruled (Claude, 2026-11-27, in its doc comment) |
-| `Checked.probe: Option<Probe>` | `Checked` in `peer/tell.rs` | `None` when none was needed or the window went (`standing_probe` in `event/check.rs`; `provider()` answers only gone or refused, `platform.rs` 603 to 610); Core takes no probe as "no provider", as NVDA's check does when its call fails (`native` in `focus/judge.rs`) |
+| `Checked.probe: Option<Probe>` | `Checked` in `peer/tell.rs` | `None` when none was needed or the window went (`standing_probe` in `event/check.rs`; `provider()` answers only gone or refused, `platform.rs` 603 to 610); Core takes no probe as "no provider", as NVDA's check does when its call fails (`native` in `queue/last_focus/arrival.rs`) |
 | `ProviderAnswer { Provider, NoProvider, TimedOut, Failed }` | `request.rs` 130 to 140 | the probe's answer, a window message's, each judged by NVDA's check (`docs/parity/backends.md`, "The UIA provider probe"); the failure's code is logged at the boundary (section 3) |
 | `HeldIds.event: Option<EventIds>` | `objects.rs` of `verbatim-model` | `None` for an object with no identity string; a failed identity read gives none, as NVDA's (`IAccessible/__init__.py` 798 to 801), logged at the boundary (section 3) |
 | The shell's inputs `LaunchFailed`, `Unopened`, `Integrity::Unreadable` | `Input` in `reducer/inputs.rs`; `Integrity` in `links.rs` | Core's launches and reads of Windows, not calls into an application |
@@ -363,7 +363,7 @@ Core's readers of a property value, found by `grep -rnE "\.(name|role|value|stat
 | `verbatim-reader-rules-rewrite/src/event/check.rs`, `focus_reads` | the tell's cached role, class and name | `Err` is none |
 | `verbatim-core-rewrite/src/lib.rs` 359, 366, 396 | the guide's examples | read through `or_empty` |
 
-A tell's other failures in Core: the window at `machinery/event.rs` 159 to 162, `native` and `class_backend` in `focus/judge.rs`, `thing.rs` 132 to 143 and `class_told` in `what/told.rs` (an `Err` takes the arm `Failed` takes today); the check reads at `unfocused` and `drops` in `focus.rs` (`Some(Ok(false))` and `Some(Ok(true))`, so an `Err` is neither, as `Failed` is today); `WalkEnd::ParentFailed` at `met` in `focus.rs`.
+A tell's other failures in Core: the window at `machinery/event.rs` 159 to 162, `native` in `queue/last_focus/arrival.rs` and `class_backend` in `focus/judge.rs`, `thing.rs` 132 to 143 and `class_told` in `what/told.rs` (an `Err` takes the arm `Failed` takes today); the check reads at `unfocused` and `drops` in `focus.rs` (`Some(Ok(false))` and `Some(Ok(true))`, so an `Err` is neither, as `Failed` is today); `WalkEnd::ParentFailed` at `met` in `focus.rs`.
 
 ## 7. Speech, by sequence
 

@@ -4,18 +4,25 @@
 //! section 6.2). This is the one module that reaches its fields: every
 //! reader judges it through a method here, made at the moment of deciding,
 //! and none hands the value out, so none can keep it across a wait. A focus
-//! that joins writes it through [`LastQueuedFocus::join`] alone, which
-//! judges the [`JoinRule`] it joins by in the same call.
+//! joins through [`Shared::join_focus`] alone, which judges it, writes it
+//! and queues its job in one call.
+
+mod arrival;
 
 use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::{CoreRef, Identity, Kept, PeerGeneration, Token};
+use verbatim_protocol::cause::Cause;
+use verbatim_protocol::peer::{
+    CoreRef, Identity, Kept, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
+};
 
 use crate::core::Core;
 use crate::features::CaretRead;
+use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::FocusCommit;
-use crate::machinery::reducer::Refusal;
+use crate::machinery::focus::{FocusCommit, Job};
+use crate::machinery::kinds::Kind;
+use crate::machinery::reducer::{Decision, Refusal, Shared};
 
 /// The last queued focus: `None` at start and after the listener whose
 /// token it held ended. A foreground never empties it, as NVDA's never does
@@ -87,9 +94,28 @@ impl CaretTarget {
 /// Word's document window class.
 const WORD: &str = "_WwG";
 
-/// The rule a focus joins by, with what the rule needs of the focus. Each is
-/// judged on what Core holds as the focus joins, so an answer from before a
-/// read decides nothing.
+/// A focus to join, with all that its join judges, so that no answer from
+/// before a read can be handed in.
+#[derive(Debug)]
+pub(in crate::machinery) enum Joining {
+    /// A UI Automation focus as the listener told it, judged whole by the
+    /// join, as NVDA's handler judges and queues it in one call
+    /// (`UIAHandler/__init__.py` 874 to 958).
+    Arrived {
+        tell: UiaFocusTell,
+        background: Background,
+        requested: Requested,
+    },
+    /// An object Core read, of `node`, joining by `rule`.
+    Drawn {
+        rule: JoinRule,
+        queued: QueuedFocus,
+        node: NodeRef,
+    },
+}
+
+/// The rule an object Core read joins by, judged on what Core holds as it
+/// joins.
 #[derive(Debug)]
 pub(in crate::machinery) enum JoinRule {
     /// A foreground with these event ids: refused by the rules of
@@ -103,17 +129,12 @@ pub(in crate::machinery) enum JoinRule {
     /// `docs/parity/focus-events.md`, "A focus told while Core reads the
     /// focus itself").
     Startup,
-    /// The fake focus, whose job began at the commit `since`: refused if a
-    /// focus waits, or one was committed since. NVDA tests the second alone,
-    /// before it reads the object (`_fakeFocus`,
-    /// `IAccessibleHandler/__init__.py` 991 to 1002; the same parity entry).
-    Fake { since: FocusCommit },
-    /// A UI Automation focus, judged at its arrival in the step that joins
-    /// it, by its tell and [`LastQueuedFocus::uia_repeat`]
-    /// ([`judge_focus`](crate::machinery::focus::judge_focus)), as NVDA's
-    /// handler judges and queues it in one call (`UIAHandler/__init__.py`
-    /// 874 to 958).
-    Arrived,
+    /// The fake focus: refused if a focus waits. One committed before its
+    /// job's turn dropped the job, and none is committed while the job runs.
+    /// NVDA tests that the focus object is the same, before it reads the
+    /// object (`_fakeFocus`, `IAccessibleHandler/__init__.py` 991 to 1002;
+    /// the same parity entry).
+    Fake,
     /// None, as NVDA queues `gainFocus` with no test against a focus queued
     /// meanwhile: an MSAA focus, whose repeat is judged once its object is
     /// read (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to
@@ -122,32 +143,59 @@ pub(in crate::machinery) enum JoinRule {
     Unjudged,
 }
 
+impl Shared {
+    /// Queues a focus and makes it the last queued focus, as NVDA's
+    /// `queueEvent("gainFocus", ...)`, if its join allows it now; otherwise
+    /// neither, and why, for the caller to log.
+    pub(in crate::machinery) fn join_focus(
+        &mut self,
+        joining: Joining,
+        cause: Cause,
+    ) -> Result<(), Decision> {
+        let job = LastQueuedFocus::join(&mut self.core, joining)?;
+        self.arrive(Kind::Focus, job.into(), (None, None), cause);
+        Ok(())
+    }
+}
+
 impl LastQueuedFocus {
-    /// Makes `queued` the last queued focus of `core`, if `rule` allows it
-    /// on what `core` holds now, or says why not. It takes `core` and not
-    /// the record, since the fake focus's rule reads the queue and the
-    /// commits too, which own those facts.
-    pub(in crate::machinery) fn join(
-        core: &mut Core,
-        queued: QueuedFocus,
-        rule: &JoinRule,
-    ) -> Result<(), Refusal> {
+    /// Makes the focus of `joining` the last queued focus of `core`, if what
+    /// `core` holds now allows it, and gives its job; or says why not. It
+    /// takes `core` and not the record, since the fake focus's rule reads
+    /// the queue, which owns that fact. Private to this file, so that only
+    /// [`Shared::join_focus`], which queues the job, writes a focus.
+    fn join(core: &mut Core, joining: Joining) -> Result<Job, Decision> {
         let last = &core.queue.last_focus;
-        let refused = match rule {
-            JoinRule::Foreground(ids) => last.drops_foreground(*ids),
-            JoinRule::Startup => last.is_set().then_some(Refusal::FocusTold),
-            JoinRule::Fake { since } => {
-                let told = core.queue.focus_waits() || !core.focus.still_at(since);
-                told.then_some(Refusal::FocusTold)
+        let (queued, job) = match joining {
+            Joining::Arrived {
+                tell,
+                background,
+                requested,
+            } => {
+                let Told::Element { token, .. } = &tell.element else {
+                    // A follow's focus, which only its watch takes.
+                    return Err(Decision::Refused(Refusal::Followed));
+                };
+                let token = token.clone();
+                let queued = arrival::judge(last, (&tell, &token), background, &requested)?;
+                (queued, Job::of_focus(tell, token))
             }
-            JoinRule::Arrived | JoinRule::Unjudged => None,
+            Joining::Drawn { rule, queued, node } => {
+                let refused = match rule {
+                    JoinRule::Foreground(ids) => last.drops_foreground(ids),
+                    JoinRule::Startup => last.is_set().then_some(Refusal::FocusTold),
+                    JoinRule::Fake => core.queue.focus_waits().then_some(Refusal::FocusTold),
+                    JoinRule::Unjudged => None,
+                };
+                if let Some(why) = refused {
+                    return Err(Decision::Refused(why));
+                }
+                (queued, Job::drawn(node))
+            }
         };
-        if let Some(why) = refused {
-            return Err(why);
-        }
         let after = core.focus.this_commit();
         core.queue.last_focus.write(queued, after);
-        Ok(())
+        Ok(job)
     }
 
     /// Writes `queued`, as `_trackFocusObject` writes it as a focus is
@@ -179,7 +227,7 @@ impl LastQueuedFocus {
     /// it is an element that still has the keyboard focus
     /// (`UIAHandler/__init__.py` 902 to 922). A read with no answer is no
     /// repeat, as NVDA's `COMError` drops nothing.
-    pub(crate) fn uia_repeat(&self, kept: &Kept) -> bool {
+    fn uia_repeat(&self, kept: &Kept) -> bool {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => kept.of(token) == Some(Ok(true)),
             None | Some(QueuedFocus::Object { .. }) => false,
@@ -268,18 +316,8 @@ impl LastQueuedFocus {
     /// Makes `queued` the last queued focus of `core` by no rule, for a test.
     #[cfg(test)]
     pub(crate) fn set(core: &mut Core, queued: QueuedFocus) {
-        Self::join(core, queued, &JoinRule::Unjudged).expect("no rule refuses");
-    }
-
-    /// Joins `queued` as the fake focus whose job began at `since`, for a
-    /// test.
-    #[cfg(test)]
-    pub(crate) fn join_fake(
-        core: &mut Core,
-        queued: QueuedFocus,
-        since: FocusCommit,
-    ) -> Result<(), Refusal> {
-        Self::join(core, queued, &JoinRule::Fake { since })
+        let after = core.focus.this_commit();
+        core.queue.last_focus.write(queued, after);
     }
 
     /// Its element's id, for a test.

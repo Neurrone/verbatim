@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::Found;
 
-use super::{Job, Thing, Unforced, unforced, window_api};
+use super::{Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
@@ -27,7 +27,7 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
     if cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return Ok(());
     }
-    queue_object_with_focus(&mut cx, &JoinRule::Startup).await;
+    queue_object_with_focus(&mut cx, JoinRule::Startup).await;
     Ok(())
 }
 
@@ -37,7 +37,6 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
 /// is (`processFocusNVDAEvent`), and a UI Automation one with none, unless a
 /// focus was told before it joined ([`JoinRule::Fake`]).
 pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
-    let since = cx.with(false, |shared| shared.core.focus.this_commit());
     let (object, queued, api) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
@@ -60,7 +59,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             return Ok(());
         }
     }
-    cx.queue_focus(&JoinRule::Fake { since }, (queued, Job::drawn(object.node)));
+    cx.queue_focus(JoinRule::Fake, (queued, object.node));
     Ok(())
 }
 
@@ -69,9 +68,9 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 /// test (`core.py` 433; `IAccessibleHandler/__init__.py` 812), if `rule`
 /// allows it as it joins. When it finds none, nothing joins and why is
 /// logged.
-pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx, rule: &JoinRule) {
+pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx, rule: JoinRule) {
     match object_with_focus(cx).await {
-        Ok((object, queued, _)) => cx.queue_focus(rule, (queued, Job::drawn(object.node))),
+        Ok((object, queued, _)) => cx.queue_focus(rule, (queued, object.node)),
         Err(none) => cx.note(Decision::NoObject(none)),
     }
 }

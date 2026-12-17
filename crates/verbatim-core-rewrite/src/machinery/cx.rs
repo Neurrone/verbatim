@@ -13,12 +13,12 @@ use std::time::Duration;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::cause::Cause;
+#[cfg(any(test, feature = "sim"))]
+use verbatim_protocol::peer::OutpostTell;
 use verbatim_protocol::peer::plan::{Prepared, of_event, of_token};
 use verbatim_protocol::peer::step::{Found, Heard};
 use verbatim_protocol::peer::walk::WalkStop;
-use verbatim_protocol::peer::{Answers, Asks, NotRead, PropertySet, Time, Unanswered};
-#[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{NodeRef, OutpostTell};
+use verbatim_protocol::peer::{Answers, Asks, NodeRef, NotRead, PropertySet, Time, Unanswered};
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
@@ -30,7 +30,7 @@ use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusPlan};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
-use super::queue::last_focus::{JoinRule, QueuedFocus};
+use super::queue::last_focus::{JoinRule, Joining, QueuedFocus};
 use super::queue::{Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
@@ -732,20 +732,16 @@ impl Cx {
         self.pose(Location::caller(), Thing::element(token), asked)
     }
 
-    /// Queues `job` as a focus, making `queued` the last queued focus, as
-    /// NVDA's `queueEvent("gainFocus", ...)` outside a drain, if `rule`
-    /// allows it now; otherwise neither, and why is logged.
-    pub(super) fn queue_focus(
-        &mut self,
-        rule: &JoinRule,
-        (queued, job): (QueuedFocus, super::focus::Job),
-    ) {
+    /// Queues the object of `node` as a focus, making `queued` the last
+    /// queued focus, as NVDA's `queueEvent("gainFocus", ...)` outside a
+    /// drain, if `rule` allows it now; otherwise neither, and why is logged.
+    pub(super) fn queue_focus(&mut self, rule: JoinRule, (queued, node): (QueuedFocus, NodeRef)) {
         let joined = self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
-            shared.join_focus(rule, (queued, job), cause)
+            shared.join_focus(Joining::Drawn { rule, queued, node }, cause)
         });
         if let Err(why) = joined {
-            self.note(Decision::Refused(why));
+            self.note(why);
         }
     }
 

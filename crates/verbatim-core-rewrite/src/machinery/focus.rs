@@ -30,8 +30,8 @@ use verbatim_protocol::peer::plan::{completion, focus_of};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
+use verbatim_protocol::peer::{CoreRef, NodeWindow, ProcessRun, ProgramOf, Token};
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
-use verbatim_protocol::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
 
@@ -67,8 +67,7 @@ use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
 use dialogs::read_dialogs;
 use foreground::foreground_steps;
-pub(super) use judge::Arrival;
-pub(in crate::machinery) use judge::{judge_event, judge_focus};
+pub(in crate::machinery) use judge::judge_event;
 pub use kept::{FocusPlan, KeptNode, KeptPlan};
 #[cfg(test)]
 pub(crate) use kept::{action_subject, text_subject};
@@ -406,15 +405,11 @@ impl KeptElement for EventElement {
 }
 
 impl Job {
-    /// The focus job of `tell`, a UI Automation focus the arrival queued;
-    /// `None` when it names no element, which the arrival never queues.
-    pub(in crate::machinery) fn of_focus(tell: UiaFocusTell) -> Option<Self> {
-        let identity = Some(tell.element.identity());
-        let element = match &tell.element {
-            Told::Element { token, .. } => EventElement::new(token.clone(), identity),
-            Told::Followed { .. } => return None,
-        };
-        Some(Self(Kind::Gain(Box::new(Event::of_focus(tell, element)))))
+    /// The focus job of `tell`, a UI Automation focus on the element of
+    /// `token`.
+    pub(in crate::machinery) fn of_focus(tell: UiaFocusTell, token: CoreRef<Token>) -> Self {
+        let element = EventElement::new(token, Some(tell.element.identity()));
+        Self(Kind::Gain(Box::new(Event::of_focus(tell, element))))
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
@@ -491,7 +486,7 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
     Ok(())
 }
 
-/// A UI Automation focus, judged as it arrived ([`judge_arrival`]).
+/// A UI Automation focus, judged as it joined.
 async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), GaveUp> {
     let element = event.object();
     // Whether this job ran the committed focus's waiting watch items: once

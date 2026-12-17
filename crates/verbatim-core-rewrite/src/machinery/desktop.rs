@@ -110,6 +110,6 @@ fn switched(mut cx: Cx, user: bool) {
 /// no repeat test, whatever was committed since the return.
 async fn returned(mut cx: Cx) -> Result<(), GaveUp> {
     cx.with(false, |shared| shared.core.desktop.due = Return::Idle);
-    queue_object_with_focus(&mut cx, &JoinRule::Unjudged).await;
+    queue_object_with_focus(&mut cx, JoinRule::Unjudged).await;
     Ok(())
 }

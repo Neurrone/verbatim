@@ -53,7 +53,7 @@ pub struct Event<O = EventObject> {
 /// one as it arrives, before it is queued (`NVDAObjects/UIA/__init__.py`
 /// 1632 to 1636, judged at `UIAHandler/__init__.py` 947), so that
 /// `isPendingEvents("gainFocus")` never counts it (`eventHandler.py` 90 to
-/// 106). The arrival judges it ([`judge_arrival`](super::focus::judge_arrival)).
+/// 106). The focus's join judges it ([`Joining::Arrived`](super::queue::last_focus::Joining::Arrived)).
 pub(crate) fn unfocused(keyboard_focus: Option<&Result<bool, NoAnswer>>) -> bool {
     keyboard_focus == Some(&Ok(false))
 }

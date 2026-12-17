@@ -5,17 +5,13 @@
 
 use std::time::Duration;
 
-use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::Done;
-use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::super::rig::{Did, Rig};
 use super::super::{drain, inputs, msaa};
 use super::{FAKE, FOCUS_READ, READS, answered, menu_ended, program, started};
 use crate::Input;
-use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus};
-use crate::machinery::reducer::Refusal;
 
 /// The focus job's read by the listener.
 const LISTENER_READ: &str = "ask Listener Read Ancestors";
@@ -195,28 +191,4 @@ fn a_focus_told_after_the_fake_focus_joined_is_said_after_it() {
         ]
     );
     assert_eq!(rig.decided(), [""; 0]);
-}
-
-/// The fake focus is refused behind a focus committed since its job began,
-/// as behind one that waits, and leaves the last queued focus as it was.
-#[test]
-fn the_fake_focus_is_refused_behind_a_focus_committed_since() {
-    let mut rig = menu_ended();
-    let queued = || QueuedFocus::Object {
-        identity: None,
-        root: WindowHandle::of::<9>(),
-        role: None,
-        caret: CaretTarget::Takes,
-    };
-    rig.change(move |core| {
-        let since = core.focus.this_commit();
-        core.commit_focus_fixture(None, fixtures::window(WINDOW));
-        let last = core.queue.last_focus().shown();
-        let refused = LastQueuedFocus::join_fake(core, queued(), since);
-        assert_eq!(refused, Err(Refusal::FocusTold));
-        assert_eq!(core.queue.last_focus().shown(), last);
-        let since = core.focus.this_commit();
-        assert_eq!(LastQueuedFocus::join_fake(core, queued(), since), Ok(()));
-    })
-    .nothing();
 }

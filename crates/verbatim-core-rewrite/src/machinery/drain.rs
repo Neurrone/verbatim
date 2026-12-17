@@ -23,7 +23,7 @@ use super::failure::{GaveUp, WorkFailed};
 use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
-use super::queue::last_focus::{CaretTarget, JoinRule, LastQueuedFocus, QueuedFocus};
+use super::queue::last_focus::{CaretTarget, JoinRule, Joining};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
@@ -82,20 +82,6 @@ pub(super) enum Drained {
 }
 
 impl Shared {
-    /// Queues `job` as a focus and makes `queued` the last queued focus, as
-    /// NVDA's `queueEvent("gainFocus", ...)`, if `rule` allows it now;
-    /// otherwise neither, and why.
-    pub(in crate::machinery) fn join_focus(
-        &mut self,
-        rule: &JoinRule,
-        (queued, job): (QueuedFocus, focus::Job),
-        cause: Cause,
-    ) -> Result<(), Refusal> {
-        LastQueuedFocus::join(&mut self.core, queued, rule)?;
-        self.arrive(Kind::Focus, job.into(), (None, None), cause);
-        Ok(())
-    }
-
     /// Joins what a drain chose.
     pub(in crate::machinery) fn drained(&mut self, drained: Drained) {
         match drained {
@@ -493,25 +479,22 @@ async fn try_run(
                     Candidacy::Foreground => JoinRule::Foreground(heard.tell().ids),
                     Candidacy::Focus => JoinRule::Unjudged,
                 };
-                let joins = (queued, focus::Job::drawn(node));
-                cx.with(true, |shared| {
-                    shared.join_focus(&rule, joins, heard.cause())
-                })
+                let joining = Joining::Drawn { rule, queued, node };
+                cx.with(true, |shared| shared.join_focus(joining, heard.cause()))
             }
             Candidate::Repeat => {
                 cx.with(false, |shared| shared.fate(heard.cause(), Decision::Repeat));
                 Ok(())
             }
-            Candidate::Refused(why) => Err(why),
+            Candidate::Refused(why) => Err(Decision::Refused(why)),
         };
         if let Err(why) = valid {
             let past = cx.now() >= after(start, HANDLING_DEADLINE);
-            if past && why == Refusal::Unread(NotRead::Unanswered(Unanswered::NotResponding)) {
+            let unread = Refusal::Unread(NotRead::Unanswered(Unanswered::NotResponding));
+            if past && matches!(why, Decision::Refused(why) if why == unread) {
                 runs.due = true;
             }
-            cx.with(false, |shared| {
-                shared.fate(heard.cause(), Decision::Refused(why));
-            });
+            cx.with(false, |shared| shared.fate(heard.cause(), why));
             continue;
         }
         runs.valid = true;
@@ -708,11 +691,10 @@ async fn menu_start(
     let told = (ids, Some(&*seen.facts), seen.thing());
     let ended = match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
         Candidate::Valid(node, queued) => {
-            let joins = (queued, focus::Job::drawn(node));
-            let joined = cx.with(true, |shared| {
-                shared.join_focus(&JoinRule::Unjudged, joins, fake.cause())
-            });
-            joined.err().map(Decision::Refused)
+            let rule = JoinRule::Unjudged;
+            let joining = Joining::Drawn { rule, queued, node };
+            let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
+            joined.err()
         }
         Candidate::Repeat => Some(Decision::Repeat),
         Candidate::Refused(why) => Some(Decision::Refused(why)),

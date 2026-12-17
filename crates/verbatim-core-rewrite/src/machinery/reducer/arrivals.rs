@@ -9,7 +9,7 @@ use verbatim_protocol::peer::{
     ProcessKey, ProcessRun, ReaderOutpostTell, RequestNumber, ToListener, WinEvent, WinEventTell,
 };
 
-use super::decisions::{Decision, Defect, Dropped, Refusal};
+use super::decisions::{Decision, Defect, Refusal};
 use super::inputs::SpeechProgress;
 use super::launches::{EndedBy, ending};
 use super::requests::NotTaken;
@@ -20,13 +20,13 @@ use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::applications;
 use crate::machinery::event::{Event, EventObject};
 use crate::machinery::events::{self as lists};
-use crate::machinery::focus::{self, Arrival};
+use crate::machinery::focus;
 use crate::machinery::keys::HeldKey;
 use crate::machinery::kinds::{Kind, Teller};
 use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
 use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
 use crate::machinery::queue::Placed;
-use crate::machinery::queue::last_focus::JoinRule;
+use crate::machinery::queue::last_focus::Joining;
 use crate::machinery::settings::ReportBackgroundProgressBars;
 use crate::machinery::tickets::{Awaited, Timed, after};
 use crate::machinery::what::On;
@@ -285,22 +285,14 @@ impl Shared {
                 self.core.verdicts.write(tell.checked.probe, self.core.now);
                 let check = Check::Checked(tell.checked.worked);
                 let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
-                let last = &self.core.queue.last_focus;
-                let arrival = focus::judge_focus(&tell, last, background, &Requested::default());
                 let trace = cause.trace();
-                let queued = match arrival {
-                    Arrival::Focus(queued) => queued,
-                    other @ (Arrival::Dropped(_)
-                    | Arrival::Broken
-                    | Arrival::Uncached
-                    | Arrival::Event) => return self.unqueued(trace, &other),
+                let joining = Joining::Arrived {
+                    tell,
+                    background,
+                    requested: Requested::default(),
                 };
-                let Some(job) = focus::Job::of_focus(tell) else {
-                    self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
-                    return;
-                };
-                if let Err(why) = self.join_focus(&JoinRule::Arrived, (queued, job), cause) {
-                    self.log_of(trace, Decision::Refused(why));
+                if let Err(why) = self.join_focus(joining, cause) {
+                    self.log_of(trace, why);
                 }
             }
             ListenerTell::Uia { tell, checked } => {
@@ -311,9 +303,9 @@ impl Shared {
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
                 let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
-                let arrival = focus::judge_event(&tell, background, &Requested::default());
-                if !matches!(arrival, Arrival::Event) {
-                    return self.unqueued(cause.trace(), &arrival);
+                let judged = focus::judge_event(&tell, background, &Requested::default());
+                if let Err(why) = judged {
+                    return self.log_of(cause.trace(), why);
                 }
                 let event = Event::listened(tell);
                 let job = lists::Job::new(event.map(On::Element)).into();
@@ -348,19 +340,6 @@ impl Shared {
             return None;
         };
         Some(message.into_core(&mut linked.objects.holding(Some(program))))
-    }
-
-    /// Logs what the arrival made of a UI Automation tell it queued nothing
-    /// for, on the trace `trace`.
-    fn unqueued(&mut self, trace: TraceId, arrival: &Arrival) {
-        let decision = match *arrival {
-            Arrival::Dropped(why) => Decision::Refused(why),
-            Arrival::Broken => Decision::Dropped(Dropped::ReaderBroke),
-            Arrival::Uncached => Decision::Defect(Defect::Uncached),
-            // Queued by the caller.
-            Arrival::Event | Arrival::Focus(_) => return,
-        };
-        self.log_of(trace, decision);
     }
 
     /// Takes a `WinEvent` the listener's hook told: into the unsorted

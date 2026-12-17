@@ -342,10 +342,11 @@ an ancestry read before. The pump, the commit, the cut and the lists are the
 UI Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
 `gain_element` does.
 
-Every focus joins through `Shared::join_focus`, which queues its job only if
-`LastQueuedFocus::join` wrote it as the last queued focus. `join` is the one
-way a focus writes that record: it takes a `JoinRule`, judges it on what Core
-holds then, and writes or gives the refusal.
+Every focus joins through `Shared::join_focus`, the one way a focus becomes
+the last queued focus. It takes a `Joining`, judges it on what Core holds
+then, and writes the record and queues the focus's job, or does neither and
+gives why. A UI Automation focus joins with its tell, whose whole judgement
+the join makes; an object Core read joins by a `JoinRule`.
 
 A foreground joins the same way, its object read with no tests, but only if
 `LastQueuedFocus::drops_foreground` does not drop it as it joins
