@@ -45,7 +45,7 @@ use verbatim_control::client::{Client, ok_or_error};
 use verbatim_control::protocol::{DumpedNode, EventPlace, FieldRead};
 use verbatim_control::protocol::{
     Frame, LatencyRecord, LatencyStage, OutpostState, OutpostStatus, ReplyPayload, Request,
-    StatusInfo,
+    StatusInfo, Tenths,
 };
 use verbatim_model::Role;
 use verbatim_protocol::peer::{Backwards, ProcessKey, ServedBy, Time};
@@ -90,8 +90,8 @@ enum Command {
         /// `shift+tab`.
         keys: Vec<String>,
     },
-    /// Print recent end-to-end latency timelines, each with one line per
-    /// stage and its time.
+    /// Print the latency timelines of recent announcements that played,
+    /// each with one line per stage, its time and any count of asks or calls.
     Latency {
         /// At most this many timelines, newest first.
         #[arg(long, default_value_t = 10)]
@@ -366,50 +366,63 @@ fn latency(client: &mut Client, last: u32) -> io::Result<()> {
         )));
     };
     if records.is_empty() {
-        println!("no latency timelines recorded yet");
+        println!("no latency timelines to show");
         return Ok(());
     }
-    for record in &records {
-        print_latency_record(record);
+    for line in records.iter().flat_map(latency_lines) {
+        println!("{line}");
     }
     Ok(())
 }
 
-fn print_latency_record(record: &LatencyRecord) {
-    let observed = record.event_observed_at;
-    print!(
-        "trace {}: event observed {}",
+/// A latency timeline's lines: its moments, then each stage, indented.
+fn latency_lines(record: &LatencyRecord) -> Vec<String> {
+    let began = record.event_observed_at;
+    let moments = format!(
+        "trace {}: began {}, speech queued {} ms, audio started {} ms",
         record.trace_id,
-        timestamp::local(observed)
+        timestamp::local(began),
+        delta_tenths(record.speech_queued_at, began),
+        delta_tenths(record.audio_started_at, began),
     );
-    if let Some(queued) = record.speech_queued_at {
-        print!(", speech queued {} ms", delta_ms(queued, observed));
-    }
-    if let Some(started) = record.audio_started_at {
-        print!(", audio started {} ms", delta_ms(started, observed));
-    }
-    println!();
-    for line in record.stages.iter().map(stage_line) {
-        println!("  {line}");
-    }
+    let stages = record
+        .stages
+        .iter()
+        .map(|stage| format!("  {}", stage_line(stage)));
+    std::iter::once(moments).chain(stages).collect()
 }
 
-/// The whole milliseconds from `earlier` to `later`, signed: negative only
-/// when the two were stamped out of order.
+/// The whole milliseconds from `earlier` to `later`, signed.
 fn delta_ms(later: Time, earlier: Time) -> String {
+    let (sign, us) = delta(later, earlier);
+    format!("{sign}{}", us / 1_000)
+}
+
+/// The milliseconds from `earlier` to `later`, to a tenth as the log's
+/// latency line shows them, signed.
+fn delta_tenths(later: Time, earlier: Time) -> String {
+    let (sign, us) = delta(later, earlier);
+    format!("{sign}{}", Tenths(us))
+}
+
+/// The microseconds between `earlier` and `later`, with their sign:
+/// negative only when the two were stamped out of order.
+fn delta(later: Time, earlier: Time) -> (char, u64) {
     match later.since(earlier) {
-        Ok(us) => format!("+{}", us / 1_000),
-        Err(Backwards { earlier, later }) => {
-            format!("-{}", earlier.0.saturating_sub(later.0) / 1_000)
-        }
+        Ok(us) => ('+', us),
+        Err(Backwards { earlier, later }) => ('-', earlier.0.saturating_sub(later.0)),
     }
 }
 
-/// One stage of a latency timeline as a line: its name and its time.
+/// One stage of a latency timeline as a line: its name, its time, and its
+/// count if it has one.
 fn stage_line(stage: &LatencyStage) -> String {
-    // Microseconds fit an f64 exactly at any stage length that matters.
-    let ms = f64::from(u32::try_from(stage.duration_us).unwrap_or(u32::MAX)) / 1_000.0;
-    format!("{}: {ms:.1} ms", stage.kind.label())
+    let time = Tenths(stage.duration_us);
+    let label = stage.kind.label();
+    match stage.kind.count() {
+        Some((count, unit)) => format!("{label}: {time} ms, {count} {unit}"),
+        None => format!("{label}: {time} ms"),
+    }
 }
 
 fn dump_tree(client: &mut Client, locations: bool) -> io::Result<()> {
@@ -517,13 +530,36 @@ mod tests {
     use super::*;
     use verbatim_control::protocol::LatencyStageKind;
 
+    /// A timeline prints its moments on one line, then a line for each
+    /// stage, with its count if it has one.
     #[test]
-    fn a_stage_prints_its_time() {
-        let reducer = LatencyStage {
-            kind: LatencyStageKind::Reducer,
-            duration_us: 500,
-        };
-        assert_eq!(stage_line(&reducer), "reducer: 0.5 ms");
+    fn a_timeline_prints_its_moments_then_each_stage() {
+        let began = Time(1_000_000);
+        let stage = |kind, duration_us| LatencyStage { kind, duration_us };
+        let lines = latency_lines(&LatencyRecord {
+            trace_id: "listener-1.1:17".parse().expect("a trace id"),
+            event_observed_at: began,
+            speech_queued_at: Time(1_008_900),
+            audio_started_at: Time(1_011_750),
+            stages: vec![
+                stage(LatencyStageKind::ListenerQueue, 150),
+                stage(LatencyStageKind::Reads { calls: 36 }, 8_000),
+                stage(LatencyStageKind::Reducer, 500),
+            ],
+        });
+        let began = timestamp::local(began);
+        let moments = format!(
+            "trace listener-1.1:17: began {began}, speech queued +8.9 ms, audio started +11.8 ms"
+        );
+        assert_eq!(
+            lines,
+            [
+                moments.as_str(),
+                "  waiting in the listener's queue: 0.2 ms",
+                "  reads: 8.0 ms, 36 calls",
+                "  reducer: 0.5 ms",
+            ]
+        );
     }
 
     /// A program's creation time prints whole, as the reply carries it, so

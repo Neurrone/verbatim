@@ -306,14 +306,19 @@ pub struct Unsaid {
 impl Unsaid {
     /// What a job of `cause` that joined at `joined` and ran at `ran`
     /// hands speech, having had `answered` requests answered by worker jobs
-    /// that made `calls` calls, with the three times of their crossings, for
-    /// a test of what reads a path.
+    /// that made `calls` calls, with the three times of their crossings;
+    /// `unanswered` requests end with no answer after `unanswered_us`; and
+    /// having spent the four times given waiting for a reader to start, on
+    /// blocking work, sleeping and running other jobs, for a test of what
+    /// reads a path.
     #[cfg(feature = "sim")]
     #[must_use]
     pub fn fixture(
         cause: Cause,
         (joined, ran): (Time, Time),
         (answered, calls, (to, reads, back)): (u32, u32, (u64, u64, u64)),
+        (unanswered, unanswered_us): (u32, u64),
+        [starting_us, work_us, sleeping_us, running_others_us]: [u64; 4],
     ) -> Self {
         let asks = Asks {
             answered,
@@ -321,7 +326,12 @@ impl Unsaid {
             to_readers_us: to,
             reads_us: reads,
             from_readers_us: back,
-            ..Asks::default()
+            unanswered,
+            unanswered_us,
+            starting_us,
+            work_us,
+            sleeping_us,
+            running_others_us,
         };
         Self {
             cause,

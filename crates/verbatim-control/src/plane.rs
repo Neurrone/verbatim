@@ -25,7 +25,7 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_process::link::RootPort;
 
-use crate::protocol::OutpostStatus;
+use crate::protocol::{LatencyRecord, OutpostStatus};
 use verbatim_model::Pid;
 
 use pipe::{build_owner_only_security_descriptor, pipe_handle};
@@ -51,11 +51,6 @@ const STARTUP_HISTORY_LIMIT: usize = 1024;
 /// fault.
 pub const NO_RECORDER: &str =
     "the input recorder dump is not yet rebuilt; it returns with the logging and latency work";
-
-/// What the plane answers a request for latency records, until the logging
-/// and latency work rebuilds them: a feature not yet there, not a fault.
-pub const NO_LATENCY: &str =
-    "latency records are not yet rebuilt; they return with the logging and latency work";
 
 /// What a client reads when Core drops its request unanswered.
 pub const ABANDONED: &str = "Core dropped the request unanswered";
@@ -114,6 +109,23 @@ impl SynthName {
 impl std::fmt::Debug for SynthName {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("SynthName")
+    }
+}
+
+/// Reads the latest latency records, at most as many as asked for, newest
+/// first, as a `Latency` reply is written, on the plane's thread.
+pub struct LatencyReader(Box<dyn Fn(u32) -> Vec<LatencyRecord> + Send>);
+
+impl LatencyReader {
+    /// The reader `read`.
+    pub fn new(read: impl Fn(u32) -> Vec<LatencyRecord> + Send + 'static) -> Self {
+        Self(Box::new(read))
+    }
+}
+
+impl std::fmt::Debug for LatencyReader {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("LatencyReader")
     }
 }
 
@@ -211,6 +223,8 @@ impl ControlPlane {
                     life: Life::Serving,
                     core,
                     synth: Synth::NotStarted,
+                    // Nothing has played before speech hands over its own.
+                    latency: LatencyReader::new(|_| Vec::new()),
                 };
                 plane.accept(file);
                 plane.run();

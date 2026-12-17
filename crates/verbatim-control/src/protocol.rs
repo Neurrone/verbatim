@@ -20,7 +20,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
 pub use event::EventPlace;
-pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
+pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind, Tenths};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
     AncestryEntry, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry,
@@ -57,7 +57,10 @@ pub use state::{
 /// none, where version 7 read most as none, except in
 /// [`NodeDetails`](verbatim_model::NodeDetails), which leaves an empty field
 /// out by design. Its [`Frame::Event`] says which entry of Core's queue
-/// started running, where it carried an application's event.
+/// started running, where it carried an application's event. Its latency
+/// record is of a finished announcement that played, so it gives every
+/// moment, and its [`LatencyStageKind`] has fourteen more stages, where the
+/// time before the reducer went, four of them with a count of asks or calls.
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
@@ -109,9 +112,10 @@ pub enum Request {
         /// `shift+tab`.
         keys: Vec<String>,
     },
-    /// Asks for recent latency timelines.
+    /// Asks for the latency of recent announcements that finished and
+    /// played, of which Verbatim keeps the last 100.
     Latency {
-        /// At most this many timelines, newest first.
+        /// At most this many, the newest; 0 asks for none.
         last_n: u32,
     },
     /// Asks for a dump of the target application's accessibility tree from
@@ -276,7 +280,8 @@ pub enum ReplyPayload {
     Ok,
     /// Answer to [`Request::Status`].
     Status(StatusInfo),
-    /// Answer to [`Request::Latency`], newest first.
+    /// Answer to [`Request::Latency`], newest first; empty when nothing
+    /// has played.
     Latency(Vec<LatencyRecord>),
     /// Answer to [`Request::DumpTree`]: the walked tree, and whether it is
     /// incomplete.

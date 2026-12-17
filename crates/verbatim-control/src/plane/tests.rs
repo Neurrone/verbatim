@@ -19,6 +19,7 @@ use crate::protocol::ReplyPayload;
 use crate::protocol::Request;
 use crate::protocol::RequestEnvelope;
 use crate::protocol::StatusInfo;
+use crate::protocol::{LatencyStage, LatencyStageKind};
 use crate::protocol::{PROTOCOL_VERSION, read_message, write_message};
 
 /// How long a test waits for what it is owed before it fails.
@@ -423,33 +424,59 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
     }
 }
 
-/// What the plane answers itself, until the logging and latency work
-/// rebuilds what each needs: an error that says the feature is not yet
-/// rebuilt, so it does not read as a fault.
+/// What the plane answers a dump of the input recorder, until it is
+/// rebuilt: an error that says so, so it does not read as a fault.
 #[test]
-fn requests_not_built_are_answered_with_their_errors() {
+fn a_request_not_built_is_answered_with_its_error() {
     let rig = Rig::new();
     let mut client = rig.client();
-    let cases = [
-        (
-            Request::Latency { last_n: 3 },
-            "latency records are not yet rebuilt; they return with the logging and latency work",
-        ),
-        (
-            Request::DumpRecorder,
-            "the input recorder dump is not yet rebuilt; it returns with the logging and latency work",
-        ),
-    ];
-    for (id, (request, message)) in (2..).zip(cases) {
-        client.send(id, request);
-        assert_eq!(
-            client.frame(),
-            Frame::Error {
-                to: id,
-                message: message.into()
-            }
-        );
-    }
+    client.send(2, Request::DumpRecorder);
+    let message =
+        "the input recorder dump is not yet rebuilt; it returns with the logging and latency work";
+    assert_eq!(
+        client.frame(),
+        Frame::Error {
+            to: 2,
+            message: message.into()
+        }
+    );
+    rig.nothing_forwarded_before(&mut client, 100);
+}
+
+/// The latency records are read on the plane's own thread, as many as the
+/// client asks for, and nothing is forwarded to Core; before speech hands
+/// over their reader there are none.
+#[test]
+fn latency_is_answered_on_the_planes_thread() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    let record = LatencyRecord {
+        trace_id: "listener-1.1:7".parse().expect("a trace id"),
+        event_observed_at: Time(1),
+        speech_queued_at: Time(5),
+        audio_started_at: Time(9),
+        stages: vec![LatencyStage {
+            kind: LatencyStageKind::Reads { calls: 3 },
+            duration_us: 4,
+        }],
+    };
+    let reply = |to, records| Frame::Reply {
+        to,
+        payload: ReplyPayload::Latency(records),
+    };
+    client.send(2, Request::Latency { last_n: 3 });
+    assert_eq!(client.frame(), reply(2, Vec::new()));
+    let (read, reads) = mpsc::channel();
+    let given = record.clone();
+    let reader = LatencyReader::new(move |last_n| {
+        let _ = read.send((last_n, thread::current().name().map(str::to_owned)));
+        vec![given.clone()]
+    });
+    rig.plane.inbox().latency(reader).expect("posted");
+    client.send(3, Request::Latency { last_n: 3 });
+    assert_eq!(client.frame(), reply(3, vec![record]));
+    let on = Some("verbatim-control-plane".to_owned());
+    assert_eq!(reads.recv_timeout(BOUND), Ok((3, on)));
     rig.nothing_forwarded_before(&mut client, 100);
 }
 

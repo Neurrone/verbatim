@@ -58,6 +58,12 @@ version changed.
   queue, the front's request and the ids Core holds of each reader. The focus
   alone has its value, in the same JSON object as the fields every entry has;
   a client reads an ancestor's with `DumpTree`.
+- **`Latency`.** The last announcements that finished and played, newest
+  first, at most as many as asked for and at most 100. A record holds its
+  trace, three moments and its stages, and nothing of what was said. A
+  `LatencyStageKind` with a count of asks or calls carries it, and gives the
+  label and count that Core's log line shows too; `Tenths` shows a length of
+  time as both do.
 - **Keys.** No request injects a gesture into the keyboard hook's thread, so
   that the thread takes only keys
   (`books/dev/src/explanation/design/ownership.md`): a client presses a
@@ -108,9 +114,9 @@ version changed.
   `Forwarded` requests it hands Core through a `CoreSink`, each with its
   `Responder`, and `PlaneInbox`, where other threads post. It takes only a
   `Broadcast`, made by one constructor per broadcast frame, and answers
-  `PlaneGone` once the plane has ended. `NO_RECORDER` and `NO_LATENCY` are
-  what it answers until the logging and latency work rebuilds each feature,
-  and `ABANDONED` what a client reads when Core drops its request.
+  `PlaneGone` once the plane has ended. `NO_RECORDER` is what it answers
+  until the input recorder's dump is rebuilt, and `ABANDONED` what a client
+  reads when Core drops its request.
 - `send_keys` (public, used by the plane's `SendKeys` and by the agent's
   request of the same name) — `parse_combo` and `parse_all` (validating every
   entry against the shared key-name vocabulary before anything is injected)
@@ -159,7 +165,11 @@ waits in its bytes, and other connections go on. It fills `Status`'s active
 synthesizer from the `SynthName` speech posted once it started, as it writes
 the reply, and names none before then. An answer for a connection already
 closing is dropped with a debug line; one for a request the connection is not
-waiting on is a defect, logged.
+waiting on is a defect, logged. It answers `Latency` through the
+`LatencyReader` speech posted as it started, which copies the records out of
+the latency ledger under its lock
+([verbatim-core-shell](verbatim-core-shell.md), "The latency ledger"), and
+answers with none before then, when nothing has played.
 
 Core's thread only posts to it, never waits on it, and takes no lock: each
 frame is posted once, and the plane copies it to each subscriber's queue,

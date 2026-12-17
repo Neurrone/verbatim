@@ -124,8 +124,14 @@ fn cores_speech_frame_carries_its_keys_time() {
     let events = told();
     let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let asks = (0, 0, (0, 0, 0));
-    let path =
-        Unsaid::fixture(cause, (Time(5_000_100), Time(5_000_100)), asks).said(Time(5_000_200));
+    let path = Unsaid::fixture(
+        cause,
+        (Time(5_000_100), Time(5_000_100)),
+        asks,
+        (0, 0),
+        [0; 4],
+    )
+    .said(Time(5_000_200));
     events.ledger.said(CORES, path);
     let trace = trace(17);
     events.utterance_queued(CORES, trace, "hello", Instant::now());

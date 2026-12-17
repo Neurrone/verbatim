@@ -14,7 +14,7 @@ use verbatim_process::overlapped::{
 use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
 use super::{
-    ABANDONED, CoreSink, Forwarded, NO_LATENCY, NO_RECORDER, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
+    ABANDONED, CoreSink, Forwarded, LatencyReader, NO_RECORDER, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
     STARTUP_HISTORY_LIMIT, SynthName,
 };
 use crate::protocol::{
@@ -36,6 +36,7 @@ pub(super) struct Plane {
     pub(super) life: Life,
     pub(super) core: CoreSink,
     pub(super) synth: Synth,
+    pub(super) latency: LatencyReader,
 }
 
 /// Where the active synthesizer is read from.
@@ -306,6 +307,7 @@ impl Plane {
             ToPlane::Broadcast(Broadcast { frame, audience }) => self.broadcast(&frame, audience),
             ToPlane::Answer { ticket, answered } => self.answered(ticket, answered),
             ToPlane::Synthesizer(name) => self.synth = Synth::Started(name),
+            ToPlane::Latency(reader) => self.latency = reader,
             ToPlane::Finish => self.finish(),
         }
     }
@@ -549,8 +551,9 @@ impl Plane {
                 connection.session = Session::Answering { to };
                 Forwarded::OpenMenu(responder())
             }
-            Request::Latency { .. } => {
-                connection.send(&error(NO_LATENCY));
+            Request::Latency { last_n } => {
+                let records = (self.latency.0)(last_n);
+                connection.send(&reply(ReplyPayload::Latency(records)));
                 return;
             }
             Request::DumpRecorder => {

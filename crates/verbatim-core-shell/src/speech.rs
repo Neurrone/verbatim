@@ -220,6 +220,8 @@ impl Speech {
         }));
         let (posts, waiting) = queue;
         let synthesizer = plane.clone();
+        // Before anything can play. A plane gone means the process is ending.
+        let _ = plane.latency(ledger.reader());
         let (manager, token, settings_lane) = SpeechManager::new(SpeechManagerConfig {
             registry,
             initial_synth,

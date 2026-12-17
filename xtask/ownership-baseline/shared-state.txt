@@ -30,8 +30,9 @@ crates/verbatim-core-rewrite/src/machinery/reducer.rs 1
 # thread to end the process.
 crates/verbatim-core-shell/src/core_exit.rs 1
 # reason: the latency ledger's records, which Core's thread opens at each
-# Say and speech's callback threads complete; one lock over the one record
-# of each utterance, held for a short update, copies no fact
+# Say and speech's callback threads complete, and its last finished ones,
+# which the control plane's thread copies out to answer Latency; one lock
+# over the one record of each utterance, held for a short update or copy
 # (logging-latency design 4.4).
 crates/verbatim-core-shell/src/latency.rs 1
 # reason: the console-close handler runs on a thread Windows starts, with

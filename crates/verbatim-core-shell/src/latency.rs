@@ -10,11 +10,17 @@
 //! when the utterance ends first. An utterance that ends before its first
 //! frame writes none. A record leaves at its line or its end; past
 //! [`CAPACITY`] live records, the oldest leaves unwritten.
+//!
+//! With its line goes its [`LatencyRecord`], of the same stages and without
+//! its text; the last [`FINISHED`] are kept, for the control plane's
+//! `Latency` ([`Ledger::reader`]).
 
 use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use verbatim_control::plane::LatencyReader;
+use verbatim_control::protocol::{LatencyRecord, LatencyStage, LatencyStageKind as Kind, Tenths};
 use verbatim_core_rewrite::Path;
 use verbatim_input_windows::{LastKey, SeenKey};
 use verbatim_live::core_shell::door::run::Unplaced;
@@ -30,6 +36,9 @@ pub const CAPACITY: usize = 256;
 /// The most traces remembered as measured: far more than are still speaking
 /// when a later trace speaks.
 const MEASURED: usize = 256;
+
+/// The most finished records kept.
+pub const FINISHED: usize = 100;
 
 /// One utterance's record: its life is one value, each stage's stamps in
 /// the variant reached. It leaves the ledger at its line or its end.
@@ -71,7 +80,8 @@ struct Synthesis {
     to_mixer: Option<Time>,
 }
 
-/// The live records and the traces measured, each oldest first.
+/// The live records, the traces measured and the finished records, each
+/// oldest first.
 #[derive(Debug, Default)]
 struct Records {
     live: VecDeque<(UtteranceId, Record)>,
@@ -79,6 +89,8 @@ struct Records {
     /// later ones are not measured. Each reader numbers its own, so no order
     /// of their numbers tells which spoke first.
     measured: VecDeque<TraceId>,
+    /// The newest [`FINISHED`] utterances that played and had their line.
+    finished: VecDeque<LatencyRecord>,
 }
 
 /// The ledger: its records and the hook's last key.
@@ -339,16 +351,45 @@ impl Ledger {
         }
     }
 
+    /// The control plane's reader of the finished records.
+    #[must_use]
+    pub fn reader(self: &Arc<Self>) -> LatencyReader {
+        let ledger = Arc::clone(self);
+        LatencyReader::new(move |last_n| ledger.latest(last_n))
+    }
+
+    /// The last finished records, at most `last_n`, newest first, copied
+    /// out under the lock.
+    fn latest(&self, last_n: u32) -> Vec<LatencyRecord> {
+        let last_n = usize::try_from(last_n).unwrap_or(usize::MAX);
+        let records = self.records();
+        let newest = records.finished.iter().rev().take(last_n);
+        newest.cloned().collect()
+    }
+
+    /// Keeps `record` as the newest finished one; past [`FINISHED`], the
+    /// oldest leaves.
+    fn keep(&self, record: LatencyRecord) {
+        let mut records = self.records();
+        records.finished.push_back(record);
+        if records.finished.len() > FINISHED {
+            records.finished.pop_front();
+        }
+    }
+
     /// Writes `utterance`'s line, if it is playing, with the device clock's
-    /// time `heard_at` when there is one; its record leaves. The line is
-    /// made outside the lock.
+    /// time `heard_at` when there is one, and keeps its finished record; its
+    /// live one leaves. Both are made outside the lock.
     fn write(&self, utterance: UtteranceId, heard_at: Option<Time>) {
         let Some((heard, speech, played)) = self.take_playing(utterance) else {
             return;
         };
         let trace = heard.path.cause().trace();
-        match line(&heard, speech, played, heard_at) {
-            Ok(line) => (self.lines)(trace, &line),
+        match finish(&heard, speech, played, heard_at) {
+            Ok((line, record)) => {
+                (self.lines)(trace, &line);
+                self.keep(record);
+            }
             Err(backwards) => {
                 log::under(SpanKind::Speech, trace, || {
                     log::defect!(
@@ -383,58 +424,20 @@ fn find(live: &mut VecDeque<(UtteranceId, Record)>, utterance: UtteranceId) -> O
         .map(|(_, record)| record)
 }
 
-/// Microseconds as milliseconds to the nearest tenth, as the line shows
-/// them, exactly, with no cap.
-struct Ms(u64);
-
-impl fmt::Display for Ms {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Tenths, rounded half up: at most a hundredth of the clock's range
-        // and one more, so the sum is exact.
-        let tenths = (self.0 / 100).saturating_add(u64::from(self.0 % 100 >= 50));
-        write!(formatter, "{}.{}", tenths / 10, tenths % 10)
-    }
-}
-
-/// Microseconds, shown as milliseconds.
-const fn ms(us: u64) -> Ms {
-    Ms(us)
-}
-
-/// One stage of the line: its label, its time, and a count beside it.
-struct Stage {
-    label: &'static str,
-    us: u64,
-    count: Option<(u32, &'static str)>,
-}
-
-impl Stage {
-    const fn of(label: &'static str, us: u64) -> Self {
-        Self {
-            label,
-            us,
-            count: None,
-        }
-    }
-
-    const fn counted(label: &'static str, us: u64, count: u32, unit: &'static str) -> Self {
-        Self {
-            label,
-            us,
-            count: Some((count, unit)),
-        }
-    }
+/// A stage of `kind` that took `duration_us`.
+const fn stage(kind: Kind, duration_us: u64) -> LatencyStage {
+    LatencyStage { kind, duration_us }
 }
 
 /// The stages listed, joined as the line lists them.
-fn listed(stages: &[Stage]) -> String {
+fn listed(stages: &[LatencyStage]) -> String {
     let mut list = String::new();
     for (index, stage) in stages.iter().enumerate() {
         if index > 0 {
             list.push_str(", ");
         }
-        let _ = write!(list, "{} {}", stage.label, ms(stage.us));
-        if let Some((count, unit)) = stage.count {
+        let _ = write!(list, "{} {}", stage.kind.label(), Tenths(stage.duration_us));
+        if let Some((count, unit)) = stage.kind.count() {
             let _ = write!(list, " ({count} {unit})");
         }
     }
@@ -444,95 +447,65 @@ fn listed(stages: &[Stage]) -> String {
 /// The event side's stages, from the cause to speech's queue, each a
 /// difference of two stamps on the run's one clock
 /// (`docs/design/logging-latency.md`, section 4.2).
-fn event_stages(heard: &Heard) -> Result<Vec<Stage>, Backwards> {
+fn event_stages(heard: &Heard) -> Result<Vec<LatencyStage>, Backwards> {
     let path = &heard.path;
     let cause = path.cause();
     let stepped = cause.stepped();
     let mut stages = Vec::new();
     match cause.began() {
-        Began::Key(at) => stages.push(Stage::of("hook to Core", stepped.since(at)?)),
+        Began::Key(at) => stages.push(stage(Kind::HookToCore, stepped.since(at)?)),
         Began::Event { at, check } => {
-            let whole = stepped.since(at)?;
-            match check {
+            let sent = match check {
                 Check::Checked(worked) => {
-                    let to_core = whole.checked_sub(worked.took_us()).ok_or(Backwards {
-                        earlier: worked.ended(),
-                        later: stepped,
-                    })?;
-                    stages.push(Stage::of("reader to Core", to_core));
-                    let check = "the listener's check";
-                    stages.push(Stage::counted(
-                        check,
-                        worked.took_us(),
-                        worked.calls(),
-                        "calls",
-                    ));
+                    let calls = worked.calls();
+                    stages.push(stage(Kind::ListenerQueue, worked.began().since(at)?));
+                    stages.push(stage(Kind::ListenerCheck { calls }, worked.took_us()));
+                    worked.ended()
                 }
-                Check::Unchecked => stages.push(Stage::of("reader to Core", whole)),
-            }
+                Check::Unchecked => at,
+            };
+            stages.push(stage(Kind::ReaderToCore, stepped.since(sent)?));
         }
-        Began::Mark(at) => stages.push(Stage::of("mark to Core", stepped.since(at)?)),
+        Began::Mark(at) => stages.push(stage(Kind::MarkToCore, stepped.since(at)?)),
         Began::Core(_) => {}
     }
     let earlier = path.joined().since(stepped)?;
     if earlier > 0 {
-        stages.push(Stage::of("earlier in the trace", earlier));
+        stages.push(stage(Kind::EarlierInTrace, earlier));
     }
-    stages.push(Stage::of(
-        "waiting in Core's queue",
-        path.ran().since(path.joined())?,
-    ));
+    stages.push(stage(Kind::CoreQueue, path.ran().since(path.joined())?));
     let asks = path.asks()?;
     let mut waited: u64 = 0;
-    let mut wait = |stages: &mut Vec<Stage>, stage: Stage, present: bool| {
+    let mut wait = |kind: Kind, us: u64, present: bool| {
         if present {
-            waited = waited.saturating_add(stage.us);
-            stages.push(stage);
+            waited = waited.saturating_add(us);
+            stages.push(stage(kind, us));
         }
     };
     let starting = asks.starting_us();
-    wait(
-        &mut stages,
-        Stage::of("waiting for a reader to start", starting),
-        starting > 0,
-    );
-    let answered = asks.answered() > 0;
-    let to_readers = Stage::counted(
-        "to the readers",
-        asks.to_readers_us(),
-        asks.answered(),
-        "asks",
-    );
-    wait(&mut stages, to_readers, answered);
-    let reads = Stage::counted("reads", asks.reads_us(), asks.calls(), "calls");
-    wait(&mut stages, reads, answered);
-    let back = Stage::of("back from the readers", asks.from_readers_us());
-    wait(&mut stages, back, answered);
+    wait(Kind::ReaderStarting, starting, starting > 0);
+    let answered = asks.answered();
+    let to_readers = Kind::ToReaders { asks: answered };
+    wait(to_readers, asks.to_readers_us(), answered > 0);
+    let calls = asks.calls();
+    wait(Kind::Reads { calls }, asks.reads_us(), answered > 0);
+    wait(Kind::FromReaders, asks.from_readers_us(), answered > 0);
     let unanswered = asks.unanswered();
-    let never = Stage::counted(
-        "asks never answered",
-        asks.unanswered_us(),
-        unanswered,
-        "asks",
-    );
-    wait(&mut stages, never, unanswered > 0);
+    let never = Kind::AsksNeverAnswered { asks: unanswered };
+    wait(never, asks.unanswered_us(), unanswered > 0);
     let work = asks.work_us();
-    wait(&mut stages, Stage::of("blocking work", work), work > 0);
+    wait(Kind::BlockingWork, work, work > 0);
     let slept = asks.sleeping_us();
-    wait(&mut stages, Stage::of("sleeping", slept), slept > 0);
+    wait(Kind::Sleeping, slept, slept > 0);
     let others = asks.running_others_us();
-    wait(
-        &mut stages,
-        Stage::of("running other jobs", others),
-        others > 0,
-    );
+    wait(Kind::RunningOtherJobs, others, others > 0);
     let job = path.said().since(path.ran())?;
     let reducer = job.checked_sub(waited).ok_or(Backwards {
         earlier: path.said(),
         later: Time(path.ran().0.saturating_add(waited)),
     })?;
-    stages.push(Stage::of("reducer", reducer));
-    stages.push(Stage::of("to speech", heard.queued.since(path.said())?));
+    stages.push(stage(Kind::Reducer, reducer));
+    stages.push(stage(Kind::ToSpeech, heard.queued.since(path.said())?));
     Ok(stages)
 }
 
@@ -541,66 +514,77 @@ fn speech_stages(
     speech: Option<Synthesis>,
     played: Time,
     heard: Option<Time>,
-) -> Result<Vec<Stage>, Backwards> {
+) -> Result<Vec<LatencyStage>, Backwards> {
     let mut stages = Vec::new();
     if let Some(speech) = speech {
         match (speech.timing, speech.audio) {
-            (Some(timing), _) => {
-                stages.push(Stage::of("synthesizer request", timing.request_us));
-                stages.push(Stage::of("to the synthesizer host", timing.to_host_us));
-                stages.push(Stage::of("the host's first chunk", timing.first_chunk_us));
-                stages.push(Stage::of(
-                    "back from the synthesizer host",
-                    timing.return_us,
-                ));
+            (Some(timing), _) => stages.extend([
+                stage(Kind::SynthRequest, timing.request_us),
+                stage(Kind::ToHost, timing.to_host_us),
+                stage(Kind::HostFirstChunk, timing.first_chunk_us),
+                stage(Kind::HostReturn, timing.return_us),
+            ]),
+            (None, Some(audio)) => {
+                stages.push(stage(Kind::Synthesis, audio.since(speech.began)?));
             }
-            (None, Some(audio)) => stages.push(Stage::of("synthesis", audio.since(speech.began)?)),
             (None, None) => {}
         }
         if let (Some(audio), Some(to_mixer)) = (speech.audio, speech.to_mixer) {
-            stages.push(Stage::of("leading silence", to_mixer.since(audio)?));
+            stages.push(stage(Kind::LeadingSilence, to_mixer.since(audio)?));
         }
         if let Some(to_mixer) = speech.to_mixer {
-            stages.push(Stage::of("mixer and device", played.since(to_mixer)?));
+            stages.push(stage(Kind::MixerAndDevice, played.since(to_mixer)?));
         }
     }
     if let Some(heard) = heard {
-        stages.push(Stage::of("device clock", heard.since(played)?));
+        stages.push(stage(Kind::DeviceClock, heard.since(played)?));
     }
     Ok(stages)
 }
 
-/// The utterance's line, or the two stamps out of order that leave it
-/// none.
-fn line(
+/// The utterance's line and its record, of the same stages, or the two
+/// stamps out of order that leave it neither.
+fn finish(
     heard: &Heard,
     speech: Option<Synthesis>,
     played: Time,
     heard_at: Option<Time>,
-) -> Result<String, Backwards> {
-    let began = heard.path.cause().began().at();
+) -> Result<(String, LatencyRecord), Backwards> {
+    let cause = heard.path.cause();
+    let began = cause.began().at();
     let event_side = heard.queued.since(began)?;
     let started = speech.map_or(heard.queued, |speech| speech.began);
     let waited = started.since(heard.queued)?;
     let speech_side = played.since(started)?;
-    let events = listed(&event_stages(heard)?);
-    let sounds = listed(&speech_stages(speech, played, heard_at)?);
+    let mut stages = event_stages(heard)?;
+    let sounds = speech_stages(speech, played, heard_at)?;
     let last_key = match heard.last_key {
         SeenKey::Pressed { at, typed } if at <= heard.queued => {
             let kind = if typed { "typed text" } else { "typed nothing" };
-            let from = ms(heard.queued.since(at)?);
+            let from = Tenths(heard.queued.since(at)?);
             format!(" From the last key to speech {from}, a key that {kind}.")
         }
         SeenKey::Pressed { .. } | SeenKey::NoneYet => String::new(),
     };
-    Ok(format!(
-        "{} ms for {:?}: {} ms to speech and {} ms to sound, not counting {} ms waiting behind earlier speech. Event: {events}. Speech: {sounds}.{last_key}",
-        ms(event_side.saturating_add(speech_side)),
+    let line = format!(
+        "{} ms for {:?}: {} ms to speech and {} ms to sound, not counting {} ms waiting behind earlier speech. Event: {}. Speech: {}.{last_key}",
+        Tenths(event_side.saturating_add(speech_side)),
         heard.text,
-        ms(event_side),
-        ms(speech_side),
-        ms(waited),
-    ))
+        Tenths(event_side),
+        Tenths(speech_side),
+        Tenths(waited),
+        listed(&stages),
+        listed(&sounds),
+    );
+    stages.extend(sounds);
+    let record = LatencyRecord {
+        trace_id: cause.trace(),
+        event_observed_at: began,
+        speech_queued_at: heard.queued,
+        audio_started_at: played,
+        stages,
+    };
+    Ok((line, record))
 }
 
 #[cfg(test)]

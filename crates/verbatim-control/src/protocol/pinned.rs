@@ -302,21 +302,20 @@ fn every_reply_is_pinned() {
                 LatencyRecord {
                     trace_id: trace(),
                     event_observed_at: Time(1),
-                    speech_queued_at: Some(Time(2)),
-                    audio_started_at: Some(Time(3)),
-                    stages: vec![LatencyStage {
-                        kind: LatencyStageKind::Reducer,
-                        duration_us: 4,
-                    }],
+                    speech_queued_at: Time(2),
+                    audio_started_at: Time(3),
+                    stages: vec![
+                        LatencyStage {
+                            kind: LatencyStageKind::Reads { calls: 5 },
+                            duration_us: 6,
+                        },
+                        LatencyStage {
+                            kind: LatencyStageKind::Reducer,
+                            duration_us: 4,
+                        },
+                    ],
                 },
-                LatencyRecord {
-                    trace_id: trace(),
-                    event_observed_at: Time(1),
-                    speech_queued_at: None,
-                    audio_started_at: None,
-                    stages: Vec::new(),
-                },
-            ]) => r#"{"Latency":[{"trace_id":"listener-1.2:481","event_observed_at":1,"speech_queued_at":2,"audio_started_at":3,"stages":[{"kind":"Reducer","duration_us":4}]},{"trace_id":"listener-1.2:481","event_observed_at":1,"speech_queued_at":null,"audio_started_at":null,"stages":[]}]}"#,
+            ]) => r#"{"Latency":[{"trace_id":"listener-1.2:481","event_observed_at":1,"speech_queued_at":2,"audio_started_at":3,"stages":[{"kind":{"Reads":{"calls":5}},"duration_us":6},{"kind":"Reducer","duration_us":4}]}]}"#,
         ],
         ReplyPayload::DumpTree { .. } => [
             ReplyPayload::DumpTree { root, truncated: true, locations: false } => r#"{"DumpTree":{"root":{"role":{"Ok":"Button"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":null,"top_level_client":false},"children":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":"about","keyboard_shortcut":"Alt+O","position_in_set":5,"set_size":6,"level":7,"rect":{"left":-1,"top":2,"width":3,"height":4},"top_level_client":true,"class_name":"Button","cell":{"row":8,"column":9,"table":10},"table_counts":{"rows":11,"columns":12},"parent_automation_id":"parent","window":13,"above_boundary":true,"desktop_window":true,"uia_layout":true,"described":true},"children":[]}]},"truncated":true,"locations":false}}"#,
@@ -536,6 +535,28 @@ fn every_latency_stage_is_pinned() {
     use LatencyStageKind as Kind;
     pinned!(Kind:
         Kind::HookToCore => [Kind::HookToCore => r#""HookToCore""#],
+        Kind::ListenerQueue => [Kind::ListenerQueue => r#""ListenerQueue""#],
+        Kind::ListenerCheck { .. } => [
+            Kind::ListenerCheck { calls: 2 } => r#"{"ListenerCheck":{"calls":2}}"#,
+        ],
+        Kind::ReaderToCore => [Kind::ReaderToCore => r#""ReaderToCore""#],
+        Kind::MarkToCore => [Kind::MarkToCore => r#""MarkToCore""#],
+        Kind::EarlierInTrace => [Kind::EarlierInTrace => r#""EarlierInTrace""#],
+        Kind::CoreQueue => [Kind::CoreQueue => r#""CoreQueue""#],
+        Kind::ReaderStarting => [Kind::ReaderStarting => r#""ReaderStarting""#],
+        Kind::ToReaders { .. } => [
+            Kind::ToReaders { asks: 2 } => r#"{"ToReaders":{"asks":2}}"#,
+        ],
+        Kind::Reads { .. } => [
+            Kind::Reads { calls: 2 } => r#"{"Reads":{"calls":2}}"#,
+        ],
+        Kind::FromReaders => [Kind::FromReaders => r#""FromReaders""#],
+        Kind::AsksNeverAnswered { .. } => [
+            Kind::AsksNeverAnswered { asks: 2 } => r#"{"AsksNeverAnswered":{"asks":2}}"#,
+        ],
+        Kind::BlockingWork => [Kind::BlockingWork => r#""BlockingWork""#],
+        Kind::Sleeping => [Kind::Sleeping => r#""Sleeping""#],
+        Kind::RunningOtherJobs => [Kind::RunningOtherJobs => r#""RunningOtherJobs""#],
         Kind::Reducer => [Kind::Reducer => r#""Reducer""#],
         Kind::ToSpeech => [Kind::ToSpeech => r#""ToSpeech""#],
         Kind::Synthesis => [Kind::Synthesis => r#""Synthesis""#],

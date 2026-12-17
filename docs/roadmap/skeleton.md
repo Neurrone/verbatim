@@ -27,7 +27,7 @@ Each step comes before what is built on it, and everything that changes what a r
 2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
 3. The typed protocol: the focus ancestry as site 1. Done.
 4. Tells and logging: `SpeechMark`, `Cached`, logging's spans and the one trace id. Done.
-5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id, then part B of "Logging and latency": the fourteen latency stages in control protocol version 8 and `Latency`.
+5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id, then part B of "Logging and latency": the fourteen latency stages in control protocol version 8 and `Latency`. Done.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
 8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret watches; then the scenarios recorded, and their replay in CI.
@@ -85,7 +85,7 @@ Each step comes before what is built on it, and everything that changes what a r
 
 ### Logging and latency
 
-- [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B, approved, is left: the fourteen new latency stages in control protocol version 8, and `Latency` answered by the control connection's own thread, which the control plane answers as not yet rebuilt.
+- [x] Logging and latency ([its design](../design/logging-latency.md)), with the fourteen new latency stages in control protocol version 8 and `Latency` answered by the control connection's own thread. Built (Claude, 2026-12-18).
  - [x] Logging on `tracing-appender`, with one file for the guardian, Core and the recording process; a run whose logs lost lines or were not closed fails end to end (sections 3.3, 3.4 and 3.6). Built (Claude, 2026-12-17).
  - [x] The trace in spans (section 3.7). Built (Claude, 2026-12-17).
  - [x] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7). Built (Claude, 2026-12-17).

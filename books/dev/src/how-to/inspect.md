@@ -91,11 +91,14 @@ The subcommands:
   interactive desktop to land anywhere (see [Troubleshooting](troubleshooting.md)). It
   passes through Verbatim's keyboard hook like typed keys, so each key-down
   cancels speech, and a lone `shift` pauses or resumes it.
-- `latency --last N` prints the N most recent end-to-end latency timelines
-  (default 10), newest first: event-observed time, and the millisecond
-  deltas to speech-queued and audio-started when each is known, then one
-  indented line per stage the timeline passed, the stages the log line
-  below names. To compare a UIA application's
+- `latency --last N` prints the latency of the N most recent announcements
+  that finished and played (default 10, at most the last 100), newest first:
+  the trace, when it began, and the milliseconds from then to the speech
+  queued and to the audio started, then one indented line per stage it
+  passed, such as `reads: 8.0 ms, 36 calls`. The stages are those of the log
+  line below, whatever level the log is at, and the text spoken is not kept:
+  find it in the log by the trace. The time to the audio started includes any
+  wait behind earlier speech, which the log line gives apart. To compare a UIA application's
   focus reads with and without remote operations, set
   `remote_operations = false` under `[uia]` in `settings.toml` next to
   `verbatim.exe` and restart Verbatim: its outposts then read every UIA
@@ -113,17 +116,32 @@ sits beside the speech it measures; and when playback stopped first, or
 the clock could not be read, when the utterance ends.
 For example:
 
-`12.3 ms for "Voice combo box English (Great Britain) collapsed Alt+v": 9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier speech. Event: reducer 0.0, to speech 0.1. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0.`
+`12.3 ms for "Voice combo box English (Great Britain) collapsed Alt+v": 9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0.`
 
 The total is everything from the key or the reader's observing the event
 to the audio engine taking the first sample, except time spent waiting
 behind earlier speech, which is reported separately. The stages, in
 milliseconds:
 
-- Hook to Core: for a caret key, from the keyboard hook seeing the key to
-  the reducer having handled it and asked the outpost for the caret.
-- Reducer, to speech: the reducer, and the hand-off to the speech
-  manager.
+- Hook to Core: for a key, from the keyboard hook seeing it to Core taking
+  it.
+- Waiting in the listener's queue, the listener's check, reader to Core: for
+  an application's event, from the listener receiving it to a worker taking
+  it, the worker's check with its calls into the application, and from there
+  to Core taking it. An event no worker checked has only the last, from the
+  reader receiving it.
+- Mark to Core: for speech that goes on from a mark, from the mark to Core
+  taking it.
+- Earlier in the trace: for speech said by a job that an earlier one queued,
+  the time until it was queued.
+- Waiting in Core's queue: until the saying job ran.
+- Waiting for a reader to start, to the readers, reads, back from the
+  readers: the job's requests, with how many were answered and the calls
+  into applications they took.
+- Asks never answered, blocking work, sleeping, running other jobs: the
+  job's other waits.
+- Reducer, to speech: the saying job's own work, and the hand-off to the
+  speech manager.
 - Synthesis: from synthesis starting to the synthesizer's first audio,
   for a synthesizer in Verbatim's own process. A synthesizer host's is
   split in four: synthesizer request (the driver asked to speak until its

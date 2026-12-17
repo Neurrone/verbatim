@@ -288,18 +288,24 @@ handing the time it read once for its event (the queue's is the speech
 frame's too, and the device clock's comes from the callback's own
 `Instant`). A record's life is one value, `Said`, `Queued`, `Started`,
 then `Playing`, each stage's stamps held in the variant reached; it
-leaves at its line or its end. An utterance of a trace no greater than
-the newest measured is `Unmeasured`, so a trace has one line, for its
+leaves at its line or its end. An utterance of a trace already
+measured is `Unmeasured`, so a trace has one line, for its
 first utterance said. The ledger keeps at most 256 live records, the
 oldest leaving unwritten past that. The line is formatted outside the
 lock.
+
+With the line is made the control protocol's `LatencyRecord`, from the one
+list of stages and without the text spoken. The ledger keeps the last 100,
+and `Ledger::reader` gives the control plane's thread the way to copy them
+out under the lock, which answers `Latency` without Core's thread.
 
 One line per trace, written by `latency!` with its trace, when
 the device's clock passes the first frame, or, with no clock, when the
 device takes it, or when the utterance ends first; an utterance that ends
 before its first frame writes none. Its opening sentence gives the total,
 the time to speech and to sound and the wait behind earlier speech; the
-event's stages come from the path (the cause, the queue, each ask's
+event's stages come from the path (the cause, with the listener's queue and
+check, Core's queue, each ask's
 crossings and calls, blocking work and running other jobs, the reducer
 and the hand to speech), the speech stages from the callbacks; it closes
 with the time from the last key (`LastKey`, which the hook writes and

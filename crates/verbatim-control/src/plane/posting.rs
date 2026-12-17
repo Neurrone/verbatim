@@ -6,7 +6,7 @@ use verbatim_process::link::{Inbox, Unposted};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
-use super::{CoreStatus, SynthName};
+use super::{CoreStatus, LatencyReader, SynthName};
 use crate::protocol::{EventPlace, Frame, ReplyPayload};
 
 /// Core's answer to a forwarded request.
@@ -191,6 +191,8 @@ pub(super) enum ToPlane {
     },
     /// Speech has started: the plane reads the active synthesizer from it.
     Synthesizer(SynthName),
+    /// Speech is starting: the plane reads the latency records with it.
+    Latency(LatencyReader),
     Finish,
 }
 
@@ -223,6 +225,16 @@ impl PlaneInbox {
     /// The plane's thread is gone, or its port refused the wake.
     pub fn synthesizer(&self, name: SynthName) -> Result<(), PlaneGone> {
         self.send("the synthesizer", ToPlane::Synthesizer(name))
+    }
+
+    /// Hands the plane the latency records' reader, before anything is
+    /// said; until then a `Latency` reply is empty.
+    ///
+    /// # Errors
+    ///
+    /// The plane's thread is gone, or its port refused the wake.
+    pub fn latency(&self, reader: LatencyReader) -> Result<(), PlaneGone> {
+        self.send("the latency records' reader", ToPlane::Latency(reader))
     }
 
     fn send(&self, what: &str, item: ToPlane) -> Result<(), PlaneGone> {
