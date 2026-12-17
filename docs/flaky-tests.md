@@ -17,12 +17,6 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: not yet known. NVDA's log is not at debug level and shows only a 0.5 s freeze 30 s earlier, so which event made NVDA say the title again is not shown.
 - Fix: none yet. A recurrence in a reference run is read with NVDA's log at debug level.
 
-## Unit tests whose time limits run out on GitHub's runner
-
-- Two unit tests in the `ci` job on GitHub's runner (run 46021822336, 2026-11-27, at 66f9d541): verbatim-agent `diagnostics::tests::a_blocked_process_s_dump_holds_each_thread_s_stack_and_not_its_memory` (its wait ended `TimedOut` where `Signalled` was expected) and verbatim-synth-host `a_cancelled_utterance_ends_without_the_hosts_answer_and_the_host_carries_on` ("the synthesizer host sent nothing for 10s").
-  - Cause: both are time limits run out on a stalled runner; neither test touches the change pushed. The `ci` job records no machine load, and it does not stop the Storage Service, which only the e2e job does.
-  - Fix: the `ci` and `ci-arm64` jobs stop the Storage Service too.
-
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.

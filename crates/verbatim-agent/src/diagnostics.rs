@@ -333,12 +333,18 @@ mod tests {
     /// (`ThreadListStream`), each with its registers and the bytes of its
     /// stack, and its modules (`ModuleListStream`), by which a debugger
     /// finds their symbols; and it holds no stream of the process's whole
-    /// memory (`Memory64ListStream`), so it stays small.
+    /// memory (`Memory64ListStream`), so it stays small. A thread that ends
+    /// after the dump lists it and before the dump reads it, as PowerShell's
+    /// runtime ends some of its own, has no stack left to read, and the dump
+    /// says it has exited (`MINIDUMP_THREAD_INFO_EXITED_THREAD` in
+    /// `ThreadInfoListStream`).
     #[test]
     fn a_blocked_process_s_dump_holds_each_thread_s_stack_and_not_its_memory() {
         const THREAD_LIST: u32 = 3;
         const MODULE_LIST: u32 = 4;
         const MEMORY_64_LIST: u32 = 9;
+        const THREAD_INFO_LIST: u32 = 17;
+        const EXITED_THREAD: u32 = 4;
         let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
         let _launching = process::LAUNCHING
             .read()
@@ -384,19 +390,37 @@ mod tests {
         assert!(stream(MODULE_LIST).is_some(), "the modules are listed");
         assert_eq!(stream(MEMORY_64_LIST), None, "no stream of all memory");
         let &(_, threads) = stream(THREAD_LIST).expect("the threads are listed");
-        let count = u32_at(&dump, threads) as usize;
-        assert!(count > 0, "at least its first thread");
-        // A thread's entry is 48 bytes: its stack's size is at byte 32
-        // and its registers' at byte 40.
-        let without: Vec<u32> = (0..count)
-            .map(|index| threads + 4 + index * 48)
-            .filter(|&entry| u32_at(&dump, entry + 32) == 0 || u32_at(&dump, entry + 40) == 0)
+        // The thread information's header: its size, an entry's size and
+        // the count; an entry begins with the thread's id and its flags.
+        let &(_, info) = stream(THREAD_INFO_LIST).expect("the threads' information");
+        let exited: Vec<u32> = (0..u32_at(&dump, info + 8) as usize)
+            .map(|index| {
+                info + u32_at(&dump, info) as usize + index * u32_at(&dump, info + 4) as usize
+            })
+            .filter(|&entry| u32_at(&dump, entry + 4) & EXITED_THREAD != 0)
             .map(|entry| u32_at(&dump, entry))
             .collect();
-        assert_eq!(
-            without,
-            Vec::<u32>::new(),
-            "threads with no stack or registers"
+        // A thread's entry is 48 bytes: its id, its stack's size at byte 32
+        // and its registers' at byte 40.
+        let running: Vec<(u32, u32, u32)> = (0..u32_at(&dump, threads) as usize)
+            .map(|index| threads + 4 + index * 48)
+            .map(|entry| {
+                (
+                    u32_at(&dump, entry),
+                    u32_at(&dump, entry + 32),
+                    u32_at(&dump, entry + 40),
+                )
+            })
+            .filter(|(thread, _, _)| !exited.contains(thread))
+            .collect();
+        assert!(!running.is_empty(), "at least the blocked thread");
+        let without: Vec<_> = running
+            .iter()
+            .filter(|(_, stack, registers)| *stack == 0 || *registers == 0)
+            .collect();
+        assert!(
+            without.is_empty(),
+            "running threads with no stack or registers, as id, stack's size and registers' size: {without:?}"
         );
     }
 }
