@@ -467,8 +467,9 @@ before the list runs and stays fixed while the default writes `Reported`.
 A told change is made from the values its tell carries, with no read. A told
 range value is the value only when no value is told with it and the tell
 says the control has no Value pattern, rounded half to even as NVDA's UIA
-`_get_value` writes it, and otherwise leaves what was known of the value; a carried value of the wrong type is
-logged as `Decision::Unusable` and leaves what was known of the property.
+`_get_value` writes it, and otherwise leaves what was known of the value. Every carried value is of its
+property's type: a message holding one that is not does not decode, so the
+whole of it is logged as `Decision::Malformed`, a defect, and dropped.
 The default handlers (`features/announcement/default.rs`) are ordinary
 entries that answer `Pass`.
 
@@ -773,8 +774,8 @@ new launch's, `Leaving::Replaced`. Every child not launching is closed,
 none is run again, and the same step ends with `Effect::SendKeys` of what
 the unsent keys give at exit (`UnsentKeys::exit`, the release of each key they
 leave down) and then, for a quit, `Effect::StopAllSpeech` and
-`Effect::Exit(Leaving::Quit)`, NVDA's cut before its exit sound (`core.py`
-1138 to 1145), or for a replacement `Effect::Exit(Leaving::Replaced)`, since
+`Effect::Exit(Leaving::Quit, trace)`, NVDA's cut before its exit sound (`core.py`
+1138 to 1145), or for a replacement `Effect::Exit(Leaving::Replaced, trace)`, since
 the new launch plays its own start sound (`docs/parity/system.md`,
 "Replacing a running instance"). The records of the quit (`Lifetime`,
 `quit`, `exit_rule`) are in `machinery/reducer.rs`. A second quit does

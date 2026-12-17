@@ -141,11 +141,12 @@ fn subscribe_speech(
 }
 
 /// Negotiates the protocol version for a connection: the lower of what the
-/// client offers and what this build speaks. Every version but the third
-/// only adds fields, which an older peer ignores and a newer one reads as
-/// empty, so the server speaks the same vocabulary whatever the client
-/// offers; the third removed a request, and an older client that sends
-/// it has its connection closed, as for any malformed request.
+/// client offers and what this build speaks. The number is all that
+/// changes: the server speaks its own version's vocabulary whatever the
+/// client offers. A client of version 7 is told 7, and cannot decode a frame
+/// that holds a trace id, which is text from version 8 and was a number. A
+/// client that sends a request a later version removed has its connection
+/// closed, as for any malformed request.
 pub(crate) fn negotiate_protocol_version(client_version: u32) -> u32 {
     client_version.min(PROTOCOL_VERSION)
 }

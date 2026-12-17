@@ -593,14 +593,6 @@ pub fn hooked_tell<A: WindowsApi + ClockApi>(
         return None;
     }
     let (told, ids) = kept?;
-    log::debug!(
-        Category::Events,
-        event = format_args!("{event:#06x}"),
-        hwnd = window,
-        id_object = ids.object,
-        id_child = child,
-        "WinEvent received"
-    );
     Some(WinEventTell {
         event: told,
         ids,

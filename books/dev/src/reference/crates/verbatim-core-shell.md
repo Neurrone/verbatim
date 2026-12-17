@@ -314,7 +314,7 @@ trace, or on one of its own, and logs nothing.
 
 `Effect::ShowMenu`, Verbatim+V's, posts the GUI `show` with
 `Placement::CentreOfDesktop`, NVDA's placement; a post the GUI refuses,
-once its loop has ended, is logged as a warning. `Effect::Exit(Leaving)`
+once its loop has ended, is logged as a warning. `Effect::Exit(Leaving, TraceId)`
 runs `CoreShell::exit`, which never returns, in this order: `exiting` is
 set, so the guardian judges only its exiting limit; one deadline is
 fixed, `EXIT_LIMIT`, 2 seconds from now; the GUI is asked to end; for

@@ -2278,7 +2278,6 @@ dependencies = [
 name = "verbatim-ia2"
 version = "0.1.0"
 dependencies = [
- "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-win32",

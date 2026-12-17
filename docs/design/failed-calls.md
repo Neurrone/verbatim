@@ -217,7 +217,7 @@ and the shell's inputs to Core's reducer (`Input` in `crates/verbatim-core-rewri
 ### Logging as it exists
 
 - `verbatim-reader-rules-rewrite`, whose code runs on the workers and the callback threads, logs through [verbatim-log](../../books/dev/src/reference/crates/verbatim-log.md), a defect with `defect!`.
-- The roots log through `Effect::Log(&'static str)` and `Effect::Defect(&'static str)` (`crates/verbatim-reader-rules-rewrite/src/reader.rs`), which the shell writes with `handled!` and `defect!` (`logged` and `defect` in `crates/verbatim-live/src/reader/shell.rs`); these carry no value.
+- The roots log through `Effect::Log(Option<TraceId>, &'static str)` and `Effect::Defect(Option<TraceId>, &'static str)` (`crates/verbatim-reader-rules-rewrite/src/reader.rs`), which the shell writes with `handled!` and `defect!` (`logged` and `defect` in `crates/verbatim-live/src/reader/shell.rs`); these carry the trace of the work and no value.
 - Core logs through `Decision` (`Effect::Log` in `reducer/inputs.rs`, with the trace it is about, and `Decision` in `reducer/decisions.rs`); `GaveUp` carries the job's failure by `Debug`.
 - Workers already log (`worker.rs` 115); logging and latency (`docs/design/logging-latency.md` 3.2) puts every failed call a taker handles and Core's decisions at `debug`, keeping `warn` for Verbatim's own non-routine failures, and routes every thread's lines through one writer (3.4) without changing call sites.
 

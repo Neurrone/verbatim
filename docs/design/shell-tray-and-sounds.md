@@ -60,7 +60,7 @@ Entries: the menu's Exit (`menu_chosen`, `crates/verbatim-gui/src/gui_core.rs`, 
 |---|---|---|
 | `replaced` read from the replacing event | no exit sound when replaced (parity, system.md 12) | `Leaving::Replaced` from the guardian's `stop_replaced` (section 4.2) |
 | The menu's Exit, the control plane's `Quit` | the exit sound at a quit | `Leaving::Quit` from each quit source, the guardian's `stop_quit` among them (section 4.2) |
-| `StopSpeech` then the exit sound | NVDA's order: speech ended, then `exit.wav` played synchronously (`nvda/source/core.py` 1138 to 1145) | `StopAllSpeech` then `Exit(Farewell::ExitSound)` (section 4.2) |
+| `StopSpeech` then the exit sound | NVDA's order: speech ended, then `exit.wav` played synchronously (`nvda/source/core.py` 1138 to 1145) | `StopAllSpeech` then `Exit(Leaving::Quit, trace)` (section 4.2) |
 | `SrState.exiting`: no input after `Exiting` does anything, so nothing is said after the exit sound (legacy:old/verbatim-core/src/state.rs 562 to 565) | `verbatim_lifecycle`'s "the exit sound is the last thing played" | by construction: applying `Effect::Exit` never returns (section 4.2) |
 | The wait for the sound, bounded by 2 seconds, with a warning when it is not heard and an info line when replaced | the sound heard before the process ends | the same bound and lines, in `CoreShell::exit` (section 4.2) |
 | `Frame::Sound { indication: "exit" }` | `Scenario::send_keys_exiting`'s `expect_last_at_the_end("sound: exit")` (`crates/verbatim-e2e/src/scenario/keys.rs`) | the same frame, written before the plane finishes (section 4.2) |
@@ -131,17 +131,17 @@ The reducer:
 
 - `ControlInput::Quit` is replaced by `Input::Quit(Leaving)`, with `enum Leaving { Quit, Replaced }`. Reason: two of the four quit sources are not the control plane, and the replacement must be told apart, so the input names how Core leaves.
 - `Lifetime` (`harness.rs` 307 to 317) becomes `Running`, `Quitting(Leaving)`, `Exiting`, and moves with `quit`, `quitting` and `exit_rule` from `machinery/harness.rs` to `machinery/reducer.rs` beside `Readiness`. Reason: the quit is no longer only the harness's request. A second quit while not `Running` does nothing, as now.
-- The exit rule, at the end of the step that quits, as now: the keys Windows has down named for release (`SendKeys`, as built), then for `Leaving::Quit` `Effect::StopAllSpeech` followed by `Effect::Exit(Farewell::ExitSound)`, and for `Leaving::Replaced` `Effect::Exit(Farewell::Silent)` alone. `enum Farewell { ExitSound, Silent }`. Reason: the reducer decides what is heard; a replaced Verbatim plays nothing (system.md 12).
+- The exit rule, at the end of the step that quits, as now: the keys Windows has down named for release (`SendKeys`, as built), then for `Leaving::Quit` `Effect::StopAllSpeech` followed by `Effect::Exit(Leaving::Quit, trace)`, and for `Leaving::Replaced` `Effect::Exit(Leaving::Replaced, trace)` alone. Reason: the reducer decides what is heard; a replaced Verbatim plays nothing (system.md 12).
 
 Core's shell:
 
 - Each quit source is taken between turns, the keyboard hook stopped first, as built for two of them (`CoreShell::take` and `CoreShell::control` in `shell.rs`): `Item::Stop(Stop::Quit)` and `Control::Quit` become `Input::Quit(Leaving::Quit)`; `Item::Stop(Stop::Replaced)` becomes `Input::Quit(Leaving::Replaced)`; the new `Item::Quit`, which the menu's Exit posts, becomes `Input::Quit(Leaving::Quit)`.
-- `CoreShell::exit(farewell)`, which never returns, does in order:
+- `CoreShell::exit(leaving, trace)`, which never returns, does in order:
   1. sets `exiting` for the guardian, as now, so the guardian moves to `Stopping` and judges only the exiting limit;
   2. runs the test fault at exit, as now;
   3. fixes one deadline, `EXIT_LIMIT`, 2 seconds from now, the old app's bound for the exit sound;
   4. asks the GUI to end (`MenuHandle::end`, section 4.3), which removes the tray icon and ends any open menu, and takes its `Ending`;
-  5. for `Farewell::ExitSound`, plays the exit sound with `SpeechManager::play_earcon_heard` and waits on its `EarconHeard` until the deadline, logging a warning when it is not heard; for `Farewell::Silent`, logs that Core is replaced and plays nothing;
+  5. for `Leaving::Quit`, plays the exit sound with `SpeechManager::play_earcon_heard` and waits on its `EarconHeard` until the deadline, logging a warning when it is not heard; for `Leaving::Replaced`, logs that Core is replaced and plays nothing;
   6. waits on the `Ending` until the same deadline, logging a warning when the GUI has not ended;
   7. finishes the control plane within `PLANE_FINISH`, as now, so the `sound: exit` frame is written;
   8. once the logging and recording builds land, `log::finish(recorder::quit())`, which writes the recording log's `stopped` line and drains the log's writer, on Core's thread as Core's deliberate end (`docs/design/logging-latency.md` 3.4, line 151; `docs/design/recording.md` 8.2, line 721); until then nothing;
@@ -172,8 +172,8 @@ Reason for the order: the GUI's quit needs Core's inbox, which Core's thread mak
 
 `Attached` (`shell/devices.rs`) holds the `MenuHandle`. The `Devices` trait gains:
 
-- `play(&mut self, earcon)`, today's `play_earcon`, called once, for the start sound;
-- `farewell(&mut self, until) -> Heard`, the exit sound played and waited for (`Heard` or `NotHeard`);
+- `play(&mut self, earcon, trace)`, today's `play_earcon`, for each `Effect::Play`, the start sound's and an error's;
+- `farewell(&mut self, trace, until) -> Heard`, the exit sound played and waited for (`Heard` or `NotHeard`);
 - `show_menu(&self, Placement) -> Posted` and `end_menu(&self) -> Ending`.
 
 `speak` takes `&mut self`, since playing an earcon takes the pipeline's `SpeakToken` mutably (`manager.rs`). `Detached`, the test devices, logs the earcon it drops as it logs a dropped speech effect (`Detached::speak` in `shell/devices.rs`), hears the exit sound at once and answers every menu post `Ended`.
@@ -222,12 +222,12 @@ A panic on the GUI thread is already Core's restart path: Core's panic hook runs
 
 `crates/verbatim-core-rewrite`:
 
-- `src/machinery/reducer.rs`: `Input::Quit(Leaving)`; `Leaving`; `Farewell`; `Effect::ShowMenu`, `Effect::Exit(Farewell)`; `Lifetime`, `quit`, `quitting` and `exit_rule` moved here from `harness.rs`, with `Quitting(Leaving)`; the step's match takes `Input::Quit`.
+- `src/machinery/reducer.rs`: `Input::Quit(Leaving)`; `Leaving`; `Effect::ShowMenu`, `Effect::Exit(Leaving, TraceId)`; `Lifetime`, `quit`, `quitting` and `exit_rule` moved here from `harness.rs`, with `Quitting(Leaving)`; the step's match takes `Input::Quit`.
 - `src/machinery/harness.rs`: `ControlInput::Quit` and the moved items removed.
 - `src/machinery/cx.rs`: `Cx::show_menu`.
 - `src/machinery/acts.rs`: `ShowMenu` and `Exit(_)` make no act on Windows outside Verbatim's processes (a popped menu is Verbatim's own window).
 - `src/features/gui.rs` (new) and `src/features.rs`: the command, as section 4.4.
-- `src/lib.rs`: re-exports of `Leaving`, `Farewell`, `features::gui::SHOW_GUI`.
+- `src/lib.rs`: re-exports of `Leaving`, `features::gui::SHOW_GUI`.
 - Tests: `src/tests/control.rs` (the quit tests use `Input::Quit`), `src/tests.rs`, `src/tests/requests.rs`, `src/tests/cx.rs` (effect names), `src/tests/commands.rs`, and the new tests of section 10.
 
 `crates/verbatim-core-shell`:
@@ -235,8 +235,8 @@ A panic on the GUI thread is already Core's restart path: Core's panic hook runs
 - `src/main.rs`: the main thread's new order (section 4.3), `menu()`, the wait on `core_exit::inbox()`, the Core thread's closure handling `run_core`'s ends and a panic, the GUI's ends.
 - `src/core_exit.rs`: `inbox()` over `INBOX.wait()`; `restart(Lost)`.
 - `src/lib.rs`: `Lost` carried by `Released`; `Ended::GuiLoopEnded`.
-- `src/shell.rs`: `Start` gains the `MenuHandle`; the start sound played before the first step; `Item::Quit`; `Ended::GuiLoopEnded`'s log line and end; the quit sources mapped to `Leaving`; `Attached` holds the `MenuHandle`; `Devices` gains `play`, `farewell`, `show_menu`, `end_menu`, and `speak` takes `&mut self`; `apply` takes `ShowMenu` and `Exit(farewell)`; `exit` as section 4.2, with `EXIT_LIMIT`.
-- `src/speech.rs`: `Speech::play(earcon)` and `Speech::farewell(until)`, over `play_earcon` and `play_earcon_heard`; `apply` takes `&mut self`.
+- `src/shell.rs`: `Start` gains the `MenuHandle`; the start sound played as the reducer's first effect; `Item::Quit`; `Ended::GuiLoopEnded`'s log line and end; the quit sources mapped to `Leaving`; `Attached` holds the `MenuHandle`; `Devices` gains `play`, `farewell`, `show_menu`, `end_menu`, and `speak` takes `&mut self`; `apply` takes `ShowMenu` and `Exit(leaving, trace)`; `exit` as section 4.2, with `EXIT_LIMIT`.
+- `src/speech.rs`: `Speech::play(earcon, trace)` and `Speech::farewell(trace, until)`, over `play_earcon` and `play_earcon_heard`; `apply` takes `&mut self`.
 - `src/control.rs`: `Control::OpenMenu(Responder)` and its answer.
 - `src/keys.rs`: the menu gesture from `SHOW_GUI`.
 - `src/tests.rs`, `src/control_tests.rs`: the quit sources, `OpenMenu` with `Detached`.
@@ -286,7 +286,7 @@ Documents:
 |---|---|---|---|
 | Core is quitting, and how it leaves (`Lifetime::Quitting(Leaving)`) | Core's reducer | the step of `Input::Quit` | the exit rule; `quitting`, which runs no child |
 | What is played at start | Core's shell, once, before the first step; the theme renders it | Core's shell's start | the speech pipeline |
-| What is played at exit | Core's reducer, as `Exit(Farewell)`; the theme renders it | the exit rule | Core's shell's `exit` |
+| What is played at exit | Core's reducer, as `Exit(Leaving, TraceId)`; the theme renders it | the exit rule | Core's shell's `exit` |
 | The exit sound has been heard | today's pipeline's waiters, through one `EarconHeard` | the speech queue thread, at the sound's or its words' end | Core's thread in `exit`, once |
 | The menu is up, the GUI is shutting down | the GUI's `Lifecycle` (unchanged) | the GUI thread | the GUI thread |
 | Which menu the GUI shows | `GuiCore.menu`, set once at its start | `menu()` or `run_gui` | the C++ menu builder, `menu_chosen` |
@@ -316,7 +316,7 @@ None.
 
 | Type | Invalid values | Why the type cannot remove them |
 |---|---|---|
-| `Leaving`, `Farewell`, `Lifetime`, `LoopEnd`, `Posted`, `Ended`, `Placement`, `Lost` | none | |
+| `Leaving`, `Lifetime`, `LoopEnd`, `Posted`, `Ended`, `Placement`, `Lost` | none | |
 | `GuiCore.menu` with `MenuChoice` | `ExitOnly` with `MenuChoice::Settings`, and unknown values | `MenuChoice` is a `cxx` shared enum, which can carry any value across the boundary; both arms are defect logs |
 | `ExitOnly` with `Exit::Blocked` | Exit refused under a box in a GUI that shows none | the lifecycle's box count is shared by both menus; a defect log |
 

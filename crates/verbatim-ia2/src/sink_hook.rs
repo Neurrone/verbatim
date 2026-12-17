@@ -14,7 +14,6 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
-use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -114,14 +113,6 @@ unsafe extern "system" fn sink_proc(
     let Some(sink) = SINKS.with(|sinks| sinks.borrow().get(&hook.0.addr()).cloned()) else {
         return;
     };
-    // How long ago Windows raised it, which only the log shows: delivery
-    // to an out-of-context hook waits for this thread's message loop.
-    log::debug!(
-        Category::Events,
-        event = format_args!("{event:#06x}"),
-        raised_ms_ago = event_clock().wrapping_sub(time),
-        "WinEvent arrived"
-    );
     sink.deliver(MsaaCallback::WinEvent {
         event,
         window: handle_value(hwnd),

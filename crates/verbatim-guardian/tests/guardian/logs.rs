@@ -8,9 +8,13 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use verbatim_log::VERBATIM_LOG;
+use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 
-use super::{BOUND, GUARDIAN, Guardian, Names, core, find_window, given_to, quit, window_of};
+use super::held::Held;
+use super::{
+    BOUND, GUARDIAN, Guardian, Names, core, find_window, given_to, pid_of, quit, window_of,
+};
 
 /// The launch's folder holds the guardian's and Core's lines in one file,
 /// which others may read and copy while Verbatim runs but none may delete,
@@ -73,8 +77,9 @@ fn a_refused_launch_says_why_on_its_own_standard_error() {
 }
 
 /// A launch that shows a message box, ended at the test's end whatever the
-/// box does.
-struct Boxed(Child);
+/// box does. Its process is opened as it starts, before a test may refuse
+/// it to others.
+struct Boxed(Child, ProcessHandle);
 
 impl Boxed {
     /// Launches `exe` on `instance`.
@@ -87,7 +92,8 @@ impl Boxed {
             .stderr(Stdio::piped())
             .spawn()
             .expect("the guardian starts");
-        Self(child)
+        let process = ProcessHandle::open(child.id(), Access::Watch).expect("it opens");
+        Self(child, process)
     }
 
     /// Waits for its box, closes it as its user would, and waits for its
@@ -99,7 +105,7 @@ impl Boxed {
         };
         /// The id a message box gives its text.
         const TEXT: i32 = 0xFFFF;
-        let process = ProcessHandle::open(self.0.id(), Access::Watch).expect("it opens");
+        let process = &self.1;
         let until = Instant::now() + BOUND;
         let (shown, label) = loop {
             // SAFETY: a window just found.
@@ -130,6 +136,98 @@ impl Drop for Boxed {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// A launch the running Verbatim cannot check is declined: it shows so in
+/// its message box, writes the same to the standard error and exits with a
+/// failure, and the running Verbatim goes on. Here the launch's process lets
+/// no other open it, which it is told while the running guardian is held
+/// still, so before that guardian reads its request.
+#[test]
+fn a_launch_the_running_verbatim_declines_shows_why() {
+    let names = Names::new("declined");
+    give_up_debugging();
+    let mut old = Guardian::start(&names, &[], None);
+    let core = old.core_started();
+    let guardian = Held::hold(old.child.id());
+    let mut launch = Boxed::launch(Path::new(GUARDIAN), &names.instance);
+    let_no_one_open(&launch.0);
+    drop(guardian);
+    let (shown, given) = launch.told();
+    let (plain, detail) = shown.split_once('\n').expect("two lines");
+    assert_eq!(
+        plain,
+        "Couldn't replace the running Verbatim, which is still running. Abandoning start."
+    );
+    assert_eq!(given.trim_end(), format!("{plain} {detail}"));
+    assert!(matches!(launch.1.exit(), ExitRead::Exited(1)));
+    old.expect("the replacing launch could not be checked; declined");
+    quit(&names);
+    assert_eq!(old.exited(), 0);
+    let starts = old.whole_log().iter();
+    let starts: Vec<u32> = (starts.filter(|line| line.contains("Core started")))
+        .map(|line| pid_of(line))
+        .collect();
+    assert_eq!(starts, [core], "the running Core was replaced");
+}
+
+/// Turns off this process's right to open any process, which it and the
+/// guardians it starts may have from an elevated shell.
+fn give_up_debugging() {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_DEBUG_NAME,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut off = TOKEN_PRIVILEGES {
+        PrivilegeCount: 1,
+        Privileges: [LUID_AND_ATTRIBUTES::default()],
+    };
+    let mut token = HANDLE::default();
+    // SAFETY: a local for the privilege's id.
+    unsafe { LookupPrivilegeValueW(None, SE_DEBUG_NAME, &raw mut off.Privileges[0].Luid) }
+        .expect("the privilege is known");
+    // SAFETY: this process's pseudo handle.
+    let this = unsafe { GetCurrentProcess() };
+    // SAFETY: a local for the token, closed below.
+    unsafe { OpenProcessToken(this, TOKEN_ADJUST_PRIVILEGES, &raw mut token) }
+        .expect("its token opens");
+    // SAFETY: the token opened to adjust, and one privilege with no
+    // attributes, which turns it off; a token without it is left alone.
+    unsafe { AdjustTokenPrivileges(token, false, Some(&raw const off), 0, None, None) }
+        .expect("it is turned off");
+    // SAFETY: the token opened above, closed once.
+    unsafe { CloseHandle(token) }.expect("it closes");
+}
+
+/// Gives `child`'s process an access list that lets no one open it.
+fn let_no_one_open(child: &Child) {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Security::Authorization::{SE_KERNEL_OBJECT, SetSecurityInfo};
+    use windows::Win32::Security::{ACL, ACL_REVISION, DACL_SECURITY_INFORMATION, InitializeAcl};
+    let mut none = ACL::default();
+    let size = u32::try_from(size_of::<ACL>()).expect("a small struct");
+    // SAFETY: a list of the size given, with no entries.
+    unsafe { InitializeAcl(&raw mut none, size, ACL_REVISION) }.expect("an empty list");
+    // SAFETY: the handle the launch gave, which has every right to its
+    // process, and the list made above.
+    unsafe {
+        SetSecurityInfo(
+            HANDLE(child.as_raw_handle()),
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(&raw const none),
+            None,
+        )
+    }
+    .ok()
+    .expect("it is set");
+    let refused = ProcessHandle::open(child.id(), Access::Watch);
+    assert!(refused.is_err(), "its process still opens");
 }
 
 /// A launch another Verbatim's instance pipe refuses, as one at a higher

@@ -22,6 +22,7 @@ use std::sync::mpsc;
 
 use crate::Charge;
 use crate::{CallbackCalls, Live, System};
+use verbatim_ia2::event_clock;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{Origin, TraceId};
 use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
@@ -35,7 +36,7 @@ use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
-use verbatim_windows_calls::api::{Recorded, UiaSink, WinEventSink};
+use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaSink, WinEventSink};
 
 use crate::reader::platform::{Element, WinApis};
 
@@ -447,30 +448,7 @@ impl Hooks {
             // a call into an application.
             let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
             forbid_com();
-            let sink = || {
-                let api = Rc::clone(&api);
-                let hearing = hearing.clone();
-                let heard = move |callback, trace| {
-                    // Each event arrives from the loop, never inside
-                    // another's handling or a hook's setting.
-                    let Ok(mut api) = api.try_borrow_mut() else {
-                        log::defect!(
-                            Category::Events,
-                            "a WinEvent arrived while the hook thread's reads were in use; it is dropped"
-                        );
-                        return None;
-                    };
-                    hooked_tell(&mut *api, callback, trace)
-                };
-                WinEventSink::new(move |callback| {
-                    hearing.event(|trace| {
-                        if let Some(tell) = heard(callback, trace) {
-                            hearing.deliver(Listened::WinEvent(tell));
-                        }
-                    });
-                })
-            };
-            let hooks = set_hooks(&mut *api.borrow_mut(), sink)
+            let hooks = set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing))
                 .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
             // The hooks first, then the reads their sinks share.
             Ok((hooks, api))
@@ -479,15 +457,70 @@ impl Hooks {
     }
 }
 
+/// The sink of one of the listener's `WinEvent` hooks: it filters each event
+/// over `api`, hands the root one it keeps, and writes one line for each,
+/// kept or dropped, under the event's trace.
+fn win_event_sink(
+    api: &Rc<RefCell<Recorded<System>>>,
+    hearing: &Hearing<Listened<Element>>,
+) -> WinEventSink {
+    let api = Rc::clone(api);
+    let hearing = hearing.clone();
+    let heard = move |callback, trace| {
+        // Each event arrives from the loop, never inside another's handling
+        // or a hook's setting.
+        let Ok(mut api) = api.try_borrow_mut() else {
+            log::defect!(
+                Category::Events,
+                "a WinEvent arrived while the hook thread's reads were in use; it is dropped"
+            );
+            return None;
+        };
+        hooked_tell(&mut *api, callback, trace)
+    };
+    WinEventSink::new(move |callback| {
+        let MsaaCallback::WinEvent {
+            event,
+            window,
+            object,
+            child,
+            time,
+            ..
+        } = callback;
+        // How long ago Windows raised it, which only the log shows: delivery
+        // to an out-of-context hook waits for this thread's message loop.
+        let raised_ms_ago = event_clock().wrapping_sub(time);
+        hearing.event(|trace| {
+            let tell = heard(callback, trace);
+            log::debug!(
+                Category::Events,
+                event = format_args!("{event:#06x}"),
+                hwnd = window,
+                id_object = object,
+                id_child = child,
+                raised_ms_ago,
+                kept = tell.is_some(),
+                "WinEvent received"
+            );
+            if let Some(tell) = tell {
+                hearing.deliver(Listened::WinEvent(tell));
+            }
+        });
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use verbatim_reader_rules_rewrite::event::FOLLOWED;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
-    use verbatim_windows_calls::api::{Recorded, UiaApi as _};
+    use verbatim_reader_rules_rewrite::event::{FOLLOWED, Listened};
+
+    use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, WindowsApi};
 
     use verbatim_log::{self as log, Category};
     use verbatim_model::TraceId;
-    use verbatim_model::objects::FollowGroup;
+    use verbatim_model::objects::{FollowGroup, objid};
     use verbatim_protocol::peer::FromOutpost;
     use verbatim_protocol::peer::fixtures::{TRACE, request};
     use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following, Registrar};
@@ -495,7 +528,12 @@ mod tests {
     use verbatim_test_log::{Line, logged};
     use verbatim_win32::threads::{MayBlock, Mta};
 
-    use super::{Asked, Hearing, forbid_com, take};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE,
+    };
+
+    use super::{Asked, Hearing, forbid_com, take, win_event_sink};
+    use crate::System;
     use crate::reader::platform::Element;
 
     /// Callbacks of a reader's, which hand what they hear nowhere.
@@ -524,6 +562,53 @@ mod tests {
         assert_eq!(begun[0], TRACE);
         assert_ne!(begun[0], begun[1]);
         assert_eq!(traces(&lines), begun.map(Some));
+    }
+
+    /// Each `WinEvent` writes one line under its own trace, the one the
+    /// listener's filter drops too: here a move of the desktop window's
+    /// client, which it drops, then a focus on it, which it keeps.
+    #[test]
+    fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
+        let (handed, kept) = std::sync::mpsc::channel();
+        let hearing: Hearing<Listened<Element>> = Hearing::new(
+            std::sync::Arc::new(move |heard| {
+                if let Listened::WinEvent(tell) = heard {
+                    let _ = handed.send(tell.trace);
+                }
+            }),
+            TRACE.origin(),
+            unrecorded(),
+        );
+        let Ok(desktop) = WindowsApi::desktop(&mut System);
+        let desktop = desktop.expect("the desktop window");
+        let window = isize::try_from(desktop.get()).expect("a handle");
+        let api = Rc::new(RefCell::new(Recorded::new(System, unrecorded())));
+        let sink = win_event_sink(&api, &hearing);
+        let ((), lines) = logged(|| {
+            for event in [EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_FOCUS] {
+                sink.deliver(MsaaCallback::WinEvent {
+                    event,
+                    window,
+                    object: objid::CLIENT,
+                    child: 7,
+                    thread: 0,
+                    time: 0,
+                });
+            }
+        });
+        let said: Vec<_> = (lines.iter())
+            .map(|line| {
+                let kept = line.fields.iter().find(|(name, _)| *name == "kept");
+                (line.message.as_str(), kept.map(|(_, kept)| kept.as_str()))
+            })
+            .collect();
+        let received = "WinEvent received";
+        assert_eq!(said, [(received, Some("false")), (received, Some("true"))]);
+        let handed: Vec<_> = kept.try_iter().map(Some).collect();
+        let traces = traces(&lines);
+        assert_eq!(traces[0], Some(TRACE));
+        assert_ne!(traces[0], traces[1]);
+        assert_eq!(traces[1..], handed);
     }
 
     /// What is written while a follow is registered shows the trace it was

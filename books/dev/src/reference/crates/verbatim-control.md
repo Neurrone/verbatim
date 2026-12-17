@@ -1,10 +1,13 @@
 # verbatim-control
 
 The control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the control protocol
-(`PROTOCOL_VERSION`, 7), the rewrite's Core's control plane (`plane`), and
+(`PROTOCOL_VERSION`, 8), the rewrite's Core's control plane (`plane`), and
 the old app's named-pipe server (`server`), kept until the old app is
-deleted. Each version's change is given on `PROTOCOL_VERSION`; both serve
-every client in its own version's vocabulary.
+deleted. Each version's change is given on `PROTOCOL_VERSION`. Both answer
+`Hello` with the lower of the client's version and their own, and serve every
+client in version 8's vocabulary. So a version 7 client is told 7 and is still
+sent each trace id as text, where it reads a number: it can decode no `Speech`
+or `Event` frame and no latency record, and every other frame as before.
 
 Public API:
 
