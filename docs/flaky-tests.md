@@ -17,6 +17,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: not yet known. NVDA's log is not at debug level and shows only a 0.5 s freeze 30 s earlier, so which event made NVDA say the title again is not shown.
 - Fix: none yet. A recurrence in a reference run is read with NVDA's log at debug level.
 
+## The listener ends with a broken pipe as Verbatim quits
+
+- Scenario: `verbatim_menu_exit`, the rewrite's, locally, 1 of 3 runs on 2026-12-18.
+- How: every step said what it should, then the run failed for the listener's exit code 5, `ReaderEnd::PipeBroke`.
+- Cause: Core closes the listener's pipe as it quits, and in that run the closing menu's event was being written to it in the same millisecond. The write failed with "The pipe is being closed" (232) before the read saw the pipe's end, and the listener takes a failed write as a broken pipe (`listener.log`, 18:02:24.955 UTC).
+- Fix: none yet.
+
 ## The Open dialog said without its text
 
 - Scenario: `dialog_in_notepad`, the rewrite's, locally, 1 of 10 runs and then 1 of 20 on 2026-12-17.
