@@ -1,29 +1,27 @@
 # From a build to main
 
-How the main session sizes builders, has their work reviewed and lands it.
-
 ## Builders
 
 - A design with several steps is built one step per builder, which commits its step and stops; the next step gets a new builder, given a file holding only its part with its choices settled. One builder given a whole design ran out of context six times and read the same files three times (2026-12-17).
 - A fix round or a retry goes back to the subagent that did the work while it is fresh. More than five minutes after its last turn it goes to a new agent, given the findings, the diff and the design's part, because a subagent's cache lasts five minutes and reloading old contexts was 9% of a session (2026-12-17). A subagent whose context is still under about 100,000 tokens is resumed whatever the pause.
 - A subagent whose brief cannot work stops and reports rather than improvising. The main session rules on every gap a builder reports before accepting its step, because gaps passed over came back in two later reviews.
-- Builders reuse one build worktree, fast-forwarded onto main before each build and kept locked (`git worktree lock`), so its `target` stays warm. Worktrees, their setup and incremental builds are in `books/dev/src/how-to/setup.md`, "Worktrees". Small single-crate work may run beside the one whole build `CLAUDE.md` allows. Keep the C: and F: drives above 15 GB free.
+- Builders reuse one build worktree, fast-forwarded onto main before each build and kept locked (`git worktree lock`), so its `target` stays warm. Small single-crate work may run beside the one whole build `CLAUDE.md` allows. Keep the C: and F: drives above 15 GB free.
 
 ## Review and land
 
-A build is the batch: related changes, such as one extension's commands, or a design's steps, that land together. An item's time is the batch's over its items.
+A batch is the changes that land together, such as one extension's commands or a design's steps. An item's time is the batch's over its items.
 
 1. The builder commits in the build worktree without pushing, having run `cargo xtask check` and `cargo xtask selfcheck` once when the change was complete, each self-check hit fixed or answered in its report.
 2. A separate agent reviews the batch once, whole, as one diff against the commit it started from, as `REVIEW.md` says. A later round of the same review goes back to that reviewer. The main session reads the findings before the builder does.
-3. A significant bug is one a user could notice, or a fact that is out of date, held twice, or decided by a process that cannot see it. In a change that needed a design it stops the work: find in the builder's transcript what led to it, decide what would prevent that kind of bug (the code, its types, its tests or this process), and make that change before the fix.
+3. A significant bug is one a user could notice, or a fact that is out of date, held twice, or decided by a process that cannot see it. In a change that needed a design it stops the work: find in the builder's transcript what led to it, and make the change to the code, its types, its tests or this process that prevents its kind before fixing it.
 4. The other findings are fixed and the whole change is swept for each bug's class.
 5. The agent that made the last fixes runs `cargo xtask ci` once, rebases onto `origin/main` and pushes with `git push origin HEAD:main`; there are no pull requests unless asked.
-6. The main session reads GitHub's finished run before the next push. A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
+6. The main session reads GitHub's finished run before the next push. A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario with a known outside cause is fixed, deleted, or listed with the phase that removes it; local-only is the last resort.
 7. The main session runs `cargo xtask clean-targets`. When a scenario was added, removed or changed length, `cargo xtask e2e-durations` is run on the finished GitHub run and its table committed.
 
 ## Local end-to-end runs
 
-- They are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions: one to three scenarios, three times each, before the push. Other changes rely on replays and GitHub's run, which runs the suite on every push, so a family or the whole suite is never run locally.
+- They are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions: one to three scenarios, three times each, before the push. Other changes rely on replays and GitHub's run, which runs the suite on every push, so a family or the suite is never run locally.
 - At most 20 runs of one scenario when judging a fix or measuring. The first run is timed and its waits explained before the rest start, because 20 runs of NVDA spent 80 of each 112 seconds idle (2026-12-17).
 - Only this machine runs NVDA, so a batch's NVDA runs come first, one after another with no other screen reader running, and work that needs no desktop runs alongside.
 
