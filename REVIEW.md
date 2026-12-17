@@ -26,6 +26,7 @@ The reviewer gets the diff and the item it implements, not the author's reasonin
 - A resource used, blocked on or dropped on a thread its rule forbids: a COM object, a handle, a lock, a window, a buffer in flight, or a call that may block.
 - A resource whose owner, or the moment it ends, is not one value: a writer dropped with a write in flight, a handle with two closers.
 - A failure from Windows or another process turned into no input, or logged at debug level.
+- A log line at the wrong level for [what its call is for](books/dev/src/reference/crates/verbatim-log.md), or one written at `info` that holds text the user typed, read or heard, or that is written per key, event or utterance, because the compiler checks only that a line goes through `verbatim-log` and names a category.
 - A test tool that can produce a sequence no recording shows, or cannot produce one that real use makes.
 - The builder's `cargo xtask selfcheck` answers: the reviewer reads each prompt's answer and runs it over the diff again.
 
