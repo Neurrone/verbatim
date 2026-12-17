@@ -47,6 +47,7 @@ use verbatim_control::protocol::{
     Frame, LatencyRecord, LatencyStage, OutpostState, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_model::{NodeSnapshot, NormalizedEvent, PropertyChange, Role};
+use verbatim_protocol::peer::{Backwards, Time};
 
 /// Developer inspection CLI over Verbatim's control plane.
 #[derive(Parser)]
@@ -187,7 +188,8 @@ fn print_status(status: &StatusInfo) {
         let program = outpost.program;
         println!(
             "outpost: program pid {} created at {} ms, {state}",
-            program.pid, program.created_ms
+            program.pid,
+            program.created / 10_000
         );
     }
 }
@@ -300,35 +302,32 @@ fn speech_line(frame: &Frame) -> Option<String> {
             utterance,
             trace_id,
             text,
-            event_observed_at_ms,
-            queued_at_ms,
+            event_observed_at,
+            queued_at,
         } => {
-            let delta = event_observed_at_ms.map_or_else(String::new, |observed| {
-                format!(
-                    " (+{} ms after event)",
-                    queued_at_ms.saturating_sub(observed)
-                )
+            let delta = event_observed_at.map_or_else(String::new, |observed| {
+                format!(" ({} ms after event)", delta_ms(*queued_at, observed))
             });
             Some(format!(
                 "{utterance} (trace {trace_id}) queued {}{delta}: {text}",
-                timestamp::local(*queued_at_ms)
+                timestamp::local(*queued_at)
             ))
         }
         // The first frame played: the true end of the event-to-audio
         // timeline, which `latency` reports per trace.
-        Frame::SpeechStarted { utterance, at_ms } => Some(format!(
+        Frame::SpeechStarted { utterance, at } => Some(format!(
             "{utterance} audio started {}",
-            timestamp::local(*at_ms)
+            timestamp::local(*at)
         )),
         Frame::SpeechEnded { utterance, ending } => Some(format!("{utterance} ended: {ending:?}")),
-        Frame::Sound { indication, at_ms } => Some(format!(
+        Frame::Sound { indication, at } => Some(format!(
             "sound: {indication} played {}",
-            timestamp::local(*at_ms)
+            timestamp::local(*at)
         )),
-        Frame::SpeechPaused { paused, at_ms } => Some(format!(
+        Frame::SpeechPaused { paused, at } => Some(format!(
             "speech {} {}",
             if *paused { "paused" } else { "resumed" },
-            timestamp::local(*at_ms)
+            timestamp::local(*at)
         )),
         Frame::Reply { .. }
         | Frame::Error { .. }
@@ -372,21 +371,32 @@ fn latency(client: &mut Client, last: u32) -> io::Result<()> {
 }
 
 fn print_latency_record(record: &LatencyRecord) {
-    let observed = record.event_observed_at_ms;
+    let observed = record.event_observed_at;
     print!(
         "trace {}: event observed {}",
         record.trace_id,
         timestamp::local(observed)
     );
-    if let Some(queued) = record.speech_queued_at_ms {
-        print!(", speech queued +{} ms", queued.saturating_sub(observed));
+    if let Some(queued) = record.speech_queued_at {
+        print!(", speech queued {} ms", delta_ms(queued, observed));
     }
-    if let Some(started) = record.audio_started_at_ms {
-        print!(", audio started +{} ms", started.saturating_sub(observed));
+    if let Some(started) = record.audio_started_at {
+        print!(", audio started {} ms", delta_ms(started, observed));
     }
     println!();
     for line in record.stages.iter().map(stage_line) {
         println!("  {line}");
+    }
+}
+
+/// The whole milliseconds from `earlier` to `later`, signed: negative only
+/// when the two were stamped out of order.
+fn delta_ms(later: Time, earlier: Time) -> String {
+    match later.since(earlier) {
+        Ok(us) => format!("+{}", us / 1_000),
+        Err(Backwards { earlier, later }) => {
+            format!("-{}", earlier.0.saturating_sub(later.0) / 1_000)
+        }
     }
 }
 
@@ -509,6 +519,22 @@ mod tests {
             duration_us: 500,
         };
         assert_eq!(stage_line(&reducer), "reducer: 0.5 ms");
+    }
+
+    /// A queued utterance prints its time from its event in milliseconds,
+    /// though the frame's times are in microseconds.
+    #[test]
+    fn a_queued_utterance_prints_its_milliseconds_after_its_event() {
+        let line = speech_line(&Frame::Speech {
+            utterance: verbatim_model::UtteranceId(3),
+            trace_id: "core-1:1".parse().expect("a trace id"),
+            text: "OK".to_owned(),
+            event_observed_at: Some(Time(1_000_000)),
+            queued_at: Time(1_005_900),
+        })
+        .expect("a speech line");
+        assert!(line.ends_with(" (+5 ms after event): OK"), "{line}");
+        assert_eq!(delta_ms(Time(1_000), Time(4_000)), "-3");
     }
 
     /// A failed read prints apart from an empty one.

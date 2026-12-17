@@ -11,7 +11,7 @@ use crate::windows::IgnoredProcesses;
 use verbatim_control::client::Client;
 use verbatim_control::plane::ABANDONED;
 use verbatim_control::protocol::{
-    Frame, OutpostState, OutpostStatus, Program, ReplyPayload, Request, StatusInfo,
+    Frame, OutpostState, OutpostStatus, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_core_rewrite::{
     ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Leaving, Reducer,
@@ -187,9 +187,9 @@ fn a_status_is_answered_from_the_reducers_records() {
             active_synth: None,
             // Core's own program's outpost, wanted from the start.
             outposts: vec![OutpostStatus {
-                program: Program {
+                program: ProcessRun {
                     pid: Pid::known(std::process::id()).expect("this process"),
-                    created_ms: 0,
+                    created: 1,
                 },
                 state: OutpostState::Starting { outpost: None },
             }],
@@ -324,13 +324,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     assert!(inline.is_empty());
     assert_eq!(
         client.next_frame().expect("a frame"),
-        Frame::OutpostEnded {
-            program: Program {
-                pid: Pid::of::<40>(),
-                created_ms: 3,
-            },
-            end,
-        }
+        Frame::OutpostEnded { program, end }
     );
 }
 

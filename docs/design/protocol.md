@@ -294,12 +294,12 @@ The listener alone watches a program's start (`Process`) and a window's destruct
 
 | `OutpostStatus` | Read from |
 |---|---|
-| `program` | the address's run, as `Program { pid, created_ms }` |
+| `program` | the address's run, a `ProcessRun` |
 | `state: Starting { outpost }` | the child `Starting`: its `pid` once `Launched`; `None` while `Opening` or `Pending` |
 | `state: Ready { outpost }` | the child `Up`, and its `pid` |
 | `state: Restarting` | `Serving` is `WaitingOut`, or the address's child is `Ending`, or the address holds no child while `Serving` is held, its exit's job not yet run (Claude, 2026-12-09) |
 
-`StatusInfo.ready` is Core's readiness (change 2). The shape is protocol version 6's.
+`StatusInfo.ready` is Core's readiness (change 2). The shape is protocol version 6's, its program named by the run from version 8.
 
 The subscription frame `OutpostEnded { program, end }`, which the crash-recovery scenario waits on (`verbatim-e2e/src/scenarios/crash_recovery.rs`), is sent by Core's step at a program's outpost's `Exited`: `program` the address's run, `end` its `ChildEnd`.
 

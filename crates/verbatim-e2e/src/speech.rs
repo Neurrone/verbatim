@@ -70,6 +70,7 @@ use std::time::{Duration, Instant};
 use verbatim_control::client::{self as control, Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_protocol::peer::Time;
 
 use crate::compare::CompareStep;
 use crate::timeline::Timeline;
@@ -174,9 +175,9 @@ pub struct Heard {
 #[derive(Clone, Debug)]
 struct Timing {
     text: String,
-    event_observed_at_ms: Option<u64>,
-    queued_at_ms: u64,
-    audio_started_at_ms: Option<u64>,
+    event_observed_at: Option<Time>,
+    queued_at: Time,
+    audio_started_at: Option<Time>,
 }
 
 /// One row of the latency report: an utterance, the step it answered, and
@@ -386,8 +387,8 @@ impl SpeechCollector {
                 utterance,
                 trace_id,
                 text,
-                event_observed_at_ms,
-                queued_at_ms,
+                event_observed_at,
+                queued_at,
             } => {
                 self.texts.insert(utterance, text.clone());
                 self.traces.insert(utterance, trace_id);
@@ -398,18 +399,18 @@ impl SpeechCollector {
                     utterance,
                     Timing {
                         text: text.clone(),
-                        event_observed_at_ms,
-                        queued_at_ms,
-                        audio_started_at_ms: None,
+                        event_observed_at,
+                        queued_at,
+                        audio_started_at: None,
                     },
                 );
                 self.order.push(utterance);
                 Absorbed::Utterance(Utterance { utterance, text })
             }
-            Frame::SpeechStarted { utterance, at_ms } => {
+            Frame::SpeechStarted { utterance, at } => {
                 self.started.insert(utterance);
                 if let Some(timing) = self.timings.get_mut(&utterance) {
-                    timing.audio_started_at_ms = Some(at_ms);
+                    timing.audio_started_at = Some(at);
                 }
                 Absorbed::Other
             }
@@ -665,14 +666,14 @@ impl SpeechCollector {
             .iter()
             .filter_map(|utterance| self.timings.get(utterance))
             .filter_map(|timing| {
-                let observed = timing.event_observed_at_ms?;
+                let observed = timing.event_observed_at?;
                 Some(LatencyRow {
                     step: self.timeline.step_at(observed),
                     text: timing.text.clone(),
-                    event_to_queue_ms: timing.queued_at_ms.saturating_sub(observed),
+                    event_to_queue_ms: millis_between(observed, timing.queued_at),
                     event_to_audio_ms: timing
-                        .audio_started_at_ms
-                        .map(|audio| audio.saturating_sub(observed)),
+                        .audio_started_at
+                        .map(|audio| millis_between(observed, audio)),
                 })
             })
             .collect()
@@ -692,6 +693,12 @@ impl Drop for SpeechCollector {
             let _ = reader.join();
         }
     }
+}
+
+/// The whole milliseconds from `earlier` to `later`, 0 when `later` is the
+/// earlier of the two.
+const fn millis_between(earlier: Time, later: Time) -> u64 {
+    later.0.saturating_sub(earlier.0) / 1_000
 }
 
 /// The utterance a compare-mode assertion's placeholder [`Heard`] names,
@@ -748,15 +755,15 @@ fn record(timeline: &Timeline, texts: &mut HashMap<UtteranceId, String>, frame: 
             utterance,
             trace_id,
             text,
-            queued_at_ms,
+            queued_at,
             ..
         } => {
-            timeline.mark_verbatim_clock(*queued_at_ms, Instant::now());
+            timeline.mark_verbatim_clock(*queued_at, Instant::now());
             timeline.push_utterance(text, Some(*trace_id));
             texts.insert(*utterance, text.clone());
         }
-        Frame::SpeechStarted { utterance, at_ms } => {
-            timeline.mark_verbatim_clock(*at_ms, Instant::now());
+        Frame::SpeechStarted { utterance, at } => {
+            timeline.mark_verbatim_clock(*at, Instant::now());
             timeline.push_audio_started(&text_of(texts, utterance));
         }
         Frame::SpeechEnded { utterance, ending } => {

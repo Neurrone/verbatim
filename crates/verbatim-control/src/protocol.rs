@@ -18,13 +18,14 @@ use verbatim_model::{
     Backend, NormalizedEvent, Pid, TraceId, UtteranceEnding, UtteranceId, WindowFacts,
 };
 use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::{ProcessRun, Time};
 
 pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
-    AncestryEntry, App, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry,
-    FocusReport, HeldIds, OutpostState, OutpostStatus, Outstanding, PendingEntry, Program,
-    ServedBy, StatusInfo, WaitsAt,
+    AncestryEntry, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry,
+    FocusReport, HeldIds, OutpostState, OutpostStatus, Outstanding, PendingEntry, StatusInfo,
+    WaitsAt,
 };
 
 /// The protocol version this vocabulary defines. Version 1 added
@@ -41,14 +42,18 @@ pub use state::{
 /// its run and gives its status and end typed by state, carries no reader
 /// id in a tree dump's nodes, reports Core's focus with its queue, its
 /// front's request and its held ids, a window no program serves reported
-/// [`ServedBy::Plain`], and removes the handled-input frame. Version 7
+/// [`Plain`](verbatim_protocol::peer::ServedBy::Plain), and removes the handled-input frame. Version 7
 /// requires every field an older peer could leave out, a none sent as
 /// `null`, and gives a dumped node's and a focus entry's role, name, value
 /// and states as a [`FieldRead`], a failed read apart from an empty one.
 /// Version 8 gives a trace id as its text, such as `listener-1.2:481`, which
 /// names the process that began it, and gives the focus report's focus and
-/// ancestors under `ancestry`, not `line`, each ancestor without its value; it
-/// removes the old app's answer to [`Request::DumpFocus`].
+/// ancestors under `ancestry`, not `line`, each ancestor without its value. It
+/// gives every moment as a [`Time`], microseconds on the run's clock, its field
+/// named without `_ms`; a program by its [`ProcessRun`], its creation time in
+/// Windows' own count; and the process serving a window and a program's name as
+/// the protocol between Verbatim's processes has them. It removes the old app's
+/// answer to [`Request::DumpFocus`].
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
@@ -190,20 +195,20 @@ pub enum Frame {
         trace_id: TraceId,
         /// The rendered text handed to the synth.
         text: String,
-        /// Milliseconds since the Unix epoch when the OS event behind this
-        /// utterance was first observed; `None` for Core-originated speech
-        /// with no triggering event, such as the startup announcement.
+        /// When the OS event behind this utterance was first observed;
+        /// `None` for Core-originated speech with no triggering event, such
+        /// as the startup announcement.
         #[serde(deserialize_with = "verbatim_model::required::present")]
-        event_observed_at_ms: Option<u64>,
-        /// Milliseconds since the Unix epoch when the utterance was queued.
-        queued_at_ms: u64,
+        event_observed_at: Option<Time>,
+        /// When the utterance was queued.
+        queued_at: Time,
     },
     /// An utterance's first audio frame has played (subscription frame).
     SpeechStarted {
         /// The utterance.
         utterance: UtteranceId,
-        /// Milliseconds since the Unix epoch when it started.
-        at_ms: u64,
+        /// When it started.
+        at: Time,
     },
     /// An utterance has ended (subscription frame): completed when the
     /// device played its last frame, or cancelled, or failed. Carries no
@@ -221,7 +226,7 @@ pub enum Frame {
     /// attention is being replaced, which [`Request::AwaitIdle`] waits for.
     OutpostEnded {
         /// The program the outpost read.
-        program: Program,
+        program: ProcessRun,
         /// Why it ended, from its exit code.
         end: ChildEnd,
     },
@@ -233,8 +238,8 @@ pub enum Frame {
         /// The id of the indication the sound reports, such as `exit`; it
         /// reads as `sound: exit`, as a sound in an utterance's text does.
         indication: String,
-        /// Milliseconds since the Unix epoch when it started playing.
-        at_ms: u64,
+        /// When it started playing.
+        at: Time,
     },
     /// Speech was paused where it was, or resumed (subscription frame,
     /// sent to speech subscribers): Shift pauses and resumes it, and a
@@ -243,8 +248,8 @@ pub enum Frame {
     SpeechPaused {
         /// `true` for a pause, `false` for a resume.
         paused: bool,
-        /// Milliseconds since the Unix epoch when it was applied.
-        at_ms: u64,
+        /// When it was applied.
+        at: Time,
     },
 }
 
@@ -293,9 +298,10 @@ pub enum ReplyPayload {
 }
 
 #[cfg(test)]
-mod tests {
-    use verbatim_model::{NodeDetails, StateSet};
+mod pinned;
 
+#[cfg(test)]
+mod tests {
     use super::*;
 
     #[test]
@@ -334,163 +340,18 @@ mod tests {
             utterance: verbatim_model::UtteranceId(3),
             trace_id: "core-1:1".parse().expect("a trace id"),
             text: "OK".to_owned(),
-            event_observed_at_ms: None,
-            queued_at_ms: 5,
+            event_observed_at: None,
+            queued_at: Time(5),
         };
         let text = serde_json::to_string(&frame).unwrap();
-        assert!(text.contains(r#""event_observed_at_ms":null,"#), "{text}");
-        let missing = text.replace(r#""event_observed_at_ms":null,"#, "");
+        assert!(text.contains(r#""event_observed_at":null,"#), "{text}");
+        let missing = text.replace(r#""event_observed_at":null,"#, "");
         let error = serde_json::from_str::<Frame>(&missing)
             .unwrap_err()
             .to_string();
         assert!(
-            error.starts_with("missing field `event_observed_at_ms`"),
+            error.starts_with("missing field `event_observed_at`"),
             "{error}"
         );
-    }
-
-    /// Each shape version 6 changed reads back as written, and reads as
-    /// its JSON says, so a client of another language reads the same.
-    #[test]
-    fn the_shapes_version_6_changed_round_trip() {
-        let program = Program {
-            pid: Pid::of::<40>(),
-            created_ms: 1_700_000_000_000,
-        };
-        let frames = [
-            (
-                Frame::Reply {
-                    to: 1,
-                    payload: ReplyPayload::NotIdle(Outstanding {
-                        awaited_input: Some(3),
-                        handled_input: Some(2),
-                        unanswered: vec![Pid::of::<9>()],
-                        queue: 1,
-                        front: Some("focus".into()),
-                        requests: 2,
-                        unsettled: 0,
-                        utterances: 1,
-                        dues: 0,
-                    }),
-                },
-                r#"{"Reply":{"to":1,"payload":{"NotIdle":{"awaited_input":3,"handled_input":2,"unanswered":[9],"queue":1,"front":"focus","requests":2,"unsettled":0,"utterances":1,"dues":0}}}}"#,
-            ),
-            (
-                Frame::OutpostEnded {
-                    program,
-                    end: ChildEnd::Deliberate(verbatim_protocol::peer::end::ReaderEnd::ProgramGone),
-                },
-                r#"{"OutpostEnded":{"program":{"pid":40,"created_ms":1700000000000},"end":{"Deliberate":"ProgramGone"}}}"#,
-            ),
-            (
-                Frame::Reply {
-                    to: 2,
-                    payload: ReplyPayload::Status(StatusInfo {
-                        pid: Pid::of::<1>(),
-                        version: "v".into(),
-                        active_synth: None,
-                        outposts: vec![
-                            OutpostStatus {
-                                program,
-                                state: OutpostState::Starting { outpost: None },
-                            },
-                            OutpostStatus {
-                                program,
-                                state: OutpostState::Ready {
-                                    outpost: Pid::of::<41>(),
-                                },
-                            },
-                            OutpostStatus {
-                                program,
-                                state: OutpostState::Restarting,
-                            },
-                        ],
-                        ready: true,
-                    }),
-                },
-                r#"{"Reply":{"to":2,"payload":{"Status":{"pid":1,"version":"v","active_synth":null,"outposts":[{"program":{"pid":40,"created_ms":1700000000000},"state":{"Starting":{"outpost":null}}},{"program":{"pid":40,"created_ms":1700000000000},"state":{"Ready":{"outpost":41}}},{"program":{"pid":40,"created_ms":1700000000000},"state":"Restarting"}],"ready":true}}}}"#,
-            ),
-        ];
-        for (frame, json) in frames {
-            assert_eq!(serde_json::to_string(&frame).unwrap(), json);
-            assert_eq!(serde_json::from_str::<Frame>(json).unwrap(), frame);
-        }
-    }
-
-    /// A focus report names its focus and ancestors `ancestry`, gives the
-    /// focus's value and none for an ancestor, and reads back as written.
-    #[test]
-    fn a_focus_report_gives_the_focus_alone_a_value() {
-        let ancestry = FocusAncestry {
-            focus: FocusEntry {
-                entry: AncestryEntry {
-                    role: Ok(Some(verbatim_model::Role::Button)),
-                    name: Ok(Some("OK".into())),
-                    states: Ok(Some(StateSet::default())),
-                    window: 3,
-                    served_by: ServedBy::Process {
-                        pid: Pid::of::<40>(),
-                        created_ms: 1_700_000_000_000,
-                    },
-                    app: App::Read("notepad".into()),
-                },
-                value: Ok(Some("on".into())),
-            },
-            ancestors: vec![AncestryEntry {
-                role: Err(verbatim_protocol::peer::AppFailure::TimedOut),
-                name: Ok(None),
-                states: Ok(None),
-                window: 2,
-                served_by: ServedBy::Plain,
-                app: App::NotRead,
-            }],
-        };
-        let ancestry_json = r#"{"focus":{"role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"window":3,"served_by":{"Process":{"pid":40,"created_ms":1700000000000}},"app":{"Read":"notepad"},"value":{"Ok":"on"}},"ancestors":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"window":2,"served_by":"Plain","app":"NotRead"}]}"#;
-        let live = CommittedFocus::Live {
-            commit: 1,
-            ancestry: ancestry.clone(),
-        };
-        let detached = CommittedFocus::Detached {
-            commit: 1,
-            ancestry,
-        };
-        for (focus, state) in [(live, "Live"), (detached, "Detached")] {
-            let frame = Frame::Reply {
-                to: 1,
-                payload: ReplyPayload::Focus(FocusReport {
-                    focus,
-                    pending: Vec::new(),
-                    asked: None,
-                    held: Vec::new(),
-                }),
-            };
-            let json = format!(
-                r#"{{"Reply":{{"to":1,"payload":{{"Focus":{{"focus":{{"{state}":{{"commit":1,"ancestry":{ancestry_json}}}}},"pending":[],"asked":null,"held":[]}}}}}}}}"#
-            );
-            assert_eq!(serde_json::to_string(&frame).unwrap(), json);
-            assert_eq!(serde_json::from_str::<Frame>(&json).unwrap(), frame);
-        }
-    }
-
-    /// A dumped node's failed read crosses the wire apart from an empty
-    /// one, and reads back as written.
-    #[test]
-    fn a_failed_read_crosses_the_wire_apart_from_an_empty_one() {
-        let node = DumpedNode {
-            role: Err(verbatim_protocol::peer::AppFailure::TimedOut),
-            name: Ok(None),
-            value: Err(verbatim_protocol::peer::AppFailure::Unreadable),
-            states: Ok(Some(StateSet::default())),
-            details: NodeDetails::default(),
-            children: Vec::new(),
-        };
-        let json = serde_json::to_string(&node).unwrap();
-        assert!(
-            json.starts_with(
-                r#"{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Err":"Unreadable"},"states":{"Ok":"#
-            ),
-            "{json}"
-        );
-        assert_eq!(serde_json::from_str::<DumpedNode>(&json).unwrap(), node);
     }
 }

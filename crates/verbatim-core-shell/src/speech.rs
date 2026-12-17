@@ -438,9 +438,9 @@ impl<S: Sink> ToCoreEvents<S> {
     }
 }
 
-/// Now, in milliseconds on the run's clock.
-fn now_ms() -> u64 {
-    clock::now_us() / 1_000
+/// Now, on the run's clock.
+fn now() -> Time {
+    Time(clock::now_us())
 }
 
 /// When `at`, a callback's own time, was on the run's clock. One that
@@ -455,7 +455,7 @@ fn placed(at: Instant, what: &'static str) -> Time {
                 what,
                 "a speech event's time could not be placed on the run's clock; it is stamped as told"
             );
-            Time(clock::now_us())
+            now()
         }
     }
 }
@@ -475,8 +475,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
         } else {
             None
         };
-        let ms = queued.0 / 1_000;
-        let frame = Broadcast::speech(utterance, trace_id, text.to_owned(), observed, ms);
+        let frame = Broadcast::speech(utterance, trace_id, text.to_owned(), observed, queued);
         self.report(frame);
     }
 
@@ -487,7 +486,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
             &json!({"utterance": utterance, "clocked": clocked, "at": played.0}),
         );
         self.ledger.audio_started(utterance, clocked, played);
-        self.report(Broadcast::speech_started(utterance, played.0 / 1_000));
+        self.report(Broadcast::speech_started(utterance, played));
     }
 
     fn audio_heard(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
@@ -535,11 +534,11 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
     }
 
     fn sound_played(&self, indication: Indication, _: Instant) {
-        self.report(Broadcast::sound(indication.id(), now_ms()));
+        self.report(Broadcast::sound(indication.id(), now()));
     }
 
     fn speech_paused(&self, paused: bool, _: Instant) {
-        self.report(Broadcast::speech_paused(paused, now_ms()));
+        self.report(Broadcast::speech_paused(paused, now()));
     }
 
     /// Reported to the plane before Core is told, so a harness answered

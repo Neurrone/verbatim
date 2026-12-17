@@ -36,6 +36,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_model::{Origin, TraceIds, UtteranceEnding, UtteranceId};
+use verbatim_protocol::peer::Time;
 
 use crate::speech::{FrameSource, RequestSink};
 use crate::timeline::Timeline;
@@ -295,9 +296,9 @@ struct Shared {
 struct Poller {
     entries: Box<dyn EntrySource>,
     last_seq: u64,
-    /// The `Hello`'s time, in milliseconds since the Unix epoch: the
-    /// entries' times count from it.
-    hello_unix_ms: u64,
+    /// The `Hello`'s time on the harness's clock: the entries' times count
+    /// from it.
+    hello_at: Time,
     /// The id the next speech entry is queued under, counting up from 1.
     next_utterance: u64,
     /// The traces its utterances are given.
@@ -363,15 +364,17 @@ impl Poller {
             TranscriptEvent::Speech { text, .. } => {
                 let utterance = UtteranceId(self.next_utterance);
                 self.next_utterance += 1;
-                let queued_at_ms = self.hello_unix_ms.saturating_add(entry.ms);
+                // The add-on counts in milliseconds.
+                let since_hello = entry.ms.saturating_mul(1_000);
+                let queued_at = Time(self.hello_at.0.saturating_add(since_hello));
                 // NVDA's speech carries no trace of Verbatim's: each
                 // utterance is one of its own.
                 let queued = Frame::Speech {
                     utterance,
                     trace_id: self.traces.next(),
                     text,
-                    event_observed_at_ms: None,
-                    queued_at_ms,
+                    event_observed_at: None,
+                    queued_at,
                 };
                 let ended = Frame::SpeechEnded {
                     utterance,
@@ -501,11 +504,11 @@ impl RequestSink for NvdaRequests {
 }
 
 /// The reader, the frame source, and the sink over `entries`, with no
-/// thread started: `hello_unix_ms` is when the `Hello` was answered, and
+/// thread started: `hello_at` is when the `Hello` was answered, and
 /// `quiet` the quiet period `AwaitIdle` waits for.
 fn parts(
     entries: Box<dyn EntrySource>,
-    hello_unix_ms: u64,
+    hello_at: Time,
     timeline: Timeline,
     quiet: Duration,
 ) -> (Poller, NvdaFrames, NvdaRequests) {
@@ -514,7 +517,7 @@ fn parts(
     let poller = Poller {
         entries,
         last_seq: 0,
-        hello_unix_ms,
+        hello_at,
         next_utterance: 1,
         traces: TraceIds::new(Origin::Nvda),
         items: items.clone(),
@@ -538,18 +541,18 @@ fn parts(
 
 /// The frame source and request sink a [`crate::speech::SpeechCollector`]
 /// reads NVDA's speech through, from `entries` (the transcript, connected
-/// at `hello_unix_ms`, in milliseconds since the Unix epoch), with
+/// at `hello_at`, on the harness's clock), with
 /// `AwaitIdle` answered once NVDA has queued nothing for `quiet`. A reader
 /// thread polls `entries` every [`POLL_INTERVAL`] until the sink is shut
 /// down; the source puts NVDA's other events and the reader's notes on
 /// `timeline`.
 pub(crate) fn speech_source(
     entries: Box<dyn EntrySource>,
-    hello_unix_ms: u64,
+    hello_at: Time,
     timeline: Timeline,
     quiet: Duration,
 ) -> io::Result<(Box<dyn FrameSource>, Box<dyn RequestSink>)> {
-    let (mut poller, frames, mut requests) = parts(entries, hello_unix_ms, timeline, quiet);
+    let (mut poller, frames, mut requests) = parts(entries, hello_at, timeline, quiet);
     let (stop, stopped) = mpsc::channel::<()>();
     let reader = thread::Builder::new()
         .name("nvda transcript".to_owned())
@@ -613,7 +616,7 @@ mod tests {
                 batches: batches.into(),
                 fail_after,
             }),
-            10_000,
+            Time(10_000_000),
             timeline,
             Duration::from_secs(1),
         )
@@ -709,16 +712,16 @@ mod tests {
         let Frame::Speech {
             utterance,
             text,
-            event_observed_at_ms,
-            queued_at_ms,
+            event_observed_at,
+            queued_at,
             ..
         } = first
         else {
             panic!("expected speech, got {first:?}");
         };
         assert_eq!(
-            (utterance, text.as_str(), event_observed_at_ms, queued_at_ms),
-            (UtteranceId(1), "Desktop list", None, 10_250)
+            (utterance, text.as_str(), event_observed_at, queued_at),
+            (UtteranceId(1), "Desktop list", None, Time(10_250_000))
         );
         assert_eq!(
             frames.next_frame().expect("a frame"),
@@ -731,7 +734,7 @@ mod tests {
         // The cancel is put on the timeline as the next frame is read.
         let third = frames.next_frame().expect("a frame");
         assert!(
-            matches!(&third, Frame::Speech { utterance: UtteranceId(2), text, queued_at_ms: 10_400, .. } if text.is_empty()),
+            matches!(&third, Frame::Speech { utterance: UtteranceId(2), text, queued_at: Time(10_400_000), .. } if text.is_empty()),
             "{third:?}"
         );
         assert!(timeline.render().ends_with("nvda cancel"));

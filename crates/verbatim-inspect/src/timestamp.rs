@@ -1,10 +1,11 @@
-//! Human-readable local timestamps for control-plane milliseconds.
+//! Human-readable local timestamps for the control plane's times.
 //!
-//! The protocol carries milliseconds since the Unix epoch; humans read
-//! `2026-07-14T10:42:32.158`. Formatting converts to the machine's local
-//! time (DST-correct via `SystemTimeToTzSpecificLocalTime`) and omits any
+//! The protocol carries microseconds on the run's clock, which counts from
+//! the Unix epoch; humans read `2026-07-14T10:42:32.158`. Formatting
+//! converts to the machine's local time (DST-correct via `SystemTimeToTzSpecificLocalTime`) and omits any
 //! zone suffix by design — this is a local dev tool showing local moments.
 
+use verbatim_protocol::peer::Time;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::System::Time::{
     FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime, TIME_ZONE_INFORMATION,
@@ -14,12 +15,12 @@ use windows::Win32::System::Time::{
 /// epoch (1970).
 const UNIX_EPOCH_AS_FILETIME: u64 = 116_444_736_000_000_000;
 
-/// Formats milliseconds since the Unix epoch as local wall-clock time,
-/// `2026-07-14T10:42:32.158`. Falls back to the raw value with an `ms`
+/// Formats `at` as local wall-clock time, to the millisecond:
+/// `2026-07-14T10:42:32.158`. Falls back to its milliseconds with an `ms`
 /// suffix if conversion fails (a wildly out-of-range value).
 #[must_use]
-pub fn local(unix_ms: u64) -> String {
-    in_zone(unix_ms, None)
+pub fn local(at: Time) -> String {
+    in_zone(at.0 / 1_000, None)
 }
 
 /// Formats milliseconds since the Unix epoch as wall-clock time in `zone`,
@@ -114,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn an_out_of_range_moment_falls_back_to_the_raw_value() {
-        assert_eq!(local(u64::MAX), format!("{} ms", u64::MAX));
+    fn an_out_of_range_moment_falls_back_to_its_milliseconds() {
+        assert_eq!(local(Time(u64::MAX)), format!("{} ms", u64::MAX / 1_000));
     }
 }

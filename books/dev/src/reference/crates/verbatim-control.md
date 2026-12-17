@@ -9,11 +9,17 @@ plane, which serves it over a named pipe, and the client every tool shares.
 `protocol` declares it: `Request` in a `RequestEnvelope` with a correlation
 id, `Frame`, and `ReplyPayload`, each variant and field documented there, one
 JSON message a line. `PROTOCOL_VERSION` gives the version and what each one
-changed. `Hello` is answered with the lower of the client's version and the
+changed. Its serialized form is pinned, each variant, in
+`protocol/pinned.rs`. `Hello` is answered with the lower of the client's version and the
 plane's, but the number is all that changes: every client is served the
 current version's shapes, so an older one cannot decode a frame a later
 version changed.
 
+- **Shared types.** A moment is the protocol crate's `Time`, microseconds on
+  the run's one clock, and never another unit; a program is a `ProcessRun`,
+  its creation time in Windows' own count; what serves a window and a
+  program's name are `ServedBy` and `AppName`. A field ending `_ms` or `_us`
+  is a length of time.
 - **Reading.** `read_message` is for connections whose reads never time out:
   a read that fails partway through a line loses the part already read.
   `MessageReader` keeps a partly received message across a timeout, as the

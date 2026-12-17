@@ -59,8 +59,8 @@ Each step comes before what is built on it, and everything that changes what a r
  - [x] Part 2: typed references, subjects, read sets and tells; program exits watched by Core's shell; the old reader rules carried with tests.
  - [x] Part 3: the walk kinds' first build: paths, ancestors, subtrees and the elements a UI Automation element controls, a subtree resumable at its cap, with the dialog's text (site 4). The kinds and sites it leaves are built by the roadmap items the design names (section 6).
  - [x] The dialog text walk uncapped, ended at 100 levels, with rules U2 and U3 of the security model and the dialog's parity entry updated.
-- [ ] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
- - [ ] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test.
+- [x] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
+ - [x] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test. Built (Claude, 2026-12-18).
  - [x] The focus report's ancestors without their values, read through `DumpTree` instead, and its `line` key renamed `ancestry`. Built (Claude, 2026-12-18).
  - [x] A reference only Core holds, parsed once from the wire's form ([the typed protocol](../design/typed-protocol.md), section 3.1). Built (Claude, 2026-12-16).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).

@@ -135,15 +135,15 @@ fn queued(id: u64, text: &str) -> Frame {
         utterance: UtteranceId(id),
         trace_id: "core-1:1".parse().expect("a trace id"),
         text: text.to_owned(),
-        event_observed_at_ms: Some(1_000),
-        queued_at_ms: 1_005,
+        event_observed_at: Some(Time(1_000_000)),
+        queued_at: Time(1_005_000),
     }
 }
 
 fn started(id: u64) -> Frame {
     Frame::SpeechStarted {
         utterance: UtteranceId(id),
-        at_ms: 1_050,
+        at: Time(1_050_000),
     }
 }
 
@@ -178,8 +178,8 @@ fn traced(id: u64, text: &str, trace: TraceId) -> Frame {
         utterance: UtteranceId(id),
         trace_id: trace,
         text: text.to_owned(),
-        event_observed_at_ms: Some(1_000),
-        queued_at_ms: 1_005,
+        event_observed_at: Some(Time(1_000_000)),
+        queued_at: Time(1_005_000),
     }
 }
 
@@ -429,7 +429,10 @@ fn an_utterance_heard_in_full_before_the_step_meant_to_cut_it_off_is_a_harness_e
 
 #[test]
 fn a_pause_and_a_resume_are_asserted_in_order_apart_from_speech() {
-    let paused = |paused| Frame::SpeechPaused { paused, at_ms: 0 };
+    let paused = |paused| Frame::SpeechPaused {
+        paused,
+        at: Time(0),
+    };
     let mut speech = collector(vec![
         queued(1, "held"),
         paused(true),
@@ -449,7 +452,7 @@ fn a_pause_and_a_resume_are_asserted_in_order_apart_from_speech() {
 fn a_pause_no_step_asserted_is_left_behind_at_the_next_input() {
     let mut speech = waited_out(vec![Frame::SpeechPaused {
         paused: true,
-        at_ms: 0,
+        at: Time(0),
     }]);
     speech.require_all_asserted("before keys tab");
     let message = fails(move || speech.expect_paused());
@@ -460,7 +463,7 @@ fn a_pause_no_step_asserted_is_left_behind_at_the_next_input() {
 fn a_sound_played_at_once_is_an_utterance_of_its_own() {
     let mut speech = collector(vec![Frame::Sound {
         indication: "exit".to_owned(),
-        at_ms: 0,
+        at: Time(0),
     }]);
     speech.expect(&["sound: exit"]);
 }
@@ -470,11 +473,11 @@ fn the_not_responding_sound_is_noted_once_read() {
     let mut speech = collector(vec![
         Frame::Sound {
             indication: "exit".to_owned(),
-            at_ms: 0,
+            at: Time(0),
         },
         Frame::Sound {
             indication: "app-not-responding".to_owned(),
-            at_ms: 1,
+            at: Time(1),
         },
     ]);
     assert!(!speech.not_responding_heard());

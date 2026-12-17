@@ -5,8 +5,8 @@
 
 use verbatim_control::plane::{Answer, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
-    self, AncestryEntry, App, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
-    OutpostState, PendingEntry, Program, ReplyPayload, ServedBy, WaitsAt,
+    self, AncestryEntry, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
+    OutpostState, PendingEntry, ReplyPayload, WaitsAt,
 };
 use verbatim_core_rewrite::{
     Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
@@ -14,7 +14,6 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
-use verbatim_protocol::peer::{AppName, ProcessKey};
 use verbatim_windows_calls::api::MenuPosted;
 
 /// A request the plane forwarded, as Core's thread takes it; its reply
@@ -138,7 +137,7 @@ pub fn status_reply(status: &Status) -> CoreStatus {
             verbatim_core_rewrite::OutpostState::Restarting => OutpostState::Restarting,
         };
         protocol::OutpostStatus {
-            program: Program::of(outpost.program()),
+            program: outpost.program(),
             state,
         }
     });
@@ -187,12 +186,12 @@ pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
         }),
     });
     let asked = report.asked().map(|asked| AskedRequest {
-        number: asked.number().0.get(),
+        number: asked.number(),
         program: asked.program(),
-        due_ms: asked.due().map(|due| due.0 / 1_000),
+        due: asked.due(),
     });
     let held = report.held().iter().map(|(reader, ids)| HeldIds {
-        reader: reader.0.0.get(),
+        reader: *reader,
         ids: ids.clone(),
     });
     protocol::FocusReport {
@@ -215,32 +214,13 @@ fn ancestry_reply(ancestry: &ReportedAncestry) -> FocusAncestry {
 
 fn entry_reply(entry: &ReportedEntry) -> AncestryEntry {
     let window = entry.window();
-    let served_by = served_by(window.process);
     AncestryEntry {
         role: *entry.role(),
         name: entry.name().clone(),
         states: *entry.states(),
-        window: window.handle.get(),
-        served_by,
-        app: match entry.app() {
-            AppName::Read(executable) => App::Read(executable.as_str().to_owned()),
-            AppName::NotRead => App::NotRead,
-        },
-    }
-}
-
-/// The program serving a window, as the control protocol reports it.
-fn served_by(process: verbatim_protocol::peer::ServedBy) -> ServedBy {
-    match process {
-        verbatim_protocol::peer::ServedBy::Process(ProcessKey::Run(run)) => {
-            let Program { pid, created_ms } = Program::of(run);
-            ServedBy::Process { pid, created_ms }
-        }
-        verbatim_protocol::peer::ServedBy::Process(ProcessKey::Unopenable(pid)) => {
-            ServedBy::Unopenable(pid)
-        }
-        verbatim_protocol::peer::ServedBy::Unreadable => ServedBy::Unreadable,
-        verbatim_protocol::peer::ServedBy::Plain => ServedBy::Plain,
+        window: window.handle,
+        served_by: window.process,
+        app: entry.app().clone(),
     }
 }
 
@@ -251,7 +231,7 @@ mod tests {
     use verbatim_core_rewrite::Outstanding;
     use verbatim_model::Pid;
 
-    use super::{Control, outstanding_reply, served_by};
+    use super::{Control, outstanding_reply};
 
     /// The plane's failure is the one forwarded item that ends Core; each
     /// request keeps what it carries.
@@ -261,21 +241,6 @@ mod tests {
         assert_eq!(failed.expect_err("it ends Core").to_string(), "gone");
         let quit = super::control_of(Forwarded::Quit).expect("a request");
         assert!(matches!(quit, Control::Quit), "{quit:?}");
-    }
-
-    /// A window no program serves is reported plain, one unread as
-    /// unreadable.
-    #[test]
-    fn a_plain_window_is_reported_plain() {
-        use verbatim_protocol::peer::ServedBy as Core;
-        assert_eq!(served_by(Core::Plain), protocol::ServedBy::Plain);
-        assert_eq!(served_by(Core::Unreadable), protocol::ServedBy::Unreadable);
-        assert_eq!(
-            served_by(Core::Process(
-                verbatim_protocol::peer::ProcessKey::Unopenable(Pid::of::<5>())
-            )),
-            protocol::ServedBy::Unopenable(Pid::of::<5>())
-        );
     }
 
     /// Every field of Core's outstanding work reaches its own field of the

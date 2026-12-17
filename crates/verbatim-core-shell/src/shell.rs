@@ -36,7 +36,6 @@ use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
 
 use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, PlaneInbox};
-use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
     ControlInput, Effect, HarnessNumber, Input, Leaving, Reducer, Wake, Work, WorkAnswered,
 };
@@ -542,7 +541,6 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             }
             // `Decision::Exited` has logged the exit.
             Effect::OutpostEnded(program, end) => {
-                let program = Program::of(program);
                 // A plane gone means the process is ending.
                 let _ = self.frames.post(Broadcast::outpost_ended(program, end));
             }

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use verbatim_model::{TraceId, UtteranceEnding};
+use verbatim_protocol::peer::Time;
 
 /// One thing that happened during a scenario: a gesture pressed, an
 /// injected key combination, typed text, or a heard utterance.
@@ -99,12 +100,12 @@ pub enum Said {
 }
 
 /// One [`TimelineKind`] paired with the [`Instant`] it was recorded at,
-/// and the same moment as milliseconds since the Unix epoch, the clock
-/// Verbatim stamps its speech frames with.
+/// and the same moment on the system's clock ([`now`]), which the run's
+/// clock, on which Verbatim stamps its speech frames, was set from.
 #[derive(Debug, Clone)]
 struct TimelineEntry {
     at: Instant,
-    unix_ms: u64,
+    clock: Time,
     kind: TimelineKind,
 }
 
@@ -120,12 +121,11 @@ struct TimelineEntry {
 pub struct Timeline {
     entries: Arc<Mutex<Vec<TimelineEntry>>>,
     /// The newest stamp on Verbatim's clock that arrived (a speech frame's
-    /// time, in milliseconds on the run's shared clock,
-    /// `verbatim_process::clock`), with the instant it arrived: what a
-    /// moment of the harness's is turned into Verbatim's time by
-    /// ([`Self::on_verbatim_clock`]), so an agent's machine whose clock differs
+    /// time, on the run's shared clock, `verbatim_process::clock`), with the
+    /// instant it arrived: what a moment of the harness's is turned into
+    /// Verbatim's time by ([`Self::on_verbatim_clock`]), so an agent's machine whose clock differs
     /// from the host's still has its own times compared.
-    verbatim_stamp: Arc<Mutex<Option<(u64, Instant)>>>,
+    verbatim_stamp: Arc<Mutex<Option<(Time, Instant)>>>,
 }
 
 impl Timeline {
@@ -138,32 +138,31 @@ impl Timeline {
         }
     }
 
-    /// Records that a frame stamped `stamp_ms` on Verbatim's clock
+    /// Records that a frame stamped `stamp` on Verbatim's clock
     /// arrived at `arrived`.
-    pub(crate) fn mark_verbatim_clock(&self, stamp_ms: u64, arrived: Instant) {
+    pub(crate) fn mark_verbatim_clock(&self, stamp: Time, arrived: Instant) {
         *self
             .verbatim_stamp
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some((stamp_ms, arrived));
+            .unwrap_or_else(PoisonError::into_inner) = Some((stamp, arrived));
     }
 
-    /// The moment `at` on Verbatim's clock, in milliseconds on the run's
-    /// shared clock: the newest stamp that arrived, moved by the time from
-    /// its arrival to `at` on the harness's monotonic clock. A frame's
-    /// time on the wire makes it early by that much. `None` before any
-    /// stamp has arrived.
+    /// The moment `at` on Verbatim's clock, the run's shared clock: the
+    /// newest stamp that arrived, moved by the time from its arrival to `at`
+    /// on the harness's monotonic clock. A frame's time on the wire makes it
+    /// early by that much. `None` before any stamp has arrived.
     #[must_use]
-    pub fn on_verbatim_clock(&self, at: Instant) -> Option<u64> {
-        let (stamp_ms, arrived) = (*self
+    pub fn on_verbatim_clock(&self, at: Instant) -> Option<Time> {
+        let (stamp, arrived) = (*self
             .verbatim_stamp
             .lock()
             .unwrap_or_else(PoisonError::into_inner))?;
-        let moved = |by: std::time::Duration| u64::try_from(by.as_millis()).unwrap_or(u64::MAX);
-        Some(if at >= arrived {
-            stamp_ms.saturating_add(moved(at - arrived))
+        let moved = |by: std::time::Duration| u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
+        Some(Time(if at >= arrived {
+            stamp.0.saturating_add(moved(at - arrived))
         } else {
-            stamp_ms.saturating_sub(moved(arrived - at))
-        })
+            stamp.0.saturating_sub(moved(arrived - at))
+        }))
     }
 
     /// When the step `step` ([`Self::current_step`]) began: its first
@@ -296,22 +295,21 @@ impl Timeline {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries.push(TimelineEntry {
             at: Instant::now(),
-            unix_ms: unix_ms(),
+            clock: now(),
             kind,
         });
     }
 
     /// The last gesture, keys, or typed text injected at or before
-    /// `unix_ms` (milliseconds since the Unix epoch), described as the
-    /// rendered timeline describes it: the step an utterance observed at
-    /// that time answers, for the latency report.
+    /// `observed`, described as the rendered timeline describes it: the step
+    /// an utterance observed at that time answers, for the latency report.
     #[must_use]
-    pub fn step_at(&self, unix_ms: u64) -> Option<String> {
+    pub fn step_at(&self, observed: Time) -> Option<String> {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries
             .iter()
             .rev()
-            .filter(|entry| entry.unix_ms <= unix_ms)
+            .filter(|entry| entry.clock <= observed)
             .find_map(|entry| match &entry.kind {
                 TimelineKind::Gesture(identifier) => Some(format!("gesture {identifier}")),
                 TimelineKind::Keys(keys) => Some(format!("keys {}", keys.join(" "))),
@@ -511,12 +509,14 @@ fn summarize_step(step: &[TimelineEntry], start: Instant) -> String {
     }
 }
 
-/// Milliseconds since the Unix epoch, now.
-pub(crate) fn unix_ms() -> u64 {
+/// Now, read from the system's clock in the run's unit, microseconds since
+/// the Unix epoch: the harness is no process of the run's, so it has no
+/// reading of the run's own clock.
+pub(crate) fn now() -> Time {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        .map_or(Time(0), |since| {
+            Time(u64::try_from(since.as_micros()).unwrap_or(u64::MAX))
         })
 }
 
@@ -540,13 +540,13 @@ mod tests {
         let earlier = Instant::now();
         let arrived = earlier + second;
         assert_eq!(timeline.on_verbatim_clock(arrived), None);
-        timeline.mark_verbatim_clock(1_000, earlier);
-        timeline.mark_verbatim_clock(5_000, arrived);
+        timeline.mark_verbatim_clock(Time(1_000_000), earlier);
+        timeline.mark_verbatim_clock(Time(5_000_000), arrived);
         assert_eq!(
             timeline.on_verbatim_clock(arrived + 2 * second),
-            Some(7_000)
+            Some(Time(7_000_000))
         );
-        assert_eq!(timeline.on_verbatim_clock(earlier), Some(4_000));
+        assert_eq!(timeline.on_verbatim_clock(earlier), Some(Time(4_000_000)));
     }
 
     #[test]

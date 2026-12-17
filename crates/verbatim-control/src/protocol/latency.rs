@@ -2,19 +2,19 @@
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::TraceId;
+use verbatim_protocol::peer::Time;
 
-/// One end-to-end latency timeline (legacy:books/dev/src/reference/crates/verbatim-app.md, the latency ledger): every
-/// timestamp is milliseconds since the Unix epoch.
+/// One end-to-end latency timeline (legacy:books/dev/src/reference/crates/verbatim-app.md, the latency ledger).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LatencyRecord {
     /// The trace the timeline belongs to.
     pub trace_id: TraceId,
     /// When the OS event or keypress was first observed.
-    pub event_observed_at_ms: u64,
+    pub event_observed_at: Time,
     /// When the resulting utterance entered the speech queue.
-    pub speech_queued_at_ms: Option<u64>,
+    pub speech_queued_at: Option<Time>,
     /// When the first audio buffer reached the device.
-    pub audio_started_at_ms: Option<u64>,
+    pub audio_started_at: Option<Time>,
     /// How long each stage the timeline passed took, in pipeline order. A
     /// stage the timeline did not pass, or has not reached yet, is left
     /// out.

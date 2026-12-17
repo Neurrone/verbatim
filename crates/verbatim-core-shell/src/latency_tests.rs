@@ -53,7 +53,7 @@ fn key_path(number: u64) -> verbatim_core_rewrite::Path {
 /// 12,700.
 fn speaks(ledger: &Ledger, utterance: UtteranceId, clocked: bool) {
     let observed = ledger.queued(utterance, "Voice combo box", Time(9_900));
-    assert_eq!(observed, Some(1));
+    assert_eq!(observed, Some(Time(1_000)));
     ledger.synthesis_started(utterance, Time(10_000));
     ledger.synthesizer_audio(utterance, Time(10_600));
     ledger.audio_to_mixer(utterance, Time(10_700));
@@ -249,7 +249,7 @@ fn a_stamp_out_of_order_writes_no_line() {
 #[test]
 fn a_callback_before_said_is_a_defect() {
     let (ledger, _) = ledger();
-    let mut observed = Some(0);
+    let mut observed = Some(Time(0));
     let count = defects(|| observed = ledger.queued(UtteranceId(1), "early", Time(9_900)));
     assert_eq!((count, observed), (1, None));
 }

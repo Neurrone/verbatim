@@ -2,8 +2,10 @@
 //! their outposts, and a dumped node.
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::{NodeDetails, Pid, Role, StateSet};
-use verbatim_protocol::peer::{Id, ProcessRun};
+use verbatim_model::{NodeDetails, Pid, Role, StateSet, WindowHandle};
+use verbatim_protocol::peer::{
+    AppName, Id, PeerGeneration, ProcessRun, RequestNumber, ServedBy, Time,
+};
 
 use super::FieldRead;
 
@@ -66,7 +68,7 @@ pub struct FocusEntry {
 /// What Core read of one control of the focus ancestry. An ancestor is
 /// reported without its value, which
 /// [`Request::DumpTree`](super::Request::DumpTree) reads.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AncestryEntry {
     /// Its role's read.
     pub role: FieldRead<Role>,
@@ -74,41 +76,44 @@ pub struct AncestryEntry {
     pub name: FieldRead<String>,
     /// Its states' read.
     pub states: FieldRead<StateSet>,
-    /// Its window's handle.
-    pub window: u64,
+    /// Its window.
+    pub window: WindowHandle,
     /// The process serving its window.
     pub served_by: ServedBy,
     /// Its program's name.
-    pub app: App,
+    pub app: AppName,
 }
 
-/// The process serving a window.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ServedBy {
-    /// This run of a process.
-    Process {
-        /// Its process id.
-        pid: Pid,
-        /// When it was created, as [`Program::created_ms`] gives it.
-        created_ms: u64,
-    },
-    /// A process Windows lets no one open, so its creation time is not
-    /// known.
-    Unopenable(Pid),
-    /// It cannot be read.
-    Unreadable,
-    /// No program serves it: it is read as NVDA's plain `Window`, as the
-    /// desktop window and a ghost are.
-    Plain,
+/// Whether two reports say the same, field for field: not whether they are of
+/// one control.
+impl PartialEq for AncestryEntry {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            role,
+            name,
+            states,
+            window,
+            served_by,
+            app,
+        } = self;
+        *role == other.role
+            && *name == other.name
+            && *states == other.states
+            && *window == other.window
+            && says_the_same(*served_by, other.served_by)
+            && *app == other.app
+    }
 }
 
-/// A program's name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum App {
-    /// Its executable's name.
-    Read(String),
-    /// None was read.
-    NotRead,
+/// Whether two reports name the window's server alike. [`ServedBy`] has no
+/// equality of its own, since two processes not read may be two
+/// ([`ServedBy::same_process`]); two reports that each say so say the same.
+fn says_the_same(one: ServedBy, other: ServedBy) -> bool {
+    match (one, other) {
+        (ServedBy::Process(one), ServedBy::Process(other)) => one == other,
+        (ServedBy::Unreadable, ServedBy::Unreadable) | (ServedBy::Plain, ServedBy::Plain) => true,
+        (ServedBy::Process(_) | ServedBy::Unreadable | ServedBy::Plain, _) => false,
+    }
 }
 
 /// One entry of Core's queue.
@@ -135,19 +140,18 @@ pub struct WaitsAt {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskedRequest {
     /// Its number.
-    pub number: u64,
+    pub number: RequestNumber,
     /// The process it is about, if known.
     pub program: Option<Pid>,
-    /// When Core stops waiting for it, in milliseconds on the run's clock;
-    /// `None` for one that lasts.
-    pub due_ms: Option<u64>,
+    /// When Core stops waiting for it; `None` for one that lasts.
+    pub due: Option<Time>,
 }
 
 /// The ids Core holds of one reader's objects.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldIds {
     /// The reader's generation.
-    pub reader: u64,
+    pub reader: PeerGeneration,
     /// The ids, in order.
     pub ids: Vec<Id>,
 }
@@ -176,32 +180,9 @@ pub struct StatusInfo {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutpostStatus {
     /// The program the outpost reads.
-    pub program: Program,
+    pub program: ProcessRun,
     /// Its state, with what is valid in it.
     pub state: OutpostState,
-}
-
-/// One run of a program: its process id, and its creation time, which
-/// tells it from a later process Windows gives the same id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Program {
-    /// Its process id.
-    pub pid: Pid,
-    /// When it was created, in milliseconds since 1 January 1601, Windows'
-    /// own epoch, so that every creation time Windows gives has one.
-    pub created_ms: u64,
-}
-
-impl Program {
-    /// The run `run` names, its creation time turned from Windows' count of
-    /// 100-nanosecond intervals to milliseconds.
-    #[must_use]
-    pub const fn of(run: ProcessRun) -> Self {
-        Self {
-            pid: run.pid,
-            created_ms: run.created / 10_000,
-        }
-    }
 }
 
 /// The state of one outpost.
@@ -267,22 +248,61 @@ pub struct DumpedNode {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_protocol::peer::ProcessKey;
+
     use super::*;
 
-    /// A run's creation time in Windows' count reads as whole milliseconds,
-    /// the part of a millisecond left out.
+    /// Two reports of one control are equal, whatever serves its window, and
+    /// a report that differs in any field is not.
     #[test]
-    fn a_programs_creation_time_is_read_from_windows_count() {
-        let run = ProcessRun {
-            pid: Pid::of::<7>(),
-            created: 12_345 * 10_000 + 9_999,
+    fn two_reports_of_a_control_are_equal_when_every_field_is() {
+        let entry = |served_by| AncestryEntry {
+            role: Ok(Some(Role::Button)),
+            name: Ok(Some("OK".into())),
+            states: Ok(None),
+            window: WindowHandle::of::<3>(),
+            served_by,
+            app: AppName::NotRead,
         };
-        assert_eq!(
-            Program::of(run),
-            Program {
-                pid: Pid::of::<7>(),
-                created_ms: 12_345
+        let served = [
+            ServedBy::Process(ProcessKey::Unopenable(Pid::of::<5>())),
+            ServedBy::Process(ProcessKey::Unopenable(Pid::of::<6>())),
+            ServedBy::Unreadable,
+            ServedBy::Plain,
+        ];
+        for (index, one) in served.into_iter().enumerate() {
+            for (other_index, other) in served.into_iter().enumerate() {
+                assert_eq!(
+                    entry(one) == entry(other),
+                    index == other_index,
+                    "{one:?}, {other:?}"
+                );
             }
-        );
+        }
+        let whole = entry(ServedBy::Plain);
+        for differs in [
+            AncestryEntry {
+                role: Ok(None),
+                ..whole.clone()
+            },
+            AncestryEntry {
+                name: Ok(None),
+                ..whole.clone()
+            },
+            AncestryEntry {
+                states: Ok(Some(StateSet::default())),
+                ..whole.clone()
+            },
+            AncestryEntry {
+                window: WindowHandle::of::<4>(),
+                ..whole.clone()
+            },
+            AncestryEntry {
+                app: AppName::of("notepad"),
+                ..whole.clone()
+            },
+        ] {
+            assert_ne!(differs, whole);
+        }
     }
 }

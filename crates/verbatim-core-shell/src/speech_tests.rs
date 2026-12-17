@@ -106,15 +106,15 @@ fn speech_is_reported_to_the_plane() {
         reported,
         [
             format!(
-                "frame Speech {{ utterance: {own:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at_ms: None, queued_at_ms: _ }}"
+                "frame Speech {{ utterance: {own:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: None, queued_at: Time(_) }}"
             ),
-            format!("frame SpeechStarted {{ utterance: {own:?}, at_ms: _ }}"),
+            format!("frame SpeechStarted {{ utterance: {own:?}, at: Time(_) }}"),
         ]
     );
 }
 
-/// The frame of Core's utterance carries the time its key was pressed, in
-/// milliseconds on the run's clock, which the ledger read from its path.
+/// The frame of Core's utterance carries the time its key was pressed, which
+/// the ledger read from its path.
 #[test]
 fn cores_speech_frame_carries_its_keys_time() {
     use verbatim_core_rewrite::Unsaid;
@@ -134,30 +134,23 @@ fn cores_speech_frame_carries_its_keys_time() {
     assert_eq!(
         reported,
         [format!(
-            "frame Speech {{ utterance: {CORES:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at_ms: Some(5000), queued_at_ms: _ }}"
+            "frame Speech {{ utterance: {CORES:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: Some(Time(5000000)), queued_at: Time(_) }}"
         )]
     );
 }
 
-/// `frame` with each time in milliseconds written as `_`.
+/// `frame` with the time of its own moment, its `at` or `queued_at`, written
+/// as `_`.
 fn strip_times(frame: &str) -> String {
-    let mut shown = String::new();
-    let mut rest = frame;
-    while let Some(at) = rest.find("_ms: ") {
-        let (before, after) = rest.split_at(at + "_ms: ".len());
-        shown.push_str(before);
-        let digits = after
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(after.len());
-        if digits == 0 {
-            rest = after;
-            continue;
+    for field in [" at: Time(", " queued_at: Time("] {
+        if let Some((before, after)) = frame.split_once(field)
+            && let Some((us, rest)) = after.split_once(')')
+        {
+            assert!(us.parse::<u64>().is_ok(), "{frame}");
+            return format!("{before}{field}_){rest}");
         }
-        shown.push('_');
-        rest = &after[digits..];
     }
-    shown.push_str(rest);
-    shown
+    frame.to_owned()
 }
 
 /// The pipeline's own utterances, its sounds and its own speech, are no

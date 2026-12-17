@@ -55,6 +55,7 @@ use verbatim_e2e::agent_client::AgentClient;
 use verbatim_e2e::nvda::{Transcript, TranscriptEvent, session_port};
 use verbatim_e2e::{artifacts, compare as compare_mode};
 use verbatim_model::UtteranceEnding;
+use verbatim_protocol::peer::Time;
 
 use capture::capture;
 use package::PACKAGE;
@@ -211,12 +212,12 @@ impl Source {
                         Frame::Speech {
                             utterance,
                             text,
-                            queued_at_ms,
+                            queued_at,
                             ..
                         } => {
                             texts.insert(utterance.0, text.clone());
                             lines.push((
-                                millis(queued_at_ms),
+                                millis(queued_at),
                                 Entry::Speech {
                                     tag: utterance.to_string(),
                                     text,
@@ -239,8 +240,8 @@ impl Source {
                                 },
                             ));
                         }
-                        Frame::Sound { indication, at_ms } => {
-                            lines.push((millis(at_ms), Entry::Sound(indication)));
+                        Frame::Sound { indication, at } => {
+                            lines.push((millis(at), Entry::Sound(indication)));
                         }
                         Frame::Reply { .. }
                         | Frame::Error { .. }
@@ -256,15 +257,17 @@ impl Source {
     }
 }
 
-/// Milliseconds since the Unix epoch, the clock Verbatim's frames carry.
+/// Now, in milliseconds since the Unix epoch, which the run's clock counts
+/// from.
 fn epoch_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| millis_of(since.as_millis()))
 }
 
-fn millis(ms: u64) -> i64 {
-    i64::try_from(ms).unwrap_or(i64::MAX)
+/// A frame's time, in milliseconds since the Unix epoch.
+fn millis(at: Time) -> i64 {
+    i64::try_from(at.0 / 1_000).unwrap_or(i64::MAX)
 }
 
 fn millis_of(ms: u128) -> i64 {

@@ -612,7 +612,7 @@ fn connect_nvda(agent: &mut AgentClient) -> io::Result<OtherReader> {
              so NVDA with the add-on must be running in the agent's session, session {session}: {error}"
         ))
     })?;
-    let hello_unix_ms = crate::timeline::unix_ms();
+    let hello_at = crate::timeline::now();
     let version = hello["nvda_version"]
         .as_str()
         .unwrap_or("(unknown version)")
@@ -620,7 +620,7 @@ fn connect_nvda(agent: &mut AgentClient) -> io::Result<OtherReader> {
     let timeline = Timeline::new();
     let (source, sink) = crate::nvda::speech_source(
         Box::new(transcript),
-        hello_unix_ms,
+        hello_at,
         timeline.clone(),
         quiet.period,
     )?;

@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 use verbatim_model::{Pid, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::{ProcessRun, Time};
 
 use super::*;
 use crate::protocol::Frame;
@@ -16,7 +17,7 @@ use crate::protocol::ReplyPayload;
 use crate::protocol::Request;
 use crate::protocol::RequestEnvelope;
 use crate::protocol::StatusInfo;
-use crate::protocol::{PROTOCOL_VERSION, Program, read_message, write_message};
+use crate::protocol::{PROTOCOL_VERSION, read_message, write_message};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
@@ -152,9 +153,9 @@ fn speech_ended(utterance: u64) -> Broadcast {
 }
 
 fn outpost_ended() -> Broadcast {
-    let program = Program {
+    let program = ProcessRun {
         pid: Pid::of::<5>(),
-        created_ms: 9,
+        created: 9,
     };
     Broadcast::outpost_ended(program, ChildEnd::Deliberate(ReaderEnd::ProgramGone))
 }
@@ -166,7 +167,7 @@ fn speech(index: u64, text: &str) -> Broadcast {
         "core-1:1".parse().expect("a trace id"),
         text.to_owned(),
         None,
-        0,
+        Time(0),
     )
 }
 

@@ -49,7 +49,7 @@ enum Record {
     },
     /// A later utterance of a measured trace: no line, and the trace's
     /// event time for its frame.
-    Unmeasured { observed: Option<u64> },
+    Unmeasured { observed: Option<Time> },
 }
 
 /// What a queued utterance's line needs from before speech: its path, its
@@ -155,9 +155,8 @@ impl Ledger {
 
     /// Speech queued `utterance`, whose text is `text`, at `queued`, the
     /// time its speech frame gives too: when its trace's event was
-    /// observed, in milliseconds, for a key's or a reader's event, as the
-    /// frame gives it.
-    pub fn queued(&self, utterance: UtteranceId, text: &str, queued: Time) -> Option<u64> {
+    /// observed, for a key's or a reader's event, as the frame gives it.
+    pub fn queued(&self, utterance: UtteranceId, text: &str, queued: Time) -> Option<Time> {
         let last_key = self.last_key.read();
         let mut records = self.records();
         let Some(record) = find(&mut records.live, utterance) else {
@@ -363,11 +362,11 @@ impl Ledger {
     }
 }
 
-/// When the event of `path`'s trace was observed, in milliseconds, for a
-/// key's or a reader's event.
-const fn observed(path: &Path) -> Option<u64> {
+/// When the event of `path`'s trace was observed, for a key's or a reader's
+/// event.
+const fn observed(path: &Path) -> Option<Time> {
     match path.cause().began() {
-        Began::Key(at) | Began::Event { at, .. } => Some(at.0 / 1_000),
+        Began::Key(at) | Began::Event { at, .. } => Some(at),
         Began::Mark(_) | Began::Core(_) => None,
     }
 }

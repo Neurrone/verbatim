@@ -4,9 +4,10 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_process::link::{Inbox, Unposted};
 use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::{ProcessRun, Time};
 
 use super::{CoreStatus, SynthName};
-use crate::protocol::{Frame, Program, ReplyPayload};
+use crate::protocol::{Frame, ReplyPayload};
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]
@@ -107,22 +108,22 @@ impl Broadcast {
         utterance: UtteranceId,
         trace_id: TraceId,
         text: String,
-        event_observed_at_ms: Option<u64>,
-        queued_at_ms: u64,
+        event_observed_at: Option<Time>,
+        queued_at: Time,
     ) -> Self {
         Self::speech_frame(Frame::Speech {
             utterance,
             trace_id,
             text,
-            event_observed_at_ms,
-            queued_at_ms,
+            event_observed_at,
+            queued_at,
         })
     }
 
     /// [`Frame::SpeechStarted`].
     #[must_use]
-    pub const fn speech_started(utterance: UtteranceId, at_ms: u64) -> Self {
-        Self::speech_frame(Frame::SpeechStarted { utterance, at_ms })
+    pub const fn speech_started(utterance: UtteranceId, at: Time) -> Self {
+        Self::speech_frame(Frame::SpeechStarted { utterance, at })
     }
 
     /// [`Frame::SpeechEnded`].
@@ -133,19 +134,19 @@ impl Broadcast {
 
     /// [`Frame::Sound`].
     #[must_use]
-    pub const fn sound(indication: String, at_ms: u64) -> Self {
-        Self::speech_frame(Frame::Sound { indication, at_ms })
+    pub const fn sound(indication: String, at: Time) -> Self {
+        Self::speech_frame(Frame::Sound { indication, at })
     }
 
     /// [`Frame::SpeechPaused`].
     #[must_use]
-    pub const fn speech_paused(paused: bool, at_ms: u64) -> Self {
-        Self::speech_frame(Frame::SpeechPaused { paused, at_ms })
+    pub const fn speech_paused(paused: bool, at: Time) -> Self {
+        Self::speech_frame(Frame::SpeechPaused { paused, at })
     }
 
     /// [`Frame::OutpostEnded`], to event subscribers.
     #[must_use]
-    pub const fn outpost_ended(program: Program, end: ChildEnd) -> Self {
+    pub const fn outpost_ended(program: ProcessRun, end: ChildEnd) -> Self {
         Self {
             frame: Frame::OutpostEnded { program, end },
             audience: Audience::Events,
