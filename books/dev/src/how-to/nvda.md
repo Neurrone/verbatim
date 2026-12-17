@@ -200,7 +200,8 @@ The options are:
 - `--verbatim`, to record the Verbatim running on this machine instead,
   through its control pipe, with NVDA closed. The same steps then give
   Verbatim's transcript in the same form: each utterance as it is queued,
-  and a line for each one cut off before it was heard in full. Run
+  and a line for each one cut off before it was heard in full. Speech
+  queued before the capture began is left out. Run
   Verbatim with test audio and eSpeak NG, as the end-to-end suite does,
   and NVDA with eSpeak NG too, so that the two are compared under the same
   settings.

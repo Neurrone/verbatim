@@ -49,8 +49,8 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use crate::agent::{self, Agent};
-use verbatim_control::client::Client as ControlClient;
-use verbatim_control::protocol::{Frame, Request};
+use verbatim_control::client::{Client as ControlClient, ok_or_error};
+use verbatim_control::protocol::{Frame, PIPE_NAME, Request};
 use verbatim_e2e::agent_client::AgentClient;
 use verbatim_e2e::nvda::{Transcript, TranscriptEvent, session_port};
 use verbatim_e2e::{artifacts, compare as compare_mode};
@@ -158,10 +158,21 @@ impl Source {
         })
     }
 
+    /// The speech of the Verbatim on this machine.
     fn verbatim() -> io::Result<Self> {
-        let mut control = ControlClient::connect_pipe()?;
+        Self::verbatim_on(PIPE_NAME)
+    }
+
+    /// The speech queued from now on by the Verbatim whose control pipe is
+    /// `pipe`.
+    fn verbatim_on(pipe: &str) -> io::Result<Self> {
+        let mut control = ControlClient::connect_pipe_named(pipe)?;
         let started = Instant::now();
-        verbatim_control::client::ok_or_error(control.request(Request::SubscribeSpeech)?)?;
+        ok_or_error(control.request(Request::SubscribeSpeech)?)?;
+        // The first speech subscriber is sent the startup speech kept so
+        // far, ahead of this reply; `request` discards it, so that speech
+        // from before the capture is not timed as the first step's.
+        ok_or_error(control.request(Request::Status)?)?;
         let (sender, frames) = mpsc::channel();
         thread::spawn(move || {
             loop {
@@ -478,7 +489,55 @@ fn describe(event: &TranscriptEvent) -> Entry {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
+    use verbatim_model::{Pid, UtteranceId};
+    use verbatim_protocol::peer::Time;
+
     use super::*;
+
+    /// The first speech subscriber is sent the startup speech, which a
+    /// capture leaves out.
+    #[test]
+    fn speech_from_before_a_capture_is_left_out() {
+        let pipe = format!(r"\\.\pipe\verbatim-xtask-nvda-{}", std::process::id());
+        let core = |forwarded| {
+            if let Forwarded::Status(reply) = forwarded {
+                reply.answer(Answer::Status(CoreStatus {
+                    pid: Pid::of::<5>(),
+                    version: String::new(),
+                    outposts: Vec::new(),
+                    ready: true,
+                }));
+            }
+        };
+        let plane = ControlPlane::start_on(&pipe, Box::new(core)).expect("the plane starts");
+        let says = |utterance, text: &str| {
+            let trace = "core-1:1".parse().expect("a trace id");
+            let speech = Broadcast::speech(
+                UtteranceId(utterance),
+                trace,
+                text.to_owned(),
+                None,
+                Time(0),
+            );
+            plane.inbox().post(speech).expect("posted");
+        };
+        says(1, "before");
+        let source = Source::verbatim_on(&pipe).expect("subscribes");
+        says(2, "after");
+        let Source::Verbatim { frames, .. } = source else {
+            panic!("it reads Verbatim");
+        };
+        let (_, frame) = frames
+            .recv_timeout(Duration::from_secs(10))
+            .expect("a frame is read");
+        let Ok(Frame::Speech { text, .. }) = frame else {
+            panic!("speech, not {frame:?}");
+        };
+        assert_eq!(text, "after");
+    }
 
     #[test]
     fn an_earlier_report_is_deleted_and_none_is_no_error() {
