@@ -53,7 +53,10 @@ pub use state::{
 /// named without `_ms`; a program by its [`ProcessRun`], its creation time in
 /// Windows' own count; and the process serving a window and a program's name as
 /// the protocol between Verbatim's processes has them. It removes the old app's
-/// answer to [`Request::DumpFocus`].
+/// answer to [`Request::DumpFocus`]. It refuses every message that leaves out a
+/// none, where version 7 read most as none, except in the model's types that leave an empty
+/// field out by design: [`NodeDetails`](verbatim_model::NodeDetails),
+/// [`WindowFacts`], and the fields of a [`NormalizedEvent`] that say so.
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
@@ -142,6 +145,7 @@ pub enum Request {
     /// whether it is idle in time, naming what was outstanding.
     AwaitIdle {
         /// The number of the last injected input to wait for, if any.
+        #[serde(deserialize_with = "verbatim_model::required::present")]
         after_input: Option<u64>,
         /// How long to wait, in milliseconds.
         timeout_ms: u64,
@@ -332,8 +336,8 @@ mod tests {
         assert_eq!(read_frame, frame);
     }
 
-    /// Every version since 7 requires a none to be sent: a frame that leaves out its
-    /// observed time is refused, never read as speech with no event.
+    /// A none must be sent: a frame that leaves out its observed time is
+    /// refused for that field, never read as speech with no event.
     #[test]
     fn a_frame_missing_a_required_none_is_refused() {
         let frame = Frame::Speech {

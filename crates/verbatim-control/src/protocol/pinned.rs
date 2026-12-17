@@ -1,18 +1,29 @@
 //! The protocol's serialized form, pinned: the exact JSON of every request,
 //! frame and reply, and of every enum in them that is this protocol's or the
-//! protocol crate's, each variant. A client may be of another build, so a
-//! change here is a change of the protocol, which [`PROTOCOL_VERSION`]
-//! records.
+//! protocol crate's, each variant, with the model's [`UtteranceEnding`]. A
+//! client may be of another build, so a change here is a change of the
+//! protocol, which [`PROTOCOL_VERSION`] records. The model's other enums,
+//! [`NormalizedEvent`], [`Backend`], [`Role`] and the states of a
+//! [`StateSet`], are pinned only in the variants the values here hold.
 //!
 //! [`pinned!`] matches each enum by its rows' patterns, so a variant without
-//! a row does not compile, and each value is built with every field named, so
-//! neither does a field added.
+//! a row does not compile. Each struct and variant is built with every field
+//! named, so neither does a field added. Only a [`NodeDetails`] that is all
+//! empty is not, beside one that gives every field a value and so shows in
+//! the JSON those an empty one leaves out. The fields a focus event leaves
+//! out, its text and the earlier element, are named and not shown.
+//!
+//! [`pin`] also takes each `null` out in turn, which must be refused.
 
 use std::num::NonZeroU64;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use verbatim_model::{NodeDetails, NodeId, Rect, Role, StateSet, WindowHandle};
+use serde_json::Value;
+use verbatim_model::{
+    CellPosition, NodeDetails, NodeId, NodeSnapshot, PropertyChange, Rect, Role, StateSet,
+    TableCounts, TableId, WindowHandle,
+};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
     AppFailure, AppName, Id, Keeper, PeerGeneration, ProcessKey, RequestNumber, ServedBy, WorkerId,
@@ -21,11 +32,61 @@ use verbatim_protocol::peer::{
 use super::*;
 
 /// `value` is written as `json`, which reads back as what is written the
-/// same.
+/// same, and which is refused with any one of its nones left out.
 fn pin<T: Serialize + DeserializeOwned>(value: &T, json: &str) {
     assert_eq!(serde_json::to_string(value).expect("written"), json);
     let read: T = serde_json::from_str(json).unwrap_or_else(|error| panic!("{json}: {error}"));
     assert_eq!(serde_json::to_string(&read).expect("written"), json);
+    let whole: Value = serde_json::from_str(json).expect("JSON");
+    // The keys of a `Value` are in another order, which must not be what a
+    // refusal below is for.
+    serde_json::from_str::<T>(&whole.to_string())
+        .unwrap_or_else(|error| panic!("{whole}: {error}"));
+    for none in nones(&whole) {
+        let mut missing = whole.clone();
+        let (object, key) = none.rsplit_once('/').expect("a pointer to a field");
+        missing
+            .pointer_mut(object)
+            .and_then(Value::as_object_mut)
+            .and_then(|object| object.remove(key))
+            .expect("the none is there");
+        assert!(
+            serde_json::from_str::<T>(&missing.to_string()).is_err(),
+            "read with its {none} left out: {missing}"
+        );
+    }
+}
+
+/// The pointer to each field of `json` that is `null`, but for those of a
+/// [`NodeDetails`], a dumped node's `details`, and a [`WindowFacts`], an
+/// event's `window`, which leave an empty field out by design.
+fn nones(json: &Value) -> Vec<String> {
+    let fields: Vec<(String, &Value)> = match json {
+        Value::Object(fields) => fields
+            .iter()
+            .filter(|(key, value)| {
+                !(value.is_object() && matches!(key.as_str(), "details" | "window"))
+            })
+            .map(|(key, value)| (key.clone(), value))
+            .collect(),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| (index.to_string(), item))
+            .collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),
+    };
+    fields
+        .into_iter()
+        .flat_map(|(key, value)| {
+            let inside = if value.is_null() {
+                vec![String::new()]
+            } else {
+                nones(value)
+            };
+            inside.into_iter().map(move |rest| format!("/{key}{rest}"))
+        })
+        .collect()
 }
 
 /// Pins each variant of an enum, a row each: its pattern, and one or more
@@ -122,6 +183,38 @@ fn every_frame_is_pinned() {
             Frame::Event {
                 trace_id: trace(),
                 source: Pid::of::<40>(),
+                backend: Backend::Uia,
+                window: None,
+                event: NormalizedEvent::PropertyChanged {
+                    node_id: NodeId::new(5),
+                    change: PropertyChange::Suggestions(true),
+                    child_count: None,
+                },
+            } => r#"{"Event":{"trace_id":"listener-1.2:481","source":40,"backend":"Uia","window":null,"event":{"PropertyChanged":{"node_id":{"outpost":0,"number":5},"change":{"Suggestions":true},"child_count":null}}}}"#,
+            Frame::Event {
+                trace_id: trace(),
+                source: Pid::of::<40>(),
+                backend: Backend::Uia,
+                window: None,
+                event: NormalizedEvent::FocusChanged {
+                    node: NodeSnapshot {
+                        id: NodeId::new(5),
+                        backend: Backend::Uia,
+                        role: Role::Button,
+                        name: None,
+                        value: None,
+                        states: StateSet::default(),
+                        details: NodeDetails::default(),
+                    },
+                    whole_window: false,
+                    ancestors: Vec::new(),
+                    text: None,
+                    earlier: None,
+                },
+            } => r#"{"Event":{"trace_id":"listener-1.2:481","source":40,"backend":"Uia","window":null,"event":{"FocusChanged":{"node":{"id":{"outpost":0,"number":5},"backend":"Uia","role":"Button","name":null,"value":null,"states":0,"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":null,"top_level_client":false}},"whole_window":false,"ancestors":[]}}}}"#,
+            Frame::Event {
+                trace_id: trace(),
+                source: Pid::of::<40>(),
                 backend: Backend::Msaa,
                 window: Some(WindowFacts {
                     top_level: WindowHandle::of::<2>(),
@@ -192,13 +285,34 @@ fn every_reply_is_pinned() {
         value: Ok(Some("on".into())),
         states: Ok(Some(StateSet::default())),
         details: NodeDetails {
+            description: Some("about".into()),
+            keyboard_shortcut: Some("Alt+O".into()),
+            position_in_set: Some(5),
+            set_size: Some(6),
+            level: Some(7),
             rect: Some(Rect {
                 left: -1,
                 top: 2,
                 width: 3,
                 height: 4,
             }),
-            ..NodeDetails::default()
+            top_level_client: true,
+            class_name: Some("Button".into()),
+            cell: Some(CellPosition {
+                row: 8,
+                column: 9,
+                table: Some(TableId(10)),
+            }),
+            table_counts: Some(TableCounts {
+                rows: 11,
+                columns: 12,
+            }),
+            parent_automation_id: Some("parent".into()),
+            window: Some(WindowHandle::of::<13>()),
+            above_boundary: true,
+            desktop_window: true,
+            uia_layout: true,
+            described: true,
         },
         children: Vec::new(),
     };
@@ -254,7 +368,7 @@ fn every_reply_is_pinned() {
             ]) => r#"{"Latency":[{"trace_id":"listener-1.2:481","event_observed_at":1,"speech_queued_at":2,"audio_started_at":3,"stages":[{"kind":"Reducer","duration_us":4}]},{"trace_id":"listener-1.2:481","event_observed_at":1,"speech_queued_at":null,"audio_started_at":null,"stages":[]}]}"#,
         ],
         ReplyPayload::DumpTree { .. } => [
-            ReplyPayload::DumpTree { root, truncated: true, locations: false } => r#"{"DumpTree":{"root":{"role":{"Ok":"Button"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":null,"top_level_client":false},"children":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":{"left":-1,"top":2,"width":3,"height":4},"top_level_client":false},"children":[]}]},"truncated":true,"locations":false}}"#,
+            ReplyPayload::DumpTree { root, truncated: true, locations: false } => r#"{"DumpTree":{"root":{"role":{"Ok":"Button"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":null,"top_level_client":false},"children":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":"about","keyboard_shortcut":"Alt+O","position_in_set":5,"set_size":6,"level":7,"rect":{"left":-1,"top":2,"width":3,"height":4},"top_level_client":true,"class_name":"Button","cell":{"row":8,"column":9,"table":10},"table_counts":{"rows":11,"columns":12},"parent_automation_id":"parent","window":13,"above_boundary":true,"desktop_window":true,"uia_layout":true,"described":true},"children":[]}]},"truncated":true,"locations":false}}"#,
         ],
         ReplyPayload::DumpRecorder { .. } => [
             ReplyPayload::DumpRecorder { path: r"C:\dumps\1.jsonl".into() }
@@ -416,6 +530,13 @@ fn every_end_is_pinned() {
         ReaderEnd::Panicked => [ReaderEnd::Panicked => r#""Panicked""#],
         ReaderEnd::Defect => [ReaderEnd::Defect => r#""Defect""#],
         ReaderEnd::ProgramGone => [ReaderEnd::ProgramGone => r#""ProgramGone""#],
+    );
+    pinned!(UtteranceEnding:
+        UtteranceEnding::Completed => [UtteranceEnding::Completed => r#""Completed""#],
+        UtteranceEnding::Cancelled => [UtteranceEnding::Cancelled => r#""Cancelled""#],
+        UtteranceEnding::Failed(_) => [
+            UtteranceEnding::Failed("why".into()) => r#"{"Failed":"why"}"#,
+        ],
     );
 }
 

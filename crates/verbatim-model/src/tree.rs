@@ -634,8 +634,10 @@ pub struct NodeSnapshot {
     /// Normalized role.
     pub role: Role,
     /// Accessible name, if the node has one.
+    #[serde(deserialize_with = "crate::required::present")]
     pub name: Option<String>,
     /// Current value — slider position, combo selection, text content.
+    #[serde(deserialize_with = "crate::required::present")]
     pub value: Option<String>,
     /// Current states.
     pub states: StateSet,

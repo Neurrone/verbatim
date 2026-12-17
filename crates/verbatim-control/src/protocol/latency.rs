@@ -12,8 +12,10 @@ pub struct LatencyRecord {
     /// When the OS event or keypress was first observed.
     pub event_observed_at: Time,
     /// When the resulting utterance entered the speech queue.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub speech_queued_at: Option<Time>,
     /// When the first audio buffer reached the device.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub audio_started_at: Option<Time>,
     /// How long each stage the timeline passed took, in pipeline order. A
     /// stage the timeline did not pass, or has not reached yet, is left

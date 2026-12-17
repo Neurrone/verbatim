@@ -460,6 +460,7 @@ pub enum NormalizedEvent {
         /// view item expanded, whose count is spoken when the change makes
         /// it expanded (`docs/nvda/speech.md`, "How many items an expanded
         /// tree view item holds"). `None` everywhere else.
+        #[serde(deserialize_with = "crate::required::present")]
         child_count: Option<u32>,
     },
     /// The value of a node changed (slider drag, combo selection, text edit).
@@ -467,6 +468,7 @@ pub enum NormalizedEvent {
         /// The node whose value changed.
         node_id: NodeId,
         /// The new value.
+        #[serde(deserialize_with = "crate::required::present")]
         value: Option<String>,
     },
     /// The caret or the selection moved in a node with text (UIA's text

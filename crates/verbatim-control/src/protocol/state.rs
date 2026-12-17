@@ -19,6 +19,7 @@ pub struct FocusReport {
     /// first to resume first, then those waiting.
     pub pending: Vec<PendingEntry>,
     /// The request the front entry awaits, if any.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub asked: Option<AskedRequest>,
     /// How many ids Core holds of each reader's objects.
     pub held: Vec<HeldIds>,
@@ -122,6 +123,7 @@ pub struct PendingEntry {
     /// Its job.
     pub job: String,
     /// Where its job waits, once it has started and waited.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub waits: Option<WaitsAt>,
 }
 
@@ -142,8 +144,10 @@ pub struct AskedRequest {
     /// Its number.
     pub number: RequestNumber,
     /// The process it is about, if known.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub program: Option<Pid>,
     /// When Core stops waiting for it; `None` for one that lasts.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub due: Option<Time>,
 }
 
@@ -164,6 +168,7 @@ pub struct StatusInfo {
     /// Verbatim's version string.
     pub version: String,
     /// Active synthesizer id, when speech is up.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub active_synth: Option<String>,
     /// One entry per live outpost.
     pub outposts: Vec<OutpostStatus>,
@@ -191,6 +196,7 @@ pub enum OutpostState {
     /// Started, not yet ready: its process, once launched.
     Starting {
         /// The outpost's process id, once launched.
+        #[serde(deserialize_with = "verbatim_model::required::present")]
         outpost: Option<Pid>,
     },
     /// Ready and reading.
@@ -207,8 +213,10 @@ pub enum OutpostState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outstanding {
     /// The numbered input the request waited for, if any.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub awaited_input: Option<u64>,
     /// The highest numbered input Core had handled, if any.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub handled_input: Option<u64>,
     /// The readers' processes asked whether they are idle that had not
     /// answered.
@@ -217,6 +225,7 @@ pub struct Outstanding {
     /// waiting.
     pub queue: usize,
     /// The front entry's job, if any.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
     pub front: Option<String>,
     /// The requests out to readers that are work, not a watch or a ping.
     pub requests: usize,
