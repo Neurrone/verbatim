@@ -111,7 +111,10 @@ the file" dialog.** Windows 11 Notepad keeps the tabs of a window that
 was closed, rather than whose tabs were closed, and opens them again next
 time beside a harness document. The harness closes its documents as tabs,
 never by closing Notepad's window, and closes every harness tab (named
-`verbatim-e2e-`) it finds, including ones an earlier run left. A restored
+`verbatim-e2e-`) it finds, including ones an earlier run left. A tab whose
+title marks unsaved changes is saved first: the harness's Control+W, sent as
+a restored tab came to the front, once typed a "w" into it instead of
+closing it (2026-12-17). A restored
 tab whose file was deleted shows "Cannot find the file", which blocks
 closing tabs until dismissed. A restored tab of your own keeps Notepad
 running after the harness tabs close, which its remaining windows show.

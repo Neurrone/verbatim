@@ -172,12 +172,8 @@ pub fn holds(condition: &WindowCondition) -> bool {
         WindowCondition::Present { title_contains } => shown_top_level_windows()
             .into_iter()
             .any(|window| window_text(window).contains(title_contains.as_str())),
-        WindowCondition::TitledExactly { title } => shown_top_level_windows()
-            .into_iter()
-            .any(|window| window_text(window) == *title),
-        WindowCondition::Absent { title_contains } => !shown_top_level_windows()
-            .into_iter()
-            .any(|window| window_text(window).contains(title_contains.as_str())),
+        WindowCondition::TitledExactly { title } => titled_exactly(title, shown_titles()),
+        WindowCondition::NoneTitledExactly { title } => !titled_exactly(title, shown_titles()),
         WindowCondition::AllMinimized => shown_top_level_windows()
             .into_iter()
             .all(|window| !minimizable(window) || is_minimized(window)),
@@ -185,6 +181,16 @@ pub fn holds(condition: &WindowCondition) -> bool {
             .foreground
             .is_some_and(|window| !window.cloaked && window.image.eq_ignore_ascii_case(image)),
     }
+}
+
+/// The titles of the shown top-level windows ([`shown_top_level_windows`]).
+fn shown_titles() -> impl Iterator<Item = String> {
+    shown_top_level_windows().into_iter().map(window_text)
+}
+
+/// Whether one of `titles` is `title`, whole.
+fn titled_exactly(title: &str, mut titles: impl Iterator<Item = String>) -> bool {
+    titles.any(|shown| shown == title)
 }
 
 /// Waits up to `timeout` for `condition`, on window events
@@ -729,6 +735,16 @@ mod tests {
             ),
             Vec::new()
         );
+    }
+
+    /// The title of a tab that gained the `*` of unsaved changes is another
+    /// title, though it contains the one the tab had.
+    #[test]
+    fn a_tab_that_became_unsaved_is_no_longer_titled_as_it_was() {
+        let shown = ["*verbatim-e2e-a.txt - Notepad", "Program Manager"];
+        let titled = |title| titled_exactly(title, shown.into_iter().map(str::to_owned));
+        assert!(!titled("verbatim-e2e-a.txt - Notepad"));
+        assert!(titled("*verbatim-e2e-a.txt - Notepad"));
     }
 
     /// The class of the test's windows.

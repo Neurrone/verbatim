@@ -123,10 +123,13 @@ pub use window::{
 /// windows sends its input only once one of them is in front; version 43
 /// added [`Request::KillProcess`](request::Request::KillProcess)'s [`KillReach`], so the harness ends a
 /// recorded run's guardian alone and lets its recording process finish
-/// (`docs/design/recording.md`, section 7.5). A test run
+/// (`docs/design/recording.md`, section 7.5); version 44 replaced
+/// `WindowCondition::Absent` with [`WindowCondition::NoneTitledExactly`], so
+/// a Notepad tab that gained the `*` of unsaved changes is seen to have
+/// changed. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 43;
+pub const AGENT_PROTOCOL_VERSION: u32 = 44;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)), in milliseconds.

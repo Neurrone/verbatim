@@ -162,11 +162,12 @@ pub enum WindowCondition {
         /// The whole title.
         title: String,
     },
-    /// No visible top-level window is titled with `title_contains`, cloaked
-    /// ones aside, as for [`WindowCondition::Present`].
-    Absent {
-        /// Text the title contains.
-        title_contains: String,
+    /// No visible top-level window, as for [`WindowCondition::Present`], is
+    /// titled exactly `title`: the window so titled has closed or changed
+    /// its title, if only by the `*` of unsaved changes.
+    NoneTitledExactly {
+        /// The whole title.
+        title: String,
     },
     /// Every visible top-level window that can be minimized is, or is
     /// cloaked, kept by the window manager but not shown.

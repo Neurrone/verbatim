@@ -98,7 +98,7 @@ Public API:
     before it is brought forward; the result, a provider's `0x10000`, holds
     no reference),
     `WaitForWindow` with a `WindowCondition` (`Foreground`, optionally
-    requiring the title to mark unsaved changes or not; `Present`; `TitledExactly`; `Absent`; `AllMinimized`; `ForegroundImage`, the foreground window's executable), where a cloaked window, kept but
+    requiring the title to mark unsaved changes or not; `Present`; `TitledExactly`; `NoneTitledExactly`; `AllMinimized`; `ForegroundImage`, the foreground window's executable), where a cloaked window, kept but
     not shown, counts as not shown in every condition, as it does for
     `CloseWindows`, which neither closes nor waits for one, `MinimizeAll` (the taskbar's Minimize All command,
     waited for up to `TASKBAR_LIMIT_MS`, then a minimize sent directly to

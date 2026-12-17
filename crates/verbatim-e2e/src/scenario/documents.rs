@@ -1,5 +1,6 @@
 //! The documents, folders and settings pages a scenario opens.
 
+use std::collections::HashSet;
 use std::io;
 use std::time::Duration;
 
@@ -288,14 +289,17 @@ fn is_notepad(image: &str) -> bool {
 
 /// Closes every Notepad tab whose title holds `marker`, one at a time:
 /// brings its window to the foreground, which the agent may do without
-/// input as the program that injected the last input, and presses
-/// Control+W, saving first when the title marks unsaved changes. Windows
+/// input as the program that injected the last input, and presses the key
+/// its title asks for ([`closing_key`]). Windows
 /// 11 Notepad keeps every tab of a window that closes for its next
 /// session, while a closed tab is forgotten; a window whose last tab
 /// closes closes with it. Each step waits, on window events, for its
-/// evidence: the title the window had going away. A dialog the window has
-/// open would take the keys, so it is closed first, by its handle.
+/// evidence: no window having the whole title the tab had, since it closed,
+/// was saved, or became unsaved, which the next step then answers. A dialog
+/// the window has open would take the keys, so it is closed first, by its
+/// handle.
 pub(super) fn close_notepad_tabs(agent: &mut AgentClient, marker: &str) -> io::Result<()> {
+    let mut saved = HashSet::new();
     loop {
         let windows = agent.foreground_info()?.windows;
         let Some(window) = windows
@@ -326,26 +330,40 @@ pub(super) fn close_notepad_tabs(agent: &mut AgentClient, marker: &str) -> io::R
                 not_brought_forward(agent, outcome)
             )));
         }
-        let key = if window.title.starts_with('*') {
-            "control+s"
-        } else {
-            "control+w"
+        let Some(key) = closing_key(&window.title, &mut saved) else {
+            return Err(io::Error::other(format!(
+                "Notepad's tab {:?} is unsaved again after it was saved, so it was left open; close it yourself",
+                window.title
+            )));
         };
         agent.send_keys(&[key.to_owned()])?;
-        let (gone, desktop) = agent.wait_for_window(
-            WindowCondition::Absent {
-                title_contains: window.title.clone(),
+        let (changed, desktop) = agent.wait_for_window(
+            WindowCondition::NoneTitledExactly {
+                title: window.title.clone(),
             },
             CLOSE_TIMEOUT,
         )?;
-        if !gone {
+        if !changed {
             return Err(io::Error::other(format!(
-                "Notepad's tab {:?} did not close within {CLOSE_TIMEOUT:?} (a tab Notepad restored from an earlier session whose document is gone shows a \"Cannot find the file\" dialog, which blocks closing it; dismiss it and close the tab): {}",
+                "Notepad's tab {:?} did not answer {key} within {CLOSE_TIMEOUT:?} (a tab Notepad restored from an earlier session whose document is gone shows a \"Cannot find the file\" dialog, which blocks closing it; dismiss it and close the tab): {}",
                 window.title,
                 describe_foreground(&desktop)
             )));
         }
     }
+}
+
+/// The key that brings the Notepad tab titled `title` a step nearer to
+/// closed: Control+S while its title marks unsaved changes, else Control+W.
+/// A tab can become unsaved by the Control+W itself: sent as a restored tab
+/// came to the front, it once typed a "w" into the document (2026-12-17).
+/// `saved` holds the titles saved so far: `None` is a tab unsaved again
+/// after it was saved, whose document something keeps changing.
+fn closing_key(title: &str, saved: &mut HashSet<String>) -> Option<&'static str> {
+    if !title.starts_with('*') {
+        return Some("control+w");
+    }
+    saved.insert(title.to_owned()).then_some("control+s")
 }
 
 /// Closes what a start opened before it failed, last opened first, as
@@ -373,4 +391,29 @@ pub(super) fn close_opened(agent: &mut AgentClient, opened: &[Launched]) -> io::
 pub(super) fn launch_action(command: &str, title: &str) -> String {
     let program = command.rsplit(['\\', '/']).next().unwrap_or(command);
     format!("{program}, its window titled {title:?} brought forward")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each key is chosen from the title the tab has by then: a tab the
+    /// Control+W typed into is saved, then closed. One unsaved a second time
+    /// has no key, and another tab is judged on its own.
+    #[test]
+    fn a_tab_that_becomes_unsaved_is_saved_once_and_then_closed() {
+        let mut saved = HashSet::new();
+        let mut keys = |titles: &[&str]| -> Vec<_> {
+            let keys = titles.iter().map(|title| closing_key(title, &mut saved));
+            keys.collect()
+        };
+        assert_eq!(
+            keys(&["a - Notepad", "*a - Notepad", "a - Notepad"]),
+            [Some("control+w"), Some("control+s"), Some("control+w")]
+        );
+        assert_eq!(
+            keys(&["*a - Notepad", "*b - Notepad"]),
+            [None, Some("control+s")]
+        );
+    }
 }
