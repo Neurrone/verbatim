@@ -114,9 +114,8 @@ impl Selection {
         // `disabled` alone writes nothing of `info`'s; at any other level the
         // line's target would lower what its category writes.
         if *self == Self::Level(Level::Disabled) {
-            for (category, kind) in READ {
-                add(&mut filter, category, kind);
-            }
+            let (category, kind) = READ;
+            add(&mut filter, category, kind);
         }
         filter
     }

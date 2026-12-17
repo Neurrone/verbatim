@@ -20,7 +20,8 @@ pub const ENDED: &str = "a process ended deliberately";
 /// as `exe`, its `pid` and the time it was `created`.
 pub const ASSIGNED: &str = "the outpost has its program";
 
-/// The lines the harness's checks read a fact from, [`ENDED`] and
-/// [`ASSIGNED`], by category and kind: a launch of the harness's writes them
-/// at every level. [`LOG_ENDS`] passes no filter.
-pub const READ: [(Category, LineKind); 1] = [(Category::Processes, LineKind::Info)];
+/// The category and the kind of the lines the harness's checks read a fact
+/// from, [`ENDED`] and [`ASSIGNED`], which [`crate::read_by_harness!`]
+/// writes: a launch of the harness's writes them at every level.
+/// [`LOG_ENDS`] passes no filter.
+pub const READ: (Category, LineKind) = (Category::Processes, LineKind::Info);

@@ -390,11 +390,7 @@ pub fn launch_folder(exe_dir: &Path) -> Option<PathBuf> {
 /// guardian and the recording process, which have no parent in the log, the
 /// harness knows it without a line.
 pub fn ended(process: &ProcessName) {
-    verbatim_log::info!(
-        Category::Processes,
-        process = %process.as_str(),
-        "{ENDED}"
-    );
+    verbatim_log::read_by_harness!(process = %process.as_str(), "{ENDED}");
 }
 
 /// Writes the closing line and what is queued before it, on a deliberate

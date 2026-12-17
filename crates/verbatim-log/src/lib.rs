@@ -312,6 +312,20 @@ macro_rules! info {
     ($category:expr, $($line:tt)+) => { $crate::__line!(Info, $category, $($line)+) };
 }
 
+/// Logs a line the end-to-end harness's checks read a fact from, at
+/// [`READ`]'s category and kind, so that the filter a run is given writes it
+/// at every level.
+#[macro_export]
+macro_rules! read_by_harness {
+    ($($line:tt)+) => {
+        $crate::__tracing::event!(
+            target: $crate::READ.0.target($crate::READ.1),
+            $crate::READ.1.tracing_level(),
+            $($line)+
+        )
+    };
+}
+
 /// Logs something that went wrong and Verbatim coped with, at
 /// `debug_warning`: an application's failed call, an unusual decision of
 /// Core's.

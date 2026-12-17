@@ -61,8 +61,7 @@ fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Proces
         Stop::Ends(unheld.end())
     })?;
     let exe = held_exe(api, &held).map_err(|unheld| Stop::Ends(unheld.end()))?;
-    log::info!(
-        Category::Processes,
+    log::read_by_harness!(
         %exe,
         pid = program.pid.get(),
         created = program.created,

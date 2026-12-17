@@ -10,7 +10,8 @@ Verbatim:
 
 - The first wait is five seconds. **Approved**.
 - A Verbatim being replaced plays no exit sound and stops at once, which saves about a second (the exit sound took 1.08 of the 1.4 seconds a replacement took); every other way Verbatim quits still plays it. **Approved**.
-- When ending the old process fails, or it does not exit once ended, Verbatim shows the box "Couldn't end the running Verbatim, abandoning start.", without the exception, which is logged, and does not start. **Pending**: built with no recorded decision.
+- When ending the old process fails, or it does not exit once ended, Verbatim shows the box "Couldn't end the running Verbatim, abandoning start." with the detail after it, as NVDA has the exception, and does not start. **Pending**: built with no recorded decision.
+- A launch that cannot create or open the instance pipe, or cannot ask the running Verbatim, shows a box of the same form and does not start. NVDA has no such pipe. **Pending** (Claude, 2026-12-17).
 
 ### The menu's Exit
 

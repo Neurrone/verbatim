@@ -460,13 +460,12 @@ fn every_selection_with_the_judged_lines_writes_them() {
     for selection in levels.into_iter().chain([debug_of_uia()]) {
         let mut written = written_with(&selection.filter_with_judged());
         // The facts its checks read, among what the level itself writes.
-        for (category, kind) in verbatim_log::READ {
-            let about = written.iter().find(|(word, _)| *word == kind.word());
-            assert!(
-                about.is_some_and(|(_, about)| about.iter().any(|word| word == category.word())),
-                "{selection:?}: {written:?}"
-            );
-        }
+        let (category, kind) = verbatim_log::READ;
+        let about = written.iter().find(|(word, _)| *word == kind.word());
+        assert!(
+            about.is_some_and(|(_, about)| about.iter().any(|word| word == category.word())),
+            "{selection:?}: {written:?}"
+        );
         // Nothing the level writes is lost to them.
         for (word, about) in written_with(&selection.filter()) {
             let kept = written.iter().find(|(kept, _)| *kept == word);

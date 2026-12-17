@@ -5,11 +5,15 @@
 //!
 //! A launch has no log until it is the guardian: only then is its folder
 //! made and an older launch's removed (`docs/design/logging-latency.md`,
-//! section 3.3). What it meets on the way is kept as [`Met`], which the
-//! guardian logs and a launch that exits writes to the standard error it
-//! was given.
+//! section 3.3). What it meets on the way goes to the standard error it was
+//! given as it happens, and is kept as [`Met`], which the guardian logs. One
+//! that fails says why there and in a message box, both from its
+//! [`Failure`], since a launch from a shortcut or at sign-in has no console
+//! to read.
 
-use std::path::Path;
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
@@ -34,24 +38,17 @@ pub const REPLACING: u8 = 3;
 /// generation's bound, plus a margin of 5 seconds (section 12).
 pub const REPLACING_LIMIT: Duration = Duration::from_secs(45);
 
-/// How a launch ends when it does not become the guardian.
-#[derive(Debug)]
-pub enum LaunchEnd {
-    /// The running guardian could not check this launch, so declined it.
-    Declined,
-    /// Nothing could be started; the message box is shown where NVDA shows
-    /// it.
-    Failed,
-}
-
 /// What a launch came to.
 #[derive(Debug)]
 pub enum Launch {
     /// It holds the instance: it is the guardian, whose log begins with what
     /// the launch met.
     Guardian(InstancePipe, Met),
-    /// It exits, having said why on its standard error.
-    Exit(LaunchEnd),
+    /// The running guardian could not check this launch, so declined it and
+    /// runs on.
+    Declined,
+    /// It failed, and has told the user why ([`Failure::tell`]).
+    Failed,
 }
 
 /// One thing a launch met, as the line the guardian's log has for it.
@@ -63,7 +60,8 @@ enum Line {
     Defect(String),
 }
 
-/// What a launch met before it had a log, in order.
+/// What a launch met before it had a log, in order, each written to the
+/// standard error it was given as it happened.
 #[derive(Debug, Default)]
 #[must_use]
 pub struct Met(Vec<Line>);
@@ -81,45 +79,176 @@ impl Met {
         }
     }
 
-    /// Writes it to the standard error the launch was given, and gives the
-    /// launch's exit.
-    fn exit(self, end: LaunchEnd) -> Launch {
-        for line in self.0 {
-            let (Line::Info(text) | Line::Warning(text) | Line::Error(text) | Line::Defect(text)) =
-                line;
-            report_error!("{text}");
-        }
-        Launch::Exit(end)
-    }
-
-    /// [`Self::exit`] of a launch that failed at `text`.
-    fn failed(mut self, text: String) -> Launch {
-        self.error(text);
-        self.exit(LaunchEnd::Failed)
-    }
-
-    /// [`Self::exit`], then NVDA's message box that the running copy could
-    /// not be ended.
-    fn refused(self) -> Launch {
-        let exit = self.exit(LaunchEnd::Failed);
-        show_message(&text("replace-failed"), &text("replace-failed-title"));
-        exit
+    /// Writes `line` to the standard error and keeps it for the log.
+    fn add(&mut self, line: Line) {
+        let (Line::Info(text) | Line::Warning(text) | Line::Error(text) | Line::Defect(text)) =
+            &line;
+        report_error!("{text}");
+        self.0.push(line);
     }
 
     fn info(&mut self, text: impl Into<String>) {
-        self.0.push(Line::Info(text.into()));
+        self.add(Line::Info(text.into()));
     }
 
-    fn warning(&mut self, text: impl Into<String>) {
-        self.0.push(Line::Warning(text.into()));
+    /// Adds a warning, such as one of the process's before it launches.
+    pub fn warning(&mut self, text: impl Into<String>) {
+        self.add(Line::Warning(text.into()));
     }
 
     fn error(&mut self, text: impl Into<String>) {
-        self.0.push(Line::Error(text.into()));
+        self.add(Line::Error(text.into()));
     }
 
     fn defect(&mut self, text: impl Into<String>) {
-        self.0.push(Line::Defect(text.into()));
+        self.add(Line::Defect(text.into()));
+    }
+}
+
+/// Why a launch failed: the one value its line on the standard error and its
+/// message box are written from. Its `Display` is the detail, in English,
+/// with the system's code where a call gave one.
+#[derive(Debug)]
+pub enum Failure {
+    /// The instance pipe's name could not be read.
+    Unnamed(io::Error),
+    /// The instance pipe could not be created.
+    Uncreated { name: String, error: io::Error },
+    /// The running Verbatim refused the open.
+    HeldHigher(io::Error),
+    /// Another launch's request held the running Verbatim past the limit.
+    Busy,
+    /// The wait for the instance pipe failed.
+    PipeUnwaited(io::Error),
+    /// The instance pipe could not be opened.
+    Unopened(io::Error),
+    /// The running Verbatim could not be asked.
+    Unasked(io::Error),
+    /// The wait for the exit of the Verbatim that hands over failed.
+    ExitUnwaited(io::Error),
+    /// The pipe's holder could not be checked.
+    Unchecked(HolderMiss),
+    /// The holder had to be ended, for `cause`, and could not be.
+    Unended { cause: Cause, miss: EndMiss },
+}
+
+/// Why a launch ends the instance pipe's holder.
+#[derive(Debug)]
+pub enum Cause {
+    /// It agreed to hand over and did not exit within the replacing limit.
+    Staying,
+    /// It did not answer within the replacing limit.
+    Unanswering,
+    /// It is not Verbatim: its image, where it could be read again.
+    Squatter(Option<PathBuf>),
+}
+
+/// Why a holder could not be ended.
+#[derive(Debug)]
+pub enum EndMiss {
+    Unended(io::Error),
+    /// It did not exit within [`TERMINATED_BOUND`].
+    Running,
+    Unwaited(io::Error),
+}
+
+impl Failure {
+    /// The message that says it in plain words.
+    const fn plain(&self) -> &'static str {
+        match self {
+            Self::Unnamed(_) | Self::Uncreated { .. } => "start-failed",
+            Self::HeldHigher(_) => "replace-refused",
+            Self::Busy | Self::PipeUnwaited(_) | Self::Unopened(_) | Self::Unasked(_) => {
+                "replace-unreached"
+            }
+            Self::ExitUnwaited(_) | Self::Unchecked(_) | Self::Unended { .. } => "replace-failed",
+        }
+    }
+
+    /// Says it on the standard error the launch was given, then in NVDA's
+    /// message box for a running copy it could not end (`nvda.pyw` 158 to
+    /// 166), with the detail where NVDA has the exception's text. Returns
+    /// once the box is dismissed.
+    pub fn tell(&self) {
+        let plain = text(self.plain());
+        report_error!("{plain} {self}");
+        show_message(&format!("{plain}\n{self}"), &text("replace-failed-title"));
+    }
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unnamed(error) => {
+                write!(
+                    formatter,
+                    "The instance pipe's name could not be read: {error}"
+                )
+            }
+            Self::Uncreated { name, error } => {
+                write!(
+                    formatter,
+                    "The instance pipe {name} could not be created: {error}"
+                )
+            }
+            Self::HeldHigher(error) => {
+                write!(formatter, "The instance pipe refused this launch: {error}")
+            }
+            Self::Busy => write!(
+                formatter,
+                "It was busy with another launch for {} seconds.",
+                REPLACING_LIMIT.as_secs()
+            ),
+            Self::PipeUnwaited(error) => {
+                write!(formatter, "The wait for the instance pipe failed: {error}")
+            }
+            Self::Unopened(error) => {
+                write!(formatter, "The instance pipe could not be opened: {error}")
+            }
+            Self::Unasked(error) => write!(formatter, "It could not be asked to exit: {error}"),
+            Self::ExitUnwaited(error) => {
+                write!(formatter, "The wait for it to exit failed: {error}")
+            }
+            Self::Unchecked(miss) => write!(
+                formatter,
+                "The process that holds the instance pipe could not be checked: {miss}"
+            ),
+            Self::Unended { cause, miss } => write!(formatter, "{cause} {miss}"),
+        }
+    }
+}
+
+impl fmt::Display for Cause {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let limit = REPLACING_LIMIT.as_secs();
+        match self {
+            Self::Staying => write!(formatter, "It did not exit within {limit} seconds."),
+            Self::Unanswering => write!(formatter, "It did not answer within {limit} seconds."),
+            Self::Squatter(Some(image)) => write!(
+                formatter,
+                "A program that is not Verbatim holds the instance pipe: {}.",
+                image.display()
+            ),
+            Self::Squatter(None) => {
+                formatter.write_str("A program that is not Verbatim holds the instance pipe.")
+            }
+        }
+    }
+}
+
+impl fmt::Display for EndMiss {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unended(error) => write!(formatter, "Ending the process failed: {error}"),
+            Self::Running => write!(
+                formatter,
+                "Once ended, the process did not exit within {} seconds.",
+                TERMINATED_BOUND.as_secs()
+            ),
+            Self::Unwaited(error) => {
+                write!(formatter, "The wait for the ended process failed: {error}")
+            }
+        }
     }
 }
 
@@ -137,16 +266,16 @@ enum Holder {
 
 /// Why a holder could not be checked.
 #[derive(Debug)]
-enum HolderMiss {
-    PidUnread(std::io::Error),
-    Unopenable(std::io::Error),
+pub enum HolderMiss {
+    PidUnread(io::Error),
+    Unopenable(io::Error),
     MadeLater,
-    CreationUnread(std::io::Error),
-    ImageUnread(std::io::Error),
+    CreationUnread(io::Error),
+    ImageUnread(io::Error),
 }
 
-impl std::fmt::Display for HolderMiss {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for HolderMiss {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PidUnread(error) => write!(formatter, "its pid could not be read: {error}"),
             Self::Unopenable(error) => write!(formatter, "it could not be opened: {error}"),
@@ -170,52 +299,44 @@ enum Answer {
     Closed,
     /// No answer within the replacing limit.
     TimedOut,
-    Failed(std::io::Error),
+    Failed(io::Error),
 }
 
-/// Runs a launch on instance pipe `name`, whose own image is `own`, before
-/// its process starts a thread or has a log.
+/// Runs a launch on instance pipe `name`, whose own image is `own`, after
+/// what its process has `met`, before that starts a thread or has a log.
 #[must_use]
-pub fn launch(name: &str, own: &Path) -> Launch {
-    let mut met = Met::default();
+pub fn launch(name: &str, own: &Path, met: Met) -> Launch {
+    // The steps' handles are closed before the box, which stays until it is
+    // dismissed: a kept pipe handle would keep a Verbatim that ends later
+    // from being replaced.
+    take_instance(name, own, met).unwrap_or_else(|failure| {
+        failure.tell();
+        Launch::Failed
+    })
+}
+
+/// The launch's steps, until one ends it.
+fn take_instance(name: &str, own: &Path, mut met: Met) -> Result<Launch, Failure> {
     loop {
         match pipe::create(name) {
-            Created::Instance(instance) => return Launch::Guardian(instance, met),
+            Created::Instance(instance) => return Ok(Launch::Guardian(instance, met)),
             Created::Failed(error) => {
-                return met.failed(format!(
-                    "the instance pipe could not be created error={error} name={name}"
-                ));
+                let name = name.to_owned();
+                return Err(Failure::Uncreated { name, error });
             }
             Created::Held => {}
         }
         let opened_at = system_time();
         let client = match pipe::open(name) {
             Opened::Connected(client) => client,
-            Opened::HeldHigher => {
-                return met.failed(
-                    "a Verbatim runs at a higher integrity level, or under another account; this launch cannot replace it"
-                        .to_owned(),
-                );
-            }
+            Opened::HeldHigher(error) => return Err(Failure::HeldHigher(error)),
             Opened::Busy => match pipe::wait_free(name, REPLACING_LIMIT) {
                 InstanceWait::Free | InstanceWait::Gone => continue,
-                InstanceWait::TimedOut => {
-                    return met.failed(
-                        "the running Verbatim stayed busy past the replacing limit".to_owned(),
-                    );
-                }
-                InstanceWait::Failed(error) => {
-                    return met.failed(format!(
-                        "the wait for the instance pipe failed error={error}"
-                    ));
-                }
+                InstanceWait::TimedOut => return Err(Failure::Busy),
+                InstanceWait::Failed(error) => return Err(Failure::PipeUnwaited(error)),
             },
             Opened::Gone => continue,
-            Opened::Failed(error) => {
-                return met.failed(format!(
-                    "the instance pipe could not be opened error={error}"
-                ));
-            }
+            Opened::Failed(error) => return Err(Failure::Unopened(error)),
         };
         match check(&client, opened_at, own) {
             // One replacing limit bounds both the answer and the holder's
@@ -223,51 +344,32 @@ pub fn launch(name: &str, own: &Path) -> Launch {
             Holder::Verbatim(holder) => match ask(client, Instant::now()) {
                 (_, Answer::Declined) => {
                     met.info("the running Verbatim declined this launch; it exits");
-                    return met.exit(LaunchEnd::Declined);
+                    return Ok(Launch::Declined);
                 }
                 (left, Answer::Replacing) => match holder.wait_exit(left) {
                     Ok(true) => met.info("the running Verbatim handed over and exited"),
                     Ok(false) => {
                         met.warning("the running Verbatim did not exit within the replacing limit");
-                        if !end(&holder, &mut met) {
-                            return met.refused();
-                        }
+                        end(&holder, Cause::Staying, &mut met)?;
                     }
-                    Err(error) => {
-                        return met.failed(format!(
-                            "the wait for the running Verbatim failed error={error}"
-                        ));
-                    }
+                    Err(error) => return Err(Failure::ExitUnwaited(error)),
                 },
                 (_, Answer::Closed) => {}
                 (_, Answer::TimedOut) => {
                     met.warning("the running Verbatim did not answer within the replacing limit");
-                    if !end(&holder, &mut met) {
-                        return met.refused();
-                    }
+                    end(&holder, Cause::Unanswering, &mut met)?;
                 }
-                (_, Answer::Failed(error)) => {
-                    return met.failed(format!(
-                        "the running Verbatim could not be asked error={error}"
-                    ));
-                }
+                (_, Answer::Failed(error)) => return Err(Failure::Unasked(error)),
             },
             Holder::Squatter(squatter) => {
+                let image = squatter.image().ok();
                 met.defect(format!(
-                    "a process that is not Verbatim holds the instance pipe; it is ended image={:?}",
-                    squatter.image().ok()
+                    "a process that is not Verbatim holds the instance pipe; it is ended image={image:?}"
                 ));
                 drop(client);
-                if !end(&squatter, &mut met) {
-                    return met.refused();
-                }
+                end(&squatter, Cause::Squatter(image), &mut met)?;
             }
-            Holder::Unknown(miss) => {
-                met.error(format!(
-                    "the instance pipe's holder could not be checked miss={miss}"
-                ));
-                return met.refused();
-            }
+            Holder::Unknown(miss) => return Err(Failure::Unchecked(miss)),
         }
     }
 }
@@ -315,7 +417,7 @@ fn ask(client: Client, asked: Instant) -> (Duration, Answer) {
             drop(client);
             Answer::Replacing
         }
-        Reply::Answered(other) => Answer::Failed(std::io::Error::other(format!(
+        Reply::Answered(other) => Answer::Failed(io::Error::other(format!(
             "the answer {other}, which no answer is"
         ))),
         Reply::Closed => Answer::Closed,
@@ -325,39 +427,29 @@ fn ask(client: Client, asked: Instant) -> (Duration, Answer) {
     (left(), answer)
 }
 
-/// Ends a holder and waits up to 2 seconds for its exit and then for the
-/// processes it started, which its kill-on-close job ends as its handles
-/// close and which exit after it: whether it was ended. So the old Core is
-/// gone, and with it the control pipe it served, before a new Core starts
+/// Ends a holder, for `cause`, and waits up to 2 seconds for its exit and
+/// then for the processes it started, which its kill-on-close job ends as its
+/// handles close and which exit after it. So the old Core is gone, and with it
+/// the control pipe it served, before a new Core starts
 /// (`docs/design/guardian.md`, section 3.3). What it meets is added to `met`.
-fn end(holder: &ProcessHandle, met: &mut Met) -> bool {
-    if let Err(error) = holder.terminate(ENDED_BY_GUARDIAN) {
-        met.error(format!(
-            "the holder of the instance pipe could not be ended error={error}"
-        ));
-        return false;
-    }
+fn end(holder: &ProcessHandle, cause: Cause, met: &mut Met) -> Result<(), Failure> {
     let ended = Instant::now();
-    match holder.wait_exit(TERMINATED_BOUND) {
-        Ok(true) => {}
-        Ok(false) => {
-            met.error("the holder of the instance pipe did not exit once ended");
-            return false;
-        }
-        Err(error) => {
-            met.error(format!(
-                "the wait for the ended holder failed error={error}"
-            ));
-            return false;
-        }
-    }
+    let exited = match holder.terminate(ENDED_BY_GUARDIAN) {
+        Ok(()) => match holder.wait_exit(TERMINATED_BOUND) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(EndMiss::Running),
+            Err(error) => Err(EndMiss::Unwaited(error)),
+        },
+        Err(error) => Err(EndMiss::Unended(error)),
+    };
+    exited.map_err(|miss| Failure::Unended { cause, miss })?;
     let started = match children(holder) {
         Ok(started) => started,
         Err(error) => {
             met.error(format!(
                 "the ended holder's processes could not be listed error={error}"
             ));
-            return true;
+            return Ok(());
         }
     };
     let mut exited = Vec::new();
@@ -382,7 +474,7 @@ fn end(holder: &ProcessHandle, met: &mut Met) -> bool {
     met.info(format!(
         "the processes the ended holder started have exited pids={exited:?}"
     ));
-    true
+    Ok(())
 }
 
 /// A message of Verbatim's embedded English; one missing is a defect,
@@ -393,3 +485,7 @@ fn text(id: &str) -> String {
         id.to_owned()
     })
 }
+
+#[cfg(test)]
+#[path = "launch_tests.rs"]
+mod tests;

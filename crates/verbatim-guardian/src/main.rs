@@ -31,7 +31,7 @@ use verbatim_process::report_error;
 use verbatim_process::session::Station;
 use verbatim_recording::recorder;
 
-use crate::launch::{Launch, LaunchEnd};
+use crate::launch::{Failure, Launch, Met};
 use crate::run::{Flag, Options, clear_flag, raise_flag};
 
 /// Core's executable, beside the guardian's.
@@ -101,41 +101,37 @@ fn main() -> ExitCode {
         report_error!("Verbatim cannot find its own folder");
         return ExitCode::FAILURE;
     };
-    let unread_station = match check_interactive_session() {
-        Ok(unread) => unread,
+    // What the launch meets goes to the standard error it was given, and into
+    // the log once it is the guardian. One that does not become it neither
+    // makes a folder nor removes one.
+    let mut met = Met::default();
+    match check_interactive_session() {
+        Ok(None) => {}
+        Ok(Some(error)) => met.warning(format!(
+            "this process's window station could not be read; starting error={error}"
+        )),
         Err(refusal) => {
             report_error!("Verbatim cannot start: {refusal}");
             return ExitCode::FAILURE;
         }
-    };
+    }
     let name = match instance_name() {
         Ok(name) => match test_setting(TEST_INSTANCE) {
             Some(suffix) => format!("{name}-{}", suffix.display()),
             None => name,
         },
         Err(error) => {
-            report_error!(
-                "Verbatim cannot start: the instance pipe's name could not be read: {error}"
-            );
+            Failure::Unnamed(error).tell();
             return ExitCode::FAILURE;
         }
     };
-    // A launch that does not become the guardian says why on the standard
-    // error it was given, and neither makes a folder nor removes one.
-    let (pipe, met) = match launch::launch(&name, &own) {
+    let (pipe, met) = match launch::launch(&name, &own, met) {
         Launch::Guardian(pipe, met) => (pipe, met),
-        Launch::Exit(LaunchEnd::Declined) => return ExitCode::SUCCESS,
-        Launch::Exit(LaunchEnd::Failed) => return ExitCode::FAILURE,
+        Launch::Declined => return ExitCode::SUCCESS,
+        Launch::Failed => return ExitCode::FAILURE,
     };
     start_log(&folder);
     met.log();
-    if let Some(error) = unread_station {
-        verbatim_log::warning!(
-            Category::Processes,
-            error,
-            "this process's window station could not be read; starting"
-        );
-    }
     let mut judge_steps = false;
     for argument in rest {
         if argument.to_str() == Some("--judge-steps") {

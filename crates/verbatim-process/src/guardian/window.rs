@@ -119,9 +119,11 @@ pub struct GuardianWindow {
 
 impl GuardianWindow {
     /// Makes the window on this thread. `on_end` runs inside its procedure
-    /// at a confirmed end of the session, and never returns: it clears the
-    /// screen reader flag and ends the process, as the session may end the
-    /// moment the procedure returns.
+    /// at a confirmed end of the session, and never returns, as the session
+    /// may end the moment the procedure does: it clears the screen reader
+    /// flag, writes the recording's `stopped` line and the log's last lines,
+    /// and ends the process. The log's wait is bounded well within the 5
+    /// seconds Windows gives the message (`verbatim_process::log::finish`).
     ///
     /// # Errors
     ///

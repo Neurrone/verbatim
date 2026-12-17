@@ -577,9 +577,11 @@ losing any of them fails the run:
   line, the guardian and the recording process among them once the guardian
   exited with 0.
 - `stderr.log`: what Verbatim wrote to the standard output and error it was
-  launched with, which is empty unless its launch was refused, declined or
-  failed, when it says why and there is no log folder, or its log could not
-  be made. When Verbatim did not become ready, the launch fails
+  launched with: what its launch met before it had a log, such as the
+  Verbatim it replaced, why a launch was refused, declined or failed, when
+  there is no log folder, and the whole log if its file could not be made.
+  A launch that fails shows a message box and stays until it is closed, so
+  the harness sees a Verbatim that is not ready in time, and ends it. When Verbatim did not become ready, the launch fails
   before any other artifact is collected, and the runner writes this file
   and `verbatim.log` from the failed launch's error.
 - `replaced-<pid>`, only for a scenario that started a second Verbatim:

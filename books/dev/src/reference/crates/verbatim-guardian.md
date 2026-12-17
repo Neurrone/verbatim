@@ -33,8 +33,8 @@ It holds no unsafe code but for the clock's hand-on at the start of
   (`run::session_ended`), writes the log's closing line (`log::finish`).
 - `launch`: a launch's steps (design, section 3.3). It creates the
   instance pipe, before the process has a log or a thread: what it meets is a
-  `Met`, which begins the guardian's log, or which a launch that exits writes
-  to the standard error it was given. If the pipe is held, it opens it, checks the holder's image
+  `Met`, written to the standard error it was given as it happens and again
+  at the start of the guardian's log. If the pipe is held, it opens it, checks the holder's image
   against its own path, case-insensitively, and asks it `REPLACE`. A
   holder the launch can open, made before the launch connected, whose
   image is not Verbatim's is a squatter: it is ended with
@@ -44,13 +44,16 @@ It holds no unsafe code but for the clock's hand-on at the start of
   ends an old Core only as the holder's handles close, and that Core,
   exiting after it, still serves the control pipe a new Core needs; a
   child still there at the bound is logged and left. A pipe the launch is refused, held at a higher integrity
-  or by another account, exits the launch with its message. A
-  `DECLINED` answer exits the launch; after `REPLACING` it closes the
+  or by another account, fails the launch. A
+  `DECLINED` answer exits the launch with no box; after `REPLACING` it closes the
   pipe and waits for the holder's process to exit, then starts again. One
   `REPLACING_LIMIT` (45 seconds), counted from the request, bounds the
   answer and that exit together; past it the holder is ended. A
-  holder that cannot be ended gets the message box NVDA shows, in the
-  built-in English.
+  holder that cannot be ended fails the launch. Each way a launch fails is a
+  `Failure`, whose `tell` writes it to the standard error and shows it in
+  NVDA's message box for a running copy it could not end, in the built-in
+  English: plain words, then its `Display`, the detail with the system's
+  code.
 - `recording`: a recorded run's guardian side (`docs/design/recording.md`,
   sections 3.10 and 7.3). `main` takes `--record` and `--record-folder`
   before anything else and checks the folder before the launch; once the
@@ -170,14 +173,17 @@ launch replaces a running guardian, and one stuck as it starts (the
 connects and never asks does not hold the instance; a replacing launch
 that dies leaves Verbatim running with no defect; and a squatter on the
 instance pipe is ended, its Core exiting before the launch's Core is
-created, by the kernel's times. `verbatim-process`'s snapshot tests show the
+created, by the kernel's times. A launch refused by the instance pipe, and
+one whose pipe cannot be created, show why in their message boxes
+(`tests/guardian/logs.rs`), which the tests read and close; `launch`'s unit
+test holds each failure's text. `verbatim-process`'s snapshot tests show the
 clone outside the job and ended with its owner's death.
 
 Not built: unit tests of `run`'s phase and instance machines, which hold
 real process, job and pipe handles, so the session's messages
 (`QueryEnd`, `Cancelled`, `CloseApp`, `AwaitingSession`) and a
 replacement during `Ending` are tested only through `logic`'s rules;
-a low-integrity launch refused and Restart Manager's close, which need a
+a launch refused by a Verbatim that is really at a higher level and Restart Manager's close, which need a
 helper that starts a process with a lowered token and a Restart Manager
 session that shuts the guardian down, neither written yet; and
 `IsProcessInJob` for a child Core launches, which waits for the

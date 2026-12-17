@@ -4,12 +4,13 @@
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use verbatim_log::VERBATIM_LOG;
+use verbatim_process::guardian::job::{Access, ProcessHandle};
 
-use super::{GUARDIAN, Guardian, Names, core, quit, window_of};
+use super::{BOUND, GUARDIAN, Guardian, Names, core, find_window, given_to, quit, window_of};
 
 /// The launch's folder holds the guardian's and Core's lines in one file,
 /// which others may read and copy while Verbatim runs but none may delete,
@@ -65,17 +66,112 @@ fn a_refused_launch_says_why_on_its_own_standard_error() {
         .with_file_name("logs")
         .join(child.id().to_string());
     let _ = std::fs::remove_dir_all(&logs);
-    let mut given = String::new();
-    let mut error = child.stderr.take().expect("its standard error");
-    error.read_to_string(&mut given).expect("it is read");
+    let given = given_to(&mut child);
     assert!(!child.wait().expect("it exits").success());
     assert!(given.contains("Verbatim cannot start"), "{given}");
     assert!(!logs.exists(), "{}", logs.display());
 }
 
-/// A launch that does not become the guardian says why on the standard error
-/// it was given, and neither makes a folder nor removes an older launch's:
-/// here one whose instance pipe's name is no name.
+/// A launch that shows a message box, ended at the test's end whatever the
+/// box does.
+struct Boxed(Child);
+
+impl Boxed {
+    /// Launches `exe` on `instance`.
+    fn launch(exe: &Path, instance: &str) -> Self {
+        let child = Command::new(exe)
+            .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
+            .env("VERBATIM_GUARDIAN_TEST_INSTANCE", instance)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the guardian starts");
+        Self(child)
+    }
+
+    /// Waits for its box, closes it as its user would, and waits for its
+    /// exit: the box's text and what it wrote to its standard error.
+    fn told(&mut self) -> (String, String) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetDlgItem, PostMessageW, SendMessageW, WM_CLOSE, WM_GETTEXT,
+        };
+        /// The id a message box gives its text.
+        const TEXT: i32 = 0xFFFF;
+        let process = ProcessHandle::open(self.0.id(), Access::Watch).expect("it opens");
+        let until = Instant::now() + BOUND;
+        let (shown, label) = loop {
+            // SAFETY: a window just found.
+            let label = find_window(self.0.id(), "Error")
+                .and_then(|shown| Some((shown, unsafe { GetDlgItem(Some(shown), TEXT) }.ok()?)));
+            if let Some(found) = label {
+                break found;
+            }
+            let exited = process.wait_exit(Duration::from_millis(5));
+            assert!(!exited.expect("the wait"), "it exited and showed no box");
+            assert!(Instant::now() < until, "no box within the bound");
+        };
+        let mut text = [0u16; 2048];
+        let room = WPARAM(text.len());
+        let into = LPARAM(text.as_mut_ptr().expose_provenance().cast_signed());
+        // SAFETY: the text's window, and a buffer of the size given.
+        let length = unsafe { SendMessageW(label, WM_GETTEXT, Some(room), Some(into)) };
+        let text = String::from_utf16_lossy(&text[..length.0.cast_unsigned()]);
+        // SAFETY: a message with no pointer to the box.
+        unsafe { PostMessageW(Some(shown), WM_CLOSE, WPARAM(0), LPARAM(0)) }.expect("it is closed");
+        assert!(process.wait_exit(BOUND).expect("the wait"), "it stays");
+        (text, given_to(&mut self.0))
+    }
+}
+
+impl Drop for Boxed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A launch another Verbatim's instance pipe refuses, as one at a higher
+/// integrity level does, here by a pipe that no client may write to, shows
+/// why in its message box and writes the same to the standard error.
+#[test]
+fn a_launch_refused_by_the_running_verbatim_shows_why() {
+    use windows::Win32::Storage::FileSystem::PIPE_ACCESS_OUTBOUND;
+    use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_TYPE_MESSAGE};
+    let names = Names::new("refused");
+    let name = windows::core::HSTRING::from(names.instance_pipe());
+    // SAFETY: a name that outlives the call, and no security attributes.
+    let pipe = unsafe {
+        CreateNamedPipeW(
+            &name,
+            PIPE_ACCESS_OUTBOUND,
+            PIPE_TYPE_MESSAGE,
+            // With one, Windows answers the launch's create that every
+            // instance is busy, not that the name is held.
+            2,
+            16,
+            16,
+            0,
+            None,
+        )
+    };
+    assert!(!pipe.is_invalid(), "{}", std::io::Error::last_os_error());
+    let (shown, given) = Boxed::launch(Path::new(GUARDIAN), &names.instance).told();
+    // SAFETY: the pipe made above, closed once.
+    unsafe { windows::Win32::Foundation::CloseHandle(pipe) }.expect("it closes");
+    let (plain, detail) = shown.split_once('\n').expect("two lines");
+    assert!(
+        plain.starts_with("Couldn't replace the running Verbatim"),
+        "{shown}"
+    );
+    assert!(detail.contains("(os error 5)"), "{shown}");
+    assert_eq!(given.trim_end(), format!("{plain} {detail}"));
+}
+
+/// A launch that does not become the guardian says why in its message box
+/// and on the standard error it was given, and neither makes a folder nor
+/// removes an older launch's: here one whose instance pipe's name is no name.
 #[test]
 fn a_launch_that_fails_prunes_no_older_launch() {
     let names = Names::new("failed-launch");
@@ -87,17 +183,15 @@ fn a_launch_that_fails_prunes_no_older_launch() {
     }
     let exe = copies.join("verbatim-guardian.exe");
     std::fs::copy(GUARDIAN, &exe).expect("the guardian is copied");
-    let output = Command::new(&exe)
-        .env("VERBATIM_GUARDIAN_TEST_INSTANCE", "x".repeat(300))
-        .stdin(Stdio::null())
-        .output()
-        .expect("the guardian runs");
-    assert!(!output.status.success());
-    let given = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        given.contains("the instance pipe could not be created"),
-        "{given}"
-    );
+    let mut launch = Boxed::launch(&exe, &"x".repeat(300));
+    let (shown, given) = launch.told();
+    assert!(!launch.0.wait().expect("its exit").success());
+    for told in [shown, given] {
+        assert!(
+            told.starts_with("Couldn't start Verbatim.") && told.contains("could not be created"),
+            "{told}"
+        );
+    }
     let left = std::fs::read_dir(&logs).expect("the logs' folder").count();
     assert_eq!(left, older.len());
 }

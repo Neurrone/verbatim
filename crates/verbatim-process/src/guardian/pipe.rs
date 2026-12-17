@@ -513,7 +513,7 @@ pub enum Opened {
     Connected(Client),
     /// `ERROR_ACCESS_DENIED`: the holder is at a higher integrity level, or
     /// under another account.
-    HeldHigher,
+    HeldHigher(io::Error),
     /// `ERROR_PIPE_BUSY`: another launch's request is being answered.
     Busy,
     /// `ERROR_FILE_NOT_FOUND`: the holder has ended.
@@ -546,7 +546,9 @@ pub fn open(name: &str) -> Opened {
     };
     let handle = match opened {
         Ok(handle) => handle,
-        Err(error) if is(&error, ERROR_ACCESS_DENIED) => return Opened::HeldHigher,
+        Err(error) if is(&error, ERROR_ACCESS_DENIED) => {
+            return Opened::HeldHigher(win32_error(error));
+        }
         Err(error) if is(&error, ERROR_PIPE_BUSY) => return Opened::Busy,
         Err(error) if is(&error, ERROR_FILE_NOT_FOUND) => return Opened::Gone,
         Err(error) => return Opened::Failed(win32_error(error)),

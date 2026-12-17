@@ -5,9 +5,16 @@
 
 startup-message = Verbatim is starting.
 # NVDA's wording, for Verbatim, when a running Verbatim could not be ended
-# and this one does not start, and the title of the message box that says so.
+# and this one does not start, and the title of the message box that says so and
+# of the launch's other boxes. Each is followed by a line with the detail.
 replace-failed = Couldn't end the running Verbatim, abandoning start.
 replace-failed-title = Error
+# The running Verbatim refused this launch.
+replace-refused = Couldn't replace the running Verbatim, which has more rights than this one or belongs to another account. Abandoning start.
+# The running Verbatim could not be asked to make way for this launch.
+replace-unreached = Couldn't reach the running Verbatim, abandoning start.
+# A launch failed with no other Verbatim at fault.
+start-failed = Couldn't start Verbatim.
 # The box shown at start when the settings file failed to load, in NVDA's words.
 config-error-title = Configuration File Error
 config-error-text = Your configuration file contains errors. Your configuration has been reset to factory defaults. More details about the errors can be found in the log file.

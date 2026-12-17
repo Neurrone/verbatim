@@ -186,7 +186,7 @@ impl Guardian {
             .env("RUST_LOG", filter)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         match fault {
             Some(fault) => command.env("VERBATIM_TEST_FAULT", fault),
             None => command.env_remove("VERBATIM_TEST_FAULT"),
@@ -439,8 +439,13 @@ fn hidden_frame_of(pid: u32) -> windows::Win32::Foundation::HWND {
     window_of(pid, verbatim_model::HIDDEN_FRAME_TITLE)
 }
 
-/// The top-level window of process `pid` titled `title`.
+/// The top-level window of process `pid` titled `title`, which is open.
 fn window_of(pid: u32, title: &str) -> windows::Win32::Foundation::HWND {
+    find_window(pid, title).expect("the window among the top-level windows")
+}
+
+/// The top-level window of process `pid` titled `title`, if one is open.
+fn find_window(pid: u32, title: &str) -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
     use windows::core::{HSTRING, PCWSTR};
     let title = HSTRING::from(title);
@@ -448,13 +453,12 @@ fn window_of(pid: u32, title: &str) -> windows::Win32::Foundation::HWND {
     loop {
         // SAFETY: the title outlives the call, and `after` is a window
         // this loop found or none.
-        let found = unsafe { FindWindowExW(None, after, PCWSTR::null(), &title) }
-            .expect("the window among the top-level windows");
+        let found = unsafe { FindWindowExW(None, after, PCWSTR::null(), &title) }.ok()?;
         let mut owner = 0;
         // SAFETY: `found` is a window just found, and `owner` is a local.
         unsafe { GetWindowThreadProcessId(found, Some(&raw mut owner)) };
         if owner == pid {
-            return found;
+            return Some(found);
         }
         after = Some(found);
     }
@@ -633,6 +637,17 @@ fn a_launch_replaces_a_running_verbatim() {
     }
     quit(&names);
     assert_eq!(new.exited(), 0);
+    // Written as it happened, before the launch had a log.
+    let given = given_to(&mut new.child);
+    assert!(given.contains("handed over and exited"), "{given}");
+}
+
+/// What the ended process `child` wrote to the standard error it was given.
+fn given_to(child: &mut Child) -> String {
+    let mut given = String::new();
+    let mut error = child.stderr.take().expect("its standard error");
+    error.read_to_string(&mut given).expect("it is read");
+    given
 }
 
 /// A Core that crashes after it told its guardian it is exiting ended as
