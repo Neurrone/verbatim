@@ -6,8 +6,10 @@ the old app's named-pipe server (`server`), kept until the old app is
 deleted. Each version's change is given on `PROTOCOL_VERSION`. Both answer
 `Hello` with the lower of the client's version and their own, and serve every
 client in version 8's vocabulary. So a version 7 client is told 7 and is still
-sent each trace id as text, where it reads a number: it can decode no `Speech`
-or `Event` frame and no latency record, and every other frame as before.
+sent each trace id as text, where it reads a number, and the focus report's
+`ancestry`, where it reads `line`: it can decode no `Speech` or `Event` frame,
+no latency record and no focus report that holds a focus, and every other
+frame as before.
 
 Public API:
 
