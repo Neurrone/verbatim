@@ -13,6 +13,8 @@ replace-failed-title = Error
 replace-refused = Couldn't replace the running Verbatim, which has more rights than this one or belongs to another account. Abandoning start.
 # The running Verbatim could not be asked to make way for this launch.
 replace-unreached = Couldn't reach the running Verbatim, abandoning start.
+# The running Verbatim answered that it would not make way, and runs on.
+replace-declined = Couldn't replace the running Verbatim, which is still running. Abandoning start.
 # A launch failed with no other Verbatim at fault.
 start-failed = Couldn't start Verbatim.
 # The box shown at start when the settings file failed to load, in NVDA's words.

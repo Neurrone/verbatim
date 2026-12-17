@@ -57,6 +57,11 @@ fn every_failure_has_its_words_and_its_code() {
             "It was busy with another launch for 45 seconds.",
         ),
         (
+            Failure::Declined,
+            "Couldn't replace the running Verbatim, which is still running. Abandoning start.",
+            "It could not check the process that asked it to exit.",
+        ),
+        (
             unended(Cause::Unanswering, EndMiss::Running),
             replace_failed,
             "It did not answer within 45 seconds. Once ended, the process did not exit within 2 seconds.",

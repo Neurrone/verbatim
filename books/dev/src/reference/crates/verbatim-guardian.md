@@ -45,7 +45,7 @@ It holds no unsafe code but for the clock's hand-on at the start of
   exiting after it, still serves the control pipe a new Core needs; a
   child still there at the bound is logged and left. A pipe the launch is refused, held at a higher integrity
   or by another account, fails the launch. A
-  `DECLINED` answer exits the launch with no box; after `REPLACING` it closes the
+  `DECLINED` answer fails the launch; after `REPLACING` it closes the
   pipe and waits for the holder's process to exit, then starts again. One
   `REPLACING_LIMIT` (45 seconds), counted from the request, bounds the
   answer and that exit together; past it the holder is ended. A

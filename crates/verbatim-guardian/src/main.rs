@@ -127,7 +127,6 @@ fn main() -> ExitCode {
     };
     let (pipe, met) = match launch::launch(&name, &own, met) {
         Launch::Guardian(pipe, met) => (pipe, met),
-        Launch::Declined => return ExitCode::SUCCESS,
         Launch::Failed => return ExitCode::FAILURE,
     };
     start_log(&folder);

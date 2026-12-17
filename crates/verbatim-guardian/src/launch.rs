@@ -44,9 +44,6 @@ pub enum Launch {
     /// It holds the instance: it is the guardian, whose log begins with what
     /// the launch met.
     Guardian(InstancePipe, Met),
-    /// The running guardian could not check this launch, so declined it and
-    /// runs on.
-    Declined,
     /// It failed, and has told the user why ([`Failure::tell`]).
     Failed,
 }
@@ -124,6 +121,9 @@ pub enum Failure {
     Unopened(io::Error),
     /// The running Verbatim could not be asked.
     Unasked(io::Error),
+    /// The running Verbatim could not check this launch, so it declined it
+    /// and runs on.
+    Declined,
     /// The wait for the exit of the Verbatim that hands over failed.
     ExitUnwaited(io::Error),
     /// The pipe's holder could not be checked.
@@ -161,6 +161,7 @@ impl Failure {
             Self::Busy | Self::PipeUnwaited(_) | Self::Unopened(_) | Self::Unasked(_) => {
                 "replace-unreached"
             }
+            Self::Declined => "replace-declined",
             Self::ExitUnwaited(_) | Self::Unchecked(_) | Self::Unended { .. } => "replace-failed",
         }
     }
@@ -206,6 +207,9 @@ impl fmt::Display for Failure {
                 write!(formatter, "The instance pipe could not be opened: {error}")
             }
             Self::Unasked(error) => write!(formatter, "It could not be asked to exit: {error}"),
+            Self::Declined => {
+                formatter.write_str("It could not check the process that asked it to exit.")
+            }
             Self::ExitUnwaited(error) => {
                 write!(formatter, "The wait for it to exit failed: {error}")
             }
@@ -342,10 +346,7 @@ fn take_instance(name: &str, own: &Path, mut met: Met) -> Result<Launch, Failure
             // One replacing limit bounds both the answer and the holder's
             // exit after it (section 3.3, step 5).
             Holder::Verbatim(holder) => match ask(client, Instant::now()) {
-                (_, Answer::Declined) => {
-                    met.info("the running Verbatim declined this launch; it exits");
-                    return Ok(Launch::Declined);
-                }
+                (_, Answer::Declined) => return Err(Failure::Declined),
                 (left, Answer::Replacing) => match holder.wait_exit(left) {
                     Ok(true) => met.info("the running Verbatim handed over and exited"),
                     Ok(false) => {
