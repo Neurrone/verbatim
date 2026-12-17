@@ -23,6 +23,7 @@ use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 use verbatim_live::core_shell::door::run as clock;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Observed, Recorder};
@@ -31,9 +32,7 @@ use verbatim_windows_calls::api::FilesApi;
 use verbatim_config::Indication;
 use verbatim_live::core_shell::door::link::{PortQueue, Poster};
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::{
-    CallerUtteranceId, DEFECT_TARGET, Earcon, KeySeq, TraceId, UtteranceEnding, UtteranceId,
-};
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
     ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
@@ -94,11 +93,14 @@ impl SpeechStart {
         let sounds = folder.join(ConfigStore::SOUNDS_DIR);
         let themes = folder.join(ConfigStore::THEMES_DIR);
         let loaded = themes::find_theme(&themes, &sounds, id).unwrap_or_else(|error| {
-            tracing::warn!(%error, theme = id, "the configured theme cannot be loaded; using the default theme");
+            log::warning!(
+                Category::Speech,
+                %error, theme = id, "the configured theme cannot be loaded; using the default theme"
+            );
             LoadedTheme::builtin()
         });
         for problem in &loaded.problems {
-            tracing::warn!(theme = %loaded.theme.id, %problem, "theme problem");
+            log::warning!(Category::Speech, theme = %loaded.theme.id, %problem, "theme problem");
         }
         let theme = ActiveTheme::new(
             loaded.theme.clone(),
@@ -179,7 +181,8 @@ impl Speech {
                 verbatim_audio_wasapi::mixer(recorder).map_err(std::io::Error::other)?
             }
             Audio::Silent => {
-                tracing::warn!(
+                log::info!(
+                    Category::Speech,
                     "test audio: the capture synthesizer is registered, and speech plays silently in real time"
                 );
                 registry.register(
@@ -202,7 +205,10 @@ impl Speech {
         if let Some(path) = record {
             match WavRecorder::stamped(&path, verbatim_live::core_shell::door::run::now_us) {
                 Ok(recorder) => mixer.tap(Box::new(recorder)),
-                Err(error) => tracing::warn!(%error, ?path, "the audio cannot be recorded"),
+                Err(error) => log::warning!(
+                    Category::Speech,
+                    %error, ?path, "the audio cannot be recorded"
+                ),
             }
         }
         // The mixer's delivery thread only moves messages, so it runs
@@ -341,7 +347,10 @@ impl SpeechSettingsStore for ReadOnly {
                 let value = match value {
                     ConfigValue::Integer(number) => {
                         let Ok(number) = i32::try_from(*number) else {
-                            tracing::warn!(%synth, setting = id, number, "a saved number is out of range; the synthesizer keeps its own value");
+                            log::warning!(
+                                Category::Speech,
+                                %synth, setting = id, number, "a saved number is out of range; the synthesizer keeps its own value"
+                            );
                             return None;
                         };
                         SettingValue::Number(number)
@@ -357,7 +366,10 @@ impl SpeechSettingsStore for ReadOnly {
     /// Nothing commits a setting in the new shell, which has no settings
     /// dialog yet; a commit would be a defect.
     fn persist(&mut self, synth: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {
-        tracing::error!(target: DEFECT_TARGET, %synth, "a speech setting was committed with no settings dialog");
+        log::defect!(
+            Category::Speech,
+            %synth, "a speech setting was committed with no settings dialog"
+        );
     }
 }
 
@@ -435,8 +447,12 @@ fn placed(at: Instant, what: &'static str) -> Time {
     match clock::at_us(at) {
         Ok(at) => Time(at),
         Err(unplaced) => {
-            tracing::error!(target: DEFECT_TARGET, ?unplaced, what,
-                "a speech event's time could not be placed on the run's clock; it is stamped as told");
+            log::defect!(
+                Category::Speech,
+                ?unplaced,
+                what,
+                "a speech event's time could not be placed on the run's clock; it is stamped as told"
+            );
             Time(clock::now_us())
         }
     }
@@ -502,8 +518,12 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
     /// is stamped as it is told.
     fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, at: Instant) {
         let Ok(mark) = u32::try_from(mark.0) else {
-            tracing::error!(target: DEFECT_TARGET, ?utterance, mark = mark.0,
-                "speech reached a mark Core never numbers");
+            log::defect!(
+                Category::Speech,
+                ?utterance,
+                mark = mark.0,
+                "speech reached a mark Core never numbers"
+            );
             return;
         };
         let reached = placed(at, "mark reached");

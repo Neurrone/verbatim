@@ -37,6 +37,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use verbatim_log::Category;
 use verbatim_process::event::Event;
 use verbatim_process::log;
 use verbatim_speech::hosting::synth_ids;
@@ -54,8 +55,15 @@ macro_rules! report_error {
 }
 
 fn main() -> ExitCode {
+    let Some((pipe_in, pipe_out, synth)) = parse_args(&std::env::args().collect::<Vec<_>>()) else {
+        report_error!(
+            "usage: verbatim-synth-host --pipe-in <handle> --pipe-out <handle> --synth <id>"
+        );
+        return ExitCode::from(2);
+    };
     // Core redirects this process's output to a log file of its own.
-    if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
+    let name = log::ProcessName::synth(&synth);
+    if let Err(error) = log::start(name, None, log::Chosen::from_env()) {
         report_error!("the synthesizer host's log cannot start: {error}");
         return ExitCode::FAILURE;
     }
@@ -64,13 +72,6 @@ fn main() -> ExitCode {
         log::finish(verbatim_recording::recorder::quit());
         return ExitCode::FAILURE;
     }
-    let Some((pipe_in, pipe_out, synth)) = parse_args(&std::env::args().collect::<Vec<_>>()) else {
-        report_error!(
-            "usage: verbatim-synth-host --pipe-in <handle> --pipe-out <handle> --synth <id>"
-        );
-        log::finish(verbatim_recording::recorder::quit());
-        return ExitCode::from(2);
-    };
     // SAFETY: Core passes the values of the pipe ends it created for this
     // process, which inherited them and uses them nowhere else;
     // `inherited_pipe_handles` checks that they are distinct open pipes, so
@@ -84,10 +85,13 @@ fn main() -> ExitCode {
     let code = serve(commands, replies, |command_event| {
         // Logged before and after building the synthesizer, so a host that
         // never becomes ready shows in its log where it stopped.
-        tracing::info!(%synth, "synthesizer host starting");
+        verbatim_log::info!(Category::Synthesizers, %synth, "synthesizer host starting");
         let building = std::time::Instant::now();
         let driver = build(&synth, command_event)?;
-        tracing::info!(%synth, elapsed_ms = building.elapsed().as_millis(), "synthesizer host ready");
+        verbatim_log::info!(
+            Category::Synthesizers,
+            %synth, elapsed_ms = building.elapsed().as_millis(), "synthesizer host ready"
+        );
         Ok(driver)
     });
     log::finish(verbatim_recording::recorder::quit());

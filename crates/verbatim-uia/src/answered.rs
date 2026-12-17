@@ -14,6 +14,7 @@
 //! answered. An empty or missing description counts as answered: a lookup
 //! is refused only on positive evidence.
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationElement, UIA_ProviderDescriptionPropertyId,
@@ -68,7 +69,8 @@ pub(crate) fn checked(
     if !served_only_by_uia_proxies(&description) {
         return Ok(element);
     }
-    tracing::debug!(
+    log::debug!(
+        Category::Uia,
         window,
         "a lookup served only by UIA's proxies is not answered"
     );

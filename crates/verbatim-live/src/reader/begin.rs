@@ -12,6 +12,7 @@ use verbatim_model::Pid;
 use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
+use verbatim_process::log::ProcessName;
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
@@ -41,7 +42,8 @@ pub struct Started {
 pub fn outpost(commit: &'static str) -> (Runs, Started) {
     let (given, started) = begin::<(InheritedPipes, OutpostLine)>(
         "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
-         verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> [--classic-uia] \
+         verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> --log-name <name> \
+         [--classic-uia] \
          [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]",
         commit,
         |line| Start::Outpost {
@@ -57,7 +59,8 @@ pub fn outpost(commit: &'static str) -> (Runs, Started) {
 pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
     let (given, started) = begin::<(InheritedPipes, ListenerLine)>(
         "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
-         verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> [--ignore-pids <pid,pid>] \
+         verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> --log-name <name> \
+         [--ignore-pids <pid,pid>] \
          [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]",
         commit,
         |line| Start::Listener {
@@ -70,17 +73,35 @@ pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
 /// A reader's line, which names the pipes it inherited.
 trait Piped {
     /// The rest of the line.
-    type Rest: Logged;
+    type Rest: Logged + Named;
 
     /// The pipes the line names, and the rest of it.
     fn split(self) -> (InheritedPipes, Self::Rest);
 }
 
-impl<L: Logged> Piped for (InheritedPipes, L) {
+impl<L: Logged + Named> Piped for (InheritedPipes, L) {
     type Rest = L;
 
     fn split(self) -> (InheritedPipes, L) {
         self
+    }
+}
+
+/// A line that names its process in the log.
+trait Named {
+    /// The name.
+    fn log_name(&self) -> &ProcessName;
+}
+
+impl Named for OutpostLine {
+    fn log_name(&self) -> &ProcessName {
+        &self.log_name
+    }
+}
+
+impl Named for ListenerLine {
+    fn log_name(&self) -> &ProcessName {
+        &self.log_name
     }
 }
 
@@ -100,11 +121,6 @@ where
     L: Line<Refused = verbatim_process::arguments::rewrite::LineRefused> + Piped,
 {
     install_panic_hook();
-    start_log();
-    if let Err(error) = verbatim_process::clock::start() {
-        report_error!("the run's clock cannot be read: {error}");
-        start_failed();
-    }
     let line = match Live::arguments::<L>() {
         Ok(line) => line,
         Err(refused) => {
@@ -113,6 +129,11 @@ where
         }
     };
     let (pipes, line) = line.split();
+    start_log(line.log_name());
+    if let Err(error) = verbatim_process::clock::start() {
+        report_error!("the run's clock cannot be read: {error}");
+        start_failed();
+    }
     let pipes = match verbatim_process::take_inherited_pipes(pipes) {
         Ok(pipes) => pipes,
         Err(error) => {
@@ -149,7 +170,14 @@ mod tests {
     #[test]
     fn classic_uia_makes_the_workers_read_by_calls() {
         let mode = |classic: &[&str]| {
-            let args = ["--pipe-in", "1", "--pipe-out", "2"];
+            let args = [
+                "--pipe-in",
+                "1",
+                "--pipe-out",
+                "2",
+                "--log-name",
+                "outpost-7",
+            ];
             let args: Vec<std::ffi::OsString> = args
                 .iter()
                 .chain(classic)

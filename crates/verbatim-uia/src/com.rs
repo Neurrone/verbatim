@@ -2,6 +2,7 @@
 //! apartment initialization and extraction of scalars from the `VARIANT`s and
 //! `SAFEARRAY`s that UIA returns.
 
+use verbatim_log::{self as log, Category};
 use verbatim_recording::raw::Raw;
 use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::System::Com::{
@@ -57,7 +58,8 @@ pub(crate) fn guarded(handler: &str, body: impl FnOnce()) {
     if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
         // A failed lock check is never hidden by the catch.
         verbatim_win32::held_locks::abort_if_lock_check(&*payload);
-        tracing::error!(target: verbatim_model::DEFECT_TARGET,
+        log::defect!(
+            Category::Uia,
             handler,
             "a UIA event callback panicked; the event is dropped"
         );
@@ -340,7 +342,7 @@ pub(crate) struct Arrival {
     pub(crate) id: i32,
 }
 
-/// Logs, at debug, that a UIA event `arrival` from `element` was received,
+/// Logs that a UIA event `arrival` from `element` was received,
 /// the first thing each handler does, so its arrival time shows whatever
 /// becomes of it. The runtime id is a local read. Also names the thread the
 /// callback runs on, once (`name_callback_thread`).
@@ -351,12 +353,13 @@ pub(crate) fn log_arrival(arrival: &Arrival, element: &IUIAutomationElement) {
         registration,
         id,
     } = *arrival;
-    if tracing::enabled!(tracing::Level::DEBUG) {
-        tracing::debug!(event, registration, id, runtime_id = ?runtime_id(element), "UIA event received");
-    }
+    log::debug!(
+        Category::Uia,
+        event, registration, id, runtime_id = ?runtime_id(element), "UIA event received"
+    );
 }
 
-/// Logs, at debug, that a UIA event `arrival` arrived with no sender and is
+/// Logs that a UIA event `arrival` arrived with no sender and is
 /// dropped, the handler's one other path.
 pub(crate) fn log_no_sender(arrival: &Arrival) {
     name_callback_thread();
@@ -365,7 +368,8 @@ pub(crate) fn log_no_sender(arrival: &Arrival) {
         registration,
         id,
     } = *arrival;
-    tracing::debug!(
+    log::handled!(
+        Category::Uia,
         event,
         registration,
         id,
@@ -440,12 +444,15 @@ pub fn runtime_id(element: &IUIAutomationElement) -> Call<Vec<i32>> {
 }
 
 /// `element`'s runtime id ([`runtime_id`]), a failed read taken as no
-/// runtime id and logged at debug: the node registry mints such an element
+/// runtime id and logged as handled: the node registry mints such an element
 /// an identity it never deduplicates, as it does one without an id
 /// ([`crate::NodeIdRegistry::id_for`]). Local.
 pub(crate) fn runtime_id_or_none(element: &IUIAutomationElement) -> Vec<i32> {
     runtime_id(element).unwrap_or_else(|error| {
-        tracing::debug!(%error, "an element's runtime id could not be read: taken as none");
+        log::handled!(
+            Category::Uia,
+            %error, "an element's runtime id could not be read: taken as none"
+        );
         Vec::new()
     })
 }
@@ -619,7 +626,7 @@ impl std::fmt::Display for Malformed {
 
 impl From<Malformed> for CallError {
     fn from(malformed: Malformed) -> Self {
-        tracing::debug!(%malformed, "an application's answer could not be read");
+        log::handled!(Category::Uia, %malformed, "an application's answer could not be read");
         failure(Api::Uia, E_UNEXPECTED.0)
     }
 }

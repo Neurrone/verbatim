@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 crossbeam-channel.workspace = true
 cxx.workspace = true
-tracing.workspace = true
+verbatim-log.workspace = true
 windows.workspace = true
 verbatim-audio.workspace = true
 verbatim-config.workspace = true
@@ -20,6 +20,7 @@ verbatim-speech.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+tracing.workspace = true
 verbatim-test-temp.workspace = true
 hound.workspace = true
 

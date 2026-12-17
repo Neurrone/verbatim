@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crossbeam_channel::Sender;
-use tracing::trace;
 use verbatim_audio::SourceControl;
+use verbatim_log::{self as log, Category};
 use verbatim_model::{
     FocusNow, FocusValidity, KeySeq, SpeechPriority, TraceId, Utterance, UtteranceEnding,
     UtteranceId,
@@ -147,14 +147,15 @@ impl QueueThread {
 
     fn speak(&mut self, id: UtteranceId, utterance: &Utterance) {
         let sequence = self.theme.flatten(utterance, id);
+        let text = sequence.text();
         self.events
-            .utterance_queued(id, sequence.trace_id, &sequence.text(), Instant::now());
-        trace!(
-            target: "verbatim::speech",
+            .utterance_queued(id, sequence.trace_id, &text, Instant::now());
+        log::io!(
+            Category::Speech,
             utterance = %id,
-            trace_id = %sequence.trace_id,
+            trace = %sequence.trace_id,
             priority = ?utterance.priority,
-            "utterance_queued"
+            "speaking {text:?}"
         );
         // Speech arriving while paused cancels what was paused first, as
         // the key press that would otherwise have come first does.
@@ -237,10 +238,10 @@ impl QueueThread {
     /// cancelled, unspoken, exactly as if it had come before the cancel.
     fn fenced_off(&self, id: UtteranceId, utterance: &Utterance) {
         let sequence = self.theme.flatten(utterance, id);
-        trace!(
-            target: "verbatim::speech",
+        log::debug!(
+            Category::Speech,
             utterance = %id,
-            trace_id = %sequence.trace_id,
+            trace = %sequence.trace_id,
             cancelled_through = self.cancelled_through.get(),
             "utterance cancelled: a later key press cancelled speech before it arrived"
         );
@@ -295,7 +296,7 @@ impl QueueThread {
 
     /// Reports the pause just applied to the mixer, or the resume.
     fn report_pause(&self) {
-        trace!(target: "verbatim::speech", paused = self.paused, "speech paused");
+        log::debug!(Category::Speech, paused = self.paused, "speech paused");
         self.events.speech_paused(self.paused, Instant::now());
     }
 

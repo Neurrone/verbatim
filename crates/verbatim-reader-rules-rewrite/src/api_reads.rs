@@ -11,7 +11,7 @@
 //! `None`, which the compile-time check rules out, is the one defect arm of
 //! each API.
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_model::property::{PROPERTIES, PropertyId, ValueKind};
 use verbatim_protocol::peer::{CachedId, MsaaProperty, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -512,12 +512,12 @@ const _: () = {
 /// How UI Automation reads `property`. Its `None` is a defect arm: a
 /// [`UiaProperty`] is made only from an id whose entry names UI
 /// Automation, and the check above holds [`uia`] to agree, so it is logged
-/// on the defect target and the property is not read.
+/// as a defect and the property is not read.
 #[must_use]
 pub fn uia_read(property: UiaProperty) -> Option<UiaRead> {
     let read = uia(property.id());
     if read.is_none() {
-        tracing::error!(target: DEFECT_TARGET, id = ?property.id(),
+        log::defect!(Category::Uia, id = ?property.id(),
             "a UI Automation property has no UI Automation read");
     }
     read
@@ -529,7 +529,7 @@ pub fn uia_read(property: UiaProperty) -> Option<UiaRead> {
 pub fn msaa_read(property: MsaaProperty) -> Option<MsaaRead> {
     let read = msaa(property.id());
     if read.is_none() {
-        tracing::error!(target: DEFECT_TARGET, id = ?property.id(),
+        log::defect!(Category::Msaa, id = ?property.id(),
             "an MSAA property has no MSAA read");
     }
     read

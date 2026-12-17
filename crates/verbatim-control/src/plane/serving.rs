@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use std::{io, mem};
 
+use verbatim_log::{self as log, Category};
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unsent, Woke, WriterState};
 use verbatim_process::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
@@ -114,7 +115,7 @@ impl Plane {
                 // says so, and nothing is to be done.
                 Ok(Woke::Due) => {}
                 Err(error) => {
-                    tracing::error!(%error, "the control plane's port wait failed");
+                    log::error!(Category::Control, %error, "the control plane's port wait failed");
                     (self.core)(Forwarded::PlaneFailed(error));
                     return;
                 }
@@ -143,7 +144,10 @@ impl Plane {
                 self.connected(file);
             }
             Started::Failed(_, error) => {
-                tracing::error!(%error, "the control pipe's instance could not wait for a client; accepting stops");
+                log::error!(
+                    Category::Control,
+                    %error, "the control pipe's instance could not wait for a client; accepting stops"
+                );
                 self.accepting = Accepting::Stopped;
             }
         }
@@ -176,7 +180,10 @@ impl Plane {
                 self.serve(key);
             }
             Err(error) => {
-                tracing::error!(%error, "a control connection's handle could not be duplicated; it is closed");
+                log::error!(
+                    Category::Control,
+                    %error, "a control connection's handle could not be duplicated; it is closed"
+                );
             }
         }
     }
@@ -191,7 +198,10 @@ impl Plane {
         match made {
             Ok(file) => self.accept(file),
             Err(error) => {
-                tracing::error!(%error, "a control pipe instance could not be made; accepting stops");
+                log::error!(
+                    Category::Control,
+                    %error, "a control pipe instance could not be made; accepting stops"
+                );
             }
         }
     }
@@ -209,7 +219,10 @@ impl Plane {
                 Ok((_, Ok(_))) if matches!(self.life, Life::Serving) => self.connected(file),
                 Ok((_, Ok(_))) => drop(file),
                 Ok((_, Err(error))) => {
-                    tracing::debug!(%error, "a control pipe instance's wait for a client ended");
+                    log::debug!(
+                        Category::Control,
+                        %error, "a control pipe instance's wait for a client ended"
+                    );
                     drop(file);
                     self.listen();
                 }
@@ -219,12 +232,16 @@ impl Plane {
         }
         let key = completion.key;
         let Some(connection) = self.connections.get_mut(&key) else {
-            tracing::debug!(key, "a completion for a control connection that has ended");
+            log::debug!(
+                Category::Control,
+                key,
+                "a completion for a control connection that has ended"
+            );
             return;
         };
         if connection.writer.owns(completion) {
             if let Err(error) = connection.writer.complete(completion) {
-                tracing::debug!(%error, "a control connection's write failed");
+                log::debug!(Category::Control, %error, "a control connection's write failed");
             }
         } else if let Reading::InFlight(read) =
             mem::replace(&mut connection.reading, Reading::Ended)
@@ -239,7 +256,7 @@ impl Plane {
                 }
                 Ok((_, ended)) => {
                     if let Err(error) = ended {
-                        tracing::debug!(%error, "a control connection's read ended");
+                        log::debug!(Category::Control, %error, "a control connection's read ended");
                     }
                     connection.writer.close();
                 }
@@ -247,7 +264,8 @@ impl Plane {
             }
             self.serve(key);
         } else {
-            tracing::error!(
+            log::error!(
+                Category::Control,
                 key,
                 "a control connection's completion is neither its read's nor its write's"
             );
@@ -266,7 +284,11 @@ impl Plane {
                 )
         });
         if ended && let Some(connection) = self.connections.remove(&key) {
-            tracing::debug!(frames = connection.frames, "a control connection ended");
+            log::debug!(
+                Category::Control,
+                frames = connection.frames,
+                "a control connection ended"
+            );
         }
     }
 
@@ -298,13 +320,16 @@ impl Plane {
 
     fn broadcast(&mut self, frame: &Frame, audience: Audience) {
         if matches!(self.life, Life::Finishing) {
-            tracing::debug!("a frame posted after the control plane began to finish is dropped");
+            log::debug!(
+                Category::Control,
+                "a frame posted after the control plane began to finish is dropped"
+            );
             return;
         }
         let line = match line_of(frame) {
             Ok(line) => line,
             Err(error) => {
-                tracing::error!(%error, "a control frame could not be encoded");
+                log::error!(Category::Control, %error, "a control frame could not be encoded");
                 return;
             }
         };
@@ -313,7 +338,8 @@ impl Plane {
         {
             frames.push(frame.clone());
             if frames.len() >= STARTUP_HISTORY_LIMIT {
-                tracing::debug!(
+                log::debug!(
+                    Category::Control,
                     "the startup speech history is full with no subscriber; it is no longer kept"
                 );
                 self.history = History::Dropped;
@@ -328,7 +354,8 @@ impl Plane {
                 continue;
             }
             if connection.writer.queued() >= OUTBOUND_QUEUE_DEPTH {
-                tracing::warn!(
+                log::handled!(
+                    Category::Control,
                     frames = connection.frames,
                     "a control subscriber fell {OUTBOUND_QUEUE_DEPTH} frames behind; it is dropped"
                 );
@@ -345,24 +372,34 @@ impl Plane {
 
     fn answered(&mut self, ticket: Ticket, answered: Answered) {
         if matches!(self.life, Life::Finishing) {
-            tracing::debug!("an answer posted after the control plane began to finish is dropped");
+            log::debug!(
+                Category::Control,
+                "an answer posted after the control plane began to finish is dropped"
+            );
             return;
         }
         let Some(connection) = self.connections.get_mut(&ticket.connection) else {
-            tracing::debug!("an answer for a control connection that has ended is dropped");
+            log::debug!(
+                Category::Control,
+                "an answer for a control connection that has ended is dropped"
+            );
             return;
         };
         match connection.session {
             Session::Answering { to } if to == ticket.request => {}
             Session::Closing => {
-                tracing::debug!("an answer for a control connection that is closing is dropped");
+                log::debug!(
+                    Category::Control,
+                    "an answer for a control connection that is closing is dropped"
+                );
                 return;
             }
             session @ (Session::Greeting
             | Session::Serving
             | Session::Answering { .. }
             | Session::Quitting) => {
-                tracing::error!(
+                log::error!(
+                    Category::Control,
                     ?session,
                     request = ticket.request,
                     "an answer for a request the control connection is not waiting on"
@@ -413,7 +450,10 @@ impl Plane {
             let envelope: RequestEnvelope = match serde_json::from_slice(&line) {
                 Ok(envelope) => envelope,
                 Err(error) => {
-                    tracing::warn!(%error, "malformed control-plane request; closing connection");
+                    log::handled!(
+                        Category::Control,
+                        %error, "malformed control-plane request; closing connection"
+                    );
                     connection.close();
                     return;
                 }
@@ -472,7 +512,8 @@ impl Plane {
                     History::Keeping(frames) => frames,
                     History::Dropped => Vec::new(),
                 };
-                tracing::info!(
+                log::debug!(
+                    Category::Control,
                     replayed = earlier.len(),
                     "speech subscribed on a control connection"
                 );
@@ -560,7 +601,7 @@ impl Connection {
                     return;
                 }
                 Started::Failed(_, error) => {
-                    tracing::debug!(%error, "a control connection's read ended");
+                    log::debug!(Category::Control, %error, "a control connection's read ended");
                     self.reading = Reading::Ended;
                     self.writer.close();
                     return;
@@ -573,7 +614,7 @@ impl Connection {
     fn took(&mut self, slot: &PipeIo) {
         match slot.data() {
             Ok(data) => self.bytes.extend_from_slice(data),
-            Err(error) => tracing::error!(%error, "a control connection's read"),
+            Err(error) => log::error!(Category::Control, %error, "a control connection's read"),
         }
     }
 
@@ -588,7 +629,10 @@ impl Connection {
     fn send(&mut self, frame: &Frame) {
         match line_of(frame) {
             Ok(line) => self.write(line),
-            Err(error) => tracing::error!(%error, "a control frame could not be encoded"),
+            Err(error) => log::error!(
+                Category::Control,
+                %error, "a control frame could not be encoded"
+            ),
         }
     }
 
@@ -596,11 +640,14 @@ impl Connection {
         match self.writer.send(line) {
             Ok(()) => self.frames = self.frames.saturating_add(1),
             Err(Unsent::Failed(error)) => {
-                tracing::debug!(%error, "a control connection's write failed");
+                log::debug!(Category::Control, %error, "a control connection's write failed");
                 self.close();
             }
             Err(Unsent::Ended) => {
-                tracing::debug!("a frame for a control connection that is closing is dropped");
+                log::debug!(
+                    Category::Control,
+                    "a frame for a control connection that is closing is dropped"
+                );
             }
         }
     }

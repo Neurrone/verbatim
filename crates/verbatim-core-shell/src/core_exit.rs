@@ -21,7 +21,7 @@ use verbatim_live::core_shell::door::guardian::CrashReason;
 use verbatim_live::core_shell::door::guardian::{self as crash, Claim, Snapshot};
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::CoreEnd;
 
 use crate::shell::{CoreInbox, Item};
@@ -47,7 +47,7 @@ pub fn inbox() -> CoreInbox {
 /// Connects the panic path to Core's inbox, once its shell has started.
 pub fn connect(inbox: CoreInbox) {
     if INBOX.set(inbox).is_err() {
-        tracing::error!(target: DEFECT_TARGET, "Core's panic path was connected twice");
+        log::defect!(Category::Processes, "Core's panic path was connected twice");
     }
 }
 

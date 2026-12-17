@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use tracing::Level;
+use verbatim_log::LineKind;
 use verbatim_model::Pid;
 use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyReads, Time, UiaEvent};
@@ -69,7 +69,7 @@ fn checked(
 }
 
 /// A walk to the event's window that failed is sent with why, logged
-/// once where the check takes it: a failure at debug, and a refusal,
+/// once where the check takes it: a failure as handled, and a refusal,
 /// which an event's check never meets, as a defect. A notification's is
 /// no window, as NVDA's handler takes it, logged the same.
 #[test]
@@ -77,13 +77,13 @@ fn a_failed_walk_to_the_events_window_is_sent_with_why() {
     let timed_out = || Err(CallError::Failed(AppFailure::TimedOut));
     let (found, lines) = logged(|| checked(false, timed_out()));
     assert_eq!(format!("{:?}", found.window), "Err(Failed(TimedOut))");
-    assert_eq!(lines, [(false, Level::DEBUG)]);
+    assert_eq!(lines, [LineKind::DebugWarning]);
     let (found, lines) = logged(|| checked(false, Err(CallError::Refused)));
     assert_eq!(format!("{:?}", found.window), "Err(Defect)");
-    assert_eq!(lines, [(true, Level::ERROR)]);
+    assert_eq!(lines, [LineKind::Defect]);
     let (found, lines) = logged(|| checked(true, timed_out()));
     assert_eq!(format!("{:?}", found.window), "Ok(None)");
-    assert_eq!(lines, [(false, Level::DEBUG)]);
+    assert_eq!(lines, [LineKind::DebugWarning]);
     let (found, lines) = logged(|| checked(false, Ok(None)));
     assert_eq!(format!("{:?}", found.window), "Ok(None)");
     assert_eq!(lines, []);
@@ -299,7 +299,7 @@ fn an_office_menu_placeholders_focus_reads_no_keyboard_focus() {
 /// failed keeps its kind; a refusal is a defect. Each is logged once.
 #[test]
 fn a_keyboard_focus_read_with_no_answer_says_why() {
-    let debug = vec![(false, Level::DEBUG)];
+    let debug = vec![LineKind::DebugWarning];
     let cases = [
         (Ok(Value::Bool(true)), Ok(true), Vec::new()),
         (
@@ -320,7 +320,7 @@ fn a_keyboard_focus_read_with_no_answer_says_why() {
         (
             Err(CallError::Refused),
             Err(NoAnswer::Defect),
-            vec![(true, Level::ERROR)],
+            vec![LineKind::Defect],
         ),
     ];
     for (answer, expected, expected_lines) in cases {

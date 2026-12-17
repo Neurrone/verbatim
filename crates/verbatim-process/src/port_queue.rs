@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::System::IO::{OVERLAPPED, PostQueuedCompletionStatus};
 
 use crate::overlapped::{Completions, Port};
@@ -253,7 +254,10 @@ impl<T: Send> PortQueue<T> {
                 Ok(0) => return Received::TimedOut,
                 Ok(_) => self.take_completions(),
                 Err(error) => {
-                    tracing::error!(%error, "a queue's port could not be waited on");
+                    log::error!(
+                        Category::Processes,
+                        %error, "a queue's port could not be waited on"
+                    );
                     return Received::Closed;
                 }
             }

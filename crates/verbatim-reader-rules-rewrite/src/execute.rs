@@ -22,7 +22,7 @@ pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit
 
 use std::sync::Arc;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::NodeWindow;
@@ -319,7 +319,8 @@ impl<P: Apis> Segment<'_, P> {
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(count) {
             if acts(step) && !self.may_act(platform) {
-                tracing::debug!(
+                log::handled!(
+                    Category::Uia,
                     step = self.run.place(),
                     "an act past its due; it and every step after it fail"
                 );
@@ -343,7 +344,12 @@ impl<P: Apis> Segment<'_, P> {
         if let StepOutcome::Failed(why) = &outcome
             && *why != Failure::Defect
         {
-            tracing::debug!(?why, step = self.run.place(), "a step failed");
+            log::handled!(
+                Category::Uia,
+                ?why,
+                step = self.run.place(),
+                "a step failed"
+            );
         }
         if let Owners::Read(programs) = &mut self.run.owners {
             outcome.names_ids(&mut |named| {
@@ -806,7 +812,7 @@ impl<P: Apis> Segment<'_, P> {
 fn matches(matcher: &Matcher, api: NodeApi, values: &PropertyReads) -> Answered<bool> {
     matcher.evaluate(api, &mut |id| {
         let Some(answer) = values.answer(id) else {
-            tracing::error!(target: DEFECT_TARGET, ?id, "a matcher's property was not read");
+            log::defect!(Category::Uia, ?id, "a matcher's property was not read");
             return Err(Unanswered::Failed(Failure::Defect));
         };
         Ok(match &answer.value {

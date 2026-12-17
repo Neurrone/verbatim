@@ -75,15 +75,16 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use verbatim_log::{self as log, Category};
 use verbatim_recording::hash::fnv1a;
 use verbatim_recording::line::{Json, Synth};
 use verbatim_recording::recorder::Observed;
 use verbatim_recording::recorder::Recorder;
 
-use tracing::warn;
 use verbatim_model::UtteranceId;
 use verbatim_process::clock::now_us;
 use verbatim_process::event::{Event, wait_any};
+use verbatim_process::log::ProcessName;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained};
@@ -234,7 +235,10 @@ impl HostedSynth {
         let host = if let Some(host) = self.host.take() {
             host
         } else {
-            warn!(target: "verbatim::speech", synth = %self.synth, "starting the synthesizer host again");
+            log::warning!(
+                Category::Synthesizers,
+                synth = %self.synth, "starting the synthesizer host again"
+            );
             let (mut host, started) = Host::start(&self.exe, &self.synth, self.recorder)?;
             // A host lost part way leaves the values as they were, to give
             // the next one.
@@ -243,7 +247,10 @@ impl HostedSynth {
                 match host.set_setting(&id, value.clone()) {
                     Ok(()) => set_value(&mut values, id, value),
                     Err(SynthError::Setting(refusal)) => {
-                        warn!(target: "verbatim::speech", %id, %refusal, "the new synthesizer host refused a setting; it keeps its own value");
+                        log::warning!(
+                            Category::Synthesizers,
+                            %id, %refusal, "the new synthesizer host refused a setting; it keeps its own value"
+                        );
                     }
                     Err(error) => return Err(error),
                 }
@@ -256,7 +263,10 @@ impl HostedSynth {
 
     /// Ends the host after `error`, so the next request starts a new one.
     fn lose_host(&mut self, error: &SynthError) {
-        warn!(target: "verbatim::speech", synth = %self.synth, %error, "ending the synthesizer host");
+        log::warning!(
+            Category::Synthesizers,
+            synth = %self.synth, %error, "ending the synthesizer host"
+        );
         self.host = None;
     }
 }
@@ -310,7 +320,7 @@ impl Host {
             &ChildSpec {
                 exe,
                 arguments: &arguments,
-                log_stem: &format!("synth-{}", synth.0),
+                log_name: &ProcessName::synth(&synth.0),
             },
             ChildEnds {
                 commands: commands_end,

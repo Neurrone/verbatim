@@ -1,5 +1,6 @@
 //! What Core posts to the plane: each answer, and each broadcast.
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_process::link::{Inbox, Unposted};
 use verbatim_protocol::peer::end::ChildEnd;
@@ -213,10 +214,16 @@ impl PlaneInbox {
 fn log_unposted(what: &str, unposted: &Unposted<ToPlane>) {
     match unposted {
         Unposted::Gone(_) => {
-            tracing::debug!("{what} for the control plane was dropped: its thread has ended");
+            log::debug!(
+                Category::Control,
+                "{what} for the control plane was dropped: its thread has ended"
+            );
         }
         Unposted::Wake(error) => {
-            tracing::error!(%error, "{what} for the control plane was dropped: the port refused its wake");
+            log::error!(
+                Category::Control,
+                %error, "{what} for the control plane was dropped: the port refused its wake"
+            );
         }
     }
 }

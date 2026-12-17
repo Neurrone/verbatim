@@ -4,6 +4,8 @@
 use std::collections::VecDeque;
 use std::io;
 
+use verbatim_log::{self as log, Category};
+
 use crate::overlapped::{Completion, InFlight, PipeIo, PortFile, Started, Writes};
 
 /// A pipe's writing end, owned by one thread and associated with that
@@ -175,8 +177,7 @@ impl PipeWriter {
             }
             ended @ (Writing::Closing { .. } | Writing::Closed | Writing::Failed) => {
                 self.writing = ended;
-                tracing::error!(target: verbatim_model::DEFECT_TARGET,
-                    state = ?self.state(),
+                log::defect!(Category::Processes, state = ?self.state(),
                     "a frame was sent to a pipe writer after its end"
                 );
                 Err(Unsent::Ended)
@@ -216,7 +217,10 @@ impl PipeWriter {
         let slot = match write.complete(&file, completion) {
             Ok((slot, Ok(_))) => slot,
             Ok((_, Err(error))) => {
-                tracing::debug!(%error, "a write failed; the pipe writer has failed");
+                log::handled!(
+                    Category::Processes,
+                    %error, "a write failed; the pipe writer has failed"
+                );
                 return Err(error);
             }
             Err(write) => {
@@ -275,7 +279,8 @@ impl PipeWriter {
             slot = match slot.write(&file, &frame) {
                 Started::Done(slot, moved) if moved == frame.len() => slot,
                 Started::Done(_, moved) => {
-                    tracing::warn!(
+                    log::warning!(
+                        Category::Processes,
                         moved,
                         length = frame.len(),
                         "a write took part of a frame; the pipe writer has failed"
@@ -303,7 +308,10 @@ impl PipeWriter {
                     return Ok(());
                 }
                 Started::Failed(_, error) => {
-                    tracing::debug!(%error, "a write failed; the pipe writer has failed");
+                    log::handled!(
+                        Category::Processes,
+                        %error, "a write failed; the pipe writer has failed"
+                    );
                     return Err(error);
                 }
             };

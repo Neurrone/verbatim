@@ -5,6 +5,8 @@ use std::io;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 
+use verbatim_log::{self as log, Category};
+
 use super::frame::Parts;
 use super::port_reader::{PortReader, Reading};
 use super::sender::{Backlog, Sender};
@@ -133,7 +135,10 @@ impl ChildIo {
     pub fn finish<B: Backlog>(&mut self, sender: &Sender<B>) {
         while !sender.is_finished() {
             if let Err(error) = self.port.wait(&mut self.completions, None) {
-                tracing::warn!(%error, "the I/O thread's port failed with writes in flight");
+                log::warning!(
+                    Category::Processes,
+                    %error, "the I/O thread's port failed with writes in flight"
+                );
                 return;
             }
             for completion in self.completions.iter() {

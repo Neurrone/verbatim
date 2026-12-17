@@ -11,7 +11,7 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::guardian::pipe::{InstancePipe, Pending};
@@ -49,7 +49,7 @@ pub struct Options {
 /// session may end the moment it returns, so the flag is cleared and the
 /// process ends; kill-on-close ends the generation (section 3.5).
 fn session_ended() -> ! {
-    tracing::info!("the session is ending; Verbatim exits");
+    log::info!(Category::Processes, "the session is ending; Verbatim exits");
     clear_flag();
     end_without_detach(0)
 }
@@ -351,13 +351,17 @@ impl Guardian<'_> {
             Phase::AwaitingRecorder { gone, .. }
                 if matches!(instance, Instance::HandingOver { .. }) =>
             {
-                tracing::info!(
+                log::info!(
+                    Category::Processes,
                     "a launch replaces Verbatim before its first Core; the guardian exits"
                 );
                 return Ok((instance, Next::Exit(gone)));
             }
             Phase::AwaitingRecorder { deadline, gone } if now >= deadline => {
-                tracing::warn!("the recording process set no ready within its limit; Core starts");
+                log::warning!(
+                    Category::Processes,
+                    "the recording process set no ready within its limit; Core starts"
+                );
                 self.start_core(gone, now)
             }
             Phase::Starting { core, deadline } if now >= deadline => {
@@ -367,7 +371,10 @@ impl Guardian<'_> {
                         deadline: now.saturating_add(STARTUP_LIMIT),
                     })
                 } else {
-                    tracing::error!(target: DEFECT_TARGET, "Core did not start within its limit; it is ended");
+                    log::defect!(
+                        Category::Processes,
+                        "Core did not start within its limit; it is ended"
+                    );
                     Next::Go(self.end_core(core, Asked::Unasked, End::Hung("start"), now))
                 }
             }
@@ -383,7 +390,10 @@ impl Guardian<'_> {
                         then,
                     })
                 } else {
-                    tracing::error!(target: DEFECT_TARGET, "Core did not stop within its limit; it is ended");
+                    log::defect!(
+                        Category::Processes,
+                        "Core did not stop within its limit; it is ended"
+                    );
                     Next::Go(self.end_core(core, Asked::Stop(then), End::Hung("exit"), now))
                 }
             }
@@ -391,7 +401,10 @@ impl Guardian<'_> {
                 let link = &core.link;
                 match core.judging.read_if_due(now, || link.stamp()) {
                     Verdict::Stuck if !debugged(&core) => {
-                        tracing::error!(target: DEFECT_TARGET, "Core's thread is stuck in a turn; it is ended");
+                        log::defect!(
+                            Category::Processes,
+                            "Core's thread is stuck in a turn; it is ended"
+                        );
                         Next::Go(self.end_core(core, Asked::Unasked, End::Hung("hang"), now))
                     }
                     Verdict::Stuck | Verdict::Fine => Next::Go(Phase::Running { core }),
@@ -417,7 +430,8 @@ impl Guardian<'_> {
             Instance::Asked { read, deadline, .. } | Instance::Declined { read, deadline }
                 if now >= deadline =>
             {
-                tracing::warn!(
+                log::warning!(
+                    Category::Processes,
                     "a launch's request passed its deadline; the instance listens again"
                 );
                 drop(read);
@@ -440,7 +454,10 @@ impl Guardian<'_> {
         if !passed {
             return Next::Go(phase);
         }
-        tracing::error!(target: DEFECT_TARGET, "Core did not exit after its crash snapshot; it is ended");
+        log::defect!(
+            Category::Processes,
+            "Core did not exit after its crash snapshot; it is ended"
+        );
         match phase {
             Phase::Stopping { core, then, .. } => {
                 Next::Go(self.end_core(core, Asked::Stop(then), End::Hung("crash"), now))
@@ -465,7 +482,10 @@ impl Guardian<'_> {
         Ok(match wake {
             Wake::Recorder => match phase {
                 Phase::AwaitingRecorder { gone, .. } => {
-                    tracing::info!("the recording process is ready or has exited; Core starts");
+                    log::info!(
+                        Category::Processes,
+                        "the recording process is ready or has exited; Core starts"
+                    );
                     let next = self.start_core(gone, now);
                     (instance, next)
                 }
@@ -480,7 +500,8 @@ impl Guardian<'_> {
                 (instance, Next::Go(phase))
             }
             Wake::Launch => {
-                tracing::warn!(
+                log::warning!(
+                    Category::Processes,
                     "the launch that was replacing Verbatim exited; the instance listens again"
                 );
                 drop(instance);
@@ -489,7 +510,7 @@ impl Guardian<'_> {
             }
             Wake::Started => match phase {
                 Phase::Starting { mut core, .. } => {
-                    tracing::info!(pid = core.pid, "Core started");
+                    log::info!(Category::Processes, pid = core.pid, "Core started");
                     core.judging = Judging::starting(self.options.judge_steps, now);
                     (instance, Next::Go(Phase::Running { core }))
                 }
@@ -501,7 +522,7 @@ impl Guardian<'_> {
             },
             Wake::Exiting => match phase {
                 Phase::Starting { core, .. } | Phase::Running { core } => {
-                    tracing::info!(pid = core.pid, "Core is exiting");
+                    log::info!(Category::Processes, pid = core.pid, "Core is exiting");
                     let deadline = now.saturating_add(EXITING_LIMIT);
                     (
                         instance,
@@ -552,12 +573,12 @@ impl Guardian<'_> {
     ) -> io::Result<Next> {
         Ok(match message {
             SessionMessage::QueryEnd => {
-                tracing::info!("the session may be ending");
+                log::info!(Category::Processes, "the session may be ending");
                 self.session = Session::MayEnd;
                 Next::Go(phase)
             }
             SessionMessage::Cancelled => {
-                tracing::info!("the end of the session was cancelled");
+                log::info!(Category::Processes, "the end of the session was cancelled");
                 self.session = Session::Going;
                 match phase {
                     // The held restart, decided again by the one rule: a
@@ -573,7 +594,10 @@ impl Guardian<'_> {
                 }
             }
             SessionMessage::CloseApp => {
-                tracing::info!("Restart Manager closes Verbatim; it quits");
+                log::info!(
+                    Category::Processes,
+                    "Restart Manager closes Verbatim; it quits"
+                );
                 match phase {
                     Phase::Starting { core, .. } | Phase::Running { core } => {
                         Next::Go(stop(core, Then::Exit, now)?)
@@ -630,7 +654,10 @@ fn debugged(core: &CoreRun) -> bool {
     match core.process.debugged() {
         Ok(debugged) => debugged,
         Err(error) => {
-            tracing::warn!(%error, "whether a debugger is attached to Core could not be read; Core is judged");
+            log::warning!(
+                Category::Processes,
+                %error, "whether a debugger is attached to Core could not be read; Core is judged"
+            );
             false
         }
     }

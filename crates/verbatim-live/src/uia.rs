@@ -2,6 +2,7 @@
 
 use std::convert::Infallible;
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_reader_rules_rewrite::platform::Opens;
 use verbatim_recording::raw::Raw;
@@ -395,7 +396,7 @@ fn arrived(
             ById::delivered(raw.clone(), ids),
         )))),
         Err(error) => {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+            log::defect!(Category::Uia, %error,
                 "a UI Automation callback's thread could not join the apartment; its event is dropped");
             None
         }

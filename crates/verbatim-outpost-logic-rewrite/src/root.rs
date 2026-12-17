@@ -5,6 +5,7 @@
 
 use std::fmt::Debug;
 
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
     Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost,
@@ -47,7 +48,12 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
 fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Process, Stop> {
     hold_run(api, assignment.program).map_err(|unheld| {
         if unheld != Unheld::Gone {
-            tracing::warn!(?assignment, ?unheld, "the program could not be held");
+            log::handled!(
+                Category::Processes,
+                ?assignment,
+                ?unheld,
+                "the program could not be held"
+            );
         }
         Stop::Ends(unheld.end())
     })

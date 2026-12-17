@@ -27,7 +27,7 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 
 | Built input or output | Where | Becomes |
 |---|---|---|
-| Core's filter chain: `RUST_LOG`, else `settings.toml`'s `log_filter`, else `info`, each malformed one passed over and logged once as a warning | `crates/verbatim-core-shell/src/main.rs` 254 to 281 | moved unchanged into the one setup (section 3.2), which every process now uses |
+| Core's filter chain: `RUST_LOG`, else `settings.toml`'s level, each malformed one passed over and logged once as a warning | `Chosen` in `crates/verbatim-process/src/log.rs` | the one setup (section 3.2), which every process uses |
 | Core's filter handed to every child as `RUST_LOG`, set before any thread starts | `main.rs` 97 to 107 | kept (section 3.2); the one setup reads it in each child |
 | The decisions' levels (`Decision::severity`, written by `log::decision`), the child-end defect line (`log::child_end`, `end_is_defect`) | `crates/verbatim-core-shell/src/log.rs` | kept as the levels of section 3.4, the decision gaining its trace (section 7); its test `decisions_and_ends_take_their_severities` kept |
 | The readers' log names, `listener` and `outpost-<generation>` | `crates/verbatim-core-shell/src/launch.rs` 89, 97 | kept, in the guardian's folder (section 3.3) |
@@ -46,8 +46,8 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 | Old input | Where | Becomes |
 |---|---|---|
 | `RUST_LOG` | `verbatim-app/src/main.rs` 648 to 670; `verbatim-agent/src/main.rs` 85 | read by the one setup in every rewrite process (section 3.2); the agent is test tooling and keeps its own |
-| `settings.toml` `log_filter` | `verbatim-config/src/lib.rs` 176; Core only | read by Core's setup and handed to every child, as built |
-| `VERBATIM_E2E_RUST_LOG` and `DEFAULT_RUST_LOG` | `RUST_LOG_ENV` and `DEFAULT_RUST_LOG` in `verbatim-e2e/src/scenario.rs` | kept; the default's directives mapped in section 3.6 |
+| `settings.toml`'s `log_filter` | Core only | `log_level`, one of five levels (section 3.2), its filter handed to every child |
+| `VERBATIM_E2E_RUST_LOG` and `DEFAULT_RUST_LOG` | `RUST_LOG_ENV` and `DEFAULT_RUST_LOG` in `verbatim-e2e/src/scenario.rs` | `VERBATIM_E2E_RUST_LOG` kept; the default is the `input_output` level's filter (section 3.6) |
 | `VERBATIM_CLOCK_OFFSET_US` | `verbatim-process/src/clock.rs` 28 | kept: the guardian hands it on first (guardian.md, section 1) |
 | The ledger's calls: `key_pressed`, `event_observed`, `event_received(EventTiming)`, `reduced`, `speech_requested` | `verbatim-app/src/latency.rs` | one call, `said(utterance, Path)`, with the whole event side (section 4); the old rule that freezes "the message the speech came from" goes, since the path is made by the job that said it |
 | `LastKey`, the hook's last key, in an `AtomicU64`: Unix-epoch microseconds on the run's clock shifted left one bit, the low bit "typed", zero before the first key | `verbatim-input-windows/src/ports.rs` 47 to 75 | kept as the hook thread's one value, unchanged in format; its read parsed into a type whose "no key yet" is a variant (section 4.4) |
@@ -63,12 +63,12 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 
 | Old output | Where | Becomes |
 |---|---|---|
-| Target `verbatim::defect` and panic lines | `verbatim-model/src/lib.rs` 182; `verbatim-e2e/src/artifacts.rs` 452 to 458 | kept: the defect channel (section 3.5) |
-| Target `verbatim::remote_fallback` | `verbatim-model/src/lib.rs` 190; `artifacts.rs` 470 | kept where the rewrite's readers fall back from a remote program |
-| Target `verbatim::latency` | `latency.rs` 436 | kept: the latency line (section 4.3) |
-| Target `verbatim::stage`: the listener's command hop, the supervisor's two pong hops, the synthesizer host's request and audio | `verbatim-listener`, `verbatim-supervisor`, `verbatim-synth-host` | the host's two kept with the host; the other three go with their crates: an ask's two crossings are stages of the line (section 4.2) |
+| Target `verbatim::defect` and panic lines | `verbatim-model/src/lib.rs` 182; `verbatim-e2e/src/artifacts.rs` 452 to 458 | the `defect` line (section 3.5) |
+| Target `verbatim::remote_fallback` | `verbatim-model/src/lib.rs` 190; `artifacts.rs` 470 | the `uia-classic-fallback` line, where a reader falls back from a remote program |
+| Target `verbatim::latency` | `latency.rs` 436 | `latency!`, an `input-output` line (section 4.3) |
+| Target `verbatim::stage`: the listener's command hop, the supervisor's two pong hops, the synthesizer host's request and audio | `verbatim-listener`, `verbatim-supervisor`, `verbatim-synth-host` | the host's two kept with the host, as routine detail about synthesizers; the other three go with their crates: an ask's two crossings are stages of the line (section 4.2) |
 | Target `request_hop` | `verbatim-app`, `verbatim-supervisor` | go with their crates; the same crossings, per ask, in the line |
-| Targets `verbatim::speech`, `verbatim::audio`, `verbatim::synth::onecore` | their kept crates | kept |
+| Targets `verbatim::speech`, `verbatim::audio`, `verbatim::synth::onecore` | their kept crates | the speech, audio and synthesizers categories |
 | Core's standard error, kept by the harness as `stderr.log` | `STDERR_FILE_NAME` in `scenario.rs` | kept: the guardian and Core write standard error (section 3.3) |
 | Colour codes | `tracing_subscriber::fmt()` defaults | none: the one setup writes `with_ansi(false)`, as Core and the guardian already do |
 | `logs\<pid>\` per launch, ten kept | `launch_log_dir` in `verbatim-process/src/launch_logs.rs` | kept; keyed by the guardian's pid (section 3.3) |
@@ -92,28 +92,39 @@ No old input or output these greps found is left unmapped. Three go with no repl
 | Record | Holds | Never holds |
 |---|---|---|
 | The input ring, per reducer (design.md, "The trace"), and the run recording when on (`recording.md`) | every input of the reducer as it arrived, with its time, the times inside it included (a key's `at`, a tell's `at`, an answer's `Spent`) | the latency record's durations |
-| The log, per process | Core's decisions, each process's lifecycle (start, ready, launch, assignment, exit code, stall), defects, fallbacks, one latency line per announcement; diagnostics at debug, such as a reader's line per event's arrival | at `info`, nothing per input |
+| The log, per process | Core's decisions, each process's lifecycle (start, ready, launch, assignment, exit code, stall), defects, fallbacks, one latency line per announcement; routine detail at `debug`, such as a reader's line per event's arrival | at `info`, nothing per input and no text a user typed, read or heard |
 | The latency record, the ledger's | per announcement: its trace, its text, the durations computed from its path and the speech side's stamps, and the three times `LatencyRecord` requires | any other stamp once the record is complete |
 
-The log's debug lines of each event's arrival stay diagnostics: the record of inputs is the input ring's and the recording's, and the harness's default filter keeps them until a failed scenario's recording is collected (section 3.6).
+The log's lines of each event's arrival are diagnostics, written when the events category is switched on: the record of inputs is the input ring's and the recording's.
 
 ## 3. Logging (part A)
 
 ### 3.1 One setup in every process
 
-`verbatim_process::log::start(role)`, called first in every binary of the rewrite once its command line is parsed: the guardian, Core, the listener and each outpost, the synthesizer host, and the recording process (`recording.md` 7.3). It installs the subscriber, starts the writer and resolves the launch's log folder. `verbatim-agent` is test tooling and keeps its own; the old app's crates keep theirs until deleted.
+`verbatim_process::log::start(process, handed, chosen)` is called first in every process once its command line is parsed: the guardian, Core, the listener and each outpost, the synthesizer host, and the recording process (`recording.md` 7.3). It installs the subscriber and starts the writer. `process` is the name every line carries and the log file takes: `guardian`, `core-<generation>`, `recorder`, `listener`, `outpost-<generation>` or `synth-<synthesizer>`. A process that does not know its generation is told its name on its command line, as `--log-name`: Core by the guardian, the listener and the outposts by Core, and one that is given none refuses to start (Claude, 2026-12-17). `verbatim-agent` is test tooling and keeps its own.
 
-### 3.2 Levels and filters
+### 3.2 Levels, categories and filters
 
-- The filter: `RUST_LOG` when set; else, in Core, `settings.toml`'s `log_filter` when set; else `info`. Each is parsed once into `Filter::Given(EnvFilter) | Filter::Malformed { source, text }`; a malformed one is passed over for the next and logged once as a warning naming its source and text, as Core does today (`main.rs` 254 to 281), now in every process.
-- Core sets each child's `RUST_LOG` to its filter's text before any thread starts, as built, so one setting governs every process (Claude, 2026-12-07).
-- What each level holds, in every process:
-  - `error`: a defect of Verbatim's own (the defect target) and a failure Verbatim cannot recover from;
-  - `warn`: Verbatim's own environment failing in a way that is not routine: a malformed filter, an unreadable settings file, a stall, a log file or recording segment that could not be made;
-  - `info`: lifecycle (start, ready, launch, assignment, a child's exit code, a Core generation's end) and the latency line;
-  - `debug`: Core's decisions about requests and entries (section 3.4); every failed call into an application, logged once by the place that takes it (`failed-calls.md`, section 5, "The rule"), since such failures are routine in real applications; a registration's moves; the readers' root effects `Effect::Log`;
-  - `trace`: Core's executed entries (`Decision::Entry`, `Runs`), a worker job's call count.
-- No colour codes; plain `fmt` lines with the UTC time in microseconds, level, target, fields and message, as today.
+- Every log call is one of `verbatim-log`'s ([its guide](../../books/dev/src/reference/crates/verbatim-log.md)), which lists the calls, the levels and the categories; Clippy refuses `tracing`'s macros.
+- A user chooses one of five levels, `settings.toml`'s `log_level`, each writing what the one before it writes and more:
+  - `disabled`: nothing;
+  - `info`, the default: defects, errors, warnings, and starts, stops and launches;
+  - `debug_warning`: what went wrong and Verbatim coped with, such as every failed call into an application, logged once by the place that takes it (`failed-calls.md`, section 5, "The rule"), Core's unusual decisions, and a UI Automation remote operation that fell back to classic calls;
+  - `input_output`: gestures, the text spoken, menus and boxes shown, and the latency line;
+  - `debug`: routine detail.
+- What each call is for:
+  - an error is a defect of Verbatim's own or a failure it cannot recover from; one in Core's process plays the error sound;
+  - a warning is Verbatim's own environment failing in a way that is not routine: a malformed filter, an unreadable settings file, a stall, a log file or recording segment that could not be made;
+  - an application's failure is never above `debug_warning`, since such failures are routine in real applications;
+  - at `info`, no line holds text a user typed, read or heard, and none is written per key, event or utterance (the security model's L3), so a log can be shared.
+- Every call names a category, the part of Verbatim it is about. A category narrows routine detail alone: at `debug`, only the general category's is written, until a filter names another, such as `verbatim::uia=trace`. No category hides any other line.
+- The filter: `RUST_LOG` when it is set and parses, in `tracing-subscriber`'s syntax; else, in Core, the level's. Each passed over is logged once as a warning holding its text, a `log_level` that names no level read as `info`. Third-party crates are written at `warn`.
+- Core sets each child's `RUST_LOG` to its filter's text before any thread starts, so one setting governs every process (Claude, 2026-12-07).
+- A line has one form in every process, so that the files merge by time: the UTC time in microseconds, the process, the level's word, the category, the trace id in brackets or `[-]`, the message, then the fields:
+
+`2026-12-17T09:52:33.590112Z outpost-7 debug-warning uia [-] a property's read failed; it is sent as failed id=Description why=Busy`
+
+- The level's word is one token, and a defect and a fallback have their own, `defect` and `uia-classic-fallback`, which the harness matches. Control characters in a message or a field are escaped, so an event is one line.
 
 ### 3.3 Where each log goes
 
@@ -137,24 +148,22 @@ The log's debug lines of each event's arrival stay diagnostics: the record of in
 - It replaces the hand-written writer part A built (`crates/verbatim-process/src/log.rs`): its `ToWriter` input, its byte bound and lifetime cap with the judged lines exempt from both, and its `Finish` handshake. The queue's bound counts lines, and no target is exempt from it (section 3.3).
 - The recording's segment work, which the hand-written writer serves as `ToWriter::Segment` (`recording.md` 8.2), cannot go on `tracing-appender`'s queue, which carries lines only. A segment thread of its own in each process, started only in a recorded run, makes, touches and unmaps a log's segments ahead of need, so no reducer appending to the recording waits on the file system (`recording.md` 8.2).
 - The guardian takes the writer too, under the same ruling, so its thread, which judges Core's hangs, never blocks on a write to standard error: a guardian whose own log write stalled would judge a hang late exactly when the disk is slow. `guardian.md` section 1 changes with this build: "one thread, the writer, and a short-lived one per minidump".
-- What a reducer pays per line: the format, a few microseconds, and one channel send, which wakes the writer when it sleeps. At `info`, Core logs one line per announcement, the latency line, after its first audio; the readers log nothing per event. The hook and audio threads log only defects, and capture no backtrace (containment.md 48).
-- Core's shell writes the reducer's `Effect::Log(Traced, Decision)` (section 7) with its trace, at the levels `log.rs` gives, as built: `Defect` and `Malformed` on the defect target; `ManyHeld` at warn; `Ended` and `Exited` at info; `Late`, `Untaken`, `Replaced`, `WatchEnded`, `Aborted`, `Left`, `GaveUp`, `NotFocused`, `Unmade`, `Refocused`, `Unusable` at debug; `Entry` and `Runs` at trace. A child's end is written on the defect target for `Deliberate(Malformed)`, `Deliberate(Defect)`, `Deliberate(Panicked)`, `Crashed` and `Unknown` (`log::child_end`), so a reader's native crash, which leaves no line in its own log, still fails a run.
+- What a reducer pays per line: the format, a few microseconds, and one channel send, which wakes the writer when it sleeps. At `info`, no process logs anything per key, event or announcement. The hook and audio threads log only defects, and capture no backtrace (containment.md 48).
+- Core's shell writes the reducer's `Effect::Log(Traced, Decision)` (section 7) with its trace, each as `Decision::severity` says: `Defect` and `Malformed` as defects; `ManyHeld` as a warning; `Ended` and `Exited` as information; a miss or a limit met, such as `GaveUp`, `NoObject` or `DialogTextCut`, as handled; every other decision, `Entry` and `Runs` among them, as routine detail. It writes each gesture as `input <gesture>` when it takes the key from the hook, whose thread may not log. A child's end is logged as a defect for `Deliberate(Malformed)`, `Deliberate(Defect)`, `Deliberate(Panicked)`, `Crashed` and `Unknown` (`log::child_end`), so a reader's native crash, which leaves no line in its own log, still fails a run.
 - Which ends write queued lines: a deliberate end, and only it. `log::finish()` writes the end line with the count of dropped lines and drops the writer's guard, whose drop writes what is queued; once the recording's writers land it takes the `Quit` token that `recorder::quit()` returns, so a log's `stopped` line comes first (`recording.md` 8.2); it is a call of its own, made on the thread that decides the end: a reader's clean end and its end at a defect, on its main thread; Core's `end` for a quit, a session's end or a replacement, on Core's thread; the guardian's exit, on its main thread. It is never called by `end_without_detach`, a panic hook or the writer, so a panic on the hook thread, inside a procedure that must not wait, or on the writer itself, never waits for the writer. Every other end (a panic, a crash, a start failure) writes only its direct line: the panic line (section 3.5) or `report_error!`'s start failure. A defect a reader ends on, written through the channel, therefore reaches the file; Core's end after a panic, `Ended::Panicked` or a restart posted by another thread's panic, does not call it, since the writer may be the thread that panicked.
 
 ### 3.5 The defect channel, and the panic line
 
-Unchanged as a contract: any line on `verbatim::defect`, or a Rust panic line containing `' panicked at `, in any of a launch's logs fails the scenario after its body (`artifacts.rs` 452 to 458). Added: an end line whose count of dropped lines is above zero fails it too (section 3.3). New producers: the reducer's `Decision::Defect` and `Malformed`, the child ends above, the guardian's 2-second bound (protocol.md, change 18), a `Spent` that does not parse and a stamp earlier than the one before it (section 5).
+Unchanged as a contract: any `defect` line, or a Rust panic line containing `' panicked at `, in any of a launch's logs fails the scenario after its body (`artifacts::defect_lines`). Added: an end line whose count of dropped lines is above zero fails it too (section 3.3). New producers: the reducer's `Decision::Defect` and `Malformed`, the child ends above, the guardian's 2-second bound (protocol.md, change 18), a `Spent` that does not parse and a stamp earlier than the one before it (section 5).
 
 The panic hook writes one line itself, straight to standard error with one blocking write, not through the channel: the process may end before the writer runs again. The line is the runtime's own form, `thread '<name>' panicked at <file>:<line>:<column>:` followed by the message, which `defect_lines` matches, formatted with the line's UTC time into one buffer and written with one write, so the guardian's and Core's lines in one file never split it. It replaces both of today's lines in each hook, the `tracing` defect line and "name panicked: ...". It is written on every thread, the keyboard hook's and the writer's included. What was queued and not yet written when a panic ends the process is lost, whichever thread panicked (section 3.4, "Which ends write queued lines"; Limits).
 
-### 3.6 What the harness's move onto the rewrite does with logs
+### 3.6 What the harness does with logs
 
-The harness launches the old `verbatim.exe` (`Images` in `scenario/images.rs` and `Scenario::start` in `scenario/starting.rs`) until live focus's build moves it onto the rewrite through the guardian. That move, not this build, does what follows; it is stated here as what the logs require.
-
-- It collects the guardian's `stderr.log` and every file of `logs\<guardian pid>\`, and checks each for defects and fallbacks.
-- An outpost's log is found by its assignment line, not its file name: the first info line naming the run's pid.
-- `DEFAULT_RUST_LOG`'s directives, for a scenario on the rewrite: the readers' debug directives, `verbatim_outpost`, `verbatim_listener` and `verbatim_ia2::hook`, are removed with no replacement, so the rewrite's readers log at the harness's `info` (the readers' debug line, 543); `verbatim_supervisor` and `request_hop` go with their crates; `verbatim_uia::subscribe` and `verbatim_uia::com` stay. A scenario still on the old app keeps today's filter ([live focus](live-focus.md), section 8.2, step 7).
-- A trace's lines across logs: Core's lines carry `trace=` (section 7), which `carries_trace` matches; a reader's and a shell's lines carry the id of the span they are logged in, which once the trace id is one type is the same id Core's lines carry (section 3.7).
+- It runs a scenario at `input_output`, the filter taken from `Level`, so a run's log keeps its gestures, its spoken text and its latency lines. `VERBATIM_E2E_RUST_LOG` names another filter.
+- It collects the guardian's `stderr.log` and every file of `logs\<guardian pid>\`, and fails the run on every defect and panic line, and on every fallback line of a child's log.
+- It also fails the run on a defect, an error, a warning or an information line that holds the run's own random text, which names its documents and windows (`artifacts::content_lines`).
+- A failed step's report shows the lines of its trace, by the id in their brackets (`artifacts::failure_lines`). Core's lines carry it; a reader's will once the trace id comes from its span (section 3.7).
 
 ### 3.7 The trace in spans
 
@@ -253,9 +262,9 @@ Sixteen event-side stages, three of them version 6's (hook to Core, reducer, to 
 
 ### 4.3 The line (part A)
 
-One line per announcement on `verbatim::latency` at `info`, written when the device's clock passes the first frame, or, with no clock, when the device takes it, or when the utterance ends first, as today (inspect.md). Its grammar is today's, so `perf.rs` and the old builds' lines parse alike:
+One line per announcement, written by `latency!` at `input_output`, since it holds the text spoken, when the device's clock passes the first frame, or, with no clock, when the device takes it, or when the utterance ends first, as today (inspect.md). Its grammar is today's, so `perf.rs` and the old builds' lines parse alike:
 
-`12.3 ms for "Voice combo box": 9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0. From the last key to speech 9.5, a key that typed nothing.` with the field `trace=17`.
+`12.3 ms for "Voice combo box": 9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0. From the last key to speech 9.5, a key that typed nothing.` with `[17]`, its trace, before it.
 
 - A count is in parentheses with no comma, "(n calls)" or "(n asks)", so a stage list still splits at ", " and `perf.rs` strips both alike.
 - The rules kept: time waiting behind earlier speech is reported and not counted; a stage the announcement did not pass is left out; one line per trace, for its first utterance queued, as today; the last-key sentence, measured whatever trace the speech came on.
@@ -376,7 +385,7 @@ Recorded as Claude's, for Dickson to reverse: the levels in 3.2 and 3.4 (2026-12
 | An utterance's speech stamps | the ledger's record | the speech callbacks | the ledger |
 | The last key the hook saw | the hook thread's `LastKey` | the hook thread | the ledger, at an utterance's queue |
 | A completed latency record | the ledger's ring | the ledger, once | the log line; `Latency` (part B) |
-| The log filter | each process, at its start | `RUST_LOG`, Core's settings; Core for a child | the subscriber |
+| The log filter | each process, at its start | `RUST_LOG`, Core's `log_level`; Core for a child | the subscriber |
 | The launch's log folder | the guardian | the guardian, at its start | Core's setup, from `VERBATIM_LOG_FOLDER`; `child_log_handle` |
 | A log file | its process's writer; a child's file is one of its launch resources | the writer; the panic hook once | the harness, `perf.rs` |
 
@@ -462,7 +471,7 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 | `child_log_handle` returns `None` (`launch_logs.rs`: the folder or file could not be made) | the child is launched unredirected, as today, with a warning in Core's log naming the file; the child's own lines are lost, its end still judged by `log::child_end`. With `LogFolder::Unmade`, no child file is attempted and the one warning is at Core's start |
 | A write by the writer fails | the line is lost |
 | The queue past its bound in lines | the line dropped and counted, whatever its target; a count above zero fails an end-to-end run |
-| A malformed filter | passed over, and one warning naming its source and text |
+| A malformed filter, or a level of no name | passed over, and one warning naming its source and text |
 | `VERBATIM_LOG_FOLDER` missing or malformed in Core | Core's start fails, as any start failure does |
 | The guardian cannot create the folder | `VERBATIM_LOG_FOLDER` says `Unmade`, with a warning in the guardian's log |
 | The panic hook's write fails | ignored: the process is ending, and its end is judged by its parent |
@@ -503,8 +512,8 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 | The cause, `joined`, `ran`, `Asks` | about 40 bytes per waiting entry, about 120 on the turn, a few additions per answer, on Core's thread | Core's processor time per event, in live focus's measurements |
 | The path on `Say` | about 160 bytes moved per utterance, one clock read on Core's shell thread | as above |
 | The ledger | one record per utterance until its line; 256 records and about 1 MiB kept | as today's ledger |
-| Logging at `info` | Core: one line per announcement, one possible wake of `verbatim-log` after the first audio; readers: none per event | wake-ups of `verbatim-log` per announcement, in live focus's measurements |
-| Logging at `debug` in the harness | a format and a send per line on the logging thread, the write moved to the writer; the harness runs the readers at debug (section 3.6) | the outpost's event thread's processor time in `conhost_flood` at the harness's default filter, before and after, measured once the rewrite has a terminal feature (`live-focus.md` 8.3) |
+| Logging at `info` | none per key, event or announcement, in any process | wake-ups of `verbatim-log` per announcement, in live focus's measurements |
+| Logging at `debug` in the harness | a format and a send per line on the logging thread, the write moved to the writer; the harness runs at `input_output` (section 3.6) | the outpost's event thread's processor time in `conhost_flood` at the harness's default filter, before and after, measured once the rewrite has a terminal feature (`live-focus.md` 8.3) |
 
 The measured figures need the rewrite to run live with the harness on it, which live focus's build brings: `cargo xtask measure` and `measure_keys_text_box` against the rewrite belong with live focus's measurements (`live-focus.md` 8.4); `conhost_flood` (at `info` and at the harness's debug filter) waits for the rewrite's terminal feature, since it waits for terminal speech (`live-focus.md` 8.3). This design names them there; it does not run them.
 
@@ -543,7 +552,6 @@ NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; 
 - A due's or late result's speech is measured from the due or the result, not from the key behind it; the last-key sentence gives the key's figure.
 - Lines queued but not written are lost on every end that is not deliberate: a crash, a panic on any thread, a start failure; its panic line, its input ring and its recording are not.
 - A line dropped past the writer's bound is lost, a defect line included: its run fails by the count, but the line's text is gone.
-- The readers' debug line per event's arrival stays in the harness's default filter, a second account of the inputs at debug, until live focus's move of the harness onto the rewrite, which is unrecorded and removes the directives ([live focus](live-focus.md), section 8.1; section 3.6).
 - A step's own work shows in the stage after its stamp, never on its own.
 - Trace numbers recur after a Core restart.
 - The pipe alone is not a stage: the crossings include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself.

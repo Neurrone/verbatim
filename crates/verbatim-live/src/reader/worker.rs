@@ -6,6 +6,7 @@
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{Time, Worked};
 
 use verbatim_reader_rules_rewrite::arena::Names;
@@ -102,7 +103,7 @@ fn run<R: Served>(
                 let outcome = worker.run(job, names);
                 let ended = worker.platform.now();
                 let counts = worker.platform.take_counts();
-                tracing::trace!(worker = id.get(), ?counts, "a job ran");
+                log::debug!(Category::Processes, worker = id.get(), ?counts, "a job ran");
                 let figures = timed(began, ended, counts.total());
                 done(id, Done::Ran(outcome, figures));
             }

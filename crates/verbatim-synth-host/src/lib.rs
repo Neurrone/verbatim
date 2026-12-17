@@ -56,6 +56,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use verbatim_audio::PcmFormat;
+use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceId};
 use verbatim_process::clock::now_us;
 use verbatim_process::event::{Event, wait_any};
@@ -106,14 +107,14 @@ pub fn serve(
     let host = match Host::new(commands, replies) {
         Ok(host) => host,
         Err(error) => {
-            tracing::error!(%error, "the pipes to Core could not be opened");
+            log::error!(Category::Synthesizers, %error, "the pipes to Core could not be opened");
             return ExitCode::FAILURE;
         }
     };
     let mut driver = match build(&host.command_event) {
         Ok(driver) => driver,
         Err(error) => {
-            tracing::error!(%error, "the synthesizer could not start");
+            log::error!(Category::Synthesizers, %error, "the synthesizer could not start");
             host.send(&[&FromHost::Unavailable(error.to_string())]);
             return ExitCode::FAILURE;
         }
@@ -165,7 +166,7 @@ fn speak(
     sequence: &SpeechSequence,
     received: Received,
 ) -> Result<(), SynthError> {
-    tracing::trace!(target: "verbatim::stage", trace = %sequence.trace_id, stage = "host request");
+    log::debug!(Category::Synthesizers, trace = %sequence.trace_id, stage = "host request");
     host.commands.borrow_mut().begin(sequence.utterance);
     let mut sink = PipeSink {
         host,
@@ -305,7 +306,7 @@ impl Host {
 
     fn written(&self, written: io::Result<()>) -> bool {
         if let Err(error) = written {
-            tracing::error!(%error, "Core could not be written to");
+            log::error!(Category::Synthesizers, %error, "Core could not be written to");
             self.broken.set(true);
             return false;
         }
@@ -427,7 +428,10 @@ impl Commands {
                 Taken::Waiting => return,
                 Taken::Ended(ended) => {
                     if let Err(error) = &ended {
-                        tracing::error!(%error, "Core's commands could not be read");
+                        log::error!(
+                            Category::Synthesizers,
+                            %error, "Core's commands could not be read"
+                        );
                     }
                     self.ended = true;
                     self.clean_end = ended.is_ok();
@@ -455,7 +459,7 @@ impl Commands {
                 && !self.ended
                 && let Err(error) = wait_any(&[self.reader.event()], None)
             {
-                tracing::error!(%error, "waiting for Core's commands failed");
+                log::error!(Category::Synthesizers, %error, "waiting for Core's commands failed");
                 self.ended = true;
             }
         }
@@ -500,7 +504,7 @@ impl SynthSink for PipeSink<'_> {
         }
         let first = (!self.audio).then(|| {
             self.audio = true;
-            tracing::trace!(target: "verbatim::stage", trace = %self.trace_id, stage = "host audio");
+            log::debug!(Category::Synthesizers, trace = %self.trace_id, stage = "host audio");
             FromHost::FirstAudio(
                 self.utterance,
                 HostTiming {

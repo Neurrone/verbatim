@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 
+use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::failure::{Call, CallError};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationEventHandlerGroup, IUIAutomationFocusChangedEventHandler,
@@ -155,14 +156,16 @@ impl Follower {
             };
             let elapsed_ms = started.elapsed().as_millis();
             if timed_out(id, started.elapsed()) {
-                tracing::warn!(
+                log::handled!(
+                    Category::Uia,
                     registration = id,
                     result = ?added,
                     elapsed_ms,
                     "AddFocusChangedEventHandler took longer than UIA's connection timeout"
                 );
             } else {
-                tracing::debug!(
+                log::debug!(
+                    Category::Uia,
                     registration = id,
                     result = ?added,
                     elapsed_ms,
@@ -210,7 +213,8 @@ impl Follower {
             .map(|element| (element, target.group, tree_scope))
             .chain(also)
             .collect();
-        tracing::debug!(
+        log::debug!(
+            Category::Uia,
             registration = self.id,
             from = ?self
                 .registered
@@ -230,7 +234,10 @@ impl Follower {
             match self.group(client, group, tree_scope) {
                 Ok(handlers) => built.push((element, group, tree_scope, handlers)),
                 Err(error) => {
-                    tracing::warn!(%error, "a UIA event handler group could not be built");
+                    log::warning!(
+                        Category::Uia,
+                        %error, "a UIA event handler group could not be built"
+                    );
                     failures.push(error);
                 }
             }
@@ -245,7 +252,8 @@ impl Follower {
         let mut now = Vec::new();
         for ((element, group, tree_scope, handlers), kept) in each {
             if let Some(kept) = kept {
-                tracing::debug!(
+                log::debug!(
+                    Category::Uia,
                     runtime_id = ?crate::com::runtime_id(&element),
                     "the element already has the group; no call is made"
                 );
@@ -362,21 +370,24 @@ impl Follower {
             let elapsed = started.elapsed();
             let elapsed_ms = elapsed.as_millis();
             if timed_out(self.id, elapsed) {
-                tracing::warn!(
+                log::handled!(
+                    Category::Uia,
                     registration = self.id,
                     result = ?removed,
                     elapsed_ms,
                     "RemoveFocusChangedEventHandler took longer than UIA's connection timeout"
                 );
             } else if removed.is_err() {
-                tracing::warn!(
+                log::handled!(
+                    Category::Uia,
                     registration = self.id,
                     result = ?removed,
                     elapsed_ms,
                     "RemoveFocusChangedEventHandler failed; the handler stays live"
                 );
             } else {
-                tracing::debug!(
+                log::debug!(
+                    Category::Uia,
                     registration = self.id,
                     result = ?removed,
                     elapsed_ms,
@@ -390,7 +401,8 @@ impl Follower {
         if self.unremoved.is_empty() && self.focus_handlers.is_empty() {
             return None;
         }
-        tracing::warn!(
+        log::handled!(
+            Category::Uia,
             registration = self.id,
             groups = self.unremoved.len(),
             focus_handlers = self.focus_handlers.len(),

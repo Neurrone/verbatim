@@ -5,8 +5,7 @@
 //! Core's shell hands it each utterance's path as it applies the `Say`,
 //! before it hands speech the utterance, so the record is there before any
 //! of speech's callbacks; those come on speech's threads, each a short
-//! lock. One line per trace, for its first utterance, at `info` on
-//! `verbatim::latency`, once its stages are known: when the device's clock
+//! lock. One line per trace, for its first utterance, once its stages are known: when the device's clock
 //! passes its first frame, or, with no clock, when the device takes it, or
 //! when the utterance ends first. An utterance that ends before its first
 //! frame writes none. A record leaves at its line or its end; past
@@ -19,13 +18,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use verbatim_core_rewrite::Path;
 use verbatim_input_windows::{LastKey, SeenKey};
 use verbatim_live::core_shell::door::run::Unplaced;
-use verbatim_model::{DEFECT_TARGET, UtteranceId};
+use verbatim_log::{self as log, Category};
+use verbatim_model::UtteranceId;
 use verbatim_protocol::cause::{Began, Check, TraceNumber};
 use verbatim_protocol::peer::{Backwards, Time};
 use verbatim_speech::SynthTiming;
-
-/// The target of the latency line.
-pub const LATENCY_TARGET: &str = "verbatim::latency";
 
 /// The most live records kept: utterances said and not yet ended.
 pub const CAPACITY: usize = 256;
@@ -98,7 +95,7 @@ impl fmt::Debug for Ledger {
 
 /// Writes a latency line to the log.
 fn log_line(trace: TraceNumber, line: &str) {
-    tracing::info!(target: LATENCY_TARGET, %trace, "{line}");
+    log::latency!(%trace, "{line}");
 }
 
 /// What a callback stamps a record with, and when.
@@ -156,7 +153,11 @@ impl Ledger {
         let last_key = self.last_key.read();
         let mut records = self.records();
         let Some(record) = find(&mut records.live, utterance) else {
-            tracing::error!(target: DEFECT_TARGET, ?utterance, "speech queued an utterance of Core's the ledger was not given");
+            log::defect!(
+                Category::Speech,
+                ?utterance,
+                "speech queued an utterance of Core's the ledger was not given"
+            );
             return None;
         };
         match std::mem::replace(record, Record::Unmeasured { observed: None }) {
@@ -178,7 +179,11 @@ impl Ledger {
             }
             again @ (Record::Queued { .. } | Record::Started { .. } | Record::Playing { .. }) => {
                 *record = again;
-                tracing::error!(target: DEFECT_TARGET, ?utterance, "speech queued an utterance twice");
+                log::defect!(
+                    Category::Speech,
+                    ?utterance,
+                    "speech queued an utterance twice"
+                );
                 None
             }
         }
@@ -279,7 +284,12 @@ impl Ledger {
         match at {
             Ok(heard) => self.write(utterance, Some(heard)),
             Err(unplaced) => {
-                tracing::error!(target: DEFECT_TARGET, ?utterance, ?unplaced, "the device clock's time could not be placed on the run's clock");
+                log::defect!(
+                    Category::Speech,
+                    ?utterance,
+                    ?unplaced,
+                    "the device clock's time could not be placed on the run's clock"
+                );
                 self.take_playing(utterance);
             }
         }
@@ -327,7 +337,10 @@ impl Ledger {
         match line(&heard, speech, played, heard_at) {
             Ok(line) => (self.lines)(trace, &line),
             Err(backwards) => {
-                tracing::error!(target: DEFECT_TARGET, %trace, ?backwards, "two stamps of an utterance's path came out of order; it has no latency line");
+                log::defect!(
+                    Category::Speech,
+                    %trace, ?backwards, "two stamps of an utterance's path came out of order; it has no latency line"
+                );
             }
         }
     }

@@ -45,13 +45,14 @@ const PANICKING: &str = "std::thread::panicking";
 const MINT_TEST: &str = "crates/verbatim-model/src/lib.rs";
 
 /// The lint names a covered crate may not `allow` or `expect`, since each
-/// silences the two disallowed lints.
-const SILENCING: [&str; 5] = [
+/// silences a disallowed lint.
+const SILENCING: [&str; 6] = [
     "warnings",
     "clippy::all",
     "clippy::style",
     "clippy::disallowed_types",
     "clippy::disallowed_methods",
+    "clippy::disallowed_macros",
 ];
 
 /// The two lints the listed exceptions may `expect`.
@@ -205,6 +206,7 @@ fn workspace_lint_findings(manifest: &str) -> Vec<String> {
             "warnings",
             "disallowed_types",
             "disallowed_methods",
+            "disallowed_macros",
         ]
         .contains(&key.as_str())
         {

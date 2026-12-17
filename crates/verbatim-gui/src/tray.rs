@@ -7,6 +7,7 @@
 //! shell's state is read here, on the GUI thread, whose desktop is the one
 //! the icon was offered on.
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{HANDLE, WIN32_ERROR};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::StationsAndDesktops::{
@@ -53,7 +54,8 @@ pub(crate) fn log_refusal(error: WIN32_ERROR) {
     let shell = !unsafe { GetShellWindow() }.is_invalid();
     // SAFETY: a constant name.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
-    tracing::warn!(
+    log::warning!(
+        Category::Gui,
         error = error.0,
         message = %windows::core::Error::from(error.to_hresult()).message(),
         ?taskbar,

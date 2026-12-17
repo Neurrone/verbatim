@@ -4,8 +4,9 @@
 use std::fmt::{self, Debug};
 use std::num::NonZeroI32;
 
+use verbatim_log::{self as log, Category};
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
-use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
 use verbatim_windows_calls::api::{Missed, Objects, Unmade, WindowsApi};
@@ -250,13 +251,17 @@ impl<A: Apis> Platform<A> {
     ) -> Call<i64> {
         // Conversions a 64-bit target never fails: a failure is a defect.
         let (Ok(w), Ok(l)) = (usize::try_from(w), isize::try_from(l)) else {
-            tracing::error!(target: DEFECT_TARGET, w, l,
-                "a window message's parameters do not fit the platform's");
+            log::defect!(
+                Category::Msaa,
+                w,
+                l,
+                "a window message's parameters do not fit the platform's"
+            );
             return Err(CallError::Defect);
         };
         match self.api.send_message(&window, &sent, &w, &l) {
             Ok(Ok(answer)) => i64::try_from(answer).map_err(|error| {
-                tracing::error!(target: DEFECT_TARGET, answer, %error,
+                log::defect!(Category::Msaa, answer, %error,
                     "a window message's answer does not fit an i64");
                 CallError::Defect
             }),
@@ -402,8 +407,11 @@ impl<A: Apis> Platform<A> {
             Ok(Ok(address)) => address?,
             // Taken as no address, as NVDA takes any failure of its read.
             Ok(Err(code)) => {
-                tracing::error!(target: DEFECT_TARGET, code,
-                    "oleacc's services could not be made on a reader's thread");
+                log::defect!(
+                    Category::Msaa,
+                    code,
+                    "oleacc's services could not be made on a reader's thread"
+                );
                 return None;
             }
             Err(miss) => {

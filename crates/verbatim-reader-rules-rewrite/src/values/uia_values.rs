@@ -1,10 +1,9 @@
 //! Each property's value read from a UI Automation element.
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{Number, PropertyValue};
-use verbatim_model::{
-    CellPosition, DEFECT_TARGET, Pid, Role, State, StateSet, TableCounts, WindowHandle,
-};
+use verbatim_model::{CellPosition, Pid, Role, State, StateSet, TableCounts, WindowHandle};
 use verbatim_protocol::peer::{CachedId, UiaProperty};
 use verbatim_windows_calls::api::Gated;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -46,8 +45,10 @@ impl<A: CallbackApis> Cached<'_, A> {
         match self.nearest {
             Nearest::Known(window) => facts(&mut WindowReads(&mut *self.api), window),
             Nearest::Unread => {
-                tracing::error!(target: DEFECT_TARGET,
-                    "a nearest window's property was asked where the window was not read");
+                log::defect!(
+                    Category::Uia,
+                    "a nearest window's property was asked where the window was not read"
+                );
                 Err(CallError::Defect)
             }
         }

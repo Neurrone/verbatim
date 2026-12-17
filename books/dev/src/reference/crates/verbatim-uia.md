@@ -95,7 +95,7 @@ call waits up to `UIA_CONNECTION_TIMEOUT` to connect and
   from `DUI70.dll` are answered; that test is public as
   `served_only_by_uia_proxies(description)`, which the UIA facts'
   programs (`uia-facts/`) apply to the lookups they classify. Each
-  refusal is logged at debug with its window; a refusal is never retried, the next event or query that needs
+  refusal is logged as handled, with its window; a refusal is never retried, the next event or query that needs
   the window looking it up again. `focused(request)` is the focused element under
   the same rule.
 - `Live::walk(walker, direction, request)`: one tree-walker step, its
@@ -491,8 +491,8 @@ id (`Arrival`), and a panic in it is caught and logged (`guarded`).
   new one, then removes the old. Elements that fail to resolve or to
   register (an element that has gone) are skipped. A move queued behind a
   newer move of the same registration is skipped, unless a settle or close
-  comes between. Every move and each call it or a close makes is logged at
-  debug level with its result and elapsed milliseconds, at warn level when
+  comes between. Every move and each call it or a close makes is logged as
+  routine detail with its result and elapsed milliseconds, as handled when
   the call took longer than `UIA_CONNECTION_TIMEOUT` or was a failed removal,
   naming the element by runtime id. `settle()` waits until every move
   asked for before it has been made, for tests.
@@ -516,7 +516,7 @@ id (`Arrival`), and a panic in it is caught and logged (`guarded`).
   the registering thread keeps for a failed removal
   ([verbatim-faults](verbatim-faults.md)).
   Under the same conditions, each registration call whose time passed
-  the connection timeout, the calls logged at warn level for it, reaches
+  the connection timeout, the calls logged as handled for it, reaches
   the observation point `RegistrationCallPassedTimeout`.
 - Every registration in a process is made by one registering thread with
   one client, created on the process's first registration, in the order

@@ -32,7 +32,8 @@ impl Scenario {
     /// crash dumps of Verbatim's processes written during the run. Returns
     /// every artifact that could not be collected, every crash dump, every
     /// line of those logs stating a defect of Verbatim's own
-    /// ([`crate::artifacts::defect_lines`]), and every outpost started
+    /// ([`crate::artifacts::defect_lines`]) or holding the run's own text at
+    /// the default level ([`crate::artifacts::content_lines`]), and every outpost started
     /// for a process Verbatim was told to ignore, its log named for that
     /// process, each a failure of the run, and every line of an outpost's
     /// log saying it fell back from a remote operation
@@ -95,7 +96,7 @@ impl Scenario {
         }
         match self.agent.read_file(&self.stderr_log_path) {
             Ok(bytes) => {
-                problems.extend(defects_logged(
+                problems.extend(log_failures(
                     &dir.join(STDERR_FILE_NAME),
                     &String::from_utf8_lossy(&bytes),
                 ));
@@ -129,7 +130,7 @@ impl Scenario {
                     "could not collect the replaced Verbatim's stderr log {stderr_path}: {error}"
                 ));
             } else {
-                problems.extend(collected_defects(&replaced_dir.join(STDERR_FILE_NAME)));
+                problems.extend(collected_failures(&replaced_dir.join(STDERR_FILE_NAME)));
             }
             problems.extend(self.collect_outpost_logs(pid, &replaced_dir));
         }
@@ -177,7 +178,7 @@ impl Scenario {
             if let Err(error) = self.agent.copy_file(&remote_path, &dir.join(name)) {
                 problems.push(format!("could not collect {remote_path}: {error}"));
             } else {
-                problems.extend(collected_defects(&dir.join(name)));
+                problems.extend(collected_failures(&dir.join(name)));
                 problems.extend(collected_fallbacks(&dir.join(name)));
             }
         }
@@ -318,23 +319,29 @@ pub(super) fn crash_dumps(agent: &mut AgentClient, images: &Images) -> Option<Ve
     })
 }
 
-/// The failures of a run whose log `text`, collected as `path`, states a
-/// defect of Verbatim's own: one for each line
-/// [`crate::artifacts::defect_lines`] finds, naming it.
-fn defects_logged(path: &Path, text: &str) -> Vec<String> {
-    crate::artifacts::defect_lines(&path.display().to_string(), text)
+/// The failures of a run whose log is `text`, collected as `path`: one for
+/// each defect of Verbatim's own it states
+/// ([`crate::artifacts::defect_lines`]), and one for each line of the
+/// default level that holds the run's own text
+/// ([`crate::artifacts::content_lines`]).
+fn log_failures(path: &Path, text: &str) -> Vec<String> {
+    let file = path.display().to_string();
+    let defects = crate::artifacts::defect_lines(&file, text)
         .into_iter()
-        .map(|line| format!("Verbatim logged a defect of its own: {line}"))
-        .collect()
+        .map(|line| format!("Verbatim logged a defect of its own: {line}"));
+    let content = crate::artifacts::content_lines(&file, text, super::run_token())
+        .into_iter()
+        .map(|line| format!("Verbatim logged a user's text at its default level: {line}"));
+    defects.chain(content).collect()
 }
 
-/// [`defects_logged`] for the log collected as `path`, or the failure to
+/// [`log_failures`] for the log collected as `path`, or the failure to
 /// read it.
-fn collected_defects(path: &Path) -> Vec<String> {
+fn collected_failures(path: &Path) -> Vec<String> {
     match fs::read(path) {
-        Ok(bytes) => defects_logged(path, &String::from_utf8_lossy(&bytes)),
+        Ok(bytes) => log_failures(path, &String::from_utf8_lossy(&bytes)),
         Err(error) => vec![format!(
-            "could not read {} to check it for defects: {error}",
+            "could not read {} to check it: {error}",
             path.display()
         )],
     }
@@ -414,6 +421,34 @@ fn outpost_log_names(name: &str, pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A collected log fails its run for a defect, a panic and the run's own
+    /// document named at the default level, and for nothing else.
+    #[test]
+    fn a_log_fails_its_run_for_a_defect_a_panic_and_the_run_s_own_text() {
+        let title = super::super::run_token();
+        let log = format!(
+            "2026-12-17T09:52:33.590112Z core-1 info processes [-] Core is ready\n\
+             2026-12-17T09:52:33.590113Z core-1 defect events [-] Core found a defect\n\
+             thread 'main' panicked at src/main.rs:1:1:\n\
+             2026-12-17T09:52:33.590114Z core-1 input-output speech [3] speaking \"{title}\"\n\
+             2026-12-17T09:52:33.590115Z core-1 warning gui [-] no window titled \"{title}\"\n"
+        );
+        let failures = log_failures(Path::new("stderr.log"), &log);
+        let said: Vec<&str> = failures
+            .iter()
+            .filter_map(|failure| failure.split(": stderr.log: ").next())
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "Verbatim logged a defect of its own",
+                "Verbatim logged a defect of its own",
+                "Verbatim logged a user's text at its default level",
+            ],
+            "{failures:?}"
+        );
+    }
 
     #[test]
     fn an_outpost_log_is_told_by_the_pid_it_ends_with() {

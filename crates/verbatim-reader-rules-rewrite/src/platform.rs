@@ -5,10 +5,11 @@
 
 use std::fmt::Debug;
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::ThreadId;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NoAnswer};
 
 pub use verbatim_windows_calls::failure::{Abandoned, Call, CallError, GoneBy};
@@ -22,7 +23,7 @@ pub trait CallErrorExt: Sized {
     /// [`Abandoned`] for a refusal, which no message carries.
     fn sendable(self) -> Result<NoAnswer, Abandoned>;
 
-    /// Logs a failure once, at debug, by the place that takes it, which
+    /// Logs a failure once, as handled, by the place that takes it, which
     /// `taken` names with what it did with it (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform"). Gone is a
     /// race and is not logged; a refusal is no fact
     /// about the application; a defect was logged where it was found.
@@ -50,15 +51,23 @@ impl CallErrorExt for CallError {
 
     fn log_taken(self, taken: &'static str) {
         if let Self::Failed(why) = self {
-            tracing::debug!(?why, taken, "a call into an application failed");
+            log::handled!(
+                Category::Uia,
+                ?why,
+                taken,
+                "a call into an application failed"
+            );
         }
     }
 
     fn into_message(self, taken: &'static str) -> NoAnswer {
         self.log_taken(taken);
         self.sendable().unwrap_or_else(|Abandoned| {
-            tracing::error!(target: DEFECT_TARGET, taken,
-                "a call on a thread whose gate never refuses was refused");
+            log::defect!(
+                Category::Uia,
+                taken,
+                "a call on a thread whose gate never refuses was refused"
+            );
             NoAnswer::Defect
         })
     }
@@ -100,7 +109,11 @@ impl TextLength {
     /// chunk or range holds. Nothing is read.
     pub fn most(count: usize) -> Call<Self> {
         let Ok(count) = i32::try_from(count) else {
-            tracing::error!(target: DEFECT_TARGET, count, "a text count past the most read at once");
+            log::defect!(
+                Category::Uia,
+                count,
+                "a text count past the most read at once"
+            );
             return Err(CallError::Defect);
         };
         Ok(Self::Most(UnitCount(count)))

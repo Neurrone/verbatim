@@ -29,6 +29,7 @@ use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 use verbatim_core_shell_logic::inbox;
+use verbatim_log::Category;
 use verbatim_windows_calls::api::{ClockApi, Recorded};
 
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
@@ -51,7 +52,7 @@ use verbatim_live::core_shell::door::link::{
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::{DEFECT_TARGET, Earcon};
+use verbatim_model::Earcon;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
@@ -205,7 +206,10 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         reducer.announce_recording(said);
     }
     if let Err(error) = shell.mark_started(started) {
-        tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it started");
+        verbatim_log::defect!(
+            Category::Processes,
+            %error, "Core could not tell its guardian it started"
+        );
         end_without_detach(CoreEnd::Defect.code());
     }
     match crate::serve_to_end(reducer, &mut shell, end_core) {}
@@ -242,17 +246,26 @@ fn end_core(ended: Ended, _held: Reducer) -> Infallible {
 pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
     match ended {
         Ended::WaitFailed(error) => {
-            tracing::error!(target: DEFECT_TARGET, %error, "Core's wait failed; the process ends");
+            verbatim_log::defect!(
+                Category::Processes,
+                %error, "Core's wait failed; the process ends"
+            );
             report_error!("Core's wait failed: {error}");
             CoreEnd::Defect
         }
         Ended::Released(Lost::Panicked { thread }) => {
-            tracing::error!(target: DEFECT_TARGET, %thread, "another thread of Core's panicked; the process ends");
+            verbatim_log::defect!(
+                Category::Processes,
+                %thread, "another thread of Core's panicked; the process ends"
+            );
             CoreEnd::Panicked
         }
         // Core's restart path: a Core without its GUI cannot open its menu.
         Ended::Released(Lost::GuiLoopEnded) => {
-            tracing::error!(target: DEFECT_TARGET, "the GUI's loop ended without being asked; the process ends");
+            verbatim_log::defect!(
+                Category::Processes,
+                "the GUI's loop ended without being asked; the process ends"
+            );
             // Unlike a panic's end, the log's writer is healthy here, so
             // the line is written before the process ends.
             verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
@@ -338,14 +351,20 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Writer::Broken => false,
         });
         let Some((generation, slot)) = owner else {
-            tracing::error!(target: DEFECT_TARGET, key = completion.key,
-                "a completion for no child's pipe");
+            verbatim_log::defect!(
+                Category::Processes,
+                key = completion.key,
+                "a completion for no child's pipe"
+            );
             return;
         };
         if let Writer::Pipe(writer, _) = slot
             && let Err(error) = writer.complete(completion)
         {
-            tracing::debug!(?generation, %error, "a write to a child failed");
+            verbatim_log::handled!(
+                Category::Processes,
+                ?generation, %error, "a write to a child failed"
+            );
             *slot = Writer::Broken;
         }
         self.table.settle(generation);
@@ -386,10 +405,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             }
             Effect::Log(traced, decision) => crate::log::decision(traced, &decision),
             Effect::Ready => {
-                tracing::info!("Core is ready");
+                verbatim_log::info!(Category::Processes, "Core is ready");
                 self.ready.set(&mut self.acts);
             }
-            // `Decision::Exited` has logged the exit at info.
+            // `Decision::Exited` has logged the exit.
             Effect::OutpostEnded(program, end) => {
                 let program = Program::of(program);
                 // A plane gone means the process is ending.
@@ -399,7 +418,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
             Effect::ShowMenu => {
                 if self.devices.show_menu(MenuAt::CentreOfDesktop) == MenuPosted::Ended {
-                    tracing::warn!("Verbatim's menu was asked for after the GUI ended");
+                    verbatim_log::handled!(
+                        Category::Processes,
+                        "Verbatim's menu was asked for after the GUI ended"
+                    );
                 }
             }
             Effect::Exit(leaving) => self.exit(leaving),
@@ -413,13 +435,19 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             // Today's speech speaks under the settings it started with:
             // configuration profiles come with the speech reducer.
             Effect::Profiles(stack) => {
-                tracing::debug!(?stack, "today's speech takes no profile stack");
+                verbatim_log::debug!(
+                    Category::Processes,
+                    ?stack,
+                    "today's speech takes no profile stack"
+                );
             }
             // No key is held or deferred until Core publishes a hook view
             // with live focus, and no command presses a chord yet.
             Effect::SendKeys(_) | Effect::Press(_) => {
-                tracing::error!(target: DEFECT_TARGET, ?effect,
-                    "Core sent keys, which no key held or command makes yet");
+                verbatim_log::defect!(
+                    Category::Processes,
+                    "Core sent keys, which no key held or command makes yet"
+                );
             }
             Effect::Work(work) => inline.push(Input::Worked(self.work(work))),
             // Every `Work` is answered at once.
@@ -459,7 +487,11 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             // exit sound (`docs/parity/system.md`, "Replacing a running
             // instance").
             Waking::Item(Item::Stop(stop)) => {
-                tracing::info!(?stop, "the guardian asked Core to stop");
+                verbatim_log::info!(
+                    Category::Processes,
+                    ?stop,
+                    "the guardian asked Core to stop"
+                );
                 self.devices.stop_keys();
                 vec![Input::Quit(match stop {
                     Stop::Quit => Leaving::Quit,
@@ -467,7 +499,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 })]
             }
             Waking::Item(Item::Quit) => {
-                tracing::info!("Exit was chosen in Verbatim's menu");
+                verbatim_log::info!(Category::Processes, "Exit was chosen in Verbatim's menu");
                 self.devices.stop_keys();
                 vec![Input::Quit(Leaving::Quit)]
             }
@@ -476,13 +508,19 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 self.devices.play(Earcon::Error);
                 Vec::new()
             }
-            Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
+            Waking::Hooked(FromHook::Key(key)) => {
+                crate::log::gesture(&key);
+                reducer.key(&key)
+            }
             Waking::Hooked(FromHook::Handled(number)) => {
                 vec![Input::HarnessKey(HarnessNumber::new(number))]
             }
             Waking::Hooked(FromHook::WakeRefused { os_error }) => {
-                tracing::error!(target: verbatim_model::DEFECT_TARGET, ?os_error,
-                    "Windows refused the wake of a key the hook put in Core's ring; it came with a later wake");
+                verbatim_log::defect!(
+                    Category::Processes,
+                    ?os_error,
+                    "Windows refused the wake of a key the hook put in Core's ring; it came with a later wake"
+                );
                 Vec::new()
             }
             Waking::Io(completion) => {
@@ -554,7 +592,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let ignored = &self.ignored;
         let ignored = |pid| ignored.contains(pid);
         verbatim_core_shell_logic::work(&mut self.windows, &ignored, work, |work| {
-            tracing::error!(target: DEFECT_TARGET, work, "Core's shell does no such blocking work yet");
+            verbatim_log::defect!(
+                Category::Processes,
+                work,
+                "Core's shell does no such blocking work yet"
+            );
         })
     }
 
@@ -630,7 +672,10 @@ fn start_io(core: CoreInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
             }
             let read = ReadSet::<FromChild, ToCore>::new(core.inbox().clone(), core.recorder());
             if let Err(error) = read.serve(&mut io) {
-                tracing::error!(target: DEFECT_TARGET, %error, "the shell I/O thread's wait failed");
+                verbatim_log::defect!(
+                    Category::Processes,
+                    %error, "the shell I/O thread's wait failed"
+                );
                 // Core gone too means the process is already ending.
                 let _ = core.inbox().send(ToCore::IoFailed(error));
             }

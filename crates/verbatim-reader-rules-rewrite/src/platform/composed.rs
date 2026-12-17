@@ -17,12 +17,13 @@ mod uia;
 use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
 
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{AppFailure, Program};
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
-use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{
@@ -63,8 +64,10 @@ pub trait CallbackApis:
     /// releases the element on a thread that may block, never the dropping
     /// one.
     fn stray(element: Self::Element) {
-        tracing::error!(target: DEFECT_TARGET,
-            "an unopened element was dropped on its way; a thread that may block releases it");
+        log::defect!(
+            Category::Uia,
+            "an unopened element was dropped on its way; a thread that may block releases it"
+        );
         Self::blocking(Box::new(move || drop(element)));
     }
 }

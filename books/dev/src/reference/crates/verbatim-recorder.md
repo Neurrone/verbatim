@@ -7,8 +7,8 @@ outside every job of its own, so that it outlives the guardian, and hands
 it three inherited handles: the guardian's process, the `ready` event it
 sets once it holds the folder, and `video_running`, which it sets while
 its video runs. It is a Windows-specific crate and depends on
-`verbatim-process`, `verbatim-recording`, `verbatim-win32`, `serde_json`
-and `tracing`. Its code is safe but for taking the inherited handles at
+`verbatim-log`, `verbatim-process`, `verbatim-recording`, `verbatim-win32`
+and `serde_json`. Its code is safe but for taking the inherited handles at
 the start of `main`.
 
 ## The modules

@@ -15,7 +15,7 @@ rig = ["verbatim-protocol/fixtures"]
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-tracing.workspace = true
+verbatim-log.workspace = true
 verbatim-model.workspace = true
 verbatim-window-classes.workspace = true
 verbatim-protocol.workspace = true
@@ -24,6 +24,7 @@ verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+tracing.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 serde_json.workspace = true
 

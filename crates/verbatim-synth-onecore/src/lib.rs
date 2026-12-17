@@ -43,8 +43,8 @@ use std::ops::ControlFlow;
 
 use std::sync::{Arc, mpsc};
 
-use tracing::{debug, info};
 use verbatim_audio::PcmFormat;
+use verbatim_log::{self as log, Category};
 use verbatim_speech::{
     IndexMark, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
     SynthId, SynthSink,
@@ -156,10 +156,10 @@ impl OneCoreSynth {
         // Each step is logged once, so a start that never finishes shows
         // in the log which call it stopped in.
         ensure_com()?;
-        info!(target: "verbatim::synth::onecore", "creating the speech synthesizer");
+        log::debug!(Category::Synthesizers, "creating the speech synthesizer");
         let synth =
             SpeechSynthesizer::new().map_err(|error| unavailable("create synthesizer", &error))?;
-        info!(target: "verbatim::synth::onecore", "enumerating voices");
+        log::debug!(Category::Synthesizers, "enumerating voices");
         let all = SpeechSynthesizer::AllVoices()
             .map_err(|error| unavailable("enumerate voices", &error))?;
         let count = all
@@ -239,7 +239,7 @@ impl OneCoreSynth {
             .Options()
             .and_then(|options| options.SetAppendedSilence(SpeechAppendedSilence::Min));
         if let Err(error) = result {
-            debug!(target: "verbatim::synth::onecore", %error, "appended silence cannot be set");
+            log::handled!(Category::Synthesizers, %error, "appended silence cannot be set");
         }
     }
 
@@ -268,7 +268,7 @@ impl OneCoreSynth {
         let options = match self.synth.Options() {
             Ok(options) => options,
             Err(error) => {
-                debug!(target: "verbatim::synth::onecore", %error, "prosody options unavailable");
+                log::handled!(Category::Synthesizers, %error, "prosody options unavailable");
                 return;
             }
         };
@@ -276,13 +276,13 @@ impl OneCoreSynth {
         let pitch = percent_to_param(self.pitch, MIN_PITCH, MAX_PITCH);
         let volume = f64::from(self.volume) / 100.0;
         if let Err(error) = options.SetSpeakingRate(rate) {
-            debug!(target: "verbatim::synth::onecore", %error, "set speaking rate failed");
+            log::handled!(Category::Synthesizers, %error, "set speaking rate failed");
         }
         if let Err(error) = options.SetAudioPitch(pitch) {
-            debug!(target: "verbatim::synth::onecore", %error, "set audio pitch failed");
+            log::handled!(Category::Synthesizers, %error, "set audio pitch failed");
         }
         if let Err(error) = options.SetAudioVolume(volume) {
-            debug!(target: "verbatim::synth::onecore", %error, "set audio volume failed");
+            log::handled!(Category::Synthesizers, %error, "set audio volume failed");
         }
     }
 }

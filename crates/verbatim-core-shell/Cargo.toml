@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-tracing.workspace = true
+verbatim-log.workspace = true
 verbatim-audio.workspace = true
 verbatim-audio-wasapi.workspace = true
 verbatim-config.workspace = true
@@ -41,6 +41,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # Tests read and make processes, pipes and events to check the shell against.
 verbatim-process.workspace = true
 verbatim-win32.workspace = true
+tracing.workspace = true
 tracing-subscriber.workspace = true
 verbatim-test-console.workspace = true
 verbatim-test-temp.workspace = true

@@ -15,6 +15,7 @@ pub mod door;
 
 use std::convert::Infallible;
 
+use verbatim_log::{self as log, Category};
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{Objects, ShellApi, Signalled, TestFault};
 
@@ -67,7 +68,7 @@ impl ShellApi for Shell {
                     .name("verbatim-fault".to_owned())
                     .spawn(|| panic!("the injected fault panic-thread"));
                 if let Err(error) = spawned {
-                    tracing::error!(%error, "the faulting thread could not start");
+                    log::error!(Category::Processes, %error, "the faulting thread could not start");
                 }
                 Ok(())
             }

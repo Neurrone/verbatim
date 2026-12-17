@@ -19,6 +19,7 @@ use std::path::Path;
 use crate::ExitRead;
 
 use crate::run::{self, Exit, Opening};
+use verbatim_log::{self as log, Category};
 use verbatim_win32::process::QueryHandle;
 use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE};
 use windows::Win32::System::Threading::{PROCESS_NAME_WIN32, QueryFullProcessImageNameW};
@@ -78,7 +79,10 @@ impl Target {
             Exit::Runs => Ok(target),
             // Not known to have exited: held, and judged at each read.
             Exit::WaitFailed(code) => {
-                tracing::debug!(error = %code_error(code), "a held process's exit could not be read");
+                log::handled!(
+                    Category::Processes,
+                    error = %code_error(code), "a held process's exit could not be read"
+                );
                 Ok(target)
             }
         }
@@ -90,7 +94,10 @@ impl Target {
     pub fn known_exited(&self) -> bool {
         let exit = run::exit(&self.process);
         if let Exit::WaitFailed(code) = exit {
-            tracing::debug!(error = %code_error(code), "a held process's exit could not be read");
+            log::handled!(
+                Category::Processes,
+                error = %code_error(code), "a held process's exit could not be read"
+            );
         }
         exit.ended()
     }
@@ -152,13 +159,20 @@ impl IgnoredProcesses {
             match Target::open(pid) {
                 Ok(target) => held.push((pid, target)),
                 Err(not_held) => {
-                    tracing::info!(%pid, %not_held, "a process to ignore is not held");
+                    log::info!(
+                        Category::Processes,
+                        %pid, %not_held, "a process to ignore is not held"
+                    );
                 }
             }
         }
         if !held.is_empty() {
             let pids: Vec<u32> = held.iter().map(|(pid, _)| pid.get()).collect();
-            tracing::info!(?pids, "these processes are ignored entirely");
+            log::info!(
+                Category::Processes,
+                ?pids,
+                "these processes are ignored entirely"
+            );
         }
         Self { held }
     }

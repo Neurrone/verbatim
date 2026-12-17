@@ -250,7 +250,7 @@ process calls, for the outpost's life, so that the id names no other
 process, before the reducer takes the message: a run that is another or has
 exited ends it `ProgramGone`, and one it cannot open ends it `StartFailed` (`docs/design/protocol.md`, change 6). A reducer's
 `Effect::Defect`, something only a bug in the reader brings about, is
-logged to the defect target. The outposts' workers run `Remote`, or `CallsOnly`
+logged as a defect. The outposts' workers run `Remote`, or `CallsOnly`
 when the outpost is started with `--classic-uia` (`uia.remote_operations`
 off); the listener's, the reducers and the callbacks run `CallsOnly`.
 

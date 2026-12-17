@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 
+use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::window::set_screen_reader_flag;
 
 /// The screen reader flag as the guardian left it, so that its every way
@@ -45,7 +46,10 @@ pub fn raise_flag(flag: Flag) {
         let mut state = flag_state();
         match set_screen_reader_flag(true) {
             Ok(()) => *state = FlagState::Raised,
-            Err(error) => tracing::warn!(%error, "the screen reader flag could not be raised"),
+            Err(error) => log::warning!(
+                Category::Processes,
+                %error, "the screen reader flag could not be raised"
+            ),
         }
     }
 }
@@ -58,7 +62,10 @@ pub fn clear_flag() {
         FlagState::Raised => {
             *state = FlagState::Cleared;
             if let Err(error) = set_screen_reader_flag(false) {
-                tracing::warn!(%error, "the screen reader flag could not be cleared");
+                log::warning!(
+                    Category::Processes,
+                    %error, "the screen reader flag could not be cleared"
+                );
             }
         }
         FlagState::Untouched | FlagState::Cleared => {}

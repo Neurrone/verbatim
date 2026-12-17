@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::time::{Duration, Instant};
 
+use verbatim_log::{self as log, Category};
 use verbatim_process::alarm::Alarm;
 use verbatim_process::guardian::page::Signal;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
@@ -122,7 +123,7 @@ pub fn start(folder: &Path, video_running: Signal, deadline: Instant) -> Capture
             let _ = ended.send(end);
         });
     if let Err(error) = spawned {
-        tracing::warn!(%error, "the frame thread could not start");
+        log::warning!(Category::Recording, %error, "the frame thread could not start");
     }
     Capture {
         started: Some(started_rx),
@@ -140,10 +141,13 @@ impl Lines {
         match line_text(line) {
             Ok(text) => {
                 if let Err(error) = self.0.write_all(text.as_bytes()) {
-                    tracing::warn!(%error, "a video line could not be written");
+                    log::warning!(Category::Recording, %error, "a video line could not be written");
                 }
             }
-            Err(error) => tracing::warn!(%error, "a video line could not be encoded"),
+            Err(error) => log::warning!(
+                Category::Recording,
+                %error, "a video line could not be encoded"
+            ),
         }
     }
 }
@@ -184,7 +188,7 @@ fn frames(
         }
     };
     if let Err(error) = running.reset() {
-        tracing::warn!(%error, "video_running could not be reset");
+        log::warning!(Category::Recording, %error, "video_running could not be reset");
     }
     lines.write(&VideoLine::VideoEnd {
         frames,
@@ -245,11 +249,11 @@ fn capture(
     // Set before the recording process hears of the start, since it sets
     // `ready` as it hears, and the guardian reads `video_running` then.
     if let Err(error) = running.set() {
-        tracing::warn!(%error, "video_running could not be set");
+        log::warning!(Category::Recording, %error, "video_running could not be set");
     }
     if started.send(Started::Running).is_err() {
         if let Err(error) = running.reset() {
-            tracing::warn!(%error, "video_running could not be reset");
+            log::warning!(Category::Recording, %error, "video_running could not be reset");
         }
         return Err(not_started(
             "the recording process had stopped waiting for the video's start".to_owned(),
@@ -297,7 +301,7 @@ fn close(
     running: &Signal,
 ) -> (VideoEnd, u64) {
     if let Err(error) = running.reset() {
-        tracing::warn!(%error, "video_running could not be reset");
+        log::warning!(Category::Recording, %error, "video_running could not be reset");
     }
     drop(encoder.input.take());
     let how = match (encoder.ffmpeg.wait(), failed) {

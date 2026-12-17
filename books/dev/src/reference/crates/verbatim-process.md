@@ -8,7 +8,7 @@ session, which Verbatim and the test agent check at startup. And it holds
 what every end of Core's children shares: the transport, the launch
 arguments, the processes held open by handle, a
 child's start and end, and the alarm a thread waits on. It is a
-Windows-specific crate and depends on `verbatim-model`,
+Windows-specific crate and depends on `verbatim-log`, `verbatim-model`,
 `verbatim-protocol`, `verbatim-reader-rules-rewrite`,
 `verbatim-recording`, `verbatim-win32`, `rtrb`, `serde`, `serde_json`,
 `tracing`, `tracing-subscriber` and the Windows bindings.
@@ -18,8 +18,9 @@ Public API:
 - `ChildSpec` — what to launch: `exe`, the executable; `arguments`, a
   closure given the raw values of the child's two inherited pipe handles
   (the one it reads commands from, then the one it writes messages to)
-  that returns the rest of the command line; and `log_stem`, which names
-  the child's log file `<log_stem>.log`.
+  that returns the rest of the command line; and `log_name`, a
+  `log::ProcessName`, which names the child in the log and its file,
+  `<name>.log`.
 - `launch_with_ends(spec, ends)` — launches the child over pipes the
   caller made, typically with `overlapped::pipe`: `ChildEnds` holds the
   child's two ends (`commands`, the one it reads, and `messages`, the one
@@ -419,13 +420,19 @@ Public API:
   guardian's `ProcessHandle` read.
 - `log` — the rewrite's one logging setup, in the guardian, Core, the
   readers and the synthesizer host (`docs/design/logging-latency.md`,
-  section 3). `start(handed, chosen)` installs the subscriber and starts
+  section 3). `start(process, handed, chosen)` installs the subscriber, whose
+  every line is `process`'s in the one form of
+  [verbatim-log](verbatim-log.md), and starts
   the writer thread `verbatim-log`, after every change to the
-  environment; `Chosen::from_env(settings)` is the filter, the first of
-  `RUST_LOG` and Core's settings that parses, else `info`, each one passed
-  over logged once. Every thread formats its own line and sends it to the
+  environment; `ProcessName` is one word:
+  `guardian`, `core-<generation>`, `recorder`, `listener`,
+  `outpost-<generation>` or `synth-<synthesizer>`; the guardian gives Core its
+  own, and Core each reader its own, as `--log-name` (`LOG_NAME`).
+  `Chosen::from_settings(setting)` is Core's filter, `RUST_LOG` when it
+  parses, else the level's, and `Chosen::from_env()` every other process's,
+  `RUST_LOG` else `info`; one passed over is logged once. Every thread formats its own line and sends it to the
   writer, the one thread that writes standard error, so no thread blocks
-  on a write. A line on the defect or remote-fallback target (`Judged`)
+  on a write. A defect's or a UI Automation fallback's line (`Judged`)
   is always kept; past `CAP` (64 MiB) written or `BOUND` (64 MiB) queued,
   an ordinary line is dropped and counted. The writer writes at most
   `BATCH` (64 KiB) at a time. `finish(quit)`, called on a deliberate end
@@ -441,8 +448,7 @@ Public API:
   `folder:<path>` or `unmade` and `LogFolder::parse` refuses otherwise;
   `launch_folder(exe_dir)` answers it for a child's log file, and for a
   process with no guardian `launch_log_dir`.
-- `child` — what a child does as it starts and ends: `init_tracing`
-  installs the old children's subscriber (`RUST_LOG`, `info` by default),
+- `child` — what a child does as it starts and ends:
   `report_error!` writes to standard error without panicking, and
   `end_without_detach(code)` ends the process with `TerminateProcess`, so
   no DLL's detach code runs (`books/dev/src/explanation/architecture.md`, "Containment and ending"),
@@ -560,7 +566,7 @@ when Core stops reading, which is how the synthesizer host is paced.
 Logs. Each child's standard output and error (and, harmlessly, standard
 input) are a file handle opened for appending in this launch's log
 directory, passed with `STARTF_USESTDHANDLES`, so the child's own
-`tracing` output lands in `logs\<Verbatim's pid>\<log_stem>.log`. Append
+log lands in `logs\<Verbatim's pid>\<name>.log`. Append
 mode means a child that crashed and its replacement share one file, and
 appends at the end of file are atomic, so concurrent writers do not
 interleave. Opening the log is best effort: if the directory or file

@@ -4,6 +4,7 @@
 //! decide what the answers mean, for the readers' `Platform` and Core's
 //! shell alike, live and in the replay.
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::ThreadId;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
@@ -227,7 +228,12 @@ pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, 
         }),
         ProcessState::Refused => Some(unopenable),
         ProcessState::Failed(code) => {
-            tracing::warn!(pid = pid.get(), code, "a process could not be read");
+            log::handled!(
+                Category::Processes,
+                pid = pid.get(),
+                code,
+                "a process could not be read"
+            );
             Some(unopenable)
         }
         ProcessState::Ended => None,
@@ -248,7 +254,11 @@ pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
         Probed::Answered(_) => ProviderAnswer::NoProvider,
         Probed::TimedOut => ProviderAnswer::TimedOut,
         Probed::Failed(code) => {
-            tracing::debug!(code, "the provider probe failed; it answers failed");
+            log::handled!(
+                Category::Uia,
+                code,
+                "the provider probe failed; it answers failed"
+            );
             ProviderAnswer::Failed
         }
         Probed::Gone => return Err(CallError::Gone(GoneBy::Check)),
@@ -448,7 +458,12 @@ fn after_found<T>(
         Ok(value) => Some(value),
         Err(INVALID_WINDOW_HANDLE) => None,
         Err(code) => {
-            tracing::debug!(code, what, "a window read failed, taken as NVDA takes it");
+            log::handled!(
+                Category::General,
+                code,
+                what,
+                "a window read failed, taken as NVDA takes it"
+            );
             Some(failed())
         }
     }

@@ -6,6 +6,8 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
+use verbatim_log::{self as log, Category};
+
 use crate::overlapped::{
     Completion, Completions, InFlight, PipeIo, Port, PortFile, Started, Writes,
 };
@@ -301,7 +303,10 @@ impl<B: Backlog> State<B> {
                 Err(writing) => self.slot = SenderSlot::Writing(writing),
                 Ok((slot, Ok(_))) => self.slot = SenderSlot::Idle(slot),
                 Ok((_, Err(error))) => {
-                    tracing::debug!(%error, "a write failed; the pipe is closed");
+                    log::handled!(
+                        Category::Processes,
+                        %error, "a write failed; the pipe is closed"
+                    );
                     self.fail();
                 }
             },
@@ -333,7 +338,8 @@ impl<B: Backlog> State<B> {
                 true
             }
             Ok(Started::Done(_, moved)) => {
-                tracing::warn!(
+                log::warning!(
+                    Category::Processes,
                     moved,
                     length,
                     "a write took part of a frame; the pipe is closed"
@@ -342,13 +348,16 @@ impl<B: Backlog> State<B> {
                 false
             }
             Ok(Started::Failed(_, error)) => {
-                tracing::debug!(%error, "a write failed; the pipe is closed");
+                log::handled!(Category::Processes, %error, "a write failed; the pipe is closed");
                 self.fail();
                 false
             }
             Err((slot, error)) => {
                 self.slot = SenderSlot::Idle(slot);
-                tracing::warn!(target: verbatim_model::DEFECT_TARGET, %error, "a frame could not be encoded and is skipped");
+                log::defect!(
+                    Category::Processes,
+                    %error, "a frame could not be encoded and is skipped"
+                );
                 true
             }
         }

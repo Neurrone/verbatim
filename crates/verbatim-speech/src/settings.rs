@@ -5,6 +5,7 @@
 //! for free.
 
 use serde::{Deserialize, Serialize};
+use verbatim_log::{self as log, Category};
 
 /// Stable identifier of a synthesizer, used in config and the synth list.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -166,8 +167,8 @@ impl Setting {
         let label = if verbatim_i18n::loader().has(descriptor.label_key()) {
             SettingLabel::Message
         } else {
-            tracing::warn!(
-                target: "verbatim::speech",
+            log::warning!(
+                Category::Synthesizers,
                 setting = %descriptor.id(),
                 key = descriptor.label_key(),
                 "a synthesizer's setting names no label message; it is shown by its id"

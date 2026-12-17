@@ -1,7 +1,8 @@
 //! UI Automation's compositions: elements, walks and text.
 
+use verbatim_log::{self as log, Category};
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
-use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
@@ -30,8 +31,11 @@ pub fn cached<A: UiaCacheApi>(
         Ok(Ok(read)) => answers::value(&read),
         Ok(Err(CachedFailure::Failed(code))) => Err(answers::failure(Api::Uia, code)),
         Ok(Err(CachedFailure::NotRequested)) => {
-            tracing::error!(target: DEFECT_TARGET, property = property.0,
-                "a cached read of a property its request did not hold");
+            log::defect!(
+                Category::Uia,
+                property = property.0,
+                "a cached read of a property its request did not hold"
+            );
             Err(CallError::Defect)
         }
         Err(miss) => Err(missed(miss)),
@@ -60,8 +64,11 @@ impl<A: Apis> Platform<A> {
         if self.runs == Runs::Listener {
             // A defect, which an end-to-end run fails on; the call is still
             // made.
-            tracing::error!(target: DEFECT_TARGET, window = window.get(),
-                "the listener made a new connection to an application (ElementFromHandle)");
+            log::defect!(
+                Category::Uia,
+                window = window.get(),
+                "the listener made a new connection to an application (ElementFromHandle)"
+            );
         }
         let request = self.request(cache)?;
         let read = self.api.element_from_handle(&window, &request);

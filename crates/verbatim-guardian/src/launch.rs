@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children, system_time};
 use verbatim_process::guardian::pipe::{
     self, Client, Created, InstancePipe, InstanceWait, Opened, Reply,
@@ -103,7 +103,10 @@ pub fn launch(name: &str, own: &Path) -> Launch {
         match pipe::create(name) {
             Created::Instance(instance) => return Launch::Guardian(instance),
             Created::Failed(error) => {
-                tracing::error!(%error, name, "the instance pipe could not be created");
+                log::error!(
+                    Category::Processes,
+                    %error, name, "the instance pipe could not be created"
+                );
                 return Launch::Exit(LaunchEnd::Failed);
             }
             Created::Held => {}
@@ -112,7 +115,8 @@ pub fn launch(name: &str, own: &Path) -> Launch {
         let client = match pipe::open(name) {
             Opened::Connected(client) => client,
             Opened::HeldHigher => {
-                tracing::error!(
+                log::error!(
+                    Category::Processes,
                     "a Verbatim runs at a higher integrity level, or under another account; this launch cannot replace it"
                 );
                 return Launch::Exit(LaunchEnd::Failed);
@@ -120,17 +124,23 @@ pub fn launch(name: &str, own: &Path) -> Launch {
             Opened::Busy => match pipe::wait_free(name, REPLACING_LIMIT) {
                 InstanceWait::Free | InstanceWait::Gone => continue,
                 InstanceWait::TimedOut => {
-                    tracing::error!("the running Verbatim stayed busy past the replacing limit");
+                    log::error!(
+                        Category::Processes,
+                        "the running Verbatim stayed busy past the replacing limit"
+                    );
                     return Launch::Exit(LaunchEnd::Failed);
                 }
                 InstanceWait::Failed(error) => {
-                    tracing::error!(%error, "the wait for the instance pipe failed");
+                    log::error!(
+                        Category::Processes,
+                        %error, "the wait for the instance pipe failed"
+                    );
                     return Launch::Exit(LaunchEnd::Failed);
                 }
             },
             Opened::Gone => continue,
             Opened::Failed(error) => {
-                tracing::error!(%error, "the instance pipe could not be opened");
+                log::error!(Category::Processes, %error, "the instance pipe could not be opened");
                 return Launch::Exit(LaunchEnd::Failed);
             }
         };
@@ -139,13 +149,17 @@ pub fn launch(name: &str, own: &Path) -> Launch {
             // exit after it (section 3.3, step 5).
             Holder::Verbatim(holder) => match ask(client, Instant::now()) {
                 (_, Answer::Declined) => {
-                    tracing::info!("the running Verbatim declined this launch; it exits");
+                    log::info!(
+                        Category::Processes,
+                        "the running Verbatim declined this launch; it exits"
+                    );
                     return Launch::Exit(LaunchEnd::Declined);
                 }
                 (left, Answer::Replacing) => match holder.wait_exit(left) {
                     Ok(true) => {}
                     Ok(false) => {
-                        tracing::warn!(
+                        log::warning!(
+                            Category::Processes,
                             "the running Verbatim did not exit within the replacing limit"
                         );
                         if !end(&holder) {
@@ -153,13 +167,17 @@ pub fn launch(name: &str, own: &Path) -> Launch {
                         }
                     }
                     Err(error) => {
-                        tracing::error!(%error, "the wait for the running Verbatim failed");
+                        log::error!(
+                            Category::Processes,
+                            %error, "the wait for the running Verbatim failed"
+                        );
                         return Launch::Exit(LaunchEnd::Failed);
                     }
                 },
                 (_, Answer::Closed) => {}
                 (_, Answer::TimedOut) => {
-                    tracing::warn!(
+                    log::warning!(
+                        Category::Processes,
                         "the running Verbatim did not answer within the replacing limit"
                     );
                     if !end(&holder) {
@@ -167,12 +185,15 @@ pub fn launch(name: &str, own: &Path) -> Launch {
                     }
                 }
                 (_, Answer::Failed(error)) => {
-                    tracing::error!(%error, "the running Verbatim could not be asked");
+                    log::error!(
+                        Category::Processes,
+                        %error, "the running Verbatim could not be asked"
+                    );
                     return Launch::Exit(LaunchEnd::Failed);
                 }
             },
             Holder::Squatter(squatter) => {
-                tracing::error!(target: DEFECT_TARGET, image = ?squatter.image().ok(),
+                log::defect!(Category::Processes, image = ?squatter.image().ok(),
                     "a process that is not Verbatim holds the instance pipe; it is ended");
                 drop(client);
                 if !end(&squatter) {
@@ -180,7 +201,10 @@ pub fn launch(name: &str, own: &Path) -> Launch {
                 }
             }
             Holder::Unknown(miss) => {
-                tracing::error!(%miss, "the instance pipe's holder could not be checked");
+                log::error!(
+                    Category::Processes,
+                    %miss, "the instance pipe's holder could not be checked"
+                );
                 return refused();
             }
         }
@@ -247,25 +271,34 @@ fn ask(client: Client, asked: Instant) -> (Duration, Answer) {
 /// (`docs/design/guardian.md`, section 3.3).
 fn end(holder: &ProcessHandle) -> bool {
     if let Err(error) = holder.terminate(ENDED_BY_GUARDIAN) {
-        tracing::error!(%error, "the holder of the instance pipe could not be ended");
+        log::error!(
+            Category::Processes,
+            %error, "the holder of the instance pipe could not be ended"
+        );
         return false;
     }
     let ended = Instant::now();
     match holder.wait_exit(TERMINATED_BOUND) {
         Ok(true) => {}
         Ok(false) => {
-            tracing::error!("the holder of the instance pipe did not exit once ended");
+            log::error!(
+                Category::Processes,
+                "the holder of the instance pipe did not exit once ended"
+            );
             return false;
         }
         Err(error) => {
-            tracing::error!(%error, "the wait for the ended holder failed");
+            log::error!(Category::Processes, %error, "the wait for the ended holder failed");
             return false;
         }
     }
     let started = match children(holder) {
         Ok(started) => started,
         Err(error) => {
-            tracing::error!(%error, "the ended holder's processes could not be listed");
+            log::error!(
+                Category::Processes,
+                %error, "the ended holder's processes could not be listed"
+            );
             return true;
         }
     };
@@ -275,21 +308,31 @@ fn end(holder: &ProcessHandle) -> bool {
             Child::Watched { pid, process } => {
                 match process.wait_exit(TERMINATED_BOUND.saturating_sub(ended.elapsed())) {
                     Ok(true) => exited.push(pid),
-                    Ok(false) => tracing::warn!(
+                    Ok(false) => log::warning!(
+                        Category::Processes,
                         pid,
                         "a process the ended holder started did not exit within the bound; it is left"
                     ),
                     Err(error) => {
-                        tracing::error!(%error, pid, "the wait for a process the ended holder started failed");
+                        log::error!(
+                            Category::Processes,
+                            %error, pid, "the wait for a process the ended holder started failed"
+                        );
                     }
                 }
             }
             Child::Unopened { pid, error } => {
-                tracing::info!(%error, pid, "a process the ended holder started was not opened");
+                log::info!(
+                    Category::Processes,
+                    %error, pid, "a process the ended holder started was not opened"
+                );
             }
         }
     }
-    tracing::info!(pids = ?exited, "the processes the ended holder started have exited");
+    log::info!(
+        Category::Processes,
+        pids = ?exited, "the processes the ended holder started have exited"
+    );
     true
 }
 
@@ -304,7 +347,7 @@ fn refused() -> Launch {
 /// shown by its id.
 fn text(id: &str) -> String {
     verbatim_i18n::message(id).unwrap_or_else(|| {
-        tracing::error!(target: DEFECT_TARGET, id, "a message is missing");
+        log::defect!(Category::Processes, id, "a message is missing");
         id.to_owned()
     })
 }

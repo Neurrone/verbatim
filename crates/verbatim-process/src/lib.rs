@@ -84,6 +84,7 @@ use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::JobObjects::TerminateJobObject;
 use windows::Win32::System::Threading::WaitForSingleObject;
 
+use log::ProcessName;
 use run::Exit;
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::MayBlock;
@@ -111,9 +112,9 @@ pub struct ChildSpec<'a> {
     /// inherited pipe handles: the one it reads commands from, then the one
     /// it writes messages to.
     pub arguments: &'a dyn Fn(usize, usize) -> OsString,
-    /// Names the child's log file, `<log_stem>.log`, in
-    /// [`launch_log_dir`].
-    pub log_stem: &'a str,
+    /// The child's name in the log, which names its log file too,
+    /// `<name>.log` in [`launch_log_dir`].
+    pub log_name: &'a ProcessName,
 }
 
 /// The exit code a child is given when [`Contained::kill`] ends it: the
@@ -342,7 +343,7 @@ mod tests {
                 .expect("a pipe");
         let named = |handle: &OwnedHandle| handle.as_raw_handle() as usize;
         let same = take_inherited_pipes(line(format!(
-            "--pipe-in {} --pipe-out {}",
+            "--pipe-in {} --pipe-out {} --log-name x",
             named(&child_in),
             named(&child_in)
         )))
@@ -350,7 +351,7 @@ mod tests {
         assert!(same.to_string().contains("the same"), "{same}");
         let event = event::Event::new().expect("an event");
         let not_a_pipe = take_inherited_pipes(line(format!(
-            "--pipe-in {} --pipe-out {}",
+            "--pipe-in {} --pipe-out {} --log-name x",
             named(&child_in),
             event.raw().0 as usize
         )))
@@ -360,7 +361,7 @@ mod tests {
             "{not_a_pipe}"
         );
         let given = line(format!(
-            "--pipe-in {} --pipe-out {}",
+            "--pipe-in {} --pipe-out {} --log-name x",
             child_in.into_raw_handle() as usize,
             child_out.into_raw_handle() as usize
         ));

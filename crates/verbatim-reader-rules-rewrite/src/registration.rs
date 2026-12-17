@@ -17,11 +17,12 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::PropertyId;
-use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, EventKind, RequestNumber, Teller};
@@ -168,8 +169,11 @@ pub fn heard<P: CallbackApis, O: Of>(
             of.heard(api, kind, sender, Some((*followed, value)))
         }
         UiaCallback::Structure { .. } | UiaCallback::Notification { .. } => {
-            tracing::error!(target: DEFECT_TARGET, ?kind,
-                "an invocation of a kind the plan registers no handler for; it is dropped");
+            log::defect!(
+                Category::Uia,
+                ?kind,
+                "an invocation of a kind the plan registers no handler for; it is dropped"
+            );
             return None;
         }
     };
@@ -186,21 +190,36 @@ pub fn heard<P: CallbackApis, O: Of>(
 fn log_not_heard(kind: EventKind, not: NotHeard) {
     match not {
         NotHeard::NoRuntimeId => {
-            tracing::debug!(?kind, "an event's sender has no runtime id");
+            log::handled!(Category::Uia, ?kind, "an event's sender has no runtime id");
         }
         NotHeard::NoProcess => {
-            tracing::debug!(?kind, "Windows names no process for an event's sender");
+            log::handled!(
+                Category::Uia,
+                ?kind,
+                "Windows names no process for an event's sender"
+            );
         }
         NotHeard::Gone => {
-            tracing::debug!(?kind, "an event's sender was gone as its cache was read");
+            log::handled!(
+                Category::Uia,
+                ?kind,
+                "an event's sender was gone as its cache was read"
+            );
         }
         NotHeard::Refused => {
-            tracing::error!(target: DEFECT_TARGET, ?kind,
-                "a read of an event's cache was refused; the event is dropped");
+            log::defect!(
+                Category::Uia,
+                ?kind,
+                "a read of an event's cache was refused; the event is dropped"
+            );
         }
-        // Logged on the defect target where it was found.
+        // Logged as a defect where it was found.
         NotHeard::Defect => {
-            tracing::debug!(?kind, "an event whose cache read was a defect is dropped");
+            log::debug!(
+                Category::Uia,
+                ?kind,
+                "an event whose cache read was a defect is dropped"
+            );
         }
     }
 }
@@ -480,7 +499,7 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
             self.remove(api, made);
         }
         let removed = made(api.remove_all_event_handlers());
-        tracing::debug!(result = ?removed, unremoved = self.unremoved.len(),
+        log::debug!(Category::Uia, result = ?removed, unremoved = self.unremoved.len(),
             unremoved_focus = self.unremoved_focus.len(),
             "the registration thread ends: RemoveAllEventHandlers");
     }
@@ -513,7 +532,8 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
     fn remove(&mut self, api: &mut A, made_on: Made<A>) {
         let removed = made(api.remove_event_handler_group(&made_on.on, &made_on.group));
         if let Err(error) = removed {
-            tracing::warn!(
+            log::handled!(
+                Category::Uia,
                 ?error,
                 "RemoveEventHandlerGroup failed; the group stays live"
             );
@@ -525,7 +545,8 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
     /// live, which `RemoveAllEventHandlers` takes at the thread's end.
     fn remove_focus(&mut self, api: &mut A, focus: A::Focus) {
         if let Err(error) = made(api.remove_focus_handler(&focus)) {
-            tracing::warn!(
+            log::handled!(
+                Category::Uia,
                 ?error,
                 "RemoveFocusChangedEventHandler failed; the handler stays live"
             );

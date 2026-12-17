@@ -5,6 +5,7 @@ use std::io;
 use std::os::windows::io::OwnedHandle;
 
 use serde::Serialize;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::Places;
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -148,14 +149,20 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                         },
                     );
                     if let Err(error) = port.port().post(key) {
-                        tracing::warn!(?generation, %error, "a peer's pipe could not start reading");
+                        log::warning!(
+                            Category::Processes,
+                            ?generation, %error, "a peer's pipe could not start reading"
+                        );
                         self.pipes.remove(&key);
                         return self.hand_on(Arrived::Ended(self.recorder.send(generation)));
                     }
                     Ok(())
                 }
                 Err(error) => {
-                    tracing::warn!(?generation, %error, "a peer's pipe could not join the port");
+                    log::warning!(
+                        Category::Processes,
+                        ?generation, %error, "a peer's pipe could not join the port"
+                    );
                     self.hand_on(Arrived::Ended(self.recorder.send(generation)))
                 }
             },
@@ -189,7 +196,8 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
     ) -> Result<(), CoreGone> {
         let Some(pipe) = self.pipes.get_mut(&completion.key) else {
             if !completion.is_posted() {
-                tracing::error!(target: verbatim_model::DEFECT_TARGET,
+                log::defect!(
+                    Category::Processes,
                     key = completion.key,
                     "a completion for no pipe Core's I/O thread reads"
                 );
@@ -227,7 +235,10 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                             },
                         ),
                         Err(Undecoded(error)) => {
-                            tracing::warn!(?generation, %error, "a peer's frame did not decode");
+                            log::warning!(
+                                Category::Processes,
+                                ?generation, %error, "a peer's frame did not decode"
+                            );
                             // Its place is counted, so that the sender's
                             // `send` is matched; its body kept as text.
                             let frame = UndecodedFrame {
@@ -252,7 +263,10 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                     Reading::Waiting | Reading::Yielded => Ok(()),
                     Reading::Ended(ended) => {
                         if let Err(error) = ended {
-                            tracing::warn!(?generation, %error, "a peer's pipe ended with a fault");
+                            log::warning!(
+                                Category::Processes,
+                                ?generation, %error, "a peer's pipe ended with a fault"
+                            );
                         }
                         self.pipes.remove(&completion.key);
                         self.hand_on(Arrived::Ended(self.recorder.send(generation)))
@@ -275,7 +289,10 @@ pub(super) fn handed<T>(sent: Result<(), Unposted<T>>) -> Result<(), CoreGone> {
         Ok(()) => Ok(()),
         Err(Unposted::Gone(_)) => Err(CoreGone),
         Err(Unposted::Wake(error)) => {
-            tracing::error!(%error, "Core's port refused a wake; the item waits for its next");
+            log::error!(
+                Category::Processes,
+                %error, "Core's port refused a wake; the item waits for its next"
+            );
             Ok(())
         }
     }

@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use verbatim_i18n::FluentLanguageLoader;
+use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::FilesApi;
 
 /// What became of the `locale` setting.
@@ -34,16 +35,23 @@ pub fn load<F: FilesApi<Blob: AsRef<[u8]>>>(
         return Locale::Unset;
     };
     let Ok(requested) = locale.parse() else {
-        tracing::warn!(locale, "the configured locale is not a language tag");
+        log::warning!(
+            Category::General,
+            locale,
+            "the configured locale is not a language tag"
+        );
         return Locale::NotATag;
     };
     match verbatim_i18n::load_locale_dir_into(loader, files, &folder.join("locale"), &[requested]) {
         Ok(languages) => {
-            tracing::info!(?languages, "locales loaded");
+            log::info!(Category::General, ?languages, "locales loaded");
             Locale::Loaded
         }
         Err(error) => {
-            tracing::warn!(%error, "the locale folder did not load; embedded English is used");
+            log::warning!(
+                Category::General,
+                %error, "the locale folder did not load; embedded English is used"
+            );
             Locale::NotLoaded
         }
     }

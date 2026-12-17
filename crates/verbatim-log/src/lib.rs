@@ -1,0 +1,325 @@
+//! Verbatim's one way to log, in every process
+//! (`books/dev/src/reference/crates/verbatim-log.md`): the levels a user
+//! chooses among ([`Level`]), the categories every call names
+//! ([`Category`]), the calls, one per [`LineKind`], and the form of a line
+//! ([`Line`]), which `verbatim-process` writes and the end-to-end harness
+//! reads.
+//!
+//! A crate writes `use verbatim_log::{self as log, Category};` and calls,
+//! for example:
+//!
+//! ```
+//! use verbatim_log::{self as log, Category};
+//!
+//! let (id, why) = ("Description", "Busy");
+//! log::handled!(Category::Uia, id, ?why, "a property's read failed; it is sent as failed");
+//! ```
+//!
+//! A category is an enum's variant, so a misspelled one does not compile:
+//!
+//! ```compile_fail
+//! use verbatim_log::{self as log, Category};
+//!
+//! log::info!(Category::Uai, "a misspelled category");
+//! ```
+
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+
+mod level;
+mod line;
+
+pub use level::{Level, LevelSetting};
+pub use line::{Head, Line};
+#[doc(hidden)]
+pub use tracing as __tracing;
+use tracing::Metadata;
+
+/// Declares [`Category`] and its targets, each category once.
+macro_rules! categories {
+    ($($(#[$doc:meta])* $variant:ident $word:literal,)+) => {
+        /// What part of Verbatim a line is about. It narrows routine
+        /// detail alone ([`debug!`]): no category hides any other line.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Category {
+            $($(#[$doc])* $variant,)+
+        }
+
+        impl Category {
+            /// Every category.
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            /// Its word in a line.
+            #[must_use]
+            pub const fn word(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $word,)+
+                }
+            }
+
+            /// The `tracing` target of a line of `kind` in this category.
+            #[must_use]
+            pub const fn target(self, kind: LineKind) -> &'static str {
+                match (self, kind) {
+                    $(
+                        (Self::$variant, LineKind::Defect) => {
+                            concat!("verbatim::defect::", $word)
+                        }
+                        (Self::$variant, LineKind::UiaClassicFallback) => {
+                            concat!("verbatim::uia_classic_fallback::", $word)
+                        }
+                        (Self::$variant, LineKind::InputOutput) => {
+                            concat!("verbatim::io::", $word)
+                        }
+                        (
+                            Self::$variant,
+                            LineKind::Error
+                            | LineKind::Warning
+                            | LineKind::Info
+                            | LineKind::DebugWarning
+                            | LineKind::Debug,
+                        ) => concat!("verbatim::", $word),
+                    )+
+                }
+            }
+        }
+    };
+}
+
+categories! {
+    /// UI Automation: its reads, programs and registrations.
+    Uia "uia",
+    /// MSAA and `IAccessible2`: their reads.
+    Msaa "msaa",
+    /// The events the readers hear, and what Core decides of them.
+    Events "events",
+    /// What is spoken: utterances, their order and their latency.
+    Speech "speech",
+    /// The synthesizers and the processes that host them.
+    Synthesizers "synthesizers",
+    /// The audio device, the mixer and the sound files.
+    Audio "audio",
+    /// The menu, the dialogs and the tray.
+    Gui "gui",
+    /// The keyboard hook and the gestures.
+    Keyboard "keyboard",
+    /// The processes: their starts, pipes and ends.
+    Processes "processes",
+    /// The control plane.
+    Control "control",
+    /// The recording.
+    Recording "recording",
+    /// What fits none of the others. Its routine detail is written at
+    /// `debug` with no category switched on.
+    General "general",
+}
+
+/// What a line says happened: one per call, each with a word of its own in
+/// the line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    /// A defect of Verbatim's own ([`defect!`]).
+    Defect,
+    /// A failure Verbatim cannot recover from ([`error!`]).
+    Error,
+    /// Verbatim's own environment failing in a way that is not routine
+    /// ([`warning!`]).
+    Warning,
+    /// A start, a stop or a launch ([`info!`]).
+    Info,
+    /// Something went wrong and Verbatim coped ([`handled!`]).
+    DebugWarning,
+    /// UI Automation read by classic calls where a remote operation was
+    /// meant ([`uia_classic_fallback!`]).
+    UiaClassicFallback,
+    /// What the user did and was given ([`io!`], [`latency!`]).
+    InputOutput,
+    /// Routine detail ([`debug!`]).
+    Debug,
+}
+
+impl LineKind {
+    /// Every kind.
+    pub const ALL: [Self; 8] = [
+        Self::Defect,
+        Self::Error,
+        Self::Warning,
+        Self::Info,
+        Self::DebugWarning,
+        Self::UiaClassicFallback,
+        Self::InputOutput,
+        Self::Debug,
+    ];
+
+    /// Its word in a line.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Defect => "defect",
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Info => "info",
+            Self::DebugWarning => "debug-warning",
+            Self::UiaClassicFallback => "uia-classic-fallback",
+            Self::InputOutput => "input-output",
+            Self::Debug => "debug",
+        }
+    }
+
+    /// Its `tracing` level.
+    #[must_use]
+    pub const fn tracing_level(self) -> tracing::Level {
+        match self {
+            Self::Defect | Self::Error => tracing::Level::ERROR,
+            Self::Warning => tracing::Level::WARN,
+            Self::Info => tracing::Level::INFO,
+            Self::DebugWarning | Self::UiaClassicFallback | Self::InputOutput => {
+                tracing::Level::DEBUG
+            }
+            Self::Debug => tracing::Level::TRACE,
+        }
+    }
+
+    /// Whether it is written at the default level, `info`, where no line
+    /// holds text a user typed, read or heard.
+    #[must_use]
+    pub const fn written_at_info(self) -> bool {
+        match self {
+            Self::Defect | Self::Error | Self::Warning | Self::Info => true,
+            Self::DebugWarning | Self::UiaClassicFallback | Self::InputOutput | Self::Debug => {
+                false
+            }
+        }
+    }
+
+    /// The kind of the event `metadata` describes, and what it is about: a
+    /// category's word, or a third-party crate's target.
+    #[must_use]
+    pub fn of<'a>(metadata: &Metadata<'a>) -> (Self, &'a str) {
+        let target = metadata.target();
+        let special = [Self::Defect, Self::UiaClassicFallback, Self::InputOutput];
+        for category in Category::ALL {
+            for kind in special {
+                if category.target(kind) == target {
+                    return (kind, category.word());
+                }
+            }
+        }
+        let level = *metadata.level();
+        let kind = if level == tracing::Level::ERROR {
+            Self::Error
+        } else if level == tracing::Level::WARN {
+            Self::Warning
+        } else if level == tracing::Level::INFO {
+            Self::Info
+        } else if level == tracing::Level::DEBUG {
+            Self::DebugWarning
+        } else {
+            Self::Debug
+        };
+        let about = Category::ALL
+            .iter()
+            .find(|category| category.target(kind) == target)
+            .map_or(target, |category| category.word());
+        (kind, about)
+    }
+}
+
+/// One line of a kind: what every call below writes through.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __line {
+    ($kind:ident, $category:expr, $($line:tt)+) => {
+        $crate::__tracing::event!(
+            target: $category.target($crate::LineKind::$kind),
+            $crate::LineKind::$kind.tracing_level(),
+            $($line)+
+        )
+    };
+}
+
+/// Logs a defect of Verbatim's own: an end-to-end scenario whose logs hold
+/// one fails (`books/dev/src/reference/testing.md`, "Failures are never
+/// hidden"). An application that misbehaves, or a call the system refused,
+/// is none.
+#[macro_export]
+macro_rules! defect {
+    ($category:expr, $($line:tt)+) => { $crate::__line!(Defect, $category, $($line)+) };
+}
+
+/// Logs a failure Verbatim cannot recover from. One logged in Core's
+/// process plays the error sound, as a defect does.
+#[macro_export]
+macro_rules! error {
+    ($category:expr, $($line:tt)+) => { $crate::__line!(Error, $category, $($line)+) };
+}
+
+/// Logs Verbatim's own environment failing in a way that is not routine.
+/// An application's failure is [`handled!`].
+#[macro_export]
+macro_rules! warning {
+    ($category:expr, $($line:tt)+) => { $crate::__line!(Warning, $category, $($line)+) };
+}
+
+/// Logs a start, a stop or a launch: never a line per key, event or
+/// utterance, and never text a user typed, read or heard.
+#[macro_export]
+macro_rules! info {
+    ($category:expr, $($line:tt)+) => { $crate::__line!(Info, $category, $($line)+) };
+}
+
+/// Logs something that went wrong and Verbatim coped with, at
+/// `debug_warning`: an application's failed call, an unusual decision of
+/// Core's.
+#[macro_export]
+macro_rules! handled {
+    ($category:expr, $($line:tt)+) => { $crate::__line!(DebugWarning, $category, $($line)+) };
+}
+
+/// Logs a UI Automation remote operation that fell back to classic calls,
+/// or a window marked for classic reading, at `debug_warning`: an
+/// end-to-end scenario whose logs hold one fails
+/// (`books/dev/src/how-to/e2e.md`, "Remote-operation fallbacks fail a
+/// scenario"). It is about UI Automation, so it names no category.
+#[macro_export]
+macro_rules! uia_classic_fallback {
+    ($($line:tt)+) => { $crate::__line!(UiaClassicFallback, $crate::Category::Uia, $($line)+) };
+}
+
+/// Logs what the user did or was given, at `input_output`: a gesture, the
+/// text spoken, a menu or a box shown.
+#[macro_export]
+macro_rules! io {
+    ($category:expr, $($line:tt)+) => { $crate::__line!(InputOutput, $category, $($line)+) };
+}
+
+/// Logs an announcement's latency, at `input_output`. It is about speech,
+/// so it names no category.
+#[macro_export]
+macro_rules! latency {
+    ($($line:tt)+) => { $crate::io!($crate::Category::Speech, $($line)+) };
+}
+
+/// Logs routine detail, nothing wrong, at `debug`, for a category that is
+/// switched on.
+#[macro_export]
+macro_rules! debug {
+    ($category:expr, $($line:tt)+) => { $crate::__line!(Debug, $category, $($line)+) };
+}

@@ -18,7 +18,7 @@ pub enum NoAnswer {
     Gone,
     /// It failed, so.
     Failed(AppFailure),
-    /// The reader broke its own rule, logged on its defect target where it
+    /// The reader broke its own rule, logged as a defect where it
     /// was found.
     Defect,
 }
@@ -34,7 +34,7 @@ pub enum Failure {
     /// A text read the application answered with no unit
     /// (`docs/design/protocol.md`, the text read's units).
     NoUnit,
-    /// Verbatim broke its own rule, logged on its defect target where it
+    /// Verbatim broke its own rule, logged as a defect where it
     /// was found.
     Defect,
 }

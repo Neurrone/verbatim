@@ -6,6 +6,7 @@
 //! builds widgets from these models and reports changes back by control
 //! index, which [`SpeechControls`] turns into setting values.
 
+use verbatim_log::{self as log, Category};
 use verbatim_speech::{
     Setting, SettingDescriptor, SettingId, SettingValue, SettingsAnswer, SpeechSettingsHost,
     SynthChoice, SynthId,
@@ -221,8 +222,8 @@ fn control(setting: &Setting, value: Option<&SettingValue>) -> ffi::SettingContr
         .as_ref()
         .and_then(|value| control_value(descriptor, value));
     if shown.is_none() && value.is_some() {
-        tracing::error!(
-            target: verbatim_model::DEFECT_TARGET,
+        log::defect!(
+            Category::Gui,
             setting = %descriptor.id(),
             ?value,
             "the synthesizer's value does not fit its setting"
@@ -684,12 +685,12 @@ mod tests {
         );
     }
 
-    /// Keeps the target of every event logged while it is the thread's
+    /// Keeps the kind of every event logged while it is the thread's
     /// subscriber.
     #[derive(Default)]
-    struct Targets(Mutex<Vec<String>>);
+    struct Kinds(Mutex<Vec<verbatim_log::LineKind>>);
 
-    impl tracing::Subscriber for Targets {
+    impl tracing::Subscriber for Kinds {
         fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
             true
         }
@@ -702,7 +703,7 @@ mod tests {
             self.0
                 .lock()
                 .unwrap()
-                .push(event.metadata().target().to_owned());
+                .push(verbatim_log::LineKind::of(event.metadata()).0);
         }
         fn enter(&self, _: &tracing::span::Id) {}
         fn exit(&self, _: &tracing::span::Id) {}
@@ -720,10 +721,10 @@ mod tests {
             label_key: "setting-no-such-label".into(),
             options: vec![("hazel".into(), "Microsoft Hazel".into())],
         });
-        let targets = std::sync::Arc::new(Targets::default());
-        tracing::subscriber::with_default(std::sync::Arc::clone(&targets), || {
+        let kinds = std::sync::Arc::new(Kinds::default());
+        tracing::subscriber::with_default(std::sync::Arc::clone(&kinds), || {
             control(&setting, Some(&SettingValue::Number(3)));
         });
-        assert_eq!(*targets.0.lock().unwrap(), [verbatim_model::DEFECT_TARGET]);
+        assert_eq!(*kinds.0.lock().unwrap(), [verbatim_log::LineKind::Defect]);
     }
 }

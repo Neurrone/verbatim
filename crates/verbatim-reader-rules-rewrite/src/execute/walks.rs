@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::vec;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{MsaaIds, RuntimeId};
 use verbatim_protocol::peer::batch::{Batch, Done, Missing};
 use verbatim_protocol::peer::walk::{
@@ -263,7 +263,7 @@ impl<P: Apis> Segment<'_, P> {
         };
         let mut walk = self.arena.take_walk(id).map_err(missed)?;
         if matches!(walk.tree, Tree::Walker(_)) != of_walker {
-            tracing::error!(target: DEFECT_TARGET, ?id, "a resume of another kind of walk");
+            log::defect!(Category::Uia, ?id, "a resume of another kind of walk");
             return Err(Unanswered::Failed(Failure::Defect));
         }
         let mut crossing = self.crossing(batch.verdicts());
@@ -346,7 +346,11 @@ impl<P: Apis> Segment<'_, P> {
     ) -> Answered<SubtreeAnswer> {
         let Part { nodes, end } = part;
         if let PartEnd::Stopped(why) = end {
-            tracing::debug!(?why, "a walk down ends whole, what it read kept");
+            log::handled!(
+                Category::Uia,
+                ?why,
+                "a walk down ends whole, what it read kept"
+            );
         }
         let tree = walk.tree;
         let paused = matches!(end, PartEnd::Paused(_)).then(|| self.keep(Held::Walk(walk)));
@@ -389,7 +393,11 @@ fn of_uia(node: ReaderNodeAnswer<NodeRef>) -> Answered<ReaderNodeAnswer<CoreRef<
     match node {
         ReaderNodeRef::Uia(node) => Ok(ReaderNodeAnswer { node, values }),
         ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_) => {
-            tracing::error!(target: DEFECT_TARGET, ?node, "an element's walk answered no element");
+            log::defect!(
+                Category::Uia,
+                ?node,
+                "an element's walk answered no element"
+            );
             Err(Unanswered::Failed(Failure::Defect))
         }
     }
@@ -520,7 +528,7 @@ impl<P: Apis> SubtreeWalk<P> {
     fn count(&mut self) -> Answered<u32> {
         let place = self.answered;
         let Some(next) = place.checked_add(1) else {
-            tracing::error!(target: DEFECT_TARGET, "a walk's nodes past `u32`");
+            log::defect!(Category::Uia, "a walk's nodes past `u32`");
             return Err(Unanswered::Failed(Failure::Defect));
         };
         self.answered = next;
@@ -607,7 +615,8 @@ impl<P: Apis> SubtreeWalk<P> {
         };
         let window = child.window.handle;
         if matches!(self.tree, Tree::Children) && !finder.descends(window, parent) {
-            tracing::debug!(
+            log::debug!(
+                Category::Uia,
                 ?window,
                 ?parent,
                 "a walk's child outside its parent's window: left out"

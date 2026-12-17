@@ -101,7 +101,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
 
 /// The focus's text summary, a selection of `selected`, as the reader
 /// asked for it answers, with what it logged.
-fn selection_summary(selected: &str) -> (Vec<StepOutcome>, Vec<(bool, tracing::Level)>) {
+fn selection_summary(selected: &str) -> (Vec<StepOutcome>, Vec<verbatim_log::LineKind>) {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[NATIVE_WINDOW, UiaPropertyId(30040)]);
@@ -159,8 +159,8 @@ fn a_selection_too_large_for_one_message_fails_its_read_logged() {
     assert_eq!(values(&outcomes), failed);
     // The warning says why; the failed read is logged as any is.
     let logged = [
-        (false, tracing::Level::WARN),
-        (false, tracing::Level::DEBUG),
+        verbatim_log::LineKind::DebugWarning,
+        verbatim_log::LineKind::DebugWarning,
     ];
     assert_eq!(lines, logged);
 }

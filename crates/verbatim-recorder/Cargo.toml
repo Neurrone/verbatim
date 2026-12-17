@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 serde_json.workspace = true
-tracing.workspace = true
+verbatim-log.workspace = true
 verbatim-process.workspace = true
 verbatim-recording.workspace = true
 verbatim-recording-db.workspace = true

@@ -4,9 +4,9 @@
 //! with, so that none of this runs on the audio thread.
 
 use rtrb::Consumer;
-use tracing::{error, warn};
+use verbatim_log::{self as log, Category};
 
-use verbatim_model::{DEFECT_TARGET, UtteranceEnding};
+use verbatim_model::UtteranceEnding;
 
 use super::passes::PassWriter;
 use super::records::Outbound;
@@ -48,7 +48,7 @@ pub(crate) fn run(
             return;
         }
         if let Err(error) = signal.wait() {
-            error!(target: DEFECT_TARGET, %error,
+            log::defect!(Category::Audio, %error,
                 "the audio delivery thread's wait failed; playback events are no longer delivered");
             return;
         }
@@ -78,8 +78,8 @@ fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
                 listener(event, at);
             }
         }
-        Outbound::Underrun(underruns) => warn!(
-            target: "verbatim::audio",
+        Outbound::Underrun(underruns) => log::warning!(
+            Category::Audio,
             underruns,
             "the device ran dry in the middle of an utterance: an audible gap"
         ),

@@ -10,6 +10,7 @@ use verbatim_gui::MenuHandle;
 use verbatim_input::FromHook;
 use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
+use verbatim_log::{self as log, Category};
 use verbatim_model::Earcon;
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
@@ -303,7 +304,11 @@ impl Devices for Detached {
     type MenuEnding = MenuEnding;
 
     fn speak(&self, effect: SpeechEffect) {
-        tracing::debug!(?effect, "a shell with no speech drops a speech effect");
+        log::debug!(
+            Category::Speech,
+            ?effect,
+            "a shell with no speech drops a speech effect"
+        );
     }
 
     fn keys(&mut self, _: &Completion) -> Option<Vec<FromHook>> {
@@ -318,7 +323,11 @@ impl Devices for Detached {
     fn stop_keys(&mut self) {}
 
     fn play(&mut self, earcon: Earcon) {
-        tracing::debug!(?earcon, "a shell with no speech drops an earcon");
+        log::debug!(
+            Category::Speech,
+            ?earcon,
+            "a shell with no speech drops an earcon"
+        );
     }
 
     fn farewell(&mut self, _: Instant) -> Heard {

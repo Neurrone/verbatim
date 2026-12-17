@@ -347,7 +347,7 @@ impl Scenario {
             if !is_audible() {
                 env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
-            let filter = std::env::var(RUST_LOG_ENV).unwrap_or_else(|_| images.filter.to_owned());
+            let filter = std::env::var(RUST_LOG_ENV).unwrap_or_else(|_| images.level.filter());
             if !filter.is_empty() {
                 env.push(("RUST_LOG".to_owned(), filter));
             }

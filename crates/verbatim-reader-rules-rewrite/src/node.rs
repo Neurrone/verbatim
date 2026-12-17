@@ -5,6 +5,7 @@
 
 pub(crate) use choice::WalkStep;
 use choice::{Focused, list_role_read, names_a_list, provider_used, redirected};
+use verbatim_log::{self as log, Category};
 
 mod choice;
 #[cfg(test)]
@@ -298,7 +299,8 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
     match formatted(platform) {
         Ok(formatted) => formatted,
         Err(error) => {
-            tracing::debug!(
+            log::handled!(
+                Category::Uia,
                 window = window.get(),
                 ?error,
                 "a console's text could not be read, so it is read through MSAA, as NVDA does"

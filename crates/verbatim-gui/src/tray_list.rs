@@ -30,6 +30,7 @@ use std::mem::size_of;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput,
@@ -161,7 +162,8 @@ fn click_when_found(
                 match target(&chosen, name_unique, found.as_ref()) {
                     Ok(rect) => click(action, rect),
                     Err(why) => {
-                        tracing::info!(
+                        log::handled!(
+                            Category::Gui,
                             name = chosen.name,
                             ?why,
                             "the chosen shell item is not clicked"
@@ -233,7 +235,7 @@ fn click(action: ClickAction, rect: Rect) {
     unsafe {
         SendInput(&inputs, i32::try_from(size_of::<INPUT>()).unwrap_or(0));
     }
-    tracing::debug!(?action, x, y, "injected a shell item click");
+    log::debug!(Category::Gui, ?action, x, y, "injected a shell item click");
 }
 
 #[cfg(test)]

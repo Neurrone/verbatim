@@ -48,6 +48,7 @@
 //! The proposal and its amendments after the review are in git
 //! ([`design-raw-probe.md` at commit e29c8f3a](https://github.com/Neurrone/verbatim/blob/e29c8f3a/experiments/uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/design-raw-probe.md)).
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{
     ERROR_TIMEOUT, GetLastError, LPARAM, SetLastError, WIN32_ERROR, WPARAM,
 };
@@ -152,7 +153,7 @@ pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
 pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
     verbatim_win32::calls::count(CallKind::WindowMessage);
     let verdict = raw_probe_verdict(raw_probe_parts(hwnd));
-    tracing::debug!(hwnd, ?verdict, "raw probe");
+    log::debug!(Category::Uia, hwnd, ?verdict, "raw probe");
     verdict
 }
 

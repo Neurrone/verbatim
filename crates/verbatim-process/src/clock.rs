@@ -17,6 +17,7 @@ use std::num::{NonZeroU64, ParseIntError};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 /// The environment variable a launching process hands its offset on in.
@@ -119,8 +120,8 @@ pub fn start() -> Result<(), OffsetError> {
 fn clock() -> &'static Clock {
     CLOCK.get_or_init(|| {
         let handed = handed_on(std::env::var(OFFSET_VARIABLE)).unwrap_or_else(|error| {
-            tracing::error!(
-                target: verbatim_model::DEFECT_TARGET,
+            log::defect!(
+                Category::General,
                 %error,
                 "the run's clock offset was not read at the process's start"
             );
@@ -128,8 +129,8 @@ fn clock() -> &'static Clock {
         });
         read(handed).unwrap_or_else(|error| {
             // A process that read the clock at its start was refused this.
-            tracing::error!(
-                target: verbatim_model::DEFECT_TARGET,
+            log::defect!(
+                Category::General,
                 %error,
                 "the run's clock was not read at the process's start; it counts from 1970"
             );

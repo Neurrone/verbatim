@@ -37,7 +37,7 @@ use std::thread;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use rtrb::{Consumer, Producer, RingBuffer};
-use tracing::warn;
+use verbatim_log::{self as log, Category};
 
 use crate::numbers::{count_u64, float_to_i16};
 use crate::{AudioTap, DeviceFormat, Signal};
@@ -182,7 +182,10 @@ fn write_blocks(waiting: Waiting, started: &Receiver<Rings>, dropped: &AtomicU64
         Waiting::Stamped { path, clock } => match Writer::stamped(&path, clock, format) {
             Ok(writer) => writer,
             Err(error) => {
-                warn!(target: "verbatim::audio", path = %path.display(), %error, "the sound file cannot be made; no audio is recorded");
+                log::warning!(
+                    Category::Audio,
+                    path = %path.display(), %error, "the sound file cannot be made; no audio is recorded"
+                );
                 return;
             }
         },
@@ -204,13 +207,16 @@ fn write_blocks(waiting: Waiting, started: &Receiver<Rings>, dropped: &AtomicU64
         let count = dropped.load(Ordering::Acquire);
         if count > logged {
             logged = count;
-            warn!(target: "verbatim::audio", path = %writer.path.display(), dropped = count, "the recording fell behind; blocks were dropped and their time is silence in the file");
+            log::warning!(
+                Category::Audio,
+                path = %writer.path.display(), dropped = count, "the recording fell behind; blocks were dropped and their time is silence in the file"
+            );
         }
         if blocks.is_abandoned() && blocks.is_empty() {
             return;
         }
         if let Err(error) = wake.wait() {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+            log::defect!(Category::Audio, %error,
                 path = %writer.path.display(), "the recording's wait failed; it stops");
             return;
         }
@@ -408,12 +414,18 @@ impl Writer {
             (recorded.sample_rate, recorded.channels) != (format.sample_rate, format.channels)
         }) {
             // A device reopened in another format; the file keeps its first.
-            warn!(target: "verbatim::audio", path = %self.path.display(), "the audio device changed format; recording stops");
+            log::warning!(
+                Category::Audio,
+                path = %self.path.display(), "the audio device changed format; recording stops"
+            );
             self.failed = true;
             return;
         }
         if let Err(error) = self.write(samples, format, played_at) {
-            warn!(target: "verbatim::audio", path = %self.path.display(), %error, "recording audio failed; recording stops");
+            log::warning!(
+                Category::Audio,
+                path = %self.path.display(), %error, "recording audio failed; recording stops"
+            );
             self.failed = true;
         }
     }

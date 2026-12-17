@@ -58,9 +58,9 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use crossbeam_channel::{bounded, unbounded};
-use tracing::{trace, warn};
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PlaybackEvent};
 use verbatim_config::Indication;
+use verbatim_log::{self as log, Category};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechPriority, TraceId, Utterance,
     UtteranceEnding, UtteranceId, UtteranceSegment,
@@ -455,7 +455,7 @@ impl SpeechManager {
                         .sound_played(Indication::of_earcon(earcon), Instant::now());
                 }
                 Err(error) => {
-                    warn!(target: "verbatim::speech", ?earcon, %error, "playing an earcon failed");
+                    log::warning!(Category::Speech, ?earcon, %error, "playing an earcon failed");
                 }
             }
         }
@@ -487,7 +487,7 @@ impl SpeechManager {
                         .sound_played(Indication::of_earcon(earcon), Instant::now());
                 }
                 Err(error) => {
-                    warn!(target: "verbatim::speech", ?earcon, %error, "playing an earcon failed");
+                    log::warning!(Category::Speech, ?earcon, %error, "playing an earcon failed");
                     // Refused, so the mixer never ends it: it ends here.
                     self.waiters.ended(id);
                 }
@@ -585,7 +585,7 @@ fn playback_listener(
             trace_id,
             clocked,
         } => {
-            trace!(target: "verbatim::speech", %utterance, trace_id = %trace_id, clocked, "audio_started");
+            log::debug!(Category::Speech, %utterance, trace = %trace_id, clocked, "audio_started");
             events.audio_started(utterance, trace_id, clocked, now);
         }
         PlaybackEvent::Mark {
@@ -593,7 +593,7 @@ fn playback_listener(
             trace_id,
             mark,
         } => {
-            trace!(target: "verbatim::speech", %utterance, trace_id = %trace_id, mark, "mark_reached");
+            log::debug!(Category::Speech, %utterance, trace = %trace_id, mark, "mark_reached");
             events.mark_reached(utterance, trace_id, IndexMark(mark), now);
         }
         PlaybackEvent::Heard {
@@ -608,7 +608,10 @@ fn playback_listener(
             trace_id,
             ending,
         } => {
-            trace!(target: "verbatim::speech", %utterance, trace_id = %trace_id, ?ending, "utterance_ended");
+            log::debug!(
+                Category::Speech,
+                %utterance, trace = %trace_id, ?ending, "utterance_ended"
+            );
             events.utterance_ended(utterance, trace_id, &ending, now);
             let _ = inbox::post(&*queue_tx, QueueEvent::Ended(utterance, ending));
         }

@@ -73,8 +73,9 @@
 //!   ([`doomed_crates`]), anywhere in an added line, outside that crate's
 //!   own folder and guide, the roadmap and the designs under
 //!   `docs/design/`, which say what their builds replace.
-//! - A new defect log: a line of Rust code outside tests naming the defect
-//!   target, `DEFECT_TARGET` or `"verbatim::defect"`, other than an import.
+//! - A new defect log: a line of Rust code outside tests calling
+//!   `defect!`, a helper named for one or `Decision::Defect`, other than an
+//!   import.
 //!   Whether a plain type could make the path impossible is the builder's
 //!   answer.
 //! - A bare `return`: the word `return` followed by `;` or `}` in Rust code
@@ -159,12 +160,12 @@ const ASCII_ARROWS: &[&str] = &["->", "<-", "=>"];
 /// The workspace's manifest, whose lint tables name the denied lints.
 const MANIFEST: &str = "Cargo.toml";
 
-/// What a line that logs a defect names: the defect target, Core's
-/// `Decision::Defect`, or a reader's or outpost's `defect(` helper.
-const DEFECT_TARGETS: &[&str] = &["DEFECT_TARGET", "\"verbatim::defect\"", "Decision::Defect("];
+/// Core's decision that is a defect, which its shell logs as one.
+const DEFECT_DECISION: &str = "Decision::Defect(";
 
-/// The start of the name of a helper that logs a defect, such as a
-/// reader's `defect(` or `defect_holding(`.
+/// The name of the call that logs a defect, `defect!(`, and the start of
+/// the name of a helper that does, such as a reader's `defect(` or
+/// `defect_holding(`.
 const DEFECT_HELPER: &str = "defect";
 
 /// The calls that may give a default for a missing value.

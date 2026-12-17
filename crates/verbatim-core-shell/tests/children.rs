@@ -449,12 +449,12 @@ fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
     assert!(!shell.holds(child), "its resources are released");
 }
 
-/// Counts the events logged on the defect target.
+/// Counts the events logged as a defect.
 struct Defects(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        if event.metadata().target() == verbatim_model::DEFECT_TARGET {
+        if verbatim_log::LineKind::of(event.metadata()).0 == verbatim_log::LineKind::Defect {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }

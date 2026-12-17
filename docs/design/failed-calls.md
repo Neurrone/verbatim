@@ -223,11 +223,11 @@ and the shell's inputs to Core's reducer (`Input` in `crates/verbatim-core-rewri
 
 ### The rule
 
-- The taker logs: the place that turns a failure into something else (an outcome, a message's field, a choice) logs it once, at `debug`, with one `tracing::debug!(?why, "...")` naming what it did with it. Failures are routine in real applications (a busy provider, a closing window), so `warn` would put a line per event in every log at `info`; `debug` is the old code's level (section 1).
-- A defect is logged where it is found, on `DEFECT_TARGET`, and its taker logs nothing more.
+- The taker logs: the place that turns a failure into something else (an outcome, a message's field, a choice) logs it once, with one `log::handled!(Category::Uia, ?why, "...")` ([verbatim-log](../../books/dev/src/reference/crates/verbatim-log.md)) naming what it did with it. Failures are routine in real applications (a busy provider, a closing window), so a warning would put a line per event in every log at `info`.
+- A defect is logged where it is found, with `log::defect!`, and its taker logs nothing more.
 - A taker in a root logs nothing new: the root's effects carry no value, and its decision is visible from its effects. Its failure is logged by the thread that decoded it, as it posts it (the two registration rows below).
 - "Once" is held by tests, not by review alone: the scripted-platform tests of section 8 count the lines each failure writes, with a counting subscriber as `verbatim-core-shell/src/tests.rs` 42 to 45 does, and assert exactly one per failure on each taker's path.
-- `verbatim-reader-rules-rewrite` gains `tracing`, already a workspace dependency and on the reducer path's allowed list (`xtask/src/tiers.rs` 221); `cargo hakari generate` runs with it. Its code runs on workers and callback threads, never on a root (`event.rs` callbacks, `execute.rs` and `node.rs` on workers).
+- `verbatim-reader-rules-rewrite` logs through `verbatim-log`, a vocabulary crate held to the determinism rule. Its code runs on workers and callback threads, never on a root (`event.rs` callbacks, `execute.rs` and `node.rs` on workers).
 
 ### The 33 sites
 

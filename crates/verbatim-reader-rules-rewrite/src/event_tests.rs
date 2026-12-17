@@ -155,7 +155,7 @@ fn a_followed_property_is_one_ui_automation_reads() {
     assert_eq!(lines, []);
     let (read, lines) = crate::scripted::logged(|| super::uia_property(PropertyId::ChildCount));
     assert_eq!(read, None);
-    assert_eq!(lines, [(true, tracing::Level::ERROR)]);
+    assert_eq!(lines, [verbatim_log::LineKind::Defect]);
 }
 
 /// Every event's cache request holds its sender's runtime id and process.

@@ -3,9 +3,9 @@
 //! A point is a collapsed range.
 
 use std::cmp::Ordering;
+use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 
-use verbatim_model::DEFECT_TARGET;
 use verbatim_model::property::TextSummary;
 use verbatim_model::{
     LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, MAX_SUMMARY_JSON_BYTES,
@@ -382,7 +382,7 @@ impl<P: Apis> Text<'_, P> {
         counts.dedup();
         for count in counts {
             let Ok(count) = i32::try_from(count) else {
-                tracing::error!(target: DEFECT_TARGET, count, "a passed text's count past `i32`");
+                log::defect!(Category::Uia, count, "a passed text's count past `i32`");
                 return Err(CallError::Defect);
             };
             let range = self.platform.extend(from, count)?;
@@ -433,7 +433,8 @@ fn read_summary<P: Apis>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
 fn sendable(selection: String) -> Call<String> {
     let bytes = json_bytes_at_most(&selection);
     if bytes > MAX_SUMMARY_JSON_BYTES {
-        tracing::warn!(
+        log::handled!(
+            Category::Uia,
             bytes,
             most = MAX_SUMMARY_JSON_BYTES,
             "a focus's selection is too large for one message, so its read fails"

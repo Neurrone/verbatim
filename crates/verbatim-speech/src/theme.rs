@@ -19,12 +19,12 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use tracing::warn;
 use verbatim_audio::{AudioError, Sound};
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions, ThemeProblem,
     sound_gain,
 };
+use verbatim_log::{self as log, Category};
 use verbatim_model::Earcon;
 
 pub use presenter::ThemePresenter;
@@ -101,7 +101,7 @@ impl ActiveTheme {
             }
         }
         for problem in &problems {
-            warn!(target: "verbatim::speech", theme = %theme.id, %problem, "theme sound unavailable");
+            log::warning!(Category::Speech, theme = %theme.id, %problem, "theme sound unavailable");
         }
         Self {
             theme,
@@ -188,7 +188,7 @@ impl ActiveTheme {
                     match Sound::tone(frequency, tone.duration_ms) {
                         Ok(tone) => Some(Arc::new(tone)),
                         Err(error) => {
-                            tracing::warn!(%error, frequency, percent,
+                            log::warning!(Category::Speech, %error, frequency, percent,
                                 "the theme's progress tone cannot sound here, so it is spoken");
                             None
                         }

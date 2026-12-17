@@ -1,6 +1,5 @@
 //! What every child process Verbatim launches does as it starts and ends:
-//! installing its log's tracing subscriber ([`init_tracing`]), reporting
-//! an error to standard error without panicking
+//! reporting an error to standard error without panicking
 //! ([`report_error!`](crate::report_error)), and ending without running
 //! DLLs' detach code ([`end_without_detach`]), having written its coverage
 //! profile first in an instrumented build ([`write_coverage_profile`]).
@@ -63,23 +62,4 @@ pub fn write_coverage_profile() {
             report_error!("the coverage profile could not be written ({failed})");
         }
     }
-}
-
-/// Installs a tracing subscriber writing to this process's stderr (which the
-/// supervisor redirects to a log file). Respects `RUST_LOG`, defaulting to
-/// `info` so the worker's diagnostics land without extra
-/// configuration. Never a hard failure: if a subscriber is somehow already
-/// set, `try_init` returns an error that is ignored.
-pub fn init_tracing() {
-    use tracing_subscriber::EnvFilter;
-
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        // A write that fails (a full disk, a closed pipe) is dropped: by
-        // default the formatter reports it with `eprint!`, which panics when
-        // standard error fails too.
-        .log_internal_errors(false)
-        .with_writer(std::io::stderr)
-        .try_init();
 }

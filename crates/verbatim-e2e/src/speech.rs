@@ -686,7 +686,7 @@ impl Drop for SpeechCollector {
         if let Err(error) = self.sink.shutdown() {
             // A connection that cannot be shut down has already ended, and
             // the reader's read with it.
-            tracing::debug!(%error, "the speech connection was already closed");
+            verbatim_log::debug!(verbatim_log::Category::Control, %error, "the speech connection was already closed");
         }
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();

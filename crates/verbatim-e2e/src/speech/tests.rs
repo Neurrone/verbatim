@@ -579,7 +579,7 @@ fn a_failure_prints_the_sequences_the_steps_trace_and_the_failed_step_in_full() 
     assert_eq!(failed.point.trace, Some(stray));
 
     let lines = [format!(
-        "stderr.log: 2026-10-09T10:00:00.300000Z  INFO verbatim: gesture trace_id={stray}"
+        "stderr.log: 2026-10-09T10:00:00.300000Z core-1 input-output keyboard [{stray}] input"
     )];
     assert_eq!(
         without_times(&failed.point.report(&failed.message, &timeline, Ok(&lines))),
@@ -590,7 +590,7 @@ fn a_failure_prints_the_sequences_the_steps_trace_and_the_failed_step_in_full() 
                  first difference: utterance 0, character 1: expected \"second\", got \"stray\"\n\
                  \n\
                  the failing step's trace, {stray}; the lines carrying it in Verbatim's log and the outposts' logs, in time order:\n\
-                 stderr.log: 2026-10-09T10:00:00.300000Z  INFO verbatim: gesture trace_id={stray}\n\
+                 stderr.log: 2026-10-09T10:00:00.300000Z core-1 input-output keyboard [{stray}] input\n\
                  \n\
                  timeline, each earlier step on one line and the failing step in full:\n\
                  start, said \"first\"\n\

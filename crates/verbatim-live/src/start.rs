@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::num::NonZeroU32;
 use std::path::Path;
 
+use verbatim_log::{self as log, Category};
 use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::rewrite::{LineRefused, ListenerLine, OutpostLine};
 use verbatim_process::recording::args::ChildRecording;
@@ -112,8 +113,10 @@ impl Live {
     #[must_use]
     pub fn start(line: &impl Logged, build: Build, starting: Starting) -> &'static Recorder {
         let Some(pid) = NonZeroU32::new(std::process::id()) else {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET,
-                "this process's id reads as 0; it runs unrecorded");
+            log::defect!(
+                Category::Recording,
+                "this process's id reads as 0; it runs unrecorded"
+            );
             return off();
         };
         match line.log(pid) {
@@ -130,8 +133,8 @@ fn off() -> &'static Recorder {
     match recorder::install(Recorder::off()) {
         Ok(recorder) => recorder,
         Err((first, _refused)) => {
-            tracing::error!(
-                target: verbatim_model::DEFECT_TARGET,
+            log::defect!(
+                Category::Recording,
                 "a second recorder was started in one process"
             );
             first
@@ -155,7 +158,7 @@ mod tests {
         text.split(' ').map(OsString::from).collect()
     }
 
-    const RECORDING: &str = "--pipe-in 412 --pipe-out 416 --recording-folder runs \
+    const RECORDING: &str = "--pipe-in 412 --pipe-out 416 --log-name x --recording-folder runs \
                              --recording-generation 2 --recording-peer 5";
 
     /// A reader's line that records names its log by the reader's own role,
@@ -190,8 +193,10 @@ mod tests {
     #[test]
     fn a_line_with_no_recording_has_no_log() {
         let pid = NonZeroU32::new(7).unwrap();
-        let (_, parsed) =
-            <(InheritedPipes, OutpostLine)>::parse(line("--pipe-in 412 --pipe-out 416")).unwrap();
+        let (_, parsed) = <(InheritedPipes, OutpostLine)>::parse(line(
+            "--pipe-in 412 --pipe-out 416 --log-name x",
+        ))
+        .unwrap();
         assert_eq!(parsed.log(pid), None);
     }
 }

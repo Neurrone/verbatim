@@ -12,7 +12,7 @@ use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encod
 use verbatim_live::core_shell::door::process::{
     ExitWait, Exiting, RunState, end_without_detach, run_state,
 };
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
@@ -88,7 +88,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
-            tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it is exiting");
+            log::defect!(
+                Category::Processes,
+                %error, "Core could not tell its guardian it is exiting"
+            );
         }
         self.fault.at_exit(&mut self.acts);
         #[expect(
@@ -100,26 +103,40 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         match leaving {
             Leaving::Quit => {
                 if self.devices.farewell(deadline) == Heard::NotHeard {
-                    tracing::warn!(bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound");
+                    log::warning!(
+                        Category::Processes,
+                        bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"
+                    );
                 }
             }
-            Leaving::Replaced => tracing::info!("Core is replaced, and plays no exit sound"),
+            Leaving::Replaced => log::info!(
+                Category::Processes,
+                "Core is replaced, and plays no exit sound"
+            ),
         }
         match self.devices.menu_ended(ending) {
             MenuEnded::Gone => {}
             MenuEnded::TimedOut => {
-                tracing::warn!(bound = ?EXIT_LIMIT, "the GUI did not end by its bound");
+                log::warning!(
+                    Category::Processes,
+                    bound = ?EXIT_LIMIT, "the GUI did not end by its bound"
+                );
             }
         }
         self.await_exits(deadline);
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
-                tracing::warn!(bound = ?PLANE_FINISH, "the control plane did not finish writing by its bound");
+                log::warning!(
+                    Category::Processes,
+                    bound = ?PLANE_FINISH, "the control plane did not finish writing by its bound"
+                );
             }
-            Finished::Gone => tracing::warn!("the control plane had already ended"),
+            Finished::Gone => {
+                log::warning!(Category::Processes, "the control plane had already ended");
+            }
         }
-        tracing::info!("Core has quit; the process ends");
+        log::info!(Category::Processes, "Core has quit; the process ends");
         verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
         end_without_detach(CoreEnd::Stopped.code())
     }
@@ -134,13 +151,19 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         while self.table.awaiting() {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                tracing::warn!(bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound");
+                log::warning!(
+                    Category::Processes,
+                    bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound"
+                );
                 return;
             }
             let woke = match self.port.wait(Some(left)) {
                 Ok(woke) => woke,
                 Err(error) => {
-                    tracing::warn!(%error, "Core's wait for its readers' exits failed");
+                    log::warning!(
+                        Category::Processes,
+                        %error, "Core's wait for its readers' exits failed"
+                    );
                     return;
                 }
             };
@@ -187,7 +210,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let frame = match encoded {
             Ok(frame) => frame,
             Err(error) => {
-                tracing::error!(target: DEFECT_TARGET, ?generation, %error,
+                log::defect!(Category::Processes, ?generation, %error,
                     "a message of Core's could not be encoded");
                 return;
             }
@@ -195,8 +218,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         match self.table.writer(generation) {
             Some(writer) => write(self.recorder, writer, generation, frame),
             None => {
-                tracing::error!(target: DEFECT_TARGET, ?generation,
-                    "a message for a child with no open pipe");
+                log::defect!(
+                    Category::Processes,
+                    ?generation,
+                    "a message for a child with no open pipe"
+                );
             }
         }
     }
@@ -216,10 +242,13 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             match waited {
                 Ok(wait) => Some(wait),
                 Err(error) => {
-                    tracing::warn!(?generation, %error,
+                    log::warning!(Category::Processes, ?generation, %error,
                         "a child's exit cannot be awaited; it is ended");
                     if let Err(error) = child.terminate(ENDED_BY_CORE) {
-                        tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
+                        log::defect!(
+                            Category::Processes,
+                            ?generation, %error, "a child could not be ended"
+                        );
                     }
                     None
                 }
@@ -231,14 +260,16 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation))),
             // Its `Open` was made as its entry was, and is taken here.
             Closed::NotOpen => {
-                tracing::error!(target: DEFECT_TARGET, ?generation,
-                    "a close of a child with no open pipe");
+                log::defect!(
+                    Category::Processes,
+                    ?generation,
+                    "a close of a child with no open pipe"
+                );
                 return;
             }
         }
         if self.io.send(ReadControl::Close(generation)).is_err() {
-            tracing::error!(target: DEFECT_TARGET, ?generation,
-                "the I/O thread has gone");
+            log::defect!(Category::Processes, ?generation, "the I/O thread has gone");
         }
     }
 
@@ -251,9 +282,16 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         match ended {
             Some(Ok(())) => {}
             Some(Err(error)) => {
-                tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
+                log::defect!(
+                    Category::Processes,
+                    ?generation, %error, "a child could not be ended"
+                );
             }
-            None => tracing::warn!(?generation, "an end of a child no longer held"),
+            None => log::warning!(
+                Category::Processes,
+                ?generation,
+                "an end of a child no longer held"
+            ),
         }
     }
 
@@ -274,13 +312,29 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let opened = self.ignored.open_run(&mut self.windows, run);
         match opened {
             RunOpened::Ignored => {
-                tracing::debug!(?generation, ?run, "an ignored program is not opened");
+                log::debug!(
+                    Category::Processes,
+                    ?generation,
+                    ?run,
+                    "an ignored program is not opened"
+                );
             }
             RunOpened::Refused => {
-                tracing::debug!(?generation, ?run, "a program refused its opening");
+                log::handled!(
+                    Category::Processes,
+                    ?generation,
+                    ?run,
+                    "a program refused its opening"
+                );
             }
             RunOpened::Failed(code) => {
-                tracing::warn!(?generation, ?run, code, "a program could not be opened");
+                log::handled!(
+                    Category::Processes,
+                    ?generation,
+                    ?run,
+                    code,
+                    "a program could not be opened"
+                );
             }
             RunOpened::Running(_) | RunOpened::Gone | RunOpened::Missed => {}
         }
@@ -293,8 +347,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     pub(super) fn launched(&mut self, ticket: LaunchTicket, resources: Resources) -> Vec<Input> {
         let inbox = self.inbox.clone();
         let open = ticket.launched(move |generation| {
-            tracing::error!(target: DEFECT_TARGET, ?generation,
-                "a launched child's open pipe was dropped undischarged; the child is ended");
+            log::defect!(
+                Category::Processes,
+                ?generation,
+                "a launched child's open pipe was dropped undischarged; the child is ended"
+            );
             // Core's thread has gone only as the process ends.
             let _ = inbox.send(Item::Strayed(generation));
         });
@@ -305,7 +362,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let writer = match self.port.associate(commands) {
             Ok(file) => Writer::Pipe(PipeWriter::new(file), to_child),
             Err(error) => {
-                tracing::warn!(?generation, %error, "a child's pipe could not join Core's port");
+                log::warning!(
+                    Category::Processes,
+                    ?generation, %error, "a child's pipe could not join Core's port"
+                );
                 Writer::Broken
             }
         };
@@ -327,7 +387,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             ))
             .is_err()
         {
-            tracing::error!(target: DEFECT_TARGET, ?generation, "the I/O thread has gone");
+            log::defect!(Category::Processes, ?generation, "the I/O thread has gone");
         }
         vec![Input::Launched(open, pid)]
     }
@@ -351,14 +411,16 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 return;
             }
             RunState::Refused => {
-                tracing::debug!(
+                log::handled!(
+                    Category::Processes,
                     pid = run.pid.get(),
                     "a program to watch cannot be opened now"
                 );
                 return;
             }
             RunState::Failed(code) => {
-                tracing::warn!(
+                log::handled!(
+                    Category::Processes,
                     pid = run.pid.get(),
                     code,
                     "a program to watch could not be opened"
@@ -376,7 +438,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             // A failure of Windows' pool, such as no memory, outside
             // Verbatim's code: the run is not watched, and Core runs on.
             Err(error) => {
-                tracing::error!(target: DEFECT_TARGET, pid = run.pid.get(), %error,
+                log::defect!(Category::Processes, pid = run.pid.get(), %error,
                     "a program's exit cannot be waited for; it is not watched");
             }
         }
@@ -389,8 +451,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Some(ProgramWatch::Waiting(wait)) => self.stepped_exits.push(wait),
             Some(ProgramWatch::Told) => {}
             None => {
-                tracing::error!(target: DEFECT_TARGET, pid = run.pid.get(),
-                    "an exit of a program not watched");
+                log::defect!(
+                    Category::Processes,
+                    pid = run.pid.get(),
+                    "an exit of a program not watched"
+                );
                 return Vec::new();
             }
         }
@@ -418,13 +483,20 @@ pub(super) fn exit_input(generation: PeerGeneration, read: Option<ExitRead>) -> 
             vec![Input::Exited(generation, end)]
         }
         Some(read @ (ExitRead::Unopened(_) | ExitRead::Unread(_) | ExitRead::Missed)) => {
-            tracing::error!(target: DEFECT_TARGET, ?generation, ?read,
-                    "a child's exit code could not be read");
+            log::defect!(
+                Category::Processes,
+                ?generation,
+                ?read,
+                "a child's exit code could not be read"
+            );
             vec![Input::Exited(generation, read.end())]
         }
         None => {
-            tracing::error!(target: DEFECT_TARGET, ?generation,
-                    "an exit for no closing child");
+            log::defect!(
+                Category::Processes,
+                ?generation,
+                "an exit for no closing child"
+            );
             Vec::new()
         }
     }

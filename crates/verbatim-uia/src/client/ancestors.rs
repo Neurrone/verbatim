@@ -1,5 +1,6 @@
 //! An element's ancestors, read together and walked until one stops the walk.
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::NodeSnapshot;
 
 use super::Uia;
@@ -174,7 +175,8 @@ impl Uia {
         let started = std::time::Instant::now();
         let mut hops = 0u32;
         let log = |hops: u32, ending: &str| {
-            tracing::debug!(
+            log::debug!(
+                Category::Uia,
                 hops,
                 ending,
                 elapsed_us = started.elapsed().as_micros(),
@@ -224,7 +226,8 @@ impl Uia {
                         log(hops, "root");
                         return Ok((chain, None, AncestorWalk::Complete));
                     }
-                    tracing::debug!(
+                    log::handled!(
+                        Category::Uia,
                         hops,
                         ?hop,
                         elapsed_us = started.elapsed().as_micros(),

@@ -25,6 +25,7 @@ use crate::{
 /// must build on Linux, which GitHub's `ci-linux` job proves.
 pub(super) const LINUX_CRATES: &[&str] = &[
     "verbatim-model",
+    "verbatim-log",
     "verbatim-protocol",
     "verbatim-windows-calls",
     "verbatim-recording-line",

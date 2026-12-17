@@ -12,6 +12,7 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 
+use verbatim_log::{self as log, Category};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{Appended, STOPPED_ROOM, Sink};
 use verbatim_win32::segment::{self, Mapped, NewSegment, SEGMENT_BYTES};
@@ -290,7 +291,7 @@ fn serve(work: &Receiver<SegmentWork>) {
             SegmentWork::Make { path, answer } => {
                 let made = segment::make(&path).map_err(|error| {
                     let why = format!("segment {} could not be made: {error}", path.display());
-                    tracing::warn!(why, "the recording stops");
+                    log::warning!(Category::Recording, why, "the recording stops");
                     why
                 });
                 // The receiver is the sink's or comes back in a `Retire`
@@ -301,7 +302,10 @@ fn serve(work: &Receiver<SegmentWork>) {
             SegmentWork::Retire(Retired::Mapped(mapped)) => drop(mapped),
             SegmentWork::Retire(Retired::Abandoned(mapped)) => {
                 if let Err(error) = mapped.delete() {
-                    tracing::warn!(%error, "an abandoned log's segment could not be deleted");
+                    log::warning!(
+                        Category::Recording,
+                        %error, "an abandoned log's segment could not be deleted"
+                    );
                 }
             }
             SegmentWork::Retire(Retired::Asked(receiver)) => drop(receiver.try_recv()),

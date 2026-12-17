@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::Named;
@@ -169,8 +170,11 @@ impl Run {
     /// logged here.
     fn answered(&self, on: StepPlace) -> Result<&(StepOutcome, Found), Unreached> {
         self.answered.get(usize::from(on.0)).ok_or_else(|| {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, place = on.0,
-                "a step named a place no step has answered");
+            log::defect!(
+                Category::Uia,
+                place = on.0,
+                "a step named a place no step has answered"
+            );
             Unreached
         })
     }

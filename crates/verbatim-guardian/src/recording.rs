@@ -6,7 +6,7 @@
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::recording::args::{CoreRecording, Level, Record, Recorded};
@@ -79,7 +79,10 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     let first = match take(&folder) {
         Ok(first) => first,
         Err(why) => {
-            tracing::warn!(folder = %folder.display(), why, "the recording's folder was not taken; Verbatim runs unrecorded");
+            log::warning!(
+                Category::Recording,
+                folder = %folder.display(), why, "the recording's folder was not taken; Verbatim runs unrecorded"
+            );
             return GuardianRecording::Off;
         }
     };
@@ -87,9 +90,15 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     // (`docs/design/recording.md`, section 6.6).
     let store = folder.join(verbatim_recording::load::BLOBS);
     if let Err(error) = std::fs::create_dir(&store) {
-        tracing::warn!(store = %store.display(), %error, "the recording's blob store was not made; Verbatim runs unrecorded");
+        log::warning!(
+            Category::Recording,
+            store = %store.display(), %error, "the recording's blob store was not made; Verbatim runs unrecorded"
+        );
         if let Err(error) = first.delete() {
-            tracing::warn!(%error, "the recording's first segment could not be deleted");
+            log::warning!(
+                Category::Recording,
+                %error, "the recording's first segment could not be deleted"
+            );
         }
         return GuardianRecording::Off;
     }
@@ -119,15 +128,23 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     let recorder = match started {
         Ok((link, process, pid)) => {
             if let Some(pid) = NonZeroU32::new(pid) {
-                tracing::info!(pid, ?level, "the recording process started");
+                log::info!(
+                    Category::Recording,
+                    pid,
+                    ?level,
+                    "the recording process started"
+                );
                 RecorderProcess::Started { process, pid, link }
             } else {
-                tracing::error!(target: DEFECT_TARGET, "the recording process's id reads as 0");
+                log::defect!(Category::Recording, "the recording process's id reads as 0");
                 RecorderProcess::NotStarted
             }
         }
         Err(error) => {
-            tracing::warn!(%error, exe = %exe.display(), "the recording process could not start; each process records its log alone");
+            log::warning!(
+                Category::Recording,
+                %error, exe = %exe.display(), "the recording process could not start; each process records its log alone"
+            );
             RecorderProcess::NotStarted
         }
     };
@@ -252,17 +269,28 @@ impl GuardianRecording {
         match process.exit() {
             ExitRead::Running => {}
             ExitRead::Exited(code) => {
-                tracing::warn!(pid = *pid, code, "the recording process has exited");
+                log::warning!(
+                    Category::Recording,
+                    pid = *pid,
+                    code,
+                    "the recording process has exited"
+                );
                 write_exit(log, *pid, process, code);
                 *recorder = RecorderProcess::Exited;
             }
             ExitRead::Unread(error) => {
-                tracing::warn!(pid = *pid, %error, "the recording process has exited; its code is unread");
+                log::warning!(
+                    Category::Recording,
+                    pid = *pid, %error, "the recording process has exited; its code is unread"
+                );
                 *recorder = RecorderProcess::Exited;
             }
             // Not known to have exited: judged again at the next read.
             ExitRead::WaitFailed(error) => {
-                tracing::warn!(pid = *pid, %error, "whether the recording process has exited is unread");
+                log::warning!(
+                    Category::Recording,
+                    pid = *pid, %error, "whether the recording process has exited is unread"
+                );
             }
         }
     }

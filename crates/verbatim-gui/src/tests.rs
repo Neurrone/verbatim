@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::LineKind;
 
 use crate::gui_core::{
     Act, ModalPhase, exit_chosen, exit_only_chosen, log_native_modal, native_modal_returned,
@@ -44,7 +44,7 @@ impl tracing::Subscriber for Lines {
     fn event(&self, event: &tracing::Event<'_>) {
         let mut line = Line(String::new());
         event.record(&mut line);
-        if event.metadata().target() == DEFECT_TARGET {
+        if LineKind::of(event.metadata()).0 == LineKind::Defect {
             line.0.insert_str(0, "defect: ");
         }
         self.0.lock().expect("the lines").push(line.0);

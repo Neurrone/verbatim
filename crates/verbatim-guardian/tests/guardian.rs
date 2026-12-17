@@ -28,7 +28,6 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, Request};
-use verbatim_model::DEFECT_TARGET;
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened, instance_name};
@@ -485,7 +484,7 @@ fn a_malformed_filter_is_warned_of() {
     let _ = core();
     let exe = Path::new(GUARDIAN);
     let mut guardian = Guardian::filtered(exe, &names, (&[], None), "verbatim=loud");
-    let warned = guardian.expect("a log filter does not parse");
+    let warned = guardian.expect("RUST_LOG is no log filter");
     assert!(warned.contains("verbatim=loud"), "{warned}");
     guardian.core_started();
     quit(&names);
@@ -724,7 +723,7 @@ fn a_replacing_launch_that_dies_leaves_verbatim_running() {
     let second = old.core_started();
     assert_ne!(first, second);
     assert!(
-        !old.log.iter().any(|line| line.contains(DEFECT_TARGET)),
+        !old.log.iter().any(|line| line.contains(" defect ")),
         "a defect was logged:\n{}",
         old.log.join("\n")
     );

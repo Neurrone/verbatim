@@ -21,6 +21,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use verbatim_log::{self as log, Category};
 use verbatim_process::link::RootPort;
 
 use crate::protocol::OutpostStatus;
@@ -163,7 +164,7 @@ impl ControlPlane {
         let first = pipe_handle(name, &security, true)?;
         let (started, start) = mpsc::channel();
         let (ending, ended) = mpsc::channel::<Never>();
-        tracing::info!(pipe = name, "control plane listening");
+        log::info!(Category::Control, pipe = name, "control plane listening");
         let name = name.to_owned();
         thread::Builder::new()
             .name("verbatim-control-plane".to_owned())
@@ -239,7 +240,10 @@ impl Drop for ControlPlane {
         match self.finish(DROP_BOUND) {
             Finished::Done | Finished::Gone => {}
             Finished::TimedOut => {
-                tracing::warn!(bound = ?DROP_BOUND, "the dropped control plane did not finish by its bound");
+                log::warning!(
+                    Category::Control,
+                    bound = ?DROP_BOUND, "the dropped control plane did not finish by its bound"
+                );
             }
         }
     }

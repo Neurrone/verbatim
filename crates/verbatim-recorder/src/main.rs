@@ -16,6 +16,7 @@ mod video;
 
 use std::process::ExitCode;
 
+use verbatim_log::Category;
 use verbatim_process::log;
 use verbatim_process::recording::link::RecorderCommand;
 use verbatim_process::report_error;
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
+    if let Err(error) = log::start(log::ProcessName::recorder(), None, log::Chosen::from_env()) {
         report_error!("the recording process cannot start its log: {error}");
         return ExitCode::FAILURE;
     }
@@ -58,7 +59,7 @@ fn main() -> ExitCode {
     let code = match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            tracing::error!(why, "the recording process failed");
+            verbatim_log::error!(Category::Recording, why, "the recording process failed");
             ExitCode::FAILURE
         }
     };

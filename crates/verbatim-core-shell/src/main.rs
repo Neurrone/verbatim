@@ -56,7 +56,8 @@ use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
-use verbatim_model::{DEFECT_TARGET, TraceId};
+use verbatim_log::Category;
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::Disk;
@@ -128,7 +129,7 @@ fn main() -> ExitCode {
     // writer: what its log's `process` line holds.
     let read = first::read_start(&arguments.line, &folder);
     let (settings, unread) = first::settings(&read, &folder);
-    let chosen = log::Chosen::from_env(settings.log_filter.as_deref());
+    let chosen = log::Chosen::from_settings(&settings.log_level);
     #[expect(
         unsafe_code,
         reason = "the environment is changed before any thread starts"
@@ -146,17 +147,28 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let (filter, recorder) = start_log(logs, chosen, &arguments, &read);
+    let Some(name) = arguments.log_name.clone() else {
+        report_error!(
+            "Verbatim's Core cannot start: its guardian gave it no {}",
+            log::LOG_NAME
+        );
+        end_without_detach(CoreEnd::StartFailed.code());
+    };
+    let (filter, recorder) = start_log(name, logs, chosen, (&arguments, &read));
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
-    tracing::info!(
+    verbatim_log::info!(
+        Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
         filter,
         "Verbatim's Core starting"
     );
     if let Some(error) = unread {
-        tracing::warn!(%error, "the settings file could not be read; the defaults are used");
+        verbatim_log::warning!(
+            Category::Processes,
+            %error, "the settings file could not be read; the defaults are used"
+        );
     }
     let ProcessRead::Running { created, .. } = read_process(this_process()) else {
         report_error!("Verbatim's Core cannot read its own process");
@@ -185,33 +197,24 @@ fn main() -> ExitCode {
     };
     let audio = match Audio::parse(first::variable(&read, harness::TEST_AUDIO)) {
         Ok(audio) => audio,
-        Err(error) => {
-            tracing::error!(%error, "Core cannot start");
-            report_error!("Verbatim's Core cannot start: {error}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
+        Err(error) => cannot_start(&error),
     };
     let fault = match Fault::parse(first::variable(&read, harness::TEST_FAULT)) {
         Ok(fault) => fault,
-        Err(error) => {
-            tracing::error!(%error, "Core cannot start");
-            report_error!("Verbatim's Core cannot start: {error}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
+        Err(error) => cannot_start(&error),
     };
     if arguments.extensions_off {
         // The breaker's last restart (`docs/design/guardian.md`, section 8):
         // the rewrite has no extension host yet, so there is nothing to
         // leave off.
-        tracing::warn!("started without extensions, the restart breaker's last restart");
+        verbatim_log::warning!(
+            Category::Processes,
+            "started without extensions, the restart breaker's last restart"
+        );
     }
     let pipe = match harness::control_pipe(first::variable(&read, harness::CONTROL_PIPE)) {
         Ok(pipe) => pipe,
-        Err(error) => {
-            tracing::error!(%error, "Core cannot start");
-            report_error!("Verbatim's Core cannot start: {error}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
+        Err(error) => cannot_start(&error),
     };
     let record = sound_file(&arguments.recording);
     let ready = ReadyEvent::parse(first::variable(&read, harness::READY_EVENT));
@@ -237,7 +240,7 @@ fn main() -> ExitCode {
             core_unstarted(ran, &pipe)
         });
     if let Err(error) = core {
-        tracing::error!(%error, "Core's thread could not start");
+        verbatim_log::error!(Category::Processes, %error, "Core's thread could not start");
         end_without_detach(CoreEnd::Defect.code());
     }
     // The main thread's one wait, before it is the GUI thread: it ends as
@@ -255,7 +258,10 @@ fn main() -> ExitCode {
         // wxWidgets failing to start fails Verbatim's start, with no
         // restart (`docs/design/containment.md`, section 1.4).
         Err(error) => {
-            tracing::error!(%error, "Verbatim's GUI could not start; the process ends");
+            verbatim_log::error!(
+                Category::Processes,
+                %error, "Verbatim's GUI could not start; the process ends"
+            );
             report_error!("Verbatim's GUI could not start: {error}");
             end_without_detach(CoreEnd::StartFailed.code());
         }
@@ -285,14 +291,13 @@ fn ignored(read: &CoreStart<Vec<u8>>, recorder: &'static Recorder) -> IgnoredPro
     match verbatim_core_shell_logic::start::ignored_pids(read) {
         Ok(pids) => {
             let ignored = hold_ignored(&pids, recorder);
-            tracing::info!(named = ?pids, held = ?ignored.pids(), "the processes to ignore, held");
+            verbatim_log::info!(
+                Category::Processes,
+                named = ?pids, held = ?ignored.pids(), "the processes to ignore, held"
+            );
             ignored
         }
-        Err(error) => {
-            tracing::error!(%error, "Core cannot start");
-            report_error!("Verbatim's Core cannot start: {error}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
+        Err(error) => cannot_start(&error),
     }
 }
 
@@ -311,12 +316,18 @@ fn core_unstarted(
         // a start that failed, so that the harness's ready wait sees it
         // (`docs/design/guardian.md`).
         Ok(Err(Unstarted::ControlPipe(error))) => {
-            tracing::error!(%error, pipe, "Core could not serve its control pipe; the process ends");
+            verbatim_log::error!(
+                Category::Processes,
+                %error, pipe, "Core could not serve its control pipe; the process ends"
+            );
             report_error!("Core could not serve its control pipe {pipe}: {error}");
             end_without_detach(CoreEnd::StartFailed.code());
         }
         Ok(Err(Unstarted::Other(error))) => {
-            tracing::error!(target: DEFECT_TARGET, %error, "Core could not start; the process ends");
+            verbatim_log::defect!(
+                Category::Processes,
+                %error, "Core could not start; the process ends"
+            );
             report_error!("Core could not start: {error}");
             end_without_detach(CoreEnd::Defect.code());
         }
@@ -349,6 +360,9 @@ struct Arguments {
     line: Vec<OsString>,
     /// `--guardian`, and its value.
     guardian: GuardianArgument,
+    /// `--log-name`, Core's name in the log; none when it is missing or no
+    /// name.
+    log_name: Option<log::ProcessName>,
     /// `--extensions-off`.
     extensions_off: bool,
     /// Whether this generation records, from `--recording`,
@@ -409,6 +423,11 @@ impl Arguments {
                         None => GuardianArgument::NoValue,
                     };
                 }
+                Some(log::LOG_NAME) => {
+                    parsed.log_name = arguments
+                        .next()
+                        .and_then(|value| log::ProcessName::parse(value.to_str()?));
+                }
                 Some("--extensions-off") => parsed.extensions_off = true,
                 Some(_) | None => {
                     report_error!("Verbatim's Core passes over the argument {argument:?}");
@@ -419,22 +438,31 @@ impl Arguments {
     }
 }
 
-/// Starts Core's log, then its recorder, whose `process` line holds `read`:
-/// the log's filter, as text, and the recorder.
+/// Ends Core before it has started, for `error`, which its log and its
+/// standard error say.
+fn cannot_start(error: &dyn std::fmt::Display) -> ! {
+    verbatim_log::error!(Category::Processes, %error, "Core cannot start");
+    report_error!("Verbatim's Core cannot start: {error}");
+    end_without_detach(CoreEnd::StartFailed.code())
+}
+
+/// Starts Core's log, whose lines name it `name`, then its recorder, whose
+/// `process` line holds `read`: the log's filter, as text, and the recorder.
 fn start_log(
+    name: log::ProcessName,
     logs: LogFolder,
     chosen: log::Chosen,
-    arguments: &Arguments,
-    read: &CoreStart<Vec<u8>>,
+    (arguments, read): (&Arguments, &CoreStart<Vec<u8>>),
 ) -> (String, &'static Recorder) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
-    if let Err(error) = log::start(Some(logs), chosen) {
+    if let Err(error) = log::start(name, Some(logs), chosen) {
         report_error!("Verbatim's Core cannot start: {error}");
         end_without_detach(CoreEnd::StartFailed.code());
     }
     if unmade {
-        tracing::warn!(
+        verbatim_log::warning!(
+            Category::Processes,
             "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
         );
     }

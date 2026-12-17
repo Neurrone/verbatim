@@ -41,13 +41,14 @@ pub use start::{Line, Logged};
 
 use std::convert::Infallible;
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCondition, IUIAutomationTextPattern, IUIAutomationTextRange,
     IUIAutomationTreeWalker,
 };
 
 use verbatim_ia2::Accessible;
-use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{Apis, CallbackApis};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, IdRequest, InMta, Uia};
@@ -299,7 +300,7 @@ fn code<T>(made: Call<T>) -> Result<Result<T, i32>, Infallible> {
 /// is above this API, so a refused one is never made here.
 fn failed(error: CallError) -> i32 {
     error.code().unwrap_or_else(|| {
-        tracing::error!(target: DEFECT_TARGET, %error, "a wrapper's error has no code");
+        log::defect!(Category::General, %error, "a wrapper's error has no code");
         0
     })
 }

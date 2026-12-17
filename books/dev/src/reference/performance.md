@@ -127,7 +127,7 @@ A trace is cancelled when the outpost handles its entry and publishes
 nothing. The ledger counts completed traces only.
 
 - A cancelled trace's calls, and calls made after an entry's last
-  publish, are logged at debug level on the worker's "handled" line (the
+  publish, are logged on the worker's "handled" line (the
   `unpublished` field), never added to the next entry's count.
 - A request Core stopped waiting for has its late answer dropped by
   number, and its counts with it.

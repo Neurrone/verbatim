@@ -164,7 +164,7 @@ fn a_sender_with_no_runtime_id_is_not_heard() {
             crate::scripted::logged(|| delivered(&mut platform, kind, focus).is_some());
         assert!(!heard, "{none:?}");
         assert!(
-            !lines.iter().any(|(defect, _)| *defect),
+            !lines.contains(&verbatim_log::LineKind::Defect),
             "{none:?}: {lines:?}"
         );
     }

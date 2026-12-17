@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
+use verbatim_log::{self as log, Category};
 use verbatim_speech::{SettingId, SettingValue, SpeechSettingsHost};
 
 use crate::bridge::{GuiThread, ffi};
@@ -168,7 +169,7 @@ impl Pages {
         let change = self.speech.borrow_mut().sent(id, &value);
         if let Err(error) = self.host.set_setting(id, value, change) {
             self.speech.borrow_mut().unsent(change);
-            tracing::warn!(%error, setting = %id, "could not apply a setting");
+            log::warning!(Category::Gui, %error, setting = %id, "could not apply a setting");
         }
     }
 
@@ -199,7 +200,7 @@ impl Pages {
     /// message box over the dialog, which stays open with its changes.
     pub(crate) fn commit_settings(&self) -> ffi::SettingsCommit {
         if let Err(error) = self.host.commit() {
-            tracing::warn!(%error, "could not save the settings");
+            log::warning!(Category::Gui, %error, "could not save the settings");
         }
         let mut commit = ffi::SettingsCommit {
             error: String::new(),
@@ -208,7 +209,7 @@ impl Pages {
         if let Some(theme) = self.theme.borrow_mut().as_mut()
             && let Err(failures) = theme.apply()
         {
-            tracing::warn!(failures, "could not save the theme settings");
+            log::warning!(Category::Gui, failures, "could not save the theme settings");
             commit = ffi::SettingsCommit {
                 error: failures,
                 error_title: theme.error_title(),
@@ -401,7 +402,10 @@ impl Pages {
     ) {
         self.switching.set(false);
         if let Err(error) = outcome {
-            tracing::warn!(%error, synthesizer = name, "failed to switch synthesizer; keeping the current one");
+            log::warning!(
+                Category::Gui,
+                %error, synthesizer = name, "failed to switch synthesizer; keeping the current one"
+            );
         }
         let outcome = settings::switch_outcome(name, outcome);
         self.gui.synthesizer_switched(&outcome);

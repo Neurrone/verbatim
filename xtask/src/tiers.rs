@@ -66,6 +66,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         Tier::Vocabulary,
         &[
             "verbatim-model",
+            "verbatim-log",
             "verbatim-protocol",
             "verbatim-windows-calls",
             "verbatim-recording-line",

@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
+
 use std::{fs, io};
+use verbatim_log::Level;
 
 use super::REMOTE_ENV;
 
@@ -25,9 +27,9 @@ pub struct Images {
     pub(super) own_windows: &'static str,
     /// Its packages, built beside [`SHARED_PACKAGES`].
     pub packages: &'static [&'static str],
-    /// The tracing filter it logs with unless [`RUST_LOG_ENV`](super::RUST_LOG_ENV) says
+    /// The level it logs at unless [`RUST_LOG_ENV`](super::RUST_LOG_ENV) says
     /// otherwise.
-    pub(super) filter: &'static str,
+    pub(super) level: Level,
     /// How long a wait for its speech or its idle report may last: a bound
     /// on a hang, chosen by the reader (`docs/design/live-focus.md`,
     /// section 13.8).
@@ -44,8 +46,8 @@ pub(super) const REWRITE_OUTPOST: &str = "verbatim-outpost-rewrite.exe";
 /// The rewrite: the guardian, which starts Core in its generation job,
 /// and Core's outposts and listener, under Core. Core counts as one of the
 /// guardian's children, so it must exit with code 0 before the guardian
-/// does. The readers log at info: their debug directives are not yet
-/// chosen (`docs/design/logging-latency.md`, 3.6).
+/// does. It logs its gestures, what it speaks and its latency lines
+/// (`docs/design/logging-latency.md`, 3.4).
 pub const REWRITE: Images = Images {
     launched: "verbatim-guardian.exe",
     children: &[REWRITE_CORE, REWRITE_OUTPOST, REWRITE_LISTENER],
@@ -57,7 +59,7 @@ pub const REWRITE: Images = Images {
         "verbatim-reader-windows",
         "verbatim-recorder",
     ],
-    filter: "info",
+    level: Level::InputOutput,
     bound: crate::speech::REWRITE_BOUND,
 };
 

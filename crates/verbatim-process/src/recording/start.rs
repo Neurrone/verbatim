@@ -8,6 +8,7 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::Path;
 
 use crate::run::{ProcessRead, read_process, this_process};
+use verbatim_log::{self as log, Category};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
@@ -59,7 +60,7 @@ pub struct Starting {
 /// Creates the first segment of `id`'s log in `folder`, then starts and
 /// installs the recorder over it, and hands it out. A process whose
 /// recorder cannot start runs unrecorded with `Recorder::off()` installed,
-/// and logs why: at warn, or as a defect when the first segment's name
+/// and logs why: as a warning, or as a defect when the first segment's name
 /// exists already, which only a naming defect makes (limit 21).
 #[must_use]
 pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) -> &'static Recorder {
@@ -71,15 +72,15 @@ pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) -> &'st
     match segment::create_new(&path) {
         Ok(first) => start_over(first, names, build, starting),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            tracing::error!(
-                target: verbatim_model::DEFECT_TARGET,
+            log::defect!(
+                Category::Recording,
                 path = %path.display(),
                 "this process's first segment exists already; it runs unrecorded"
             );
             install_off()
         }
         Err(error) => {
-            tracing::warn!(path = %path.display(), %error,
+            log::warning!(Category::Recording, path = %path.display(), %error,
                 "this process's first segment could not be created; it runs unrecorded");
             install_off()
         }
@@ -109,7 +110,10 @@ pub fn start_over(
         Ok(begun) => begun,
         Err(why) => {
             if let Err(error) = first.delete() {
-                tracing::warn!(%error, "an unused first segment could not be deleted");
+                log::warning!(
+                    Category::Recording,
+                    %error, "an unused first segment could not be deleted"
+                );
             }
             return unrecorded(&why);
         }
@@ -142,7 +146,8 @@ pub fn start_over(
 /// Logs why this process's recording cannot start, and installs
 /// `Recorder::off()`.
 fn unrecorded(why: &str) -> &'static Recorder {
-    tracing::warn!(
+    log::warning!(
+        Category::Recording,
         why,
         "this process's recording cannot start; it runs unrecorded"
     );
@@ -159,8 +164,8 @@ fn installed(recorder: Recorder) -> &'static Recorder {
     match recorder::install(recorder) {
         Ok(recorder) => recorder,
         Err((first, _refused)) => {
-            tracing::error!(
-                target: verbatim_model::DEFECT_TARGET,
+            log::defect!(
+                Category::Recording,
                 "a second recorder was started in one process"
             );
             first

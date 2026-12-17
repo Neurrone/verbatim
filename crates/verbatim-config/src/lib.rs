@@ -35,6 +35,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+pub use verbatim_log::{Level, LevelSetting};
 pub use verbatim_model::{KeyboardLayout, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys};
 
 mod package;
@@ -178,8 +179,8 @@ pub struct Settings {
     /// Requested UI and speech language, a BCP 47 tag such as `de`; `None`
     /// is embedded English.
     pub locale: Option<String>,
-    /// Tracing filter override, same syntax as `RUST_LOG`.
-    pub log_filter: Option<String>,
+    /// How much is logged, a [`Level`](verbatim_log::Level)'s name.
+    pub log_level: LevelSetting,
     /// The Verbatim modifier keys.
     pub verbatim_keys: VerbatimKeys,
     /// The active keyboard layout.
@@ -444,6 +445,41 @@ mod tests {
             ConfigStore::load(&root).expect("reloads").settings(),
             store.settings()
         );
+    }
+
+    /// A level is stored by its name, one that names none survives a save
+    /// for Core to warn of, and a file holding the old `log_filter` loads
+    /// as one without it, the key gone at the next save.
+    #[test]
+    fn the_log_level_is_read_by_name_and_an_old_filter_is_ignored() {
+        let root = temp_root("log-level");
+        let file = root.join(ConfigStore::SETTINGS_FILE);
+        for (text, setting, kept) in [
+            (
+                "log_level = \"input_output\"\n",
+                LevelSetting::Known(Level::InputOutput),
+                "input_output",
+            ),
+            (
+                "log_level = \"loud\"\n",
+                LevelSetting::Unknown("loud".to_owned()),
+                "loud",
+            ),
+            (
+                "log_filter = \"verbatim=trace\"\n",
+                LevelSetting::Known(Level::Info),
+                "info",
+            ),
+        ] {
+            fs::write(&file, text).expect("writes");
+            let store = ConfigStore::load(&root).expect("loads");
+            assert_eq!(store.settings().log_level, setting, "{text}");
+            store.save_settings().expect("saves settings");
+            let saved = fs::read_to_string(&file).expect("reads the file");
+            let saved: toml::Table = saved.parse().expect("the file is TOML");
+            assert_eq!(saved["log_level"], toml::Value::String(kept.to_owned()));
+            assert!(!saved.contains_key("log_filter"), "{saved}");
+        }
     }
 
     #[test]

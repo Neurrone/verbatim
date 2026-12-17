@@ -50,7 +50,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
-use tracing::warn;
+use verbatim_log::{self as log, Category};
 use verbatim_model::{
     Backend, NormalizedEvent, Pid, TraceId, UtteranceEnding, UtteranceId, WindowFacts,
 };
@@ -67,7 +67,7 @@ pub(crate) use session::negotiate_protocol_version;
 use session::run_session;
 
 /// Depth of the per-connection outbound queue. A subscriber whose queue is
-/// full when a broadcast arrives is disconnected (with a `tracing::warn`)
+/// full when a broadcast arrives is disconnected (with a warning)
 /// rather than backing up or silently missing frames; replies are also sent through this queue but are never
 /// dropped by application logic (only if the connection is already gone).
 pub(crate) const OUTBOUND_QUEUE_DEPTH: usize = 256;
@@ -231,7 +231,8 @@ fn run_writer<W: Write>(mut writer: W, outbound_rx: &Receiver<Frame>, conn_id: C
     let mut frames = 0u64;
     while let Ok(frame) = outbound_rx.recv() {
         if let Err(error) = write_message(&mut writer, &frame) {
-            warn!(
+            log::handled!(
+                Category::Control,
                 conn_id,
                 %error,
                 "control-plane write failed; closing this connection's writer"
@@ -243,7 +244,12 @@ fn run_writer<W: Write>(mut writer: W, outbound_rx: &Receiver<Frame>, conn_id: C
     // One line per connection close: with the agent relay logging its own
     // per-direction totals, this count is the server-side half of the
     // correlation that attributes any future frame loss to a layer.
-    tracing::info!(conn_id, frames, "control-plane connection writer finished");
+    log::debug!(
+        Category::Control,
+        conn_id,
+        frames,
+        "control-plane connection writer finished"
+    );
 }
 
 /// Accepts connections until `shutdown` is set, spawning a reader and
@@ -265,7 +271,10 @@ fn accept_loop(
         let raw = match created {
             Ok(raw) => raw,
             Err(error) => {
-                warn!(%error, "failed to create a control-plane pipe instance; accept loop stopping");
+                log::warning!(
+                    Category::Control,
+                    %error, "failed to create a control-plane pipe instance; accept loop stopping"
+                );
                 break;
             }
         };
@@ -276,7 +285,10 @@ fn accept_loop(
             // while the connect was being cancelled.
             Ok(Connected::Shutdown) => break,
             Err(error) => {
-                warn!(%error, "a control-plane pipe instance failed to connect; trying a new one");
+                log::warning!(
+                    Category::Control,
+                    %error, "a control-plane pipe instance failed to connect; trying a new one"
+                );
                 continue;
             }
         }
@@ -296,7 +308,10 @@ fn accept_loop(
             (Arc::clone(registry), Arc::clone(history)),
             connections,
         ) {
-            warn!(conn_id, %error, "a control-plane connection's threads did not start");
+            log::warning!(
+                Category::Control,
+                conn_id, %error, "a control-plane connection's threads did not start"
+            );
         }
     }
 }
@@ -326,7 +341,10 @@ impl ShutdownEvent {
     fn set(&self) {
         // SAFETY: the event is valid while `self` owns it.
         if let Err(error) = unsafe { SetEvent(self.raw()) } {
-            warn!(%error, "failed to set the control-plane shutdown event");
+            log::warning!(
+                Category::Control,
+                %error, "failed to set the control-plane shutdown event"
+            );
         }
     }
 
@@ -504,7 +522,8 @@ impl ControlServer {
             if let Some(frames) = history.as_mut() {
                 frames.push(frame.clone());
                 if frames.len() >= STARTUP_HISTORY_LIMIT {
-                    tracing::debug!(
+                    log::debug!(
+                        Category::Control,
                         "the startup speech history is full with no subscriber; it is no longer kept"
                     );
                     *history = None;
@@ -523,7 +542,8 @@ impl ControlServer {
                 // that cannot keep up is disconnected, so it sees the stream
                 // end, rather than silently missing frames.
                 Err(TrySendError::Full(_)) => {
-                    warn!(
+                    log::handled!(
+                        Category::Control,
                         conn_id,
                         "control-plane client is not keeping up; disconnecting it"
                     );
@@ -544,7 +564,8 @@ impl ControlServer {
                 // test harness once heard nothing for a whole scenario while
                 // speech demonstrably flowed. Prune it and say so.
                 Err(TrySendError::Disconnected(_)) => {
-                    warn!(
+                    log::handled!(
+                        Category::Control,
                         conn_id,
                         "control-plane connection has a dead writer; dropping it from broadcasts"
                     );

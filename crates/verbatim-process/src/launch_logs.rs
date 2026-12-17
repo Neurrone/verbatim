@@ -4,6 +4,7 @@ use std::fs;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use verbatim_log::Category;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -12,7 +13,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::core::PCWSTR;
 
 use crate::launch::close_handle;
-use crate::log;
+use crate::log::{self, ProcessName};
 
 /// How many Verbatim launches keep their log directories: this one and the
 /// newest earlier ones.
@@ -72,19 +73,22 @@ pub fn make_launch_logs(exe_dir: &Path) -> std::io::Result<PathBuf> {
 /// redirected into, returning an append-mode handle, not yet inheritable,
 /// or `None`
 /// if the logs directory or file could not be created, since logging is
-/// diagnostics and must never fail a spawn. `file_stem` names the file
+/// diagnostics and must never fail a spawn. `name` names the file
 /// inside this launch's log folder ([`log::launch_folder`]): the one the
 /// guardian made, none when it could not, and for a process with no
 /// guardian [`launch_log_dir`], where the end-to-end harness reads it.
 /// Append mode so a crashed child's log and its replacement's both survive
 /// in one file.
-pub(super) fn child_log_handle(exe_path: &Path, file_stem: &str) -> Option<HANDLE> {
+pub(super) fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<HANDLE> {
     let dir = log::launch_folder(exe_path.parent()?)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
-        tracing::warn!(%error, "could not create the child logs directory");
+        verbatim_log::warning!(
+            Category::General,
+            %error, "could not create the child logs directory"
+        );
         return None;
     }
-    let path = dir.join(format!("{file_stem}.log"));
+    let path = dir.join(format!("{}.log", name.as_str()));
     let wide: Vec<u16> = path
         .as_os_str()
         .encode_wide()
@@ -112,7 +116,7 @@ pub(super) fn child_log_handle(exe_path: &Path, file_stem: &str) -> Option<HANDL
             None
         }
         Err(error) => {
-            tracing::warn!(%error, "could not open a child log file");
+            verbatim_log::warning!(Category::General, %error, "could not open a child log file");
             None
         }
     }

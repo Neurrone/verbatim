@@ -48,11 +48,11 @@
 //! `addLocalEventHandlerGroupToElement` and
 //! `removeLocalEventHandlerGroupFromElement`). An element that already has
 //! the chosen group, the same element by `CompareElements`, keeps it, and no
-//! call is made for it. Every move is logged at debug level, with the
+//! call is made for it. Every move is logged as routine detail, with the
 //! elements it moves from and to, by runtime id, or, when a newer move of
 //! the same registration queued behind it makes it unneeded, that it was
 //! skipped and for which move; and each call a move or a close makes with
-//! its result and the time it took, at warn level when that passed UIA's
+//! its result and the time it took, as handled when that passed UIA's
 //! connection timeout ([`crate::UIA_CONNECTION_TIMEOUT`]) or when a removal
 //! failed, whatever its time, since what it leaves live goes on
 //! delivering.

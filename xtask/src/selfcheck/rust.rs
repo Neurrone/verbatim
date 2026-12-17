@@ -3,7 +3,7 @@
 use super::prose::{
     Reads, catch_all_error_arm, doomed_cited, doomed_detail, prose_hits, string_fragments,
 };
-use super::{Corpus, DEFAULTS, DEFECT_HELPER, DEFECT_TARGETS, MANIFEST, Pattern};
+use super::{Corpus, DEFAULTS, DEFECT_DECISION, DEFECT_HELPER, MANIFEST, Pattern};
 use crate::{docs, waits};
 
 /// What a line of Rust is, for [`rust_line`].
@@ -136,16 +136,18 @@ fn names_lints<'a>(code: &str, denied: &'a [String]) -> Vec<&'a str> {
         .collect()
 }
 
-/// Whether `code`, stripped of comments and strings, calls or defines a
-/// function whose name starts with `defect`, such as `defect(` or
-/// `defect_holding(`: the name is not the end of a longer one, and an
-/// opening bracket follows it.
+/// Whether `code`, stripped of comments and strings, calls `defect!`, or
+/// calls or defines a function whose name starts with `defect`, such as
+/// `defect(` or `defect_holding(`: the name is not the end of a longer one,
+/// and an opening bracket follows it.
 fn calls_defect(code: &str) -> bool {
     let in_name = |character: char| character.is_alphanumeric() || character == '_';
     code.match_indices(DEFECT_HELPER).any(|(at, _)| {
         let rest = &code[at..];
-        !code[..at].chars().next_back().is_some_and(in_name)
-            && rest.trim_start_matches(in_name).starts_with('(')
+        !code[..at].chars().next_back().is_some_and(in_name) && {
+            let after = rest.trim_start_matches(in_name);
+            after.starts_with('(') || after.starts_with("!(")
+        }
     })
 }
 
@@ -258,10 +260,7 @@ pub(super) fn rust_line(
         }
     }
     let import = bare.trim_start().starts_with("use ") || bare.trim_start().starts_with("pub use ");
-    if !in_test
-        && !import
-        && (DEFECT_TARGETS.iter().any(|target| code.contains(target)) || calls_defect(&bare))
-    {
+    if !in_test && !import && (bare.contains(DEFECT_DECISION) || calls_defect(&bare)) {
         hits.push((
             Pattern::DefectLog,
             "answer whether a plain type could make this path impossible, so that no log is needed"

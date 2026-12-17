@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
-use tracing::{info, warn};
 use verbatim_audio::{PcmFormat, SpeechLane};
+use verbatim_log::{self as log, Category};
 use verbatim_model::UtteranceId;
 
 use super::control::QueueEvent;
@@ -125,7 +125,10 @@ impl SynthThread {
                 }
                 SynthCommand::SetSetting { id, value, change } => {
                     if let Err(error) = self.driver.set_setting(&id, value) {
-                        warn!(target: "verbatim::speech", %id, %error, "applying setting failed");
+                        log::warning!(
+                            Category::Synthesizers,
+                            %id, %error, "applying setting failed"
+                        );
                     }
                     self.applied = change;
                     self.answer();
@@ -134,7 +137,10 @@ impl SynthThread {
                 SynthCommand::Revert => {
                     for (id, value) in self.committed.clone() {
                         if let Err(error) = self.driver.set_setting(&id, value) {
-                            warn!(target: "verbatim::speech", %id, %error, "restoring setting failed");
+                            log::warning!(
+                                Category::Synthesizers,
+                                %id, %error, "restoring setting failed"
+                            );
                         }
                     }
                     self.answer();
@@ -216,10 +222,10 @@ fn start_first_available(
         match start_synth(registry, &id, settings) {
             Ok(driver) => {
                 if failures.is_empty() {
-                    info!(target: "verbatim::speech", synth = %id, "synthesizer started");
+                    log::info!(Category::Synthesizers, synth = %id, "synthesizer started");
                 } else {
-                    warn!(
-                        target: "verbatim::speech",
+                    log::warning!(
+                        Category::Synthesizers,
                         synth = %id,
                         configured = %preferred,
                         "the configured synthesizer could not start; fell back"
@@ -228,7 +234,10 @@ fn start_first_available(
                 return Ok(driver);
             }
             Err(error) => {
-                warn!(target: "verbatim::speech", synth = %id, %error, "synthesizer could not start");
+                log::warning!(
+                    Category::Synthesizers,
+                    synth = %id, %error, "synthesizer could not start"
+                );
                 failures.push(format!("{id}: {error}"));
             }
         }
@@ -265,8 +274,8 @@ fn apply_saved_settings(driver: &mut dyn SynthDriver, saved: &[(SettingId, Setti
         let applied = crate::host::validate(std::iter::once(&descriptor), id, value)
             .and_then(|()| driver.set_setting(id, value.clone()));
         if let Err(error) = applied {
-            warn!(
-                target: "verbatim::speech",
+            log::warning!(
+                Category::Synthesizers,
                 synth = %driver.id(),
                 setting = %id,
                 %error,
@@ -364,7 +373,7 @@ fn run_job(
     match result {
         Ok(()) => sink.lane.finish(utterance),
         Err(error) => {
-            warn!(target: "verbatim::speech", %utterance, %error, "synthesis failed");
+            log::warning!(Category::Synthesizers, %utterance, %error, "synthesis failed");
             sink.lane.fail(utterance, error.to_string());
         }
     }
@@ -411,7 +420,7 @@ static PITCH: std::sync::LazyLock<SettingId> = std::sync::LazyLock::new(|| Setti
 /// uses.
 fn set_pitch(driver: &mut dyn SynthDriver, pitch: i32) {
     if let Err(error) = driver.set_setting(&PITCH, SettingValue::Number(pitch.clamp(0, 100))) {
-        warn!(target: "verbatim::speech", %error, "changing pitch for a capital failed");
+        log::warning!(Category::Synthesizers, %error, "changing pitch for a capital failed");
     }
 }
 
@@ -477,7 +486,10 @@ impl SynthSink for PipelineSink<'_> {
         if let Some(cue) = self.sounds.get(index)
             && let Err(error) = self.lane.sound(self.utterance, &cue.sound, cue.gain)
         {
-            warn!(target: "verbatim::speech", utterance = %self.utterance, %error, "placing a sound failed");
+            log::warning!(
+                Category::Synthesizers,
+                utterance = %self.utterance, %error, "placing a sound failed"
+            );
         }
     }
 

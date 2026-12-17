@@ -22,7 +22,7 @@ use std::sync::mpsc;
 
 use crate::Charge;
 use crate::{CallbackCalls, Live, System};
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
 use verbatim_reader_rules_rewrite::event::Listened;
 use verbatim_reader_rules_rewrite::platform::UnopenedElement;
@@ -160,7 +160,7 @@ where
         let mta = match Mta::join() {
             Ok(mta) => mta,
             Err(error) => {
-                tracing::error!(target: DEFECT_TARGET, %error,
+                log::defect!(Category::Events, %error,
                     "a UI Automation callback's thread could not join the apartment");
                 return;
             }
@@ -306,8 +306,10 @@ impl<S: Registers> Registering<S> {
         let work = move |may_block: &MayBlock| {
             SERVED.with_borrow_mut(|registrars| {
                 let Some(Served { registrar, api }) = registrars.get_mut(&id) else {
-                    tracing::error!(target: DEFECT_TARGET,
-                        "a reader's ask reached the registration thread outside its registrations' life; it is kept");
+                    log::defect!(
+                        Category::Events,
+                        "a reader's ask reached the registration thread outside its registrations' life; it is kept"
+                    );
                     std::mem::forget(stamped);
                     return;
                 };
@@ -316,7 +318,7 @@ impl<S: Registers> Registering<S> {
         };
         if let Err(error) = verbatim_uia::Registration::run_queued(Box::new(work)) {
             // The thread ends only at the process's end.
-            tracing::error!(target: DEFECT_TARGET, %error,
+            log::defect!(Category::Events, %error,
                 "the registration thread ended before the reader's end; the ask is kept");
         }
     }
@@ -333,8 +335,10 @@ impl<S: Registers> Registering<S> {
                 registrar.end(&mut api);
                 crate::reader::platform::end_api(api).leave();
             } else {
-                tracing::error!(target: DEFECT_TARGET,
-                    "a reader's registrations were ended twice on the registration thread");
+                log::defect!(
+                    Category::Events,
+                    "a reader's registrations were ended twice on the registration thread"
+                );
             }
             let _ = ended.send(());
         };
@@ -342,7 +346,7 @@ impl<S: Registers> Registering<S> {
             Ok(()) => {
                 let _ = waited.recv();
             }
-            Err(error) => tracing::error!(target: DEFECT_TARGET, %error,
+            Err(error) => log::defect!(Category::Events, %error,
                 "the registration thread ended before the reader's end"),
         }
     }
@@ -414,8 +418,10 @@ impl Hooks {
                     // Each event arrives from the loop, never inside
                     // another's handling or a hook's setting.
                     let Ok(mut api) = api.try_borrow_mut() else {
-                        tracing::error!(target: DEFECT_TARGET,
-                            "a WinEvent arrived while the hook thread's reads were in use; it is dropped");
+                        log::defect!(
+                            Category::Events,
+                            "a WinEvent arrived while the hook thread's reads were in use; it is dropped"
+                        );
                         return;
                     };
                     if let Some(tell) = hooked_tell(&mut *api, callback) {

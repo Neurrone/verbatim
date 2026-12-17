@@ -14,6 +14,7 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Instant;
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CancelWaitableTimer, CreateEventW,
@@ -83,7 +84,7 @@ impl Alarm {
                 false,
             )
         } {
-            tracing::warn!(%error, "an alarm's timer could not be set");
+            log::warning!(Category::General, %error, "an alarm's timer could not be set");
         }
     }
 

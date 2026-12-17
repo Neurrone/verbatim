@@ -124,7 +124,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
 
 /// A runtime id is read by a call of its own, which UI Automation answers
 /// live: one that failed, or whose element has gone, is no identity, the
-/// rest of the read as read, and a failure is logged once, at debug.
+/// rest of the read as read, and a failure is logged once, as handled.
 #[test]
 fn a_runtime_id_whose_call_failed_is_no_identity() {
     let cases = [
@@ -190,7 +190,7 @@ fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
 }
 
 /// A property whose call failed is sent as failed, with its kind, logged
-/// once at debug where the read takes it; the rest of the read is sent as
+/// once as handled where the read takes it; the rest of the read is sent as
 /// read.
 #[test]
 fn a_failed_property_is_sent_failed_and_logged_once() {
@@ -208,7 +208,7 @@ fn a_failed_property_is_sent_failed_and_logged_once() {
         format!("{:?}", read.values),
         r#"PropertyReads([PropertyRead { id: Name, value: Err(TimedOut) }, PropertyRead { id: Description, value: Ok(Some(Text("ripe"))) }])"#
     );
-    assert_eq!(lines, [(false, tracing::Level::DEBUG)]);
+    assert_eq!(lines, [verbatim_log::LineKind::DebugWarning]);
 }
 
 /// A gone object fails the whole read as not there, logging nothing; a

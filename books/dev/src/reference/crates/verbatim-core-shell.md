@@ -30,8 +30,8 @@ before any thread runs.
 - The main thread hands the run's clock on (`clock::hand_on`); reads
   `settings.toml` once and writes nothing, a file that cannot be read
   giving the defaults with a warning; chooses the log filter, `RUST_LOG`,
-  else `settings.toml`'s `log_filter`, else `info`, a filter that does not
-  parse passed over with a warning, and puts it in `RUST_LOG` for every
+  else the filter of `settings.toml`'s `log_level`, a filter that does not
+  parse, or a level of no name, passed over with a warning, and puts it in `RUST_LOG` for every
   child to inherit; parses the launch's log folder the guardian handed in
   `VERBATIM_LOG_FOLDER`, a missing or malformed value ending the start with
   `StartFailed`'s code; starts the log's writer last
@@ -129,7 +129,7 @@ before any thread runs.
   generation, or a watched program's run, to Core's inbox and nothing else.
 
 A panic on any of the shell's threads ends the process with a reader's
-panic code, after a line on the defect target. A failed wait of Core's
+panic code, after a defect's line. A failed wait of Core's
 port, or of the shell I/O thread's, which posts its error to Core's inbox
 and so fails Core's wait, ends it the same way with the `Defect` code: the
 restart path of `docs/design/guardian.md`.
@@ -232,12 +232,12 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   and its process, or `Gone`.
 - `Log(traced, decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
-  section 3.4 (`Decision::severity`), with the trace it is about as `trace=`, or
+  section 3.4 (`Decision::severity`), with the trace it is about, or
   none for a decision out of any job's turn.
-- `Ready`: logged at info, and the harness's ready event set, when it
+- `Ready`: logged as information, and the harness's ready event set, when it
   named one.
 - `OutpostEnded`: posted once to the control plane, which writes it to
-  its event subscribers; `Decision::Exited` logs the exit at info.
+  its event subscribers; `Decision::Exited` logs the exit.
 - `Answer`: given, which posts the reply to the control plane.
   `AnswerAfterSpeech`: given once the speech queue has taken everything
   posted before it (`SpeechManager::after_queued`), so on a speech
@@ -257,16 +257,16 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   post to the speech queue's port. Their marks and endings come back as
   `SpeechProgress`; an id the pipeline minted itself, at 2^63 and above,
   is no utterance of Core's and is not told.
-- `Profiles`: logged at debug; today's pipeline speaks under the settings
+- `Profiles`: logged as routine detail; today's pipeline speaks under the settings
   it started with.
-- `SendKeys`, `Press`: logged on the defect target. No key is held or
+- `SendKeys`, `Press`: logged as a defect, without the keys. No key is held or
   deferred until Core publishes a hook view, with live focus, and no
   command presses a chord yet.
 - `Work`: answered inline through `Work::ask`, whose `Asked` pairs each
   kind with its own `WorkAnswer`, so no work can be answered with another
   kind's answer or number: the acceptance facts, the foreground window and
   the focus window are read with calls to Windows on window handles alone;
-  every other kind is logged on the defect target and answered
+  every other kind is logged as a defect and answered
   `not_built`, which Core's job takes as `WorkFailed::NotBuilt`, apart
   from a real failure. `AbandonWork` does nothing, since every work is
   answered at once.
@@ -289,7 +289,7 @@ first utterance said. The ledger keeps at most 256 live records, the
 oldest leaving unwritten past that. The line is formatted outside the
 lock.
 
-One line per trace, at info on `verbatim::latency` with `trace=`, when
+One line per trace, written by `latency!` with its trace, when
 the device's clock passes the first frame, or, with no clock, when the
 device takes it, or when the utterance ends first; an utterance that ends
 before its first frame writes none. Its opening sentence gives the total,
@@ -420,11 +420,11 @@ shell reads the exit code through its recorded process calls,
 by its id while the table's handle keeps that id from reuse and reads its
 code, so that the replay answers the read where the shell made it, and
 parses it once (`ExitRead::end`, `ChildEnd::parse`); a code Windows
-will not give is logged on the defect target and stepped as
+will not give is logged as a defect and stepped as
 `ChildEnd::Unread`, so the reducer is never left to its own bound; and an end that is
 a defect of Verbatim's own (`Malformed`, `Defect`, `Panicked`, a crash or a
-code no reader's end has) is written on the defect target; the reducer's
-`Decision::Exited` writes every end at info.
+code no reader's end has) is logged as a defect; the reducer's
+`Decision::Exited` writes every end as information.
 
 A child's writing end that cannot join Core's port takes the pipe's-end
 path, as a read end does in `ReadSet`: its read end is dropped unread,

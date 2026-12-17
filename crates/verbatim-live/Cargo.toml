@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-tracing.workspace = true
+verbatim-log.workspace = true
 verbatim-ia2.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true

@@ -58,7 +58,7 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
         panic!("{outcomes:?}");
     };
     assert_eq!(format!("{walked:?}"), "Failed(Call(TimedOut))");
-    assert_eq!(lines, [(false, tracing::Level::DEBUG)]);
+    assert_eq!(lines, [verbatim_log::LineKind::DebugWarning]);
 }
 
 /// A read of the focus with its ancestors: the document's name and role,

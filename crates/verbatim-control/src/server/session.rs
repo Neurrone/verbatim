@@ -6,7 +6,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use crossbeam_channel::Sender;
-use tracing::warn;
+use verbatim_log::{self as log, Category};
 
 use super::{ConnectionEntry, ConnectionId, Registry, ServerHandlers, SpeechHistory};
 use crate::protocol::{
@@ -48,7 +48,10 @@ pub(super) fn run_session<R: BufRead>(
             Ok(Some(envelope)) => envelope,
             Ok(None) => break,
             Err(error) => {
-                warn!(%error, "malformed control-plane request; closing connection");
+                log::handled!(
+                    Category::Control,
+                    %error, "malformed control-plane request; closing connection"
+                );
                 break;
             }
         };
@@ -125,7 +128,8 @@ fn subscribe_speech(
     // Info, not debug: when a test harness reports hearing nothing,
     // whether the subscription was ever registered is the first
     // question, and this line in the captured stderr answers it.
-    tracing::info!(
+    log::debug!(
+        Category::Control,
         replayed = earlier.len(),
         "speech subscribed on a control connection"
     );

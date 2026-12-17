@@ -9,6 +9,7 @@
 //! is a cross-process call. Positions in the outpost are ranges, mostly
 //! degenerate ones, compared and moved through these.
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::Globalization::LCIDToLocaleName;
 use windows::Win32::System::Variant::VT_I4;
 use windows::Win32::UI::Accessibility::{
@@ -366,7 +367,10 @@ impl TextRangeExt for IUIAutomationTextRange {
                     return Err(error);
                 }
                 Err(error @ CallError::Failed(_)) => {
-                    tracing::debug!(%error, "GetAttributeValues failed; reading attributes one by one");
+                    log::handled!(
+                        Category::Uia,
+                        %error, "GetAttributeValues failed; reading attributes one by one"
+                    );
                 }
             }
         }

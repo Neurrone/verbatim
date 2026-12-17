@@ -3,7 +3,7 @@
 use std::io;
 use std::time::Duration;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::job::{Access, ProcessHandle, system_time};
 use verbatim_process::guardian::pipe::{Begun, Finished};
 
@@ -19,7 +19,11 @@ impl Guardian<'_> {
                 Begun::Waiting(pending) => return Ok((Instance::Listening(pending), phase)),
                 Begun::Done(Finished::Connected) => return self.connected(phase, now),
                 Begun::Done(finished) => {
-                    tracing::error!(target: DEFECT_TARGET, ?finished, "the instance pipe's listen failed");
+                    log::defect!(
+                        Category::Processes,
+                        ?finished,
+                        "the instance pipe's listen failed"
+                    );
                     self.disconnect();
                 }
             }
@@ -30,7 +34,10 @@ impl Guardian<'_> {
     /// Ends the connection, logging a failure.
     fn disconnect(&self) {
         if let Err(error) = self.pipe.disconnect() {
-            tracing::error!(target: DEFECT_TARGET, %error, "the instance pipe could not be disconnected");
+            log::defect!(
+                Category::Processes,
+                %error, "the instance pipe could not be disconnected"
+            );
         }
     }
 
@@ -78,7 +85,8 @@ impl Guardian<'_> {
             | Finished::Read(_)
             | Finished::Closed
             | Finished::Failed(_)) => {
-                tracing::warn!(
+                log::warning!(
+                    Category::Processes,
                     ?finished,
                     "a launch's request was not read; the instance listens again"
                 );
@@ -99,7 +107,11 @@ impl Guardian<'_> {
                 Err(pending) => Ok((Instance::Listening(pending), phase)),
                 Ok(Finished::Connected) => self.connected(phase, now),
                 Ok(finished) => {
-                    tracing::error!(target: DEFECT_TARGET, ?finished, "the instance pipe's connect failed");
+                    log::defect!(
+                        Category::Processes,
+                        ?finished,
+                        "the instance pipe's connect failed"
+                    );
                     self.relisten(phase, now)
                 }
             },
@@ -142,12 +154,19 @@ impl Guardian<'_> {
         let launch = match self.launch_process(connected_at) {
             Ok(launch) => launch,
             Err(miss) => {
-                tracing::warn!(miss, "the replacing launch could not be checked; declined");
+                log::warning!(
+                    Category::Processes,
+                    miss,
+                    "the replacing launch could not be checked; declined"
+                );
                 return self.decline(phase, deadline, now);
             }
         };
         if let Err(error) = self.pipe.answer(REPLACING, CONNECTION_DEADLINE) {
-            tracing::warn!(%error, "the replacing launch could not be answered; the instance listens again");
+            log::warning!(
+                Category::Processes,
+                %error, "the replacing launch could not be answered; the instance listens again"
+            );
             return self.relisten(phase, now);
         }
         // The connection is kept: a disconnect discards an answer the
@@ -155,23 +174,36 @@ impl Guardian<'_> {
         // it hands over, so only its exit, or the launch's, closes it.
         let phase = match phase {
             Phase::Starting { core, .. } => {
-                tracing::info!(phase = "starting", "a launch replaces Verbatim");
+                log::info!(
+                    Category::Processes,
+                    phase = "starting",
+                    "a launch replaces Verbatim"
+                );
                 self.end_core(core, Asked::Stop(Then::Restart), End::Replaced, now)
             }
             Phase::Running { core } => {
-                tracing::info!(phase = "running", "a launch replaces Verbatim");
+                log::info!(
+                    Category::Processes,
+                    phase = "running",
+                    "a launch replaces Verbatim"
+                );
                 stop(core, Then::Restart, now)?
             }
             phase @ (Phase::Stopping { .. }
             | Phase::Ending { .. }
             | Phase::AwaitingSession { .. }) => {
-                tracing::info!(phase = "ending", "a launch replaces Verbatim");
+                log::info!(
+                    Category::Processes,
+                    phase = "ending",
+                    "a launch replaces Verbatim"
+                );
                 phase
             }
             // The guardian exits at its next pass, once the launch is
             // answered (`recording.md` 7.3).
             phase @ Phase::AwaitingRecorder { .. } => {
-                tracing::info!(
+                log::info!(
+                    Category::Processes,
                     phase = "awaiting the recording process",
                     "a launch replaces Verbatim"
                 );
@@ -189,7 +221,7 @@ impl Guardian<'_> {
         now: Duration,
     ) -> io::Result<(Instance, Phase)> {
         if let Err(error) = self.pipe.answer(DECLINED, CONNECTION_DEADLINE) {
-            tracing::warn!(%error, "a declined launch could not be answered");
+            log::warning!(Category::Processes, %error, "a declined launch could not be answered");
             return self.relisten(phase, now);
         }
         match self.pipe.read() {

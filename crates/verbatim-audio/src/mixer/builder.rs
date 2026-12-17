@@ -5,6 +5,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use rtrb::{Producer, RingBuffer};
+use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 
 use super::lane::Lane;
@@ -317,7 +318,7 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Fallback, tap_signal: &Arc<dy
         match audio.pass(device) {
             Pass::Wait(timeout) => {
                 if let Err(error) = device.wait(timeout) {
-                    tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+                    log::defect!(Category::Audio, %error,
                         "the audio thread's wait failed; the mixer stops");
                     audio.shared.shutdown.store(true, Ordering::Release);
                     recover::shut_down(&mut audio, device);

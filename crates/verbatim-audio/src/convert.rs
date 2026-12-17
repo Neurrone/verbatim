@@ -12,6 +12,7 @@ use std::num::{NonZeroU16, NonZeroUsize};
 
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Async, FixedAsync, Indexing, Resampler, SincInterpolationParameters, WindowFunction};
+use verbatim_log::{self as log, Category};
 
 use crate::numbers::{count_u64, float_to_u64, u64_to_f64};
 use crate::{AudioError, DeviceFormat, PcmFormat};
@@ -158,7 +159,8 @@ impl Converter {
             let frames = resampling.process(channels, partial);
             resampling.pending.clear();
             if frames == 0 {
-                tracing::debug!(
+                log::handled!(
+                    Category::Audio,
                     frames_out = resampling.frames_out,
                     expected,
                     "the resampler made no frames; the utterance ends short"
@@ -193,7 +195,8 @@ impl Resampling {
         // nothing is resampled.
         let length = CHUNK_FRAMES.saturating_mul(channels.get());
         let Some(chunk) = self.pending.get(..length) else {
-            tracing::debug!(
+            log::handled!(
+                Category::Audio,
                 length,
                 pending = self.pending.len(),
                 "a resampler chunk short of input"
@@ -203,7 +206,7 @@ impl Resampling {
         let input = match InterleavedSlice::new(chunk, channels.get(), CHUNK_FRAMES) {
             Ok(input) => input,
             Err(error) => {
-                tracing::debug!(%error, "a resampler chunk that is not a buffer");
+                log::handled!(Category::Audio, %error, "a resampler chunk that is not a buffer");
                 return 0;
             }
         };
@@ -211,7 +214,7 @@ impl Resampling {
         {
             Ok(output) => output,
             Err(error) => {
-                tracing::debug!(%error, "a resampler output that is not a buffer");
+                log::handled!(Category::Audio, %error, "a resampler output that is not a buffer");
                 return 0;
             }
         };
@@ -225,7 +228,7 @@ impl Resampling {
             // cannot happen; dropping the chunk keeps audio flowing if it
             // ever does.
             Err(error) => {
-                tracing::debug!(%error, "the resampler failed on a chunk");
+                log::handled!(Category::Audio, %error, "the resampler failed on a chunk");
                 0
             }
         }
@@ -254,7 +257,8 @@ impl Resampling {
         let end = keep.saturating_mul(channels.get()).saturating_add(start);
         // The resampler writes at most the output buffer's frames.
         let Some(kept) = self.output.get(start..end) else {
-            tracing::debug!(
+            log::handled!(
+                Category::Audio,
                 start,
                 end,
                 len = self.output.len(),

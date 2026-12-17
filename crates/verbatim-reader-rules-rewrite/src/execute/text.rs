@@ -3,6 +3,7 @@
 //! assembly makes its answer from it ([`Segment::assemble`]).
 
 use std::cmp::Ordering;
+use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::Endpoint;
 
 use verbatim_model::{TerminalText, TextUnit};
@@ -21,7 +22,6 @@ use crate::platform::Platform;
 use crate::run::Found;
 use crate::text::{Text, Unit, small};
 use crate::values::Object;
-use verbatim_model::DEFECT_TARGET;
 use verbatim_protocol::peer::Failure;
 
 /// A text step's subject has no text: an MSAA object, or an element with
@@ -358,7 +358,7 @@ impl<P: Apis> Segment<'_, P> {
             // The calls read each step's own kind, and a program's reads
             // are parsed against their steps first.
             _ => {
-                tracing::error!(target: DEFECT_TARGET, kind = ?op.kind(),
+                log::defect!(Category::Uia, kind = ?op.kind(),
                     "a text step's read is of another step's kind");
                 return Err(Unassembled::Failed(Failure::Defect));
             }
@@ -505,8 +505,11 @@ impl<P: Apis> Segment<'_, P> {
                 // The batch's parse names only a point of the earlier step's
                 // kind, and a done step keeps every point of its kind.
                 let Some(id) = id else {
-                    tracing::error!(target: DEFECT_TARGET, ?of,
-                        "an earlier step did not keep a point of its kind");
+                    log::defect!(
+                        Category::Uia,
+                        ?of,
+                        "an earlier step did not keep a point of its kind"
+                    );
                     return Err(Unanswered::Failed(Failure::Defect));
                 };
                 (id, 0)

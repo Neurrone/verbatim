@@ -3,6 +3,7 @@
 use verbatim_audio::Sound;
 use verbatim_config::{Indication, SoundSource, Tone};
 use verbatim_i18n::messages;
+use verbatim_log::{self as log, Category};
 use verbatim_model::{
     BulletStyle, Earcon, LineStyle, Message, Phrase, SegmentContent, SpeechPriority, TextFormat,
     TraceId, Utterance, UtteranceSegment,
@@ -52,7 +53,7 @@ impl ThemePanel {
                 &sound,
                 verbatim_config::sound_gain(&current.theme, &setting, self.options),
             ),
-            Err(error) => tracing::warn!(%error, "a theme sound cannot be played"),
+            Err(error) => log::warning!(Category::Gui, %error, "a theme sound cannot be played"),
         }
     }
 }

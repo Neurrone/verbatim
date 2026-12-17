@@ -18,7 +18,7 @@ use std::fmt::Debug;
 use std::io;
 
 use serde::de::DeserializeOwned;
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{Time, Worked};
 use verbatim_windows_calls::api::ClockApi;
@@ -371,7 +371,11 @@ fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     match io {
         Io::Written(written) => written.map_err(Ending::WriteFailed),
         Io::Stray(key) => {
-            tracing::error!(target: DEFECT_TARGET, key, "a completion for no pipe of the reader's");
+            log::defect!(
+                Category::Processes,
+                key,
+                "a completion for no pipe of the reader's"
+            );
             Ok(())
         }
         Io::Read { frames, then } => {
@@ -511,35 +515,39 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
 pub fn exit_code(ending: &Ending) -> ReaderEnd {
     match ending {
         Ending::Root(end) => {
-            tracing::warn!(?end, "the root ended the reader");
+            log::info!(Category::Processes, ?end, "the root ended the reader");
             *end
         }
         Ending::PipeEnded => {
-            tracing::info!("Core's pipe ended; the reader ends");
+            log::info!(Category::Processes, "Core's pipe ended; the reader ends");
             ReaderEnd::PipeClosed
         }
         Ending::PipeFailed(error) => {
-            tracing::warn!(%error, "Core's pipe failed; the reader ends");
+            log::warning!(Category::Processes, %error, "Core's pipe failed; the reader ends");
             ReaderEnd::PipeBroke
         }
         Ending::Undecoded(error) => {
-            tracing::error!(target: DEFECT_TARGET, error,
-                "a frame of Core's did not decode; the reader ends");
+            log::defect!(
+                Category::Processes,
+                error,
+                "a frame of Core's did not decode; the reader ends"
+            );
             ReaderEnd::Malformed
         }
         Ending::WriteFailed(error) => {
-            tracing::warn!(%error, "a write to Core failed; the reader ends");
+            log::warning!(Category::Processes, %error, "a write to Core failed; the reader ends");
             ReaderEnd::PipeBroke
         }
         // A wait on the port the main thread made and holds fails only for a
         // defect of the shell's.
         Ending::Port(error) => {
-            tracing::error!(target: DEFECT_TARGET, %error,
+            log::defect!(Category::Processes, %error,
                 "the main thread's wait failed; the reader ends");
             ReaderEnd::Defect
         }
         Ending::WorkerUnstarted(worker, error) => {
-            tracing::error!(
+            log::error!(
+                Category::Processes,
                 worker = worker.get(),
                 error,
                 "a worker could not start; the reader ends"
@@ -547,7 +555,7 @@ pub fn exit_code(ending: &Ending) -> ReaderEnd {
             ReaderEnd::StartFailed
         }
         Ending::Defect(what) => {
-            tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
+            log::defect!(Category::Processes, what, "the reader ends at a defect");
             ReaderEnd::Defect
         }
     }

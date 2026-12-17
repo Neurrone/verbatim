@@ -98,8 +98,9 @@ The subcommands:
   focus's ancestors with the classic walk, one call per ancestor. The
   default is on.
 
-Verbatim's own log also carries one line per announcement, always, at
-`info` on the `verbatim::latency` target, written once the audio device's
+Verbatim's own log also carries one line per announcement when
+`log_level` in `settings.toml` is `"input_output"` or `"debug"`
+([verbatim-log](../reference/crates/verbatim-log.md)), written once the audio device's
 clock has passed its first frame; with no such clock (the silent device of
 the end-to-end runs), once the device has taken that frame, so the line
 sits beside the speech it measures; and when playback stopped first, or
@@ -148,13 +149,9 @@ has the same stages as one read through UIA. A caret event with no key
 behind it (typing, a paste, a mouse click) is not spoken, as in NVDA,
 so it has no line; the report of the caret when a text field gains the
 focus is part of the focus's own trace. For the synthesizer host's own split between the pipe and
-synthesis, set `RUST_LOG=info,verbatim::stage=trace`: the host then logs
-`host request` and `host audio` with each trace id. The same setting logs
-the hops outside the ledger: "verbatim.exe to the listener" for each
-command the listener reads, "listener's pipe to
-verbatim.exe" (or "outpost's pipe to verbatim.exe") for each pong, and a
-menu's or switcher's end with its listener handling, listener queue and
-pipe, each in microseconds.
+synthesis, set
+`RUST_LOG=warn,verbatim=debug,verbatim::synthesizers=trace`: the host then
+logs `host request` and `host audio` with each trace id.
 - `dump-tree` asks for the accessibility tree of the window holding the
   focus, walked from its top-level window, and prints one node per line
   indented two spaces per depth level, reusing the same role-and-name

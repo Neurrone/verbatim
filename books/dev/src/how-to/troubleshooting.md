@@ -265,7 +265,7 @@ closed pipe from a stop and from an error.
 **A provider probe answers "no" after about three seconds, and the focus
 is read through MSAA, spoken as "pane", or announced twice.** The
 readers probe with the raw probe, one `WM_GETOBJECT` that waits at most
-3 seconds, logged at debug as `raw probe` with its outcome (a timeout, a
+3 seconds, logged as `raw probe` with its outcome (a timeout, a
 refusal, a gone window, or the window's answer). A
 "no" after about 3 seconds is the outcome `TimedOut`: the window's thread
 did not answer in time because the application was busy, starting up or

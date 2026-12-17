@@ -7,6 +7,7 @@ use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use verbatim_log::{self as log, Category};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::failure::{Api, Call, CallError, failure};
@@ -73,7 +74,7 @@ pub(super) fn send_to_registrar(
         Ok(commands) => commands,
         Err(error) => {
             // It is decoded here, so what it says is logged here.
-            tracing::debug!(%error, "the UIA registering thread does not run");
+            log::debug!(Category::Uia, %error, "the UIA registering thread does not run");
             return Err((failure(Api::Uia, error.code().0), Box::new(command)));
         }
     };
@@ -221,7 +222,10 @@ pub fn kept_for_tests() -> usize {
 /// The error for a registering thread that ended before it answered, which
 /// made no registration: a failure, with `E_FAIL`.
 pub(super) fn ended() -> CallError {
-    tracing::debug!("the UIA registering thread ended before it answered");
+    log::debug!(
+        Category::Uia,
+        "the UIA registering thread ended before it answered"
+    );
     failure(Api::Uia, E_FAIL.0)
 }
 
@@ -435,7 +439,8 @@ fn serve(
                     // it, before a settle or a close that waits for it,
                     // is made instead.
                     if let Some(later) = superseded(&queue, id) {
-                        tracing::debug!(
+                        log::debug!(
+                            Category::Uia,
                             registration = id,
                             to = describe(&target.scope),
                             later = describe(&later.scope),
@@ -450,7 +455,7 @@ fn serve(
                         // where it failed, and the follow's own events end
                         // it as NVDA's do.
                         if let Err(error) = follower.move_to(&client, &target) {
-                            tracing::warn!(registration = id, %error,
+                            log::handled!(Category::Uia, registration = id, %error,
                                 "a UIA subscription's move registered on no element");
                         }
                     }
@@ -496,7 +501,8 @@ fn serve(
     // SAFETY: removing the registering client's own registrations, before
     // teardown.
     let removed = unsafe { client.uia.client().RemoveAllEventHandlers() };
-    tracing::debug!(
+    log::debug!(
+        Category::Uia,
         result = ?removed,
         open = followers.len(),
         closed_with_live_handlers = unremoved.len(),
@@ -534,7 +540,7 @@ pub(super) fn timed_out(registration: u64, elapsed: Duration) -> bool {
 }
 
 /// Logs one registration call into an application, `call` on `element`,
-/// with its result and how long it took: at debug level, or at warn level
+/// with its result and how long it took: as routine detail, or as handled
 /// when it took longer than UIA's connection timeout, or when it is a
 /// removal (`removal`) that failed, whatever its time, since the group it
 /// leaves live goes on delivering. The element is named by its runtime id,
@@ -551,26 +557,32 @@ pub(super) fn log_call(
     // The runtime id is read only for a line that is written.
     let elapsed_ms = elapsed.as_millis();
     if timed_out(registration, elapsed) {
-        let runtime_id = crate::com::runtime_id(element);
-        tracing::warn!(
+        log::handled!(
+            Category::Uia,
             registration,
-            ?runtime_id,
+            runtime_id = ?crate::com::runtime_id(element),
             ?result,
             elapsed_ms,
             "{call} took longer than UIA's connection timeout"
         );
     } else if removal && result.is_err() {
-        let runtime_id = crate::com::runtime_id(element);
-        tracing::warn!(
+        log::handled!(
+            Category::Uia,
             registration,
-            ?runtime_id,
+            runtime_id = ?crate::com::runtime_id(element),
             ?result,
             elapsed_ms,
             "{call} failed; the group stays live"
         );
-    } else if tracing::enabled!(tracing::Level::DEBUG) {
-        let runtime_id = crate::com::runtime_id(element);
-        tracing::debug!(registration, ?runtime_id, ?result, elapsed_ms, "{call}");
+    } else {
+        log::debug!(
+            Category::Uia,
+            registration,
+            runtime_id = ?crate::com::runtime_id(element),
+            ?result,
+            elapsed_ms,
+            "{call}"
+        );
     }
 }
 
@@ -651,7 +663,7 @@ fn open_prepared(
         })
     });
     let elapsed_ms = started.elapsed().as_millis();
-    tracing::debug!(key, result = ?opened, elapsed_ms, "a keyed UIA registration");
+    log::debug!(Category::Uia, key, result = ?opened, elapsed_ms, "a keyed UIA registration");
     opened
 }
 
@@ -674,7 +686,8 @@ pub(super) fn open(
         group,
         also: Vec::new(),
     };
-    tracing::debug!(
+    log::debug!(
+        Category::Uia,
         key,
         to = describe(&target.scope),
         "a keyed UIA registration opens"

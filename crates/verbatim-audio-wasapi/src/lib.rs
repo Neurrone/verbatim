@@ -45,9 +45,9 @@ use std::marker::PhantomData;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::time::Duration;
+use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 
-use tracing::{info, warn};
 use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices, MixerBuilder,
     Signal, Waker,
@@ -423,7 +423,10 @@ impl WasapiDevice {
         match unsafe { enumerator.RegisterEndpointNotificationCallback(&watcher) } {
             Ok(()) => self.watcher = Some(watcher),
             Err(error) => {
-                warn!(target: "verbatim::audio", %error, "device changes will not be followed, and a failed open is tried again each second");
+                log::warning!(
+                    Category::Audio,
+                    %error, "device changes will not be followed, and a failed open is tried again each second"
+                );
             }
         }
         self.enumerator = Some(enumerator.clone());
@@ -582,8 +585,8 @@ impl AudioDevice for WasapiDevice {
         self.notices.opening();
         match self.open_stream() {
             Ok((stream, format)) => {
-                info!(
-                    target: "verbatim::audio",
+                log::info!(
+                    Category::Audio,
                     sample_rate = format.sample_rate,
                     channels = format.channels,
                     buffer_frames = format.buffer_frames,
@@ -597,10 +600,16 @@ impl AudioDevice for WasapiDevice {
                 // Without a registered watcher no notification comes, so
                 // every failure waits for the deadline.
                 if evidence == Evidence::Notification && self.watcher.is_some() {
-                    info!(target: "verbatim::audio", "the audio device will be opened again when Windows reports a device that could open");
+                    log::info!(
+                        Category::Audio,
+                        "the audio device will be opened again when Windows reports a device that could open"
+                    );
                     self.notices.failed(None);
                 } else {
-                    info!(target: "verbatim::audio", "the audio device will be opened again in a second, since Windows reports nothing when this failure clears");
+                    log::info!(
+                        Category::Audio,
+                        "the audio device will be opened again in a second, since Windows reports nothing when this failure clears"
+                    );
                     self.notices.failed(Some(OPEN_RETRY));
                 }
                 Err(error)

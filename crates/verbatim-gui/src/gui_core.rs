@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, TryRecvError};
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 
 use crate::bridge::{GuiThread, ffi};
 use crate::lifecycle::{self, BoxShown, Exit, Frame, Lifecycle, OpenSettings, OpenShellList};
@@ -61,8 +61,13 @@ pub(super) fn log_native_modal(title: &str, phase: ModalPhase) {
     match phase {
         // The end-to-end harness reads these lines (`verbatim-e2e`'s
         // `artifacts.rs`); a file dialog is logged in the same words.
-        ModalPhase::Shown => tracing::info!(title, "a native message box is about to show"),
-        ModalPhase::Returned { after_ms } => tracing::info!(
+        ModalPhase::Shown => log::io!(
+            Category::Gui,
+            title,
+            "a native message box is about to show"
+        ),
+        ModalPhase::Returned { after_ms } => log::io!(
+            Category::Gui,
             title,
             returned_after_ms = after_ms,
             "a native message box returned"
@@ -107,7 +112,7 @@ impl GuiCore {
             hidden_frame::mark(hwnd);
         }
         // Logged whether or not the shell took the icon.
-        tracing::info!(tray_icon, "Verbatim's frame and menu are up");
+        log::info!(Category::Gui, tray_icon, "Verbatim's frame and menu are up");
         if let tray::TrayAdd::Refused(error) = tray::TrayAdd::from_native(tray_icon, refusal) {
             tray::log_refusal(error);
         }
@@ -183,7 +188,10 @@ impl GuiCore {
         match &self.menu {
             Menu::Full(pages) => pages,
             Menu::ExitOnly(_) => {
-                tracing::error!(target: DEFECT_TARGET, "a page was called in the exit-only GUI, which opens none");
+                log::defect!(
+                    Category::Gui,
+                    "a page was called in the exit-only GUI, which opens none"
+                );
                 std::process::abort()
             }
         }
@@ -230,7 +238,7 @@ impl GuiCore {
             // The exit-only menu has no Settings item, and the C++ layer
             // makes no other choice; `cxx` requires the arm.
             (choice, _) => {
-                tracing::error!(target: DEFECT_TARGET, ?choice, "a choice the menu does not hold");
+                log::defect!(Category::Gui, ?choice, "a choice the menu does not hold");
             }
         }
     }
@@ -269,7 +277,8 @@ impl GuiCore {
         }
         self.gui.hide_frame();
         if !foreground::foreground_visible() {
-            tracing::info!(
+            log::handled!(
+                Category::Gui,
                 "the foreground is not visible after a popup; showing and hiding the frame to return it"
             );
             self.gui.show_frame();
@@ -289,14 +298,15 @@ impl GuiCore {
         // settings) before this returns. Its start is logged, and how long
         // it was held, so a menu that reaches the outposts late can be told
         // from one the GUI showed late.
-        tracing::debug!(?at, "popping the Verbatim menu");
+        log::debug!(Category::Gui, ?at, "popping the Verbatim menu");
         let popped = Instant::now();
         let shown = self.gui.pop_menu(at.pop_at());
         // Info, not debug: whether the popup actually showed is the first
         // fact needed when diagnosing a menu that opened silently or not at
         // all, and it fires only on an explicit user gesture, so it cannot
         // flood the log.
-        tracing::info!(
+        log::io!(
+            Category::Gui,
             shown,
             ?at,
             held_ms = popped.elapsed().as_secs_f64() * 1_000.0,
@@ -332,7 +342,10 @@ impl GuiCore {
         let action = self.lifecycle.borrow_mut().request_shell_list();
         match action {
             OpenShellList::Ignore => {
-                tracing::debug!("a shell item enumeration is already in flight; request dropped");
+                log::debug!(
+                    Category::Gui,
+                    "a shell item enumeration is already in flight; request dropped"
+                );
             }
             OpenShellList::FocusExisting => self.focus_foreground(ffi::DialogKind::ShellList),
             OpenShellList::Enumerate => {
@@ -536,7 +549,10 @@ pub(super) fn exit_only_chosen(exit: Exit, quit: &dyn Fn()) {
     match exit {
         Exit::Quit => quit(),
         Exit::Blocked => {
-            tracing::error!(target: DEFECT_TARGET, "Exit was refused under a modal box in a GUI that shows none");
+            log::defect!(
+                Category::Gui,
+                "Exit was refused under a modal box in a GUI that shows none"
+            );
         }
     }
 }

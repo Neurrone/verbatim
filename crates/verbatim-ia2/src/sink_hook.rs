@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -115,7 +116,8 @@ unsafe extern "system" fn sink_proc(
     };
     // How long ago Windows raised it, which only the log shows: delivery
     // to an out-of-context hook waits for this thread's message loop.
-    tracing::trace!(
+    log::debug!(
+        Category::Events,
         event = format_args!("{event:#06x}"),
         raised_ms_ago = event_clock().wrapping_sub(time),
         "WinEvent arrived"

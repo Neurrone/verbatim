@@ -8,6 +8,7 @@ use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::{
     Arrived, Completion, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
 };
+use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
@@ -246,7 +247,7 @@ pub(super) fn write(
         // The pipe's end, read by the I/O thread, is the one path by
         // which the child's end reaches the reducer.
         Err(Unsent::Failed(error)) => {
-            tracing::debug!(?generation, %error, "a write to a child failed");
+            log::handled!(Category::Processes, ?generation, %error, "a write to a child failed");
             *writer = Writer::Broken;
         }
     }

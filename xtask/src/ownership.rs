@@ -62,21 +62,21 @@ const CHECKED: [Checked; 5] = [
     Checked {
         path: "crates/verbatim-input-windows/src/hook.rs",
         allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
+        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
         skip_tests: true,
         within: None,
     },
     Checked {
         path: "crates/verbatim-input-windows/src/typed.rs",
         allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
+        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
         skip_tests: true,
         within: None,
     },
     Checked {
         path: "crates/verbatim-input-windows/src/ports.rs",
         allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
+        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
         skip_tests: true,
         within: None,
     },
@@ -90,7 +90,7 @@ const CHECKED: [Checked; 5] = [
     Checked {
         path: "crates/verbatim-audio/src/mixer/run.rs",
         allowed: &AUDIO_ALLOWED,
-        forbidden: &[&AUDIO_FORBIDDEN],
+        forbidden: &[&AUDIO_FORBIDDEN, &LOG_CALLS],
         skip_tests: false,
         within: None,
     },
@@ -117,10 +117,26 @@ const AUDIO_ALLOWED: [&str; 15] = [
     "crate::Signal",
 ];
 
+/// The crates that write the log, and the calls of the one every process
+/// uses (`crates/verbatim-log`), named however the crate is imported.
+const LOG_CALLS: [&str; 11] = [
+    "tracing",
+    "verbatim_log",
+    "defect!",
+    "error!",
+    "warning!",
+    "info!",
+    "handled!",
+    "uia_classic_fallback!",
+    "io!",
+    "latency!",
+    "debug!",
+];
+
 /// What the audio thread's pass may not name: identifiers, matched whole,
 /// macros, matched as the word followed by `!`, and paths, matched as
 /// written.
-const AUDIO_FORBIDDEN: [&str; 26] = [
+const AUDIO_FORBIDDEN: [&str; 20] = [
     "Mutex",
     "RwLock",
     "Condvar",
@@ -140,12 +156,6 @@ const AUDIO_FORBIDDEN: [&str; 26] = [
     "collect",
     "format!",
     "String",
-    "tracing",
-    "trace!",
-    "debug!",
-    "info!",
-    "warn!",
-    "error!",
     "std::fs",
 ];
 
@@ -209,11 +219,12 @@ const HOOK_FORBIDDEN: [&str; 22] = [
     "WM_USER",
 ];
 
-/// What the hook thread's modules may not name beside [`HOOK_FORBIDDEN`],
+/// What the hook thread's modules may not name beside [`HOOK_FORBIDDEN`]
+/// and [`LOG_CALLS`],
 /// though its start-up may: it reports its readiness or its error on a
 /// channel and logs a failure to make the text services' profile manager,
 /// each once, before the loop takes a key.
-const HOOK_LOOP_FORBIDDEN: [&str; 3] = ["mpsc", "std::io", "tracing"];
+const HOOK_LOOP_FORBIDDEN: [&str; 2] = ["mpsc", "std::io"];
 
 /// Runs the check from the workspace root `root`, returning the findings
 /// as the error.
@@ -434,7 +445,7 @@ mod tests {
     const HOOK: Checked = Checked {
         path: "hook.rs",
         allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
+        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
         skip_tests: true,
         within: None,
     };
@@ -481,8 +492,23 @@ fn after() { GetMessageW(); }
 
     #[test]
     fn a_hook_modules_test_module_is_skipped_to_its_closing_brace() {
-        let source = "fn decide() {}\n#[cfg(test)]\nmod tests {\n    use std::sync::Mutex;\n    fn sink() {\n        let _ = Mutex::new(0);\n    }\n}\nfn after() { tracing::info!(\"\"); }\n";
+        let source = "fn decide() {}\n#[cfg(test)]\nmod tests {\n    use std::sync::Mutex;\n    fn sink() {\n        let _ = Mutex::new(0);\n    }\n}\nfn after() { tracing::span(); }\n";
         assert_eq!(findings(source, &HOOK), ["9: names `tracing`"]);
+    }
+
+    /// A log call is found in a hook module and in the audio pass, whatever
+    /// name its crate has there.
+    #[test]
+    fn a_log_call_is_found_however_its_crate_is_named() {
+        let source = "use verbatim_log::{self as log, Category};\nfn a() {\n    log::handled!(Category::Keyboard, \"a key\");\n}\n";
+        assert!(
+            findings(source, &HOOK).contains(&"1: names `verbatim_log`".to_owned()),
+            "{:?}",
+            findings(source, &HOOK)
+        );
+        for checked in [&HOOK, &AUDIO] {
+            assert!(findings(source, checked).contains(&"3: names `handled!`".to_owned()));
+        }
     }
 
     #[test]
@@ -539,7 +565,7 @@ fn after() { GetMessageW(); }
     const AUDIO: Checked = Checked {
         path: "run.rs",
         allowed: &AUDIO_ALLOWED,
-        forbidden: &[&AUDIO_FORBIDDEN],
+        forbidden: &[&AUDIO_FORBIDDEN, &LOG_CALLS],
         skip_tests: false,
         within: None,
     };

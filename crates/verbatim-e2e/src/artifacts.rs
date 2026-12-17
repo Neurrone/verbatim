@@ -16,7 +16,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use verbatim_model::{DEFECT_TARGET, REMOTE_FALLBACK_TARGET, TraceId};
+use verbatim_log::{Line, LineKind};
+use verbatim_model::TraceId;
 
 use crate::speech::LatencyRow;
 
@@ -350,21 +351,18 @@ pub fn failure_lines(dir: &Path, trace: Option<TraceId>) -> io::Result<Vec<Strin
 /// file's place, its line's place in the file, and its text.
 type Found = (Option<u64>, usize, usize, String);
 
-/// Every line of `sources` (each a file's name and text) carrying
-/// `trace` as a field, `trace_id=` or `trace=`, with terminal colour
-/// codes removed, with its time: a log line's leading UTC timestamp. A
-/// line without a time of its own (a log message's continuation) takes the
-/// time of the line before it in its file, so it stays after that line.
+/// Every line of `sources` (each a file's name and text) of `trace`, the
+/// trace id each line of the log shows before its message, with its time.
 /// Each file's place is its index in `sources`.
 fn lines_carrying(trace: TraceId, sources: &[(String, String)]) -> Vec<Found> {
     let trace = trace.to_string();
     let mut found = Vec::new();
     for (order, (name, text)) in sources.iter().enumerate() {
-        let mut time = None;
-        for (index, raw) in text.lines().enumerate() {
-            let line = without_colours(raw);
-            time = line_time_us(&line).or(time);
-            if carries_trace(&line, &trace) {
+        for (index, line) in text.lines().enumerate() {
+            if let Some(read) = Line::parse(line)
+                && read.head.trace == Some(&trace)
+            {
+                let time = parse_utc_us(read.head.time);
                 found.push((time, order, index, format!("{name}: {line}")));
             }
         }
@@ -373,36 +371,52 @@ fn lines_carrying(trace: TraceId, sources: &[(String, String)]) -> Vec<Found> {
 }
 
 /// Every line of the log `text`, a file of Verbatim's named `file`, that
-/// states a defect of Verbatim's own, with terminal colour codes removed,
-/// each prefixed with the file's name: a line logged to
-/// [`DEFECT_TARGET`], or the Rust runtime's panic message, which every
-/// process's panic hook writes (`thread '<name>' panicked at
-/// <file>:<line>`), since a panic is a defect, caught or not. A run whose
-/// logs hold one fails, so a defect does not pass unnoticed behind speech
-/// that happened to come out right.
+/// states a defect of Verbatim's own, each prefixed with the file's name:
+/// a defect's line ([`LineKind::Defect`]), or the Rust runtime's panic
+/// message, which every process's panic hook writes (`thread '<name>'
+/// panicked at <file>:<line>`), since a panic is a defect, caught or not. A
+/// run whose logs hold one fails, so a defect does not pass unnoticed
+/// behind speech that happened to come out right.
 #[must_use]
 pub fn defect_lines(file: &str, text: &str) -> Vec<String> {
-    let target = format!(" {DEFECT_TARGET}: ");
-    text.lines()
-        .map(without_colours)
-        .filter(|line| line.contains(&target) || line.contains("' panicked at "))
-        .map(|line| format!("{file}: {line}"))
-        .collect()
+    lines_where(file, text, |line| match Line::parse(line) {
+        Some(read) => read.head.kind == LineKind::Defect,
+        None => line.contains("' panicked at "),
+    })
 }
 
 /// Every line of an outpost's log `text`, a file named `file`, that says
 /// the outpost fell back from a remote operation to the classic calls or
-/// marked a window for classic reading: a line logged to
-/// [`REMOTE_FALLBACK_TARGET`], which names the program, its error and the
-/// window, with terminal colour codes removed and prefixed with the file's
-/// name. A run whose logs hold one fails, so a fallback does not pass
-/// unnoticed behind speech that came out right.
+/// marked a window for classic reading ([`LineKind::UiaClassicFallback`]),
+/// which names the program, its error and the window, prefixed with the
+/// file's name. A run whose logs hold one fails, so a fallback does not
+/// pass unnoticed behind speech that came out right.
 #[must_use]
 pub fn fallback_lines(file: &str, text: &str) -> Vec<String> {
-    let target = format!(" {REMOTE_FALLBACK_TARGET}: ");
+    lines_where(file, text, |line| {
+        Line::parse(line).is_some_and(|read| read.head.kind == LineKind::UiaClassicFallback)
+    })
+}
+
+/// Every line of the log `text`, a file of Verbatim's named `file`, that
+/// holds `token`, the run's own random text in its documents' and windows'
+/// names, at the default level, prefixed with the file's name. A log holds
+/// no text a user typed, read or heard at that level
+/// (`docs/design/logging-latency.md`, section 3.4), so a run whose logs
+/// hold one fails.
+#[must_use]
+pub fn content_lines(file: &str, text: &str, token: &str) -> Vec<String> {
+    lines_where(file, text, |line| {
+        line.contains(token)
+            && Line::parse(line).is_some_and(|read| read.head.kind.written_at_info())
+    })
+}
+
+/// The lines of `text`, a file named `file`, that `wanted` takes, each
+/// prefixed with the file's name.
+fn lines_where(file: &str, text: &str, wanted: impl Fn(&str) -> bool) -> Vec<String> {
     text.lines()
-        .map(without_colours)
-        .filter(|line| line.contains(&target))
+        .filter(|line| wanted(line))
         .map(|line| format!("{file}: {line}"))
         .collect()
 }
@@ -410,13 +424,11 @@ pub fn fallback_lines(file: &str, text: &str) -> Vec<String> {
 /// What Verbatim's log `text` says of the native message box titled
 /// `title`, in order: "shown" for each line saying it is about to show and
 /// "returned" for each saying it returned (`verbatim_gui`'s
-/// `log_native_modal`), read as [`defect_lines`] reads a log, with terminal
-/// colour codes removed.
+/// `log_native_modal`).
 #[must_use]
 pub fn native_modal_lines(text: &str, title: &str) -> Vec<&'static str> {
     let titled = format!("title=\"{title}\"");
     text.lines()
-        .map(without_colours)
         .filter(|line| line.contains(&titled))
         .filter_map(|line| {
             if line.contains("a native message box is about to show") {
@@ -428,46 +440,6 @@ pub fn native_modal_lines(text: &str, title: &str) -> Vec<&'static str> {
             }
         })
         .collect()
-}
-
-/// `line` without the escape sequences a terminal colours text with.
-fn without_colours(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            // `ESC [`, parameters, and a final letter.
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Whether `line` holds `trace` (its decimal form) as a trace field:
-/// `trace_id=` or `trace=` in a log line, `"trace_id":` or `"trace":` in
-/// an input's JSON.
-fn carries_trace(line: &str, trace: &str) -> bool {
-    ["trace_id=", "trace=", "\"trace_id\":", "\"trace\":"]
-        .iter()
-        .any(|key| {
-            line.match_indices(key).any(|(at, _)| {
-                let value = &line[at + key.len()..];
-                value.starts_with(trace)
-                    && !value[trace.len()..].starts_with(|c: char| c.is_ascii_digit())
-            })
-        })
-}
-
-/// When `line` was written, in microseconds since the Unix epoch: a log
-/// line's leading timestamp (`2026-10-09T10:42:19.268605Z`).
-fn line_time_us(line: &str) -> Option<u64> {
-    parse_utc_us(line.split_whitespace().next()?)
 }
 
 /// `2026-10-09T10:42:19.268605Z` as microseconds since the Unix epoch.
@@ -515,13 +487,13 @@ mod tests {
 
     use super::*;
 
-    /// The lines Verbatim's GUI logs around a native message box, coloured
-    /// as a terminal colours them, are read by title, in order.
+    /// The lines Verbatim's GUI logs around a native message box are read
+    /// by title, in order.
     #[test]
     fn a_native_message_boxs_lines_are_read_by_its_title() {
-        let log = "2026-11-21T08:20:25.507447Z \u{1b}[32m INFO\u{1b}[0m verbatim_gui: a native message box is about to show title=\"Remove Theme\"\n\
-                   2026-11-21T08:20:26.000000Z  INFO verbatim_gui: a native message box is about to show title=\"Error\"\n\
-                   2026-11-21T08:20:30.675135Z  INFO verbatim_gui: a native message box returned title=\"Remove Theme\" returned_after_ms=5168\n";
+        let log = "2026-11-21T08:20:25.507447Z core-1 input-output gui [-] a native message box is about to show title=\"Remove Theme\"\n\
+                   2026-11-21T08:20:26.000000Z core-1 input-output gui [-] a native message box is about to show title=\"Error\"\n\
+                   2026-11-21T08:20:30.675135Z core-1 input-output gui [-] a native message box returned title=\"Remove Theme\" returned_after_ms=5168\n";
         assert_eq!(
             native_modal_lines(log, "Remove Theme"),
             ["shown", "returned"]
@@ -540,17 +512,15 @@ mod tests {
         fs::write(
             dir.join("stderr.log"),
             format!(
-                "2026-10-09T09:59:55.500000Z  INFO verbatim: gesture \u{1b}[3mtrace_id\u{1b}[0m={trace}\n\
-                 2026-10-09T09:59:58.000000Z  INFO verbatim: gesture trace_id={other}\n\
-                 2026-10-09T09:59:58.500000Z  INFO verbatim: gesture trace_id={trace}9\n"
+                "2026-10-09T09:59:55.500000Z core-1 input-output keyboard [{trace}] input\n\
+                 2026-10-09T09:59:58.000000Z core-1 input-output keyboard [{other}] input\n\
+                 2026-10-09T09:59:58.500000Z core-1 input-output keyboard [{trace}9] input\n"
             ),
         )
         .expect("writes");
         fs::write(
             dir.join("outpost-conhost-7.log"),
-            format!(
-                "2026-10-09T09:59:58.200000Z DEBUG verbatim_outpost: a watch is open trace={trace}\n"
-            ),
+            format!("2026-10-09T09:59:58.200000Z outpost-7 debug uia [{trace}] a watch is open\n"),
         )
         .expect("writes");
         fs::write(dir.join("timeline.txt"), format!("trace_id={trace}\n")).expect("writes");
@@ -560,10 +530,10 @@ mod tests {
             lines,
             [
                 format!(
-                    "stderr.log: 2026-10-09T09:59:55.500000Z  INFO verbatim: gesture trace_id={trace}"
+                    "stderr.log: 2026-10-09T09:59:55.500000Z core-1 input-output keyboard [{trace}] input"
                 ),
                 format!(
-                    "outpost-conhost-7.log: 2026-10-09T09:59:58.200000Z DEBUG verbatim_outpost: a watch is open trace={trace}"
+                    "outpost-conhost-7.log: 2026-10-09T09:59:58.200000Z outpost-7 debug uia [{trace}] a watch is open"
                 ),
             ]
         );
@@ -681,68 +651,71 @@ mod tests {
         }
     }
 
+    /// A defect and a panic are found, and a line of another kind is not,
+    /// even one that names a defect's word in its text.
     #[test]
     fn a_log_s_defect_lines_are_found_with_their_file_and_nothing_else() {
-        // As Verbatim writes its log: coloured, with a warning about an
-        // application and an ordinary line beside the defects.
-        let log = "\u{1b}[2m2026-11-17T10:48:11.261423Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \u{1b}[2mverbatim::defect\u{1b}[0m\u{1b}[2m:\u{1b}[0m an answer did not decode as its request's reply, the reader's fault \u{1b}[3mnumber\u{1b}[0m\u{1b}[2m=\u{1b}[0mrequest 4\n\
-                   2026-11-17T10:48:12.000000Z  WARN verbatim_outpost::outpost: the target application's exit is not watched\n\
-                   2026-11-17T10:48:13.000000Z  INFO verbatim: gesture trace_id=7\n\
-                   thread 'worker' panicked at old/verbatim-outpost/src/outpost/read.rs:10:5:\n\
-                   2026-11-17T10:48:14.000000Z ERROR verbatim::defect: Core's front entry could not be rebuilt from its checkpoint, a defect in Core replayed=1 original=2\n";
+        let defect = "2026-11-17T10:48:11.261423Z core-1 defect processes [-] an answer did not decode as its request's reply, the reader's fault number=request 4";
+        let panic = "thread 'worker' panicked at crates/verbatim-live/src/reader/shell.rs:10:5:";
+        let others = [
+            "2026-11-17T10:48:12.000000Z outpost-7 warning processes [-] the target application's exit is not watched",
+            "2026-11-17T10:48:13.000000Z core-1 input-output keyboard [7] input kb:NVDA+t",
+            "2026-11-17T10:48:13.000000Z outpost-7 error uia [-] a message naming defect in its text",
+        ];
+        let log = [others[0], defect, others[1], panic, others[2]].join("\n");
         assert_eq!(
-            defect_lines("stderr.log", log),
-            vec![
-                "stderr.log: 2026-11-17T10:48:11.261423Z  WARN verbatim::defect: an answer did not decode as its request's reply, the reader's fault number=request 4".to_owned(),
-                "stderr.log: thread 'worker' panicked at old/verbatim-outpost/src/outpost/read.rs:10:5:".to_owned(),
-                "stderr.log: 2026-11-17T10:48:14.000000Z ERROR verbatim::defect: Core's front entry could not be rebuilt from its checkpoint, a defect in Core replayed=1 original=2".to_owned(),
+            defect_lines("stderr.log", &log),
+            [
+                format!("stderr.log: {defect}"),
+                format!("stderr.log: {panic}")
             ]
+        );
+        assert_eq!(
+            defect_lines("stderr.log", &others.join("\n")),
+            Vec::<String>::new()
         );
     }
 
-    #[test]
-    fn a_log_with_no_defect_has_no_defect_lines() {
-        let log = "2026-11-17T10:48:12.000000Z  WARN verbatim_outpost::outpost: the target application's exit is not watched\n\
-                   2026-11-17T10:48:13.000000Z  WARN verbatim_listener: a bar's read did not return in time; its reader is abandoned pid=4\n";
-        assert_eq!(defect_lines("listener.log", log), Vec::<String>::new());
-    }
-
-    /// The fallback lines of an outpost's log, coloured as it writes them:
-    /// the program's fallback, with its program, window and error, and the
-    /// window marked for classic reading; a defect line, an ordinary
-    /// warning, and a line naming the target in its text are none.
+    /// The fallback lines of an outpost's log are found: a program's, and a
+    /// window's marked for classic reading. A defect, a warning, and a line
+    /// naming the word in its text are none.
     #[test]
     fn an_outpost_log_s_fallback_lines_are_found_with_their_file_and_nothing_else() {
-        let log = "\u{1b}[2m2026-11-21T08:14:52.466965Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \u{1b}[2mverbatim::remote_fallback\u{1b}[0m\u{1b}[2m:\u{1b}[0m a remote operation failed; read the classic way \u{1b}[3mprogram\u{1b}[0m\u{1b}[2m=\u{1b}[0m\"navigation step\" \u{1b}[3mwindow\u{1b}[0m\u{1b}[2m=\u{1b}[0mSome(393818) \u{1b}[3merror\u{1b}[0m\u{1b}[2m=\u{1b}[0mimporting into a remote operation failed: Catastrophic failure (0x8000FFFF)\n\
-                   2026-11-21T08:14:52.467000Z  WARN verbatim::remote_fallback: a window is marked for classic reading window=393818\n\
-                   2026-11-21T08:14:52.468000Z ERROR verbatim::defect: an answer did not decode as its request's reply\n\
-                   2026-11-21T08:14:52.469000Z  WARN verbatim_outpost::outpost: the target application's exit is not watched\n\
-                   2026-11-21T08:14:52.470000Z  WARN verbatim_outpost::outpost: a message naming verbatim::remote_fallback in its text\n";
+        let program = "2026-11-21T08:14:52.466965Z outpost-4 uia-classic-fallback uia [-] a remote operation failed; read the classic way window=Some(393818) error=Catastrophic failure (0x8000FFFF)";
+        let marked = "2026-11-21T08:14:52.467000Z outpost-4 uia-classic-fallback uia [-] a window is marked for classic reading window=393818";
+        let log = [
+            program,
+            marked,
+            "2026-11-21T08:14:52.468000Z outpost-4 defect uia [-] an answer did not decode as its request's reply",
+            "2026-11-21T08:14:52.469000Z outpost-4 warning uia [-] the target application's exit is not watched",
+            "2026-11-21T08:14:52.470000Z outpost-4 warning uia [-] a message naming uia-classic-fallback in its text",
+        ]
+        .join("\n");
         assert_eq!(
-            fallback_lines("outpost-mockapp-4.log", log),
-            vec![
-                "outpost-mockapp-4.log: 2026-11-21T08:14:52.466965Z  WARN verbatim::remote_fallback: a remote operation failed; read the classic way program=\"navigation step\" window=Some(393818) error=importing into a remote operation failed: Catastrophic failure (0x8000FFFF)".to_owned(),
-                "outpost-mockapp-4.log: 2026-11-21T08:14:52.467000Z  WARN verbatim::remote_fallback: a window is marked for classic reading window=393818".to_owned(),
+            fallback_lines("outpost-4.log", &log),
+            [
+                format!("outpost-4.log: {program}"),
+                format!("outpost-4.log: {marked}")
             ]
         );
     }
 
-    /// Whatever its message, a line logged to the defect target is a
-    /// defect, and a line of another target that names the target in its
-    /// text is not.
+    /// The run's own text in a line written at the default level is found,
+    /// and the same text in spoken text and routine detail is not.
     #[test]
-    fn a_line_logged_to_the_defect_target_is_a_defect() {
-        let defect =
-            format!("2026-11-17T10:48:13.000000Z ERROR {DEFECT_TARGET}: any message at all");
+    fn the_run_s_own_text_is_found_in_a_line_of_the_default_level() {
+        let title = "verbatim-e2e-dialog_in_notepad-mxpybwaz";
+        let line = |word: &str| {
+            format!("2026-12-17T09:52:33.611204Z core-1 {word} speech [-] about \"{title}\"")
+        };
+        let log = LineKind::ALL.map(|kind| line(kind.word())).join("\n");
         assert_eq!(
-            defect_lines("outpost-notepad-4.log", &defect),
-            vec![format!("outpost-notepad-4.log: {defect}")]
-        );
-        let other = format!(
-            "2026-11-17T10:48:13.000000Z ERROR verbatim_outpost: a message naming {DEFECT_TARGET} in its text"
+            content_lines("stderr.log", &log, "mxpybwaz"),
+            ["defect", "error", "warning", "info"]
+                .map(|word| format!("stderr.log: {}", line(word)))
         );
         assert_eq!(
-            defect_lines("outpost-notepad-4.log", &other),
+            content_lines("stderr.log", &log, "another"),
             Vec::<String>::new()
         );
     }

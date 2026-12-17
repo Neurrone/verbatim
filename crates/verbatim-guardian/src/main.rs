@@ -22,6 +22,7 @@ mod run;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use verbatim_log::Category;
 use verbatim_process::guardian::pipe::instance_name;
 use verbatim_process::guardian::window::{keep_error_reporting_away, on_console_close};
 use verbatim_process::log::{self, LogFolder};
@@ -110,26 +111,30 @@ fn main() -> ExitCode {
     unsafe {
         std::env::set_var(log::FOLDER_VARIABLE, logs.value());
     };
-    if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
+    if let Err(error) = log::start(log::ProcessName::guardian(), None, log::Chosen::from_env()) {
         report_error!("Verbatim cannot start: {error}");
         return ExitCode::FAILURE;
     }
     if let Some(error) = unmade {
-        tracing::warn!(%error, "the launch's log folder could not be made; no child has a log file");
+        verbatim_log::warning!(
+            Category::Processes,
+            %error, "the launch's log folder could not be made; no child has a log file"
+        );
     }
     let mut judge_steps = false;
     for argument in rest {
         if argument.to_str() == Some("--judge-steps") {
             judge_steps = true;
         } else {
-            tracing::warn!(
+            verbatim_log::warning!(
+                Category::Processes,
                 ?argument,
                 "an argument the guardian does not know is passed over"
             );
         }
     }
     if let Err(refusal) = check_interactive_session() {
-        tracing::error!(refusal, "Verbatim cannot start");
+        verbatim_log::error!(Category::Processes, refusal, "Verbatim cannot start");
         report_error!("Verbatim cannot start: {refusal}");
         log::finish(recorder::quit());
         return ExitCode::FAILURE;
@@ -140,7 +145,10 @@ fn main() -> ExitCode {
             None => name,
         },
         Err(error) => {
-            tracing::error!(%error, "the instance pipe's name could not be read");
+            verbatim_log::error!(
+                Category::Processes,
+                %error, "the instance pipe's name could not be read"
+            );
             log::finish(recorder::quit());
             return ExitCode::FAILURE;
         }
@@ -156,7 +164,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    tracing::info!(
+    verbatim_log::info!(
+        Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
         judge_steps,
         "Verbatim's guardian starting"
@@ -170,7 +179,10 @@ fn main() -> ExitCode {
     };
     raise_flag(flag);
     if let Err(error) = on_console_close(clear_flag) {
-        tracing::warn!(%error, "the console's close cannot clear the screen reader flag");
+        verbatim_log::warning!(
+            Category::Processes,
+            %error, "the console's close cannot clear the screen reader flag"
+        );
     }
     let options = Options {
         core: folder.join(CORE),
@@ -183,7 +195,10 @@ fn main() -> ExitCode {
     let code = match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            tracing::error!(%error, "the guardian failed; Verbatim exits");
+            verbatim_log::error!(
+                Category::Processes,
+                %error, "the guardian failed; Verbatim exits"
+            );
             ExitCode::FAILURE
         }
     };
@@ -200,7 +215,10 @@ fn check_interactive_session() -> Result<(), String> {
         Station::Interactive => Ok(()),
         // Not known to be a service's: the start goes on, and says why.
         Station::Unread(error) => {
-            tracing::warn!(%error, "this process's window station could not be read; starting");
+            verbatim_log::warning!(
+                Category::Processes,
+                %error, "this process's window station could not be read; starting"
+            );
             Ok(())
         }
         Station::NotInteractive => Err(format!(

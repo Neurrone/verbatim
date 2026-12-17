@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use tracing::warn;
+use verbatim_log::{self as log, Category};
 use verbatim_model::UtteranceEnding;
 
 use super::run::AudioLoop;
@@ -94,7 +94,7 @@ pub(crate) fn recover(
 ) {
     let error =
         error.unwrap_or_else(|| AudioError::Device("the device asked to be reopened".to_owned()));
-    warn!(target: "verbatim::audio", %error, "reopening the audio device");
+    log::warning!(Category::Audio, %error, "reopening the audio device");
     device.stop();
     let queue = &mut audio.queue;
     queue.device = queue.device.stopped();
@@ -140,7 +140,7 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Fallback) {
         }
         // The delivery thread wakes it once it has taken half the ring.
         if let Err(error) = device.wait(Duration::MAX) {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+            log::defect!(Category::Audio, %error,
                 "the audio thread's wait failed while stopping; endings the ring had no room for are lost");
             break;
         }

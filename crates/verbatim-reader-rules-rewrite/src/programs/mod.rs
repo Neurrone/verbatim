@@ -15,16 +15,17 @@
 //! would take it past [`table::LIMIT`] instructions ([`table`]). A step
 //! whose point a program cannot find before it runs, or whose subject is
 //! not the program's, starts another. A program that fails is run again
-//! by calls, its steps that answered kept, each rerun logged to
-//! [`verbatim_model::REMOTE_FALLBACK_TARGET`] so that a scenario meeting
-//! one fails; a window whose provider runs no program (an import refused,
+//! by calls, its steps that answered kept, each rerun logged by
+//! [`verbatim_log::uia_classic_fallback!`] so that a scenario meeting one
+//! fails; a window whose provider runs no program (an import refused,
 //! an instruction unsupported, or no remote operations at all) is read by
 //! calls from then on, until the worker ends.
 
 mod read;
 pub mod table;
 
-use verbatim_model::{DEFECT_TARGET, WindowHandle};
+use verbatim_log::{self as log, Category};
+use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, When};
 use verbatim_windows_calls::api::program::{
@@ -178,8 +179,11 @@ pub fn answer<A: Apis>(
     } = ran;
     let taken = segment.take_program_reads(&of, (first, last), reads, stopped.is_some());
     if let Err(misread) = taken {
-        tracing::error!(target: DEFECT_TARGET, ?misread,
-            "a program's reads are not of its steps; its steps run by calls");
+        log::defect!(
+            Category::Uia,
+            ?misread,
+            "a program's reads are not of its steps; its steps run by calls"
+        );
     }
     match stopped {
         Some(Stopped::Failed(unread)) => fell_back(of.window().handle, unread),
@@ -194,8 +198,7 @@ pub fn answer<A: Apis>(
 
 /// Logs that a program failed and its steps run by calls.
 fn fell_back(window: WindowHandle, unread: Unread) {
-    tracing::warn!(
-        target: verbatim_model::REMOTE_FALLBACK_TARGET,
+    log::uia_classic_fallback!(
         window = window.get(),
         error = %unread,
         "a remote program failed; its steps run by calls"

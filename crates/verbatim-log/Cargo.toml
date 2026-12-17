@@ -1,0 +1,15 @@
+[package]
+name = "verbatim-log"
+description = "Verbatim's one way to log: the levels, the categories, the calls and the line's form"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

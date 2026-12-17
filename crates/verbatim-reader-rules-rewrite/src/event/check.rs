@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, Probe, probe_stands};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -234,7 +235,7 @@ fn standing_probe<P: Apis>(
 /// The parent's automation id as the tell carries it: a failed read keeps
 /// its kind. A parent gone has no id, so the item is no task switcher's, as
 /// an element whose parent cannot be made has none. A refusal, which an
-/// event's check never meets, and a defect are logged on the defect target
+/// event's check never meets, and a defect are logged as a defect
 /// and sent as none: a checked event is always told, since its check runs
 /// once its event was heard, so it has no way to be dropped.
 fn parent_reading(parent: Call<Option<String>>) -> Reading {
@@ -255,7 +256,12 @@ pub(super) fn has_focus<P: Apis>(
         Ok(Value::Bool(focused)) => Ok(focused),
         Ok(other) => {
             let why = AppFailure::Unreadable;
-            tracing::debug!(?other, ?why, "a keyboard focus read answered no Boolean");
+            log::handled!(
+                Category::Events,
+                ?other,
+                ?why,
+                "a keyboard focus read answered no Boolean"
+            );
             Err(NoAnswer::Failed(why))
         }
         Err(error) => Err(error.into_message("a keyboard focus read")),

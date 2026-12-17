@@ -21,6 +21,7 @@
 
 use std::mem::ManuallyDrop;
 
+use verbatim_log::{self as log, Category};
 use verbatim_win32::threads::Mta;
 
 /// A COM object of the multithreaded apartment, which may cross to another
@@ -120,8 +121,11 @@ fn released_on_a_responsive_thread() -> ! {
     let thread = std::thread::current();
     let name = thread.name().unwrap_or("");
     eprintln!("a COM object was released on the thread {name:?}, which must stay responsive");
-    tracing::error!(target: verbatim_model::DEFECT_TARGET, thread = name,
-        "a COM object was released on a thread that must stay responsive");
+    log::defect!(
+        Category::Uia,
+        thread = name,
+        "a COM object was released on a thread that must stay responsive"
+    );
     std::process::abort();
 }
 

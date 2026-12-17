@@ -21,6 +21,8 @@
 use std::any::Any;
 use std::panic::Location;
 
+use verbatim_log::{self as log, Category};
+
 /// How many locks one thread may hold at once; a ninth fails the check.
 #[cfg(debug_assertions)]
 const SLOTS: usize = 8;
@@ -150,7 +152,7 @@ pub fn check(what: &str) {
 )]
 fn fail(message: String) -> ! {
     eprintln!("the lock check failed: {message}");
-    tracing::error!(target: verbatim_model::DEFECT_TARGET, "the lock check failed: {message}");
+    log::defect!(Category::General, "the lock check failed: {message}");
     std::panic::panic_any(LockHeldAcrossCall { message })
 }
 

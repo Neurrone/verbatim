@@ -71,8 +71,8 @@ scenario, recorded or not, and recording changes nothing else:
    section 14), and the settings are written through the agent beside the
    reader in the folder that `VERBATIM_EXE_ENV` names there. The reader is
    launched as its guardian, `verbatim-guardian.exe`; its Core counts as one
-   of the children that must exit with code 0 before it does, and its
-   readers log at info.
+   of the children that must exit with code 0 before it does, and it
+   logs at `input_output`.
 2. Sweeps what an earlier run left: Windows 11 Notepad's harness tabs are
    closed as tabs first (a Notepad ended by its handle keeps its tabs for
    its next session, without their documents), then every process the
@@ -132,7 +132,7 @@ cleanup step that fails too is appended to the original error
 artifacts.
 
 Verbatim is launched with `RUST_LOG` set from `RUST_LOG_ENV`
-(`VERBATIM_E2E_RUST_LOG`), or the reader's own filter, `info`, when it is unset; the
+(`VERBATIM_E2E_RUST_LOG`), or the filter of `Images::level`, `input_output`, when it is unset; the
 tooling guide lists the filter and what it logs.
 
 Every scenario then starts by asserting the startup speech exactly
@@ -639,10 +639,12 @@ since the agent shuts the connection down when Verbatim's pipe closes;
 after a failed quit, only what has arrived (`take_remaining`); run the
 teardown; clean up; collect the artifacts (`collect_run_artifacts`),
 failing the run on every line of Verbatim's logs, its own and each
-child's, that states a defect of Verbatim's own, a panic or a line
-logged to the `verbatim::defect` target (`artifacts::defect_lines`),
-such as an answer no request can have, and on every line of an
-outpost's log on the `verbatim::remote_fallback` target
+child's, that states a defect of Verbatim's own, a panic or a `defect`
+line (`artifacts::defect_lines`), such as an answer no request can have; on
+every line of the default level that holds the run's own random text, the
+name of its documents and windows (`artifacts::content_lines`), since at
+that level a log holds no text a user typed, read or heard; and on every
+`uia-classic-fallback` line of an outpost's log
 (`artifacts::fallback_lines`; `books/dev/src/how-to/e2e.md`,
 "Remote-operation fallbacks fail a scenario"), while a warning about an application misbehaving fails
 nothing;

@@ -3,10 +3,13 @@
 //! log folder, the writer thread `verbatim-log`, the end that writes what
 //! is queued ([`finish`]), and the panic line ([`write_panic_line`]).
 //!
+//! Every call is `verbatim-log`'s, and every line has the one form the
+//! `format` module gives it.
+//!
 //! The thread that logs formats its line and sends it to the writer, the
 //! one thread that writes standard error, so no root blocks on a write. A
-//! line on the defect or remote-fallback target is judged by the harness,
-//! so it is never dropped; past [`CAP`] written or [`BOUND`] queued, an
+//! defect or a UI Automation fallback is judged by the harness, so it is
+//! never dropped; past [`CAP`] written or [`BOUND`] queued, an
 //! ordinary line is dropped and counted, and the count is in the line a
 //! deliberate end writes.
 
@@ -19,14 +22,18 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 
-use tracing::{Level, Metadata, Subscriber};
+use tracing::{Metadata, Subscriber};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
-use tracing_subscriber::fmt::format::Writer;
-use tracing_subscriber::fmt::time::{FormatTime, SystemTime};
 use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::util::SubscriberInitExt as _;
-use verbatim_model::{DEFECT_TARGET, REMOTE_FALLBACK_TARGET};
+use verbatim_log::{Category, Level, LevelSetting, LineKind};
+
+use format::{Form, own_line, utc_now};
+pub use name::{LOG_NAME, ProcessName};
+
+mod format;
+mod name;
 
 /// The most a process's log takes of ordinary lines in its life.
 pub const CAP: usize = 64 << 20;
@@ -48,7 +55,7 @@ pub const WRITER_THREAD: &str = "verbatim-log";
 /// Whether the harness judges a line, which no bound drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Judged {
-    /// The defect or remote-fallback target's.
+    /// A defect or a UI Automation fallback.
     Yes,
     /// Any other.
     No,
@@ -75,96 +82,79 @@ pub struct Finished {
     pub dropped: u64,
 }
 
-/// Where a filter came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
-    /// The environment's `RUST_LOG`.
-    RustLog,
-    /// Core's `settings.toml`, its `log_filter`.
-    Settings,
-}
-
-impl fmt::Display for Source {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::RustLog => "RUST_LOG",
-            Self::Settings => "log_filter",
-        })
-    }
-}
-
-/// A filter's text, parsed once.
-#[derive(Debug)]
-pub enum Filter {
-    /// One that parses, with its text.
-    Given(Box<EnvFilter>, String),
-    /// One that does not, passed over for the next.
-    Malformed {
-        /// Where it came from.
-        source: Source,
+/// What was passed over as a process chose its filter.
+#[derive(Debug, PartialEq, Eq)]
+enum Passed {
+    /// `RUST_LOG`, which is no filter.
+    RustLog {
         /// Its text.
         text: String,
         /// Why it does not parse.
         error: String,
     },
+    /// `settings.toml`'s `log_level`, which names no level.
+    LogLevel {
+        /// Its text.
+        text: String,
+    },
 }
 
-impl Filter {
-    /// Parses `text`, from `source`.
-    #[must_use]
-    pub fn parse(source: Source, text: &str) -> Self {
-        match EnvFilter::try_new(text) {
-            Ok(filter) => Self::Given(Box::new(filter), text.to_owned()),
-            Err(error) => Self::Malformed {
-                source,
-                text: text.to_owned(),
-                error: error.to_string(),
-            },
-        }
-    }
-}
-
-/// The filter a process logs with: the first of `RUST_LOG` and, in Core,
-/// the settings' `log_filter` that parses, else `info`, with those passed
-/// over, each logged once as a warning when the log starts.
+/// The filter a process logs with: `RUST_LOG`'s when it is set and parses,
+/// else a level's, with what was passed over, each logged once as a warning
+/// when the log starts.
 #[derive(Debug)]
 pub struct Chosen {
     filter: EnvFilter,
     text: String,
-    passed: Vec<Filter>,
+    passed: Vec<Passed>,
 }
 
 impl Chosen {
-    /// The filter from `RUST_LOG`, then from `settings` when given.
+    /// The filter from `RUST_LOG`, else of the default level: a process's
+    /// with no settings to read, whose `RUST_LOG` is Core's filter when
+    /// Core launched it.
     #[must_use]
-    pub fn from_env(settings: Option<&str>) -> Self {
-        let given = std::env::var("RUST_LOG").ok();
-        Self::of([
-            given
-                .as_deref()
-                .map(|text| Filter::parse(Source::RustLog, text)),
-            settings.map(|text| Filter::parse(Source::Settings, text)),
-        ])
+    pub fn from_env() -> Self {
+        Self::from_settings(&LevelSetting::default())
     }
 
-    /// The first of `filters` given that parses, else `info`.
-    fn of(filters: impl IntoIterator<Item = Option<Filter>>) -> Self {
+    /// The filter from `RUST_LOG`, else of `setting`, `settings.toml`'s
+    /// `log_level`: Core's.
+    #[must_use]
+    pub fn from_settings(setting: &LevelSetting) -> Self {
+        Self::of(std::env::var("RUST_LOG").ok(), setting)
+    }
+
+    /// `given`'s filter when it is one, else `setting`'s, else the default
+    /// level's.
+    fn of(given: Option<String>, setting: &LevelSetting) -> Self {
         let mut passed = Vec::new();
-        for filter in filters.into_iter().flatten() {
-            match filter {
-                Filter::Given(filter, text) => {
+        if let Some(text) = given {
+            match EnvFilter::try_new(&text) {
+                Ok(filter) => {
                     return Self {
-                        filter: *filter,
+                        filter,
                         text,
                         passed,
                     };
                 }
-                malformed @ Filter::Malformed { .. } => passed.push(malformed),
+                Err(error) => passed.push(Passed::RustLog {
+                    text,
+                    error: error.to_string(),
+                }),
             }
         }
+        let level = match setting {
+            LevelSetting::Known(level) => *level,
+            LevelSetting::Unknown(text) => {
+                passed.push(Passed::LogLevel { text: text.clone() });
+                Level::default()
+            }
+        };
+        let text = level.filter();
         Self {
-            filter: EnvFilter::new("info"),
-            text: "info".to_owned(),
+            filter: EnvFilter::new(&text),
+            text,
             passed,
         }
     }
@@ -294,7 +284,8 @@ impl fmt::Display for Unstarted {
     }
 }
 
-/// Starts this process's log, filtered by `chosen`, written to standard
+/// Starts the log of this process, which each line names as `process`,
+/// filtered by `chosen`, written to standard
 /// error by the writer thread: called once, after every change to the
 /// environment, since the writer is the process's first thread. `handed`
 /// is the launch's log folder the guardian handed this process, Core's
@@ -305,13 +296,18 @@ impl fmt::Display for Unstarted {
 /// # Errors
 ///
 /// [`Unstarted`], which the caller reports as its start failing.
-pub fn start(handed: Option<LogFolder>, chosen: Chosen) -> Result<(), Unstarted> {
-    start_writing(handed, chosen, std::io::stderr())
+pub fn start(
+    process: ProcessName,
+    handed: Option<LogFolder>,
+    chosen: Chosen,
+) -> Result<(), Unstarted> {
+    start_writing(process, handed, chosen, std::io::stderr())
 }
 
 /// [`start`], writing to `sink`: a test's sink that panics shows a panic
 /// on the writer ends nothing else.
 fn start_writing(
+    process: ProcessName,
     handed: Option<LogFolder>,
     chosen: Chosen,
     sink: impl Write + Send + 'static,
@@ -331,10 +327,11 @@ fn start_writing(
         let _ = FOLDER.set(folder);
     }
     let written = Arc::clone(&counts);
+    let writing = process.clone();
     std::thread::Builder::new()
         .name(WRITER_THREAD.to_owned())
         .spawn(move || {
-            write(&inbox, sink, (&written, CAP));
+            write(&inbox, sink, (&written, CAP, &writing));
         })
         .map_err(Unstarted)?;
     let Chosen {
@@ -343,6 +340,7 @@ fn start_writing(
         passed,
     } = chosen;
     let lines = tracing_subscriber::fmt::layer()
+        .event_format(Form { process })
         .with_writer(ToChannel)
         .with_ansi(false)
         .log_internal_errors(false);
@@ -358,14 +356,19 @@ fn start_writing(
             "a defect: the log's subscriber could not be installed: {error}"
         );
     }
-    for malformed in passed {
-        if let Filter::Malformed {
-            source,
-            text,
-            error,
-        } = malformed
-        {
-            tracing::warn!(%source, malformed = text, error, "a log filter does not parse; it is passed over");
+    for passed in passed {
+        match passed {
+            Passed::RustLog { text, error } => verbatim_log::warning!(
+                Category::General,
+                malformed = text,
+                error,
+                "RUST_LOG is no log filter; it is passed over"
+            ),
+            Passed::LogLevel { text } => verbatim_log::warning!(
+                Category::General,
+                unknown = text,
+                "log_level in settings.toml names no level; info is used"
+            ),
         }
     }
     Ok(())
@@ -430,10 +433,14 @@ impl<'a> MakeWriter<'a> for ToChannel {
     }
 
     fn make_writer_for(&'a self, meta: &Metadata<'_>) -> LineBuffer {
-        let judged = if meta.target() == DEFECT_TARGET || meta.target() == REMOTE_FALLBACK_TARGET {
-            Judged::Yes
-        } else {
-            Judged::No
+        let judged = match LineKind::of(meta).0 {
+            LineKind::Defect | LineKind::UiaClassicFallback => Judged::Yes,
+            LineKind::Error
+            | LineKind::Warning
+            | LineKind::Info
+            | LineKind::DebugWarning
+            | LineKind::InputOutput
+            | LineKind::Debug => Judged::No,
         };
         LineBuffer {
             bytes: Vec::new(),
@@ -488,7 +495,7 @@ struct ErrorHook;
 
 impl<S: Subscriber> tracing_subscriber::Layer<S> for ErrorHook {
     fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
-        if *event.metadata().level() == Level::ERROR
+        if *event.metadata().level() == tracing::Level::ERROR
             && let Some(hook) = ON_ERROR.get()
         {
             hook();
@@ -501,7 +508,11 @@ impl<S: Subscriber> tracing_subscriber::Layer<S> for ErrorHook {
 /// ordinary line is dropped, and one warning says so. It ends at
 /// `Finish`, once what was queued before it is written, or when every
 /// sender has gone.
-fn write<W: Write>(inbox: &Receiver<ToWriter>, mut sink: W, (counts, cap): (&Counts, usize)) {
+fn write<W: Write>(
+    inbox: &Receiver<ToWriter>,
+    mut sink: W,
+    (counts, cap, process): (&Counts, usize, &ProcessName),
+) {
     let mut lines: Lines = VecDeque::new();
     let mut finish = None;
     let mut written: usize = 0;
@@ -536,7 +547,7 @@ fn write<W: Write>(inbox: &Receiver<ToWriter>, mut sink: W, (counts, cap): (&Cou
                     let warning = format!(
                         "the log reached its cap of {cap} bytes; ordinary lines are dropped from here"
                     );
-                    batch.extend(own_line("WARN", &warning));
+                    batch.extend(own_line(process, LineKind::Warning, &warning));
                 }
                 continue;
             }
@@ -552,7 +563,11 @@ fn write<W: Write>(inbox: &Receiver<ToWriter>, mut sink: W, (counts, cap): (&Cou
             && let Some(answer) = finish.take()
         {
             let dropped = counts.dropped();
-            let end = own_line("INFO", &format!("the log ends dropped={dropped}"));
+            let end = own_line(
+                process,
+                LineKind::Info,
+                &format!("the log ends dropped={dropped}"),
+            );
             let _ = sink.write_all(&end);
             let _ = sink.flush();
             let _ = answer.send(Finished { dropped });
@@ -571,18 +586,6 @@ fn take(input: ToWriter, (lines, finish): (&mut Lines, &mut Option<Sender<Finish
         ToWriter::Line { bytes, judged } => lines.push_back((bytes, judged)),
         ToWriter::Finish(answer) => *finish = Some(answer),
     }
-}
-
-/// A line of the writer's own, in the fmt layer's form.
-fn own_line(level: &str, message: &str) -> Vec<u8> {
-    format!("{} {level:>5} verbatim::log: {message}\n", utc_now()).into_bytes()
-}
-
-/// Now in UTC, as the fmt layer writes its lines' times.
-fn utc_now() -> String {
-    let mut now = String::new();
-    let _ = SystemTime.format_time(&mut Writer::new(&mut now));
-    now
 }
 
 /// The panic line in the runtime's own form, `thread '<name>' panicked at

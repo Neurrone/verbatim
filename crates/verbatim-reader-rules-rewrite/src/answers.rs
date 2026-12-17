@@ -7,6 +7,7 @@
 //! element or an MSAA object is gone, each API by its own codes
 //! (`docs/design/failed-calls.md`, "The codes").
 
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
@@ -48,7 +49,7 @@ pub fn value(raw: &Raw) -> Result<Value, CallError> {
 /// [`AppFailure::Unreadable`] for a value of a type no reader reads.
 pub fn new_value(raw: &Raw) -> Result<Value, AppFailure> {
     let Raw::Variant(variant) = raw else {
-        tracing::debug!(?raw, "a value that is no VARIANT");
+        log::handled!(Category::Msaa, ?raw, "a value that is no VARIANT");
         return Err(AppFailure::Unreadable);
     };
     let RawAnswer { vt, v } = &**variant;
@@ -79,7 +80,12 @@ pub fn new_value(raw: &Raw) -> Result<Value, AppFailure> {
         | Raw::Variant(_)
         | Raw::Operand(_)
         | Raw::Unrecognized => {
-            tracing::debug!(vt, ?v, "a value of a type the readers do not read");
+            log::handled!(
+                Category::Msaa,
+                vt,
+                ?v,
+                "a value of a type the readers do not read"
+            );
             None
         }
     };

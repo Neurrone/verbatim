@@ -6,9 +6,9 @@
 mod check;
 
 use std::collections::BTreeSet;
+use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use verbatim_model::DEFECT_TARGET;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
@@ -243,8 +243,11 @@ impl Front {
 fn uia_property(id: PropertyId) -> Option<UiaProperty> {
     let property = UiaProperty::of(id);
     if property.is_none() {
-        tracing::error!(target: DEFECT_TARGET, ?id,
-            "a followed property's change names a property UI Automation does not read");
+        log::defect!(
+            Category::Events,
+            ?id,
+            "a followed property's change names a property UI Automation does not read"
+        );
     }
     property
 }
@@ -282,7 +285,7 @@ pub fn uia_heard<P: CallbackApis>(
 ) -> Result<Heard<P::Element>, NotHeard> {
     let runtime_id = match values::cached_runtime_id(api, &sender) {
         Ok(id) => id.ok_or(NotHeard::NoRuntimeId)?,
-        // Logged on the defect target where it was read.
+        // Logged as a defect where it was read.
         Err(CallError::Failed(_) | CallError::Defect) => return Err(NotHeard::Defect),
         Err(CallError::Gone(_)) => return Err(NotHeard::Gone),
         Err(CallError::Refused) => return Err(NotHeard::Refused),
@@ -313,8 +316,11 @@ pub fn uia_heard<P: CallbackApis>(
         values::read_element(api, &sender, nearest, kind.entry().cached).map_err(not_heard)?;
     let change = change.map(|change| property_changed(api, (&sender, nearest), change));
     let Some(said) = Said::of(kind, change.transpose()?) else {
-        tracing::error!(target: DEFECT_TARGET, ?kind,
-            "a handler heard an event of a kind no handler hears so; it is dropped");
+        log::defect!(
+            Category::Events,
+            ?kind,
+            "a handler heard an event of a kind no handler hears so; it is dropped"
+        );
         return Err(NotHeard::Defect);
     };
     let about = stamped(&mut WindowReads(api), said, (process, window), cached)
@@ -343,8 +349,8 @@ pub enum NotHeard {
     /// A read of its cache was refused, which a callback's reads never are:
     /// a defect.
     Refused,
-    /// A read of its cache broke the reader's own rule, logged on the
-    /// defect target where it was found.
+    /// A read of its cache broke the reader's own rule, logged as
+    /// a defect where it was found.
     Defect,
 }
 
@@ -398,12 +404,17 @@ fn property_changed<P: CallbackApis>(
     // A value of another kind than the property's is none, as a reader
     // takes a value of a type it does not read for the property.
     PropertyChange::new(changed, value).or_else(|wrong| {
-        tracing::debug!(
+        log::handled!(
+            Category::Events,
             ?wrong,
             "a changed property's value is not of its kind, taken as none"
         );
         PropertyChange::new(changed, Ok(None)).map_err(|none| {
-            tracing::error!(?none, "no value was refused as a changed property's");
+            log::defect!(
+                Category::Events,
+                ?none,
+                "no value was refused as a changed property's"
+            );
             NotHeard::Defect
         })
     })

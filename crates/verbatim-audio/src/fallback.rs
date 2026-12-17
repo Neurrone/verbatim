@@ -10,10 +10,10 @@
 //! sends no notification for ([`DeviceNotices`](crate::DeviceNotices)).
 //! Nothing here keeps a timer of its own.
 
+use verbatim_log::{self as log, Category};
+
 use crate::mixer::OpenedAs;
 use std::time::Duration;
-
-use tracing::warn;
 
 use crate::silent::PERIOD as SILENT_PERIOD;
 use crate::{AudioDevice, AudioError, ClockReading, DeviceFormat, SilentDevice};
@@ -51,8 +51,8 @@ impl Fallback {
         match self.device.open() {
             Ok(format) if fits(format) => (format, OpenedAs::Device),
             Ok(format) => {
-                warn!(
-                    target: "verbatim::audio",
+                log::warning!(
+                    Category::Audio,
                     sample_rate = format.sample_rate,
                     channels = format.channels,
                     buffer_frames = format.buffer_frames,
@@ -62,8 +62,8 @@ impl Fallback {
                 (self.silent.open_silent(), OpenedAs::TooLarge)
             }
             Err(error) => {
-                warn!(
-                    target: "verbatim::audio",
+                log::warning!(
+                    Category::Audio,
                     %error,
                     "the audio device could not be opened; playing silently in real time until it asks to be reopened"
                 );

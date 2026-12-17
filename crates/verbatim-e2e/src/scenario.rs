@@ -221,11 +221,11 @@ pub fn is_audible() -> bool {
     std::env::var(AUDIBLE_ENV).is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
-/// Environment variable naming a tracing filter for the Verbatim a
+/// Environment variable naming a log filter for the Verbatim a
 /// scenario launches, in `RUST_LOG`'s syntax: [`Scenario::launch`] passes
 /// it to Verbatim as `RUST_LOG`, which its outposts inherit, so a run can
-/// log what it does not by default (the terminal reads' timings, at debug
-/// on an outpost). Unset, Verbatim logs with its reader's filter
+/// log what it does not by default (a category's routine detail, such as
+/// `verbatim::uia=trace`). Unset, Verbatim logs at its reader's level
 /// ([`Images`]); set but empty, as its own configuration says.
 pub const RUST_LOG_ENV: &str = "VERBATIM_E2E_RUST_LOG";
 

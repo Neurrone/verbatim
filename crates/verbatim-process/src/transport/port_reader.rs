@@ -2,6 +2,8 @@
 
 use std::io;
 
+use verbatim_log::{self as log, Category};
+
 use super::blocking::read_size;
 use super::frame::{HEADER_END, Lengths, MAX_HEADER_BYTES, Parts, invalid, parse_header};
 use crate::overlapped::{Completion, InFlight, PipeIo, Port, PortFile, Reads, Started};
@@ -187,7 +189,8 @@ impl PortReader {
     /// A completion that is not this reader's read's, logged as a defect;
     /// the reader is left as it was.
     fn foreign(completion: &Completion) -> Reading {
-        tracing::error!(target: verbatim_model::DEFECT_TARGET,
+        log::defect!(
+            Category::Processes,
             key = completion.key,
             "a completion that is not this reader's"
         );

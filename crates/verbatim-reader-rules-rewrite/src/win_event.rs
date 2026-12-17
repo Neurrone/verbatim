@@ -7,6 +7,7 @@
 //! answered from a recording in replay, so one copy of each rule runs live
 //! and replayed.
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEvent as Told, WinEventTell};
@@ -590,7 +591,8 @@ pub fn hooked_tell<A: WindowsApi + ClockApi>(
         return None;
     }
     let (told, ids) = kept?;
-    tracing::debug!(
+    log::debug!(
+        Category::Events,
         event = format_args!("{event:#06x}"),
         hwnd = window,
         id_object = ids.object,
@@ -688,7 +690,11 @@ impl<A: WindowsApi> HookReads for ApiReads<'_, A> {
             // A window whose class Windows does not give, one gone, has
             // none, as NVDA's `getClassName` gives an empty name.
             Err(code) => {
-                tracing::debug!(code, "a window's class could not be read, taken as none");
+                log::handled!(
+                    Category::Events,
+                    code,
+                    "a window's class could not be read, taken as none"
+                );
                 String::new()
             }
         });

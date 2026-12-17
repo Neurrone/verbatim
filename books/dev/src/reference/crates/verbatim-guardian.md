@@ -10,8 +10,8 @@ under the restart breaker, writes Core's dumps from outside, and follows
 the end of the session. It is named `verbatim-guardian.exe` while
 verbatim-app builds `verbatim.exe` (Claude,
 2026-12-09). It is a Windows-specific crate and depends on
-`verbatim-model`, `verbatim-process`, `verbatim-win32`, `verbatim-i18n`
-and `tracing`: no COM, no UI Automation and no third-party native code.
+`verbatim-log`, `verbatim-process`, `verbatim-win32` and
+`verbatim-i18n`: no COM, no UI Automation and no third-party native code.
 It holds no unsafe code but for the clock's hand-on at the start of
 `main`; every Windows call is in `verbatim_process::guardian`
 ([verbatim-process](verbatim-process.md), "The guardian's calls").

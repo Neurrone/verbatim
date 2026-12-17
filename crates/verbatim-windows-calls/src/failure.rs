@@ -31,7 +31,7 @@ pub enum CallError {
     /// one type for both is worth more than a wrapper's unable to say it
     /// (Claude, 2026-12-16).
     Refused,
-    /// Verbatim broke its own rule, logged on its defect target where it
+    /// Verbatim broke its own rule, logged as a defect where it
     /// was found.
     Defect,
 }

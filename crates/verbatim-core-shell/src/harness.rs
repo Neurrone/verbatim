@@ -5,6 +5,7 @@
 use std::ffi::OsString;
 
 use verbatim_live::core_shell::Shell;
+use verbatim_log::{self as log, Category};
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{Recorded, ShellApi as _, Signalled, TestFault};
 
@@ -38,11 +39,15 @@ impl ReadyEvent {
         match value.into_string() {
             Ok(name) if !name.is_empty() => Self::Named(name),
             Ok(_) => {
-                tracing::warn!("{READY_EVENT} is empty; no ready event is set");
+                log::warning!(
+                    Category::General,
+                    "{READY_EVENT} is empty; no ready event is set"
+                );
                 Self::Unnamed
             }
             Err(value) => {
-                tracing::warn!(
+                log::warning!(
+                    Category::General,
                     ?value,
                     "{READY_EVENT} is not Unicode; no ready event is set"
                 );
@@ -58,12 +63,20 @@ impl ReadyEvent {
         };
         let Ok(set) = acts.ready(&Utf16::from(name.as_str()));
         match set {
-            Signalled::Set => tracing::info!(event = name, "the ready event is set"),
+            Signalled::Set => log::info!(Category::General, event = name, "the ready event is set"),
             Signalled::Code(code) => {
-                tracing::error!(event = name, code, "the ready event could not be set");
+                log::error!(
+                    Category::General,
+                    event = name,
+                    code,
+                    "the ready event could not be set"
+                );
             }
             Signalled::Text(error) => {
-                tracing::error!(event = name, error = %error.lossy(), "the ready event could not be set");
+                log::error!(
+                    Category::General,
+                    event = name, error = %error.lossy(), "the ready event could not be set"
+                );
             }
         }
     }

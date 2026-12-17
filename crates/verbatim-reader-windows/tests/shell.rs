@@ -36,9 +36,10 @@ use verbatim_protocol::peer::message::{
 };
 use verbatim_protocol::peer::{Outcome, ProcessRun, RequestNumber, Spent};
 
-use verbatim_process::arguments::Pipes;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
+use verbatim_process::arguments::{OutpostOptions, Pipes};
 use verbatim_process::link::{decode, encode};
+use verbatim_process::log::ProcessName;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::run::{ProcessRead, read_process};
@@ -65,26 +66,31 @@ enum Reader {
     Outpost,
 }
 
-fn start(reader: Reader, log_stem: &str) -> Started {
-    start_recording(reader, log_stem, ChildRecording::Off)
+fn start(reader: Reader, log_name: &str) -> Started {
+    start_recording(reader, log_name, ChildRecording::Off)
 }
 
 /// A reader started as [`start`] does, recording as `recording` says.
-fn start_recording(reader: Reader, log_stem: &str, recording: ChildRecording) -> Started {
+fn start_recording(reader: Reader, log_name: &str, recording: ChildRecording) -> Started {
     let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let log_name = ProcessName::parse(log_name).expect("a name");
+    let named = log_name.clone();
     let arguments = move |pipe_in, pipe_out| {
+        let log_name = named.clone();
         let pipes = Pipes { pipe_in, pipe_out };
         let recording = recording.clone();
         match reader {
             Reader::Listener => ListenerLine {
+                log_name,
+                ignored: Vec::new(),
                 recording,
-                ..ListenerLine::default()
             }
             .command_line(pipes),
             Reader::Outpost => OutpostLine {
+                log_name,
+                options: OutpostOptions::default(),
                 recording,
-                ..OutpostLine::default()
             }
             .command_line(pipes),
         }
@@ -96,7 +102,7 @@ fn start_recording(reader: Reader, log_stem: &str, recording: ChildRecording) ->
     let spec = ChildSpec {
         exe: Path::new(exe),
         arguments: &arguments,
-        log_stem,
+        log_name: &log_name,
     };
     let ends = ChildEnds {
         commands: theirs_in,

@@ -89,6 +89,7 @@ use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
 use arc_swap::ArcSwapOption;
+use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -429,7 +430,10 @@ fn hook_thread(
 
     let (typing, typing_error) = typed::Typing::with_text_services();
     if let Some(error) = typing_error {
-        tracing::warn!(%error, "the text services' profile manager could not be made");
+        log::warning!(
+            Category::Keyboard,
+            %error, "the text services' profile manager could not be made"
+        );
     }
     // Install this thread's decision state before announcing readiness, so the
     // procedure never runs against an empty thread-local.
@@ -481,7 +485,10 @@ impl Apartment {
         // not initialized COM.
         let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         if let Err(error) = result.ok() {
-            tracing::warn!(%error, "COM could not be initialized on the hook thread");
+            log::warning!(
+                Category::Keyboard,
+                %error, "COM could not be initialized on the hook thread"
+            );
         }
         Self {
             entered: result.is_ok(),

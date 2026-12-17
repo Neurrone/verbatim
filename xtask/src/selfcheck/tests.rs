@@ -284,7 +284,7 @@ fn the_added_lines_are_found_with_diff_prefixes_configured_away() {
 #[test]
 fn a_defect_log_is_a_prompt_outside_tests_and_imports() {
     let corpus = corpus(&[], &[], "", &[]);
-    let source = "use verbatim_model::DEFECT_TARGET;\nfn f() {\n    tracing::error!(target: DEFECT_TARGET, \"Core found a defect\");\n    tracing::warn!(target: \"verbatim::defect\", \"gone\");\n    tracing::warn!(target: \"verbatim::audio\", \"reopened\");\n    // DEFECT_TARGET in a comment\n    self.log(Decision::Defect(Defect::LateReply));\n    return defect(\"the window has no process\");\n    let r = text::defect(span);\n    has_defect(x);\n    let d = Defect::LateReply;\n    defect_holding(unsent, \"a job for an ended worker\");\n    let defects = 2;\n}\n#[cfg(test)]\nmod tests {\n    fn g() { tracing::error!(target: DEFECT_TARGET, \"x\"); }\n}\n";
+    let source = "use verbatim_log::defect;\nfn f() {\n    log::defect!(Category::Events, \"Core found a defect\");\n    defect!(Category::Speech, \"gone\");\n    log::warning!(Category::Audio, \"defect!(reopened\");\n    // defect!( in a comment\n    self.log(Decision::Defect(Defect::LateReply));\n    return defect(\"the window has no process\");\n    let r = text::defect(span);\n    has_defect(x);\n    let d = Defect::LateReply;\n    defect_holding(unsent, \"a job for an ended worker\");\n    let defects = 2;\n}\n#[cfg(test)]\nmod tests {\n    fn g() { log::defect!(Category::Events, \"x\"); }\n}\n";
     assert_eq!(
         patterns("crates/a/src/lib.rs", source, &corpus),
         [

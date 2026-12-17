@@ -6,6 +6,7 @@
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
+use verbatim_log::{self as log, Category};
 use verbatim_process::recording::args::Level;
 use verbatim_process::recording::link::RecorderStart;
 use verbatim_recording::account::{Account, By, Join, Logs};
@@ -52,15 +53,23 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
             match capture.started(VIDEO_START_LIMIT.saturating_add(ENCODER_MARGIN)) {
                 Ok(Started::Running) => Some(capture),
                 Ok(Started::Failed(why)) => {
-                    tracing::warn!(why, "the video did not start; recording without it");
+                    log::warning!(
+                        Category::Recording,
+                        why,
+                        "the video did not start; recording without it"
+                    );
                     Some(capture)
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    tracing::warn!("the video did not start within 33 s; recording without it");
+                    log::warning!(
+                        Category::Recording,
+                        "the video did not start within 33 s; recording without it"
+                    );
                     Some(capture)
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    tracing::warn!(
+                    log::warning!(
+                        Category::Recording,
                         "the frame thread ended without saying it started; recording without video"
                     );
                     Some(capture)
@@ -72,7 +81,11 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     ready
         .set()
         .map_err(|error| format!("ready could not be set: {error}"))?;
-    tracing::info!(?level, "the recording process is ready");
+    log::info!(
+        Category::Recording,
+        ?level,
+        "the recording process is ready"
+    );
     loop {
         match guardian.wait_exit(Duration::from_secs(3600)) {
             Ok(true) => break,
@@ -85,7 +98,10 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         }
     }
     let ended = Instant::now();
-    tracing::info!("the guardian has ended; the recording is finished");
+    log::info!(
+        Category::Recording,
+        "the guardian has ended; the recording is finished"
+    );
     let video_end = capture.map(crate::video::Capture::stop);
     let logs = finalize_logs(
         &folder,

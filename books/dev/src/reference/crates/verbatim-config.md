@@ -9,9 +9,13 @@ program holds the shared sounds the built-in default theme plays.
 
 Public API:
 
-- `Settings` — the `settings.toml` schema: `locale`, `log_filter`,
+- `Settings` — the `settings.toml` schema: `locale`, `log_level`,
   `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
   and `theme` (see "Themes" below).
+- `Level`, `LevelSetting` — re-exported from
+  [verbatim-log](verbatim-log.md): `log_level` is `"disabled"`, `"info"`, the
+  default, `"debug_warning"`, `"input_output"` or `"debug"`. Any other text is
+  kept as it was written, and Core warns of it and logs at `info`.
 - `Theme`, `Indication` and the other theme types ("Theme types" below).
 - `ReaderSettings`, `TypingEcho`, `SayAllUnit` — re-exported from
   `verbatim-model`, which the reducer reads them from; the `[reader]`

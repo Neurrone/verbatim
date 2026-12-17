@@ -17,10 +17,10 @@ use verbatim_protocol::peer::{ProcessRun, Time};
 
 use crate::Steps;
 
-/// How many events `run` logs on the defect target.
+/// How many events `run` logs as a defect.
 pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
     use tracing_subscriber::layer::SubscriberExt;
-    /// Counts the events logged on the defect target.
+    /// Counts the events logged as a defect.
     struct Defects(Arc<AtomicUsize>);
     impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
         fn on_event(
@@ -28,7 +28,7 @@ pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
             event: &tracing::Event<'_>,
             _: tracing_subscriber::layer::Context<'_, S>,
         ) {
-            if event.metadata().target() == verbatim_model::DEFECT_TARGET {
+            if verbatim_log::LineKind::of(event.metadata()).0 == verbatim_log::LineKind::Defect {
                 self.0.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -39,11 +39,11 @@ pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
     count.load(Ordering::Relaxed)
 }
 
-/// The messages of the events `run` logs on the defect target, in order.
+/// The messages of the events `run` logs as a defect, in order.
 pub(crate) fn defect_lines(run: impl FnOnce()) -> Vec<String> {
     use std::sync::Mutex;
     use tracing_subscriber::layer::SubscriberExt;
-    /// Keeps the message of each event logged on the defect target.
+    /// Keeps the message of each event logged as a defect.
     struct Lines(Arc<Mutex<Vec<String>>>);
     /// An event's message.
     struct Message(String);
@@ -60,7 +60,7 @@ pub(crate) fn defect_lines(run: impl FnOnce()) -> Vec<String> {
             event: &tracing::Event<'_>,
             _: tracing_subscriber::layer::Context<'_, S>,
         ) {
-            if event.metadata().target() == verbatim_model::DEFECT_TARGET {
+            if verbatim_log::LineKind::of(event.metadata()).0 == verbatim_log::LineKind::Defect {
                 let mut message = Message(String::new());
                 event.record(&mut message);
                 self.0.lock().expect("the lines").push(message.0);

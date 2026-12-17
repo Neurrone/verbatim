@@ -148,56 +148,57 @@ pub enum Decision {
     Defect(Defect),
 }
 
-/// How loud a decision is in Core's log (`docs/design/logging-latency.md`,
+/// What a decision is in Core's log (`docs/design/logging-latency.md`,
 /// section 3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
-    /// A defect of Verbatim's own, written on the defect target.
+    /// A defect of Verbatim's own.
     Defect,
-    /// A reader or the system misbehaving.
-    Warn,
-    /// A lifecycle.
+    /// Verbatim's own state past what it should ever need.
+    Warning,
+    /// A process's start or end.
     Info,
-    /// A decision about requests and entries.
+    /// Something went wrong, in an application or in a read of one, and
+    /// Core coped.
+    DebugWarning,
+    /// Routine detail about events, requests and entries.
     Debug,
-    /// An executed entry.
-    Trace,
 }
 
 impl Decision {
-    /// How loud this decision is.
+    /// What this decision is in the log.
     #[must_use]
     pub const fn severity(&self) -> Severity {
         match self {
             Self::Defect(_) | Self::Malformed(..) => Severity::Defect,
-            Self::ManyHeld(..)
+            Self::ManyHeld(..) => Severity::Warning,
+            Self::Ended(..) | Self::Exited(..) => Severity::Info,
+            Self::NotOpened(..)
+            | Self::NoObject(_)
+            // NVDA's `debugWarning` (`eventHandler.py` 405 to 406).
+            | Self::NoForeground(_)
+            | Self::GaveUp(..)
+            | Self::Unmade { .. }
+            | Self::Unusable(_)
+            | Self::NoDialogText(_)
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
-            | Self::NeverEndingAncestry { .. } => Severity::Warn,
-            // Once per start or return to the user's desktop.
-            Self::Ended(..) | Self::NotOpened(..) | Self::Exited(..) | Self::NoObject(_) => {
-                Severity::Info
-            }
-            Self::Entry { .. } | Self::Runs { .. } => Severity::Trace,
-            Self::Late(_)
+            | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
+            Self::Entry { .. }
+            | Self::Runs { .. }
+            | Self::Late(_)
             | Self::Untaken(_)
             | Self::Replaced(_)
             | Self::WatchEnded(..)
             | Self::Aborted(..)
             | Self::Left(_)
-            | Self::GaveUp(..)
             | Self::NotFocused(_)
-            | Self::Unmade { .. }
             | Self::Refocused(_)
-            | Self::Unusable(_)
             | Self::Refused(_)
             | Self::Dropped(_)
             | Self::Repeat
             | Self::Skipped
             | Self::Faked
-            // NVDA's `debugWarning` (`eventHandler.py` 405 to 406).
-            | Self::NoForeground(_)
-            | Self::NoDialogText(_)
             // NVDA's limiter logs its cap at debug
             // (`IAccessibleHandler/orderedWinEventLimiter.py` 104 to 105).
             | Self::Capped => Severity::Debug,

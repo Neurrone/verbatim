@@ -1977,7 +1977,7 @@ dependencies = [
  "rtrb",
  "rubato",
  "serde_json",
- "tracing",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-recording",
  "verbatim-test-temp",
@@ -1989,8 +1989,8 @@ dependencies = [
 name = "verbatim-audio-wasapi"
 version = "0.1.0"
 dependencies = [
- "tracing",
  "verbatim-audio",
+ "verbatim-log",
  "verbatim-process",
  "verbatim-recording",
  "windows",
@@ -2006,6 +2006,7 @@ dependencies = [
  "serde_json",
  "toml 1.1.2+spec-1.1.0",
  "toml_edit",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-test-temp",
  "workspace-hack",
@@ -2019,8 +2020,8 @@ dependencies = [
  "crossbeam-channel",
  "serde",
  "serde_json",
- "tracing",
  "verbatim-input",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
@@ -2061,6 +2062,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-input-windows",
  "verbatim-live",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
@@ -2100,10 +2102,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tracing",
  "verbatim-agent",
  "verbatim-config",
  "verbatim-control",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-recording",
@@ -2155,9 +2157,9 @@ dependencies = [
 name = "verbatim-guardian"
 version = "0.1.0"
 dependencies = [
- "tracing",
  "verbatim-control",
  "verbatim-i18n",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
@@ -2182,6 +2184,7 @@ dependencies = [
  "verbatim-config",
  "verbatim-i18n",
  "verbatim-input-windows",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-speech",
  "verbatim-test-temp",
@@ -2209,7 +2212,7 @@ dependencies = [
 name = "verbatim-ia2"
 version = "0.1.0"
 dependencies = [
- "tracing",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-win32",
@@ -2236,9 +2239,9 @@ dependencies = [
  "crossbeam-channel",
  "rtrb",
  "serde_json",
- "tracing",
  "verbatim-faults",
  "verbatim-input",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
@@ -2278,8 +2281,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "tracing",
  "verbatim-ia2",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
@@ -2290,6 +2293,15 @@ dependencies = [
  "verbatim-win32",
  "verbatim-windows-calls",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-log"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tracing",
  "workspace-hack",
 ]
 
@@ -2315,7 +2327,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "tracing",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
@@ -2332,6 +2344,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "tracing-subscriber",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
@@ -2361,6 +2374,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-text",
@@ -2393,7 +2407,7 @@ name = "verbatim-recorder"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "tracing",
+ "verbatim-log",
  "verbatim-process",
  "verbatim-recording",
  "verbatim-recording-db",
@@ -2479,10 +2493,10 @@ dependencies = [
  "hound",
  "serde",
  "serde_json",
- "tracing",
  "verbatim-audio",
  "verbatim-config",
  "verbatim-i18n",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-recording",
  "verbatim-synth-capture",
@@ -2506,8 +2520,8 @@ version = "0.1.0"
 dependencies = [
  "cmake",
  "libtest-mimic",
- "tracing",
  "verbatim-audio",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-speech",
  "workspace-hack",
@@ -2518,8 +2532,8 @@ name = "verbatim-synth-host"
 version = "0.1.0"
 dependencies = [
  "libtest-mimic",
- "tracing",
  "verbatim-audio",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-recording",
@@ -2537,8 +2551,8 @@ name = "verbatim-synth-hosted"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "tracing",
  "verbatim-audio",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-recording",
@@ -2550,8 +2564,8 @@ dependencies = [
 name = "verbatim-synth-onecore"
 version = "0.1.0"
 dependencies = [
- "tracing",
  "verbatim-audio",
+ "verbatim-log",
  "verbatim-process",
  "verbatim-speech",
  "windows",
@@ -2615,8 +2629,8 @@ dependencies = [
 name = "verbatim-uia"
 version = "0.1.0"
 dependencies = [
- "tracing",
  "verbatim-faults",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
@@ -2646,7 +2660,7 @@ dependencies = [
 name = "verbatim-win32"
 version = "0.1.0"
 dependencies = [
- "tracing",
+ "verbatim-log",
  "verbatim-model",
  "verbatim-recording",
  "verbatim-test-console",

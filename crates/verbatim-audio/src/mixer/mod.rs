@@ -69,6 +69,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 
 use crate::{DeviceFormat, Signal, Waker};
@@ -210,7 +211,7 @@ impl SourceShared {
         #[cfg(feature = "faults")]
         self.room_waits.begin();
         if let Err(error) = self.room.wait() {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+            log::defect!(Category::Audio, %error,
                 "a wait for room in the mixer failed; the producer stops");
             return ControlFlow::Break(());
         }

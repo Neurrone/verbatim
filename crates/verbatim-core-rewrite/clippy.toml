@@ -140,6 +140,18 @@ disallowed-methods = [
     { path = "f64::hypot", reason = "the platform's library: results may differ between platforms and versions" },
 ]
 
+# One way to log (books/dev/src/reference/crates/verbatim-log.md).
+# `tracing::event` is not listed, since Clippy reports it through
+# verbatim-log's own calls; a crate that does not depend on `tracing`
+# cannot name it.
+disallowed-macros = [
+    { path = "tracing::error", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::warn", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::info", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::debug", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::trace", reason = "log through verbatim-log, whose calls name a category" },
+]
+
 # Naming every enum variant, which `wildcard_enum_match_arm` requires,
 # lengthens matches (Claude, 2026-12-08).
 too-many-lines-threshold = 172

@@ -22,7 +22,7 @@ use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::Category;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
 use verbatim_process::log;
@@ -177,11 +177,11 @@ pub(crate) fn install_panic_hook() {
     }));
 }
 
-/// Starts the reader's log, on standard error, which Core made its log
+/// Starts the reader's log, whose lines name it `name`, on standard error, which Core made its log
 /// file (`docs/design/logging-latency.md`, section 3.1); a log that cannot
 /// start ends the process as `StartFailed`.
-pub(crate) fn start_log() {
-    if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
+pub(crate) fn start_log(name: &log::ProcessName) {
+    if let Err(error) = log::start(name.clone(), None, log::Chosen::from_env()) {
         verbatim_process::report_error!("the reader's log cannot start: {error}");
         start_failed();
     }
@@ -232,7 +232,7 @@ fn start<S: Served>(
     match Shell::new((commands, messages), recorder, runs) {
         Ok(shell) => shell,
         Err(error) => {
-            tracing::error!(%error, "the reader could not start");
+            verbatim_log::error!(Category::Processes, %error, "the reader could not start");
             end_without_detach(ReaderEnd::StartFailed.code());
         }
     }
@@ -338,7 +338,10 @@ impl<S: Served> Shell<S> {
         let hooks = match install(&self.process.hearing) {
             Ok(hooks) => hooks,
             Err(error) => {
-                tracing::error!(%error, "the reader's hooks could not be installed");
+                verbatim_log::error!(
+                    Category::Processes,
+                    %error, "the reader's hooks could not be installed"
+                );
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
@@ -485,7 +488,10 @@ impl<S: Served> Link<Element, S> for Shell<S> {
                 self.workers.insert(id, Live { jobs, lease, join });
             }
             Err(error) => {
-                tracing::error!(%error, worker = id.get(), "a worker's thread could not start");
+                verbatim_log::error!(
+                    Category::Processes,
+                    %error, worker = id.get(), "a worker's thread could not start"
+                );
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         }
@@ -542,11 +548,11 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     }
 
     fn logged(&mut self, what: &'static str) {
-        tracing::debug!(what, "the root dropped something");
+        verbatim_log::debug!(Category::Processes, what, "the root dropped something");
     }
 
     fn defect(&mut self, what: &'static str) {
-        tracing::error!(target: DEFECT_TARGET, what, "the root dropped a defect");
+        verbatim_log::defect!(Category::Processes, what, "the root dropped a defect");
     }
 }
 

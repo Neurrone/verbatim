@@ -19,6 +19,7 @@
 //! Every method that reaches the application's process counts one call
 //! on this thread (`verbatim_win32::calls`).
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
     IUIAutomationElementArray, IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern,
@@ -166,7 +167,7 @@ pub fn containing_grid(element: &IUIAutomationElement) -> Option<TableId> {
             .filter(|runtime_id| !runtime_id.is_empty())
             .map(|runtime_id| table_id(&runtime_id_key(&runtime_id))),
         Err(error) => {
-            tracing::debug!(%error, "a cell's containing grid could not be read");
+            log::handled!(Category::Uia, %error, "a cell's containing grid could not be read");
             None
         }
     }

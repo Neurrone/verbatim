@@ -4,6 +4,8 @@ use std::io;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 
+use verbatim_log::{self as log, Category};
+
 use super::frame::Parts;
 use super::port_reader::{ReadSlot, frame_bounds, reading_ended, take_whole_frames};
 use crate::event::Event;
@@ -160,7 +162,10 @@ impl Drop for EventReader {
         if let ReadSlot::Reading(reading) = std::mem::replace(&mut self.slot, ReadSlot::Ended) {
             reading.cancel(&self.file);
             if let Err((_, error)) = reading.wait(&self.file) {
-                tracing::warn!(%error, "a cancelled read could not be waited for; its slot is leaked");
+                log::warning!(
+                    Category::Processes,
+                    %error, "a cancelled read could not be waited for; its slot is leaked"
+                );
             }
         }
     }

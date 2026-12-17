@@ -14,6 +14,7 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -134,14 +135,15 @@ pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
     let _ = unsafe { BringWindowToTop(hwnd) };
     // SAFETY: as above.
     if unsafe { SetForegroundWindow(hwnd) }.as_bool() {
-        tracing::info!("popup foreground taken directly");
+        log::debug!(Category::Gui, "popup foreground taken directly");
         return;
     }
 
     // SAFETY: no preconditions.
     let foreground = unsafe { GetForegroundWindow() };
     if foreground.is_invalid() {
-        tracing::warn!(
+        log::warning!(
+            Category::Gui,
             "popup foreground not taken: SetForegroundWindow failed and no foreground window exists to attach to"
         );
         return;
@@ -151,7 +153,8 @@ pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
     // SAFETY: no preconditions.
     let our_thread = unsafe { GetCurrentThreadId() };
     if foreground_thread == 0 || foreground_thread == our_thread {
-        tracing::warn!(
+        log::warning!(
+            Category::Gui,
             foreground_thread,
             "popup foreground not taken: SetForegroundWindow failed with no attachable foreground thread"
         );
@@ -167,13 +170,20 @@ pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
         // SAFETY: undoes the attachment made above.
         let _ = unsafe { AttachThreadInput(our_thread, foreground_thread, false) };
         if taken {
-            tracing::info!("popup foreground taken via input-queue attachment");
+            log::debug!(
+                Category::Gui,
+                "popup foreground taken via input-queue attachment"
+            );
         } else {
-            tracing::warn!(
+            log::warning!(
+                Category::Gui,
                 "popup foreground not taken: SetForegroundWindow failed even attached to the foreground thread; popup may not be readable"
             );
         }
     } else {
-        tracing::warn!("could not attach to the foreground thread; popup may not be readable");
+        log::warning!(
+            Category::Gui,
+            "could not attach to the foreground thread; popup may not be readable"
+        );
     }
 }

@@ -58,6 +58,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use verbatim_audio::PcmFormat;
+use verbatim_log::{self as log, Category};
 use verbatim_speech::ssml::{Controls, ssml, strip_embedded};
 use verbatim_speech::{
     IndexMark, SettingDescriptor, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
@@ -222,7 +223,8 @@ impl Synthesis<'_> {
         for &(sample, mark) in marks {
             let at = sample.saturating_sub(self.delivered);
             if at > samples.len() {
-                tracing::warn!(
+                log::handled!(
+                    Category::Synthesizers,
                     mark = mark.0,
                     sample,
                     chunk_end = self.delivered.saturating_add(samples.len()),
@@ -276,7 +278,10 @@ unsafe fn marks_in(events: *const EspeakEvent) -> Vec<(usize, IndexMark)> {
                         IndexMark(number),
                     )),
                     Err(_) => {
-                        tracing::error!(target: verbatim_model::DEFECT_TARGET, %name, "eSpeak NG reported a mark this driver did not place");
+                        log::defect!(
+                            Category::Synthesizers,
+                            %name, "eSpeak NG reported a mark this driver did not place"
+                        );
                     }
                 }
             }
@@ -332,7 +337,10 @@ unsafe extern "C" fn on_audio(wav: *mut i16, count: c_int, events: *mut EspeakEv
             1
         }
         Err(_) => {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, "an eSpeak NG audio sink panicked; the synthesis stops");
+            log::defect!(
+                Category::Synthesizers,
+                "an eSpeak NG audio sink panicked; the synthesis stops"
+            );
             synthesis.stopped = true;
             1
         }

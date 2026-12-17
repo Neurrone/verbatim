@@ -17,6 +17,8 @@ use verbatim_live::core_shell::door::launch::{ChildRecording, CoreRecording};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::launch::{ListenerLine, OutpostLine};
 use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
+use verbatim_live::core_shell::door::run::ProcessName;
+use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 
 use crate::shell::{CoreInbox, Item};
@@ -148,40 +150,46 @@ impl Launcher {
             answer: Some((inbox, ticket)),
         };
         let recording = self.child_recording(generation.0.0);
-        let (exe, line, log_stem) = match kind {
+        let (exe, line, log_name) = match kind {
             ChildKind::Listener => {
+                let log_name = ProcessName::listener();
                 let line = ListenerLine {
+                    log_name: log_name.clone(),
                     ignored: self.ignored.clone(),
                     recording,
                 };
                 let line: Box<dyn Fn(Pipes) -> OsString + Send> =
                     Box::new(move |pipes| line.command_line(pipes));
-                (self.listener.clone(), line, "listener".to_owned())
+                (self.listener.clone(), line, log_name)
             }
             ChildKind::Outpost => {
+                let log_name = ProcessName::outpost(generation.0.0);
                 let line = OutpostLine {
+                    log_name: log_name.clone(),
                     options: self.options,
                     recording,
                 };
                 let line: Box<dyn Fn(Pipes) -> OsString + Send> =
                     Box::new(move |pipes| line.command_line(pipes));
-                let stem = format!("outpost-{}", generation.0.0);
-                (self.outpost.clone(), line, stem)
+                (self.outpost.clone(), line, log_name)
             }
         };
         let spawned = std::thread::Builder::new()
             .name(format!("verbatim-launch-{}", generation.0.0))
-            .spawn(move || match start(&exe, &*line, &log_stem, kind) {
+            .spawn(move || match start(&exe, &*line, &log_name, kind) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
-                    tracing::warn!(?generation, exe = %exe.display(), %error,
+                    log::warning!(Category::Processes, ?generation, exe = %exe.display(), %error,
                         "a child could not be launched");
                 }
             });
         if let Err(error) = spawned {
             // The thread's closure, and its reply, were dropped with it, which
             // answered `LaunchFailed`.
-            tracing::warn!(?generation, %error, "a launch's thread could not start");
+            log::warning!(
+                Category::Processes,
+                ?generation, %error, "a launch's thread could not start"
+            );
         }
     }
 }
@@ -190,7 +198,7 @@ impl Launcher {
 fn start(
     exe: &std::path::Path,
     line: &dyn Fn(Pipes) -> OsString,
-    log_stem: &str,
+    log_name: &ProcessName,
     kind: ChildKind,
 ) -> std::io::Result<Resources> {
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
@@ -199,14 +207,17 @@ fn start(
     let spec = ChildSpec {
         exe,
         arguments: &arguments,
-        log_stem,
+        log_name,
     };
     let ends = ChildEnds {
         commands: theirs_in,
         messages: theirs_out,
     };
     let child = launch_kept(&spec, ends)?;
-    tracing::info!(pid = child.pid.get(), exe = %exe.display(), "a child was launched");
+    log::info!(
+        Category::Processes,
+        pid = child.pid.get(), exe = %exe.display(), "a child was launched"
+    );
     Ok(Resources {
         commands,
         messages,

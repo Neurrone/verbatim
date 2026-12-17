@@ -1,6 +1,7 @@
 //! The relations from an object to those around it, as NVDA's `NVDAObject`
 //! classes define them, each object in its window's API.
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::objects::objid;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::ServedBy;
@@ -293,7 +294,8 @@ impl<P: Apis> Finder<'_, P> {
         Ok(match self.in_window(window, reached, crossing, cache)? {
             Parent::Node(node) => Some(node),
             Parent::Plain(window) | Parent::Msaa(window) => {
-                tracing::debug!(
+                log::handled!(
+                    Category::Uia,
                     ?window,
                     "a walk down's child window reads no object: left out"
                 );
@@ -301,7 +303,11 @@ impl<P: Apis> Finder<'_, P> {
             }
             // No child is the desktop; were one, it would end the walk there.
             Parent::Top => {
-                tracing::debug!(?window, "a walk down's child is the desktop: left out");
+                log::debug!(
+                    Category::Uia,
+                    ?window,
+                    "a walk down's child is the desktop: left out"
+                );
                 None
             }
         })

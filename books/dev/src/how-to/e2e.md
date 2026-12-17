@@ -203,7 +203,8 @@ The harness reads these; set them in the terminal that runs `cargo test`.
   Verbatim's recording process runs the `ffmpeg` on its own `PATH`.
 - `VERBATIM_E2E_RUST_LOG`: passed to the Verbatim a scenario launches as
   `RUST_LOG`, which Core hands to its readers. Unset, Verbatim logs at
-  `info`; set but empty, Verbatim logs as its own configuration says.
+  `input_output`, its gestures, the text it speaks and its latency lines
+  among them; set but empty, Verbatim logs as its own configuration says.
 - `VERBATIM_E2E_SKIP_LOCAL_ONLY=1`: the run is not on a Windows 11
   desktop, so a local-only scenario run with it set fails ("Local-only
   scenarios" below). Unset, empty, or `0` runs them; any other value fails
@@ -562,7 +563,7 @@ losing any of them fails the run:
   run's folder for harness files, and the harness copies it here and
   deletes it there.
 - `stderr.log`: Verbatim's captured standard output and error, with its
-  `verbatim::latency` lines. When Verbatim did not become ready, the
+  latency lines. When Verbatim did not become ready, the
   launch fails before any other artifact is collected, and the runner
   writes this file from the failed launch's error.
 - Every file of the launch's log directory, `logs\<pid>` next to the
@@ -707,8 +708,8 @@ cdbX64.exe -z <scenario>\verbatim-<pid>.dmp -y "srv*<repository>\target\symbols*
 
 ## Remote-operation fallbacks fail a scenario
 
-A scenario fails, after its body, for every line of an outpost's log on
-the `verbatim::remote_fallback` target: a remote operation that failed
+A scenario fails, after its body, for every `uia-classic-fallback`
+line of an outpost's log: a remote operation that failed
 and was read by the classic calls instead, the line naming the program,
 its error and the window, or a window marked for classic reading
 (`artifacts::fallback_lines`). No scenario expects one. A

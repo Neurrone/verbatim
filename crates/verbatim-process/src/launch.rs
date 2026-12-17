@@ -152,7 +152,7 @@ fn spawn_contained(
     let command_line = command_line(spec.exe, &arguments);
     // Best-effort: a failed log open leaves the child unredirected, never
     // unspawned.
-    let log = child_log_handle(spec.exe, spec.log_stem);
+    let log = child_log_handle(spec.exe, spec.log_name);
     let spawned = spawn_in_job(&command_line, &job, pipe_ends, log);
     if let Some(log) = log {
         // The child inherited its own copy; drop ours whether or not the

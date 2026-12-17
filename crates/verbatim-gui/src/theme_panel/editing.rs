@@ -6,6 +6,7 @@ use std::path::Path;
 use verbatim_audio::Sound;
 use verbatim_config::themes::{self, ThemeError};
 use verbatim_config::{IndicationSetting, Presentation, SoundSource, Theme};
+use verbatim_log::{self as log, Category};
 
 use super::preview::SAMPLE_TONE;
 use super::{Pending, SoundChoice, ThemePanel, edit_done, edit_failed, theme_error_text};
@@ -166,7 +167,10 @@ impl ThemePanel {
                 &sound,
                 verbatim_config::sound_gain(&theme, &IndicationSetting::default(), self.options),
             ),
-            Err(error) => tracing::warn!(%error, "the volume sample cannot be played"),
+            Err(error) => log::warning!(
+                Category::Gui,
+                %error, "the volume sample cannot be played"
+            ),
         }
     }
 

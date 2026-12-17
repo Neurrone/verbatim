@@ -22,6 +22,7 @@
 
 use std::io;
 
+use verbatim_log::{self as log, Category};
 use windows::Win32::System::Threading::{
     AvSetMmThreadCharacteristicsW, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY,
     THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_HIGHEST,
@@ -106,7 +107,7 @@ pub fn prioritize_current_thread(priority: ThreadPriority) -> io::Result<()> {
 /// only less prompt.
 pub fn prioritize_role(role: &str, priority: ThreadPriority) {
     if let Err(error) = prioritize_current_thread(priority) {
-        tracing::warn!(%error, role, ?priority, "a thread keeps its priority");
+        log::warning!(Category::Processes, %error, role, ?priority, "a thread keeps its priority");
     }
 }
 

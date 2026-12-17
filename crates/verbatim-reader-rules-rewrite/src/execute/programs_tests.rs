@@ -107,9 +107,7 @@ fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
         "the step read by calls: {outcomes:?}"
     );
     assert!(
-        lines
-            .iter()
-            .any(|(defect, level)| !defect && *level == tracing::Level::WARN),
+        lines.contains(&verbatim_log::LineKind::UiaClassicFallback),
         "the fallback is logged: {lines:?}"
     );
     // The window is read by calls with no program sent: none fails again.
@@ -128,9 +126,7 @@ fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
         "{outcomes:?}"
     );
     assert!(
-        !lines
-            .iter()
-            .any(|(_, level)| *level == tracing::Level::WARN),
+        !lines.contains(&verbatim_log::LineKind::UiaClassicFallback),
         "no program was sent, so none fell back: {lines:?}"
     );
 }
@@ -243,11 +239,11 @@ fn caret_by_calls(script: &mut Script) {
     );
 }
 
-/// The levels of the warnings among `lines`, each a program's fallback.
-fn fallbacks(lines: &[(bool, tracing::Level)]) -> usize {
+/// How many of `lines` are a program's fallback.
+fn fallbacks(lines: &[verbatim_log::LineKind]) -> usize {
     lines
         .iter()
-        .filter(|(defect, level)| !defect && *level == tracing::Level::WARN)
+        .filter(|kind| **kind == verbatim_log::LineKind::UiaClassicFallback)
         .count()
 }
 

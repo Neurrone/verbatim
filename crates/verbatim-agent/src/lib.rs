@@ -46,6 +46,10 @@
     clippy::unwrap_used,
     unsafe_code
 )]
+#![expect(
+    clippy::disallowed_macros,
+    reason = "a test tool on the agent's machine, whose log is its console and no process of Verbatim's"
+)]
 
 pub mod capture;
 mod clock;

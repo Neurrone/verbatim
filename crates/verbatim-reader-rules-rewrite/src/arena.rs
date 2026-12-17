@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
 
@@ -203,7 +204,7 @@ pub(crate) enum NotHeld {
     /// may name an object its worker has let go.
     Released,
     /// It names something of another kind, which only a defect of Core's
-    /// or the reader's can ask; logged on the defect target where found.
+    /// or the reader's can ask; logged as a defect where found.
     WrongKind,
 }
 
@@ -409,7 +410,11 @@ const fn same_api(one: &ReaderNodeRef, other: &ReaderNodeRef) -> bool {
 /// Logs an id named as a kind it does not hold, a defect of Core's or the
 /// reader's.
 fn wrong_kind(id: Id, wanted: &'static str) -> NotHeld {
-    tracing::error!(target: verbatim_model::DEFECT_TARGET, ?id, wanted,
-        "a step named a held id as a kind it does not hold");
+    log::defect!(
+        Category::Uia,
+        ?id,
+        wanted,
+        "a step named a held id as a kind it does not hold"
+    );
     NotHeld::WrongKind
 }

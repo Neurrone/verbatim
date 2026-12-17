@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::guardian::page::CrashRecord;
 use verbatim_process::guardian::snapshot::Snapshot;
@@ -57,7 +57,10 @@ impl DumpWorker {
                     *self = Self::Running { sender, thread };
                 }
                 Err(error) => {
-                    tracing::error!(target: DEFECT_TARGET, %error, "the dump thread could not start; no dump");
+                    log::defect!(
+                        Category::Processes,
+                        %error, "the dump thread could not start; no dump"
+                    );
                 }
             },
         }
@@ -70,7 +73,7 @@ impl DumpWorker {
             Self::Running { sender, thread } => {
                 drop(sender);
                 if thread.join().is_err() {
-                    tracing::error!(target: DEFECT_TARGET, "the dump thread panicked");
+                    log::defect!(Category::Processes, "the dump thread panicked");
                 }
             }
         }
@@ -93,7 +96,7 @@ fn spawn_dumps(folder: &Path) -> io::Result<(Sender<Dump>, JoinHandle<()>)> {
 /// Sends `dump` to the dump thread, logging one that has ended.
 fn send_dump(sender: &Sender<Dump>, dump: Dump) {
     if sender.send(dump).is_err() {
-        tracing::error!(target: DEFECT_TARGET, "the dump thread has ended; no dump");
+        log::defect!(Category::Processes, "the dump thread has ended; no dump");
     }
 }
 
@@ -119,7 +122,11 @@ pub(super) fn snapshot(
             pid,
         }),
         Err(code) => {
-            tracing::error!(target: DEFECT_TARGET, code, "Core could not be snapshotted; no dump");
+            log::defect!(
+                Category::Processes,
+                code,
+                "Core could not be snapshotted; no dump"
+            );
             None
         }
     }
@@ -128,7 +135,10 @@ pub(super) fn snapshot(
 /// Writes a dump into `folder`, keeping the newest.
 fn write_dump(folder: &Path, dump: Dump) {
     if let Err(error) = std::fs::create_dir_all(folder) {
-        tracing::error!(%error, folder = %folder.display(), "the dumps folder could not be made; no dump");
+        log::error!(
+            Category::Processes,
+            %error, folder = %folder.display(), "the dumps folder could not be made; no dump"
+        );
         return;
     }
     prune(folder);
@@ -144,9 +154,15 @@ fn write_dump(folder: &Path, dump: Dump) {
         snapshot, record, ..
     } = dump;
     match snapshot.write_dump(&path, record) {
-        Ok(()) => tracing::info!(path = %path.display(), "Core's dump was written"),
+        Ok(()) => log::info!(
+            Category::Processes,
+            path = %path.display(), "Core's dump was written"
+        ),
         Err(error) => {
-            tracing::error!(target: DEFECT_TARGET, %error, path = %path.display(), "Core's dump could not be written");
+            log::defect!(
+                Category::Processes,
+                %error, path = %path.display(), "Core's dump could not be written"
+            );
         }
     }
 }
@@ -157,7 +173,10 @@ fn prune(folder: &Path) {
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) => {
-            tracing::warn!(%error, folder = %folder.display(), "the dumps folder could not be read; no old dump is deleted");
+            log::warning!(
+                Category::Processes,
+                %error, folder = %folder.display(), "the dumps folder could not be read; no old dump is deleted"
+            );
             return;
         }
     };
@@ -179,7 +198,10 @@ fn prune(folder: &Path) {
     let surplus = dumps.len().saturating_sub(DUMPS_KEPT - 1);
     for old in dumps.into_iter().take(surplus) {
         if let Err(error) = std::fs::remove_file(&old) {
-            tracing::warn!(%error, path = %old.display(), "an old dump could not be deleted");
+            log::warning!(
+                Category::Processes,
+                %error, path = %old.display(), "an old dump could not be deleted"
+            );
         }
     }
 }
@@ -192,7 +214,10 @@ fn utc_now() -> String {
     {
         Ok(since) => (since.as_secs(), since.subsec_millis()),
         Err(before) => {
-            tracing::warn!(by = ?before.duration(), "the clock is before 1970; the dump's name reads 1970");
+            log::warning!(
+                Category::Processes,
+                by = ?before.duration(), "the clock is before 1970; the dump's name reads 1970"
+            );
             (0, 0)
         }
     };

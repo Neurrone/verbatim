@@ -180,7 +180,7 @@ fn pinging() -> (
     let spec = ChildSpec {
         exe: std::path::Path::new(r"C:\Windows\System32\ping.exe"),
         arguments: &arguments,
-        log_stem: "verbatim-core-shell-ping",
+        log_name: &verbatim_process::log::ProcessName::parse("verbatim-core-shell-ping").unwrap(),
     };
     let ends = ChildEnds {
         commands: theirs_in,

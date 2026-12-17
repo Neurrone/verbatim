@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
+use verbatim_log::{self as log, Category};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::failure::Call;
@@ -47,8 +48,8 @@ impl Registration {
     /// connection timeout ([`crate::UIA_CONNECTION_TIMEOUT`]; `books/dev/src/reference/uia-bugs.md`,
     /// "A registration that times out reports success"), so a desktop-wide
     /// registration that advises several such applications waits that
-    /// long for each. The time it took is logged at debug level, and at
-    /// warn level when it passed the connection timeout.
+    /// long for each. The time it took is logged, as handled
+    /// when it passed the connection timeout.
     ///
     /// # Errors
     ///
@@ -79,7 +80,8 @@ impl Registration {
         let elapsed = started.elapsed();
         let elapsed_ms = elapsed.as_millis();
         if elapsed > crate::UIA_CONNECTION_TIMEOUT {
-            tracing::warn!(
+            log::handled!(
+                Category::Uia,
                 registration = id,
                 to,
                 result = ?result,
@@ -87,7 +89,8 @@ impl Registration {
                 "a UIA subscription's first registration took longer than UIA's connection timeout"
             );
         } else {
-            tracing::debug!(
+            log::debug!(
+                Category::Uia,
                 registration = id,
                 to,
                 result = ?result,
@@ -265,7 +268,7 @@ impl Registration {
             // A reader's shell starts the thread before its root asks
             // anything, so a reader comes here only once the thread has
             // ended; the objects are leaked rather than released here.
-            tracing::warn!(key, %error,
+            log::warning!(Category::Uia, key, %error,
                 "a keyed UIA registration was not sent; its objects are kept unreleased");
             if let Command::Open { prepare, reply, .. } = *command {
                 std::mem::forget(prepare);
@@ -319,7 +322,7 @@ impl Registration {
     /// started, they are kept unreleased.
     pub fn release_queued(release: Work) {
         if let Err(error) = Self::run_queued(release) {
-            tracing::warn!(%error,
+            log::warning!(Category::Uia, %error,
                 "objects to release were not sent to the UIA registering thread; they are kept");
         }
     }

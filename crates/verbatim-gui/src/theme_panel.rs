@@ -37,6 +37,7 @@ use verbatim_config::{
     ThemeOptions, Tone,
 };
 use verbatim_i18n::messages::{self, ThemeLabels};
+use verbatim_log::{self as log, Category};
 use verbatim_model::{Earcon, Utterance};
 
 use crate::bridge::ffi;
@@ -149,7 +150,7 @@ impl ThemePanel {
         let (themes, errors) =
             themes::list_themes(&self.host.themes_dir(), &self.host.sounds_dir());
         for error in errors {
-            tracing::warn!(%error, "a theme in the themes folder cannot be loaded");
+            log::warning!(Category::Gui, %error, "a theme in the themes folder cannot be loaded");
         }
         self.list = ThemeList::listed(themes, &self.committed.0, id);
     }

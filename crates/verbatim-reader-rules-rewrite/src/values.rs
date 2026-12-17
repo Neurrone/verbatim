@@ -6,7 +6,7 @@ mod msaa_values;
 mod roles;
 mod uia_values;
 
-use verbatim_model::DEFECT_TARGET;
+use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{ElementKey, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
@@ -313,8 +313,11 @@ pub fn read_plain<P: Apis>(
             | PropertyId::SystemMenu
             | PropertyId::UiaProvider
             | PropertyId::ClientChildCount => {
-                tracing::error!(target: DEFECT_TARGET, ?id,
-                    "a common property's id is one only one API reads");
+                log::defect!(
+                    Category::Uia,
+                    ?id,
+                    "a common property's id is one only one API reads"
+                );
                 return Err(CallError::Defect);
             }
         })
@@ -428,7 +431,12 @@ fn answers<T>(
         let value = match value(item) {
             Ok(value) => Ok(value),
             Err(CallError::Failed(why)) => {
-                tracing::debug!(?id, ?why, "a property's read failed; it is sent as failed");
+                log::handled!(
+                    Category::Uia,
+                    ?id,
+                    ?why,
+                    "a property's read failed; it is sent as failed"
+                );
                 Err(why)
             }
             // A call not made says nothing of the value: the read fails.
@@ -507,7 +515,7 @@ fn window_of(handle: i32) -> Option<WindowHandle> {
 pub fn own_window<A: UiaCacheApi>(api: &mut A, element: &A::Element) -> Option<WindowHandle> {
     match own_window_read(api, element) {
         Ok(window) => window,
-        // Logged on the defect target where it was read.
+        // Logged as a defect where it was read.
         Err(CallError::Defect) => None,
         Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Refused)) => {
             error.log_taken("an element's own window read is none");
@@ -547,10 +555,14 @@ fn cached<A: UiaCacheApi>(
 }
 
 /// A failed read of a property an element's cache request held, which only
-/// a defect can cause: logged on the defect target.
+/// a defect can cause: logged as a defect.
 pub(crate) fn cache_failed(property: UiaPropertyId, error: CallError) -> CallError {
-    tracing::error!(target: DEFECT_TARGET, property = property.0, ?error,
-        "a read of an element's cache failed");
+    log::defect!(
+        Category::Uia,
+        property = property.0,
+        ?error,
+        "a read of an element's cache failed"
+    );
     CallError::Defect
 }
 

@@ -453,11 +453,10 @@ live run did.
   or the element has no text pattern, it and the rest run by calls, which
   answer as they answer for that, with nothing logged.
 - A program's reads that do not parse against its steps (`Misread`) are a
-  defect of its plan: no step is answered from them, the defect is logged to
-  `verbatim::defect`, and every step the program took runs by calls.
+  defect of its plan: no step is answered from them, the defect is logged, and every step the program took runs by calls.
 - A program that fails, or whose registers are no read of a step, has its
-  unanswered steps run by calls, each such rerun logged to
-  `verbatim_model::REMOTE_FALLBACK_TARGET` so that a scenario meeting one
+  unanswered steps run by calls, each such rerun logged by
+  `uia_classic_fallback!` so that a scenario meeting one
   fails, except a program the gate refused, which stops the run. An
   import refused, an instruction unsupported or remote operations missing
   marks the subject's window, by handle with its owning thread, to be read by
