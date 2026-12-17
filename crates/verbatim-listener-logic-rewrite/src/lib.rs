@@ -484,13 +484,13 @@ impl<E: Clone + Debug> Listener<E> {
         let kept = kept.into_iter();
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
         let kept = kept.collect();
-        // Core takes no focus on an element that answered that it has no
-        // keyboard focus (`NVDAObjects/UIA/__init__.py` 1632 to 1636), so it
-        // is never the last queued focus, the one element a repeat test is
-        // of. NVDA reads that one alone (`UIAHandler/__init__.py` 902 to
+        // The last queued focus, the one element a repeat test is of, is
+        // always of a focus event, and never of one whose element answered
+        // that it has no keyboard focus, which Core takes no focus on
+        // (`NVDAObjects/UIA/__init__.py` 1632 to 1636). NVDA reads that one alone (`UIAHandler/__init__.py` 902 to
         // 922), just before the sender: another read between the two lets
         // the focus come back, and a repeat is then said twice.
-        let asked = keyboard_focus != Some(Ok(false));
+        let asked = about.kind() == EventKind::UiaFocus && keyboard_focus != Some(Ok(false));
         let checked = ReaderChecked {
             probe,
             keyboard_focus,

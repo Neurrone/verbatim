@@ -403,22 +403,22 @@ fn an_event_replaces_one_whose_calls_wait() {
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
     // Each was heard before the first's probe came.
     let probes = [];
-    listening.check(CHECK, (&last, "s4"), &probes, &[root(0)]);
+    listening.check(CHECK, (&last, "s4"), &probes, &[]);
     listening.checked(CHECK, focus_found(&last, "s4"));
     let told = focus_told(&last, KEY, 1, none_kept());
     assert_eq!(
         listening.did(),
         [event(told), Did::Gave(CHECK, Given::Check)]
     );
-    listening.check(CHECK, (&focus, "f1"), &probes, &[root(0), root(1)]);
+    listening.check(CHECK, (&focus, "f1"), &probes, &[]);
     listening.checked(CHECK, focus_found(&focus, "f1"));
     let told = focus_told(&focus, KEY, 2, none_kept());
     assert_eq!(
         listening.did(),
         [event(told), Did::Gave(CHECK, Given::Check)]
     );
-    let lent = [root(0), root(1), root(2)];
-    listening.check(CHECK, (&refocus, "f2"), &probes, &lent);
+    // Only the focus before it can be the last queued focus.
+    listening.check(CHECK, (&refocus, "f2"), &probes, &[root(2)]);
     listening.checked(CHECK, focus_found(&refocus, "f2"));
     let told = focus_told(&refocus, KEY, 3, none_kept());
     assert_eq!(listening.did(), [event(told)]);

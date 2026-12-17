@@ -26,7 +26,7 @@ use super::images::{
     Images, REWRITE, VERBATIM_EXE_ENV, build_default_source_binaries, launch_logs_dir,
     stage_binaries, verbatim_exe_path, verbatim_stderr_log_path,
 };
-use super::names::is_harness_name;
+use super::names::is_harness_window;
 use super::settings::{run_settings, write_remote_settings, write_settings};
 use super::{
     CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
@@ -513,7 +513,7 @@ pub(super) fn ready_event_name() -> String {
 /// by its own handle; every window an abandoned scenario left
 /// ([`AgentClient::close_abandoned_windows`]) is reported and closed by its
 /// handle; every window titled with a name the harness makes
-/// ([`is_harness_name`]) is closed (a Notepad harness tab as a tab); and the harness files and folders left
+/// ([`is_harness_window`]) is closed (a Notepad harness tab as a tab); and the harness files and folders left
 /// in `directory` are deleted, but not Notepad's documents
 /// ([`HARNESS_FILE_EXTENSIONS`]).
 ///
@@ -555,9 +555,7 @@ fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
     // Notepad's were closed above, as tabs.
     let mut remaining = Vec::new();
     for window in agent.foreground_info()?.windows {
-        let name = window.title.split_once(" - ");
-        let name = name.map_or(window.title.as_str(), |(name, _)| name);
-        if is_harness_name(name) && !is_notepad(&window.image) {
+        if is_harness_window(&window.title) && !is_notepad(&window.image) {
             remaining.extend(agent.close_window(&window, CLOSE_TIMEOUT)?);
         }
     }

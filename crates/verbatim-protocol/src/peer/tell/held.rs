@@ -257,10 +257,10 @@ impl IntoCore for ReaderChecked {
     }
 }
 
-/// For each element the listener keeps with an event's runtime id, but one
-/// that had no keyboard focus as its own event was checked, whether it still
-/// has the keyboard focus. Some came with other events than a focus, and
-/// a runtime id can be used again, so each answers for itself alone.
+/// For each element the listener keeps for a focus event with an event's
+/// runtime id, but one that had no keyboard focus as its own event was
+/// checked, whether it still has the keyboard focus. A runtime id can be used
+/// again, so each answers for itself alone.
 #[derive(Debug)]
 pub struct Kept(Vec<(CoreRef<Token>, Result<bool, NoAnswer>)>);
 

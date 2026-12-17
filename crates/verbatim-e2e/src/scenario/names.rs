@@ -62,21 +62,30 @@ fn token_of(at: Duration) -> String {
 /// time before it.
 const FIRST_RUN: Duration = Duration::from_hours(24 * 20_649);
 
-/// How far past now a run's token may be, as the clock is set back.
-const CLOCK_SET_BACK: Duration = Duration::from_hours(24);
-
 /// Whether `text` is, whole, a name [`harness_marker`] makes, in this run or
 /// an earlier one, and so no name a person gives a file of theirs that only
 /// starts as one does.
 pub(super) fn is_harness_name(text: &str) -> bool {
-    is_made_by(text, since_epoch() + CLOCK_SET_BACK)
+    is_made_by(text, run_token(), since_epoch())
 }
 
-/// Whether `text` is a name a run no later than `latest` makes: a scenario's
-/// name, with a fixture's after it or not, between the marker and the token
-/// of a time the harness can have run at. A word of eight letters reads as a
-/// token too, but of another time.
-fn is_made_by(text: &str, latest: Duration) -> bool {
+/// Whether a window titled `title` is one the harness named, File Explorer's
+/// for a folder of its and an elevated console among them: the console host
+/// puts "Administrator: " before the title, and a shell that titles its tab
+/// shows "settling" after it first
+/// ([`Scenario::launch`](super::Scenario::launch)).
+pub(super) fn is_harness_window(title: &str) -> bool {
+    let shown = title.strip_prefix("Administrator: ").unwrap_or(title);
+    let named = shown.split_once(" - ").map_or(shown, |(name, _)| name);
+    is_harness_name(named.strip_suffix(" settling").unwrap_or(named))
+}
+
+/// Whether `text` is a name the run of the token `own` makes, whatever the
+/// clock has been set to since, or one a run no later than `latest` made: a
+/// scenario's name, with a fixture's after it or not, between the marker and
+/// the token of a time the harness can have run at. A word of eight letters
+/// reads as a token too, but of another time.
+fn is_made_by(text: &str, own: &str, latest: Duration) -> bool {
     let parts = text.strip_prefix(DOCUMENT_MARKER);
     let Some((name, token)) = parts.and_then(|rest| rest.rsplit_once('-')) else {
         return false;
@@ -86,10 +95,8 @@ fn is_made_by(text: &str, latest: Duration) -> bool {
             letter.is_ascii_lowercase() || letter.is_ascii_digit() || matches!(letter, '_' | '-')
         });
     let at = u64::from_str_radix(token, 36).map(Duration::from_millis);
-    named
-        && at.is_ok_and(|at| {
-            (FIRST_RUN..=latest).contains(&at) && text == marked(name, &token_of(at))
-        })
+    let earlier = at.is_ok_and(|at| (FIRST_RUN..=latest).contains(&at) && token == token_of(at));
+    named && (token == own || earlier)
 }
 
 #[cfg(test)]
@@ -104,7 +111,7 @@ mod tests {
     fn a_name_the_harness_makes_is_its_own() {
         assert_eq!(token_of(THEN), TOKEN);
         for name in ["dialog_in_notepad", "review_word-text-box"] {
-            assert!(is_made_by(&marked(name, TOKEN), THEN), "{name}");
+            assert!(is_made_by(&marked(name, TOKEN), "later", THEN), "{name}");
             assert!(is_harness_name(&harness_marker(name)), "{name}");
         }
     }
@@ -125,8 +132,34 @@ mod tests {
             "verbatim-e2e-notes-0mxpybwaz",
             "copy of verbatim-e2e-notes-mxpybwaz",
         ] {
-            assert!(!is_made_by(name, THEN), "{name}");
+            assert!(!is_made_by(name, "another", THEN), "{name}");
         }
-        assert!(!is_made_by("verbatim-e2e-notes-mxpybwb0", THEN));
+        assert!(!is_made_by("verbatim-e2e-notes-mxpybwb0", TOKEN, THEN));
+    }
+
+    /// The clock can be set back after a run made its token.
+    #[test]
+    fn a_runs_own_name_is_its_own_whatever_the_clock_says() {
+        let name = marked("notes", TOKEN);
+        for now in [Duration::ZERO, FIRST_RUN] {
+            assert!(is_made_by(&name, TOKEN, now), "{now:?}");
+            assert!(!is_made_by(&name, "another", now), "{now:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_is_the_harnesss_by_the_name_its_title_holds() {
+        let name = harness_marker("terminal_output-windows-terminal");
+        for title in [
+            name.clone(),
+            format!("{name} - File Explorer"),
+            format!("Administrator: {name}"),
+            format!("Administrator: {name} settling"),
+        ] {
+            assert!(is_harness_window(&title), "{title}");
+        }
+        for title in ["verbatim-e2e-notes - File Explorer", "Administrator: notes"] {
+            assert!(!is_harness_window(title), "{title}");
+        }
     }
 }

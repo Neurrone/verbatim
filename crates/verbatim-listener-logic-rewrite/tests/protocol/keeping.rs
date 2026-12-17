@@ -104,9 +104,10 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     assert_eq!(listening.did(), [event(told)]);
 }
 
-/// A focus's check is lent each element kept for an event with its runtime
-/// id, of whatever kind, and none of another runtime id; the focus is told
-/// with each one's answer.
+/// A focus's check is lent each element kept for a focus event with its
+/// runtime id, and none of another runtime id nor of another kind of event,
+/// a selection's here, which is never the last queued focus; the focus is
+/// told with each one's answer.
 #[test]
 fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     let mut listening = focused();
@@ -159,21 +160,28 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     };
     assert_eq!(listening.did(), [event(told)]);
 
+    let again = listening.uia(EventKind::UiaFocus, "again");
+    assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
+    listening.check(CHECK, (&again, "again"), &[probe(EDIT, 0)], &[root(0)]);
+    let found = CheckedEvent {
+        kept: vec![(root(0), Ok(true))],
+        ..focus_found(&again, "again")
+    };
+    listening.checked(CHECK, found);
+    let kept = ReaderKept::from_iter([(token(0), Ok(true))]);
+    assert_eq!(listening.did(), [event(focus_told(&again, KEY, 3, kept))]);
+
     let last = listening.uia(EventKind::UiaFocus, "last");
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
-    listening.check(
-        CHECK,
-        (&last, "last"),
-        &[probe(EDIT, 0)],
-        &[root(0), root(1)],
-    );
+    let both = [root(0), root(3)];
+    listening.check(CHECK, (&last, "last"), &[probe(EDIT, 0)], &both);
     let found = CheckedEvent {
-        kept: vec![(root(0), Ok(true)), (root(1), Ok(false))],
+        kept: vec![(root(0), Ok(true)), (root(3), Ok(false))],
         ..focus_found(&last, "last")
     };
     listening.checked(CHECK, found);
-    let kept = ReaderKept::from_iter([(token(0), Ok(true)), (token(1), Ok(false))]);
-    assert_eq!(listening.did(), [event(focus_told(&last, KEY, 3, kept))]);
+    let kept = ReaderKept::from_iter([(token(0), Ok(true)), (token(3), Ok(false))]);
+    assert_eq!(listening.did(), [event(focus_told(&last, KEY, 4, kept))]);
 }
 
 /// An element whose own check answered that it has no keyboard focus, which
