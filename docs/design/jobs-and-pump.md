@@ -111,7 +111,7 @@ Outcomes that depend on the drain's timing are listed under the core pump, and o
 - `queueEvent` (`eventHandler.py` 46 to 68) first writes `lastQueuedFocusObject` for a `gainFocus` (`_trackFocusObject`, 173 to 183), then counts the event by name, by object and by both (51 to 57), then queues it.
 - `_queueEventCallback` (71 to 89) uncounts it as it runs.
 - `isPendingEvents(name, obj)` (90 to 106) reads those counts. So an event is pending only between `queueEvent` and its run. An MSAA event in the limiter is not pending until a drain queues it; a UI Automation event is pending from its arrival, since its handler calls `queueEvent` on the UI Automation thread (`UIAHandler/__init__.py` 868, 958, 1061).
-- Readers of `lastQueuedFocusObject`: the UI Automation repeat test (902 to 922), the MSAA duplicate test (772 to 778), the foreground's rules (843 to 865), the limiter's exemption (1025 to 1031), the caret redirect (635), the menu start (952), the Word NetUI focus (`UIAHandler/__init__.py` 1499 to 1514).
+- Readers of `lastQueuedFocusObject`: the UI Automation repeat test (902 to 922), the MSAA duplicate test (772 to 778), the foreground's rules (843 to 867), the limiter's exemption (1025 to 1031), the caret redirect (635), the menu start (952), the Word NetUI focus (`UIAHandler/__init__.py` 1499 to 1514).
 
 ### `api.processPendingEvents` and its callers
 

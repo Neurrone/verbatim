@@ -109,7 +109,7 @@ impl Shared {
 
     /// Whether a foreground with the event ids `ids` stands against the last
     /// queued focus held now, by the rules of `processForegroundWinEvent`
-    /// (`IAccessibleHandler/__init__.py` 843 to 865).
+    /// (`IAccessibleHandler/__init__.py` 843 to 867).
     fn foreground_stands(&self, ids: MsaaIds) -> Result<(), Refusal> {
         match self.core.queue.last_focus.drops_foreground(ids.window, ids) {
             Some(Drops::Within) => Err(Refusal::FocusWithin),
@@ -498,7 +498,8 @@ async fn try_run(
             Candidate::Valid(node, queued) => cx.with(true, |shared| {
                 // A UI Automation focus told while the foreground's object
                 // was read is the last queued focus by now, and says the
-                // window's title itself, where NVDA says it twice
+                // window's title itself if it is read with its ancestors,
+                // where NVDA says the title after it
                 // (`docs/parity/focus-events.md`, "A focus told while its
                 // window's foreground is read").
                 if let Candidacy::Foreground = candidacy {

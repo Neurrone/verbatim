@@ -5,7 +5,7 @@ Status: reviewed 2026-12-07; rewritten 2026-12-10 against the code as it stands,
 The build is split (Claude, 2026-12-10):
 
 - **Part A, built next,** needs no decision of Dickson's: the one logging setup per process with its files, levels and defect channel; one writer thread per process (section 3.4); Core's shell writing the reducer's decisions with their trace; the cause and one trace id carried from the hook or the event to the speech frames; the per-job figures, the ledger and the latency line in the log.
-- **Part B, waiting for Dickson on two points** (section 9): which thread answers `Latency`, and moving two sub-items of the roadmap item to the items that can build them, each designed here with a recommendation and marked as waiting. Its third part, the control protocol's fourteen new latency stages, a public contract, is approved and goes in version 8.
+- **Part B, waiting for Dickson on one point** (section 9): moving two sub-items of the roadmap item to the items that can build them, designed here with a recommendation. The rest is approved: the control protocol's fourteen new latency stages, a public contract, in version 8, and the control connection's own thread answering `Latency`.
 
 Terms used below:
 
@@ -288,7 +288,7 @@ One line per announcement, written by `latency!` at `input_output`, since it hol
 - Part A: `Speech { trace_id, event_observed_at_ms, queued_at_ms }` keeps version 6's shape, and from version 8 `trace_id` is the id's text, which names the Core generation and so never recurs in a launch; `event_observed_at_ms` is the cause's time for `Key` and `Event`, and `None` for `Mark` and `Core`, as today's speech with no operating-system event behind it has none. The skeleton's `ToCoreEvents::utterance_queued` (`speech.rs` 365) feeds the ledger and builds the frame from the time the ledger's record gives, replacing the placeholder `None`. So the harness's filing of an utterance under a step by its event keeps its meaning.
 - `Event { trace_id }` frames: the rewrite's Core sends no executed-entry frame today; when it does, each carries its entry's trace id.
 - Part B: `Latency { last_n }`, answered from the ledger's records, `LatencyRecord`'s shape unchanged and its times keeping today's meaning. Control protocol version 6 is shipped with other content (`PROTOCOL_VERSION` in `verbatim-control/src/protocol.rs`) and its `LatencyStageKind` still has version 5's eleven kinds (`verbatim-control/src/protocol/latency.rs`), so the stages go in version 8: the fourteen new kinds of section 4.2, the listener's queue among them, with a count on a stage. Until then the control plane answers `NO_LATENCY` (`Plane::request` in `plane/serving.rs`), and the latency line in the log is the evidence (section 12).
-- Part B, recommended: the control plane's own thread answers `Latency`, reading the ledger under its lock, as it answers `SendKeys` itself; so Core's thread gains no request and takes no lock for it.
+- Part B, approved by Dickson on 2026-12-17: the control connection's own thread answers `Latency`, reading the ledger under its lock, as it answers `SendKeys` itself; so Core's thread gains no request and takes no lock for it.
 
 ### 4.6 `cargo xtask measure` and `perf.rs` (part A)
 
@@ -328,7 +328,7 @@ enum KeyboardFocus { Read(Result<bool, NoAnswer>), Placeholder, NoWindow }      
 | The path reaches the ledger | Core's shell thread, applying `Say`, completes the `Path` and calls `ledger.said(utterance, path)` before it calls `say_as`: one short lock of the ledger's mutex | `Say { utterance, latest_key, speech, path }`, the speech reducer's input; the record is a field of its utterance's record |
 | The speech stamps | the `SpeechEvents` callbacks | the speech reducer's own inputs |
 | The line and the records | the ledger, on the thread whose callback completes the record | the speech reducer's thread |
-| `Latency` (part B) | recommended: the control plane's thread reads the ledger under its lock | Core's shell posts the request to the speech reducer, which answers from its records |
+| `Latency` (part B) | the control connection's own thread reads the ledger under its lock | Core's shell posts the request to the speech reducer, which answers from its records |
 | The last key | the hook thread's value, read under the callback | the same value, read by the speech reducer |
 
 - In-process additions: `Effect::Say` gains `Unsaid`; `say_as` gains the trace; the speech reducer's `Say` input gains `path`; `SpeechProgress::Mark` gains `reached: Time`, which becomes `Began::Mark`. In the skeleton the mark comes from today's `mark_reached` on the mixer's delivery thread, which stamps it.
@@ -360,14 +360,13 @@ Every stamp is a `Time`, microseconds since the Unix epoch on the run's shared c
 
 ## 9. Decisions for Dickson
 
-Waiting for him, both of part B; part A goes ahead without them:
+Waiting for him, of part B; part A goes ahead without it:
 
-1. **Which thread answers `Latency`.** Recommended: the control plane's thread reads the ledger under its lock, as it answers `SendKeys` itself, so Core's thread gains no request and no lock. The alternative, a request posted to Core's thread, wakes Core per `Latency` and holds the lock there.
-2. **The scope moves.** The item's sub-items "The trace written beside a dump of Core" and "The measurement of the 1-second silence across a Core restart" cannot be built here: the first needs the input ring (skeleton.md, "The trace's ring"), the second the harness launching the guardian with `--judge-steps` and the control plane's `InjectFault`, neither built. Recommended: the dump's trace moves to the trace's ring item; the silence measurement to containment's `InjectFault` sub-item, or to live focus's move of the harness onto the guardian, whichever is built later.
+1. **The scope moves.** The item's sub-items "The trace written beside a dump of Core" and "The measurement of the 1-second silence across a Core restart" cannot be built here: the first needs the input ring (skeleton.md, "The trace's ring"), the second the harness launching the guardian with `--judge-steps` and the control plane's `InjectFault`, neither built. Recommended: the dump's trace moves to the trace's ring item; the silence measurement to containment's `InjectFault` sub-item, or to live focus's move of the harness onto the guardian, whichever is built later.
 
 A process's log has no limit of size or age, and the last ten launches are kept (section 3.3).
 
-His already: the fourteen new `LatencyStageKind`s (section 4.2) and a count on a stage, thirteen approved on 2026-12-07 and "waiting in the listener's queue" on 2026-12-17, which go in control protocol version 8 beside its text trace ids, since versions 6 and 7 shipped with other content; the guardian taking the writer, and its pruning of the launch folders; the writer on `tracing-appender` in lossy mode with its bound in lines, the count of dropped lines failing an end-to-end run, and the trace in spans in the readers and shells.
+His already: the fourteen new `LatencyStageKind`s (section 4.2) and a count on a stage, thirteen approved on 2026-12-07 and "waiting in the listener's queue" on 2026-12-17, which go in control protocol version 8 beside its text trace ids, since versions 6 and 7 shipped with other content; the control connection's own thread answering `Latency` (2026-12-17), reading the ledger under its lock as it answers `SendKeys` itself, so Core's thread gains no request and no lock, where a request posted to Core's thread would wake Core per `Latency` and hold the lock there; the guardian taking the writer, and its pruning of the launch folders; the writer on `tracing-appender` in lossy mode with its bound in lines, the count of dropped lines failing an end-to-end run, and the trace in spans in the readers and shells.
 
 Recorded as Claude's, for Dickson to reverse: the levels in 3.2 and 3.4 (2026-12-07, aligned with failed calls 2026-12-10); Core's filter handed to its children (2026-12-07); the caller of the queueing call naming the cause; `said` stamped by the shell; the figures on `Turn`, derived from times already held; `starting` taken from `Out.sent` before `send` overwrites it; `Spent` as one job's `Worked { began, took_us, calls }`; the last key's nonzero-time rule (2026-12-10); the log files' names; the log folder handed in `VERBATIM_LOG_FOLDER`, with its `folder:` and `unmade` values (2026-12-10); `log::finish()` on deliberate ends only (2026-12-10); drained entries carrying their tell's cause (2026-12-10); the panic line in the runtime's form, written directly (2026-12-10); `Event.at` moved into the cause and `Found` split from the wire's `Checked`; dues and late results beginning their own traces; the stage labels, with "sleeping" and "running other jobs" (2026-12-10); `TOTALS` replaced by the line's totals; the build split into parts A and B (2026-12-10).
 
@@ -453,7 +452,7 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 
 | Resource | Used by | Blocks on it | Dropped by |
 |---|---|---|---|
-| The ledger's mutex (skeleton) | Core's shell thread (`said`), the speech callback threads (stamps, the line), the control plane's thread (part B, `Latency`) | each for one short lock; the ledger writes its line through the channel and makes no call under the lock | Core's process end |
+| The ledger's mutex (skeleton) | Core's shell thread (`said`), the speech callback threads (stamps, the line), the control connection's own thread (part B, `Latency`) | each for one short lock; the ledger writes its line through the channel and makes no call under the lock | Core's process end |
 | A process's log file handle: standard error | the writer thread; the panic hook, on any thread, once | the writer on each write; the panicking thread on its one write | the process's end |
 | `verbatim.log`, the guardian's, Core's and the recording process's standard error | the writer, the panic hook and `report_error!` of each | each on its own writes; every line is one write on a handle opened for appending | the last of the processes to end |
 | The writer's queue | every thread that logs sends; the writer receives | no sender blocks: in lossy mode a line past the bound is dropped and counted | the process's end |

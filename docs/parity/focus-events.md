@@ -13,9 +13,15 @@ Verbatim judges both tests in Core, against the last queued focus, as NVDA does,
 
 ### A focus told while its window's foreground is read
 
-NVDA judges a foreground once, against its last queued focus, before it builds the foreground's object, and then queues it (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py` 816 to 895: the rules at 842 to 865, the object at 880 to 886, the queue at 894). A UI Automation focus inside that window that its other thread queues in between is not seen, so the foreground runs after it. When Escape closes Notepad's Open dialog in that order, NVDA says "a.txt - Notepad", then "Text editor document", cut, then "a.txt - Notepad" again.
+NVDA judges a foreground once, against its last queued focus, before it builds the foreground's object, and then queues it (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py` 816 to 895: the rules at 842 to 867, the object at 880 to 886, the queue at 894). A UI Automation focus inside that window that its other thread queues in between is not seen, so the foreground runs after it. When Escape closes Notepad's Open dialog in that order, NVDA says "a.txt - Notepad", then "Text editor document", cut, then "a.txt - Notepad" again. When the document's focus is then told again, as Notepad tells it, NVDA says "Text editor document" again, since its last queued focus is by then the foreground's object.
 
-Verbatim, in the rewrite's Core: judges the foreground by the same rules again in the step that queues it, and drops it when the last queued focus is by then inside its window. It says "a.txt - Notepad", then "Text editor document", each once. A foreground with no focus inside its window, or with one that arrives after it was queued, is said as NVDA says it ([live focus](../design/live-focus.md), section 13.2). **Approved** (Dickson, 2026-12-17).
+Verbatim, in the rewrite's Core: judges the foreground by the same rules again in the step that queues it, and drops it when the last queued focus is by then inside its window. It says "a.txt - Notepad", then "Text editor document", each once, the document's focus told again being a repeat. A foreground with no focus inside its window, or with one that arrives after it was queued, is said as NVDA says it ([live focus](../design/live-focus.md), section 13.2). **Approved** (Dickson, 2026-12-17).
+
+What else a user can hear, since the dropped foreground says nothing:
+
+- The focus that dropped the foreground is gone before its job reads it. NVDA says "a.txt - Notepad". Verbatim says nothing, and the window goes unsaid until another focus arrives. NVDA has the same silence only when the focus was queued before the foreground was judged. **Pending** (Claude, 2026-12-17).
+- That focus is read but its ancestors are not. NVDA says "a.txt - Notepad" after the focus. Verbatim says "Text editor document" without the title. **Pending** (Claude, 2026-12-17).
+- An older MSAA focus waited with the foreground, and it or an ancestor still answers that it is focused. NVDA skips it, since it queued the newer foreground. Verbatim tries it, as NVDA does after a foreground it drops, and says it after "Text editor document", which it cuts, or alone when the document is gone. A focus of the document told again after that is no repeat, and is said again. Each older focus tried costs at least one object read. **Pending** (Claude, 2026-12-17).
 
 ### While a focus is pending
 

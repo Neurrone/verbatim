@@ -345,7 +345,11 @@ UI Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
 A foreground joins the same way, its object read with no tests, but only if
 `LastQueuedFocus::drops_foreground` does not drop it in the step that joins
 it: a UI Automation focus told inside the window during that read has joined
-by then, and says the window's title itself
+by then, and says the window's title itself when it is read with its
+ancestors. If its element is gone at its turn, nothing says the window until
+another focus arrives. The foreground's older events are tried after such a
+refusal, so an older MSAA focus that still answers that it is focused is said
+after the newer one, which it cuts
 ([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md)).
 
 `Cx::focus_now(node)` is the executed focus: it runs the same

@@ -7,27 +7,34 @@
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{EventKind, ListenerTell, ReaderUiaFocusTell, fixtures};
 
 use super::{
-    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, reads, reads_object, told, window,
+    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, holding, reads, reads_node,
+    reads_object, told, window,
 };
-use crate::Peer;
 use crate::features::ControlRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
 use crate::tests::inputs::{self, NodeRead, has};
 use crate::tests::msaa::{answers, object_committed};
 use crate::tests::rig::{Did, Rig};
+use crate::{Input, Peer};
 
 /// The document's window, under [`TOP`].
 const DOCUMENT: u64 = 9;
 
 /// The focus job's read by the listener.
 const LISTENER_READ: &str = "ask Listener Read Ancestors";
+
+/// The foreground refused for a focus inside its window.
+const WITHIN: &str = "refused FocusWithin";
+
+/// The document's focus job whose element was gone as it was read.
+const GAVE_UP: &str = "gave up focus after waiting: GaveUp(Unanswered(NotThere))";
 
 /// The tell of a UI Automation focus on element `number` in the window of
 /// `facts`, the listener's check having found the element of token `kept`
@@ -132,8 +139,99 @@ fn a_focus_told_inside_a_window_whose_foreground_is_being_read_says_the_title_on
             "say Text editor Document"
         ]
     );
-    let within = "refused FocusWithin";
-    assert_eq!(rig.decided(), [within, within, "refused Repeat"]);
+    assert_eq!(rig.decided(), [WITHIN, WITHIN, "refused Repeat"]);
+}
+
+/// A foreground refused as it would join leaves the older focus of its run
+/// to be tried, which joins behind the newer focus while its object still
+/// says it is focused: it is said after the newer focus, or alone when the
+/// newer one is gone before its job reads it.
+#[test]
+fn an_older_focus_of_the_run_is_said_after_the_focus_that_dropped_the_foreground() {
+    let older = super::ids(10, FRONT.object, 0);
+    for gone in [false, true] {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+        told(&mut rig, EventKind::MsaaFocus, older).nothing();
+        told(&mut rig, EventKind::Foreground, FRONT).nothing();
+        let did = rig.answer(APP, inputs::activated());
+        assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
+        assert_eq!(front_is(&mut rig, TOP), [reads(&[TOP, 10])]);
+        assert_eq!(accepts(&mut rig, &[TOP, 10]), [CANDIDATE]);
+        rig.heard(document_focus(7, None)).nothing();
+        assert_eq!(candidate_of(&mut rig, 30, FRONT), [CANDIDATE]);
+        assert_eq!(candidate_of(&mut rig, 20, older), [LISTENER_READ]);
+        if gone {
+            let gone = verbatim_protocol::peer::Outcome::NotThere;
+            assert_eq!(rig.answer(Peer::Listener, gone), [READ]);
+            assert_eq!(reads_node(&mut rig, 20, older), object_committed("c20"));
+            assert_eq!(rig.decided(), [WITHIN, WITHIN, GAVE_UP]);
+        } else {
+            let end = ReaderCrossingWalkEnd::Exhausted;
+            let did = reads_document(&mut rig, vec![title(31)], end);
+            let said = [
+                "ask 40 Follow",
+                "work FocusWindow(Foreground)",
+                "stop all speech",
+                "say a.txt - Notepad",
+                "say Text editor Document",
+                READ,
+            ];
+            assert_eq!(did, said);
+            // It drops the document's speech as stale.
+            let said = [
+                "drop stale 3",
+                "work FocusWindow(Foreground)",
+                "cancel 40 Withdrawn",
+                "stop all speech",
+                "say c20",
+            ];
+            assert_eq!(reads_node(&mut rig, 20, older), said);
+            assert_eq!(rig.decided(), [WITHIN, WITHIN]);
+        }
+    }
+}
+
+/// The focus that dropped the foreground is gone before its job reads it:
+/// neither it nor the window is said, where NVDA says the window's title
+/// (`docs/parity/focus-events.md`, "A focus told while its window's
+/// foreground is read").
+#[test]
+fn a_window_whose_foreground_was_refused_for_a_focus_then_gone_is_not_said() {
+    let mut rig = Rig::listening_with(&[APP]);
+    foreground_being_read(&mut rig);
+    rig.heard(document_focus(7, None)).nothing();
+    assert_eq!(candidate_of(&mut rig, 30, FRONT), [LISTENER_READ]);
+    let gone = verbatim_protocol::peer::Outcome::NotThere;
+    rig.answer(Peer::Listener, gone).nothing();
+    assert_eq!(rig.decided(), [WITHIN, WITHIN, GAVE_UP]);
+    assert!(rig.idle());
+}
+
+/// The focus that dropped the foreground is read and its ancestors are not:
+/// it is said without the window's title, which NVDA says after it.
+#[test]
+fn a_focus_that_dropped_the_foreground_and_whose_walk_fails_is_said_without_the_title() {
+    let mut rig = Rig::listening_with(&[APP]);
+    foreground_being_read(&mut rig);
+    rig.heard(document_focus(7, None)).nothing();
+    assert_eq!(candidate_of(&mut rig, 30, FRONT), [LISTENER_READ]);
+    let steps = [
+        StepOutcome::Done(Done::Read(document(1))),
+        StepOutcome::NotThere(Missing::Object),
+    ];
+    let did = rig.answer(Peer::Listener, inputs::answered(steps));
+    assert_eq!(did, [CANDIDATE]);
+    assert_eq!(
+        inputs::finds(&mut rig, 7, DOCUMENT),
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say Text editor Document"
+        ]
+    );
+    assert_eq!(rig.decided(), [WITHIN, WITHIN]);
 }
 
 /// A foreground with no focus told inside it is said.

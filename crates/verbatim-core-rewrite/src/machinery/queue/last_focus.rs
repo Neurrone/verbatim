@@ -145,7 +145,7 @@ impl LastQueuedFocus {
 
     /// Why it drops a foreground on `window` with the event ids `ids`, if
     /// it does (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py`
-    /// 843 to 865): its window is under that window, which for a window in
+    /// 843 to 867): its window is under that window, which for a window in
     /// front is its own top-level window; or it is an MSAA object with those
     /// event ids.
     pub(crate) fn drops_foreground(&self, window: WindowHandle, ids: MsaaIds) -> Option<Drops> {
