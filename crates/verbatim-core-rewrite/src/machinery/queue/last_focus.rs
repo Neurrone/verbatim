@@ -12,12 +12,13 @@ mod arrival;
 use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
+use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
     CoreRef, Identity, Kept, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
 };
 
 use crate::core::Core;
-use crate::features::CaretRead;
+use crate::features::{CandidateRead, CaretRead};
 use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::{FocusCommit, Job};
@@ -30,26 +31,67 @@ use crate::machinery::reducer::{Decision, Refusal, Shared};
 #[derive(Debug, Default)]
 pub(crate) struct LastQueuedFocus(Option<(QueuedFocus, FocusCommit)>);
 
-/// A focus that joins, which becomes the last queued focus.
+/// A focus that joined. Private to this file, so that only the join makes
+/// one.
 #[derive(Debug)]
-pub(crate) enum QueuedFocus {
-    /// A UI Automation focus, by the listener's token.
+enum QueuedFocus {
+    /// A UI Automation focus, by the listener's token: only
+    /// [`arrival::judge`] makes one.
     Element {
         token: CoreRef<Token>,
         root: WindowHandle,
         caret: CaretTarget,
     },
-    /// An MSAA focus or a foreground the drain queued, or the object with
-    /// the focus of either API that the startup or the desktop's return
-    /// queued: its identity as its read gave it, after the list redirect,
-    /// `None` when nothing tells it from another; and its role, `None` when
-    /// not read.
-    Object {
-        identity: Option<Identity>,
+    /// An object Core read.
+    Object(QueuedObject),
+}
+
+/// An object Core read, to be queued as a focus: an MSAA focus, a menu
+/// start's menu or a foreground the drain chose, or the object with the
+/// focus, of either API, that the startup, the fake focus or the desktop's
+/// return read.
+#[derive(Debug)]
+pub(crate) struct QueuedObject {
+    /// Its identity as its read gave it, after the list redirect, `None`
+    /// when nothing tells it from another.
+    identity: Option<Identity>,
+    /// Its top-level window.
+    root: WindowHandle,
+    /// Its role, `None` when not read.
+    role: Option<Role>,
+    /// Whether it takes MSAA caret events.
+    caret: CaretTarget,
+}
+
+impl QueuedObject {
+    /// `object` as its read gave it, in the top-level window `root`.
+    pub(in crate::machinery) fn of(
+        object: &Found<CandidateRead>,
+        root: WindowHandle,
+        caret: CaretTarget,
+    ) -> Self {
+        Self {
+            identity: object.identity.clone(),
+            root,
+            role: object.read.role().or_empty().copied(),
+            caret,
+        }
+    }
+
+    /// One that nothing tells from another, for a test.
+    #[cfg(test)]
+    pub(crate) const fn unnamed(
         root: WindowHandle,
         role: Option<Role>,
         caret: CaretTarget,
-    },
+    ) -> Self {
+        Self {
+            identity: None,
+            root,
+            role,
+            caret,
+        }
+    }
 }
 
 /// Whether an MSAA caret event goes to the last queued focus, as NVDA's
@@ -109,7 +151,7 @@ pub(in crate::machinery) enum Joining {
     /// An object Core read, of `node`, joining by `rule`.
     Drawn {
         rule: JoinRule,
-        queued: QueuedFocus,
+        object: QueuedObject,
         node: NodeRef,
     },
 }
@@ -124,22 +166,18 @@ pub(in crate::machinery) enum JoinRule {
     /// `IAccessibleHandler/__init__.py` 843 to 867; `docs/parity/focus-events.md`,
     /// "A focus told while its window's foreground is read").
     Foreground(MsaaIds),
-    /// The startup focus: refused if any focus is set. NVDA tests that
-    /// before it reads the object (`_setInitialFocus`, `core.py` 422 to 435;
-    /// `docs/parity/focus-events.md`, "A focus told while Core reads the
-    /// focus itself").
-    Startup,
-    /// The fake focus: refused if a focus waits. One committed before its
-    /// job's turn dropped the job, and none is committed while the job runs.
-    /// NVDA tests that the focus object is the same, before it reads the
-    /// object (`_fakeFocus`, `IAccessibleHandler/__init__.py` 991 to 1002;
-    /// the same parity entry).
-    Fake,
-    /// None, as NVDA queues `gainFocus` with no test against a focus queued
-    /// meanwhile: an MSAA focus, whose repeat is judged once its object is
-    /// read (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to
-    /// 783), a menu start (`processMenuStartWinEvent`, 940 to 974) and the
-    /// return to the user's desktop (`_handleUserDesktop`, 809 to 813).
+    /// None, as NVDA queues `gainFocus` with no test against a focus its
+    /// other thread queued while the object was read:
+    /// - an MSAA focus, whose repeat is judged once its object is read
+    ///   (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to
+    ///   783);
+    /// - a menu start (`processMenuStartWinEvent`, 940 to 974);
+    /// - the startup focus, which tests that no focus is set before it reads
+    ///   the object (`_setInitialFocus`, `core.py` 422 to 435);
+    /// - the fake focus, which tests that the focus object is the same before
+    ///   it reads the object (`_fakeFocus`, `IAccessibleHandler/__init__.py`
+    ///   991 to 1002), and an MSAA one by the repeat too;
+    /// - the return to the user's desktop (`_handleUserDesktop`, 809 to 813).
     Unjudged,
 }
 
@@ -160,10 +198,9 @@ impl Shared {
 
 impl LastQueuedFocus {
     /// Makes the focus of `joining` the last queued focus of `core`, if what
-    /// `core` holds now allows it, and gives its job; or says why not. It
-    /// takes `core` and not the record, since the fake focus's rule reads
-    /// the queue, which owns that fact. Private to this file, so that only
-    /// [`Shared::join_focus`], which queues the job, writes a focus.
+    /// `core` holds now allows it, and gives its job; or says why not.
+    /// Private to this file, so that only [`Shared::join_focus`], which
+    /// queues the job, writes a focus.
     fn join(core: &mut Core, joining: Joining) -> Result<Job, Decision> {
         let last = &core.queue.last_focus;
         let (queued, job) = match joining {
@@ -180,17 +217,15 @@ impl LastQueuedFocus {
                 let queued = arrival::judge(last, (&tell, &token), background, &requested)?;
                 (queued, Job::of_focus(tell, token))
             }
-            Joining::Drawn { rule, queued, node } => {
+            Joining::Drawn { rule, object, node } => {
                 let refused = match rule {
                     JoinRule::Foreground(ids) => last.drops_foreground(ids),
-                    JoinRule::Startup => last.is_set().then_some(Refusal::FocusTold),
-                    JoinRule::Fake => core.queue.focus_waits().then_some(Refusal::FocusTold),
                     JoinRule::Unjudged => None,
                 };
                 if let Some(why) = refused {
                     return Err(Decision::Refused(why));
                 }
-                (queued, Job::drawn(node))
+                (QueuedFocus::Object(object), Job::drawn(node))
             }
         };
         let after = core.focus.this_commit();
@@ -230,7 +265,7 @@ impl LastQueuedFocus {
     fn uia_repeat(&self, kept: &Kept) -> bool {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => kept.of(token) == Some(Ok(true)),
-            None | Some(QueuedFocus::Object { .. }) => false,
+            None | Some(QueuedFocus::Object(_)) => false,
         }
     }
 
@@ -239,7 +274,7 @@ impl LastQueuedFocus {
     /// 863 to 872), judged by the built [`Identity::repeats`].
     pub(crate) fn repeated_by(&self, identity: Option<&Identity>) -> bool {
         let last = match self.focus() {
-            Some(QueuedFocus::Object { identity, .. }) => identity.as_ref(),
+            Some(QueuedFocus::Object(object)) => object.identity.as_ref(),
             None | Some(QueuedFocus::Element { .. }) => None,
         };
         match (last, identity) {
@@ -257,7 +292,7 @@ impl LastQueuedFocus {
         let (root, same) = match self.focus() {
             None => return None,
             Some(QueuedFocus::Element { root, .. }) => (*root, false),
-            Some(QueuedFocus::Object { identity, root, .. }) => (
+            Some(QueuedFocus::Object(QueuedObject { identity, root, .. })) => (
                 *root,
                 identity.as_ref().and_then(Identity::event_ids) == Some(ids.event_ids()),
             ),
@@ -275,14 +310,10 @@ impl LastQueuedFocus {
     /// ids (`IAccessibleHandler/__init__.py` 1025 to 1031).
     pub(crate) fn always_allowed(&self) -> Option<EventIds> {
         match self.focus() {
-            Some(QueuedFocus::Object {
-                identity: Some(identity),
-                ..
-            }) => identity.event_ids(),
-            None
-            | Some(QueuedFocus::Element { .. } | QueuedFocus::Object { identity: None, .. }) => {
-                None
+            Some(QueuedFocus::Object(object)) => {
+                object.identity.as_ref().and_then(Identity::event_ids)
             }
+            None | Some(QueuedFocus::Element { .. }) => None,
         }
     }
 
@@ -291,8 +322,8 @@ impl LastQueuedFocus {
     /// `IAccessibleHandler/__init__.py` 951 to 958).
     pub(crate) fn is_menu(&self) -> bool {
         match self.focus() {
-            Some(QueuedFocus::Object { role, .. }) => {
-                matches!(role, Some(Role::Menu | Role::MenuItem))
+            Some(QueuedFocus::Object(object)) => {
+                matches!(object.role, Some(Role::Menu | Role::MenuItem))
             }
             None | Some(QueuedFocus::Element { .. }) => false,
         }
@@ -307,16 +338,16 @@ impl LastQueuedFocus {
     /// queued, `None` when none is queued.
     pub(crate) fn caret_target(&self) -> Option<(CaretTarget, FocusCommit)> {
         self.0.as_ref().map(|(focus, after)| match focus {
-            QueuedFocus::Element { caret, .. } | QueuedFocus::Object { caret, .. } => {
-                (*caret, after.clone())
-            }
+            QueuedFocus::Element { caret, .. }
+            | QueuedFocus::Object(QueuedObject { caret, .. }) => (*caret, after.clone()),
         })
     }
 
-    /// Makes `queued` the last queued focus of `core` by no rule, for a test.
+    /// Makes `object` the last queued focus of `core` by no rule, for a test.
     #[cfg(test)]
-    pub(crate) fn set(core: &mut Core, queued: QueuedFocus) {
+    pub(crate) fn set(core: &mut Core, object: QueuedObject) {
         let after = core.focus.this_commit();
+        let queued = QueuedFocus::Object(object);
         core.queue.last_focus.write(queued, after);
     }
 
@@ -325,7 +356,7 @@ impl LastQueuedFocus {
     pub(crate) fn element_id(&self) -> Option<verbatim_protocol::peer::Id> {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => Some(token.id()),
-            None | Some(QueuedFocus::Object { .. }) => None,
+            None | Some(QueuedFocus::Object(_)) => None,
         }
     }
 
@@ -335,7 +366,7 @@ impl LastQueuedFocus {
         match self.focus() {
             None => "none".to_owned(),
             Some(QueuedFocus::Element { token, .. }) => format!("element {:?}", token.id()),
-            Some(QueuedFocus::Object { identity, .. }) => format!("object {identity:?}"),
+            Some(QueuedFocus::Object(object)) => format!("object {:?}", object.identity),
         }
     }
 }

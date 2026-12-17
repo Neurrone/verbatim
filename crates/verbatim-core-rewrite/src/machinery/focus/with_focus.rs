@@ -13,29 +13,29 @@ use verbatim_protocol::peer::step::Found;
 use super::{Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::queue::last_focus::{CaretTarget, JoinRule, QueuedFocus};
+use crate::machinery::failure::GaveUp;
+use crate::machinery::queue::last_focus::{CaretTarget, QueuedObject};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus has been queued since
 /// Core started; otherwise the object with the focus, queued as a focus
-/// with no repeat test, unless one was queued while it was read
-/// ([`JoinRule::Startup`]).
+/// with no repeat test. NVDA makes that check once, before its read, so a
+/// focus told during the read is said first and the object read after it.
 pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
-    // Asked only to save the read: the rule decides as the focus joins.
     if cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return Ok(());
     }
-    queue_object_with_focus(&mut cx, JoinRule::Startup).await;
+    queue_object_with_focus(&mut cx).await;
     Ok(())
 }
 
 /// NVDA's `_fakeFocus`: run only while the commit held when it was queued
 /// stays, since any commit drops it; the object
 /// with the focus queued as a focus, tested as an MSAA focus with no force
-/// is (`processFocusNVDAEvent`), and a UI Automation one with none, unless a
-/// focus was told before it joined ([`JoinRule::Fake`]).
+/// is (`processFocusNVDAEvent`), and a UI Automation one with none. A focus
+/// told but not committed is no reason not to queue it, as NVDA compares the
+/// focus object alone.
 pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
     let (object, queued, api) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
@@ -59,18 +59,17 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             return Ok(());
         }
     }
-    cx.queue_focus(JoinRule::Fake, (queued, object.node));
+    cx.queue_focus(queued, object.node);
     Ok(())
 }
 
 /// Queues the object with the focus as a focus, writing the last queued
 /// focus, as NVDA queues `gainFocus` on `objectWithFocus()` with no repeat
-/// test (`core.py` 433; `IAccessibleHandler/__init__.py` 812), if `rule`
-/// allows it as it joins. When it finds none, nothing joins and why is
-/// logged.
-pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx, rule: JoinRule) {
+/// test (`core.py` 433; `IAccessibleHandler/__init__.py` 812). When it finds
+/// none, nothing joins and why is logged.
+pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
     match object_with_focus(cx).await {
-        Ok((object, queued, _)) => cx.queue_focus(rule, (queued, object.node)),
+        Ok((object, queued, _)) => cx.queue_focus(queued, object.node),
         Err(none) => cx.note(Decision::NoObject(none)),
     }
 }
@@ -93,7 +92,7 @@ enum Served {
 // TODO(port): the object's `focusRedirect`.
 async fn object_with_focus(
     cx: &mut Cx,
-) -> Result<(Found<CandidateRead>, QueuedFocus, Served), NoObject> {
+) -> Result<(Found<CandidateRead>, QueuedObject, Served), NoObject> {
     let (facts, program) = match cx.blocking(Shell::focus_window(StartWindow::Focus)).await {
         Ok(FocusWindowRead::Program { facts, program }) => (facts, program),
         Ok(
@@ -131,17 +130,11 @@ async fn object_with_focus(
         .ask_prepared(about, asked)
         .await
         .map_err(NoObject::Unread)?;
-    let role = object.read.role().or_empty().copied();
     let caret = match api {
         Backend::Uia => CaretTarget::of_element(&object.read.caret()),
         Backend::Msaa => CaretTarget::Takes,
     };
-    let queued = QueuedFocus::Object {
-        identity: object.identity.clone(),
-        root,
-        role,
-        caret,
-    };
+    let queued = QueuedObject::of(&object, root, caret);
     Ok((object, queued, Served::Api(api)))
 }
 
@@ -151,17 +144,12 @@ async fn object_with_focus(
 async fn plain_with_focus(
     cx: &mut Cx,
     window: WindowHandle,
-) -> Result<(Found<CandidateRead>, QueuedFocus, Served), NoObject> {
+) -> Result<(Found<CandidateRead>, QueuedObject, Served), NoObject> {
     let asked = of_plain::<CandidateRead>(window);
     let object = cx
         .ask_prepared(Thing::plain(), asked)
         .await
         .map_err(NoObject::Unread)?;
-    let queued = QueuedFocus::Object {
-        identity: None,
-        root: object.window.top_level,
-        role: object.read.role().or_empty().copied(),
-        caret: CaretTarget::Takes,
-    };
+    let queued = QueuedObject::of(&object, object.window.top_level, CaretTarget::Takes);
     Ok((object, queued, Served::Plain))
 }

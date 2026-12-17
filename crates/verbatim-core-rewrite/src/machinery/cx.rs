@@ -30,7 +30,7 @@ use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusPlan};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
-use super::queue::last_focus::{JoinRule, Joining, QueuedFocus};
+use super::queue::last_focus::{JoinRule, Joining, QueuedObject};
 use super::queue::{Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
@@ -732,13 +732,14 @@ impl Cx {
         self.pose(Location::caller(), Thing::element(token), asked)
     }
 
-    /// Queues the object of `node` as a focus, making `queued` the last
-    /// queued focus, as NVDA's `queueEvent("gainFocus", ...)` outside a
-    /// drain, if `rule` allows it now; otherwise neither, and why is logged.
-    pub(super) fn queue_focus(&mut self, rule: JoinRule, (queued, node): (QueuedFocus, NodeRef)) {
+    /// Queues `object`, of `node`, as a focus and makes it the last queued
+    /// focus, as NVDA's `queueEvent("gainFocus", ...)` outside a drain, with
+    /// no test against a focus queued meanwhile ([`JoinRule::Unjudged`]).
+    pub(super) fn queue_focus(&mut self, object: QueuedObject, node: NodeRef) {
+        let rule = JoinRule::Unjudged;
         let joined = self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
-            shared.join_focus(Joining::Drawn { rule, queued, node }, cause)
+            shared.join_focus(Joining::Drawn { rule, object, node }, cause)
         });
         if let Err(why) = joined {
             self.note(why);

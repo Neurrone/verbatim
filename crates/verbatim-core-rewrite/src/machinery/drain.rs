@@ -474,12 +474,12 @@ async fn try_run(
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
         let valid = match tried {
-            Candidate::Valid(node, queued) => {
+            Candidate::Valid(node, object) => {
                 let rule = match candidacy {
                     Candidacy::Foreground => JoinRule::Foreground(heard.tell().ids),
                     Candidacy::Focus => JoinRule::Unjudged,
                 };
-                let joining = Joining::Drawn { rule, queued, node };
+                let joining = Joining::Drawn { rule, object, node };
                 cx.with(true, |shared| shared.join_focus(joining, heard.cause()))
             }
             Candidate::Repeat => {
@@ -690,9 +690,9 @@ async fn menu_start(
     let ids = fake.tell().ids;
     let told = (ids, Some(&*seen.facts), seen.thing());
     let ended = match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
-        Candidate::Valid(node, queued) => {
+        Candidate::Valid(node, object) => {
             let rule = JoinRule::Unjudged;
-            let joining = Joining::Drawn { rule, queued, node };
+            let joining = Joining::Drawn { rule, object, node };
             let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
             joined.err()
         }

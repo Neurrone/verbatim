@@ -2,7 +2,7 @@
 //! the focus as NVDA's `objectWithFocus` (`docs/design/live-focus.md`,
 //! sections 6.6 and 6.9).
 
-mod displaced;
+mod told;
 
 use std::time::Duration;
 
@@ -114,13 +114,12 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
     let mut rig = Rig::pooled();
     rig.listening();
     rig.change(|core| {
-        use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus};
-        let queued = QueuedFocus::Object {
-            identity: None,
-            root: verbatim_model::WindowHandle::of::<8>(),
-            role: None,
-            caret: CaretTarget::Takes,
-        };
+        use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+        let queued = QueuedObject::unnamed(
+            verbatim_model::WindowHandle::of::<8>(),
+            None,
+            CaretTarget::Takes,
+        );
         LastQueuedFocus::set(core, queued);
     })
     .nothing();

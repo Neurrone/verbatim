@@ -725,9 +725,8 @@ the window's API is chosen as for a focus event, and its outpost reads the
 focused object as a candidate, through UI Automation's focused element
 (`plan::focus_of`) or by following the client object's `accFocus` chain
 (`Redirect::FocusChain`). The object joins as the last queued focus
-(`QueuedFocus::Object`, for either API) and runs as a drained focus, unless
-a focus was told while it was read (`JoinRule::Startup`; `JoinRule::Fake` for
-the fake focus), which then is the one said. The
+(a `QueuedObject`, for either API) and runs as a drained focus, after any
+focus told while it was read, as in NVDA. The
 desktop window and a ghost are read plain by the focus listener's plain
 slot (`Subject::<CoreRef<PlainWindow>>::plain`, a window whose `NodeWindow::process` is
 `ServedBy::Plain`), and the desktop is named "Desktop" by the `Desktop`

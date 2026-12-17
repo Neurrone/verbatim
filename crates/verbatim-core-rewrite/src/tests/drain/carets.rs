@@ -12,7 +12,7 @@ use super::{
 };
 use crate::features::{CaretRead, CaretReadFields};
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus};
+use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::tests::APP;
 use crate::tests::msaa::{answers, client, committed, object_committed};
 use crate::tests::rig::{Did, Rig};
@@ -58,12 +58,7 @@ fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
     rig.change(|core| {
         LastQueuedFocus::set(
             core,
-            QueuedFocus::Object {
-                identity: None,
-                root: WindowHandle::of::<TOP>(),
-                role: None,
-                caret: CaretTarget::Takes,
-            },
+            QueuedObject::unnamed(WindowHandle::of::<TOP>(), None, CaretTarget::Takes),
         );
     })
     .nothing();
@@ -93,12 +88,7 @@ fn a_word_document_focus_ignores_msaa_caret_events() {
         ));
         LastQueuedFocus::set(
             core,
-            QueuedFocus::Object {
-                identity: None,
-                root: WindowHandle::of::<TOP>(),
-                role: Some(Role::Document),
-                caret: word,
-            },
+            QueuedObject::unnamed(WindowHandle::of::<TOP>(), Some(Role::Document), word),
         );
     })
     .nothing();

@@ -18,7 +18,7 @@ use super::record::MOST_ANCESTORS;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus};
+use crate::machinery::queue::last_focus::{CaretTarget, QueuedObject};
 use crate::machinery::reducer::Refusal;
 use crate::machinery::thing::Thing;
 
@@ -39,7 +39,7 @@ pub(in crate::machinery) enum Tests {
 pub(in crate::machinery) enum Candidate {
     /// Valid, and to be queued as the focus: its node alone, its ancestors
     /// read at its job's turn.
-    Valid(NodeRef, QueuedFocus),
+    Valid(NodeRef, QueuedObject),
     /// Valid, the last queued focus again: nothing is queued.
     Repeat,
     /// Not valid, so.
@@ -84,12 +84,7 @@ pub(in crate::machinery) async fn candidate(
         return Candidate::Refused(Refusal::NotMenu);
     }
     let root = window.map_or(object.window.top_level, |facts| facts.root.handle);
-    let queued = QueuedFocus::Object {
-        identity: object.identity.clone(),
-        root,
-        role,
-        caret: CaretTarget::Takes,
-    };
+    let queued = QueuedObject::of(&object, root, CaretTarget::Takes);
     Candidate::Valid(object.node, queued)
 }
 

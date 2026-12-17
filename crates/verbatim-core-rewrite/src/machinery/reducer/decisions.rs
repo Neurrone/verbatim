@@ -198,7 +198,6 @@ impl Decision {
                 | Refusal::NotInFront
                 | Refusal::FocusWithin
                 | Refusal::SameIds
-                | Refusal::FocusTold
                 | Refusal::NotMenu
                 | Refusal::ShowObject
                 | Refusal::WordDocument
@@ -276,9 +275,6 @@ pub enum Refusal {
     FocusWithin,
     /// A foreground with the last queued focus's event ids.
     SameIds,
-    /// The startup focus or the fake focus, a focus having been told before
-    /// it joined.
-    FocusTold,
     /// A menu start on an object that is no menu.
     NotMenu,
     /// A show of an object NVDA takes no show of.

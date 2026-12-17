@@ -25,13 +25,11 @@ What else a user can hear, since the dropped foreground says nothing:
 - That focus is read but its ancestors are not. NVDA says "a.txt - Notepad" after the focus. Verbatim says "Text editor document" without the title. **Pending** (Claude, 2026-12-17).
 - An older MSAA focus waited with the foreground, and it or an ancestor still answers that it is focused. NVDA skips it, since it queued the newer foreground. Verbatim tries it, as NVDA does after a foreground it drops, and says it after "Text editor document", which it cuts, or alone when the document is gone. A focus of the document told again after that is no repeat, and is said again. Each older focus tried costs at least one object read. **Pending** (Claude, 2026-12-17).
 
-### A focus told while Core reads the focus itself
+### A focus told again on the object Core read itself
 
-NVDA tests once that no focus has come, reads the object with the focus, then queues it. At startup the test is that no focus was queued (`_setInitialFocus`, `core.py` 422 to 435). At the fake focus, 50 ms after a menu's end that no focus followed, it is that the focus object has not changed (`_fakeFocus`, `IAccessibleHandler/__init__.py` 991 to 1002). A UI Automation focus its other thread queues during the read is not seen, so both are queued. When a button "OK" is told as the focus while a list that had the focus before is read, NVDA says "OK button", then "Files list".
+NVDA reads the object with the focus itself at startup, 50 ms after a menu's end that no focus followed, and 200 ms after a return to the user's desktop, and makes it the last queued focus. When that object is a UI Automation element and a focus is told on it, NVDA drops that focus if the last queued focus's element is the same and still has the keyboard focus (`UIAHandler/__init__.py` 902 to 922). So an "OK" button told as the focus during the read, found by it, and told once more after it is said twice. Told only after it, it is said once.
 
-Verbatim, in the rewrite's Core: judges again in the step that queues the object it read, and drops it when a focus was queued meanwhile, or, for the fake focus, already waited as its read began. It says "OK button" alone. A focus handled before the read, or told after the object was queued, is said as NVDA says it ([live focus](../design/live-focus.md), sections 6.2 and 6.9). **Approved** (Dickson, 2026-12-17).
-
-Its limit: if the focus that displaced the reading is gone before its job reads it, Verbatim says nothing until the next focus, where NVDA says "Files list". **Approved** (Dickson, 2026-12-17).
+Verbatim, in the rewrite's Core: holds the runtime id of the object it read, but not whether that element still has the keyboard focus, since the listener, which checks focus events, holds no element of it. It takes the first focus told on it after the read as new, and a later one as a repeat. It says "OK button" three times in the first case and twice in the second, each time cutting the one before. **Pending** (Claude, 2026-12-17).
 
 ### While a focus is pending
 
