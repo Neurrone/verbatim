@@ -16,7 +16,7 @@ All written: [the text interface](../design/rewrite/text-interface.md), the code
 Waiting for Dickson:
 
 - Every new batch step (design.md, "What Core may ask").
-- Logging and latency's part B, the control plane's `Latency` request (its design, section 9).
+- Logging and latency's part B: which thread answers the control plane's `Latency` request, and where two of the item's sub-items go (its design, section 9). Its fourteen new latency stages are approved.
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
 - The real-use loop, an option not decided.
 
@@ -86,7 +86,7 @@ Each step comes before what is built on it, and everything that changes what a r
 
 ### Logging and latency
 
-- [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B waits for Dickson, and the control plane answers `Latency` as not yet rebuilt.
+- [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B, with its fourteen new latency stages approved, waits for Dickson on two points (its section 9), and the control plane answers `Latency` as not yet rebuilt.
  - [x] Logging on `tracing-appender`, with one file for the guardian, Core and the recording process; a run whose logs lost lines or were not closed fails end to end (sections 3.3, 3.4 and 3.6). Built (Claude, 2026-12-17).
  - [x] The trace in spans (section 3.7). Built (Claude, 2026-12-17).
  - [x] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7). Built (Claude, 2026-12-17).
