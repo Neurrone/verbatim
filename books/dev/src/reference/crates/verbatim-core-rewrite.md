@@ -811,9 +811,10 @@ section 7).
 
 `Reducer::focus_report` reads, between two steps, what the control
 plane's `DumpFocus` reports: the committed focus with its ancestry
-(`Focus::report`), the queue's entries front first with where each
-waits, the front's request with its program and due time, and the ids
-Core holds of each reader (`Links::held`).
+(`Focus::control_report`), the focus's value but no ancestor's, the
+queue's entries front first with where each waits, the front's request
+with its program and due time, and the ids Core holds of each reader
+(`Links::held`).
 
 `ControlInput::DumpTree { locations, reply }` reads the committed focus's
 window. With no focus it is answered `DumpFailed::NoFocus`, and with a

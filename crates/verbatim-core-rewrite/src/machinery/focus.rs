@@ -41,7 +41,7 @@ pub(crate) use record::EntryFields;
 pub(crate) use record::Place;
 pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
 use record::{AncestryEntry, Held, Kept, MOST_ANCESTORS, Next, Reach};
-pub use record::{ReportedAncestry, ReportedEntry};
+pub use record::{ReportedAncestry, ReportedEntry, ReportedFocus};
 
 use super::as_of::AsOf;
 use super::commands::{self, SayAllAtPress};

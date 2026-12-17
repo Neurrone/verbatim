@@ -5,8 +5,8 @@
 
 use verbatim_control::plane::{Answer, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
-    self, App, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds, OutpostState,
-    PendingEntry, Program, ReplyPayload, ServedBy, WaitsAt,
+    self, AncestryEntry, App, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
+    OutpostState, PendingEntry, Program, ReplyPayload, ServedBy, WaitsAt,
 };
 use verbatim_core_rewrite::{
     Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
@@ -205,18 +205,20 @@ pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
 
 fn ancestry_reply(ancestry: &ReportedAncestry) -> FocusAncestry {
     FocusAncestry {
-        focus: entry_reply(ancestry.focus()),
+        focus: FocusEntry {
+            entry: entry_reply(ancestry.focus().entry()),
+            value: ancestry.focus().value().clone(),
+        },
         ancestors: ancestry.ancestors().iter().map(entry_reply).collect(),
     }
 }
 
-fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
+fn entry_reply(entry: &ReportedEntry) -> AncestryEntry {
     let window = entry.window();
     let served_by = served_by(window.process);
-    FocusEntry {
+    AncestryEntry {
         role: *entry.role(),
         name: entry.name().clone(),
-        value: entry.value().clone(),
         states: *entry.states(),
         window: window.handle.get(),
         served_by,

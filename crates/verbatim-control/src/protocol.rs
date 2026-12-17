@@ -22,9 +22,9 @@ use verbatim_protocol::peer::end::ChildEnd;
 pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
-    App, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry, FocusReport, HeldIds,
-    OutpostState, OutpostStatus, Outstanding, PendingEntry, Program, ServedBy, SnapshotFocus,
-    StatusInfo, WaitsAt,
+    AncestryEntry, App, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry,
+    FocusReport, HeldIds, OutpostState, OutpostStatus, Outstanding, PendingEntry, Program,
+    ServedBy, SnapshotFocus, StatusInfo, WaitsAt,
 };
 
 /// The protocol version this vocabulary defines. Version 1 added
@@ -46,7 +46,8 @@ pub use state::{
 /// `null`, and gives a dumped node's and a focus entry's role, name, value
 /// and states as a [`FieldRead`], a failed read apart from an empty one.
 /// Version 8 gives a trace id as its text, such as `listener-1.2:481`, which
-/// names the process that began it.
+/// names the process that began it, and gives the focus report's focus and
+/// ancestors under `ancestry`, not `line`, each ancestor without its value.
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
@@ -414,6 +415,61 @@ mod tests {
         for (frame, json) in frames {
             assert_eq!(serde_json::to_string(&frame).unwrap(), json);
             assert_eq!(serde_json::from_str::<Frame>(json).unwrap(), frame);
+        }
+    }
+
+    /// A focus report names its focus and ancestors `ancestry`, gives the
+    /// focus's value and none for an ancestor, and reads back as written.
+    #[test]
+    fn a_focus_report_gives_the_focus_alone_a_value() {
+        let ancestry = FocusAncestry {
+            focus: FocusEntry {
+                entry: AncestryEntry {
+                    role: Ok(Some(verbatim_model::Role::Button)),
+                    name: Ok(Some("OK".into())),
+                    states: Ok(Some(StateSet::default())),
+                    window: 3,
+                    served_by: ServedBy::Process {
+                        pid: Pid::of::<40>(),
+                        created_ms: 1_700_000_000_000,
+                    },
+                    app: App::Read("notepad".into()),
+                },
+                value: Ok(Some("on".into())),
+            },
+            ancestors: vec![AncestryEntry {
+                role: Err(verbatim_protocol::peer::AppFailure::TimedOut),
+                name: Ok(None),
+                states: Ok(None),
+                window: 2,
+                served_by: ServedBy::Plain,
+                app: App::NotRead,
+            }],
+        };
+        let ancestry_json = r#"{"focus":{"role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"window":3,"served_by":{"Process":{"pid":40,"created_ms":1700000000000}},"app":{"Read":"notepad"},"value":{"Ok":"on"}},"ancestors":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"window":2,"served_by":"Plain","app":"NotRead"}]}"#;
+        let live = CommittedFocus::Live {
+            commit: 1,
+            ancestry: ancestry.clone(),
+        };
+        let detached = CommittedFocus::Detached {
+            commit: 1,
+            ancestry,
+        };
+        for (focus, state) in [(live, "Live"), (detached, "Detached")] {
+            let frame = Frame::Reply {
+                to: 1,
+                payload: ReplyPayload::Focus(FocusReport {
+                    focus,
+                    pending: Vec::new(),
+                    asked: None,
+                    held: Vec::new(),
+                }),
+            };
+            let json = format!(
+                r#"{{"Reply":{{"to":1,"payload":{{"Focus":{{"focus":{{"{state}":{{"commit":1,"ancestry":{ancestry_json}}}}},"pending":[],"asked":null,"held":[]}}}}}}}}"#
+            );
+            assert_eq!(serde_json::to_string(&frame).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Frame>(&json).unwrap(), frame);
         }
     }
 

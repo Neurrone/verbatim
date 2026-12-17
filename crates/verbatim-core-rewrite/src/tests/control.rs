@@ -22,6 +22,7 @@ use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says};
 use super::rig::Rig;
 use super::{APP, CHILD, OTHER};
+use crate::features::ControlRead;
 use crate::machinery::dump::DumpRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
@@ -338,10 +339,30 @@ fn the_focus_report_reads_the_committed_focus() {
         panic!("a live focus, the first commit: {:?}", report.focus());
     };
     assert_eq!(
-        format!("{:?}", ancestry.focus().window()),
+        format!("{:?}", ancestry.focus().entry().window()),
         format!("{:?}", verbatim_protocol::peer::fixtures::window(1))
     );
     assert!(ancestry.ancestors().is_empty());
+}
+
+/// The report gives the focus's value beside what it gives of each
+/// ancestor, which has none.
+#[test]
+fn the_focus_report_gives_the_focuss_value() {
+    let name = |number: u64| has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
+    let value = has(PropertyId::Value, PropertyValue::Text("on".to_owned()));
+    let focus = identified(1, 1, answers::<ControlRead>([name(1), value]));
+    let ancestor = identified(2, 1, answers::<ControlRead>([name(2)]));
+    let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 on");
+    let report = rig.reducer.focus_report();
+    let Committed::Live(_, ancestry) = report.focus() else {
+        panic!("a live focus: {:?}", report.focus());
+    };
+    assert_eq!(ancestry.focus().value(), &Ok(Some("on".to_owned())));
+    let named = |entry: &crate::ReportedEntry| entry.name().clone();
+    assert_eq!(named(ancestry.focus().entry()), Ok(Some("c1".to_owned())));
+    let ancestors: Vec<_> = ancestry.ancestors().iter().map(named).collect();
+    assert_eq!(ancestors, [Ok(Some("c2".to_owned()))]);
 }
 
 /// While a job waits on an outpost's answer, the report names that

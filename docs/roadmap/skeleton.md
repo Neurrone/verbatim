@@ -61,7 +61,7 @@ Each step comes before what is built on it, and everything that changes what a r
  - [x] The dialog text walk uncapped, ended at 100 levels, with rules U2 and U3 of the security model and the dialog's parity entry updated.
 - [ ] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
  - [ ] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test.
- - [ ] The focus report's ancestors without their values, read through `DumpTree` instead, and its `line` key renamed `ancestry`.
+ - [x] The focus report's ancestors without their values, read through `DumpTree` instead, and its `line` key renamed `ancestry`. Built (Claude, 2026-12-18).
  - [x] A reference only Core holds, parsed once from the wire's form ([the typed protocol](../design/typed-protocol.md), section 3.1). Built (Claude, 2026-12-16).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The layout's first moves: `verbatim-windows-calls`, Core's features as NVDA's objects, one tree-view rule, WinEvent table and `OBJID` module. Built (Claude, 2026-12-12).

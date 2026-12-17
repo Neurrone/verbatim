@@ -45,7 +45,6 @@ pub enum CommittedFocus {
         /// The commit's number.
         commit: u64,
         /// The focus and its ancestors.
-        #[serde(rename = "line")]
         ancestry: FocusAncestry,
     },
     /// Its reader ended: what was known of it is kept.
@@ -53,7 +52,6 @@ pub enum CommittedFocus {
         /// The commit's number.
         commit: u64,
         /// The focus and its ancestors.
-        #[serde(rename = "line")]
         ancestry: FocusAncestry,
     },
 }
@@ -64,18 +62,29 @@ pub struct FocusAncestry {
     /// The focus.
     pub focus: FocusEntry,
     /// Its ancestors, nearest first, as Core holds them.
-    pub ancestors: Vec<FocusEntry>,
+    pub ancestors: Vec<AncestryEntry>,
 }
 
-/// What Core read of one control of the focus ancestry.
+/// What Core read of the focus, its value beside the fields every entry
+/// has, in one JSON object.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FocusEntry {
+    /// What every entry of the ancestry has.
+    #[serde(flatten)]
+    pub entry: AncestryEntry,
+    /// Its value's read.
+    pub value: FieldRead<String>,
+}
+
+/// What Core read of one control of the focus ancestry. An ancestor is
+/// reported without its value, which
+/// [`Request::DumpTree`](super::Request::DumpTree) reads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AncestryEntry {
     /// Its role's read.
     pub role: FieldRead<Role>,
     /// Its name's read.
     pub name: FieldRead<String>,
-    /// Its value's read.
-    pub value: FieldRead<String>,
     /// Its states' read.
     pub states: FieldRead<StateSet>,
     /// Its window's handle.

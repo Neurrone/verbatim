@@ -33,7 +33,7 @@ pub(super) use ancestry::AncestryEntry;
 #[cfg(test)]
 pub(crate) use ancestry::EntryFields;
 use ancestry::HeldAncestry;
-pub use ancestry::{ReportedAncestry, ReportedEntry};
+pub use ancestry::{ReportedAncestry, ReportedEntry, ReportedFocus};
 pub use kept_facts::{
     AncestorNode, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
 };
@@ -521,7 +521,7 @@ impl Focus {
     /// its own step (the sealing check), so that no job keeps the number.
     pub(in crate::machinery) fn control_report(&self) -> Committed {
         let reported = |held: HeldAncestry<'_>| ReportedAncestry {
-            focus: ReportedEntry::of(held.focus()),
+            focus: ReportedFocus::of(held.focus()),
             // The focus is the ancestry's first entry.
             ancestors: held.entries().skip(1).map(ReportedEntry::of).collect(),
         };

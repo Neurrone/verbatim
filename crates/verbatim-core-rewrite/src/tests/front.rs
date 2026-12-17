@@ -435,7 +435,7 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
             commits(&mut rig);
             let window = match rig.reducer.focus_report().focus() {
                 crate::Committed::Live(_, ancestry) | crate::Committed::Detached(_, ancestry) => {
-                    Some(ancestry.focus().window().handle.get())
+                    Some(ancestry.focus().entry().window().handle.get())
                 }
                 crate::Committed::None => None,
             };

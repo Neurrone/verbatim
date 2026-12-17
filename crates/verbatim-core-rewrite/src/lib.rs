@@ -774,7 +774,7 @@ pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
 pub use machinery::focus::{
     AncestorNode, Focus, FocusHandle, FocusNode, FocusPlan, KeptNode, KeptPlan, Review,
 };
-pub use machinery::focus::{Committed, ReportedAncestry, ReportedEntry};
+pub use machinery::focus::{Committed, ReportedAncestry, ReportedEntry, ReportedFocus};
 pub use machinery::harness::{
     Answer, Answered, ControlInput, HarnessNumber, IdleAnswer, Idleness, Outstanding, Reply,
 };

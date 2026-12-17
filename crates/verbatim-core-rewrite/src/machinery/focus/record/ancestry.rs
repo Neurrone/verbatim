@@ -40,22 +40,31 @@ pub(in crate::machinery::focus) struct AncestryEntry {
 #[derive(Clone, Debug)]
 pub struct ReportedAncestry {
     /// The focus.
-    pub(super) focus: ReportedEntry,
+    pub(super) focus: ReportedFocus,
     /// Its ancestors, nearest first.
     pub(super) ancestors: Vec<ReportedEntry>,
 }
 
+/// What was read of the focus, as reported: what every entry has, and its
+/// value.
+#[derive(Clone, Debug)]
+pub struct ReportedFocus {
+    /// What every entry of the ancestry has.
+    entry: ReportedEntry,
+    /// Its value's read.
+    value: Result<Option<String>, AppFailure>,
+}
+
 /// What was read of one control of the ancestry, as reported: each of its
-/// role, name, value and states a read, a failure kept apart from none, as
-/// a dumped node's are ([`crate::DumpedNode`]).
+/// role, name and states a read, a failure kept apart from none, as a
+/// dumped node's are ([`crate::DumpedNode`]). An ancestor is reported
+/// without its value.
 #[derive(Clone, Debug)]
 pub struct ReportedEntry {
     /// Its role's read.
     role: Result<Option<Role>, AppFailure>,
     /// Its name's read.
     name: Result<Option<String>, AppFailure>,
-    /// Its value's read.
-    value: Result<Option<String>, AppFailure>,
     /// Its states' read.
     states: Result<Option<verbatim_model::StateSet>, AppFailure>,
     /// Its window.
@@ -67,7 +76,7 @@ pub struct ReportedEntry {
 impl ReportedAncestry {
     /// The focus.
     #[must_use]
-    pub const fn focus(&self) -> &ReportedEntry {
+    pub const fn focus(&self) -> &ReportedFocus {
         &self.focus
     }
 
@@ -75,6 +84,27 @@ impl ReportedAncestry {
     #[must_use]
     pub fn ancestors(&self) -> &[ReportedEntry] {
         &self.ancestors
+    }
+}
+
+impl ReportedFocus {
+    /// What every entry of the ancestry has.
+    #[must_use]
+    pub const fn entry(&self) -> &ReportedEntry {
+        &self.entry
+    }
+
+    /// Its value's read.
+    #[must_use]
+    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
+        &self.value
+    }
+
+    pub(super) fn of(focus: &AncestryEntry) -> Self {
+        Self {
+            entry: ReportedEntry::of(focus),
+            value: focus.read.value().map(Option::<&_>::cloned),
+        }
     }
 }
 
@@ -89,12 +119,6 @@ impl ReportedEntry {
     #[must_use]
     pub const fn name(&self) -> &Result<Option<String>, AppFailure> {
         &self.name
-    }
-
-    /// Its value's read.
-    #[must_use]
-    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
-        &self.value
     }
 
     /// Its states' read.
@@ -119,7 +143,6 @@ impl ReportedEntry {
         Self {
             role: entry.read.role().map(Option::<&_>::copied),
             name: entry.read.name().map(Option::<&_>::cloned),
-            value: entry.read.value().map(Option::<&_>::cloned),
             states: entry.read.states().map(Option::<&_>::copied),
             window: entry.window.clone(),
             app: entry.app.clone(),

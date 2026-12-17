@@ -117,12 +117,14 @@ Public API:
   expecting its replacement. `DumpFocus` answers with a `FocusReport`:
   Core's committed focus (`CommittedFocus::None`, or `Live` or
   `Detached` with its commit number and its ancestry, the focus and its
-  ancestors nearest first, each a `FocusEntry` with its role, name, value
+  ancestors nearest first, each an `AncestryEntry` with its role, name
   and states, each a `FieldRead` as a dumped node's, its window, the program serving it,
   `ServedBy::Process { pid, created_ms }`, `Unopenable(pid)` for a
   program Core could not open, `Unreadable`, or `Plain` for a window no
   program serves, read as NVDA's plain `Window`, and its application's
-  executable), the queue's entries front first with where each waits
+  executable; the focus is a `FocusEntry`, which adds its value in the
+  same JSON object, and a client reads an ancestor's value with
+  `DumpTree`), the queue's entries front first with where each waits
   (`PendingEntry.waits`, an `Option<WaitsAt { file, line, column }>` in
   Verbatim's source, `None` for an entry not yet run), the front's
   request with its program and due time, and the ids Core holds of each
