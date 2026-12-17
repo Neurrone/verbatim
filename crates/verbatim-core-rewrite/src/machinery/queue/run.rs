@@ -8,7 +8,7 @@ use std::task::{Context, Poll};
 
 use verbatim_model::KeySeq;
 use verbatim_protocol::cause::Cause;
-use verbatim_protocol::peer::{RequestNumber, Time};
+use verbatim_protocol::peer::{EventKind, RequestNumber, Time};
 
 use super::Resume;
 use crate::features::Job;
@@ -16,6 +16,7 @@ use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::keys::HeldKey;
 use crate::machinery::kinds::Kind;
+use crate::machinery::started::StartedPlace;
 use crate::machinery::tickets::{Awaited, Due, TimerNumber};
 
 /// Where a job waits: its name, and the line of code.
@@ -93,6 +94,10 @@ impl std::fmt::Debug for Task {
 pub trait Entry: Sized {
     /// Its name in logs and dumps.
     fn name(&self) -> &'static str;
+
+    /// The kind of the event it came from, if it came from one, and what it
+    /// is about, from what it holds: no call is made for either.
+    fn about(&self) -> (Option<EventKind>, StartedPlace);
 
     /// Its job.
     fn run(self, cx: Cx) -> Running;

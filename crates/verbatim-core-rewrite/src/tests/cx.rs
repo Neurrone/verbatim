@@ -215,6 +215,7 @@ mod sim {
             | Effect::AbandonWork(_)
             | Effect::Ready
             | Effect::OutpostEnded(..)
+            | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu

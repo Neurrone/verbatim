@@ -238,6 +238,7 @@ fn menu_candidate(number: u64, ids: MsaaIds) -> crate::tests::inputs::NodeRead {
 #[test]
 fn a_menu_start_focuses_the_menu_each_time() {
     let mut rig = Rig::listening_with(&[APP]);
+    rig.starts();
     told(&mut rig, EventKind::MenuStart, client(1)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
@@ -246,6 +247,13 @@ fn a_menu_start_focuses_the_menu_each_time() {
     assert_eq!(did, [READ]);
     assert_eq!(reads_node(&mut rig, 20, client(1)), object_committed("c20"));
     assert_eq!(rig.decided(), [""; 0]);
+    assert_eq!(
+        rig.starts(),
+        [
+            "pump, no event, nowhere",
+            "focus, menu start, window 9 of 40"
+        ]
+    );
     let menu = "object Some(Identity(Object { ids: EventIds { window: Some(WindowHandle(9)), object: -4, child: 1 }, held_child: Some(1) }))";
     assert_eq!(last_focus(&rig), menu);
     told(&mut rig, EventKind::MenuStart, client(1)).nothing();

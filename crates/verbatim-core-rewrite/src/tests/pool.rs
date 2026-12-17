@@ -12,7 +12,7 @@ use super::rig::Rig;
 use crate::{AppOutpost, Input, Peer};
 
 /// The pool's outposts that are up, oldest first.
-fn pooled(rig: &Rig) -> Vec<PeerGeneration> {
+pub(super) fn pooled(rig: &Rig) -> Vec<PeerGeneration> {
     let pooled = rig.pooled.iter().copied();
     pooled
         .filter(|generation| rig.reducer.pooled(*generation))

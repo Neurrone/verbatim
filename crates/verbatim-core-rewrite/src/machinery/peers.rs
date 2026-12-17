@@ -3,12 +3,13 @@
 //! time (`docs/design/protocol.md`, change 1).
 
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_protocol::peer::{EventKind, PeerGeneration, ProcessKey, ProcessRun, Time};
 
 use super::cx::Cx;
 use super::links::Peer;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
+use super::started::StartedPlace;
 
 /// What became of a peer, which the reducer alone says.
 #[derive(Clone, Copy, Debug)]
@@ -17,8 +18,9 @@ pub struct Job(pub(super) Became);
 /// The same, as the reducer writes it.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Became {
-    /// The generation's half, at its pipe's end: what it kept is gone.
-    Closed(PeerGeneration),
+    /// The half of the peer's generation, at its pipe's end: what it kept is
+    /// gone.
+    Closed(Peer, PeerGeneration),
     /// The address's half, at its child's exit: the peer's failure is
     /// counted, at the time its pipe ended, and its run again waits.
     Exited(Peer, Time),
@@ -40,10 +42,21 @@ impl Entry for Job {
         "peers"
     }
 
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        let program = match self.0 {
+            Became::Closed(peer, _) | Became::Exited(peer, _) | Became::WaitedOut(peer) => {
+                peer.program()
+            }
+            Became::Gone(run) => Some(ProcessKey::Run(run)),
+        };
+        let place = program.map_or(StartedPlace::Nowhere, StartedPlace::Program);
+        (None, place)
+    }
+
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
             cx.with_turn(true, |shared, turn| match self.0 {
-                Became::Closed(run) => shared.core.focus.ended(run),
+                Became::Closed(_, generation) => shared.core.focus.ended(generation),
                 Became::Exited(peer, ended) => {
                     let trace = turn.borrow().trace();
                     shared.peer_ended(trace, (peer, ended));

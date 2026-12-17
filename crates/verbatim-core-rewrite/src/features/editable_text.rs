@@ -3,9 +3,9 @@
 //! (`editableText.py` 165 to 192 and 267 to 276, its gestures 388 to 403).
 
 use verbatim_model::{Message, TextDetails, TextUnit};
-use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
 use verbatim_protocol::peer::step::{Caret, ReadText};
+use verbatim_protocol::peer::{EventKind, TextNodeRef};
 
 use super::CommandName;
 use crate::core::Core;
@@ -18,6 +18,7 @@ use crate::machinery::focus::{FocusNode, Review};
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
 use crate::machinery::speech::Span;
+use crate::machinery::started::StartedPlace;
 use crate::machinery::what::{On, ValueChange};
 use crate::objects::behaviours::Is;
 
@@ -101,6 +102,10 @@ impl From<Job> for super::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         "caret"
+    }
+
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        (None, self.on.started_place())
     }
 
     fn run(self, cx: Cx) -> Running {

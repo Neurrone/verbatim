@@ -14,7 +14,7 @@ use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    CoreRef, Identity, Kept, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
+    CoreRef, EventKind, Identity, Kept, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
 };
 
 use crate::core::Core;
@@ -153,6 +153,9 @@ pub(in crate::machinery) enum Joining {
         rule: JoinRule,
         object: QueuedObject,
         node: NodeRef,
+        /// The kind of the event the drain chose it from, `None` for the
+        /// object with the focus, which no event named.
+        event: Option<EventKind>,
     },
 }
 
@@ -217,7 +220,12 @@ impl LastQueuedFocus {
                 let queued = arrival::judge(last, (&tell, &token), background, &requested)?;
                 (queued, Job::of_focus(tell, token))
             }
-            Joining::Drawn { rule, object, node } => {
+            Joining::Drawn {
+                rule,
+                object,
+                node,
+                event,
+            } => {
                 let refused = match rule {
                     JoinRule::Foreground(ids) => last.drops_foreground(ids),
                     JoinRule::Unjudged => None,
@@ -225,7 +233,7 @@ impl LastQueuedFocus {
                 if let Some(why) = refused {
                     return Err(Decision::Refused(why));
                 }
-                (QueuedFocus::Object(object), Job::drawn(node))
+                (QueuedFocus::Object(object), Job::drawn(node, event))
             }
         };
         let after = core.focus.this_commit();

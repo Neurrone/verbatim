@@ -29,6 +29,7 @@ mod reads;
 pub(crate) mod reducer;
 pub mod settings;
 pub(crate) mod speech;
+pub(crate) mod started;
 pub(crate) mod status;
 pub(crate) mod text;
 pub(crate) mod thing;

@@ -27,6 +27,7 @@ use super::queue::last_focus::{CaretTarget, JoinRule, Joining};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
+use super::started::StartedPlace;
 use super::thing::Thing;
 use super::tickets::after;
 use super::what::On;
@@ -124,6 +125,10 @@ impl From<Job> for features::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         "pump"
+    }
+
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        (None, StartedPlace::Nowhere)
     }
 
     fn run(self, mut cx: Cx) -> Running {
@@ -479,7 +484,12 @@ async fn try_run(
                     Candidacy::Foreground => JoinRule::Foreground(heard.tell().ids),
                     Candidacy::Focus => JoinRule::Unjudged,
                 };
-                let joining = Joining::Drawn { rule, object, node };
+                let joining = Joining::Drawn {
+                    rule,
+                    object,
+                    node,
+                    event: Some(heard.tell().event.kind()),
+                };
                 cx.with(true, |shared| shared.join_focus(joining, heard.cause()))
             }
             Candidate::Repeat => {
@@ -692,7 +702,12 @@ async fn menu_start(
     let ended = match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
         Candidate::Valid(node, object) => {
             let rule = JoinRule::Unjudged;
-            let joining = Joining::Drawn { rule, object, node };
+            let joining = Joining::Drawn {
+                rule,
+                object,
+                node,
+                event: Some(fake.tell().event.kind()),
+            };
             let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
             joined.err()
         }

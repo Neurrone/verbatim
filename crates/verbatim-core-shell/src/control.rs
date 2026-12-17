@@ -3,14 +3,14 @@
 //! plane"): each forwarded request turned once into what Core's thread
 //! does with it, and each of Core's answers into the protocol's reply.
 
-use verbatim_control::plane::{Answer, CoreStatus, Forwarded, Responder};
+use verbatim_control::plane::{Answer, Broadcast, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
-    self, AncestryEntry, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
-    OutpostState, PendingEntry, ReplyPayload, WaitsAt,
+    self, AncestryEntry, AskedRequest, CommittedFocus, EventPlace, FocusAncestry, FocusEntry,
+    HeldIds, OutpostState, PendingEntry, ReplyPayload, WaitsAt,
 };
 use verbatim_core_rewrite::{
     Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
-    Outstanding, Reply, ReportedAncestry, ReportedEntry, Status,
+    Outstanding, Reply, ReportedAncestry, ReportedEntry, Started, StartedPlace, Status,
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
@@ -161,6 +161,20 @@ fn outstanding_reply(outstanding: &Outstanding) -> protocol::Outstanding {
         utterances: outstanding.utterances(),
         dues: outstanding.dues(),
     }
+}
+
+/// The frame that tells event subscribers an entry started.
+#[must_use]
+pub fn event_frame(started: &Started) -> Broadcast {
+    let place = match started.place() {
+        StartedPlace::Window { program, window } => EventPlace::Window { program, window },
+        StartedPlace::Program(program) => EventPlace::Program(program),
+        StartedPlace::WindowUnread { program, why } => EventPlace::WindowUnread { program, why },
+        StartedPlace::Nowhere => EventPlace::Nowhere,
+    };
+    let event = started.event().map(|kind| kind.entry().name.to_owned());
+    let job = started.job().to_owned();
+    Broadcast::event(started.trace(), started.at(), job, event, place)
 }
 
 /// `DumpFocus`'s reply, in the protocol's shape.

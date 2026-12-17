@@ -792,6 +792,7 @@ pub use machinery::reducer::{
 };
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};
+pub use machinery::started::{Started, StartedPlace};
 pub use machinery::status::{OutpostState, OutpostStatus, Status};
 pub use machinery::text::{HeldRange, TextPos};
 #[cfg(test)]

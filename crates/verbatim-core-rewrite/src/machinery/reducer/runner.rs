@@ -24,6 +24,7 @@ use crate::machinery::queue::{Entry, Front, SharedTurn, Task, Turn, Waiting, Wai
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
 use crate::machinery::settings::MultiPressTimeout;
+use crate::machinery::started::Started;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::{Timed, after};
 use crate::machinery::work::{ShellWork, Work, WorkAnswered};
@@ -173,9 +174,19 @@ impl Shared {
         true
     }
 
-    /// Puts `entry` at the front, its job made a task by `task`.
+    /// Puts `entry` at the front, its job made a task by `task`. Every entry
+    /// starts here and only once, so this is where it is told to have, ahead
+    /// of every effect of its job's.
     fn begin_entry(&mut self, entry: Waiting, task: &dyn Fn(Job, SharedTurn) -> Task) {
+        let (event, place) = entry.job.about();
         let (turn, job) = Turn::started(entry, self.core.now);
+        self.effects.push(Effect::Started(Started {
+            trace: turn.trace(),
+            at: turn.ran,
+            job: turn.job,
+            event,
+            place,
+        }));
         let turn = Rc::new(RefCell::new(turn));
         let task = task(job, Rc::clone(&turn));
         self.core.queue.begin(Front { task, turn });

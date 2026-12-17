@@ -3,11 +3,14 @@
 //! here until the extensions phase places NVDA's global commands
 //! (`docs/porting/map.md` 37 to 38).
 
+use verbatim_protocol::peer::EventKind;
+
 use super::CommandName;
 use crate::machinery::commands::{Command, Flags, Pressed, Scope};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::queue::{Entry, Running};
+use crate::machinery::started::StartedPlace;
 
 /// The gesture that opens Verbatim's menu, NVDA+N's place in Verbatim
 /// (`docs/parity/input.md` 9), written as gestures are normalized. The
@@ -51,6 +54,10 @@ impl From<Job> for super::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         "show gui"
+    }
+
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        (None, StartedPlace::Nowhere)
     }
 
     /// `script_showGui`: the menu is opened, NVDA's `gui.showGui`, which

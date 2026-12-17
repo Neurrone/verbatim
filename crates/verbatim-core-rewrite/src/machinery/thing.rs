@@ -140,7 +140,7 @@ pub(crate) const DESKTOP_CLASS: &str = "#32769";
 
 /// An event's window, served by the event's process: the tell names the
 /// process that serves its object.
-fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
+pub(super) fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
     match window {
         Ok(Some(facts)) => Some(NodeWindow {
             handle: facts.window.handle,

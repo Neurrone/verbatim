@@ -168,6 +168,9 @@ const OPEN: &[(&str, &[&str])] = &[
         &["Answered", "Idleness", "ControlInput", "ReadyEvent"],
     ),
     ("dump.rs", &["DumpFailed"]),
+    // What a started entry is about passes from Core to its shell, which puts
+    // it in the control plane's event frame (Claude, 2026-12-18).
+    ("started.rs", &["StartedPlace"]),
     ("status.rs", &["OutpostState"]),
     ("record.rs", &["Committed"]),
     ("control.rs", &["Control", "Read"]),

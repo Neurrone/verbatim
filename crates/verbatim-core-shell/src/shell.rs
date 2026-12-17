@@ -544,6 +544,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 // A plane gone means the process is ending.
                 let _ = self.frames.post(Broadcast::outpost_ended(program, end));
             }
+            Effect::Started(started) => {
+                // A plane gone means the process is ending.
+                let _ = self.frames.post(crate::control::event_frame(&started));
+            }
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
             Effect::ShowMenu => {
@@ -645,6 +649,7 @@ const fn trace_of(effect: &Effect) -> Option<TraceId> {
         Effect::Log(trace, _) | Effect::Gesture(trace, _) => *trace,
         Effect::Say(_, _, _, unsaid) => Some(unsaid.trace()),
         Effect::Work(work) => Some(work.trace()),
+        Effect::Started(started) => Some(started.trace()),
         Effect::Play(_, trace) | Effect::Exit(_, trace) => Some(*trace),
         Effect::Send(sending) => sending.message().trace(),
         Effect::Watch(_)

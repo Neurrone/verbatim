@@ -444,7 +444,7 @@ impl Shared {
             self.listener_ended(generation);
         }
         self.answer_all(out, why);
-        self.queue(peers::Job(Became::Closed(generation)).into());
+        self.queue(peers::Job(Became::Closed(peer, generation)).into());
     }
 
     /// The listener `generation` ended: the last queued focus's element of

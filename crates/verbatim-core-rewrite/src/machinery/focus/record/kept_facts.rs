@@ -10,6 +10,7 @@ use super::{Ancestry, Focus, SEAL};
 use crate::machinery::as_of::{AsOf, JudgesIs, JudgesStill};
 use crate::machinery::cx::Judging;
 use crate::machinery::focus::{KeptNode, WatchPump};
+use crate::machinery::started::StartedPlace;
 use crate::machinery::thing::Thing;
 
 /// An event's control that is the committed focus: its identity, and its
@@ -223,6 +224,11 @@ impl FocusNode {
         KeptNode {
             node: self.open(&SEAL).node.clone(),
         }
+    }
+
+    /// Its window, for the entry of a job bound to it.
+    pub(crate) fn started_place(&self) -> StartedPlace {
+        StartedPlace::of_node(&self.open(&SEAL).node)
     }
 
     /// A subject naming the focus's node, new for each step.

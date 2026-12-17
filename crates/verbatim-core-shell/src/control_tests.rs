@@ -328,6 +328,70 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     );
 }
 
+/// An entry's start is posted once to the plane, which writes it to an event
+/// subscriber with every field.
+#[test]
+fn an_entrys_start_reaches_an_event_subscriber() {
+    use verbatim_control::protocol::EventPlace;
+    use verbatim_core_rewrite::{Started, StartedPlace};
+    use verbatim_model::WindowHandle;
+    use verbatim_protocol::peer::{EventKind, NoAnswer, ProcessKey, ServedBy, Time};
+
+    let (mut shell, pipe) = shell();
+    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+    client
+        .request(Request::SubscribeEvents)
+        .expect("subscribed");
+    let program = ProcessKey::Unopenable(Pid::of::<40>());
+    let served = ServedBy::Process(program);
+    let window = WindowHandle::of::<9>();
+    let why = NoAnswer::Gone;
+    let trace: TraceId = "listener-1.1:7".parse().expect("a trace id");
+    let kind = EventKind::UiaFocus;
+    let rows = [
+        (
+            Some(kind),
+            StartedPlace::Window {
+                program: served,
+                window,
+            },
+            EventPlace::Window {
+                program: served,
+                window,
+            },
+        ),
+        (
+            None,
+            StartedPlace::Program(program),
+            EventPlace::Program(program),
+        ),
+        (
+            Some(kind),
+            StartedPlace::WindowUnread { program, why },
+            EventPlace::WindowUnread { program, why },
+        ),
+        (None, StartedPlace::Nowhere, EventPlace::Nowhere),
+    ];
+    for (event, place, written) in rows {
+        let started = Started::fixture((trace, Time(5)), "a job", event, place);
+        let effect = Effect::Started(started);
+        assert_eq!(super::trace_of(&effect), Some(trace));
+        let mut inline = Vec::new();
+        let Ok(()) = shell.apply(effect, &mut inline);
+        assert!(inline.is_empty());
+        assert_eq!(
+            client.next_frame().expect("a frame"),
+            Frame::Event {
+                trace_id: trace,
+                at: Time(5),
+                job: "a job".to_owned(),
+                event: event.map(|_| "UI Automation focus".to_owned()),
+                place: written,
+            }
+        );
+    }
+}
+
 /// What Core's shell asked of the devices, in order.
 type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 

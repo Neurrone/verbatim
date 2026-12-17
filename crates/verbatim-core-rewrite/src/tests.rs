@@ -35,6 +35,7 @@ mod say_all;
 mod settings;
 mod sleep;
 mod stale_speech;
+mod started;
 mod startup;
 mod status;
 mod things;

@@ -120,6 +120,8 @@ pub(super) struct Rig {
     pub(super) logged: Vec<(Option<TraceId>, Decision)>,
     /// The trace of each sound played, in order.
     pub(super) played: Vec<TraceId>,
+    /// Each entry Core said started, in order.
+    pub(super) started: Vec<crate::Started>,
     /// Each gesture's line with its trace, in order.
     pub(super) gestures: Vec<(Option<TraceId>, RaisedGesture)>,
     /// The trace of each request sent to a child and each blocking work
@@ -256,6 +258,7 @@ impl Rig {
             unsaid: Vec::new(),
             logged: Vec::new(),
             played: Vec::new(),
+            started: Vec::new(),
             gestures: Vec::new(),
             sent_on: Vec::new(),
             tells: TraceIds::new(fixtures::TRACE.origin()),

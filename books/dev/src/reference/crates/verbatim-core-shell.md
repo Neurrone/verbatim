@@ -237,6 +237,9 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   speech's token.
 - `Ready`: logged as information, and the harness's ready event set, when it
   named one.
+- `Started`: posted once to the control plane as an `Event` frame
+  (`control::event_frame`), whether or not a client is subscribed: only the
+  plane knows.
 - `OutpostEnded`: posted once to the control plane, which writes it to
   its event subscribers; `Decision::Exited` logs the exit. The shell
   also says which child's log must have a closing line, by its exit code
@@ -506,8 +509,8 @@ plane's `Quit`, the menu's Exit and the guardian's two stops) stops the
 hook and steps its `Leaving`; `OpenMenu` pops the menu at the pointer
 and is answered `Ok`, and once the GUI has ended is answered with the
 error; an error logged plays the error sound; a lost GUI loop ends Core's
-loop with the GUI's own reason and log line; and an outpost's end
-reaches an event subscriber. `control`'s and `harness`'s tests hold each
+loop with the GUI's own reason and log line; and an outpost's end and
+an entry's start, field for field, reach an event subscriber. `control`'s and `harness`'s tests hold each
 field of the idle report, the plane's failure, and each value of the
 harness's variables.
 `speech`'s tests (`src/speech_tests.rs`) hold the speech bridge to what

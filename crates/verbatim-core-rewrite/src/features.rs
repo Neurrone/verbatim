@@ -13,7 +13,7 @@ pub mod probe;
 pub mod say_all;
 
 use verbatim_model::FocusTextKind;
-use verbatim_protocol::peer::{AppFailure, Identity, property_set, props};
+use verbatim_protocol::peer::{AppFailure, EventKind, Identity, property_set, props};
 
 use crate::core::Core;
 use crate::machinery::commands::{self, Command};
@@ -21,6 +21,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
+use crate::machinery::started::StartedPlace;
 use crate::machinery::{applications, desktop, drain, events as handling, peers};
 use crate::objects::behaviours;
 
@@ -413,6 +414,10 @@ macro_rules! entries {
         impl Entry for Job {
             fn name(&self) -> &'static str {
                 match self { $( $(#[$attr])* Self::$feature(job) => job.name(), )+ }
+            }
+
+            fn about(&self) -> (Option<EventKind>, StartedPlace) {
+                match self { $( $(#[$attr])* Self::$feature(job) => job.about(), )+ }
             }
 
             fn run(self, cx: Cx) -> Running {

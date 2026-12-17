@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use verbatim_model::Message;
+use verbatim_protocol::peer::EventKind;
 
 use super::cx::Cx;
 use super::failure::GaveUp;
@@ -12,6 +13,7 @@ use super::focus::queue_object_with_focus;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
 use super::speech::Span;
+use super::started::StartedPlace;
 use super::tickets::Ticket;
 use crate::core::NotSend;
 
@@ -70,6 +72,10 @@ impl Entry for Job {
             Kind::Switched { .. } => "desktop switch",
             Kind::Returned => "desktop return",
         }
+    }
+
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        (None, StartedPlace::Nowhere)
     }
 
     fn run(self, cx: Cx) -> Running {

@@ -122,6 +122,28 @@ caret watch. A caret watch is the question of `Cx::send_key_then_ask`, an
 Logs and dumps say where a job waits by a `WaitPoint`: the job's name, and the
 line of code that called `Cx::ask` or another wait.
 
+## The event stream
+
+As an entry's job starts, `begin_entry` (`machinery/reducer/runner.rs`), the one
+place every entry starts, adds an `Effect::Started`, which the shell posts for
+the control plane's event subscribers. It is ahead of every effect of the job's,
+so a client sees it before the job's speech, and it is not repeated when the job
+goes on after a wait or a pause. A `Started` is the entry's trace, the step's
+time, the job's name, the kind of the event it came from and its `StartedPlace`.
+Nothing in Core reads it.
+
+`Entry::about` gives the last two, with no default, so a new job says what it is
+about. It answers from what the job holds and asks nothing: an event's job and a
+told focus give the event's kind and window; a focus the drain chose, the kind
+it was chosen from and its node's window; a caret key, the focus's window; a
+job about a program or its outpost, the program; and the others nothing, a
+focus job that finds the focus at its turn among them. An event in no window
+gives its program, apart from one whose window could not be read.
+
+Entries of one step share its time. An entry replaced or dropped before its turn
+has none, which the log tells, and neither has one of a step that panicked, since
+a step's effects are applied once it returns.
+
 ## Traces and paths
 
 Each input that queues work has a trace

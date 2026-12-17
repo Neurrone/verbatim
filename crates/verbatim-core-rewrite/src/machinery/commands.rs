@@ -12,13 +12,14 @@ mod binding;
 
 use std::time::Duration;
 
-use verbatim_protocol::peer::Time;
+use verbatim_protocol::peer::{EventKind, Time};
 
 use super::cx::Cx;
 use super::drain::MayFlush;
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle};
 use super::queue::{Entry, Running};
+use super::started::StartedPlace;
 use crate::core::{Core, NotSend};
 use crate::features::{self, CommandName};
 use crate::objects::behaviours::{Composed, Is};
@@ -620,6 +621,10 @@ impl Entry for Job {
             Self::Emulate(_) => "emulate",
             Self::Cut => "cut",
         }
+    }
+
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        (None, StartedPlace::Nowhere)
     }
 
     fn run(self, mut cx: Cx) -> Running {

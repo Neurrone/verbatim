@@ -1436,9 +1436,9 @@ The timed wait and both delayed calls with their form; `cx.run_ahead_after` buil
 
 The item names five owners: the committed focus and its ancestry, the foreground, the last queued focus, the navigator once built, and an application's run. Only the focus gets a `Generation` and `AsOf` now. The last queued focus and the foreground object meet the rule by handing out no value at all: every reader judges through the record's methods at the moment of deciding, so none can keep one (section 6.10). The navigator and an application's run gain their `Generation` if a reader needs one later: the navigator is not built, and no code keeps an application's record across a wait. The bug is unwritable for all five in this build: for the focus by the type, for the two records by having no value to keep, and for the other two by having no reader.
 
-### Proposed for Dickson: `Frame::Event`'s producer
+### `Frame::Event`'s producer
 
-The rewrite sends no `Frame::Event`, and six of the old app's scenario files and one measurement read it (section 12). Proposal: Core's shell sends one per event a tell carries to Core, from the reducer's arrival, to the control plane's event subscribers, as the old app does; it is a control-protocol frame, his under "Who decides" item 1, so it is proposed here and added to no roadmap. Until he decides, those scenarios run on the old app, and nothing in these builds needs it.
+Core tells the control plane's event subscribers of each queue entry as its job starts (Dickson, 2026-12-18): [verbatim-core-rewrite](../../books/dev/src/reference/crates/verbatim-core-rewrite.md), "The event stream".
 
 ### The listener reads the desktop window and a ghost
 
@@ -1521,7 +1521,6 @@ The parity ledger gains the rows marked pending, and loses the third bullet of "
 - Excel's cell-edit redirect waits for the last UI Automation focus as a Core fact; the WebView2 refocus loop is ported with a sleep and a bound ([jobs and pump](jobs-and-pump.md), "Inventory").
 - The rest of NVDA's pump cycle, the Java bridge's queue, the mouse's move, braille, vision and session tracking, is ported with each phase into the pump job and the drain.
 - The replay over recordings is a later build; until it lands, live runs compared by hand with NVDA's live reference are the speech evidence (section 8.3).
-- The rewrite sends the control plane's event subscribers no `Frame::Event` (only `OutpostEnded`, `Broadcast::outpost_ended` in `crates/verbatim-control/src/plane/posting.rs`), which the harness's `subscribe_events` reads (`Scenario::subscribe_events` in `crates/verbatim-e2e/src/scenario.rs`). The scenarios that need it stay on the old app: `measure_focus_flood` (`scenarios/measure.rs` 515 to 517) and the scenarios of `crash_recovery.rs`, `rapid_tabbing_in_settings.rs`, `terminal.rs`, `terminal_flood.rs` and `text_box.rs`. Its producer is proposed in section 10.
 - The guardian's message box when a launch fails (`Failure::tell` in `crates/verbatim-guardian/src/launch.rs`) stays in English: the guardian reads no settings and has no `verbatim-config` dependency, as the old app's locale read before its single-instance replacement did (legacy:old/verbatim-app/src/main.rs 179 to 190). It waits for the phrases item's guardian line (`docs/roadmap/skeleton.md`, "The guardian's message box text in the interface language").
 
 ## 13. The focus follow-up build

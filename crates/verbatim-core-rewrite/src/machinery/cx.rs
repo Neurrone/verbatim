@@ -739,7 +739,13 @@ impl Cx {
         let rule = JoinRule::Unjudged;
         let joined = self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
-            shared.join_focus(Joining::Drawn { rule, object, node }, cause)
+            let joining = Joining::Drawn {
+                rule,
+                object,
+                node,
+                event: None,
+            };
+            shared.join_focus(joining, cause)
         });
         if let Err(why) = joined {
             self.note(why);

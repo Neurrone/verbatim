@@ -30,7 +30,9 @@ use verbatim_protocol::peer::plan::{completion, focus_of};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{CoreRef, NodeWindow, ProcessRun, ProgramOf, Token};
+use verbatim_protocol::peer::{
+    CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token,
+};
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
@@ -53,6 +55,7 @@ use super::links::Each;
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
+use super::started::StartedPlace;
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
@@ -391,8 +394,9 @@ enum Kind {
     /// An MSAA object, or the object with the focus, that a path queued
     /// as NVDA queues `gainFocus` on an object it built: its node, read
     /// with its ancestors at the job's turn (`docs/design/live-focus.md`,
-    /// section 13.2).
-    Drawn(NodeRef),
+    /// section 13.2). With the kind of the event it was chosen from, `None`
+    /// for the object with the focus.
+    Drawn(NodeRef, Option<EventKind>),
     Reattach(ProcessRun),
     Initial,
     Fake,
@@ -421,9 +425,10 @@ impl Job {
     /// The focus job of the object of `node`, NVDA's object queued with
     /// `gainFocus` (`IAccessibleHandler/__init__.py` 782): read with its
     /// ancestors at its turn, as `doPreGainFocus` reads them
-    /// (`eventHandler.py` 386).
-    pub(in crate::machinery) const fn drawn(node: NodeRef) -> Self {
-        Self(Kind::Drawn(node))
+    /// (`eventHandler.py` 386). `event` is the kind of the event it was
+    /// chosen from, if one named it.
+    pub(in crate::machinery) const fn drawn(node: NodeRef, event: Option<EventKind>) -> Self {
+        Self(Kind::Drawn(node, event))
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
@@ -448,17 +453,27 @@ impl From<Job> for features::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         match self.0 {
-            Kind::Gain(_) | Kind::Drawn(_) => "focus",
+            Kind::Gain(_) | Kind::Drawn(..) => "focus",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
             Kind::Fake => "fake focus",
         }
     }
 
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        match &self.0 {
+            Kind::Gain(event) => (Some(event.kind()), StartedPlace::of_event(event)),
+            Kind::Drawn(node, event) => (*event, StartedPlace::of_node(node)),
+            Kind::Reattach(run) => (None, StartedPlace::Program(ProcessKey::Run(*run))),
+            // Each finds the focus at its turn.
+            Kind::Initial | Kind::Fake => (None, StartedPlace::Nowhere),
+        }
+    }
+
     fn run(self, cx: Cx) -> Running {
         match self.0 {
             Kind::Gain(event) => Box::pin(gain_element(cx, *event)),
-            Kind::Drawn(node) => Box::pin(gain_drawn(cx, node)),
+            Kind::Drawn(node, _) => Box::pin(gain_drawn(cx, node)),
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
             Kind::Fake => Box::pin(with_focus::fake(cx)),

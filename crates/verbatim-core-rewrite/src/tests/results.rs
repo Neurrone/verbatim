@@ -401,10 +401,12 @@ fn speech_in_parts_comes_after_its_mark() {
             .keep(|core, speech| core.features.probe.keep_speech(5, speech));
         Ok(())
     });
-    // The speech is the step's one effect.
+    // The speech is the step's one effect after the job's start.
     let effects = rig.reducer.step(Input::Probe(says), rig.now);
-    let [Effect::Say(_, _, said, _)] = <[Effect; 1]>::try_from(effects).expect("one effect") else {
-        panic!("it speaks");
+    let [Effect::Started(_), Effect::Say(_, _, said, _)] =
+        <[Effect; 2]>::try_from(effects).expect("two effects")
+    else {
+        panic!("it starts, then speaks");
     };
     let parts = said.segments().iter().map(|part| part.content.clone());
     let expected = [

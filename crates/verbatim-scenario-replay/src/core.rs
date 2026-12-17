@@ -731,11 +731,12 @@ impl Shell for Replaying {
             Effect::SendKeys(_) | Effect::Press(_) => {
                 self.miss("Core sent keys, which no key held or command makes yet");
             }
-            // A sound and a gesture's line are no output the replay compares,
-            // and a watched program's exit comes as recorded, as a child's
+            // A sound, a gesture's line and an entry's start are no output the
+            // replay compares, and a watched program's exit comes as recorded, as a child's
             // does.
             Effect::Play(..)
             | Effect::Gesture(..)
+            | Effect::Started(_)
             | Effect::Watch(_)
             | Effect::EndChild(_)
             | Effect::Profiles(_)

@@ -21,6 +21,7 @@ use crate::machinery::event::{Event, EventObject, Said};
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::queue::{Entry, Running};
+use crate::machinery::started::StartedPlace;
 use crate::machinery::tickets::Ticket;
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::what::{Entered, Gained, On};
@@ -95,6 +96,10 @@ impl Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         self.name
+    }
+
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        (None, StartedPlace::Nowhere)
     }
 
     fn run(self, cx: Cx) -> Running {

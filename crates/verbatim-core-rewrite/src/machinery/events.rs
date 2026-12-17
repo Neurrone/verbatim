@@ -7,7 +7,7 @@
 
 use std::pin::Pin;
 
-use verbatim_protocol::peer::NodeRef;
+use verbatim_protocol::peer::{EventKind, NodeRef};
 
 use super::cx::Cx;
 use super::event::Event;
@@ -15,6 +15,7 @@ use super::failure::GaveUp;
 use super::focus::FocusCommit;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
+use super::started::StartedPlace;
 use super::what::{
     self, Carried, DescriptionChange, NameChange, On, Runnable, StateChange, ValueChange, What,
 };
@@ -773,6 +774,14 @@ impl Queued for Job {
             About::On(event) => event.kind().entry().name,
             About::Focus(event, _) => event.kind().entry().name,
         }
+    }
+
+    fn about(&self) -> (Option<EventKind>, StartedPlace) {
+        let (kind, place) = match &self.0 {
+            About::On(event) => (event.kind(), StartedPlace::of_event(event)),
+            About::Focus(event, _) => (event.kind(), StartedPlace::of_event(event)),
+        };
+        (Some(kind), place)
     }
 
     fn run(self, cx: Cx) -> Running {

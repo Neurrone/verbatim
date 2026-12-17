@@ -75,6 +75,7 @@ impl Shell for Recording {
             | Effect::AbandonWork(_)
             | Effect::Ready
             | Effect::OutpostEnded(..)
+            | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu

@@ -22,6 +22,7 @@ use crate::machinery::links::{ChildKind, Integrity, LaunchTicket, Open, Sending}
 use crate::machinery::queue::Unsaid;
 use crate::machinery::settings::Stack;
 use crate::machinery::speech::Speech;
+use crate::machinery::started::Started;
 #[cfg(test)]
 use crate::machinery::work::WorkDone;
 use crate::machinery::work::{Work, WorkAnswered};
@@ -199,6 +200,9 @@ pub enum Effect {
     /// handled its end: sent to the control plane's event subscribers
     /// (`docs/design/protocol.md`, change 9).
     OutpostEnded(ProcessRun, ChildEnd),
+    /// An entry's job starts running: sent to the control plane's event
+    /// subscribers, ahead of every other effect of the job's.
+    Started(Started),
     /// Answer a control request now.
     Answer(harness::Answer),
     /// Answer that Core is idle once speech has taken in every utterance

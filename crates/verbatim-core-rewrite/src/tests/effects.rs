@@ -67,6 +67,10 @@ impl Rig {
                 self.outposts_ended.push((run, end));
                 return None;
             }
+            Effect::Started(started) => {
+                self.started.push(started);
+                return None;
+            }
             Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
             Effect::Say(_, latest_key, speech, unsaid) => {
@@ -348,6 +352,7 @@ impl Rig {
             | Effect::AbandonWork(_)
             | Effect::Ready
             | Effect::OutpostEnded(..)
+            | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu

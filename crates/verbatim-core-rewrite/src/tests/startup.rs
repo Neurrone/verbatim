@@ -101,6 +101,10 @@ fn started() -> (Rig, Did) {
 fn the_startup_reads_the_focus_window_once_readiness_but_the_focus_holds() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
+    assert_eq!(
+        rig.starts().last().map(String::as_str),
+        Some("initial focus, no event, nowhere")
+    );
     answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(rig.decided(), ["no object Gone"]);
     assert!(!rig.reducer.status().ready());
@@ -521,6 +525,7 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
     let mut rig = menu_ended();
     rig.pass(Duration::from_millis(49)).nothing();
     assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
+    rig.starts();
     let read = answered(&mut rig, program("Edit"));
     assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
@@ -530,6 +535,8 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
         did,
         ["work FocusWindow(Foreground)", "stop all speech", "say c21"]
     );
+    // No event named the object with the focus.
+    assert_eq!(rig.starts(), ["focus, no event, window 9 of 40"]);
 }
 
 /// The fake focus tests the object with the focus as an MSAA focus with no

@@ -384,7 +384,7 @@ The pump job is machinery, not a feature, like the focus job that already calls 
 | Chosen | the reducer, at its join | the entry's own log, as any entry |
 | Left in `Unsorted` when its listener generation ends | the reducer's handling of the end | `Heard { of, .. }` with that generation becomes `Empty`, each tell logged `Dropped` with the end; so no record names an ended generation's tells |
 
-The control plane's stream (design.md 153) carries "dropped, merged, given-up and refused tells" on its separate subscription. Capped, skipped and repeated are dropped tells, replaced are merged, refused are refused: no new category, so the approved control protocol is unchanged.
+The log alone tells these fates: the control plane's event stream tells only of entries that run (Dickson, 2026-12-18).
 
 **Checkpoints.** A dump's window starts at the oldest unfinished entry's checkpoint, the entry's start plus the inputs since (design.md rule 6). The pump job's input is the batch it took, so the `Pump` value goes in the snapshot, and the pump job's batch is its entry data, as a parsed tell is today. Replay then rebuilds a paused pump job from that.
 
