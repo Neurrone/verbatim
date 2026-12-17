@@ -18,21 +18,23 @@ It holds no unsafe code but for the clock's hand-on at the start of
 
 ## The modules
 
-- `main`: hands the clock on, refuses a malformed recording argument and a
-  non-interactive session on the standard error it was given, makes the
-  launch's log folder and hands it to Core in `VERBATIM_LOG_FOLDER`, makes
-  `verbatim.log` there its standard error, which Core and the recording
-  process inherit, starts its log
-  ([verbatim-process](verbatim-process.md), `log`) with
-  `RUST_LOG`, else `info`, a filter that does not parse passed over with
-  a warning, takes `--judge-steps`, runs the launch, keeps
-  Windows Error Reporting away (`SEM_NOGPFAULTERRORBOX`, which Core
-  inherits), raises the screen reader flag, clears it at a console
-  close, and runs the guardian's thread to its end, clearing the flag;
-  each of its ends but the session's writes the log's closing line
-  (`log::ended`, then `log::finish`).
+- `main`: installs the panic hook (`log::write_panics`), hands the clock on,
+  refuses a malformed recording argument and a non-interactive session on
+  the standard error it was given, and runs the launch. Once the launch holds
+  the instance it makes the launch's log folder and hands it to Core in
+  `VERBATIM_LOG_FOLDER`, makes `verbatim.log` there its standard error, which
+  Core and the recording process inherit, and starts its log
+  ([verbatim-process](verbatim-process.md), `log`) with `RUST_LOG`, else
+  `info`, a filter that does not parse passed over with a warning. It takes
+  `--judge-steps`, keeps Windows Error Reporting away
+  (`SEM_NOGPFAULTERRORBOX`, which Core inherits), raises the screen reader
+  flag, clears it at a console close, and runs the guardian's thread to its
+  end, clearing the flag. Each of its ends, the Windows session's among them
+  (`run::session_ended`), writes the log's closing line (`log::finish`).
 - `launch`: a launch's steps (design, section 3.3). It creates the
-  instance pipe; if it is held, it opens it, checks the holder's image
+  instance pipe, before the process has a log or a thread: what it meets is a
+  `Met`, which begins the guardian's log, or which a launch that exits writes
+  to the standard error it was given. If the pipe is held, it opens it, checks the holder's image
   against its own path, case-insensitively, and asks it `REPLACE`. A
   holder the launch can open, made before the launch connected, whose
   image is not Verbatim's is a squatter: it is ended with

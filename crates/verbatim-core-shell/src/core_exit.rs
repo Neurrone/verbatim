@@ -54,7 +54,7 @@ pub fn connect(inbox: CoreInbox) {
 /// Installs the panic hook of Core's process.
 pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
-        // The runtime's own line, written straight to standard error, so a
+        // The panic line, written straight to standard error, so a
         // panic on the log's writer is still told
         // (`docs/design/logging-latency.md`, section 3.1).
         verbatim_live::core_shell::door::run::write_panic_line(info);

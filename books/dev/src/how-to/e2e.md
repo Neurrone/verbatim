@@ -574,10 +574,12 @@ losing any of them fails the run:
   each child, such as `listener.log`. A scenario fails when either of those
   two is missing, when a log lost lines (`the log ends dropped=N`, above
   zero), or when a process that ended deliberately has no such closing
-  line.
+  line, the guardian and the recording process among them once the guardian
+  exited with 0.
 - `stderr.log`: what Verbatim wrote to the standard output and error it was
-  launched with, which is empty unless its start was refused or its log
-  could not be made. When Verbatim did not become ready, the launch fails
+  launched with, which is empty unless its launch was refused, declined or
+  failed, when it says why and there is no log folder, or its log could not
+  be made. When Verbatim did not become ready, the launch fails
   before any other artifact is collected, and the runner writes this file
   and `verbatim.log` from the failed launch's error.
 - `replaced-<pid>`, only for a scenario that started a second Verbatim:

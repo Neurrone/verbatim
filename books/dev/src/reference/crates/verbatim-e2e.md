@@ -134,8 +134,8 @@ artifacts.
 Verbatim is launched with a `RUST_LOG` that `launch_filter` makes from
 `LOG_ENV` (`VERBATIM_E2E_LOG`), parsed as a `verbatim_log::Selection`, or from
 `Images::level`, `input_output`, when it is unset. The lines a run is judged
-by, defects and UI Automation fallbacks, are always added
-(`filter_with_judged`), and a value that is no selection fails the launch; the
+by, defects and UI Automation fallbacks, and those its checks read, are
+always added (`filter_with_judged`), and a value that is no selection fails the launch; the
 tooling guide lists what it takes.
 
 Every scenario then starts by asserting the startup speech exactly
@@ -647,8 +647,10 @@ line (`artifacts::defect_lines`), such as an answer no request can have; on
 every line of the default level that holds the run's own random text, the
 name of its documents and windows (`artifacts::content_lines`), since at
 that level a log holds no text a user typed, read or heard; on a log that
-lost lines, or that has no closing line though the launch's logs say its
-process ended deliberately (`artifacts::end_problems`); and on every
+lost lines, or that has no closing line though its process ended
+deliberately (`artifacts::end_problems`), as the launch's logs say of a child
+and the guardian's exit code of the guardian and the recording process
+(`artifacts::known_ends`); and on every
 `uia-classic-fallback` line
 (`artifacts::fallback_lines`; `books/dev/src/how-to/e2e.md`,
 "Remote-operation fallbacks fail a scenario"), while a warning about an application misbehaving fails

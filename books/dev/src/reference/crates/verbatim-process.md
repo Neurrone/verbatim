@@ -440,14 +440,17 @@ Public API:
   never split each other's. A line that finds `LINES` queued is dropped and
   counted, as is one whose write fails. `finish(quit)`, called on a deliberate end
   alone, with the recorder's `Quit` token, queues the closing line, `the log ends
-  dropped=N`, and waits for the queue to be written, at most 1.1 seconds; a
-  panic or crash ends with what was written. `ended(process)` says that a
-  process ended by a path that calls `finish`, which the end-to-end harness
+  dropped=N`, and waits for the queue to be written, at most 1.1 seconds, a
+  stalled log and a full queue among the cases; it takes the process's
+  standard output away first, for good, since the crate prints when it gives
+  up. A panic or crash ends with what was written. `ended(process)` says that
+  a child ended by a path that calls `finish`, which the end-to-end harness
   then holds its log to. `on_error(hook)`
   runs `hook` for each error logged (Core plays its error sound from it).
-  `write_panic_line(info)` writes the runtime's own panic line straight to
-  standard error, for a panic hook, so a panic on the writer is still
-  told. A second start says so on standard error and changes nothing, and
+  `write_panic_line(info)` writes the panic line, the form the
+  harness matches, straight to standard error, for a panic hook, so a panic
+  on the writer is still told; `write_panics()` installs a hook that does
+  only that, the guardian's and the synthesizer host's. A second start says so on standard error and changes nothing, and
   a writer whose thread cannot start is a panic.
   `handed`, Core's alone, keeps the launch's log folder, which the
   guardian hands Core in `VERBATIM_LOG_FOLDER` (`FOLDER_VARIABLE`) as

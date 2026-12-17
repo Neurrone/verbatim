@@ -35,6 +35,10 @@ use verbatim_process::guardian::pipe::{self, Opened, instance_name};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
+/// The launch's logs, and the ends that write them.
+#[path = "guardian/logs.rs"]
+mod logs;
+
 /// The longest any one awaited line or exit may take: a Core's start or a
 /// generation's end, with every test's Core starting at once.
 const BOUND: Duration = Duration::from_secs(60);
@@ -394,96 +398,6 @@ fn a_quit_ends_core_and_its_gui() {
     assert_eq!(names.dumps(), Vec::<String>::new());
 }
 
-/// The launch's folder holds the guardian's and Core's lines in one file,
-/// which others may read and copy while Verbatim runs but none may delete,
-/// and beside it each child's; a quit leaves every process that ended
-/// deliberately a closing line.
-#[test]
-fn a_launch_s_folder_holds_every_log() {
-    let names = Names::new("logs");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    // Its listener is launched, so Core's quit waits for the listener's exit.
-    guardian.expect_once("Core is ready");
-    let log = guardian.logs.join(VERBATIM_LOG);
-    let copy = names.dumps.with_extension("copies");
-    std::fs::create_dir_all(&copy).expect("a folder for the copy");
-    std::fs::copy(&log, copy.join(VERBATIM_LOG)).expect("the log is copied while it is written");
-    assert!(std::fs::remove_file(&log).is_err(), "the log is deleted");
-    // Opened before the quit: another test's launch may remove an ended
-    // launch's folder, past the ten it keeps.
-    let mut reading =
-        std::fs::File::open(guardian.logs.join("listener.log")).expect("the listener's log");
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
-    let whole = guardian.whole_log().join("\n");
-    for process in ["guardian", "core-1"] {
-        let closing = format!(" {process} info general [-] the log ends dropped=0");
-        assert!(whole.contains(&closing), "{process}: {whole}");
-    }
-    let mut listener = String::new();
-    reading.read_to_string(&mut listener).expect("it is read");
-    assert!(
-        listener.contains("the log ends dropped=0"),
-        "the listener's: {listener}"
-    );
-    for ended in ["guardian", "core-1", "listener"] {
-        let line = format!("{} process={ended}", verbatim_log::ENDED);
-        assert!(whole.contains(&line), "{ended}: {whole}");
-    }
-}
-
-/// A launch refused before its folder is made says why on the standard
-/// error it was given, and makes no folder.
-#[test]
-fn a_refused_launch_says_why_on_its_own_standard_error() {
-    let mut child = Command::new(GUARDIAN)
-        .args(["--record", "loud", "--record-folder", r"C:\verbatim-none"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the guardian starts");
-    let logs = Path::new(GUARDIAN)
-        .with_file_name("logs")
-        .join(child.id().to_string());
-    let _ = std::fs::remove_dir_all(&logs);
-    let mut given = String::new();
-    let mut error = child.stderr.take().expect("its standard error");
-    error.read_to_string(&mut given).expect("it is read");
-    assert!(!child.wait().expect("it exits").success());
-    assert!(given.contains("Verbatim cannot start"), "{given}");
-    assert!(!logs.exists(), "{}", logs.display());
-}
-
-/// A guardian that cannot make its launch's folder, here as a file has the
-/// name of the folder it goes in, warns on the standard error it was given
-/// and writes its whole log there. It is a copy with no Core beside it, so
-/// it ends once it fails to start one.
-#[test]
-fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
-    let names = Names::new("unmade");
-    let copies = names.dumps.with_extension("copies");
-    std::fs::create_dir_all(&copies).expect("a folder for the copy");
-    std::fs::write(copies.join("logs"), "a file").expect("a file named logs");
-    let exe = copies.join("verbatim-guardian.exe");
-    std::fs::copy(GUARDIAN, &exe).expect("the guardian is copied");
-    let output = Command::new(&exe)
-        .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
-        .env("VERBATIM_GUARDIAN_TEST_INSTANCE", &names.instance)
-        .env("RUST_LOG", "info")
-        .stdin(Stdio::null())
-        .output()
-        .expect("the guardian runs");
-    let given = String::from_utf8_lossy(&output.stderr);
-    for wanted in [
-        "the launch's log folder could not be made",
-        "the log ends dropped=0",
-    ] {
-        assert!(given.contains(wanted), "{wanted}: {given}");
-    }
-}
-
 /// Core plays the start sound before anything else, and, at a quit, the
 /// exit sound last; the guardian, judging Core's steps, takes the exit's
 /// waits for no hang and exits cleanly.
@@ -520,18 +434,22 @@ fn a_restarted_core_plays_the_start_sound_again() {
     assert_eq!(guardian.exited(), 0);
 }
 
-/// Core's hidden frame, found by its title among the top-level windows
-/// of process `pid`.
+/// Core's hidden frame, of process `pid`.
 fn hidden_frame_of(pid: u32) -> windows::Win32::Foundation::HWND {
+    window_of(pid, verbatim_model::HIDDEN_FRAME_TITLE)
+}
+
+/// The top-level window of process `pid` titled `title`.
+fn window_of(pid: u32, title: &str) -> windows::Win32::Foundation::HWND {
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
     use windows::core::{HSTRING, PCWSTR};
-    let title = HSTRING::from(verbatim_model::HIDDEN_FRAME_TITLE);
+    let title = HSTRING::from(title);
     let mut after = None;
     loop {
         // SAFETY: the title outlives the call, and `after` is a window
         // this loop found or none.
         let found = unsafe { FindWindowExW(None, after, PCWSTR::null(), &title) }
-            .expect("Core's hidden frame among the top-level windows");
+            .expect("the window among the top-level windows");
         let mut owner = 0;
         // SAFETY: `found` is a window just found, and `owner` is a local.
         unsafe { GetWindowThreadProcessId(found, Some(&raw mut owner)) };
@@ -605,21 +523,6 @@ fn a_replaced_core_plays_no_exit_sound() {
     assert_eq!(next_sound(&new_sounds), "sound: start");
     quit(&names);
     assert_eq!(new.exited(), 0);
-}
-
-/// A malformed `RUST_LOG` is passed over and warned of once, in the
-/// guardian's log as in Core's.
-#[test]
-fn a_malformed_filter_is_warned_of() {
-    let names = Names::new("filter");
-    let _ = core();
-    let exe = Path::new(GUARDIAN);
-    let mut guardian = Guardian::filtered(exe, &names, (&[], None), "verbatim=loud");
-    let warned = guardian.expect("RUST_LOG is no log filter");
-    assert!(warned.contains("verbatim=loud"), "{warned}");
-    guardian.core_started();
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
 }
 
 /// A Core ended from outside, as from Task Manager, is counted and
@@ -725,6 +628,9 @@ fn a_launch_replaces_a_running_verbatim() {
     assert_eq!(old.exited(), 0);
     let second = new.core_started();
     assert_ne!(first, second);
+    for met in ["handed over and exited", "Verbatim's guardian starting"] {
+        assert!(new.log.iter().any(|line| line.contains(met)), "{met}");
+    }
     quit(&names);
     assert_eq!(new.exited(), 0);
 }

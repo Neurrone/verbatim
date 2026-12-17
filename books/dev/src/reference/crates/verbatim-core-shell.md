@@ -394,7 +394,7 @@ Core runs only under [verbatim-guardian](verbatim-guardian.md)
   saying which: `stop_quit`'s is `Leaving::Quit`, and `stop_replaced`'s,
   a new launch's, `Leaving::Replaced`, which leaves with no exit sound.
   Core's exit sets `exiting` before it ends with `Stopped`'s code.
-- A panic: the hook writes the runtime's own panic line straight to
+- A panic: the hook writes the panic line straight to
   standard error (`log::write_panic_line`). On the hook's thread the
   process then ends at once with `Panicked`'s code. On any other thread the hook first asks the guardian
   for a snapshot through the crash record (`handshake`) and waits for it;

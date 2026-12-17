@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use verbatim_log::{Category, VERBATIM_LOG};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
-use windows::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
+use windows::Win32::System::Console::{STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
 
 use crate::inherited::to_io;
 use crate::log::{self, ProcessName};
@@ -84,6 +84,21 @@ pub fn write_errors_to(folder: &Path) -> std::io::Result<()> {
     unsafe { SetStdHandle(STD_ERROR_HANDLE, HANDLE(file.as_raw_handle())) }.map_err(to_io)?;
     let _ = file.into_raw_handle();
     Ok(())
+}
+
+/// Leaves this process with no standard output, so that what is printed from
+/// now on goes nowhere at once: Rust's standard output asks for its handle
+/// at each print, and takes the error of a missing one as written
+/// (`library/std/src/io/stdio.rs`, `handle_ebadf`, and
+/// `library/std/src/sys/stdio/windows.rs`, `get_handle`, at 1.100.1). The
+/// handle itself stays open.
+///
+/// # Errors
+///
+/// The call's error.
+pub(crate) fn take_standard_output_away() -> std::io::Result<()> {
+    // SAFETY: changes this process's own table of standard handles alone.
+    unsafe { SetStdHandle(STD_OUTPUT_HANDLE, HANDLE::default()) }.map_err(to_io)
 }
 
 /// Opens the log file at `path`, created if needed, for appending alone:

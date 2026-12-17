@@ -60,7 +60,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     };
-    log::ended(&log::ProcessName::recorder());
     log::finish(recorder::quit());
     code
 }

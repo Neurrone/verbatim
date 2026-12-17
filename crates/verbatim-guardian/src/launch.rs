@@ -2,6 +2,12 @@
 //! instance pipe, or open it, check its holder, and ask it to hand over.
 //! Each step's result names every outcome, and the launch exits or starts
 //! again from creating the pipe.
+//!
+//! A launch has no log until it is the guardian: only then is its folder
+//! made and an older launch's removed (`docs/design/logging-latency.md`,
+//! section 3.3). What it meets on the way is kept as [`Met`], which the
+//! guardian logs and a launch that exits writes to the standard error it
+//! was given.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -12,6 +18,7 @@ use verbatim_process::guardian::pipe::{
     self, Client, Created, InstancePipe, InstanceWait, Opened, Reply,
 };
 use verbatim_process::guardian::window::show_message;
+use verbatim_process::report_error;
 use verbatim_protocol::peer::end::{ENDED_BY_GUARDIAN, TERMINATED_BOUND};
 
 /// A launch's request: replace the running Verbatim.
@@ -32,18 +39,88 @@ pub const REPLACING_LIMIT: Duration = Duration::from_secs(45);
 pub enum LaunchEnd {
     /// The running guardian could not check this launch, so declined it.
     Declined,
-    /// Nothing could be started; logged, and the message box shown where
-    /// NVDA shows it.
+    /// Nothing could be started; the message box is shown where NVDA shows
+    /// it.
     Failed,
 }
 
 /// What a launch came to.
 #[derive(Debug)]
 pub enum Launch {
-    /// It holds the instance: it is the guardian.
-    Guardian(InstancePipe),
-    /// It exits.
+    /// It holds the instance: it is the guardian, whose log begins with what
+    /// the launch met.
+    Guardian(InstancePipe, Met),
+    /// It exits, having said why on its standard error.
     Exit(LaunchEnd),
+}
+
+/// One thing a launch met, as the line the guardian's log has for it.
+#[derive(Debug)]
+enum Line {
+    Info(String),
+    Warning(String),
+    Error(String),
+    Defect(String),
+}
+
+/// What a launch met before it had a log, in order.
+#[derive(Debug, Default)]
+#[must_use]
+pub struct Met(Vec<Line>);
+
+impl Met {
+    /// Writes it to the log, once the launch is the guardian.
+    pub fn log(self) {
+        for line in self.0 {
+            match line {
+                Line::Info(text) => log::info!(Category::Processes, "{text}"),
+                Line::Warning(text) => log::warning!(Category::Processes, "{text}"),
+                Line::Error(text) => log::error!(Category::Processes, "{text}"),
+                Line::Defect(text) => log::defect!(Category::Processes, "{text}"),
+            }
+        }
+    }
+
+    /// Writes it to the standard error the launch was given, and gives the
+    /// launch's exit.
+    fn exit(self, end: LaunchEnd) -> Launch {
+        for line in self.0 {
+            let (Line::Info(text) | Line::Warning(text) | Line::Error(text) | Line::Defect(text)) =
+                line;
+            report_error!("{text}");
+        }
+        Launch::Exit(end)
+    }
+
+    /// [`Self::exit`] of a launch that failed at `text`.
+    fn failed(mut self, text: String) -> Launch {
+        self.error(text);
+        self.exit(LaunchEnd::Failed)
+    }
+
+    /// [`Self::exit`], then NVDA's message box that the running copy could
+    /// not be ended.
+    fn refused(self) -> Launch {
+        let exit = self.exit(LaunchEnd::Failed);
+        show_message(&text("replace-failed"), &text("replace-failed-title"));
+        exit
+    }
+
+    fn info(&mut self, text: impl Into<String>) {
+        self.0.push(Line::Info(text.into()));
+    }
+
+    fn warning(&mut self, text: impl Into<String>) {
+        self.0.push(Line::Warning(text.into()));
+    }
+
+    fn error(&mut self, text: impl Into<String>) {
+        self.0.push(Line::Error(text.into()));
+    }
+
+    fn defect(&mut self, text: impl Into<String>) {
+        self.0.push(Line::Defect(text.into()));
+    }
 }
 
 /// The holder of the instance pipe, checked before any answer from it is
@@ -96,18 +173,18 @@ enum Answer {
     Failed(std::io::Error),
 }
 
-/// Runs a launch on instance pipe `name`, whose own image is `own`.
+/// Runs a launch on instance pipe `name`, whose own image is `own`, before
+/// its process starts a thread or has a log.
 #[must_use]
 pub fn launch(name: &str, own: &Path) -> Launch {
+    let mut met = Met::default();
     loop {
         match pipe::create(name) {
-            Created::Instance(instance) => return Launch::Guardian(instance),
+            Created::Instance(instance) => return Launch::Guardian(instance, met),
             Created::Failed(error) => {
-                log::error!(
-                    Category::Processes,
-                    %error, name, "the instance pipe could not be created"
-                );
-                return Launch::Exit(LaunchEnd::Failed);
+                return met.failed(format!(
+                    "the instance pipe could not be created error={error} name={name}"
+                ));
             }
             Created::Held => {}
         }
@@ -115,33 +192,29 @@ pub fn launch(name: &str, own: &Path) -> Launch {
         let client = match pipe::open(name) {
             Opened::Connected(client) => client,
             Opened::HeldHigher => {
-                log::error!(
-                    Category::Processes,
+                return met.failed(
                     "a Verbatim runs at a higher integrity level, or under another account; this launch cannot replace it"
+                        .to_owned(),
                 );
-                return Launch::Exit(LaunchEnd::Failed);
             }
             Opened::Busy => match pipe::wait_free(name, REPLACING_LIMIT) {
                 InstanceWait::Free | InstanceWait::Gone => continue,
                 InstanceWait::TimedOut => {
-                    log::error!(
-                        Category::Processes,
-                        "the running Verbatim stayed busy past the replacing limit"
+                    return met.failed(
+                        "the running Verbatim stayed busy past the replacing limit".to_owned(),
                     );
-                    return Launch::Exit(LaunchEnd::Failed);
                 }
                 InstanceWait::Failed(error) => {
-                    log::error!(
-                        Category::Processes,
-                        %error, "the wait for the instance pipe failed"
-                    );
-                    return Launch::Exit(LaunchEnd::Failed);
+                    return met.failed(format!(
+                        "the wait for the instance pipe failed error={error}"
+                    ));
                 }
             },
             Opened::Gone => continue,
             Opened::Failed(error) => {
-                log::error!(Category::Processes, %error, "the instance pipe could not be opened");
-                return Launch::Exit(LaunchEnd::Failed);
+                return met.failed(format!(
+                    "the instance pipe could not be opened error={error}"
+                ));
             }
         };
         match check(&client, opened_at, own) {
@@ -149,63 +222,51 @@ pub fn launch(name: &str, own: &Path) -> Launch {
             // exit after it (section 3.3, step 5).
             Holder::Verbatim(holder) => match ask(client, Instant::now()) {
                 (_, Answer::Declined) => {
-                    log::info!(
-                        Category::Processes,
-                        "the running Verbatim declined this launch; it exits"
-                    );
-                    return Launch::Exit(LaunchEnd::Declined);
+                    met.info("the running Verbatim declined this launch; it exits");
+                    return met.exit(LaunchEnd::Declined);
                 }
                 (left, Answer::Replacing) => match holder.wait_exit(left) {
-                    Ok(true) => {}
+                    Ok(true) => met.info("the running Verbatim handed over and exited"),
                     Ok(false) => {
-                        log::warning!(
-                            Category::Processes,
-                            "the running Verbatim did not exit within the replacing limit"
-                        );
-                        if !end(&holder) {
-                            return refused();
+                        met.warning("the running Verbatim did not exit within the replacing limit");
+                        if !end(&holder, &mut met) {
+                            return met.refused();
                         }
                     }
                     Err(error) => {
-                        log::error!(
-                            Category::Processes,
-                            %error, "the wait for the running Verbatim failed"
-                        );
-                        return Launch::Exit(LaunchEnd::Failed);
+                        return met.failed(format!(
+                            "the wait for the running Verbatim failed error={error}"
+                        ));
                     }
                 },
                 (_, Answer::Closed) => {}
                 (_, Answer::TimedOut) => {
-                    log::warning!(
-                        Category::Processes,
-                        "the running Verbatim did not answer within the replacing limit"
-                    );
-                    if !end(&holder) {
-                        return refused();
+                    met.warning("the running Verbatim did not answer within the replacing limit");
+                    if !end(&holder, &mut met) {
+                        return met.refused();
                     }
                 }
                 (_, Answer::Failed(error)) => {
-                    log::error!(
-                        Category::Processes,
-                        %error, "the running Verbatim could not be asked"
-                    );
-                    return Launch::Exit(LaunchEnd::Failed);
+                    return met.failed(format!(
+                        "the running Verbatim could not be asked error={error}"
+                    ));
                 }
             },
             Holder::Squatter(squatter) => {
-                log::defect!(Category::Processes, image = ?squatter.image().ok(),
-                    "a process that is not Verbatim holds the instance pipe; it is ended");
+                met.defect(format!(
+                    "a process that is not Verbatim holds the instance pipe; it is ended image={:?}",
+                    squatter.image().ok()
+                ));
                 drop(client);
-                if !end(&squatter) {
-                    return refused();
+                if !end(&squatter, &mut met) {
+                    return met.refused();
                 }
             }
             Holder::Unknown(miss) => {
-                log::error!(
-                    Category::Processes,
-                    %miss, "the instance pipe's holder could not be checked"
-                );
-                return refused();
+                met.error(format!(
+                    "the instance pipe's holder could not be checked miss={miss}"
+                ));
+                return met.refused();
             }
         }
     }
@@ -268,37 +329,34 @@ fn ask(client: Client, asked: Instant) -> (Duration, Answer) {
 /// processes it started, which its kill-on-close job ends as its handles
 /// close and which exit after it: whether it was ended. So the old Core is
 /// gone, and with it the control pipe it served, before a new Core starts
-/// (`docs/design/guardian.md`, section 3.3).
-fn end(holder: &ProcessHandle) -> bool {
+/// (`docs/design/guardian.md`, section 3.3). What it meets is added to `met`.
+fn end(holder: &ProcessHandle, met: &mut Met) -> bool {
     if let Err(error) = holder.terminate(ENDED_BY_GUARDIAN) {
-        log::error!(
-            Category::Processes,
-            %error, "the holder of the instance pipe could not be ended"
-        );
+        met.error(format!(
+            "the holder of the instance pipe could not be ended error={error}"
+        ));
         return false;
     }
     let ended = Instant::now();
     match holder.wait_exit(TERMINATED_BOUND) {
         Ok(true) => {}
         Ok(false) => {
-            log::error!(
-                Category::Processes,
-                "the holder of the instance pipe did not exit once ended"
-            );
+            met.error("the holder of the instance pipe did not exit once ended");
             return false;
         }
         Err(error) => {
-            log::error!(Category::Processes, %error, "the wait for the ended holder failed");
+            met.error(format!(
+                "the wait for the ended holder failed error={error}"
+            ));
             return false;
         }
     }
     let started = match children(holder) {
         Ok(started) => started,
         Err(error) => {
-            log::error!(
-                Category::Processes,
-                %error, "the ended holder's processes could not be listed"
-            );
+            met.error(format!(
+                "the ended holder's processes could not be listed error={error}"
+            ));
             return true;
         }
     };
@@ -308,46 +366,30 @@ fn end(holder: &ProcessHandle) -> bool {
             Child::Watched { pid, process } => {
                 match process.wait_exit(TERMINATED_BOUND.saturating_sub(ended.elapsed())) {
                     Ok(true) => exited.push(pid),
-                    Ok(false) => log::warning!(
-                        Category::Processes,
-                        pid,
-                        "a process the ended holder started did not exit within the bound; it is left"
-                    ),
-                    Err(error) => {
-                        log::error!(
-                            Category::Processes,
-                            %error, pid, "the wait for a process the ended holder started failed"
-                        );
-                    }
+                    Ok(false) => met.warning(format!(
+                        "a process the ended holder started did not exit within the bound; it is left pid={pid}"
+                    )),
+                    Err(error) => met.error(format!(
+                        "the wait for a process the ended holder started failed error={error} pid={pid}"
+                    )),
                 }
             }
-            Child::Unopened { pid, error } => {
-                log::info!(
-                    Category::Processes,
-                    %error, pid, "a process the ended holder started was not opened"
-                );
-            }
+            Child::Unopened { pid, error } => met.info(format!(
+                "a process the ended holder started was not opened error={error} pid={pid}"
+            )),
         }
     }
-    log::info!(
-        Category::Processes,
-        pids = ?exited, "the processes the ended holder started have exited"
-    );
+    met.info(format!(
+        "the processes the ended holder started have exited pids={exited:?}"
+    ));
     true
 }
 
-/// NVDA's message box that the running copy could not be ended, and the
-/// launch's exit.
-fn refused() -> Launch {
-    show_message(&text("replace-failed"), &text("replace-failed-title"));
-    Launch::Exit(LaunchEnd::Failed)
-}
-
 /// A message of Verbatim's embedded English; one missing is a defect,
-/// shown by its id.
+/// told on standard error and shown by its id.
 fn text(id: &str) -> String {
     verbatim_i18n::message(id).unwrap_or_else(|| {
-        log::defect!(Category::Processes, id, "a message is missing");
+        report_error!("a defect: the message {id} is missing");
         id.to_owned()
     })
 }

@@ -10,7 +10,7 @@ use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
     Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost,
 };
-use verbatim_reader_rules_rewrite::answers::{Unheld, hold_run};
+use verbatim_reader_rules_rewrite::answers::{Unheld, held_exe, hold_run};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Undecoded, decode};
@@ -44,7 +44,9 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
 }
 
 /// Holds the run `assignment` names through `api`, or ends the outpost
-/// before it answers anything, as [`Unheld::end`] says.
+/// before it answers anything, as [`Unheld::end`] says. Its log then names
+/// the program, by its executable too: a name Windows does not give is said
+/// to be unread, and ends nothing.
 fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Process, Stop> {
     let program = assignment.program;
     let held = hold_run(api, program).map_err(|unheld| {
@@ -58,8 +60,10 @@ fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Proces
         }
         Stop::Ends(unheld.end())
     })?;
+    let exe = held_exe(api, &held).map_err(|unheld| Stop::Ends(unheld.end()))?;
     log::info!(
         Category::Processes,
+        %exe,
         pid = program.pid.get(),
         created = program.created,
         "{}",

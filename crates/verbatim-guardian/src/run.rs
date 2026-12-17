@@ -46,11 +46,15 @@ pub struct Options {
 }
 
 /// A confirmed end of the session, inside the window's procedure: the
-/// session may end the moment it returns, so the flag is cleared and the
-/// process ends; kill-on-close ends the generation (section 3.5).
+/// session may end the moment it returns, so the flag is cleared, then the
+/// recording's `stopped` line and the log's last lines are written, and the
+/// process ends; kill-on-close ends the generation. The log's end waits at
+/// most 1.1 seconds of the 5 that Windows gives this message, and gives up
+/// saying nothing (section 3.5).
 fn session_ended() -> ! {
     log::info!(Category::Processes, "the session is ending; Verbatim exits");
     clear_flag();
+    verbatim_process::log::finish(verbatim_recording::recorder::quit());
     end_without_detach(0)
 }
 

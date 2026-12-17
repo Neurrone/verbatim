@@ -11,7 +11,9 @@ checks. `root::OutpostRoot` is the outpost as the shell's neutral half steps
 it (the reader rules' `shell::Root`), live and in the replay alike: it
 decodes Core's frames by its stage, and at its `Assign` holds its program's
 run through the `ProcessApi` it is given, recorded live and replayed in the
-replay. It has one worker, which reads; a follow is registered by the
+replay. Its log line there names the program by its file too
+(`answers::held_exe`), and a name that cannot be read ends nothing. It has one
+worker, which reads; a follow is registered by the
 process's registration thread (`OutpostAsks::Register`), so a registration never
 holds up a read, and the elements of the events it tells are released on the
 reading worker, which also keeps the caret's element.

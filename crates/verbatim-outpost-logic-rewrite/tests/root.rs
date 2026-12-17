@@ -36,12 +36,13 @@ use verbatim_windows_calls::utf16::Utf16;
 const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
 
 /// The program's process as Windows answers its opening: its creation
-/// time and whether it has exited, or the opening's failure.
+/// time, whether it has exited and its image, or the opening's failure.
 #[derive(Debug)]
 struct Program {
     opened: Result<(), i32>,
     created: u64,
     exited: bool,
+    image: Result<&'static str, i32>,
 }
 
 /// The program [`RUN`] names, running.
@@ -49,6 +50,7 @@ const RUNNING: Program = Program {
     opened: Ok(()),
     created: RUN.created,
     exited: false,
+    image: Ok(r"C:\Windows\notepad.exe"),
 };
 
 impl Objects for Program {
@@ -81,7 +83,7 @@ impl ProcessApi for Program {
     }
 
     fn image(&mut self, _: &Pid) -> Result<Result<Utf16, i32>, Infallible> {
-        panic!("an outpost reads no image")
+        Ok(self.image.map(Utf16::from))
     }
 
     fn has_exited(&mut self, _: &Pid) -> Result<Result<bool, i32>, Infallible> {
@@ -181,6 +183,19 @@ fn an_assignment_whose_run_cannot_be_held_ends_the_outpost() {
         ..RUNNING
     };
     assert_eq!(end(denied), ReaderEnd::StartFailed);
+}
+
+/// A program whose image Windows does not give is held all the same: its
+/// name is the log's alone.
+#[test]
+fn a_program_whose_image_is_not_read_is_held() {
+    let mut outpost = Outpost::new(Program {
+        image: Err(ACCESS_DENIED),
+        ..RUNNING
+    });
+    outpost.start();
+    assert_eq!(text(&outpost.message(&assign(), NOW).unwrap()), "[]");
+    assert_eq!(outpost.outpost().stage(), Stage::Assigned);
 }
 
 /// The outpost asks for no due, so a due its shell steps is the shell's

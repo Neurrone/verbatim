@@ -200,7 +200,18 @@ impl Scenario {
             problems.extend(fallbacks(&path, &text));
             logs.push((path.display().to_string(), text));
         }
-        problems.extend(crate::artifacts::end_problems(&logs));
+        let guardian = match self.agent.job_exits(pid) {
+            Ok(exits) => exits
+                .into_iter()
+                .find(|exit| exit.pid == pid)
+                .and_then(|exit| exit.exit_code),
+            Err(error) => {
+                problems.push(format!("could not read how process {pid} ended: {error}"));
+                None
+            }
+        };
+        let known = crate::artifacts::known_ends(guardian, self.run_folder(pid).is_some());
+        problems.extend(crate::artifacts::end_problems(&logs, known));
         for pid in &self.ignored {
             let given = logs
                 .iter()

@@ -503,3 +503,18 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+/// A panic of the host's is written in the form the end-to-end harness's
+/// defect check matches, which the runtime's own line, with the thread's id
+/// after its name, is not.
+#[test]
+fn a_panic_of_the_host_is_a_line_the_harness_judges() {
+    let output = std::process::Command::new(host_exe())
+        .args(["--pipe-in", "1", "--pipe-out", "2", "--synth", "espeak"])
+        .env("VERBATIM_TEST_FAULT", "synth-panic")
+        .output()
+        .expect("the host runs");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("thread 'main' panicked at "), "{said}");
+    assert!(!output.status.success());
+}

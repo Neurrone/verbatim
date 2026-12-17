@@ -58,8 +58,8 @@ their lines with [verbatim-test-log](verbatim-test-log.md).
 - `Selection` — the lines a person asked for, parsed once from a level's name
   or `debug` with categories (`debug,uia,speech`); its variants hold no
   categories at another level. `filter()` is its text for `RUST_LOG`, and
-  `filter_with_judged()` adds the lines the end-to-end harness judges, which
-  it launches with. `NoSelection` is why a text is none, and says what would
+  `filter_with_judged()` adds the lines the end-to-end harness judges and
+  those its checks read (`READ`), which it launches with. `NoSelection` is why a text is none, and says what would
   be.
 - `Category` — what a line is about, declared once by `categories!` in
   `lib.rs`. `word()` is its word in a line. Its routine detail is switched on

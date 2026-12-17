@@ -373,8 +373,8 @@ fn lines_carrying(trace: TraceId, sources: &[(String, String)]) -> Vec<Found> {
 
 /// Every line of the log `text`, a file of Verbatim's named `file`, that
 /// states a defect of Verbatim's own, each prefixed with the file's name:
-/// a defect's line ([`LineKind::Defect`]), or the Rust runtime's panic
-/// message, which every process's panic hook writes (`thread '<name>'
+/// a defect's line ([`LineKind::Defect`]), or a panic's, which every
+/// process's panic hook writes (`thread '<name>'
 /// panicked at <file>:<line>`), since a panic is a defect, caught or not. A
 /// run whose logs hold one fails, so a defect does not pass unnoticed
 /// behind speech that happened to come out right.
@@ -415,14 +415,14 @@ pub fn content_lines(file: &str, text: &str, token: &str) -> Vec<String> {
 
 /// What the ends of a launch's processes say against its `logs`, each a
 /// file's name and its text: a closing line whose count of lines lost is not
-/// zero, and a process said to have ended deliberately whose log has no
-/// closing line for that end (`docs/design/logging-latency.md`, section
-/// 3.4). A process ended by force, which no line says ended deliberately,
-/// is asked for none.
+/// zero, and a process that ended deliberately whose log has no closing line
+/// for that end (`docs/design/logging-latency.md`, section 3.4): each a line
+/// says ended so, and those of `known`, which have no parent to say it. A
+/// process ended by force is asked for none.
 #[must_use]
-pub fn end_problems(logs: &[(String, String)]) -> Vec<String> {
+pub fn end_problems(logs: &[(String, String)], known: &[&str]) -> Vec<String> {
     let mut problems = Vec::new();
-    let mut ended = BTreeMap::<&str, usize>::new();
+    let mut ended: BTreeMap<&str, usize> = known.iter().map(|process| (*process, 1)).collect();
     let mut closed = BTreeMap::<&str, usize>::new();
     for (file, text) in logs {
         for line in text.lines() {
@@ -453,6 +453,19 @@ pub fn end_problems(logs: &[(String, String)]) -> Vec<String> {
     problems
 }
 
+/// The processes of a launch known to have ended deliberately though none in
+/// its logs says so, having no parent there: the guardian, when its own exit
+/// code is `guardian`'s 0, and with it the recording process of a run that
+/// `recorded`, which ends once the guardian has.
+#[must_use]
+pub fn known_ends(guardian: Option<i32>, recorded: bool) -> &'static [&'static str] {
+    match (guardian, recorded) {
+        (Some(0), true) => &["guardian", "recorder"],
+        (Some(0), false) => &["guardian"],
+        (Some(_) | None, _) => &[],
+    }
+}
+
 /// Whether `log`, an outpost's, says it was given the program whose process
 /// id is `pid`.
 #[must_use]
@@ -466,10 +479,12 @@ pub fn assigns(log: &str, pid: u32) -> bool {
 }
 
 /// The value of the field `name` among `fields`, a line's after its
-/// message, for a value of one word.
+/// message, for a value of one word: the last so named, since the outpost's
+/// `exe`, whose name can hold any word, comes before its other fields.
 fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
     fields
         .split_whitespace()
+        .rev()
         .find_map(|field| field.strip_prefix(name)?.strip_prefix('='))
 }
 
@@ -788,15 +803,49 @@ mod tests {
                     ),
                     ("core-1", "the log ends dropped=0"),
                     ("guardian", "a process ended deliberately process=core-1"),
-                    ("guardian", "a process ended deliberately process=guardian"),
                     ("guardian", "the log ends dropped=0"),
+                    ("recorder", "the log ends dropped=0"),
                 ],
             ),
             log_of("listener.log", &[("listener", "the log ends dropped=0")]),
             log_of("outpost-9.log", &[("outpost-9", "reading")]),
             log_of("synth-espeak.log", &[("synth-espeak", "ready")]),
         ];
-        assert_eq!(end_problems(&logs), Vec::<String>::new());
+        for recorded in [false, true] {
+            let known = known_ends(Some(0), recorded);
+            assert_eq!(end_problems(&logs, known), Vec::<String>::new());
+        }
+    }
+
+    /// The guardian and the recording process lose every line they queued
+    /// last, so nothing in the log says they ended: the harness requires
+    /// their closing lines from the guardian's exit code, and none of a
+    /// guardian ended by force.
+    #[test]
+    fn a_guardian_and_a_recorder_with_no_closing_lines_are_problems() {
+        let logs = [log_of(
+            "verbatim.log",
+            &[("guardian", "Core started pid=4")],
+        )];
+        let missing = |process: &str| {
+            format!(
+                "{process} ended deliberately and its log has no closing line, so its last lines are lost (ends: 1, closing lines: 0)"
+            )
+        };
+        assert_eq!(
+            end_problems(&logs, known_ends(Some(0), true)),
+            [missing("guardian"), missing("recorder")]
+        );
+        assert_eq!(
+            end_problems(&logs, known_ends(Some(0), false)),
+            [missing("guardian")]
+        );
+        for forced in [Some(1), None] {
+            assert_eq!(
+                end_problems(&logs, known_ends(forced, true)),
+                Vec::<String>::new()
+            );
+        }
     }
 
     /// Lines lost fail a run, and so does a deliberate end with no closing
@@ -817,7 +866,7 @@ mod tests {
             log_of("outpost-3.log", &[("outpost-3", "the log ends dropped=12")]),
         ];
         assert_eq!(
-            end_problems(&logs),
+            end_problems(&logs, &[]),
             [
                 "a log lost lines: outpost-3.log: 2026-12-17T09:52:33.611204Z outpost-3 info processes [-] the log ends dropped=12",
                 "listener ended deliberately and its log has no closing line, so its last lines are lost (ends: 2, closing lines: 1)",
@@ -832,7 +881,7 @@ mod tests {
             "outpost-7.log",
             &[(
                 "outpost-7",
-                "the outpost has its program pid=29864 created=134",
+                "the outpost has its program exe=\"a pid=134 b.exe\" pid=29864 created=134",
             )],
         );
         assert!(assigns(&log, 29864));

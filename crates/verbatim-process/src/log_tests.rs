@@ -459,6 +459,22 @@ fn every_selection_with_the_judged_lines_writes_them() {
     let levels = Level::ALL.map(Selection::Level);
     for selection in levels.into_iter().chain([debug_of_uia()]) {
         let mut written = written_with(&selection.filter_with_judged());
+        // The facts its checks read, among what the level itself writes.
+        for (category, kind) in verbatim_log::READ {
+            let about = written.iter().find(|(word, _)| *word == kind.word());
+            assert!(
+                about.is_some_and(|(_, about)| about.iter().any(|word| word == category.word())),
+                "{selection:?}: {written:?}"
+            );
+        }
+        // Nothing the level writes is lost to them.
+        for (word, about) in written_with(&selection.filter()) {
+            let kept = written.iter().find(|(kept, _)| *kept == word);
+            assert!(
+                kept.is_some_and(|(_, kept)| about.iter().all(|word| kept.contains(word))),
+                "{selection:?}: {word}"
+            );
+        }
         written.retain(|(word, _)| ["defect", "uia-classic-fallback"].contains(word));
         assert_eq!(
             written,
@@ -622,6 +638,33 @@ fn a_panic_on_the_writer_ends_its_process_with_its_line() {
     assert_eq!(output.status.code(), Some(3));
 }
 
+/// A process whose log is stalled, its queue full as its end begins, still
+/// ends, within the writer's bound: here one whose standard output and error
+/// are one pipe that nobody reads, as a reader's are one file. The crate's
+/// own message of the end it gave up on would wait on that pipe for ever.
+#[test]
+fn an_end_with_a_stalled_log_and_a_full_queue_does_not_wait() {
+    let (unread, written) = std::io::pipe().unwrap();
+    let mut child = child_command("stalled")
+        .stdout(written.try_clone().unwrap())
+        .stderr(written)
+        .spawn()
+        .unwrap();
+    let (ended, end) = channel();
+    let process = child.id();
+    let waiting = std::thread::spawn(move || {
+        let _ = ended.send(child.wait());
+    });
+    let end = end.recv_timeout(Duration::from_secs(20));
+    // Closing the pipe frees a child that still waits on it.
+    drop(unread);
+    waiting.join().unwrap();
+    let end = end
+        .unwrap_or_else(|_| panic!("process {process} did not end"))
+        .unwrap();
+    assert_eq!(end.code(), Some(7));
+}
+
 /// A process that ends on a defect, deliberately, has its defect line in
 /// its log.
 #[test]
@@ -711,6 +754,14 @@ fn run_child() {
             verbatim_log::defect!(Category::General, "a defect on purpose");
             finish(verbatim_recording::recorder::quit());
             crate::child::end_without_detach(4);
+        }
+        "stalled" => {
+            start(name(), None, info());
+            for line in 0..LINES.saturating_add(10_000) {
+                verbatim_log::info!(Category::General, line, "one of too many");
+            }
+            finish(verbatim_recording::recorder::quit());
+            crate::child::end_without_detach(7);
         }
         "many" => {
             let process = ProcessName::parse(&format!("many-{}", std::process::id())).unwrap();

@@ -19,7 +19,7 @@ mod logic;
 mod recording;
 mod run;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use verbatim_log::Category;
@@ -61,7 +61,12 @@ fn test_setting(name: &str) -> Option<std::ffi::OsString> {
     }
 }
 
+/// A debug build's fault, which the tests give Core too: the guardian's own
+/// is `guardian-panic`, a panic once its log has started.
+const TEST_FAULT: &str = "VERBATIM_TEST_FAULT";
+
 fn main() -> ExitCode {
+    log::write_panics();
     #[expect(
         unsafe_code,
         reason = "the environment is changed before any thread starts"
@@ -103,40 +108,27 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The launch's log folder, made and pruned once, before any Core
-    // starts, and handed to each Core generation
-    // (`docs/design/logging-latency.md`, section 3.3).
-    let (logs, unmade) = match verbatim_process::make_launch_logs(&folder) {
-        Ok(path) => (LogFolder::Folder(path), None),
-        Err(error) => (LogFolder::Unmade, Some(error)),
+    let name = match instance_name() {
+        Ok(name) => match test_setting(TEST_INSTANCE) {
+            Some(suffix) => format!("{name}-{}", suffix.display()),
+            None => name,
+        },
+        Err(error) => {
+            report_error!(
+                "Verbatim cannot start: the instance pipe's name could not be read: {error}"
+            );
+            return ExitCode::FAILURE;
+        }
     };
-    // From here the guardian's standard error is the launch's
-    // `verbatim.log`, which Core and the recording process inherit.
-    let unsaved = match &logs {
-        LogFolder::Folder(path) => verbatim_process::write_errors_to(path).err(),
-        LogFolder::Unmade => None,
+    // A launch that does not become the guardian says why on the standard
+    // error it was given, and neither makes a folder nor removes one.
+    let (pipe, met) = match launch::launch(&name, &own) {
+        Launch::Guardian(pipe, met) => (pipe, met),
+        Launch::Exit(LaunchEnd::Declined) => return ExitCode::SUCCESS,
+        Launch::Exit(LaunchEnd::Failed) => return ExitCode::FAILURE,
     };
-    #[expect(
-        unsafe_code,
-        reason = "the environment is changed before any thread starts"
-    )]
-    // SAFETY: no thread has started yet: the log's writer starts below.
-    unsafe {
-        std::env::set_var(log::FOLDER_VARIABLE, logs.value());
-    };
-    log::start(log::ProcessName::guardian(), None, log::Chosen::from_env());
-    if let Some(error) = unmade {
-        verbatim_log::warning!(
-            Category::Processes,
-            %error, "the launch's log folder could not be made; no process has a log file"
-        );
-    }
-    if let Some(error) = unsaved {
-        verbatim_log::warning!(
-            Category::Processes,
-            %error, "the launch's log file could not be opened; the guardian, Core and the recording process write to standard error"
-        );
-    }
+    start_log(&folder);
+    met.log();
     if let Some(error) = unread_station {
         verbatim_log::warning!(
             Category::Processes,
@@ -156,29 +148,15 @@ fn main() -> ExitCode {
             );
         }
     }
-    let name = match instance_name() {
-        Ok(name) => match test_setting(TEST_INSTANCE) {
-            Some(suffix) => format!("{name}-{}", suffix.display()),
-            None => name,
-        },
-        Err(error) => {
-            verbatim_log::error!(
-                Category::Processes,
-                %error, "the instance pipe's name could not be read"
-            );
-            return end(ExitCode::FAILURE);
-        }
-    };
-    let pipe = match launch::launch(&name, &own) {
-        Launch::Guardian(pipe) => pipe,
-        Launch::Exit(LaunchEnd::Declined) => return end(ExitCode::SUCCESS),
-        Launch::Exit(LaunchEnd::Failed) => return end(ExitCode::FAILURE),
-    };
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
         judge_steps,
         "Verbatim's guardian starting"
+    );
+    assert!(
+        test_setting(TEST_FAULT).is_none_or(|fault| fault != "guardian-panic"),
+        "the guardian's fault: a panic on purpose"
     );
     let recording = recording::start(record, &folder);
     keep_error_reporting_away();
@@ -212,15 +190,47 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     };
-    end(code)
-}
-
-/// Every end of the guardian once its log has started: the log's closing
-/// line, then `code`.
-fn end(code: ExitCode) -> ExitCode {
-    log::ended(&log::ProcessName::guardian());
     log::finish(recorder::quit());
     code
+}
+
+/// Starts the guardian's log, in the launch's folder beside the executables
+/// in `own_folder`, made and pruned here, once, before any Core starts, and
+/// handed to each Core generation (`docs/design/logging-latency.md`, section
+/// 3.3). From here the guardian's standard error is the launch's
+/// `verbatim.log`, which Core and the recording process inherit, or still
+/// the one it was given when the folder or the file could not be made.
+fn start_log(own_folder: &Path) {
+    let (logs, unmade) = match verbatim_process::make_launch_logs(own_folder) {
+        Ok(path) => (LogFolder::Folder(path), None),
+        Err(error) => (LogFolder::Unmade, Some(error)),
+    };
+    let unsaved = match &logs {
+        LogFolder::Folder(path) => verbatim_process::write_errors_to(path).err(),
+        LogFolder::Unmade => None,
+    };
+    #[expect(
+        unsafe_code,
+        reason = "the environment is changed before any thread starts"
+    )]
+    // SAFETY: no thread has started yet: the launch starts none, and the
+    // log's writer starts below.
+    unsafe {
+        std::env::set_var(log::FOLDER_VARIABLE, logs.value());
+    };
+    log::start(log::ProcessName::guardian(), None, log::Chosen::from_env());
+    if let Some(error) = unmade {
+        verbatim_log::warning!(
+            Category::Processes,
+            %error, "the launch's log folder could not be made; no process has a log file"
+        );
+    }
+    if let Some(error) = unsaved {
+        verbatim_log::warning!(
+            Category::Processes,
+            %error, "the launch's log file could not be opened; the guardian, Core and the recording process write to standard error"
+        );
+    }
 }
 
 /// Refuses a session no screen reader can work in: one whose window station

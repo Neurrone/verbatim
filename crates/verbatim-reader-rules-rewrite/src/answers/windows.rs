@@ -197,11 +197,52 @@ pub fn process_state<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<ProcessStat
     })
 }
 
+/// An executable's file name, as a log line names a program: its `Display`
+/// is the name, in quotes when it holds a space, so that a line's fields
+/// stay apart. One that could not be read shows its failure's code in angle
+/// brackets, which no file's name can hold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExeName {
+    /// The name.
+    Read(String),
+    /// Windows gave this code in place of the image's path.
+    Unread(i32),
+}
+
+impl std::fmt::Display for ExeName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read(name) if name.contains(char::is_whitespace) => {
+                write!(formatter, "\"{name}\"")
+            }
+            Self::Read(name) => formatter.write_str(name),
+            Self::Unread(code) => write!(formatter, "<unread:{code}>"),
+        }
+    }
+}
+
+/// The name of the file `process` runs, read through `api`.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn exe_name<A: ProcessApi>(api: &mut A, process: &A::Process) -> Result<ExeName, A::Miss> {
+    Ok(match api.image(process)? {
+        Ok(image) => ExeName::Read(file_name(&image.lossy()).to_owned()),
+        Err(code) => ExeName::Unread(code),
+    })
+}
+
+/// The file's name at the end of the path `image`.
+fn file_name(image: &str) -> &str {
+    image.rsplit('\\').next().unwrap_or(image)
+}
+
 /// The name an executable's path gives its program: the file's name,
 /// lowercase, without `.exe`.
 #[must_use]
 pub fn identity(image: &str) -> String {
-    let file = image.rsplit('\\').next().unwrap_or(image).to_lowercase();
+    let file = file_name(image).to_lowercase();
     match file.strip_suffix(".exe") {
         Some(stem) => stem.to_owned(),
         None => file,
@@ -873,5 +914,19 @@ mod tests {
             (plain.text.as_str(), plain.visible, plain.disabled),
             ("", false, false)
         );
+    }
+
+    /// A program is named by its file alone, as it is written, quoted when
+    /// its spaces would part it, and one not read by its code.
+    #[test]
+    fn a_program_s_file_is_named_as_one_field() {
+        let path = r"C:\Program Files\App\My App.exe";
+        let name = |name: &str| super::ExeName::Read(name.to_owned()).to_string();
+        assert_eq!(name(super::file_name(path)), "\"My App.exe\"");
+        assert_eq!(
+            name(super::file_name(r"C:\Windows\Notepad.exe")),
+            "Notepad.exe"
+        );
+        assert_eq!(super::ExeName::Unread(-5).to_string(), "<unread:-5>");
     }
 }

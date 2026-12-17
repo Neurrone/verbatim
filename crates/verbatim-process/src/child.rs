@@ -26,8 +26,8 @@ macro_rules! report_error {
 /// finishes every call and removes every handler and hook, but leaves the
 /// objects its root holds unreleased and the apartment unleft, since the
 /// process's end frees them; a defect or a panic ends the process with
-/// nothing done first. Standard error, the log, is written unbuffered, so
-/// nothing written is lost.
+/// nothing done first. What is written to standard error is not buffered,
+/// while a line the log still queues is lost unless `log::finish` was called.
 #[expect(
     clippy::exit,
     reason = "the child processes' one exit path, taken only when TerminateProcess fails"

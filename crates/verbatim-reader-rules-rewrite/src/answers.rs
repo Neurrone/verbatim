@@ -156,6 +156,22 @@ impl Unheld {
     }
 }
 
+/// The file name of the program an outpost holds as `held`, read once for
+/// its log; one Windows does not give is [`windows::ExeName::Unread`].
+///
+/// # Errors
+///
+/// [`Unheld::Missed`], a replay's alone.
+pub fn held_exe<A: verbatim_windows_calls::api::ProcessApi>(
+    api: &mut A,
+    held: &A::Process,
+) -> Result<windows::ExeName, Unheld> {
+    windows::exe_name(api, held).map_err(|miss| {
+        let verbatim_windows_calls::api::Missed = miss.into();
+        Unheld::Missed
+    })
+}
+
 /// Holds the program's run an outpost was assigned, `run`, by the one rule
 /// for "ended": the process, opened, which the outpost holds for its life,
 /// so that the run's id names no other process.

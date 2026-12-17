@@ -52,7 +52,7 @@ mod selection;
 pub use json::json_error;
 pub use level::{Level, LevelSetting};
 pub use line::{Head, Line};
-pub use messages::{ASSIGNED, ENDED, LOG_ENDS, VERBATIM_LOG};
+pub use messages::{ASSIGNED, ENDED, LOG_ENDS, READ, VERBATIM_LOG};
 pub use selection::{NoSelection, Selection};
 #[doc(hidden)]
 pub use tracing as __tracing;

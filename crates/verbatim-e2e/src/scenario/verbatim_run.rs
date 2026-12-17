@@ -81,7 +81,8 @@ impl Scenario {
     /// connection end with nothing more said; the second must say it is
     /// ready. Its speech is pushed to the same timeline, and its startup
     /// speech is the next the scenario asserts. The replaced Verbatim's
-    /// stderr log and outpost logs are collected with the run's artifacts.
+    /// standard error and every log of its folder are collected with the
+    /// run's artifacts.
     /// Until the second is connected to, the scenario has no control
     /// connection, so a failure on the way leaves both to
     /// [`Scenario::quit_verbatim`], which ends each still running by its

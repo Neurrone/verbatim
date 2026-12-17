@@ -4,7 +4,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::level::directive;
-use crate::{Category, Level, LineKind};
+use crate::{Category, Level, LineKind, READ};
 
 /// A level, and at [`Level::Debug`] the categories whose routine detail is
 /// switched on beside [`Category::General`]'s: `info`, `debug` or
@@ -99,14 +99,23 @@ impl Selection {
     }
 
     /// [`Self::filter`] with every line the end-to-end harness judges
-    /// ([`LineKind::judged`]) written too. A filter's longest target wins, so
-    /// each judged line's own is named.
+    /// written too: each line it judges ([`LineKind::judged`]), and those its
+    /// checks read a fact from ([`READ`]), which only a selection below their
+    /// kind lacks. A filter's longest target wins, so each line's own is
+    /// named.
     #[must_use]
     pub fn filter_with_judged(&self) -> String {
         let mut filter = self.filter();
         for kind in LineKind::ALL.into_iter().filter(|kind| kind.judged()) {
             for category in Category::ALL {
                 add(&mut filter, *category, kind);
+            }
+        }
+        // `disabled` alone writes nothing of `info`'s; at any other level the
+        // line's target would lower what its category writes.
+        if *self == Self::Level(Level::Disabled) {
+            for (category, kind) in READ {
+                add(&mut filter, category, kind);
             }
         }
         filter

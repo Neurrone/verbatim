@@ -383,12 +383,12 @@ pub fn launch_folder(exe_dir: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Says that `process`, this one or a child whose exit was read, ended
-/// deliberately and by a path that calls [`finish`]: the end-to-end harness
-/// fails a run whose log lacks a closing line for an end said here. A
-/// parent says it of its child, so that a child whose own last lines were
-/// lost is still found out; a process with no parent in the log says it of
-/// itself before [`finish`].
+/// Says that `process`, a child whose exit was read, ended deliberately and
+/// by a path that calls [`finish`]: the end-to-end harness fails a run whose
+/// log lacks a closing line for an end said here. A parent says it, so that
+/// a child whose own last lines were lost is still found out. Of the
+/// guardian and the recording process, which have no parent in the log, the
+/// harness knows it without a line.
 pub fn ended(process: &ProcessName) {
     verbatim_log::info!(
         Category::Processes,
@@ -399,14 +399,23 @@ pub fn ended(process: &ProcessName) {
 
 /// Writes the closing line and what is queued before it, on a deliberate
 /// end alone, on the thread that decides it: never in a panic hook or on
-/// the writer. It waits at most 1.1 seconds, `tracing-appender`'s bound: a
-/// write that blocks for longer loses the lines after it, the closing one
-/// among them. A writer that panicked is not waited for. It takes the token
-/// `recorder::quit` gives once the process's recording has written its
-/// `stopped` line, so that the line comes before the log's end
-/// (`docs/design/recording.md`, section 8.2).
+/// the writer. It takes the token `recorder::quit` gives once the process's
+/// recording has written its `stopped` line, so that the line comes before
+/// the log's end (`docs/design/recording.md`, section 8.2).
+///
+/// It waits at most 1.1 seconds, the bounds of `tracing-appender`'s guard:
+/// 0.1 for a full queue to take the guard's shutdown, then 1 for the writer.
+/// A write that blocks for longer loses the lines after it, the closing one
+/// among them, and nothing says so here. A writer that panicked is not
+/// waited for. The guard says that its first wait ran out with `println!`,
+/// which would wait without limit where standard output is the stalled log,
+/// as a reader's is, so the process's standard output is taken away first,
+/// for good.
 pub fn finish(_quit: verbatim_recording::recorder::Quit) {
-    if let Some(log) = LOG.get() {
+    let Some(log) = LOG.get() else { return };
+    // Were it not taken away, the end could wait for ever: the process ends
+    // with no closing line instead.
+    if crate::launch_logs::take_standard_output_away().is_ok() {
         log.writer.finish();
     }
 }
@@ -424,9 +433,11 @@ impl<S: Subscriber> tracing_subscriber::Layer<S> for ErrorHook {
     }
 }
 
-/// The panic line in the runtime's own form, `thread '<name>' panicked at
-/// <file>:<line>:<column>:` and the message on the next line, after the
-/// line's UTC time: the form the harness's defect check matches.
+/// The panic line: after its UTC time, `thread '<name>' panicked at
+/// <file>:<line>:<column>:`, and the message on the next line, the form the
+/// harness's defect check matches. The runtime's own line has the thread's
+/// id after its name, which the check does not match, so every process
+/// installs a hook that writes this one.
 #[must_use]
 pub fn panic_line(info: &std::panic::PanicHookInfo<'_>) -> Vec<u8> {
     let thread = std::thread::current();
@@ -449,6 +460,14 @@ pub fn panic_line(info: &std::panic::PanicHookInfo<'_>) -> Vec<u8> {
 /// parent judges its end.
 pub fn write_panic_line(info: &std::panic::PanicHookInfo<'_>) {
     let _ = std::io::stderr().write_all(&panic_line(info));
+}
+
+/// Has every panic write its line ([`write_panic_line`]) and then go on as
+/// it would, unwinding its thread: the panic hook of a process whose panics
+/// need nothing more, the guardian and the synthesizer host. Called first in
+/// `main`.
+pub fn write_panics() {
+    std::panic::set_hook(Box::new(write_panic_line));
 }
 
 #[cfg(test)]

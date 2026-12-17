@@ -45,7 +45,12 @@ use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{SynthDriver, SynthError};
 use verbatim_synth_host::{parse_args, serve};
 
+/// A debug build's fault, which the tests give Core too: the host's own is
+/// `synth-panic`, a panic once its log has started.
+const TEST_FAULT: &str = "VERBATIM_TEST_FAULT";
+
 fn main() -> ExitCode {
+    log::write_panics();
     let Some((pipe_in, pipe_out, synth)) = parse_args(&std::env::args().collect::<Vec<_>>()) else {
         report_error!(
             "usage: verbatim-synth-host --pipe-in <handle> --pipe-out <handle> --synth <id>"
@@ -55,6 +60,11 @@ fn main() -> ExitCode {
     // Core redirects this process's output to a log file of its own.
     let name = log::ProcessName::synth(&synth);
     log::start(name, None, log::Chosen::from_env());
+    assert!(
+        !cfg!(debug_assertions)
+            || std::env::var_os(TEST_FAULT).is_none_or(|fault| fault != "synth-panic"),
+        "the synthesizer host's fault: a panic on purpose"
+    );
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         log::finish(verbatim_recording::recorder::quit());
