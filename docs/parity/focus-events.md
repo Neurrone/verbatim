@@ -25,6 +25,12 @@ What else a user can hear, since the dropped foreground says nothing:
 - That focus is read but its ancestors are not. NVDA says "a.txt - Notepad" after the focus. Verbatim says "Text editor document" without the title. **Pending** (Claude, 2026-12-17).
 - An older MSAA focus waited with the foreground, and it or an ancestor still answers that it is focused. NVDA skips it, since it queued the newer foreground. Verbatim tries it, as NVDA does after a foreground it drops, and says it after "Text editor document", which it cuts, or alone when the document is gone. A focus of the document told again after that is no repeat, and is said again. Each older focus tried costs at least one object read. **Pending** (Claude, 2026-12-17).
 
+### A window's own focus after a focus inside it
+
+NVDA queues a UI Automation focus once it has built its object, so an MSAA focus on the window that arrives meanwhile is still compared with the window's foreground, repeats it, and is dropped (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to 783, the repeat at 773 to 777). Had it come after the UI Automation focus was queued, it would be queued too, if the window still answered that it is focused. As Notepad opens, NVDA says "a.txt - Notepad", then "Text editor document".
+
+Verbatim, in the rewrite's Core: makes the same tests, but queues the document's focus as it arrives, so the window's focus a few milliseconds later can be taken as new. In 2 of 20 openings of Notepad on 2026-12-17 it said "a.txt - Notepad", then "Text editor document", cut, then both again; NVDA did so in none of 20. No rule refuses the window's focus, because such a rule would also silence a window that takes the focus when the control inside it is removed or disabled. **Approved** (Dickson, 2026-12-17).
+
 ### A focus told again on the object Core read itself
 
 NVDA reads the object with the focus itself at startup, 50 ms after a menu's end that no focus followed, and 200 ms after a return to the user's desktop, and makes it the last queued focus. When that object is a UI Automation element and a focus is told on it, NVDA drops that focus if the last queued focus's element is the same and still has the keyboard focus (`UIAHandler/__init__.py` 902 to 922). So an "OK" button told as the focus during the read, found by it, and told once more after it is said twice. Told only after it, it is said once.
