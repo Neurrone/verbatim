@@ -475,7 +475,7 @@ pub(crate) enum RootWindow { Known(WindowHandle), Unknown }    // Unknown: the t
 - `Object` holds the object's `Identity`, whose MSAA arm carries the event ids and `held_child`, the object's own child id after the drain's read and list redirect, which NVDA's repeat test judges (`isDuplicateIAccessibleEvent`, `NVDAObjects/IAccessible/__init__.py` 863 to 872: never a repeat when the queued object's own child id is above 0). The built `Identity::repeats` judges exactly that (`crates/verbatim-protocol/src/peer/identity.rs` 137). A foreground the drain queues holds its window object's identity, child 0.
 - `CaretTarget` (`Takes`, `IgnoresWordDocument`) is the fact NVDA's caret redirect judges of its last queued focus, recorded at the join; NVDA's IAccessible2 exclusion waits for a reader that reads whether an object answers for `IAccessible2`, a port marker on the type ([jobs and pump](jobs-and-pump.md), "The caret redirect's exclusions, judged where NVDA judges them").
 - The reducer is the one writer: as a UI Automation focus joins at its arrival; as a `Drained::Focus` joins at the drain's hand-over; as the desktop return's focus and the startup focus join (sections 6.6 and 6.9), since NVDA's `_handleUserDesktop` and `_setInitialFocus` each queue `gainFocus` (`IAccessibleHandler/__init__.py` 809 to 813; `core.py` 422 to 435); and at the listener's end, which sets a value of that generation to `None`, so no record names an ended generation's id (the state plan, "Invariants no type holds").
-- It and its methods live in `machinery/queue/last_focus.rs`, the one module that reaches its fields; the drain, `machinery/drain.rs`, is not that module. Its readers judge it only through its methods, each made at the moment of deciding: `uia_repeat(&Kept)` at the arrival, `repeated_by(&Identity)`, `drops_foreground(window, ids)`, `always_allowed(..)`, `caret_target()` at the drain, `is_set()` at the startup job's turn, and the held view's token. No method returns the value or a copy of it, so no reader can keep it across a wait (section 6.10).
+- It and its methods live in `machinery/queue/last_focus.rs`, the one module that reaches its fields; the drain, `machinery/drain.rs`, is not that module. Its readers judge it only through its methods, each made at the moment of deciding: `uia_repeat(&Kept)` at the arrival, `repeated_by(&Identity)`, `drops_foreground(window, ids)` before a foreground's read and at its join, `always_allowed(..)`, `caret_target()` at the drain, `is_set()` at the startup job's turn, and the held view's token. No method returns the value or a copy of it, so no reader can keep it across a wait (section 6.10).
 - No `Told` version is built: with the limiter ported, an MSAA event waiting in the unsorted events is outside the record, as in NVDA's limiter, so one value is NVDA's record.
 - The state plan's planned `Told { token, place, role, since: Fence }` carried the old Core's identity check and menu rule. Neither has a reader, so they are dropped from the plan.
 - A focus refused at the arrival or at the drain never counts as waiting: it makes no entry, so `Queue::focus_waits` never sees it. This is NVDA's `isPendingEvents("gainFocus")`, which counts only queued events (`eventHandler.py` 90 to 106).
@@ -748,7 +748,7 @@ From this design's text, the jobs and pump design's, and a grep of `crates/verba
 |---|---|---|---|---|
 | The UI Automation repeat test, at the arrival | `LastQueuedFocus`, `queue/last_focus.rs` | none: the reducer judges its own record in the arrival's step | `uia_repeat`, at once | `UIAHandler/__init__.py` 902 to 922 |
 | The MSAA repeat test, in the drain | `LastQueuedFocus`, `queue/last_focus.rs` | none: judged per candidate after that candidate's asks | `repeated_by`, at once | `IAccessibleHandler/__init__.py` 772 to 778; `NVDAObjects/IAccessible/__init__.py` 863 to 872 |
-| The foreground rules, in the drain | `LastQueuedFocus` | none | `drops_foreground`, at once | `IAccessibleHandler/__init__.py` 843 to 865 |
+| The foreground rules, in the drain | `LastQueuedFocus` | none | `drops_foreground`, at once, before the object's read and again as the foreground joins (section 13.2) | `IAccessibleHandler/__init__.py` 843 to 865, once |
 | The limiter's always-allowed objects, at the flush | `LastQueuedFocus` | none | `always_allowed`, at once | `IAccessibleHandler/__init__.py` 1025 to 1031 |
 | The caret redirect, in the drain | `LastQueuedFocus` | none: `redirect` makes the caret event about its object, as `processGenericWinEvent` makes the event on it; the object is then the event's own data | `caret_target`, at once; at the event's turn its object is judged against the committed focus as every event's is | `IAccessibleHandler/__init__.py` 634 to 667; `NVDAObjects/__init__.py` 1425, `self is api.getFocusObject()`, an `==` after 678 to 681 |
 | The startup focus job, at its turn | `LastQueuedFocus` | none | `is_set`, at once | `core.py` 427 |
@@ -1479,6 +1479,7 @@ As NVDA, the read that finds a ghost in front keeps no watch of the hung window 
 | Case | NVDA says | Verbatim says | Status |
 |---|---|---|---|
 | A WinForms `ComboLBox` selection while the focus has left the combo box but not its program | accepted | refused | pending |
+| A UI Automation focus told inside a window while its foreground's object is read (section 13.2) | the title, the focus cut, the title again | the title, then the focus | approved |
 | Two switches back to the user's desktop within 200 ms | the focus twice, one per `callLater` | the focus once, the second due replacing the first | approved |
 | The switch away to a secure desktop | "Secure Desktop" at priority `NOW` | "Secure Desktop" at normal priority, after the cut, until speech has priorities | approved |
 | Return from a UAC prompt's secure desktop while NVDA's focus is the sleeping consent window | the focus read once the desktop returns, as `_handleUserDesktop` | the same read, but a focus on the consent process is not slept on, since `Sleeping` is not built | approved until `Sleeping` is built in the product phase |
@@ -1548,38 +1549,13 @@ Out of scope: "blank" for an empty classic edit, the text build's; IAccessible2'
 
 This part changes when facts are read and who holds them across the queue, so it carries the lifecycle tables of `REVIEW.md`.
 
-#### The fault
+#### The race
 
-In `dialog_in_notepad`, Escape closes the Open dialog and Verbatim says Notepad's title, then "Text editor document", cut, then the title again. The drain's `foreground` (`machinery/drain.rs` 453 to 477) judges the last queued focus's foreground rules, then awaits `focus::candidate` (`machinery/focus/candidate.rs`): the window's API, then one ask that reads the object and all its ancestors up to `MAX_DEPTH` (`of_msaa_event`, 986). Only once that answer arrives does `try_run` hand `Drained::Focus` to `Shared::drained` (`drain.rs` 94 to 100), which writes the last queued focus and joins the job. A UI Automation focus arriving during that ask is judged at its arrival against the older last queued focus, joins at once and commits first; the foreground's focus then commits after it, an ancestor of the focus just said, which drops the document's speech as stale and says the title again. The same window holds for an MSAA focus on Notepad's client judged while the client still reported focus: it passes `unforced` (1033 to 1061) and joins behind the document by the same await.
-
-Which ask held the 117 ms between Notepad's foreground and the document's focus is not in the faulty run's artifacts: the run logged at info level, where a latency line was written only for the first title's trace, its flight recorder holds no inputs ("no input ring in this build"), and the debug-level run of the same day did not reproduce the fault. The drain's wait for that foreground held three things: the window's facts read, the window's API (a probe only when no verdict stood), and the object read with its walk. The build's first step reproduces the fault at debug level, at most 20 runs, and reads each ask's time from the latency lines and the drain's logged decisions. If the walk held the gap, this change removes the repeated title. If the probe or the object read held it, the window left is NVDA's own, and NVDA shows the same repeat: its reference run of `switching_windows` once said Notepad's title, the document, then the title again (`docs/flaky-tests.md`, "NVDA repeats Notepad's title as it comes forward"). Then nothing that matches NVDA removes it, and judging the foreground's rules again as its focus joins, a difference from NVDA, is reported with the counts (section 13.13).
+A UI Automation focus joins at its arrival, while a foreground joins only when its object's read, in another process, has answered. So a focus inside the window can be told between the foreground's judgement and its join. In a run of `dialog_in_notepad` (2026-12-17), Escape closed the Open dialog and the document's focus reached Core 0.2 ms before the foreground's object read answered. Joined behind that focus with no further judgement, the foreground says the title a second time, cuts the document's line and, as the last queued focus, lets the document's focus, told again 4 ms later, through as new: "a.txt - Notepad", "Text editor document" cut, "a.txt - Notepad", "Text editor document".
 
 #### NVDA's path
 
-`processForegroundWinEvent` reads `lastQueuedFocusObject` (843), applies its two rules (844 to 866), builds the object by `winEventToNVDAEvent` (880 to 886) and queues `gainFocus` (894). `processFocusNVDAEvent` tests the repeat by event ids (767 to 771) and `shouldAllowIAccessibleFocusEvent`, which reads the object's states and walks its parents only while none is focused (`IAccessible/__init__.py` 874 to 892), then queues (782). A menu start's object is built and its role tested before it is queued (940 to 974). `_setInitialFocus` (`core.py` 422 to 435), `_fakeFocus` (`IAccessibleHandler/__init__.py` 991 to 1002) and `_handleUserDesktop` (809 to 813) each queue `gainFocus` on `objectWithFocus()`. In every case the ancestors are read when the event runs: `doPreGainFocus` calls `api.setFocusObject` (`eventHandler.py` 386), which reads the focus's ancestors (`api.py` 80 to 150). NVDA keeps a narrower race of the same shape: its UI Automation thread can queue a focus between its main thread's read at 843 and its `queueEvent` at 894, while `winEventToNVDAEvent` builds the object.
-
-#### What the replaced code does, and what relies on it
-
-Followed from the entry points: the drain's `focus_event`, `foreground` and `menu_start` (`drain.rs` 428, 453, 588), and the focus job's paths with an object in `machinery/focus/with_focus.rs` (`initial`, `fake` and `queue_object_with_focus`, through `object_with_focus` at 89 and `plain_with_focus` at 150), each through `Drawn` (`focus.rs`) to `gain_drawn` (`focus/candidate.rs`).
-
-| What the old code takes in or gives out | Who relies on it | Maps to |
-|---|---|---|
-| `candidate`'s one ask, the object and its ancestors read with `ControlRead` up to the ancestry held (`focus/candidate.rs`) | the drain's three candidates | the object alone read with `CandidateRead` (below); the ancestry read at the job's turn |
-| `of_msaa_event`, `of_focus` and `of_plain` with a walk (`crates/verbatim-protocol/src/peer/plan.rs` 451 to 480), and `Reached`'s ancestors | `candidate`, `object_with_focus` and `plain_with_focus` only | the three read the object and its node with no walk; `Reached`'s ancestors go when a grep finds no other reader |
-| `Drawn.object`, a `Found<ControlRead>` committed with no read at the turn | `gain_drawn`'s commit | read again at the turn with the ancestry, as `execute` reads a node (1343 to 1380) |
-| `Drawn.ancestry`, the walk read at the drain | `gain_drawn`, `unforced`, `fake` | the turn's read; `unforced` reads ancestors' states live |
-| `Drawn.held`, the `AsOf<Focus, Held>` of the ancestry held at the drain | `gain_drawn`'s `met` and the commit's stale refusal | read at the turn, inside the read's loop, as `execute` reads it |
-| `unforced`'s ancestors' states from the ancestry, and `focused_above` only when the walk met the ancestry held (1049 to 1056) | the drain's MSAA focus; `fake` | the object's own states, then `focused_above`'s live walk only when the object is not focused, NVDA's loop |
-| `gain_drawn`'s narrow ordering rule: the committed focus's watch pumped once when the walk met it (1114 to 1121) | ADR 0003's narrow ordering rule | kept, in the one read-and-commit loop below, for a drawn focus |
-| `gain_drawn`'s refused commit, read again through `execute` (1137 to 1139) | a commit that another commit replaced | the loop's next turn |
-| `read_no_ancestry` on a drawn walk's failure (818 to 831) | the three failure arms of section 6.4, step 1 | the same function, at the turn |
-| The walk's window probes, written as the drain's answer arrives | Core's verdicts | written as the job's answer arrives, as for any answer |
-| `QueuedFocus::Object { identity, root, role, caret }` from the drain's read | the last queued focus's methods | the same fields, from the object read |
-| `CaretTarget::of_element(&read.caret())` at startup, from `ControlRead` | the caret redirect's Word rule, one typed set on both paths | `CandidateRead` holds the same `CaretRead` fields, so a path that lacks one still fails to compile |
-| The candidate's failed ask, `Refused(Unread(why))`, and the drain's due on `NotResponding` (`drain.rs` 397 to 402) | the drain's fallback to the next older candidate | unchanged, for the object read |
-| The latency line counting the ancestry's asks as earlier in the trace (`crates/verbatim-core-shell/src/latency.rs` 447 to 451) | the latency report | the ancestry's ask counted under the speaking focus job |
-
-The old Core (legacy:old/verbatim-core) is the old app's and is not changed.
+`processForegroundWinEvent` reads `lastQueuedFocusObject` (843), applies its two rules (844 to 866), builds the object by `winEventToNVDAEvent` (880 to 886) and queues `gainFocus` (894). `processFocusNVDAEvent` tests the repeat by event ids (767 to 771) and `shouldAllowIAccessibleFocusEvent`, which reads the object's states and walks its parents only while none is focused (`IAccessible/__init__.py` 874 to 892), then queues (782). A menu start's object is built and its role tested before it is queued (940 to 974). `_setInitialFocus` (`core.py` 422 to 435), `_fakeFocus` (`IAccessibleHandler/__init__.py` 991 to 1002) and `_handleUserDesktop` (809 to 813) each queue `gainFocus` on `objectWithFocus()`. In every case the ancestors are read when the event runs: `doPreGainFocus` calls `api.setFocusObject` (`eventHandler.py` 386), which reads the focus's ancestors (`api.py` 80 to 150). NVDA has the same race: its UI Automation thread can queue a focus between its main thread's read at 843 and its `queueEvent` at 894, while `winEventToNVDAEvent` builds the object, and nothing judges the foreground again.
 
 #### The design
 
@@ -1598,43 +1574,46 @@ enum NarrowRule { Kept, Skipped }   // a drawn focus keeps ADR 0003's narrow ord
 async fn read_and_commit(cx: &mut Cx, node: NodeRef, narrow: NarrowRule) -> Result<(), GaveUp>
 ```
 
-- `candidate`: the window's API as today; one ask of the object with its node and `CandidateRead`, with the redirect its kind gives and no walk; for `Tests::Focus`, `unforced(cx, &object)`: the repeat, then the object's states, then, when it is not focused, `focused_above`'s live walk of the states to the top; for `Tests::MenuStart`, the role; then `Valid(node, queued)`. The drain hands `Drained::Focus` with `focus::Job::drawn(node)` as today, so the last queued focus is written as soon as the object is identified.
+- `candidate`: the window's API; one ask of the object with its node and `CandidateRead`, with the redirect its kind gives and no walk; for `Tests::Focus`, `unforced(cx, &object)`: the repeat, then the object's states, then, when it is not focused, `focused_above`'s live walk of the states to the top; for `Tests::MenuStart`, the role; then `Valid(node, queued)`. The drain hands `Drained::Focus` with `focus::Job::drawn(node)`, so the last queued focus is written as soon as the object is identified.
+- A drained foreground is judged by `LastQueuedFocus::drops_foreground` in the one step that joins it (`try_run`, `machinery/drain.rs`), with no wait between, on the last queued focus held then. Refused, it leaves the next older event of its run to be tried, as any refused foreground does. This judgement is a difference from NVDA, approved by Dickson on 2026-12-17 ([the parity entry](../parity/focus-events.md#a-focus-told-while-its-windows-foreground-is-read)).
+- The same function is asked once before the object's read, at NVDA's place (843). That check saves the window's probe and the object's read in the application when the focus was told first, and for the older of the two copies the limiter keeps of a foreground. Without it, the judgement at the join would refuse the same foreground.
+- An MSAA focus is not judged against a UI Automation focus told during its own reads, as NVDA's is not: it joins behind it and is said after it.
 - `object_with_focus` and `plain_with_focus` read the object the same way and return the node, the `QueuedFocus` and how it was served; `fake` passes the object read to `unforced`.
-- `read_and_commit` is `execute` (`focus/reading.rs`) with the narrow ordering rule: in a loop, the ancestry held read now; one ask of the node's `ControlRead` and its ancestors up to that ancestry; `read_no_ancestry` on a failed walk; `met`; the watch pumped when `narrow` is `Kept` and the walk met the committed focus, once per commit tried; then `commit_and_run`, and a stale commit goes round again with the flag reset, as `gain_element` resets `pumped` (`focus.rs`), since the commit that replaced the ancestry has its own watch. `gain_drawn` becomes `read_and_commit(cx, node, NarrowRule::Kept)` and `Cx::focus_now` calls it with `Skipped`, so one function reads and commits a node.
-- A UI Automation focus is unchanged: it joins at its arrival, and its job already reads its ancestry at its turn (`gain_element`, 833 onward).
+- `read_and_commit` (`focus/reading.rs`): in a loop, the ancestry held read now; one ask of the node's `ControlRead` and its ancestors up to that ancestry; `read_no_ancestry` on a failed walk; `met`; the watch pumped when `narrow` is `Kept` and the walk met the committed focus, once per commit tried; then `commit_and_run`, and a stale commit goes round again with the flag reset, as `gain_element` resets `pumped` (`focus.rs`), since the commit that replaced the ancestry has its own watch. `gain_drawn` is `read_and_commit(cx, node, NarrowRule::Kept)` and `Cx::focus_now` calls it with `Skipped`, so one function reads and commits a node.
+- A UI Automation focus joins at its arrival, and its job reads its ancestry at its turn (`gain_element`).
 
-Cost, per MSAA focus, foreground, menu start or focus with object: one round trip more, since the object and its ancestors are two asks where they were one; the object's role and states read twice, once to judge and once to speak, at most two MSAA calls more; `focused_above`'s walk only for an object not focused. All in the outpost of the object's program, as today. A round trip is about 1 to 2 ms, the cost Dickson accepted for a caret pass (2026-12-09); section 13.10 measures it on a window switch.
+Cost, per MSAA focus, foreground, menu start or focus with object: two asks, the object then the object with its ancestors; the object's role and states read twice, once to judge and once to speak, at most two MSAA calls; `focused_above`'s walk only for an object not focused. All in the outpost of the object's program. The judgement at the join calls nothing. A round trip is about 1 to 2 ms, the cost Dickson accepted for a caret pass (2026-12-09); section 13.10 measures it on a window switch.
 
-#### Speech in each sequence this changes
+#### Speech in each sequence
 
-| Sequence | NVDA | Verbatim today | Verbatim after |
-|---|---|---|---|
-| `dialog_in_notepad`, Escape: Notepad's foreground drained, the document's UI Automation focus told after the foreground's object is read | the foreground joins first: speech cut, the title, then "Text editor document", entering below the window | the document's focus joins during the foreground's ancestry read: the title, "Text editor document" cut, the title again | as NVDA |
-| The same, the document's focus told before the drain takes the foreground | the foreground refused as the focus within it; the title as an entered ancestor, then "Text editor document" | the same | the same |
-| The same, the document's focus told while the foreground's object is read | NVDA's narrower race: the title after the document | the same | the same, the window now one object read, as NVDA's |
-| `switching_windows`, Notepad brought to the front, the foreground alone | speech cut, the window's name, then the focus enters below it | the same, the name as the drain read it | the same, the name as read at the job's turn |
-| Startup, the fake focus and the desktop return | the focus with its entered ancestors | the same, the ancestry as read before the join | the same, the ancestry as read at the turn |
-| Verbatim's menu, the menu start | "Verbatim menu" | the same | the same |
+| Sequence | NVDA | Verbatim |
+|---|---|---|
+| `dialog_in_notepad`, Escape: the document's UI Automation focus told after Notepad's foreground has joined | speech cut, the title, then "Text editor document", entering below the window | the same |
+| The same, the document's focus told before the drain takes the foreground | the foreground refused as the focus within it; the title as an entered ancestor, then "Text editor document" | the same |
+| The same, the document's focus told while the foreground's object is read | the title, "Text editor document" cut, the title again | the title as an entered ancestor, then "Text editor document" |
+| A focus in another top-level window told while the foreground's object is read | that focus, then the foreground's title | the same |
+| `switching_windows`, Notepad brought to the front, the foreground alone | speech cut, the window's name, then the focus enters below it | the same |
+| Startup, the fake focus and the desktop return | the focus with its entered ancestors | the same |
+| Verbatim's menu, the menu start | "Verbatim menu" | the same |
 
 #### Facts
 
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
 | A drawn focus's node, from the candidate's read to its job's end | the focus job's `Kind::Drawn`, an `NodeRef` | the drain or the job with an object, once, at the join | `read_and_commit` at the job's turn |
-| The candidate's role and states | a local `Found<CandidateRead>` of the step that judges it | the candidate's ask | `unforced` and the menu start's test in that step; the `QueuedFocus` fields copied once into the last queued focus at the join, as today |
-| The last queued focus | unchanged (section 9) | unchanged; now written before the ancestry is read | unchanged |
+| The candidate's role and states | a local `Found<CandidateRead>` of the step that judges it | the candidate's ask | `unforced` and the menu start's test in that step; the `QueuedFocus` fields copied once into the last queued focus at the join |
+| The last queued focus | the reducer (section 9) | the reducer, as a focus joins, before its ancestry is read | its own methods, each at the moment of deciding; `drops_foreground` before a foreground's read and at its join |
 | The ancestry held, for a drawn focus's walk | the focus record | the commit | `read_and_commit`, inside its loop |
-| Removed: `Drawn.ancestry` and `Drawn.held` | | | |
 
-No fact is held twice: after the build, a grep for `held()` finds the ancestry held read only inside the loops of `read_and_commit` and `gain_element`, and the candidate's read is a local of the step that made it.
+No fact is held twice: a grep for `held()` finds the ancestry held read only inside the loops of `read_and_commit` and `gain_element`, and the candidate's read is a local of the step that made it.
 
 #### Decisions made outside Core's running job
 
-None is added. The drain is the pump job. Its foreground rules judge the last queued focus at its turn; a UI Automation focus that arrives while the object is read is not seen by them, as NVDA's main thread does not see its UI Automation thread's `queueEvent` between 843 and 894. That is NVDA's race, kept by the scope's ruling to match NVDA; the window it leaves is one object read, as NVDA's is one `winEventToNVDAEvent`.
+None. The drain is the pump job, and it alone judges a foreground, in the step that joins it.
 
 #### Mechanisms added to save calls, round trips, wake-ups or time
 
-None. The change adds a round trip, the price of NVDA's order.
+One: the foreground's rules asked before its object's read, which saves that read. A focus told since can only make its answer out of date, so the judgement at the join decides.
 
 #### States
 
@@ -1643,7 +1622,7 @@ None. The change adds a round trip, the price of NVDA's order.
 | `Kind::Drawn(NodeRef)` | a node of a reader that ended before the job's turn | the reader is another process; the turn's ask answers `ReaderEnded`, and the job ends logged as `GaveUp` |
 | `Candidate::Valid` | none: it carries only the node and the queued focus | |
 | `NarrowRule` | none | |
-| `CandidateRead` | a failed role or states read | each is `Result<Option<T>, AppFailure>`: a failed role is no menu, as today; failed states are not focused, so the live walk decides |
+| `CandidateRead` | a failed role or states read | each is `Result<Option<T>, AppFailure>`: a failed role is no menu; failed states are not focused, so the live walk decides |
 
 #### Order
 
@@ -1652,11 +1631,12 @@ None. The change adds a round trip, the price of NVDA's order.
 | The last queued focus is written before any ancestor of a drawn focus is read | `Candidate::Valid` and `Kind::Drawn` hold no ancestry, so no walk is read before the join |
 | A drawn focus's ancestry is judged against the ancestry held at its own turn | `read_and_commit` reads `held()` inside its loop, and `commit` refuses an ancestry another commit replaced (`Ran::Stale`) |
 | The narrow ordering rule runs at most once per commit tried, and again after a stale commit | the loop's local flag, reset at `Ran::Stale`, as in `gain_element` |
+| A foreground joins only if the last queued focus held at its join does not drop it | `try_run` judges and joins in one `Cx::with`, which cannot wait |
 | A judgement of the candidate's states comes from the same step's read | the read is a local of the step and is not kept |
 
 #### Threads
 
-No new thread or resource. The candidate's read and the turn's read are Core's asks, answered by the outpost of the object's program on its worker; the node's COM object stays in that outpost's arena, used, blocked on and dropped there, as today.
+No new thread or resource. The candidate's read and the turn's read are Core's asks, answered by the outpost of the object's program on its worker; the node's COM object stays in that outpost's arena, used, blocked on and dropped there.
 
 #### Lifetimes
 
@@ -1668,25 +1648,26 @@ No new thread or resource. The candidate's read and the turn's read are Core's a
 
 | Failure | Becomes |
 |---|---|
-| The candidate's object read fails | `Refused(Unread(why))`, and the next older candidate is tried, as today |
+| The candidate's object read fails | `Refused(Unread(why))`, and the next older candidate is tried |
 | The live states walk fails | not allowed, `Refused(NotFocused)`, as NVDA's loop ends with no focused object |
 | The turn's walk fails | `read_no_ancestry`'s three arms (section 6.4, step 1) |
-| The turn's object read fails | the ask's failure, `GaveUp`, as `execute`'s today |
+| The turn's object read fails | the ask's failure, `GaveUp` |
+| The foreground is dropped at its join | `Refused(FocusWithin)` or `Refused(SameIds)`, logged on its trace; its node is released, and the next older candidate is tried |
 | The node's reader ended before the turn | `GaveUp(ReaderEnded)`, nothing committed or said: a difference from NVDA, below |
 
 #### A reader that ends before the job's turn
 
-NVDA reads every object in its own process, so a queued focus is always spoken when it runs; Verbatim's node lives in the outpost of the object's program. The sequence: that outpost ends, by a crash, after the drain's object read; the drawn job has joined and written the last queued focus with the object's identity; at its turn its ask answers `ReaderEnded`, and nothing is committed or said. Nothing restores the focus then: `reattach` restores only a committed focus detached on that run, and none was committed; a later foreground of the same window is refused as the focus within it (`drops_foreground`, `Drops::Within`); an MSAA focus with the same ids at child 0 is a repeat of the last queued focus. The focus is said again only when the application raises a focus that is not a repeat, a UI Automation focus included, or the user moves it. No rule is added: the smallest that restores it, reading the object again by its event ids at the program's next outpost, has no NVDA counterpart and serves a crash in the milliseconds between a drain and its job. Today the drain's read is committed and said whatever happens to the outpost after it.
+NVDA reads every object in its own process, so a queued focus is always spoken when it runs; Verbatim's node lives in the outpost of the object's program. The sequence: that outpost ends, by a crash, after the drain's object read; the drawn job has joined and written the last queued focus with the object's identity; at its turn its ask answers `ReaderEnded`, and nothing is committed or said. Nothing restores the focus then: `reattach` restores only a committed focus detached on that run, and none was committed; a later foreground of the same window is refused as the focus within it (`drops_foreground`, `Drops::Within`); an MSAA focus with the same ids at child 0 is a repeat of the last queued focus. The focus is said again only when the application raises a focus that is not a repeat, a UI Automation focus included, or the user moves it. No rule is added: the smallest that restores it, reading the object again by its event ids at the program's next outpost, has no NVDA counterpart and serves a crash in the milliseconds between a drain and its job.
 
-The build records the difference as pending in `docs/parity/focus-events.md`, "A focus whose outpost ended before its turn": NVDA says the focus as it says any, for example "Untitled - Notepad" then "Text editor document"; Verbatim says nothing until the focus moves to a control that is not a repeat.
+The difference is pending in `docs/parity/focus-events.md`, "A focus whose outpost ended before its turn": NVDA says the focus as it says any, for example "Untitled - Notepad" then "Text editor document"; Verbatim says nothing until the focus moves to a control that is not a repeat.
 
 #### Test tools
 
-The rig can answer the candidate's read and the turn's read with objects that disagree, a node in one window and its ancestors in another; the tests build both answers from one window tree through the existing read builders, so they cannot. The rig can tell a UI Automation focus between any two of Core's inputs, which reality does too: the faulty run's timeline shows the document's focus told about 117 ms after Notepad's foreground and spoken 3 ms before the foreground's focus. That order is captured with `verbatim-event-record`, Escape closing Notepad's Open dialog, before the rig test that uses it is accepted, as section 8.3's captures are.
+The rig can answer the candidate's read and the turn's read with objects that disagree, a node in one window and its ancestors in another; the tests build both answers from one window tree through the existing read builders, so they cannot. The rig can tell a UI Automation focus between any two of Core's inputs, which reality does too: `tests/drain/foregrounds.rs` takes its order, a focus told during the foreground's object read and told again after it, from the recording of the run above.
 
 #### Lifecycle states added and removed
 
-Added: `NarrowRule`, an argument of one call, no waiting state. Removed: `Drawn`'s ancestry with its kept `AsOf<Focus, Held>`, a kept fact judged after a wait; `gain_drawn` and `execute` as two functions. No timer, message or waiting state is added.
+No timer, message or waiting state. `NarrowRule` is an argument of one call.
 
 ### 13.3 The MSAA and UI Automation reader rules
 
@@ -1884,7 +1865,7 @@ The foreground steps' cost per window switch (section 6.4: one shell work, a hop
 
 From the rewrite's verification strategy: Core's rig for logic, the reader rules' scripted platform for the rules, the API matrix for what Windows does, and live end-to-end runs against NVDA's live reference for speech. The replay over recordings is a later build, so no replay is marked passing. Each test is first shown failing with its rule removed or broken, as named.
 
-- Section 13.2, rig: the drain's ask for a foreground, an MSAA focus and a menu start holds no ancestors step, which fails on today's code; the last queued focus is the foreground's once its object read answers, and a UI Automation focus told then in its window joins behind it, the two committed in that order and said as the first row of the speech table, shown failing with the walk put back before the join; an MSAA focus not focused is taken only when the live walk finds a focused ancestor, and refused when the walk fails; a drawn focus's walk that reads no ancestry commits by `read_no_ancestry`'s arms at its turn; the narrow ordering rule runs once per commit tried for a drawn focus, again after a stale commit, and never for `focus_now`; a reader ended before the turn ends the job logged. Re-expressed with the walk answered at the job's turn: in `tests/drain.rs`, every test through `answers_object` and `a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone`; in `tests/msaa.rs`, `an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focused`, `the_probe_of_an_msaa_focuss_walk_is_written` and `an_msaa_focuss_ancestors_are_kept_by_their_nodes`, with `an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live` merged into the first, since the walk is always live; and the tests of `tests/startup.rs` and `tests/foreground.rs` that answer a walk. Live: `dialog_in_notepad` on the rewrite, at most 20 runs locally, each step's speech against NVDA's live reference, with the count of runs that repeat the title before and after.
+- Section 13.2, rig: the drain's ask for a foreground, an MSAA focus and a menu start holds no ancestors step, which fails on today's code; the last queued focus is the foreground's once its object read answers, and a UI Automation focus told then in its window joins behind it, the two committed in that order and said as the first row of the speech table, shown failing with the walk put back before the join; an MSAA focus not focused is taken only when the live walk finds a focused ancestor, and refused when the walk fails; a drawn focus's walk that reads no ancestry commits by `read_no_ancestry`'s arms at its turn; the narrow ordering rule runs once per commit tried for a drawn focus, again after a stale commit, and never for `focus_now`; a reader ended before the turn ends the job logged. Re-expressed with the walk answered at the job's turn: in `tests/drain.rs`, every test through `answers_object` and `a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone`; in `tests/msaa.rs`, `an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focused`, `the_probe_of_an_msaa_focuss_walk_is_written` and `an_msaa_focuss_ancestors_are_kept_by_their_nodes`, with `an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live` merged into the first, since the walk is always live; and the tests of `tests/startup.rs` and `tests/foreground.rs` that answer a walk. Live: `dialog_in_notepad` on the rewrite, at most 20 runs locally, each step's speech against NVDA's live reference, with the count of runs that repeat the title. The foreground judged at its join (`tests/drain/foregrounds.rs`): the recorded sequence says the title once and the document once, shown failing with the judgement at the join left out, where it says each twice; and a foreground with no focus told inside it, one with a focus told in another window and one with a focus told after it joined are said as NVDA says them.
 - Section 13.3, scripted platform (`execute/steps_tests/paths.rs`, `values/tests.rs`): a list view item at child 1's parent is the list at child 0, with no `accParent` call, beside `a_focus_on_a_list_at_child_0_is_read_as_its_focused_item`; an empty `accParent` goes on from the window above; the edit under a named combo box, directly and through a window object, has an empty name, and one under an unnamed combo box keeps its own; a simple child has no children; a sibling step is one `accNavigate`; a child window object is its window's object, and a child in another window tree is dropped; a UI Automation sibling that is its window's root changes API; `Multiline` for each class and style; the combo box, suggestion, progress bar (half to even, a range not 0 to 100, no range) and half-pressed rules; the tree item's role and value, and an outline item's integer value dropped. API matrix: `accNavigate` on a list box, a list view and a dialog's client; a multi-line edit's style.
 - Section 13.4, scripted platform: a list view item's index and total; a tree item's level, index and total, and an old tree view whose child id is its item; none elsewhere. API matrix: `LVM_GETITEMCOUNT` and the tree view messages against real windows. Rig: "N of M" and "level 2" said, the level first only when it changed.
 - Section 13.5, rig: `getDialogText`'s rules each at its boundary (an invisible child, a container descended, a focused descendant under a refused descent, the grouping and graphic rules, the label for the next object, a read-only multi-line edit left out), over trees built from a capture of the Open dialog and one of a message box made with `verbatim-event-record`; a dialog with its own description keeps it; the shortcut's split for "Alt+n", "Control+Shift+F1", a sequential shortcut and two shortcuts. Scripted platform: `descend` walks only matching nodes' children. Live: `dialog_in_notepad`'s Control+O step against NVDA's reference.
@@ -1922,4 +1903,6 @@ Each Claude's (2026-12-10), for Dickson to reverse:
 - The hidden-frame marker goes with the old app, not in this build (section 13.7).
 - The end-to-end bound is per reader, the old app's kept until its deletion, and the rewrite's is 40 s, not the 30 s of the agreed scope, since a step's worst holds three chains of asks (section 13.8).
 
-No item of "Who decides" comes up: the work stays in the processes and threads that run it today, the one change to Core's protocol is a field, and every speech change matches NVDA. Should the live runs show Escape's repeated title in the narrower window more often than NVDA's live reference does, the remedy, judging the foreground's rules again as its focus joins, is a difference from NVDA; it is reported with the counts rather than built.
+Dickson's (2026-12-17): a window's title is not said again when the focus inside it is told while the foreground's object is read. The foreground's rules are judged as it joins, a difference from NVDA, which judges them once before it builds the object (section 13.2).
+
+The work stays in the processes and threads that run it, and the one change to Core's protocol is a field.

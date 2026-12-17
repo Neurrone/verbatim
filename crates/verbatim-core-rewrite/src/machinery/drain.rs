@@ -107,6 +107,17 @@ impl Shared {
         }
     }
 
+    /// Whether a foreground with the event ids `ids` stands against the last
+    /// queued focus held now, by the rules of `processForegroundWinEvent`
+    /// (`IAccessibleHandler/__init__.py` 843 to 865).
+    fn foreground_stands(&self, ids: MsaaIds) -> Result<(), Refusal> {
+        match self.core.queue.last_focus.drops_foreground(ids.window, ids) {
+            Some(Drops::Within) => Err(Refusal::FocusWithin),
+            Some(Drops::SameIds) => Err(Refusal::SameIds),
+            None => Ok(()),
+        }
+    }
+
     /// Logs `decision` on the trace of `cause`.
     fn fate(&mut self, cause: Cause, decision: Decision) {
         self.log_of(cause.trace(), decision);
@@ -479,32 +490,42 @@ async fn try_run(
             hung(cx, &heard, &seen, (teller, &mut runs.hung));
             continue;
         }
-        let valid = match candidacy {
+        let tried = match candidacy {
             Candidacy::Foreground => foreground(cx, &heard, &seen).await,
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
-        match valid {
-            Candidate::Valid(node, queued) => {
-                let cause = heard.cause();
-                cx.queued_event(Drained::Focus {
+        let valid = match tried {
+            Candidate::Valid(node, queued) => cx.with(true, |shared| {
+                // A UI Automation focus told while the foreground's object
+                // was read is the last queued focus by now, and says the
+                // window's title itself, where NVDA says it twice
+                // (`docs/parity/focus-events.md`, "A focus told while its
+                // window's foreground is read").
+                if let Candidacy::Foreground = candidacy {
+                    shared.foreground_stands(heard.tell().ids)?;
+                }
+                shared.drained(Drained::Focus {
                     job: focus::Job::drawn(node),
                     queued,
-                    cause,
+                    cause: heard.cause(),
                 });
-            }
+                Ok(())
+            }),
             Candidate::Repeat => {
                 cx.with(false, |shared| shared.fate(heard.cause(), Decision::Repeat));
+                Ok(())
             }
-            Candidate::Refused(why) => {
-                let past = cx.now() >= after(start, HANDLING_DEADLINE);
-                if past && why == Refusal::Unread(NotRead::Unanswered(Unanswered::NotResponding)) {
-                    runs.due = true;
-                }
-                cx.with(false, |shared| {
-                    shared.fate(heard.cause(), Decision::Refused(why));
-                });
-                continue;
+            Candidate::Refused(why) => Err(why),
+        };
+        if let Err(why) = valid {
+            let past = cx.now() >= after(start, HANDLING_DEADLINE);
+            if past && why == Refusal::Unread(NotRead::Unanswered(Unanswered::NotResponding)) {
+                runs.due = true;
             }
+            cx.with(false, |shared| {
+                shared.fate(heard.cause(), Decision::Refused(why));
+            });
+            continue;
         }
         runs.valid = true;
         cx.with(false, |shared| {
@@ -535,7 +556,8 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
 
 /// NVDA's `processForegroundWinEvent` (`IAccessibleHandler/__init__.py`
 /// 816 to 895): the window in front, the last queued focus's rules, then
-/// the object read with no tests.
+/// the object read with no tests. The rules are asked here to save that
+/// read, and decide again as the foreground joins ([`try_run`]).
 // TODO(port): the Java rule (867 to 878), with the Java access bridge.
 async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     let ids = heard.tell().ids;
@@ -543,17 +565,8 @@ async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     if front != Some(ids.window) {
         return Candidate::Refused(Refusal::NotInFront);
     }
-    let drops = cx.with(false, |shared| {
-        shared
-            .core
-            .queue
-            .last_focus
-            .drops_foreground(ids.window, ids)
-    });
-    match drops {
-        Some(Drops::Within) => return Candidate::Refused(Refusal::FocusWithin),
-        Some(Drops::SameIds) => return Candidate::Refused(Refusal::SameIds),
-        None => {}
+    if let Err(why) = cx.with(false, |shared| shared.foreground_stands(ids)) {
+        return Candidate::Refused(why);
     }
     let told = (ids, Some(&*seen.facts), seen.thing());
     focus::candidate(cx, told, Tests::Forced, Redirect::No).await

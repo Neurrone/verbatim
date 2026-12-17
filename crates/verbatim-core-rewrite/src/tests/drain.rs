@@ -1,9 +1,11 @@
 //! NVDA's pump as Core's: when a pump runs, and the drain of the MSAA
 //! events it sorts (`docs/design/jobs-and-pump.md`, "Tests", and
 //! `docs/design/live-focus.md`, section 6.8). Each test asserts the commits
-//! and each event's fate as logged on its own trace, never speech.
+//! and each event's fate as logged on its own trace, never speech, but in
+//! `foregrounds`, whose rule is what is said.
 
 mod carets;
+mod foregrounds;
 mod refusals;
 
 use std::time::Duration;

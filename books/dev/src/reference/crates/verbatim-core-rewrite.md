@@ -342,6 +342,12 @@ an ancestry read before. The pump, the commit, the cut and the lists are the
 UI Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
 `gain_element` does.
 
+A foreground joins the same way, its object read with no tests, but only if
+`LastQueuedFocus::drops_foreground` does not drop it in the step that joins
+it: a UI Automation focus told inside the window during that read has joined
+by then, and says the window's title itself
+([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md)).
+
 `Cx::focus_now(node)` is the executed focus: it runs the same
 `read_and_commit` with `NarrowRule::Skipped`, committing the node and running
 its lists inside the calling job, with neither the acceptance nor the repeat
