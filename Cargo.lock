@@ -2049,8 +2049,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "tracing",
- "tracing-subscriber",
  "verbatim-audio",
  "verbatim-audio-wasapi",
  "verbatim-config",
@@ -2071,6 +2069,7 @@ dependencies = [
  "verbatim-synth-capture",
  "verbatim-synth-hosted",
  "verbatim-test-console",
+ "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-win32",
  "verbatim-windows-calls",
@@ -2179,7 +2178,6 @@ dependencies = [
  "cxx-build",
  "hound",
  "sha2",
- "tracing",
  "verbatim-audio",
  "verbatim-config",
  "verbatim-i18n",
@@ -2187,6 +2185,7 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-speech",
+ "verbatim-test-log",
  "verbatim-test-temp",
  "windows",
  "workspace-hack",
@@ -2374,10 +2373,10 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "tracing",
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
+ "verbatim-test-log",
  "verbatim-text",
  "verbatim-window-classes",
  "verbatim-windows-calls",
@@ -2590,6 +2589,15 @@ name = "verbatim-test-console"
 version = "0.1.0"
 dependencies = [
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-test-log"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "verbatim-log",
  "workspace-hack",
 ]
 

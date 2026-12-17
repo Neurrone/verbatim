@@ -20,7 +20,8 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::calls_tests::{IN_EDIT, Reader, place};
 use crate::platform::{CallError, Value};
-use crate::scripted::{Script, el, logged};
+use crate::scripted::{Script, el};
+use verbatim_test_log::{kinds, logged};
 
 /// A caret read of the focus, counting the characters before it.
 fn caret() -> Op {
@@ -107,7 +108,7 @@ fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
         "the step read by calls: {outcomes:?}"
     );
     assert!(
-        lines.contains(&verbatim_log::LineKind::UiaClassicFallback),
+        kinds(&lines).contains(&verbatim_log::LineKind::UiaClassicFallback),
         "the fallback is logged: {lines:?}"
     );
     // The window is read by calls with no program sent: none fails again.
@@ -126,7 +127,7 @@ fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
         "{outcomes:?}"
     );
     assert!(
-        !lines.contains(&verbatim_log::LineKind::UiaClassicFallback),
+        !kinds(&lines).contains(&verbatim_log::LineKind::UiaClassicFallback),
         "no program was sent, so none fell back: {lines:?}"
     );
 }
@@ -240,10 +241,10 @@ fn caret_by_calls(script: &mut Script) {
 }
 
 /// How many of `lines` are a program's fallback.
-fn fallbacks(lines: &[verbatim_log::LineKind]) -> usize {
+fn fallbacks(lines: &[verbatim_test_log::Line]) -> usize {
     lines
         .iter()
-        .filter(|kind| **kind == verbatim_log::LineKind::UiaClassicFallback)
+        .filter(|line| line.kind == verbatim_log::LineKind::UiaClassicFallback)
         .count()
 }
 

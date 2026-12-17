@@ -24,7 +24,7 @@ verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-tracing.workspace = true
+verbatim-test-log.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 serde_json.workspace = true
 

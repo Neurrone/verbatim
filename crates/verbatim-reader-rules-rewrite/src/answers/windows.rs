@@ -243,18 +243,19 @@ pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, 
 pub use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
 use verbatim_windows_calls::api::uia::{Probed, probed};
 
-/// What a probe of a window says of its provider.
+/// What a probe of `window` says of its provider.
 ///
 /// # Errors
 ///
 /// [`CallError::Gone`] for a window gone.
-pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
+pub fn provider(window: WindowHandle, raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
     Ok(match probed(raw) {
         Probed::Provider => ProviderAnswer::Provider,
         Probed::Answered(_) => ProviderAnswer::NoProvider,
         Probed::TimedOut => {
             log::handled!(
                 Category::Uia,
+                window = window.get(),
                 "the provider probe timed out; it answers timed out"
             );
             ProviderAnswer::TimedOut
@@ -262,6 +263,7 @@ pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
         Probed::Failed(code) => {
             log::handled!(
                 Category::Uia,
+                window = window.get(),
                 code,
                 "the provider probe failed; it answers failed"
             );
@@ -544,6 +546,7 @@ mod tests {
     use verbatim_windows_calls::object::ObjectId;
 
     use super::*;
+    use verbatim_test_log::{kinds, logged};
 
     /// A process API scripted with one process's answers.
     #[derive(Debug)]
@@ -712,6 +715,7 @@ mod tests {
 
     #[test]
     fn a_probe_is_a_provider_only_by_its_answer_and_gone_tells_nothing() {
+        let provider = |raw| provider(WindowHandle::of::<30>(), raw);
         assert_eq!(
             provider(ProbeRaw::Answered(PROVIDER_ANSWER)),
             Ok(ProviderAnswer::Provider)
@@ -730,6 +734,25 @@ mod tests {
             provider(ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE)),
             Err(CallError::Gone(GoneBy::Check))
         );
+    }
+
+    /// A probe that timed out or failed is logged with its window's handle,
+    /// and a failure with its code.
+    #[test]
+    fn a_probe_that_failed_is_logged_with_its_window() {
+        for (code, fields) in [
+            (ERROR_TIMEOUT, vec![("window", "30")]),
+            (5, vec![("window", "30"), ("code", "5")]),
+        ] {
+            let (_, lines) = logged(|| provider(WindowHandle::of::<30>(), ProbeRaw::Failed(code)));
+            assert_eq!(kinds(&lines), [log::LineKind::DebugWarning]);
+            let written: Vec<_> = lines
+                .iter()
+                .flat_map(|line| &line.fields)
+                .map(|(name, value)| (*name, value.as_str()))
+                .collect();
+            assert_eq!(written, fields);
+        }
     }
 
     /// Answers scripted by call, each once; a call with none is a miss.

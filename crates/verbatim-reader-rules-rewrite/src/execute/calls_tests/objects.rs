@@ -13,9 +13,10 @@ use super::{
     replaces_tree, tree, values,
 };
 use crate::platform::{CallError, Field, GoneBy, Value};
-use crate::scripted::{el, logged, scripted};
+use crate::scripted::{el, scripted};
 use crate::values::cache_for;
 use crate::worker::Outcome;
+use verbatim_test_log::{kinds, logged};
 
 /// Each node is sent under a reference of its object's API, read off the
 /// object the reader keeps, so Core never asks which: a kept window's own
@@ -208,7 +209,7 @@ fn a_failed_property_is_sent_failed_and_logged_once() {
         format!("{:?}", read.values),
         r#"PropertyReads([PropertyRead { id: Name, value: Err(TimedOut) }, PropertyRead { id: Description, value: Ok(Some(Text("ripe"))) }])"#
     );
-    assert_eq!(lines, [verbatim_log::LineKind::DebugWarning]);
+    assert_eq!(kinds(&lines), [verbatim_log::LineKind::DebugWarning]);
 }
 
 /// A gone object fails the whole read as not there, logging nothing; a

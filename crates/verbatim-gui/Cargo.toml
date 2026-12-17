@@ -20,7 +20,7 @@ verbatim-speech.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-tracing.workspace = true
+verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
 hound.workspace = true
 

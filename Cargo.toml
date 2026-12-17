@@ -97,6 +97,7 @@ verbatim-windows-calls = { path = "crates/verbatim-windows-calls" }
 verbatim-text = { path = "crates/verbatim-text" }
 verbatim-term-sim = { path = "crates/verbatim-term-sim" }
 verbatim-test-console = { path = "crates/verbatim-test-console" }
+verbatim-test-log = { path = "crates/verbatim-test-log" }
 verbatim-test-temp = { path = "crates/verbatim-test-temp" }
 verbatim-outpost-logic-rewrite = { path = "crates/verbatim-outpost-logic-rewrite" }
 verbatim-process = { path = "crates/verbatim-process" }

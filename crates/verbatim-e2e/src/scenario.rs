@@ -221,16 +221,14 @@ pub fn is_audible() -> bool {
     std::env::var(AUDIBLE_ENV).is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
-/// Environment variable naming a log filter for the Verbatim a
-/// scenario launches, in `RUST_LOG`'s syntax: [`Scenario::launch`] passes
-/// it to Verbatim as `RUST_LOG`, which its outposts inherit, so a run can
-/// log what it does not by default (a category's routine detail, such as
-/// `warn,verbatim=debug,verbatim::uia=trace`; the category alone writes
-/// nothing else). Unset, Verbatim logs at its reader's level ([`Images`]).
-/// The lines a run is judged by, defects and UI Automation fallbacks, are
-/// added to it, so one that turns them off is overridden and an empty one
-/// writes them alone.
-pub const RUST_LOG_ENV: &str = "VERBATIM_E2E_RUST_LOG";
+/// Environment variable naming the lines the Verbatim a scenario launches
+/// logs, a [`verbatim_log::Selection`]: a level as `settings.toml` names it,
+/// and after `debug` the categories whose routine detail is switched on, such
+/// as `debug,uia,speech`. [`Scenario::launch`] makes Verbatim's `RUST_LOG`
+/// from it, whatever this process's own holds. Unset, Verbatim logs at its
+/// reader's level ([`Images`]). Any other value fails the launch. The lines a
+/// run is judged by, defects and UI Automation fallbacks, are always added.
+pub const LOG_ENV: &str = "VERBATIM_E2E_LOG";
 
 /// One application a scenario launched, for cleanup.
 struct Launched {

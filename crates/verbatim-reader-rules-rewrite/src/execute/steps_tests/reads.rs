@@ -7,7 +7,7 @@ use super::{
 use crate::arena::Names;
 use crate::platform::{Ancestor, Condition, TextLength};
 use crate::platform::{CallError, Value};
-use crate::scripted::{el, logged, most};
+use crate::scripted::{el, most};
 use crate::values::uia::{CULTURE, NATIVE_WINDOW};
 use crate::worker::{Job, Opening, Outcome, OutpostJob};
 use verbatim_model::WindowHandle;
@@ -28,6 +28,7 @@ use verbatim_protocol::peer::{
     CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, ReaderNodeRef, ReaderRef, TextNodeRef,
     Time,
 };
+use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
 use verbatim_windows_calls::object::ObjectId;
@@ -101,7 +102,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
 
 /// The focus's text summary, a selection of `selected`, as the reader
 /// asked for it answers, with what it logged.
-fn selection_summary(selected: &str) -> (Vec<StepOutcome>, Vec<verbatim_log::LineKind>) {
+fn selection_summary(selected: &str) -> (Vec<StepOutcome>, Vec<verbatim_test_log::Line>) {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[NATIVE_WINDOW, UiaPropertyId(30040)]);
@@ -162,7 +163,7 @@ fn a_selection_too_large_for_one_message_fails_its_read_logged() {
         verbatim_log::LineKind::DebugWarning,
         verbatim_log::LineKind::DebugWarning,
     ];
-    assert_eq!(lines, logged);
+    assert_eq!(kinds(&lines), logged);
 }
 
 /// The program's focus is read through UI Automation whatever its

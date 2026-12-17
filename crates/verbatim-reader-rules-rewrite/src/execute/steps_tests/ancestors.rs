@@ -9,7 +9,7 @@ use super::{
 };
 use crate::platform::{Ancestor, Condition, Field};
 use crate::platform::{CallError, Value};
-use crate::scripted::{Script, el, logged};
+use crate::scripted::{Script, el};
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_model::property::PropertyId;
@@ -24,6 +24,7 @@ use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd as WalkEnd,
 };
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, TextNodeRef, Time};
+use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
@@ -58,7 +59,7 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
         panic!("{outcomes:?}");
     };
     assert_eq!(format!("{walked:?}"), "Failed(Call(TimedOut))");
-    assert_eq!(lines, [verbatim_log::LineKind::DebugWarning]);
+    assert_eq!(kinds(&lines), [verbatim_log::LineKind::DebugWarning]);
 }
 
 /// A read of the focus with its ancestors: the document's name and role,

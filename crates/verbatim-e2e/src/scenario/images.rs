@@ -27,8 +27,7 @@ pub struct Images {
     pub(super) own_windows: &'static str,
     /// Its packages, built beside [`SHARED_PACKAGES`].
     pub packages: &'static [&'static str],
-    /// The level it logs at unless [`RUST_LOG_ENV`](super::RUST_LOG_ENV) says
-    /// otherwise.
+    /// The level it logs at unless [`LOG_ENV`](super::LOG_ENV) says otherwise.
     pub(super) level: Level,
     /// How long a wait for its speech or its idle report may last: a bound
     /// on a hang, chosen by the reader (`docs/design/live-focus.md`,

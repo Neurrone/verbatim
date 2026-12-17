@@ -30,7 +30,7 @@ the same five figures, split into the hop itself
 and the work on each side; and wake-ups and processor time for every
 workload, with the top wakers and readying stacks across all threads, not
 only the path to speech. User-cost measurements trace at the `info` level,
-with `VERBATIM_E2E_RUST_LOG=warn,verbatim=info`, and on default-mode workloads. Compare with the earlier figures recorded in the design
+with `VERBATIM_E2E_LOG=info`, and on default-mode workloads. Compare with the earlier figures recorded in the design
 records rather than rebuilding old commits, except where no earlier
 figure exists. No per-process energy estimates: they are impractical.
 
@@ -97,7 +97,7 @@ File Explorer clears it. A scenario's length is in its log
 (`finished in`).
 
 A measurement of what a user pays traces at the `info` level, as a
-user runs Verbatim: set `VERBATIM_E2E_RUST_LOG=warn,verbatim=info`, since
+user runs Verbatim: set `VERBATIM_E2E_LOG=info`, since
 the suite's own level also logs each gesture and utterance, whose cost
 would be measured too.
 

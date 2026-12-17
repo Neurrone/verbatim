@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use verbatim_log::LineKind;
+use verbatim_test_log::{Line, logged};
 
 use crate::gui_core::{
     Act, ModalPhase, exit_chosen, exit_only_chosen, log_native_modal, native_modal_returned,
@@ -13,57 +14,32 @@ use crate::lifecycle::OpenSettings;
 use crate::lifecycle::{Exit, Frame};
 use crate::*;
 
-/// Keeps each event logged while it is the thread's subscriber, as its
-/// message and fields, `name=value`, in order, a defect's after
-/// `defect: `.
-#[derive(Default)]
-struct Lines(std::sync::Mutex<Vec<String>>);
-
-/// One event's message and fields.
-struct Line(String);
-
-impl tracing::field::Visit for Line {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            self.0.insert_str(0, &format!("{value:?}"));
-        } else {
-            let _ = write!(self.0, " {}={value:?}", field.name());
+/// `lines`, each as its message and its fields, `name=value`, in order, a
+/// defect's after `defect: `.
+fn written(lines: &[Line]) -> Vec<String> {
+    let text = |line: &Line| {
+        let mut text = line.message.clone();
+        for (name, value) in &line.fields {
+            let _ = write!(text, " {name}={value}");
         }
-    }
-}
-
-impl tracing::Subscriber for Lines {
-    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-        true
-    }
-    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(1)
-    }
-    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-    fn event(&self, event: &tracing::Event<'_>) {
-        let mut line = Line(String::new());
-        event.record(&mut line);
-        if LineKind::of(event.metadata()).0 == LineKind::Defect {
-            line.0.insert_str(0, "defect: ");
+        if line.kind == LineKind::Defect {
+            text.insert_str(0, "defect: ");
         }
-        self.0.lock().expect("the lines").push(line.0);
-    }
-    fn enter(&self, _: &tracing::span::Id) {}
-    fn exit(&self, _: &tracing::span::Id) {}
+        text
+    };
+    lines.iter().map(text).collect()
 }
 
 /// The box about to show is logged with its title, and its return with
 /// the time it took, into Verbatim's log.
 #[test]
 fn native_modal_logs_the_title_and_the_time() {
-    let lines = std::sync::Arc::new(Lines::default());
-    tracing::subscriber::with_default(std::sync::Arc::clone(&lines), || {
+    let ((), lines) = logged(|| {
         log_native_modal("Remove Theme", ModalPhase::Shown);
         log_native_modal("Remove Theme", ModalPhase::Returned { after_ms: 5_168 });
     });
     assert_eq!(
-        *lines.0.lock().expect("the lines"),
+        written(&lines),
         [
             "a native message box is about to show title=\"Remove Theme\"",
             "a native message box returned title=\"Remove Theme\" returned_after_ms=5168",
@@ -182,13 +158,12 @@ fn a_blocked_exit_under_the_exit_only_menu_is_a_defect() {
     let lifecycle = Lifecycle::new();
     let _shown = lifecycle.message_box_shown();
     let quits = std::cell::Cell::new(0);
-    let lines = std::sync::Arc::new(Lines::default());
-    tracing::subscriber::with_default(std::sync::Arc::clone(&lines), || {
+    let ((), lines) = logged(|| {
         exit_only_chosen(lifecycle.request_exit(), &|| quits.set(quits.get() + 1));
     });
     assert_eq!(quits.get(), 0);
     assert_eq!(
-        *lines.0.lock().expect("the lines"),
+        written(&lines),
         ["defect: Exit was refused under a modal box in a GUI that shows none"]
     );
 }

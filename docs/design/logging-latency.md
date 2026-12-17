@@ -47,7 +47,7 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 |---|---|---|
 | `RUST_LOG` | `verbatim-app/src/main.rs` 648 to 670; `verbatim-agent/src/main.rs` 85 | read by the one setup in every rewrite process (section 3.2); the agent is test tooling and keeps its own |
 | `settings.toml`'s `log_filter` | Core only | `log_level`, one of five levels (section 3.2), its filter handed to every child |
-| `VERBATIM_E2E_RUST_LOG` and `DEFAULT_RUST_LOG` | `RUST_LOG_ENV` and `DEFAULT_RUST_LOG` in `verbatim-e2e/src/scenario.rs` | `VERBATIM_E2E_RUST_LOG` kept; the default is the `input_output` level's filter (section 3.6) |
+| The suite's filter and its default | `verbatim-e2e/src/scenario.rs` | `VERBATIM_E2E_LOG`, a level or `debug` with categories, since a free filter could hide a line a run is judged by; the default is the `input_output` level's filter (section 3.6) |
 | `VERBATIM_CLOCK_OFFSET_US` | `verbatim-process/src/clock.rs` 28 | kept: the guardian hands it on first (guardian.md, section 1) |
 | The ledger's calls: `key_pressed`, `event_observed`, `event_received(EventTiming)`, `reduced`, `speech_requested` | `verbatim-app/src/latency.rs` | one call, `said(utterance, Path)`, with the whole event side (section 4); the old rule that freezes "the message the speech came from" goes, since the path is made by the job that said it |
 | `LastKey`, the hook's last key, in an `AtomicU64`: Unix-epoch microseconds on the run's clock shifted left one bit, the low bit "typed", zero before the first key | `verbatim-input-windows/src/ports.rs` 47 to 75 | kept as the hook thread's one value, unchanged in format; its read parsed into a type whose "no key yet" is a variant (section 4.4) |
@@ -160,7 +160,7 @@ The panic hook writes one line itself, straight to standard error with one block
 
 ### 3.6 What the harness does with logs
 
-- It runs a scenario at `input_output`, the filter taken from `Level`, so a run's log keeps its gestures, its spoken text and its latency lines. `VERBATIM_E2E_RUST_LOG` names another filter. The lines it judges, defects and fallbacks, are added to either (`with_judged`), so no filter hides them, and a malformed one fails the launch.
+- It runs a scenario at `input_output`, the filter taken from `Level`, so a run's log keeps its gestures, its spoken text and its latency lines. `VERBATIM_E2E_LOG` names another level, or `debug` with categories, parsed as a `Selection`; any other value fails the launch. The lines it judges, defects and fallbacks, are added to either (`Selection::filter_with_judged`), so no value hides them.
 - It collects the guardian's `stderr.log` and every file of `logs\<guardian pid>\`, and fails the run on every defect and panic line, and on every fallback line of a child's log.
 - It also fails the run on a defect, an error, a warning or an information line that holds the run's own random text, which names its documents and windows (`artifacts::content_lines`).
 - A failed step's report shows the lines of its trace, by the id in their brackets (`artifacts::failure_lines`). Core's lines carry it; a reader's will once the trace id comes from its span (section 3.7).

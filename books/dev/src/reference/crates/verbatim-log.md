@@ -45,7 +45,8 @@ each is always about the same one.
 Clippy's `disallowed_macros` refuses `tracing`'s own level macros in every
 crate. The limit: `tracing::event!` is not refused, since Clippy would report
 it through these calls too and no `allow` reaches inside them. Only this
-crate and `verbatim-process` depend on `tracing` outside tests.
+crate and `verbatim-process` depend on `tracing` outside tests, which take
+their lines with [verbatim-test-log](verbatim-test-log.md).
 
 ## The types
 
@@ -54,6 +55,12 @@ crate and `verbatim-process` depend on `tracing` outside tests.
   `level.rs`'s tests.
 - `LevelSetting` — the setting as it was given: `Known(Level)`, or
   `Unknown(String)`, text that names no level.
+- `Selection` — the lines a person asked for, parsed once from a level's name
+  or `debug` with categories (`debug,uia,speech`); its variants hold no
+  categories at another level. `filter()` is its text for `RUST_LOG`, and
+  `filter_with_judged()` adds the lines the end-to-end harness judges, which
+  it launches with. `NoSelection` is why a text is none, and says what would
+  be.
 - `Category` — what a line is about, declared once by `categories!` in
   `lib.rs`. `word()` is its word in a line. Its routine detail is switched on
   by adding `verbatim::<word>=trace` to a level's filter in `RUST_LOG`, such as
@@ -61,9 +68,7 @@ crate and `verbatim-process` depend on `tracing` outside tests.
   lines and no others.
 - `LineKind` — what a line says happened, one for each kind of call; `word()`
   is its word in a line, `LineKind::of(metadata)` reads an event's, and
-  `judged()` says whether the harness fails a run on one. `with_judged(filter)`
-  is a filter with those lines written whatever it says, which the harness
-  launches with.
+  `judged()` says whether the harness fails a run on one.
 - `Head` and `Line` — the form of a line, written by `Head`'s `Display` and
   read back by `Line::parse`, which the end-to-end harness judges logs with.
   A panic's line is no call's and is not parsed.

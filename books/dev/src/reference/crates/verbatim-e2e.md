@@ -131,12 +131,12 @@ cleanup step that fails too is appended to the original error
 (`with_cleanup`), which keeps its cause and what it carries for the
 artifacts.
 
-Verbatim is launched with `RUST_LOG` set from `RUST_LOG_ENV`
-(`VERBATIM_E2E_RUST_LOG`), or the filter of `Images::level`,
-`input_output`, when it is unset. `launch_filter` adds the lines a run is
-judged by, defects and UI Automation fallbacks, to either
-(`verbatim_log::with_judged`), and refuses a malformed one; the tooling
-guide lists the filter and what it logs.
+Verbatim is launched with a `RUST_LOG` that `launch_filter` makes from
+`LOG_ENV` (`VERBATIM_E2E_LOG`), parsed as a `verbatim_log::Selection`, or from
+`Images::level`, `input_output`, when it is unset. The lines a run is judged
+by, defects and UI Automation fallbacks, are always added
+(`filter_with_judged`), and a value that is no selection fails the launch; the
+tooling guide lists what it takes.
 
 Every scenario then starts by asserting the startup speech exactly
 (`registry::startup_speech`): the start sound (Verbatim speaks no start

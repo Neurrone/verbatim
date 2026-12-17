@@ -41,9 +41,8 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # Tests read and make processes, pipes and events to check the shell against.
 verbatim-process.workspace = true
 verbatim-win32.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true
 verbatim-test-console.workspace = true
+verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }

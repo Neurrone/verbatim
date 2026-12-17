@@ -16,7 +16,6 @@
 //! same as another is its own; and the gate refuses once a
 //! test scripts a refused call.
 
-mod logged;
 mod msaa;
 mod uia;
 mod windows;
@@ -45,8 +44,6 @@ use crate::platform::{
     Call as Answer, CallError, Condition, GoneBy, MsaaObject, Platform, ReadsBy, Runs, TextLength,
     Value,
 };
-
-pub(crate) use logged::logged;
 
 thread_local! {
     /// The names a test's thread has used, in order: each name's id is its

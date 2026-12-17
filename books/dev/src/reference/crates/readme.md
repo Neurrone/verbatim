@@ -30,6 +30,8 @@ deleted.
   says which reader objects it names.
 - [verbatim-log](verbatim-log.md) — the one way to log: the levels, the
   categories, the calls and the form of a line.
+- [verbatim-test-log](verbatim-test-log.md) — the log lines a test's code
+  writes; a dev-dependency only.
 - [verbatim-model](verbatim-model.md) — the normalized tree, event, and
   identity vocabulary every other crate speaks.
 - [verbatim-window-classes](verbatim-window-classes.md) — NVDA's

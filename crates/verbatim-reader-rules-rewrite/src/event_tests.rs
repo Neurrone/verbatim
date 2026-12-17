@@ -147,15 +147,18 @@ fn a_states_change_is_told_with_the_states_read_from_the_cache() {
 /// followed list, logged as one, and not read; each of the list has one.
 #[test]
 fn a_followed_property_is_one_ui_automation_reads() {
-    let ((), lines) = crate::scripted::logged(|| {
+    let ((), lines) = verbatim_test_log::logged(|| {
         for (_, property) in super::FOLLOWED.iter().copied() {
             assert!(super::uia_property(property).is_some(), "{property:?}");
         }
     });
     assert_eq!(lines, []);
-    let (read, lines) = crate::scripted::logged(|| super::uia_property(PropertyId::ChildCount));
+    let (read, lines) = verbatim_test_log::logged(|| super::uia_property(PropertyId::ChildCount));
     assert_eq!(read, None);
-    assert_eq!(lines, [verbatim_log::LineKind::Defect]);
+    assert_eq!(
+        verbatim_test_log::kinds(&lines),
+        [verbatim_log::LineKind::Defect]
+    );
 }
 
 /// Every event's cache request holds its sender's runtime id and process.

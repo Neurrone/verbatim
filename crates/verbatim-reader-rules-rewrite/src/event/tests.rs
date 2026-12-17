@@ -6,6 +6,7 @@ use verbatim_log::LineKind;
 use verbatim_model::Pid;
 use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyReads, Time, UiaEvent};
+use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -13,7 +14,7 @@ use super::check::has_focus;
 use super::{About, CheckedEvent, EventCheck, Said};
 use crate::arena::Names;
 use crate::platform::{Access, CallError, Condition, GoneBy, UnopenedElement, Value};
-use crate::scripted::{Apis, MayBlock, el, logged, scripted};
+use crate::scripted::{Apis, MayBlock, el, scripted};
 use crate::values::uia;
 
 /// The check of a focus on "sender", which is no window, whose walk up
@@ -77,16 +78,16 @@ fn a_failed_walk_to_the_events_window_is_sent_with_why() {
     let timed_out = || Err(CallError::Failed(AppFailure::TimedOut));
     let (found, lines) = logged(|| checked(false, timed_out()));
     assert_eq!(format!("{:?}", found.window), "Err(Failed(TimedOut))");
-    assert_eq!(lines, [LineKind::DebugWarning]);
+    assert_eq!(kinds(&lines), [LineKind::DebugWarning]);
     let (found, lines) = logged(|| checked(false, Err(CallError::Refused)));
     assert_eq!(format!("{:?}", found.window), "Err(Defect)");
-    assert_eq!(lines, [LineKind::Defect]);
+    assert_eq!(kinds(&lines), [LineKind::Defect]);
     let (found, lines) = logged(|| checked(true, timed_out()));
     assert_eq!(format!("{:?}", found.window), "Ok(None)");
-    assert_eq!(lines, [LineKind::DebugWarning]);
+    assert_eq!(kinds(&lines), [LineKind::DebugWarning]);
     let (found, lines) = logged(|| checked(false, Ok(None)));
     assert_eq!(format!("{:?}", found.window), "Ok(None)");
-    assert_eq!(lines, []);
+    assert_eq!(kinds(&lines), []);
 }
 
 /// The check of a focus on "sender", cached with `cached`, in Notepad's
@@ -336,7 +337,7 @@ fn a_keyboard_focus_read_with_no_answer_says_why() {
         }
         let (focused, lines) = logged(|| has_focus(&mut script, &el("sender")));
         assert_eq!(focused, expected);
-        assert_eq!(lines, expected_lines, "{expected:?}");
+        assert_eq!(kinds(&lines), expected_lines, "{expected:?}");
         assert!(script.world().done(), "{script:?}");
     }
 }

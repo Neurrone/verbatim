@@ -429,16 +429,13 @@ fn an_ended_child_exits_as_ended_by_core() {
 /// one, its resources then released, rather than leaving it running.
 #[test]
 fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
-    use tracing_subscriber::layer::SubscriberExt;
     let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
     let child = generation(1);
     let (open, pid) = launch(&mut shell, child, ChildKind::Listener);
-    let defects = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let subscriber = tracing_subscriber::registry().with(Defects(std::sync::Arc::clone(&defects)));
-    tracing::subscriber::with_default(subscriber, || drop(open));
+    let ((), lines) = verbatim_test_log::logged(|| drop(open));
     assert_eq!(
-        defects.load(std::sync::atomic::Ordering::Relaxed),
-        1,
+        verbatim_test_log::kinds(&lines),
+        [verbatim_log::LineKind::Defect],
         "the drop is logged as a defect"
     );
     assert_eq!(exited(&mut shell, child), ChildEnd::EndedByCore);
@@ -447,17 +444,6 @@ fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
         "{pid:?} is ended"
     );
     assert!(!shell.holds(child), "its resources are released");
-}
-
-/// Counts the events logged as a defect.
-struct Defects(std::sync::Arc<std::sync::atomic::AtomicUsize>);
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
-    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        if verbatim_log::LineKind::of(event.metadata()).0 == verbatim_log::LineKind::Defect {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
 }
 
 /// A request whose window is hung is refused at once and never written:

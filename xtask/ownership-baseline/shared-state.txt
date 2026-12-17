@@ -140,6 +140,10 @@ crates/verbatim-speech/src/manager/synth.rs 1
 crates/verbatim-speech/src/theme.rs 1
 crates/verbatim-synth-espeak/src/lib.rs 1
 crates/verbatim-synth-host/src/lib.rs 3
+# reason: ANOTHER is a second subscriber that only has to exist, and Lines
+# holds a closure's lines for the one thread that runs it: a subscriber must
+# be `Sync`, and `tracing` calls it by shared reference.
+crates/verbatim-test-log/src/lib.rs 2
 # reason: NEXT numbers a process's test folders, so that no name is used twice: the
 # tests that take a number share nothing but the process, so nothing could
 # hand the count from one to the next.

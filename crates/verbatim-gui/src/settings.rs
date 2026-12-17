@@ -685,30 +685,6 @@ mod tests {
         );
     }
 
-    /// Keeps the kind of every event logged while it is the thread's
-    /// subscriber.
-    #[derive(Default)]
-    struct Kinds(Mutex<Vec<verbatim_log::LineKind>>);
-
-    impl tracing::Subscriber for Kinds {
-        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-            true
-        }
-        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-            tracing::span::Id::from_u64(1)
-        }
-        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-        fn event(&self, event: &tracing::Event<'_>) {
-            self.0
-                .lock()
-                .unwrap()
-                .push(verbatim_log::LineKind::of(event.metadata()).0);
-        }
-        fn enter(&self, _: &tracing::span::Id) {}
-        fn exit(&self, _: &tracing::span::Id) {}
-    }
-
     /// A driver value that does not fit its setting is Verbatim's own
     /// defect, every driver being Verbatim's: it is logged where the
     /// end-to-end suite fails a run on it. A label with no message was
@@ -721,10 +697,11 @@ mod tests {
             label_key: "setting-no-such-label".into(),
             options: vec![("hazel".into(), "Microsoft Hazel".into())],
         });
-        let kinds = std::sync::Arc::new(Kinds::default());
-        tracing::subscriber::with_default(std::sync::Arc::clone(&kinds), || {
-            control(&setting, Some(&SettingValue::Number(3)));
-        });
-        assert_eq!(*kinds.0.lock().unwrap(), [verbatim_log::LineKind::Defect]);
+        let (_, lines) =
+            verbatim_test_log::logged(|| control(&setting, Some(&SettingValue::Number(3))));
+        assert_eq!(
+            verbatim_test_log::kinds(&lines),
+            [verbatim_log::LineKind::Defect]
+        );
     }
 }

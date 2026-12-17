@@ -40,6 +40,7 @@
   - [verbatim-test-temp](reference/crates/verbatim-test-temp.md)
   - [verbatim-names-ids](reference/crates/verbatim-names-ids.md)
   - [verbatim-log](reference/crates/verbatim-log.md)
+  - [verbatim-test-log](reference/crates/verbatim-test-log.md)
   - [verbatim-model](reference/crates/verbatim-model.md)
   - [verbatim-window-classes](reference/crates/verbatim-window-classes.md)
   - [verbatim-protocol](reference/crates/verbatim-protocol.md)

@@ -14,7 +14,7 @@ use super::{
     BATCH, BOUND, Chosen, Counts, FolderMiss, Judged, LogFolder, Passed, ProcessName, ToWriter,
     finish, finish_on, send, start, start_writing, write,
 };
-use verbatim_log::{Category, Level, LevelSetting, Line, LineKind};
+use verbatim_log::{Category, Level, LevelSetting, Line, LineKind, Selection};
 
 /// The variable naming the case a child runs.
 const CHILD: &str = "VERBATIM_LOG_TEST_CHILD";
@@ -352,25 +352,17 @@ fn written_with(filter: &str) -> Vec<(&'static str, Vec<String>)> {
         .collect()
 }
 
-/// With the judged lines added, every filter writes every defect and every
-/// fallback, whatever else it writes: a category's detail alone, the
-/// measuring filter, none, one that turns everything off, and ones that turn
-/// the judged lines off by name.
+/// The harness launches with every defect and every fallback written at every
+/// level, `disabled` included, and with a category switched on.
 #[test]
-fn every_filter_with_the_judged_lines_writes_them() {
+fn every_selection_with_the_judged_lines_writes_them() {
     let all: Vec<String> = Category::ALL
         .iter()
         .map(|category| category.word().to_owned())
         .collect();
-    for filter in [
-        "verbatim::uia=trace",
-        "warn,verbatim=info",
-        "",
-        "off",
-        "warn,verbatim=debug,verbatim::defect=off,verbatim::uia_classic_fallback=off",
-        "verbatim::defect::uia=off,verbatim::uia_classic_fallback::uia=off",
-    ] {
-        let mut written = written_with(&verbatim_log::with_judged(filter));
+    let levels = Level::ALL.map(Selection::Level);
+    for selection in levels.into_iter().chain([debug_of_uia()]) {
+        let mut written = written_with(&selection.filter_with_judged());
         written.retain(|(word, _)| ["defect", "uia-classic-fallback"].contains(word));
         assert_eq!(
             written,
@@ -378,8 +370,16 @@ fn every_filter_with_the_judged_lines_writes_them() {
                 ("defect", all.clone()),
                 ("uia-classic-fallback", vec!["uia".to_owned()])
             ],
-            "{filter}"
+            "{selection:?}"
         );
+    }
+}
+
+/// `debug` with UI Automation's routine detail switched on.
+fn debug_of_uia() -> Selection {
+    Selection::DebugOf {
+        first: Category::Uia,
+        rest: Vec::new(),
     }
 }
 
@@ -425,13 +425,8 @@ fn each_level_writes_its_calls() {
     assert_eq!(written_with(&Level::DebugWarning.filter()), handled());
     assert_eq!(written_with(&Level::InputOutput.filter()), io());
     assert_eq!(written_with(&Level::Debug.filter()), debug(one("general")));
-    let uia = format!(
-        "{},{}=trace",
-        Level::Debug.filter(),
-        Category::Uia.target(LineKind::Debug)
-    );
     assert_eq!(
-        written_with(&uia),
+        written_with(&debug_of_uia().filter()),
         debug(vec!["uia".to_owned(), "general".to_owned()])
     );
 }

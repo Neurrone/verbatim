@@ -541,8 +541,9 @@ mod tests {
 
     use super::Text;
     use crate::platform::{CallError, TextLength, Value};
-    use crate::scripted::{Scripted, el, logged, scripted};
+    use crate::scripted::{Scripted, el, scripted};
     use crate::values::uia;
+    use verbatim_test_log::logged;
     use verbatim_windows_calls::object::ObjectId;
 
     /// The element whose text the tests read.

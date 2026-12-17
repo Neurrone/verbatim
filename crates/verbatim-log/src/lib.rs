@@ -46,10 +46,12 @@
 mod json;
 mod level;
 mod line;
+mod selection;
 
 pub use json::json_error;
-pub use level::{Level, LevelSetting, with_judged};
+pub use level::{Level, LevelSetting};
 pub use line::{Head, Line};
+pub use selection::{NoSelection, Selection};
 #[doc(hidden)]
 pub use tracing as __tracing;
 use tracing::Metadata;
@@ -74,6 +76,12 @@ macro_rules! categories {
                 match self {
                     $(Self::$variant => $word,)+
                 }
+            }
+
+            /// The category `word` names.
+            #[must_use]
+            pub fn named(word: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|one| one.word() == word)
             }
 
             /// The `tracing` target of a line of `kind` in this category.
@@ -200,8 +208,8 @@ impl LineKind {
     }
 
     /// Whether the end-to-end harness fails a run on one, so that no
-    /// filter it launches with hides it ([`with_judged`]) and no bound
-    /// drops it.
+    /// level it launches with hides it ([`Selection::filter_with_judged`]) and
+    /// no bound drops it.
     #[must_use]
     pub const fn judged(self) -> bool {
         match self {

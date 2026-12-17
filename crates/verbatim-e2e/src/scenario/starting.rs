@@ -4,6 +4,7 @@
 mod desktop;
 mod failure;
 
+use std::env::VarError;
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +14,7 @@ use verbatim_agent::protocol::EventOutcome;
 use verbatim_config::Settings;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_log::Level;
+use verbatim_log::{Level, NoSelection, Selection};
 
 use super::collected::crash_dumps;
 use super::documents::{Opened, close_notepad_tabs, close_opened, open_document, open_in_front};
@@ -25,8 +26,8 @@ use super::images::{
 };
 use super::settings::{run_settings, write_remote_settings, write_settings};
 use super::{
-    CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, MINIMIZE_TIMEOUT, READY_TIMEOUT,
-    RECORDED_READY_TIMEOUT, REMOTE_ENV, RUST_LOG_ENV, Reader, STDERR_FILE_NAME, Scenario,
+    CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
+    READY_TIMEOUT, RECORDED_READY_TIMEOUT, REMOTE_ENV, Reader, STDERR_FILE_NAME, Scenario,
     VerbatimRun, VerbatimState, harness_marker, is_audible, is_remote,
 };
 use crate::agent_client::AgentClient;
@@ -45,18 +46,25 @@ pub(super) fn ready_timeout(folder: Option<&RunFolder>) -> Duration {
     }
 }
 
-/// The filter Verbatim is launched with: `given`, [`RUST_LOG_ENV`]'s, else
-/// `level`'s, with every line the run is judged by written whatever it says.
+/// The `RUST_LOG` Verbatim is launched with: the lines `given`, [`LOG_ENV`]'s
+/// value, asks for, or `unset`'s when there is none, with every line the run
+/// is judged by.
 ///
 /// # Errors
 ///
-/// `given` is no filter: Verbatim would pass it over, the judged lines' with
-/// it.
-fn launch_filter(given: Option<String>, level: Level) -> io::Result<String> {
-    let filter = verbatim_log::with_judged(&given.unwrap_or_else(|| level.filter()));
-    verbatim_process::log::check_filter(&filter)
-        .map_err(|error| io::Error::other(format!("{RUST_LOG_ENV} is no log filter: {error}")))?;
-    Ok(filter)
+/// `given` is no [`Selection`].
+fn launch_filter(given: Result<String, VarError>, unset: Level) -> io::Result<String> {
+    let selection = match given {
+        Ok(given) => given
+            .parse()
+            .map_err(|why: NoSelection| io::Error::other(format!("{LOG_ENV}: {why}")))?,
+        Err(VarError::NotPresent) => Selection::Level(unset),
+        Err(VarError::NotUnicode(given)) => {
+            let why = NoSelection::Level(given.to_string_lossy().into_owned());
+            return Err(io::Error::other(format!("{LOG_ENV} is not Unicode: {why}")));
+        }
+    };
+    Ok(selection.filter_with_judged())
 }
 
 /// How [`Scenario::launch`] launches a program and brings its window
@@ -362,7 +370,7 @@ impl Scenario {
             if !is_audible() {
                 env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
-            let filter = launch_filter(std::env::var(RUST_LOG_ENV).ok(), images.level)?;
+            let filter = launch_filter(std::env::var(LOG_ENV), images.level)?;
             env.push(("RUST_LOG".to_owned(), filter));
             let launch_env = env[1..].to_vec();
             let launched =
@@ -654,27 +662,32 @@ pub(super) fn require_ready(control: &mut ControlClient) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Level, launch_filter};
+    use super::{Level, Selection, VarError, launch_filter};
 
-    /// Verbatim is launched with the filter given, or its reader's level's,
-    /// and the judged lines after it.
+    /// Verbatim is launched with the lines asked for, or its reader's
+    /// level's, and the judged lines.
     #[test]
-    fn every_launch_writes_the_lines_it_is_judged_by() {
-        let level = Level::InputOutput;
-        for (given, starts) in [
-            (None, level.filter()),
-            (
-                Some("verbatim::uia=trace"),
-                "verbatim::uia=trace".to_owned(),
-            ),
-            (Some("warn,verbatim=info"), "warn,verbatim=info".to_owned()),
-            (Some(""), String::new()),
+    fn a_launch_writes_the_lines_asked_for_and_those_it_is_judged_by() {
+        let filter = |level| Selection::Level(level).filter_with_judged();
+        let unset = launch_filter(Err(VarError::NotPresent), Level::InputOutput).unwrap();
+        assert_eq!(unset, filter(Level::InputOutput));
+        let given = launch_filter(Ok("info".to_owned()), Level::InputOutput).unwrap();
+        assert_eq!(given, filter(Level::Info));
+    }
+
+    /// A value that names no level fails the launch, naming the variable and
+    /// what it takes.
+    #[test]
+    fn a_value_that_names_no_level_fails_the_launch() {
+        for given in [
+            Ok(String::new()),
+            Ok("loud".to_owned()),
+            Err(VarError::NotUnicode("info".into())),
         ] {
-            let filter = launch_filter(given.map(str::to_owned), level).unwrap();
-            assert_eq!(filter, verbatim_log::with_judged(&starts));
-            assert!(filter.contains("verbatim::defect::uia=error"), "{filter}");
+            let refused = launch_filter(given, Level::InputOutput).unwrap_err();
+            let said = refused.to_string();
+            assert!(said.starts_with("VERBATIM_E2E_LOG"), "{said}");
+            assert!(said.contains("debug_warning, input_output"), "{said}");
         }
-        let malformed = launch_filter(Some("verbatim=loud".to_owned()), level);
-        assert!(malformed.is_err(), "{malformed:?}");
     }
 }

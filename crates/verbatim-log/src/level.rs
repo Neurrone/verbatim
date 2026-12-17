@@ -81,30 +81,8 @@ impl Level {
     }
 }
 
-/// `filter`, the text of a `RUST_LOG` filter or empty, with every line the
-/// end-to-end harness judges ([`LineKind::judged`]) written whatever it
-/// says: a filter's longest target wins, and of two alike the later, so
-/// each judged line's own target is named, last.
-#[must_use]
-pub fn with_judged(filter: &str) -> String {
-    let judged = LineKind::ALL
-        .into_iter()
-        .filter(|kind| kind.judged())
-        .flat_map(|kind| {
-            Category::ALL
-                .iter()
-                .map(move |category| format!("{}={}", category.target(kind), directive(kind)))
-        });
-    let given = (!filter.is_empty()).then(|| filter.to_owned());
-    given
-        .into_iter()
-        .chain(judged)
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 /// `kind`'s `tracing` level as a filter names it.
-fn directive(kind: LineKind) -> String {
+pub(crate) fn directive(kind: LineKind) -> String {
     kind.tracing_level().as_str().to_ascii_lowercase()
 }
 

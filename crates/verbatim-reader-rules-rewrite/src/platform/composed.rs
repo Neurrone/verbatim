@@ -400,7 +400,7 @@ impl<A: Apis> Platform<A> {
     /// What a window's provider is, by the raw probe.
     pub fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
         match self.api.provider_probe(&window) {
-            Ok(probe) => facts::provider(probe),
+            Ok(probe) => facts::provider(window, probe),
             Err(unmade) => Err(unmade_error(unmade)),
         }
     }

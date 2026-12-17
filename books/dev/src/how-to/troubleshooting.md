@@ -267,7 +267,7 @@ is read through MSAA, spoken as "pane", or announced twice.** The
 readers probe with the raw probe, one `WM_GETOBJECT` that waits at most
 3 seconds. From `debug_warning`, the reader's log holds `the provider
 probe timed out` for a timeout and `the provider probe failed`, with its
-code, for a refusal. A "no" after about 3 seconds is a timeout: the
+code, for a refusal, each with the window's handle. A "no" after about 3 seconds is a timeout: the
 window's thread did not answer in time because the application was busy, starting up or
 hung. Look at the application, not at UIA, because the raw probe makes no
 UIA connection, so neither UIA fault that gives
