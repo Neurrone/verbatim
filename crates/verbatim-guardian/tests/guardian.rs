@@ -39,6 +39,10 @@ use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 #[path = "guardian/logs.rs"]
 mod logs;
 
+/// A process held still.
+#[path = "guardian/held.rs"]
+mod held;
+
 /// The longest any one awaited line or exit may take: a Core's start or a
 /// generation's end, with every test's Core starting at once.
 const BOUND: Duration = Duration::from_secs(60);
@@ -762,16 +766,20 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
 
 /// A launch killed after it was answered `Replacing` leaves the old
 /// guardian listening again, with no defect, and its Core restarted, as
-/// no launch took over.
+/// no launch took over. The old Core is held still until the launch is
+/// seen to have exited: one that quit first would let the old guardian exit
+/// too, its handover done, which is the other order and right as well.
 #[test]
 fn a_replacing_launch_that_dies_leaves_verbatim_running() {
     let names = Names::new("launch-dies");
     let mut old = Guardian::start(&names, &[], None);
     let first = old.core_started();
+    let core = held::Held::hold(first);
     let new = Guardian::start(&names, &[], None);
     old.expect("a launch replaces Verbatim");
     drop(new);
     old.expect("the launch that was replacing Verbatim exited");
+    drop(core);
     let second = old.core_started();
     assert_ne!(first, second);
     assert!(
