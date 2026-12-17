@@ -170,7 +170,11 @@ dropped. The order the port gets posts in is the one order of every frame and
 answer. A subscriber with 256 frames queued is dropped, logged as handled, and
 the others go on: a subscriber relies on seeing every frame, an utterance's
 ending above all, and its connection's end shows where a dropped frame would
-not. A frame that no connection takes and no history keeps is not encoded, since
+not. One that does read can be dropped too: the plane takes everything its inbox
+holds before it handles a write's completion, so more than 256 frames posted at
+once can fill the queue behind a write that has already finished, and a first
+speech subscriber's startup history of more than 256 frames fills it alike.
+A frame that no connection takes and no history keeps is not encoded, since
 most entries start with no one watching. A connection whose read has ended and whose writer has settled is
 dropped.
 

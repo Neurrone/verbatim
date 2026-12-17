@@ -21,8 +21,8 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 - Scenario: `verbatim_menu_exit`, the rewrite's, locally, 1 of 3 runs on 2026-12-18.
 - How: every step said what it should, then the run failed for the listener's exit code 5, `ReaderEnd::PipeBroke`.
-- Cause: Core closes the listener's pipe as it quits, and in that run the closing menu's event was being written to it in the same millisecond. The write failed with "The pipe is being closed" (232) before the read saw the pipe's end, and the listener takes a failed write as a broken pipe (`listener.log`, 18:02:24.955 UTC).
-- Fix: none yet.
+- Cause: Core closes the listener's pipe as it quits, and in that run the closing menu's event was being written to it in the same millisecond. The write failed with "The pipe is being closed" (232) before the read saw the pipe's end, and the listener takes a failed write as a broken pipe (`listener.log`, 18:02:24.955 UTC). Outposts run the same shell (`exit_code` in `crates/verbatim-reader-rules-rewrite/src/shell.rs`), so one can end the same way.
+- Fix: not yet built. The read alone decides how the pipe ended: a write that fails because the pipe is broken stops sending and waits for the read.
 
 ## The Open dialog said without its text
 

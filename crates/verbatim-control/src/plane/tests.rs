@@ -162,7 +162,7 @@ fn outpost_ended() -> Broadcast {
     Broadcast::outpost_ended(program, ChildEnd::Deliberate(ReaderEnd::ProgramGone))
 }
 
-/// A speech frame of `text` for utterance `index`.
+/// An event frame of the job `job`.
 fn event(job: &str) -> Broadcast {
     let program = ProcessRun {
         pid: Pid::of::<40>(),
@@ -177,6 +177,7 @@ fn event(job: &str) -> Broadcast {
     )
 }
 
+/// A speech frame of `text` for utterance `index`.
 fn speech(index: u64, text: &str) -> Broadcast {
     Broadcast::speech(
         UtteranceId(index),
@@ -548,9 +549,6 @@ fn a_speech_subscriber_gets_the_history_then_live_frames() {
     assert_eq!(speech.frame(), *speech_ended(4).frame());
 }
 
-/// With no subscriber the history is kept below its limit and dropped at
-/// it, so speech is not copied without end for a plane no one uses; a
-/// subscriber after that gets only what follows.
 /// An event goes to event subscribers alone, and is not encoded while there
 /// is none, a speech subscriber being none.
 #[test]
@@ -572,6 +570,9 @@ fn an_event_is_encoded_only_for_an_event_subscriber() {
     assert!(!encoded.iter().any(|job| job == "unwatched"));
 }
 
+/// With no subscriber the history is kept below its limit and dropped at
+/// it, so speech is not copied without end for a plane no one uses; a
+/// subscriber after that gets only what follows.
 #[test]
 fn the_speech_history_is_dropped_once_full_with_no_subscriber() {
     let limit = STARTUP_HISTORY_LIMIT as u64;

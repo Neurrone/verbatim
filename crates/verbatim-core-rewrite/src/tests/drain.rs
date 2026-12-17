@@ -277,11 +277,16 @@ fn a_lists_focus_then_its_items_take_the_item_alone() {
     told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
     rig.pass(Duration::from_millis(1)).nothing();
     told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
+    rig.starts();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", &reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(
         reads_object(&mut rig, 20, client(3)),
         object_committed("c20")
+    );
+    assert_eq!(
+        rig.starts(),
+        ["pump, no event, nowhere", "focus, focus, window 9 of 40"]
     );
     assert_eq!(rig.decided(), ["skipped"]);
     let item = "object Some(Identity(Object { ids: EventIds { window: Some(WindowHandle(9)), object: -4, child: 3 }, held_child: Some(3) }))";
@@ -401,12 +406,20 @@ fn a_focus_then_another_windows_foreground_takes_only_the_window() {
     told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
     let other = ids(12, objid::CLIENT, 0);
     rig.heard(win(EventKind::Foreground, other)).nothing();
+    rig.starts();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 12), [reads(&[9, 12])]);
     let facts = vec![window(9, TOP, 12), window(12, 12, 12)];
     assert_eq!(rig.accepts(facts), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, other), object_committed("c30"));
+    assert_eq!(
+        rig.starts(),
+        [
+            "pump, no event, nowhere",
+            "focus, foreground, window 12 of 40"
+        ]
+    );
     // The focus, now in a window behind, is refused by acceptance, and the
     // foreground's older copy skipped.
     let refused = "refused Acceptance(Unrelated)";

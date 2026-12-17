@@ -277,9 +277,8 @@ implements. What each answer says is in `docs/parity/text.md`,
   color as spoken, bold, italic, underline, the kind of underline and of
   strikethrough (`LineStyle`), a list item's bullet (`BulletStyle`), and
   whether it is a link, each `None` or false when the provider does not
-  expose it or its indication is off. The outpost sends formatting only
-  with a caret report after a focus and with a caret key's answer, at
-  most 64 runs per chunk.
+  expose it or its indication is off. No outpost reads formatting yet:
+  `formats` is always empty, and Core asks for none (`TextDetails::NONE`).
 - A chunk's text is at most `MAX_CHUNK_BYTES` (64 KB), cut between
   grapheme clusters, so one unit can never grow Core's state without
   bound.

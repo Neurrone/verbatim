@@ -447,7 +447,9 @@ fn returned() -> Rig {
 fn the_return_reads_the_focus_200_ms_later() {
     let mut rig = returned();
     rig.pass(SHORT).nothing();
+    rig.starts();
     assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
+    assert_eq!(rig.starts(), ["desktop return, no event, nowhere"]);
     let read = answered(&mut rig, program("RAIL_WINDOW"));
     assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
@@ -524,8 +526,9 @@ fn menu_ended() -> Rig {
 fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
     let mut rig = menu_ended();
     rig.pass(Duration::from_millis(49)).nothing();
-    assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
     rig.starts();
+    assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
+    assert_eq!(rig.starts(), ["fake focus, no event, nowhere"]);
     let read = answered(&mut rig, program("Edit"));
     assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");

@@ -162,8 +162,7 @@ pub struct TextChunk {
     /// An anchor at the start of the chunk, for positions inside it.
     pub start: TextAnchor,
     /// The byte offset in `text` of the point the request was about: the
-    /// caret in a caret report, the point read at after any movement in a
-    /// read. Always a character boundary, and at most `text.len()`.
+    /// point read at, after any movement. Always a character boundary, and at most `text.len()`.
     pub offset: u32,
     /// The languages of spans of the text; empty when the provider reports
     /// none. Spans do not overlap and are in order; text outside every span
@@ -183,8 +182,7 @@ pub struct TextChunk {
     /// The formatting of the text, stretch by stretch, where the outpost
     /// read it (milestone M4 item 7): in order, not overlapping, each a
     /// byte range of `text` on character boundaries. Empty when none was
-    /// read; a caret report carries it for the text that is spoken, with
-    /// only the attributes its request asks for ([`TextDetails`]).
+    /// read.
     #[serde(default)]
     pub formats: Vec<FormatRun>,
 }
