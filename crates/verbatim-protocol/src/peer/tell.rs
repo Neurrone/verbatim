@@ -482,8 +482,9 @@ pub struct ReaderChecked {
     pub worked: Worked,
 }
 
-/// For each element the listener keeps with an event's runtime id, whether it
-/// still has the keyboard focus. Some came with other events than a focus, and
+/// For each element the listener keeps with an event's runtime id, but one
+/// that had no keyboard focus as its own event was checked, whether it still
+/// has the keyboard focus. Some came with other events than a focus, and
 /// a runtime id can be used again, so each answers for itself alone.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct ReaderKept(Vec<(ReaderRef<Token>, Result<bool, NoAnswer>)>);

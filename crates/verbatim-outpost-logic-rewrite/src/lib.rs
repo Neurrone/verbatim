@@ -506,10 +506,10 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         let kept = self.reader.ids.kept_node(node.id());
         if let Some(kept) = kept.filter(|_| caret) {
             // Core may read the caret in the element that told it, which
-            // the reading worker releases.
+            // the reading worker releases. An outpost makes no repeat test.
             let lent = Lent::of_kept(element, &kept);
             let slot = self.reading;
-            let kept = self.reader.ids.keep(slot, lent, runtime_id.clone());
+            let kept = self.reader.ids.keep(slot, lent, None);
             let told = |token| tell(ReaderTold::Element { token, runtime_id });
             return self.reader.send_kept(kept, told);
         }

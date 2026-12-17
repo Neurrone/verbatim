@@ -1,7 +1,9 @@
 //! The elements and probes a check keeps, and when each is released.
 
 use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::{CancelReason, EventKind, ReaderChecked, ReaderKept, ReaderTold};
+use verbatim_protocol::peer::{
+    CancelReason, EventKind, NoAnswer, ReaderChecked, ReaderKept, ReaderTold,
+};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{CheckedElement, CheckedEvent};
 use verbatim_reader_rules_rewrite::rig::{Given, unopened};
@@ -172,6 +174,59 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     listening.checked(CHECK, found);
     let kept = ReaderKept::from_iter([(token(0), Ok(true)), (token(1), Ok(false))]);
     assert_eq!(listening.did(), [event(focus_told(&last, KEY, 3, kept))]);
+}
+
+/// An element whose own check answered that it has no keyboard focus, which
+/// Core takes as no focus, so never as its last queued focus, is not lent to
+/// the check of a later event with its runtime id, which so makes no call on
+/// it. The later event, of the same element too, is checked and told by its
+/// own answer. One whose check failed, or read no focus, is lent.
+#[test]
+fn an_element_without_the_keyboard_focus_is_not_read_for_a_later_repeat() {
+    let mut listening = focused();
+    let answers = [
+        Some(Ok(false)),
+        Some(Err(NoAnswer::Gone)),
+        None,
+        Some(Ok(true)),
+    ];
+    // The one of `focused` had the focus.
+    let mut lent = vec![root(0)];
+    for (number, answer) in (1..).zip(answers) {
+        let about = listening.uia(EventKind::UiaFocus, "again");
+        assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
+        listening.check(CHECK, (&about, "again"), &[probe(EDIT, 0)], &lent);
+        let found = CheckedEvent {
+            keyboard_focus: answer,
+            ..focus_found(&about, "again")
+        };
+        listening.checked(CHECK, found);
+        let told = Expected {
+            checked: ReaderChecked {
+                probe: Some(probe(EDIT, 0)),
+                keyboard_focus: answer,
+                kept: none_kept(),
+                worked: job_worked(),
+            },
+            ..focus_told(&about, KEY, number, none_kept())
+        };
+        assert_eq!(listening.did(), [event(told)]);
+        if answer != Some(Ok(false)) {
+            lent.push(root(number));
+        }
+    }
+    let last = listening.uia(EventKind::UiaFocus, "last");
+    assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
+    let lent = [root(0), root(2), root(3), root(4)];
+    listening.check(CHECK, (&last, "last"), &[probe(EDIT, 0)], &lent);
+    // Core can still name it, and its release is as any other's.
+    listening.checked(CHECK, focus_found(&last, "last"));
+    let told = focus_told(&last, KEY, 5, none_kept());
+    assert_eq!(listening.did(), [event(told)]);
+    let held = [root(0), root(2), root(3), root(4), root(5)];
+    listening.hold(7, &held);
+    assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(0, 1))]);
+    listening.release(READING, (0, 1));
 }
 
 /// The first one's check runs as the second arrives: the second's check is

@@ -41,7 +41,10 @@ each idle worker its next job.
   `CheckedElement::Placed`, with the window the check that found the
   element found it in, or `Lent::of_kept`, with the window of a `KeptNode`,
   the node whose follow heard the event as `Ids::kept_node` gives it. No
-  other window can be given a `Lent`. Keeping it gives a
+  other window can be given a `Lent`. `Ids::keep` takes the runtime id by
+  which a later focus event's repeat test asks the element, or `None` for one
+  that test never asks: an outpost's, and the listener's whose own check
+  answered that it has no keyboard focus. Keeping it gives a
   `Kept<E>`, which holds the element and its minted id; only sending the
   message that tells it (`Reader::send_kept`) records it among the ids, so
   no element is kept for a message not sent. A `Kept` dropped untold

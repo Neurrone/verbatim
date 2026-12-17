@@ -23,7 +23,7 @@ pub struct Kept<E> {
     id: Id,
     slot: Slot,
     lent: Lent<E>,
-    runtime_id: ElementKey,
+    asked_as: Option<ElementKey>,
 }
 
 /// A node its reader keeps, by the window it was read in, made only by
@@ -57,8 +57,9 @@ enum Backing<E> {
     /// With the slot's worker.
     Kept(Slot, Option<NodeWindow>),
     /// With the root, which lends it, and the slot releases it. The runtime
-    /// id is its event's.
-    Lent(Slot, Lent<E>, ElementKey),
+    /// id is its event's, by which a later focus event's repeat test asks
+    /// it; `None` for one no repeat test asks ([`Ids::keep`]).
+    Lent(Slot, Lent<E>, Option<ElementKey>),
     /// Gone, with its window or with the worker that had it.
     Lost(Option<NodeWindow>),
 }
@@ -160,8 +161,11 @@ impl<E: Clone> Ids<E> {
     /// Keeps an event's element with the root, for `slot` to release, once
     /// it is known to be told: the message that tells it is sent in this
     /// step ([`crate::reader::Reader::send_kept`]), which records it, so
-    /// that none is kept for a message not sent.
-    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: ElementKey) -> Kept<E> {
+    /// that none is kept for a message not sent. A later focus event with the
+    /// runtime id `asked_as` asks it for its repeat test ([`Self::kept`]);
+    /// `None` for an element that can be no last queued focus, which none
+    /// asks.
+    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, asked_as: Option<ElementKey>) -> Kept<E> {
         let id = Id::mint(Keeper::Root, self.kept);
         // Each id is unique: a u64 counted once per element kept never
         // wraps in practice.
@@ -170,7 +174,7 @@ impl<E: Clone> Ids<E> {
             id,
             slot,
             lent,
-            runtime_id,
+            asked_as,
         }
     }
 
@@ -181,19 +185,22 @@ impl<E: Clone> Ids<E> {
             id,
             slot,
             lent,
-            runtime_id,
+            asked_as,
         } = kept;
         let window = Some(lent.window.clone());
-        let backing = Backing::Lent(slot, lent, runtime_id);
+        let backing = Backing::Lent(slot, lent, asked_as);
         self.objects.insert(id, Object::new(backing));
         ReaderRef::sent(id, window)
     }
 
-    /// The elements kept for events that have this runtime id.
+    /// The elements a repeat test of a focus event with this runtime id
+    /// asks.
     pub(crate) fn kept(&self, runtime_id: &ElementKey) -> Names<E> {
         let objects = self.objects.iter();
         let kept = objects.filter_map(|(id, object)| match &object.backing {
-            Backing::Lent(_, lent, of) if of == runtime_id => Some((*id, lent.clone())),
+            Backing::Lent(_, lent, of) if of.as_ref() == Some(runtime_id) => {
+                Some((*id, lent.clone()))
+            }
             Backing::Kept(..) | Backing::Lent(..) | Backing::Lost(_) => None,
         });
         kept.collect()

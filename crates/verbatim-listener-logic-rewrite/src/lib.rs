@@ -484,6 +484,13 @@ impl<E: Clone + Debug> Listener<E> {
         let kept = kept.into_iter();
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
         let kept = kept.collect();
+        // Core takes no focus on an element that answered that it has no
+        // keyboard focus (`NVDAObjects/UIA/__init__.py` 1632 to 1636), so it
+        // is never the last queued focus, the one element a repeat test is
+        // of. NVDA reads that one alone (`UIAHandler/__init__.py` 902 to
+        // 922), just before the sender: another read between the two lets
+        // the focus come back, and a repeat is then said twice.
+        let asked = keyboard_focus != Some(Ok(false));
         let checked = ReaderChecked {
             probe,
             keyboard_focus,
@@ -542,7 +549,8 @@ impl<E: Clone + Debug> Listener<E> {
         // and its process's record is the run it names.
         match element {
             Ok(lent) => {
-                let kept = self.reader.ids.keep(reading, lent, runtime_id.clone());
+                let asked_as = asked.then(|| runtime_id.clone());
+                let kept = self.reader.ids.keep(reading, lent, asked_as);
                 self.reader.send_kept(kept, |token| {
                     tell(ReaderTold::Element { token, runtime_id })
                 });

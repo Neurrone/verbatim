@@ -265,11 +265,7 @@ mod tests {
         let element = UnopenedElement::straying("kept".to_owned(), |_| {
             STRAYED.with(|strayed| strayed.set(strayed.get() + 1));
         });
-        let kept = reader.ids.keep(
-            slot,
-            Lent::new(element, window(1)),
-            verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-        );
+        let kept = reader.ids.keep(slot, Lent::new(element, window(1)), None);
         drop(kept);
         assert_eq!(STRAYED.with(Cell::get), 1);
         assert_eq!(reader.ids.all().count(), 0, "its id is never held");
@@ -285,11 +281,7 @@ mod tests {
         let mut keep = |element: &str| {
             let lent = Lent::new(transit(element), window(1));
             {
-                let kept = reader.ids.keep(
-                    slot,
-                    lent,
-                    verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-                );
+                let kept = reader.ids.keep(slot, lent, None);
                 reader.ids.hold(kept)
             }
         };
@@ -316,27 +308,15 @@ mod tests {
         drop(reader.finish());
         let lent = |element: &str| Lent::new(transit(element), window(1));
         let first = {
-            let kept = reader.ids.keep(
-                slot,
-                lent("first"),
-                verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-            );
+            let kept = reader.ids.keep(slot, lent("first"), None);
             reader.ids.hold(kept)
         };
         let second = {
-            let kept = reader.ids.keep(
-                slot,
-                lent("second"),
-                verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-            );
+            let kept = reader.ids.keep(slot, lent("second"), None);
             reader.ids.hold(kept)
         };
         let third = {
-            let kept = reader.ids.keep(
-                slot,
-                lent("third"),
-                verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-            );
+            let kept = reader.ids.keep(slot, lent("third"), None);
             reader.ids.hold(kept)
         };
         reader.send(name_change(&first));
