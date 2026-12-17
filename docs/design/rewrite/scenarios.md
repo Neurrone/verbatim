@@ -283,6 +283,7 @@ The skeleton fills the focus slice's cells (the focus read, ancestors, the foreg
 ## Limits
 
 - NVDA's settle time is measured per step kind, so speech later than every gap measured for its kind lands in the next step of NVDA's run; that reference run is not kept, and the kind is measured again, never given a longer guess. After the last step the run waits only the end's settle time more, 500 ms, so it is refused for speech that comes in that time; speech later still is not seen. None came in the 10 seconds the measured runs waited there (Claude, 2026-12-17).
+- NVDA's speech in `switching_windows` varies from run to run, more often since the waits became short: of 10 runs with 10 second waits 9 said what one of the two runs in `nvda.txt` says, and of 10 with short waits 3 did. The others said a window's title again, cutting off what followed it, or "not selected" where the committed runs do not. The cause is not established. `cargo xtask scenario nvda` overwrites `nvda.txt`, so its diff is read before it is committed (Claude, 2026-12-17).
 - The application's evidence covers the caret, the focus, the foreground, windows, files and exits. A step whose effect is none of these, such as a value changing in place, ends on `until handled`, so its end rests on the reader's report and settling alone.
 - World files are committed as JSON Lines. Their size is measured on the first recordings; a storage change that adopts a dependency, such as Git LFS, is Dickson's.
 
