@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Instant;
 
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use crate::PlaybackEvent;
 use crate::numbers::count_u64;
@@ -32,7 +32,10 @@ pub(crate) enum Record {
         block: Block,
     },
     /// An index mark at the current end of `utterance`'s audio.
-    Mark { utterance: UtteranceId, mark: u64 },
+    Mark {
+        utterance: UtteranceId,
+        mark: SpeechMark,
+    },
     /// A sound placed at the current end of `utterance`'s audio.
     Sound {
         utterance: UtteranceId,

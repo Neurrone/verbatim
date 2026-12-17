@@ -225,7 +225,7 @@ impl Synthesis<'_> {
             if at > samples.len() {
                 log::handled!(
                     Category::Synthesizers,
-                    mark = mark.0,
+                    mark = ?mark,
                     sample,
                     chunk_end = self.delivered.saturating_add(samples.len()),
                     "eSpeak NG placed a mark after the audio it came with; it is placed at the chunk's end"
@@ -272,12 +272,11 @@ unsafe fn marks_in(events: *const EspeakEvent) -> Vec<(usize, IndexMark)> {
                 let pointer = unsafe { current.id.name };
                 // SAFETY: the name is a NUL-terminated string eSpeak NG owns.
                 let name = unsafe { read_c(pointer) };
-                match name.parse::<u64>() {
-                    Ok(number) => marks.push((
-                        usize::try_from(current.sample).unwrap_or(0),
-                        IndexMark(number),
-                    )),
-                    Err(_) => {
+                match name.parse().ok().and_then(IndexMark::from_number) {
+                    Some(mark) => {
+                        marks.push((usize::try_from(current.sample).unwrap_or(0), mark));
+                    }
+                    None => {
                         log::defect!(
                             Category::Synthesizers,
                             %name, "eSpeak NG reported a mark this driver did not place"
@@ -891,6 +890,8 @@ fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_model::SpeechMark;
+
     use super::*;
 
     /// A mark within a sentence stays in its synthesis; one after a full
@@ -901,15 +902,15 @@ mod tests {
     fn a_mark_after_a_full_stop_and_whitespace_starts_a_synthesis_of_its_own() {
         let text = |text: &str| SpeechItem::Text(text.to_owned());
         let items = vec![
-            SpeechItem::Mark(IndexMark(1)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
             text("The quick brown fox "),
-            SpeechItem::Mark(IndexMark(2)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(2))),
             text("jumps."),
-            SpeechItem::Mark(IndexMark(3)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(3))),
             SpeechItem::Pitch(30),
             text(" B."),
             text(" "),
-            SpeechItem::Mark(IndexMark(4)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
             text("Another."),
         ];
         assert_eq!(
@@ -918,7 +919,7 @@ mod tests {
                 items[..8].to_vec(),
                 vec![
                     SpeechItem::Pitch(30),
-                    SpeechItem::Mark(IndexMark(4)),
+                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
                     text("Another."),
                 ],
             ]

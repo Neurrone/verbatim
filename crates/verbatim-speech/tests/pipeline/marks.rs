@@ -19,7 +19,7 @@ use crate::rig::{
 };
 
 /// An utterance of `text` between index marks `marks`, queued.
-fn marked(text: &str, marks: [u64; 2]) -> Utterance {
+fn marked(text: &str, marks: [u32; 2]) -> Utterance {
     Utterance {
         segments: vec![
             UtteranceSegment::new(SegmentContent::Mark(SpeechMark(marks[0]))),
@@ -61,8 +61,8 @@ fn utterances_with_marks_cut_off_are_reported_with_their_marks() {
     assert_eq!(
         reported,
         vec![
-            (waiting, vec![IndexMark(3), IndexMark(4)], false),
-            (current, vec![IndexMark(1), IndexMark(2)], false),
+            (waiting, vec![SpeechMark(3), SpeechMark(4)], false),
+            (current, vec![SpeechMark(1), SpeechMark(2)], false),
         ]
     );
     assert_eq!(recv_started(&harness.started), "urgent");
@@ -102,7 +102,7 @@ fn an_utterance_with_marks_that_fails_is_reported_as_failed() {
         cut_rx
             .recv_timeout(STEP_TIMEOUT)
             .expect("the failure reported"),
-        (failing, vec![IndexMark(1), IndexMark(2)], true)
+        (failing, vec![SpeechMark(1), SpeechMark(2)], true)
     );
 }
 
@@ -143,7 +143,7 @@ fn a_synth_that_cannot_place_marks_gets_the_sequence_split_and_marks_stay_exact(
     );
     assert_eq!(
         *recorder.marks.lock().unwrap(),
-        vec![(id, IndexMark(1)), (id, IndexMark(2))]
+        vec![(id, SpeechMark(1)), (id, SpeechMark(2))]
     );
 }
 
@@ -235,15 +235,15 @@ fn a_synth_that_places_marks_gets_the_whole_sequence_in_one_call() {
         vec![
             vec![
                 SpeechItem::Text("one".to_owned()),
-                SpeechItem::Mark(IndexMark(1)),
+                SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
                 SpeechItem::Text("two".to_owned()),
-                SpeechItem::Mark(IndexMark(2)),
+                SpeechItem::Mark(IndexMark::Speech(SpeechMark(2))),
             ],
             vec![SpeechItem::Text("marker".to_owned())]
         ]
     );
     assert_eq!(
         *recorder.marks.lock().unwrap(),
-        vec![(id, IndexMark(1)), (id, IndexMark(2))]
+        vec![(id, SpeechMark(1)), (id, SpeechMark(2))]
     );
 }

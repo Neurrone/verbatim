@@ -2,7 +2,7 @@
 //! marked, finished, failed or cancelled.
 
 use rtrb::Producer;
-use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use super::{Kind, Pending, SourceState, Tracked, Voice, VoiceState};
 use crate::mixer::records::{Block, NewVoice, Outbound};
@@ -80,7 +80,7 @@ impl SourceState {
     }
 
     /// Records index mark `mark` at the current end of `utterance`'s audio.
-    pub(crate) fn mark(&mut self, utterance: UtteranceId, mark: u64) {
+    pub(crate) fn mark(&mut self, utterance: UtteranceId, mark: SpeechMark) {
         let position = self.write_end;
         if let Some(tracked) = self.writing(utterance) {
             let trace_id = tracked.trace_id;

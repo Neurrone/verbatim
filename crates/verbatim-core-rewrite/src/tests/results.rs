@@ -80,7 +80,7 @@ fn marks(rig: &mut Rig, utterance: u64, mark: u32) -> Did {
     let utterance = UtteranceId(utterance);
     let did = rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance,
-        mark,
+        mark: SpeechMark(mark),
         reached: rig.now,
     }));
     rig.pumped(did)

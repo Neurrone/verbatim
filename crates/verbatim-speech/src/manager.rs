@@ -62,12 +62,12 @@ use verbatim_audio::{Lane, Mixer, MixerBuilder, PlaybackEvent};
 use verbatim_config::Indication;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{
-    CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechPriority, TraceId, Utterance,
-    UtteranceEnding, UtteranceId, UtteranceSegment,
+    CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechMark, SpeechPriority, TraceId,
+    Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 
 use crate::SettingsHost;
-use crate::driver::{IndexMark, SynthDriver, SynthError};
+use crate::driver::{SynthDriver, SynthError};
 use crate::events::SpeechEvents;
 use crate::host::{Mirror, SpeechSettingsStore};
 use crate::inbox::{self, SpeechInbox, SpeechInboxTaker};
@@ -403,11 +403,11 @@ impl SpeechManager {
         let ending = UtteranceEnding::Failed("the speech queue refused the utterance".to_owned());
         self.events
             .utterance_ended(id, utterance.trace_id, &ending, now);
-        let marks: Vec<IndexMark> = utterance
+        let marks: Vec<SpeechMark> = utterance
             .segments
             .iter()
             .filter_map(|segment| match segment.content {
-                SegmentContent::Mark(mark) => Some(IndexMark(mark.0)),
+                SegmentContent::Mark(mark) => Some(mark),
                 SegmentContent::Text(_)
                 | SegmentContent::Label(_)
                 | SegmentContent::Value(_)
@@ -601,9 +601,9 @@ fn playback_listener(
             mark,
         } => {
             log::under(SpanKind::Speech, trace_id, || {
-                log::debug!(Category::Speech, %utterance, mark, "mark_reached");
+                log::debug!(Category::Speech, %utterance, mark = mark.0, "mark_reached");
             });
-            events.mark_reached(utterance, trace_id, IndexMark(mark), now);
+            events.mark_reached(utterance, trace_id, mark, now);
         }
         PlaybackEvent::Heard {
             utterance,

@@ -28,13 +28,13 @@ use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
 };
 use verbatim_model::{
-    Earcon, Origin, SegmentContent, SpeechPriority, TextFormat, TraceId, Utterance,
+    Earcon, Origin, SegmentContent, SpeechMark, SpeechPriority, TextFormat, TraceId, Utterance,
     UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::files::Disk;
 use verbatim_speech::{
-    ActiveTheme, IndexMark, SettingId, SettingValue, SpeakToken, SpeechEvents, SpeechItem,
-    SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId, SynthRegistry,
+    ActiveTheme, SettingId, SettingValue, SpeakToken, SpeechEvents, SpeechItem, SpeechManager,
+    SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId, SynthRegistry,
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 use verbatim_test_temp::TempFolder;
@@ -84,7 +84,7 @@ impl<T: Clone> Watched<T> {
 #[derive(Default)]
 struct Recorder {
     queued: Mutex<Vec<String>>,
-    marks: Mutex<Vec<IndexMark>>,
+    marks: Mutex<Vec<SpeechMark>>,
     endings: Watched<Vec<(UtteranceId, UtteranceEnding)>>,
     sounds: Mutex<Vec<Indication>>,
 }
@@ -110,7 +110,7 @@ impl SpeechEvents for Recorder {
 
     fn audio_started(&self, _: UtteranceId, _: TraceId, _: bool, _: Instant) {}
 
-    fn mark_reached(&self, _: UtteranceId, _: TraceId, mark: IndexMark, _: Instant) {
+    fn mark_reached(&self, _: UtteranceId, _: TraceId, mark: SpeechMark, _: Instant) {
         self.marks.lock().unwrap().push(mark);
     }
 

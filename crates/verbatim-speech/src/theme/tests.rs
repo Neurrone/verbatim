@@ -82,7 +82,7 @@ fn shape(sequence: &SpeechSequence) -> Vec<String> {
         .map(|item| match item {
             SpeechItem::Text(text) => text.clone(),
             SpeechItem::Sound(cue) => format!("sound: {}", cue.indication),
-            SpeechItem::Mark(mark) => format!("mark {}", mark.0),
+            SpeechItem::Mark(mark) => format!("mark {}", mark.number()),
             SpeechItem::Pitch(pitch) => format!("pitch {pitch}"),
         })
         .collect()
@@ -124,7 +124,7 @@ fn characters_are_spoken_by_name_description_or_raised_pitch() {
         sequence.items,
         vec![
             SpeechItem::Text("comma x".to_owned()),
-            SpeechItem::Mark(IndexMark(4)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
             SpeechItem::Text("Bravo".to_owned()),
             SpeechItem::Pitch(CAPITAL_PITCH_OFFSET),
             SpeechItem::Text("Q".to_owned()),

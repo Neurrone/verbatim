@@ -76,7 +76,7 @@ pub fn ssml(
         match item {
             SpeechItem::Text(text) => ssml.push_str(&escape(text, controls)),
             SpeechItem::Mark(mark) => {
-                let _ = write!(ssml, "<mark name=\"{}\"/>", mark.0);
+                let _ = write!(ssml, "<mark name=\"{}\"/>", mark.number());
             }
             SpeechItem::Pitch(offset) => {
                 if open {
@@ -100,17 +100,19 @@ pub fn ssml(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use verbatim_model::SpeechMark;
+
     use crate::driver::IndexMark;
 
     #[test]
     fn ssml_escapes_text_deletes_control_a_names_marks_and_gives_the_driver_s_pitch() {
         let items = [
-            SpeechItem::Mark(IndexMark(3)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(3))),
             SpeechItem::Text("Tom & 'Jerry' <3\u{1}V\u{7}".to_owned()),
             SpeechItem::Pitch(30),
             SpeechItem::Text("B".to_owned()),
             SpeechItem::Pitch(0),
-            SpeechItem::Mark(IndexMark(4)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
         ];
         assert_eq!(
             ssml(&items, Controls::Space, |offset| offset * 2),

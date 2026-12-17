@@ -32,12 +32,14 @@ use verbatim_windows_calls::api::FilesApi;
 use verbatim_config::Indication;
 use verbatim_live::core_shell::door::link::{PortQueue, Poster};
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceId,
+};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
-    ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
-    SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsHost,
-    SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
+    ActiveTheme, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents, SpeechInbox,
+    SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsHost, SpeechSettingsStore,
+    SynthId, SynthRegistry, SynthTiming,
 };
 use verbatim_synth_capture::CaptureSynth;
 
@@ -516,16 +518,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
     /// callback's own: the time that begins the trace of what its job
     /// says. One that cannot be placed on the run's clock is a defect, and
     /// is stamped as it is told.
-    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, at: Instant) {
-        let Ok(mark) = u32::try_from(mark.0) else {
-            log::defect!(
-                Category::Speech,
-                ?utterance,
-                mark = mark.0,
-                "speech reached a mark Core never numbers"
-            );
-            return;
-        };
+    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: SpeechMark, at: Instant) {
         let reached = placed(at, "mark reached");
         self.record(
             "mark",

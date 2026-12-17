@@ -27,7 +27,7 @@ use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use crate::numbers::count_u64;
 
@@ -70,7 +70,7 @@ enum Kind {
     /// Fires when the frame at the position has played.
     Start,
     /// Fires when every frame before the position has played.
-    Mark(u64),
+    Mark(SpeechMark),
     /// Fires when every frame before the position has played.
     End,
     /// Fires at once: an ending a cancel, a failure or a sound's end made.

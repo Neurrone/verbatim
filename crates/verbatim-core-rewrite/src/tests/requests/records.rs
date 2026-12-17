@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
+use verbatim_model::{HANDLING_DEADLINE, SpeechMark, UtteranceId};
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::{EventKind, Outcome, Plan, RequestNumber, Unanswered, step};
@@ -240,7 +240,7 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
     for utterance in [UtteranceId(1), UtteranceId(2)] {
         rig.step(Input::SpeechProgress(SpeechProgress::Mark {
             utterance,
-            mark: 0,
+            mark: SpeechMark::FIRST,
             reached: rig.now,
         }))
         .nothing();
@@ -264,7 +264,7 @@ fn a_dropped_marks_ticket_removes_its_record() {
     let utterance = UtteranceId(1);
     rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance,
-        mark: 0,
+        mark: SpeechMark::FIRST,
         reached: rig.now,
     }))
     .nothing();

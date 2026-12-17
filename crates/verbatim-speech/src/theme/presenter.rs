@@ -68,7 +68,7 @@ impl ThemePresenter {
                 out.capital(&active, capital);
             } else if let SegmentContent::Mark(mark) = &segment.content {
                 out.flush();
-                out.items.push(SpeechItem::Mark(IndexMark(mark.0)));
+                out.items.push(SpeechItem::Mark(IndexMark::Speech(*mark)));
             } else if let Some(indication) = Indication::of_segment(&segment.content) {
                 out.indication(&active, indication, &segment.content, language);
             } else if let Some(part) = spoken_form(&segment.content, language) {

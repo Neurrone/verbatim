@@ -38,7 +38,7 @@ use std::ops::ControlFlow;
 use std::process::{Command, Stdio};
 
 use verbatim_audio::PcmFormat;
-use verbatim_model::{Origin, TraceId, UtteranceId};
+use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
 use verbatim_speech::{
     IndexMark, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver, SynthError,
     SynthSink,
@@ -173,11 +173,11 @@ impl Case {
             Self::SentenceWithMarks => speak(
                 synth,
                 vec![
-                    SpeechItem::Mark(IndexMark(1)),
+                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
                     SpeechItem::Text(FIRST_HALF.to_owned()),
-                    SpeechItem::Mark(IndexMark(2)),
+                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(2))),
                     SpeechItem::Text(SECOND_HALF.to_owned()),
-                    SpeechItem::Mark(IndexMark(3)),
+                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(3))),
                 ],
             ),
             Self::TwoSentences => speak(synth, text(&format!("{FIRST_SENTENCE}{SECOND_SENTENCE}"))),
@@ -185,7 +185,7 @@ impl Case {
                 synth,
                 vec![
                     SpeechItem::Text(FIRST_SENTENCE.to_owned()),
-                    SpeechItem::Mark(IndexMark(7)),
+                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(7))),
                     SpeechItem::Text(SECOND_SENTENCE.to_owned()),
                 ],
             ),
@@ -209,7 +209,7 @@ const V_WHISPER: &str = "Vwhisper echo";
 fn marked_v(rest: &str) -> Vec<SpeechItem> {
     vec![
         SpeechItem::Text(LESS_THAN.to_owned()),
-        SpeechItem::Mark(IndexMark(5)),
+        SpeechItem::Mark(IndexMark::Speech(SpeechMark(5))),
         SpeechItem::Text(rest.to_owned()),
     ]
 }
@@ -257,7 +257,7 @@ impl Record {
         bytes.extend(count(self.marks.len()));
         for (position, mark) in &self.marks {
             bytes.extend(count(*position));
-            bytes.extend(mark.0.to_le_bytes());
+            bytes.extend(mark.number().to_le_bytes());
         }
         out.write_all(&bytes).expect("writes the speech");
     }
@@ -290,7 +290,10 @@ impl Record {
             .map(|_| {
                 let position = usize::try_from(word(&mut take)).expect("fits");
                 let number = u64::from_le_bytes(take(8).try_into().expect("eight bytes"));
-                (position, IndexMark(number))
+                (
+                    position,
+                    IndexMark::from_number(number).expect("a mark's number"),
+                )
             })
             .collect();
         assert!(rest.is_empty(), "nothing follows the last mark");
@@ -484,9 +487,9 @@ fn a_sentence_with_marks_is_one_synthesis_with_each_mark_at_its_sample() {
     assert_eq!(
         marked.marks,
         [
-            (0, IndexMark(1)),
-            (16_829, IndexMark(2)),
-            (37_945, IndexMark(3))
+            (0, IndexMark::Speech(SpeechMark(1))),
+            (16_829, IndexMark::Speech(SpeechMark(2))),
+            (37_945, IndexMark::Speech(SpeechMark(3)))
         ]
     );
     assert!(
@@ -501,7 +504,7 @@ fn a_sentence_with_marks_is_one_synthesis_with_each_mark_at_its_sample() {
 /// for sample, the pause included.
 fn a_mark_after_a_full_stop_is_reported_where_the_next_sentence_starts() {
     let marked = spoken(Case::MarkAfterAFullStop);
-    assert_eq!(marked.marks, [(15_259, IndexMark(7))]);
+    assert_eq!(marked.marks, [(15_259, IndexMark::Speech(SpeechMark(7)))]);
     assert!(
         marked.samples() == spoken(Case::TwoSentences).samples(),
         "the mark changes nothing that is heard"
@@ -529,7 +532,10 @@ fn a_control_a_and_v_switch_no_voice() {
     let marked = spoken(Case::MarkedControlAV);
     let plain = spoken(Case::MarkedPlainV);
     assert_eq!(marked.marks, plain.marks);
-    assert_eq!(marked.marks, [(MARK_SAMPLE, IndexMark(5))]);
+    assert_eq!(
+        marked.marks,
+        [(MARK_SAMPLE, IndexMark::Speech(SpeechMark(5)))]
+    );
     assert!(
         marked.samples() == plain.samples(),
         "U+0001 changes nothing that is heard on the SSML path"

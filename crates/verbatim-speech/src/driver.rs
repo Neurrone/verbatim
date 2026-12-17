@@ -18,15 +18,47 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use verbatim_audio::{PcmFormat, Sound};
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use crate::settings::{SettingDescriptor, SettingId, SettingValue, SynthId};
 
-/// An index mark inside a speech sequence, reported when playback reaches
-/// it; the basis for say-all continuation, braille sync, and latency
-/// probes.
+/// A place in a speech sequence a driver reports as its audio reaches it:
+/// one of the utterance's own marks, or the place of a sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct IndexMark(pub u64);
+pub enum IndexMark {
+    /// A mark of the utterance's, reported once it is heard.
+    Speech(SpeechMark),
+    /// Where the sound of this index in the sequence starts.
+    Sound(u32),
+}
+
+impl IndexMark {
+    /// The bit of a mark's number that says it is a sound's.
+    const SOUND: u64 = 1 << 63;
+
+    /// The number a synthesizer that takes marks by number or name is
+    /// given, which [`from_number`](Self::from_number) reads back.
+    #[must_use]
+    pub fn number(self) -> u64 {
+        match self {
+            Self::Speech(SpeechMark(mark)) => u64::from(mark),
+            Self::Sound(index) => Self::SOUND | u64::from(index),
+        }
+    }
+
+    /// The mark of the number `number`, as a synthesizer reports it, or
+    /// `None` for a number no mark has.
+    #[must_use]
+    pub fn from_number(number: u64) -> Option<Self> {
+        if number & Self::SOUND == 0 {
+            let mark = u32::try_from(number).ok()?;
+            Some(Self::Speech(SpeechMark(mark)))
+        } else {
+            let index = u32::try_from(number & !Self::SOUND).ok()?;
+            Some(Self::Sound(index))
+        }
+    }
+}
 
 /// One item of a [`SpeechSequence`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +172,18 @@ impl SpeechSequence {
             .filter_map(|item| match item {
                 SpeechItem::Mark(mark) => Some(*mark),
                 SpeechItem::Text(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => None,
+            })
+            .collect()
+    }
+
+    /// The marks of the utterance's own among them, in order.
+    #[must_use]
+    pub fn speech_marks(&self) -> Vec<SpeechMark> {
+        let marks = self.marks().into_iter();
+        marks
+            .filter_map(|mark| match mark {
+                IndexMark::Speech(mark) => Some(mark),
+                IndexMark::Sound(_) => None,
             })
             .collect()
     }
@@ -429,6 +473,25 @@ mod tests {
 
     use super::*;
 
+    /// A mark's number, which a synthesizer gives back, names that mark
+    /// again, the last of each kind too; a number past either kind's last is
+    /// no mark, never another mark's number cut to fit.
+    #[test]
+    fn a_marks_number_names_that_mark_alone() {
+        for (mark, number) in [
+            (IndexMark::Speech(SpeechMark::FIRST), 0),
+            (IndexMark::Speech(SpeechMark(u32::MAX)), 0xffff_ffff),
+            (IndexMark::Sound(0), 1 << 63),
+            (IndexMark::Sound(u32::MAX), (1 << 63) | 0xffff_ffff),
+        ] {
+            assert_eq!(mark.number(), number);
+            assert_eq!(IndexMark::from_number(number), Some(mark));
+        }
+        for number in [1 << 32, (1 << 63) | (1 << 32), u64::MAX] {
+            assert_eq!(IndexMark::from_number(number), None, "{number:#x}");
+        }
+    }
+
     /// The trace of every utterance here: no test reads it.
     const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
@@ -440,9 +503,9 @@ mod tests {
             language: None,
             items: vec![
                 SpeechItem::Text("one".to_owned()),
-                SpeechItem::Mark(IndexMark(1)),
+                SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
                 SpeechItem::Text("two".to_owned()),
-                SpeechItem::Mark(IndexMark(2)),
+                SpeechItem::Mark(IndexMark::Speech(SpeechMark(2))),
             ],
         };
         let pieces: Vec<(String, Option<Boundary>)> = sequence
@@ -453,8 +516,14 @@ mod tests {
         assert_eq!(
             pieces,
             vec![
-                ("one".to_owned(), Some(Boundary::Mark(IndexMark(1)))),
-                ("two".to_owned(), Some(Boundary::Mark(IndexMark(2)))),
+                (
+                    "one".to_owned(),
+                    Some(Boundary::Mark(IndexMark::Speech(SpeechMark(1))))
+                ),
+                (
+                    "two".to_owned(),
+                    Some(Boundary::Mark(IndexMark::Speech(SpeechMark(2))))
+                ),
                 (String::new(), None),
             ]
         );
@@ -469,7 +538,7 @@ mod tests {
             items: vec![
                 SpeechItem::Text("one".to_owned()),
                 SpeechItem::Text("two ".to_owned()),
-                SpeechItem::Mark(IndexMark(1)),
+                SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
                 SpeechItem::Text("three".to_owned()),
             ],
         };

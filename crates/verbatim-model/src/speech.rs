@@ -243,12 +243,24 @@ pub enum TextFormat {
     NotLink,
 }
 
-/// An index mark the reducer places in an utterance
-/// ([`SegmentContent::Mark`]); the speech pipeline reports it back when
-/// playback reaches it, as `QueueInput::MarkReached`. The reducer numbers its
-/// marks in increasing order and never reuses a number.
+/// A mark Core places in an utterance ([`SegmentContent::Mark`]), by its
+/// number there; the speech pipeline reports it back when playback reaches
+/// it, as the same type. Core numbers an utterance's marks in order, from
+/// [`SpeechMark::FIRST`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct SpeechMark(pub u64);
+pub struct SpeechMark(pub u32);
+
+impl SpeechMark {
+    /// An utterance's first mark.
+    pub const FIRST: Self = Self(0);
+
+    /// The mark after this one. The last, `u32::MAX`, is given again: an
+    /// utterance with that many marks does not fit in memory.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+}
 
 /// Text named in a selection announcement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,14 +8,14 @@ use crossbeam_channel::Sender;
 use verbatim_audio::SourceControl;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{
-    FocusNow, FocusValidity, KeySeq, SpeechPriority, TraceId, Utterance, UtteranceEnding,
-    UtteranceId,
+    FocusNow, FocusValidity, KeySeq, SpeechMark, SpeechPriority, TraceId, Utterance,
+    UtteranceEnding, UtteranceId,
 };
 use verbatim_recording::recorder::Recorder;
 
 use super::control::{QueueEvent, Waiting};
 use super::synth::{Job, SynthCommand};
-use crate::driver::{CancelToken, IndexMark};
+use crate::driver::CancelToken;
 use crate::events::SpeechEvents;
 use crate::inbox::{QueueItem, SpeechInboxTaker};
 use crate::theme::ThemePresenter;
@@ -46,7 +46,7 @@ pub(super) struct QueueThread {
     /// Utterances with index marks handed to the synth thread and the
     /// mixer whose ending has not come yet, with their trace and marks, so
     /// a cut one is reported ([`SpeechEvents::marks_cancelled`]).
-    marked: HashMap<UtteranceId, (TraceId, Vec<IndexMark>)>,
+    marked: HashMap<UtteranceId, (TraceId, Vec<SpeechMark>)>,
 }
 
 impl QueueThread {
@@ -252,7 +252,7 @@ impl QueueThread {
             .utterance_queued(id, sequence.trace_id, &sequence.text(), now);
         self.events
             .utterance_ended(id, sequence.trace_id, &UtteranceEnding::Cancelled, now);
-        self.report_marks_cancelled(id, sequence.trace_id, &sequence.marks(), now);
+        self.report_marks_cancelled(id, sequence.trace_id, &sequence.speech_marks(), now);
     }
 
     fn end_waiting(&self, waiting: impl IntoIterator<Item = Waiting>) {
@@ -267,7 +267,7 @@ impl QueueThread {
             self.report_marks_cancelled(
                 waiting.sequence.utterance,
                 waiting.sequence.trace_id,
-                &waiting.sequence.marks(),
+                &waiting.sequence.speech_marks(),
                 now,
             );
         }
@@ -279,7 +279,7 @@ impl QueueThread {
         &self,
         id: UtteranceId,
         trace_id: TraceId,
-        marks: &[IndexMark],
+        marks: &[SpeechMark],
         at: Instant,
     ) {
         if marks.is_empty() {
@@ -330,8 +330,10 @@ impl QueueThread {
         };
         self.handed_on.push_back((sequence.utterance, validity));
         if sequence.has_marks() {
-            self.marked
-                .insert(sequence.utterance, (sequence.trace_id, sequence.marks()));
+            self.marked.insert(
+                sequence.utterance,
+                (sequence.trace_id, sequence.speech_marks()),
+            );
         }
         let generation = self.control.generation();
         let cancel = Arc::new(CancelToken::new());

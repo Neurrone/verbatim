@@ -58,7 +58,10 @@ Public API:
   whether any mark or pitch change is present, and
   `split(at_marks, at_pitch)` cuts the sequence into pieces each followed
   by the mark or pitch change that ended it.
-- `SpeechItem`, `IndexMark`, `SynthError`.
+- `SpeechItem`, `SynthError`, and `IndexMark`, a place a driver reports: a
+  mark of the utterance's (`SpeechMark`) or the place of a sound. A
+  synthesizer that takes marks by number or name is given `number`, and
+  `from_number` reads it back, a number no mark has being `None`.
 - `SettingDescriptor` (`Numeric` with range and steps, `Choice` with option
   pairs, `Toggle`), `SettingId`, `SettingValue`, `SynthId`, `SynthChoice` —
   NVDA's driver-setting model, the source the settings GUI generates its
@@ -256,7 +259,7 @@ Public API:
   character; and an index mark (`SegmentContent::Mark`) as a mark item
   where it stands, which is how the reducer's marks reach the mixer, which
   reports them as they are played (`SpeechEvents::mark_reached`; the shell
-  turns each into `QueueInput::MarkReached` for say-all). A span that is an
+  posts each to Core as `SpeechProgress::Mark`). A span that is an
   indication (`verbatim_config::Indication::of_segment`: roles, states,
   descriptions, shortcuts, positions, levels, formatting, "blank",
   skipped lines) is reported as the theme says: nothing for off; its
@@ -451,8 +454,8 @@ clause's pause. A mark reached during the leading silence is placed
 before the first audio.
 
 Sounds in the speech stream (decision D17). Before a job is synthesized,
-each sound item is replaced by a mark whose top bit is set and whose
-other bits are the sound's index; the mark fallback below treats it like
+each sound item is replaced by the mark of its place
+(`IndexMark::Sound`); the mark fallback below treats it like
 any mark, so the sound keeps its exact place
 whatever the driver does with marks. When such a mark arrives at the
 sink, it is placed in the mixer as a sound of the utterance

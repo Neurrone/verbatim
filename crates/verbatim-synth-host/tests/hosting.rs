@@ -35,7 +35,7 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 
 use verbatim_audio::PcmFormat;
-use verbatim_model::{Origin, TraceId, UtteranceId};
+use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
 use verbatim_speech::{
     IndexMark, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver, SynthError,
     SynthId, SynthSink,
@@ -166,7 +166,7 @@ fn a_hosted_synthesizer_streams_audio_and_marks_in_order() {
         1,
         vec![
             SpeechItem::Text("first".to_owned()),
-            SpeechItem::Mark(IndexMark(1)),
+            SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
             SpeechItem::Text("second".to_owned()),
         ],
     );
@@ -179,7 +179,10 @@ fn a_hosted_synthesizer_streams_audio_and_marks_in_order() {
     let [mark] = marks[..] else {
         panic!("exactly one mark is reported: {marks:?}");
     };
-    assert_eq!(received[mark], Received::Mark(IndexMark(1)));
+    assert_eq!(
+        received[mark],
+        Received::Mark(IndexMark::Speech(SpeechMark(1)))
+    );
     assert!(
         !samples(&received[..mark]).is_empty() && !samples(&received[mark..]).is_empty(),
         "the mark falls between the two words' audio"

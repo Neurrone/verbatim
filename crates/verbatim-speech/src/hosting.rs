@@ -331,7 +331,7 @@ fn invalid(detail: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
-    use verbatim_model::{Origin, TraceId};
+    use verbatim_model::{Origin, SpeechMark, TraceId};
 
     use super::*;
 
@@ -348,7 +348,7 @@ mod tests {
                 language: Some("en".to_owned()),
                 items: vec![
                     SpeechItem::Text("one".to_owned()),
-                    SpeechItem::Mark(IndexMark(1)),
+                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
                 ],
             }),
             ToHost::Cancel(UtteranceId(3)),
@@ -377,7 +377,7 @@ mod tests {
                     sent_at_us: 3_600,
                 },
             ),
-            FromHost::Mark(UtteranceId(3), IndexMark(1)),
+            FromHost::Mark(UtteranceId(3), IndexMark::Speech(SpeechMark(1))),
             FromHost::Done(UtteranceId(3)),
             FromHost::Failed(UtteranceId(4), "no".to_owned()),
             FromHost::SettingApplied(Some("out of range".to_owned())),

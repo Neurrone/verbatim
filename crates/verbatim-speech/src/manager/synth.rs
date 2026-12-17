@@ -381,26 +381,22 @@ fn run_job(
     }
 }
 
-/// The marks standing for sounds have this bit set; the reducer's marks
-/// never reach it.
-const SOUND_MARK: u64 = 1 << 63;
-
-/// `sequence` with each sound replaced by a mark with [`SOUND_MARK`] set
-/// and the sound's index, and the sounds in order.
+/// `sequence` with each sound replaced by the mark of its place
+/// ([`IndexMark::Sound`]), and the sounds in order. A sound past the last
+/// index would be left out.
 fn sounds_as_marks(sequence: &SpeechSequence) -> (SpeechSequence, Vec<SoundCue>) {
     let mut sounds = Vec::new();
     let items = sequence
         .items
         .iter()
-        .map(|item| match item {
+        .filter_map(|item| match item {
             SpeechItem::Sound(cue) => {
-                // A sound's index within `u64`, as every `usize` is.
-                let index = u64::try_from(sounds.len()).unwrap_or(u64::MAX);
+                let index = u32::try_from(sounds.len()).ok()?;
                 sounds.push(cue.clone());
-                SpeechItem::Mark(IndexMark(SOUND_MARK | index))
+                Some(SpeechItem::Mark(IndexMark::Sound(index)))
             }
             other @ (SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Pitch(_)) => {
-                other.clone()
+                Some(other.clone())
             }
         })
         .collect();
@@ -480,12 +476,15 @@ impl SynthSink for PipelineSink<'_> {
         if self.stopped {
             return;
         }
-        if mark.0 & SOUND_MARK == 0 {
-            self.lane.mark(self.utterance, mark.0);
-            return;
-        }
-        let index = usize::try_from(mark.0 & !SOUND_MARK).unwrap_or(usize::MAX);
-        if let Some(cue) = self.sounds.get(index)
+        let index = match mark {
+            IndexMark::Speech(mark) => {
+                self.lane.mark(self.utterance, mark);
+                return;
+            }
+            IndexMark::Sound(index) => index,
+        };
+        if let Ok(index) = usize::try_from(index)
+            && let Some(cue) = self.sounds.get(index)
             && let Err(error) = self.lane.sound(self.utterance, &cue.sound, cue.gain)
         {
             log::warning!(

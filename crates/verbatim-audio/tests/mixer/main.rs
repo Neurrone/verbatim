@@ -29,7 +29,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use verbatim_audio::{AudioTap, ClockReading, DeviceFormat, PlaybackEvent, WavRecorder};
-use verbatim_model::UtteranceEnding;
+use verbatim_model::{SpeechMark, UtteranceEnding};
 
 use rig::{
     Harness, ManualDevice, PCM, SPOKEN, WAIT, ended, harness, harness_on, harness_recorded,
@@ -107,7 +107,7 @@ fn marks_are_reported_when_playback_reaches_them() {
     let mut harness = harness();
     let trace = harness.register(1);
     let _ = harness.write(1, 7);
-    harness.lane.mark(utterance(1), 42);
+    harness.lane.mark(utterance(1), SpeechMark(42));
     let _ = harness.write(1, 3);
     harness.lane.finish(utterance(1));
 
@@ -120,7 +120,7 @@ fn marks_are_reported_when_playback_reaches_them() {
         PlaybackEvent::Mark {
             utterance: utterance(1),
             trace_id: trace,
-            mark: 42
+            mark: SpeechMark(42)
         }
     );
     harness.play(3);
@@ -383,7 +383,7 @@ fn the_tap_gets_exactly_what_played_and_never_what_was_cut_off() {
 fn exercise(harness: &mut Harness, first: u64) {
     let trace = harness.register(first);
     let _ = harness.write(first, 10);
-    harness.lane.mark(utterance(first), 1);
+    harness.lane.mark(utterance(first), SpeechMark(1));
     harness
         .lane
         .sound(utterance(first), &sound(5, 2_000), 1.0)
@@ -398,7 +398,10 @@ fn exercise(harness: &mut Harness, first: u64) {
     assert_eq!(harness.next(), started(first, trace));
     assert!(matches!(
         harness.next(),
-        PlaybackEvent::Mark { mark: 1, .. }
+        PlaybackEvent::Mark {
+            mark: SpeechMark(1),
+            ..
+        }
     ));
     assert_eq!(
         harness.next(),

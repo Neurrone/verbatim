@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{Earcon, GestureId, KeySeq, Origin, ReaderSettings, TraceId, UtteranceId};
+use verbatim_model::{
+    Earcon, GestureId, KeySeq, Origin, ReaderSettings, SpeechMark, TraceId, UtteranceId,
+};
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 
 use super::drain::{accepts, ids, reads, win};
@@ -284,7 +286,7 @@ fn a_marks_job_names_the_trace_its_utterance_was_said_on() {
     assert_eq!(did, ["say text"]);
     let did = rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance: UtteranceId(1),
-        mark: 0,
+        mark: SpeechMark::FIRST,
         reached: rig.now,
     }));
     assert_eq!(rig.pumped(did), ["say at mark"]);

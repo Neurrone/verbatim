@@ -2,7 +2,9 @@
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, UtteranceId, WindowHandle};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, KeySeq, Pid, SpeechMark, TraceId, UtteranceId, WindowHandle,
+};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
@@ -129,8 +131,8 @@ pub enum SpeechProgress {
     Mark {
         /// The utterance.
         utterance: UtteranceId,
-        /// The mark's number in it.
-        mark: u32,
+        /// The mark, as it went out in the utterance.
+        mark: SpeechMark,
         /// When speech reached it, which begins the trace of what its job
         /// says (`docs/design/logging-latency.md`, section 4.1).
         reached: Time,

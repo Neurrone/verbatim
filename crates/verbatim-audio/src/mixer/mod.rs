@@ -70,7 +70,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use crate::{DeviceFormat, Signal, Waker};
 
@@ -137,8 +137,8 @@ pub enum PlaybackEvent {
         utterance: UtteranceId,
         /// Its trace.
         trace_id: TraceId,
-        /// The mark's value, as the source wrote it.
-        mark: u64,
+        /// The mark, as it was written.
+        mark: SpeechMark,
     },
     /// The utterance has ended; nothing more is reported about it.
     Ended {

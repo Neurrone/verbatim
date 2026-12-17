@@ -6,13 +6,11 @@ use std::time::Instant;
 
 use std::sync::Mutex;
 use verbatim_config::{ConfigValue, SpeechConfig};
-use verbatim_model::{CallerUtteranceId, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{CallerUtteranceId, SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use verbatim_control::plane::Broadcast;
 use verbatim_core_rewrite::SpeechProgress;
-use verbatim_speech::{
-    IndexMark, SettingId, SettingValue, SpeechEvents, SpeechSettingsStore, SynthId,
-};
+use verbatim_speech::{SettingId, SettingValue, SpeechEvents, SpeechSettingsStore, SynthId};
 
 use super::{ReadOnly, Sink, ToCoreEvents};
 
@@ -67,13 +65,13 @@ fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
     let before = verbatim_live::core_shell::door::run::now_us();
     let now = Instant::now();
     let after = verbatim_live::core_shell::door::run::now_us();
-    events.mark_reached(CORES, trace(1), IndexMark(3), now);
+    events.mark_reached(CORES, trace(1), SpeechMark(3), now);
     events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
     let mut told = taken(&events);
     // The mark is stamped with the callback's own time, on the run's clock,
     // within a microsecond and the gap between `at_us`'s two readings.
     let reached = told[0]
-        .strip_prefix("told Mark { utterance: UtteranceId(1), mark: 3, reached: Time(")
+        .strip_prefix("told Mark { utterance: UtteranceId(1), mark: SpeechMark(3), reached: Time(")
         .and_then(|rest| rest.strip_suffix(") }"))
         .and_then(|us| us.parse::<u64>().ok())
         .expect("a stamped mark");
@@ -169,25 +167,12 @@ fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
     let events = told();
     let now = Instant::now();
     let own = UtteranceId::PIPELINE_FIRST;
-    events.mark_reached(own, trace(1), IndexMark(3), now);
+    events.mark_reached(own, trace(1), SpeechMark(3), now);
     events.utterance_ended(own, trace(1), &UtteranceEnding::Completed, now);
     assert_eq!(
         taken(&events),
         ["frame SpeechEnded { utterance: UtteranceId(9223372036854775808), ending: Completed }"]
     );
-}
-
-/// Core numbers its marks in 32 bits; a larger mark is a defect, logged, and
-/// not told.
-#[test]
-fn a_mark_core_never_numbers_is_not_told() {
-    let events = told();
-    let beyond = IndexMark(u64::from(u32::MAX) + 1);
-    let defects = crate::tests::defects_logged(|| {
-        events.mark_reached(CORES, trace(1), beyond, Instant::now());
-    });
-    assert_eq!(defects, 1);
-    assert_eq!(taken(&events), [""; 0]);
 }
 
 /// The speech section, holding one synthesizer's `settings`.
@@ -255,7 +240,7 @@ fn an_utterances_progress_is_written_as_speech_lines() {
     let next = UtteranceId(CORES.0 + 1);
     events.utterance_queued(CORES, trace(1), "hello", now);
     events.audio_started(CORES, trace(1), true, now);
-    events.mark_reached(CORES, trace(1), IndexMark(3), now);
+    events.mark_reached(CORES, trace(1), SpeechMark(3), now);
     events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
     events.utterance_ended(next, trace(1), &UtteranceEnding::Cancelled, now);
     let written: Vec<(&str, serde_json::Value)> = memory

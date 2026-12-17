@@ -9,7 +9,7 @@ use crossbeam_channel::{Receiver, RecvError, Sender, unbounded};
 use verbatim_audio::{MixerBuilder, PcmFormat, PlaybackEvent, SpeechLane};
 use verbatim_config::{Theme, ThemeOptions};
 use verbatim_model::{
-    SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
+    SpeechMark, SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 use verbatim_speech::{
     ActiveTheme, IndexMark, SettingId, SettingValue, SettingsAnswer, SettingsHost, SpeakToken,
@@ -28,7 +28,7 @@ pub(super) struct Recorder {
     endings: Mutex<Vec<(UtteranceId, UtteranceEnding)>>,
     /// Signalled whenever an ending is reported.
     ended: Condvar,
-    pub(super) marks: Mutex<Vec<(UtteranceId, IndexMark)>>,
+    pub(super) marks: Mutex<Vec<(UtteranceId, SpeechMark)>>,
     /// Every pause, `true`, and resume, `false`, in the order reported.
     pauses: Mutex<Vec<bool>>,
     /// Signalled whenever a pause or resume is reported.
@@ -45,12 +45,12 @@ pub(super) struct Recorder {
 
 /// An utterance with marks that ended unheard: its id, its marks, and
 /// whether it failed (rather than being cut off).
-type Unheard = (UtteranceId, Vec<IndexMark>, bool);
+type Unheard = (UtteranceId, Vec<SpeechMark>, bool);
 
 /// How far playback has got, as the control synth paces itself by it.
 enum Progress {
     /// Playback reached a mark.
-    Mark(UtteranceId, IndexMark),
+    Mark(UtteranceId, SpeechMark),
     /// An utterance ended.
     Ended(UtteranceId),
 }
@@ -67,20 +67,26 @@ impl SpeechEvents for Recorder {
 
     fn audio_started(&self, _: UtteranceId, _: TraceId, _: bool, _: Instant) {}
 
-    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, _: Instant) {
+    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: SpeechMark, _: Instant) {
         self.marks.lock().unwrap().push((utterance, mark));
         if let Some(progress) = &self.progress {
             let _ = progress.send(Progress::Mark(utterance, mark));
         }
     }
 
-    fn marks_cancelled(&self, utterance: UtteranceId, _: TraceId, marks: &[IndexMark], _: Instant) {
+    fn marks_cancelled(
+        &self,
+        utterance: UtteranceId,
+        _: TraceId,
+        marks: &[SpeechMark],
+        _: Instant,
+    ) {
         if let Some(cut) = &self.cut {
             let _ = cut.send((utterance, marks.to_vec(), false));
         }
     }
 
-    fn marks_failed(&self, utterance: UtteranceId, _: TraceId, marks: &[IndexMark], _: Instant) {
+    fn marks_failed(&self, utterance: UtteranceId, _: TraceId, marks: &[SpeechMark], _: Instant) {
         if let Some(cut) = &self.cut {
             let _ = cut.send((utterance, marks.to_vec(), true));
         }
@@ -234,8 +240,8 @@ impl ControlSynth {
             if let ControlFlow::Break(()) = sink.push_pcm(FORMAT, &chunk) {
                 return Ok(());
             }
-            let mark = IndexMark(mark);
-            sink.index_reached(mark);
+            let mark = SpeechMark(mark);
+            sink.index_reached(IndexMark::Speech(mark));
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 crossbeam_channel::select! {

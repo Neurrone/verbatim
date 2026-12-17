@@ -3,7 +3,7 @@
 use std::ops::ControlFlow;
 use std::sync::atomic::Ordering;
 
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use super::lane::Lane;
 use super::records::{Block, Framing, Record};
@@ -199,7 +199,7 @@ impl SpeechLane {
     }
 
     /// Records index mark `mark` at the current end of `utterance`'s audio.
-    pub fn mark(&mut self, utterance: UtteranceId, mark: u64) {
+    pub fn mark(&mut self, utterance: UtteranceId, mark: SpeechMark) {
         // The mark goes after the frames converted so far. A few frames can
         // still be inside the resampler; they belong before the mark, so the
         // mark is heard up to a few milliseconds early.

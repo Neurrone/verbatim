@@ -185,8 +185,8 @@ impl<const N: usize> From<[Span; N]> for Speech {
     }
 }
 
-/// The jobs of an utterance's marks, by the marks' numbers in it.
-pub(super) type Marks = VecDeque<(u32, Job)>;
+/// The jobs of an utterance's marks, in the marks' order.
+pub(super) type Marks = VecDeque<(SpeechMark, Job)>;
 
 /// Speech with marks, each with the job that is queued when it is reached.
 /// [`Cx::say_marked`](crate::Cx::say_marked) alone says it.
@@ -207,8 +207,8 @@ impl Marked {
     /// The same, and then a mark, at which `job` is queued.
     pub fn then_mark(mut self, job: impl Into<Job>) -> Self {
         let last = self.jobs.back();
-        let mark = last.map_or(0, |(last, _)| last.saturating_add(1));
-        let content = SegmentContent::Mark(SpeechMark(mark.into()));
+        let mark = last.map_or(SpeechMark::FIRST, |(last, _)| last.next());
+        let content = SegmentContent::Mark(mark);
         self.segments.push(UtteranceSegment::new(content));
         self.jobs.push_back((mark, job.into()));
         self
@@ -273,9 +273,14 @@ impl Utterances {
     }
 
     /// Takes the next job that is due once speech has reached `mark`, with the
-    /// trace its utterance was said on. A voice can skip a mark with no text before the next one, so every mark up to
-    /// it is reached, as in NVDA's `_handleIndex` (`speech/manager.py`).
-    pub(super) fn reached(&mut self, utterance: UtteranceId, mark: u32) -> Option<(Job, TraceId)> {
+    /// trace its utterance was said on. A voice can skip a mark with no text
+    /// before the next one, so every mark up to it is reached, as in NVDA's
+    /// `_handleIndex` (`speech/manager.py`).
+    pub(super) fn reached(
+        &mut self,
+        utterance: UtteranceId,
+        mark: SpeechMark,
+    ) -> Option<(Job, TraceId)> {
         let Some(Sent::Plain(marks, trace)) = self.sent.get_mut(&utterance) else {
             return None;
         };

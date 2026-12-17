@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::UtteranceId;
+use verbatim_model::{SpeechMark, UtteranceId};
 use verbatim_protocol::cause::{Began, Check};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{
@@ -306,7 +306,7 @@ fn a_marks_result_begins_a_trace_from_the_mark() {
     let reached = Time(rig.now.0 - 100);
     let did = rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance: UtteranceId(1),
-        mark: 0,
+        mark: SpeechMark::FIRST,
         reached,
     }));
     let did = rig.pumped(did);

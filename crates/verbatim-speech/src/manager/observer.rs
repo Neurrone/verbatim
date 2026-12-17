@@ -7,9 +7,9 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
 use verbatim_config::Indication;
-use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
-use crate::driver::{IndexMark, SynthTiming};
+use crate::driver::SynthTiming;
 use crate::events::SpeechEvents;
 
 /// An event reported by [`SpeechManager::play_earcon_heard`](super::SpeechManager::play_earcon_heard), to wait on
@@ -113,7 +113,7 @@ impl SpeechEvents for Observer {
         &self,
         utterance: UtteranceId,
         trace_id: TraceId,
-        mark: IndexMark,
+        mark: SpeechMark,
         at: Instant,
     ) {
         self.inner.mark_reached(utterance, trace_id, mark, at);
@@ -142,7 +142,7 @@ impl SpeechEvents for Observer {
         &self,
         utterance: UtteranceId,
         trace_id: TraceId,
-        marks: &[IndexMark],
+        marks: &[SpeechMark],
         at: Instant,
     ) {
         self.inner.marks_cancelled(utterance, trace_id, marks, at);
@@ -152,7 +152,7 @@ impl SpeechEvents for Observer {
         &self,
         utterance: UtteranceId,
         trace_id: TraceId,
-        marks: &[IndexMark],
+        marks: &[SpeechMark],
         at: Instant,
     ) {
         self.inner.marks_failed(utterance, trace_id, marks, at);

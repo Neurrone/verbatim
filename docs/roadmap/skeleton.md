@@ -27,7 +27,7 @@ Each step comes before what is built on it, and everything that changes what a r
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
 2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
 3. The typed protocol: the focus ancestry as site 1. Done.
-4. Tells and logging: `SpeechMark`, which ends it; logging's spans, `Cached` and the one trace id are done.
+4. Tells and logging: `SpeechMark`, `Cached`, logging's spans and the one trace id. Done.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
@@ -49,7 +49,7 @@ Each step comes before what is built on it, and everything that changes what a r
  - [x] Changes 1 to 4, 5 but its hook view part, 6 to 10, 12, 13, 15, 17 and 19. Built: listed in 4a33ceb56.
  - [x] Change 18, the guardian ending a dead Core's generation first. Built: 10a0a53b3.
  - [x] Change 20, `Worked`, `Spent` and each entry's `Cause`. Built: eb9aab1b7.
- - [ ] Change 16's rest: `Cached`, so a tell's cached values are parsed once (`machinery/what.rs` judges them at use), and `SpeechMark` in `SpeechProgress` (a `u32` today).
+ - [x] Change 16's rest: `Cached`, so a tell's cached values are parsed once, and `SpeechMark` in `SpeechProgress`. Built (Claude, 2026-12-17).
  - [ ] Change 5's hook view integrity, `InFront::App` without `integrity`, and a foreground asking for its owner's outpost.
 - [x] The keyboard hook and `verbatim-speech` wired into the shells, with the window-reading rules and key tests as unit tests. Built: 74aeedce2.
 - [x] The start and exit sounds from the new shell. Built with the shell.

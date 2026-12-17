@@ -9,9 +9,9 @@
 use std::time::Instant;
 
 use verbatim_config::Indication;
-use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
-use crate::driver::{IndexMark, SynthTiming};
+use crate::driver::SynthTiming;
 
 /// Receives pipeline milestones for each utterance.
 ///
@@ -51,12 +51,12 @@ pub trait SpeechEvents: Send + Sync {
     /// mixer.
     fn audio_to_mixer(&self, _utterance: UtteranceId, _trace_id: TraceId, _at: Instant) {}
 
-    /// Playback has reached index mark `mark` in the utterance.
+    /// Playback has reached the mark `mark` in the utterance.
     fn mark_reached(
         &self,
         utterance: UtteranceId,
         trace_id: TraceId,
-        mark: IndexMark,
+        mark: SpeechMark,
         at: Instant,
     ) {
         let _ = (utterance, trace_id, mark, at);
@@ -95,7 +95,7 @@ pub trait SpeechEvents: Send + Sync {
         &self,
         utterance: UtteranceId,
         trace_id: TraceId,
-        marks: &[IndexMark],
+        marks: &[SpeechMark],
         at: Instant,
     ) {
         let _ = (utterance, trace_id, marks, at);
@@ -110,7 +110,7 @@ pub trait SpeechEvents: Send + Sync {
         &self,
         utterance: UtteranceId,
         trace_id: TraceId,
-        marks: &[IndexMark],
+        marks: &[SpeechMark],
         at: Instant,
     ) {
         let _ = (utterance, trace_id, marks, at);

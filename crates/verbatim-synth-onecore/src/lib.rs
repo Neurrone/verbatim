@@ -521,8 +521,8 @@ fn ssml(sequence: &SpeechSequence, language: &str, pitch: i32) -> String {
 }
 
 /// Reads the index marks `OneCore` placed in the audio, as times in
-/// `TimeSpan` ticks, in time order. Only marks whose name is a number are
-/// ours.
+/// `TimeSpan` ticks, in time order. Only marks whose name is a number
+/// [`IndexMark::from_number`] reads are ours.
 fn read_marks(
     stream: &windows::Media::SpeechSynthesis::SpeechSynthesisStream,
 ) -> Result<Vec<(u64, IndexMark)>, SynthError> {
@@ -532,14 +532,15 @@ fn read_marks(
     let mut marks = Vec::new();
     for marker in markers {
         let Ok(name) = marker.Text() else { continue };
-        let Ok(mark) = name.to_string().parse::<u64>() else {
+        let number = name.to_string().parse().ok();
+        let Some(mark) = number.and_then(IndexMark::from_number) else {
             continue;
         };
         let ticks = marker
             .Time()
             .map_err(|error| synthesis("read a mark's time", &error))?
             .Duration;
-        marks.push((u64::try_from(ticks).unwrap_or(0), IndexMark(mark)));
+        marks.push((u64::try_from(ticks).unwrap_or(0), mark));
     }
     marks.sort_by_key(|(ticks, _)| *ticks);
     Ok(marks)
