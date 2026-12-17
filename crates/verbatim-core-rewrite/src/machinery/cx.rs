@@ -30,7 +30,7 @@ use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusPlan};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
-use super::queue::last_focus::QueuedFocus;
+use super::queue::last_focus::{JoinRule, QueuedFocus};
 use super::queue::{Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
@@ -733,12 +733,20 @@ impl Cx {
     }
 
     /// Queues `job` as a focus, making `queued` the last queued focus, as
-    /// NVDA's `queueEvent("gainFocus", ...)` outside a drain.
-    pub(super) fn queue_focus(&mut self, job: super::focus::Job, queued: QueuedFocus) {
-        self.with_turn(true, |shared, turn| {
+    /// NVDA's `queueEvent("gainFocus", ...)` outside a drain, if `rule`
+    /// allows it now; otherwise neither, and why is logged.
+    pub(super) fn queue_focus(
+        &mut self,
+        rule: &JoinRule,
+        (queued, job): (QueuedFocus, super::focus::Job),
+    ) {
+        let joined = self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
-            shared.drained(super::drain::Drained::Focus { job, queued, cause });
+            shared.join_focus(rule, (queued, job), cause)
         });
+        if let Err(why) = joined {
+            self.note(Decision::Refused(why));
+        }
     }
 
     /// Hands the reducer what a drain chose, which it joins with its kind.

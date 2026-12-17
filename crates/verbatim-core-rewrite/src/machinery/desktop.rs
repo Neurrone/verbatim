@@ -9,6 +9,7 @@ use verbatim_model::Message;
 use super::cx::Cx;
 use super::failure::GaveUp;
 use super::focus::queue_object_with_focus;
+use super::queue::last_focus::JoinRule;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
 use super::speech::Span;
@@ -109,6 +110,6 @@ fn switched(mut cx: Cx, user: bool) {
 /// no repeat test, whatever was committed since the return.
 async fn returned(mut cx: Cx) -> Result<(), GaveUp> {
     cx.with(false, |shared| shared.core.desktop.due = Return::Idle);
-    queue_object_with_focus(&mut cx).await;
+    queue_object_with_focus(&mut cx, &JoinRule::Unjudged).await;
     Ok(())
 }

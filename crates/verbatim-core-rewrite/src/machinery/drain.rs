@@ -23,7 +23,7 @@ use super::failure::{GaveUp, WorkFailed};
 use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
-use super::queue::last_focus::{CaretTarget, Drops, QueuedFocus};
+use super::queue::last_focus::{CaretTarget, JoinRule, LastQueuedFocus, QueuedFocus};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
@@ -65,16 +65,11 @@ impl MayFlush {
     }
 }
 
-/// What a drain chose, which the reducer joins with its kind: a job does
-/// not know its kind (`docs/design/rewrite/design.md`, rule 7).
+/// What a drain chose but a focus, which the reducer joins with its kind: a
+/// job does not know its kind (`docs/design/rewrite/design.md`, rule 7). A
+/// focus joins by [`Shared::join_focus`].
 #[derive(Debug)]
 pub(super) enum Drained {
-    /// A focus, which becomes the last queued focus as it joins.
-    Focus {
-        job: focus::Job,
-        queued: QueuedFocus,
-        cause: Cause,
-    },
     /// A desktop switch's job, joined at the front.
     DesktopSwitch { job: features::Job, cause: Cause },
     /// Another event, with no merge key, as NVDA replaces nothing queued.
@@ -87,14 +82,23 @@ pub(super) enum Drained {
 }
 
 impl Shared {
+    /// Queues `job` as a focus and makes `queued` the last queued focus, as
+    /// NVDA's `queueEvent("gainFocus", ...)`, if `rule` allows it now;
+    /// otherwise neither, and why.
+    pub(in crate::machinery) fn join_focus(
+        &mut self,
+        rule: &JoinRule,
+        (queued, job): (QueuedFocus, focus::Job),
+        cause: Cause,
+    ) -> Result<(), Refusal> {
+        LastQueuedFocus::join(&mut self.core, queued, rule)?;
+        self.arrive(Kind::Focus, job.into(), (None, None), cause);
+        Ok(())
+    }
+
     /// Joins what a drain chose.
     pub(in crate::machinery) fn drained(&mut self, drained: Drained) {
         match drained {
-            Drained::Focus { job, queued, cause } => {
-                let after = self.core.focus.this_commit();
-                self.core.queue.last_focus.queue(queued, after);
-                self.arrive(Kind::Focus, job.into(), (None, None), cause);
-            }
             Drained::DesktopSwitch { job, cause } => self.arrive_front(job, cause),
             Drained::Event {
                 job,
@@ -104,17 +108,6 @@ impl Shared {
             } => {
                 self.arrive(Kind::Event(teller, kind, None), job, (None, None), cause);
             }
-        }
-    }
-
-    /// Whether a foreground with the event ids `ids` stands against the last
-    /// queued focus held now, by the rules of `processForegroundWinEvent`
-    /// (`IAccessibleHandler/__init__.py` 843 to 867).
-    fn foreground_stands(&self, ids: MsaaIds) -> Result<(), Refusal> {
-        match self.core.queue.last_focus.drops_foreground(ids.window, ids) {
-            Some(Drops::Within) => Err(Refusal::FocusWithin),
-            Some(Drops::SameIds) => Err(Refusal::SameIds),
-            None => Ok(()),
         }
     }
 
@@ -495,23 +488,16 @@ async fn try_run(
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
         let valid = match tried {
-            Candidate::Valid(node, queued) => cx.with(true, |shared| {
-                // A UI Automation focus told while the foreground's object
-                // was read is the last queued focus by now, and says the
-                // window's title itself if it is read with its ancestors,
-                // where NVDA says the title after it
-                // (`docs/parity/focus-events.md`, "A focus told while its
-                // window's foreground is read").
-                if let Candidacy::Foreground = candidacy {
-                    shared.foreground_stands(heard.tell().ids)?;
-                }
-                shared.drained(Drained::Focus {
-                    job: focus::Job::drawn(node),
-                    queued,
-                    cause: heard.cause(),
-                });
-                Ok(())
-            }),
+            Candidate::Valid(node, queued) => {
+                let rule = match candidacy {
+                    Candidacy::Foreground => JoinRule::Foreground(heard.tell().ids),
+                    Candidacy::Focus => JoinRule::Unjudged,
+                };
+                let joins = (queued, focus::Job::drawn(node));
+                cx.with(true, |shared| {
+                    shared.join_focus(&rule, joins, heard.cause())
+                })
+            }
             Candidate::Repeat => {
                 cx.with(false, |shared| shared.fate(heard.cause(), Decision::Repeat));
                 Ok(())
@@ -557,8 +543,8 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
 
 /// NVDA's `processForegroundWinEvent` (`IAccessibleHandler/__init__.py`
 /// 816 to 895): the window in front, the last queued focus's rules, then
-/// the object read with no tests. The rules are asked here to save that
-/// read, and decide again as the foreground joins ([`try_run`]).
+/// the object read with no tests. The rules are asked here only to save that
+/// read: they decide as the foreground joins ([`JoinRule::Foreground`]).
 // TODO(port): the Java rule (867 to 878), with the Java access bridge.
 async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     let ids = heard.tell().ids;
@@ -566,7 +552,10 @@ async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     if front != Some(ids.window) {
         return Candidate::Refused(Refusal::NotInFront);
     }
-    if let Err(why) = cx.with(false, |shared| shared.foreground_stands(ids)) {
+    let dropped = cx.with(false, |shared| {
+        shared.core.queue.last_focus.drops_foreground(ids)
+    });
+    if let Some(why) = dropped {
         return Candidate::Refused(why);
     }
     let told = (ids, Some(&*seen.facts), seen.thing());
@@ -717,19 +706,18 @@ async fn menu_start(
     }
     let ids = fake.tell().ids;
     let told = (ids, Some(&*seen.facts), seen.thing());
-    match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
-        Candidate::Valid(node, queued) => cx.queued_event(Drained::Focus {
-            job: focus::Job::drawn(node),
-            queued,
-            cause: fake.cause(),
-        }),
-        Candidate::Repeat => {
-            cx.with(false, |shared| shared.fate(fake.cause(), Decision::Repeat));
-        }
-        Candidate::Refused(why) => {
-            cx.with(false, |shared| {
-                shared.fate(fake.cause(), Decision::Refused(why));
+    let ended = match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
+        Candidate::Valid(node, queued) => {
+            let joins = (queued, focus::Job::drawn(node));
+            let joined = cx.with(true, |shared| {
+                shared.join_focus(&JoinRule::Unjudged, joins, fake.cause())
             });
+            joined.err().map(Decision::Refused)
         }
+        Candidate::Repeat => Some(Decision::Repeat),
+        Candidate::Refused(why) => Some(Decision::Refused(why)),
+    };
+    if let Some(ended) = ended {
+        cx.with(false, |shared| shared.fate(fake.cause(), ended));
     }
 }

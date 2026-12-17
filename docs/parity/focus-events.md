@@ -23,6 +23,14 @@ What else a user can hear, since the dropped foreground says nothing:
 - That focus is read but its ancestors are not. NVDA says "a.txt - Notepad" after the focus. Verbatim says "Text editor document" without the title. **Pending** (Claude, 2026-12-17).
 - An older MSAA focus waited with the foreground, and it or an ancestor still answers that it is focused. NVDA skips it, since it queued the newer foreground. Verbatim tries it, as NVDA does after a foreground it drops, and says it after "Text editor document", which it cuts, or alone when the document is gone. A focus of the document told again after that is no repeat, and is said again. Each older focus tried costs at least one object read. **Pending** (Claude, 2026-12-17).
 
+### A focus told while Core reads the focus itself
+
+NVDA tests once that no focus has come, reads the object with the focus, then queues it. At startup the test is that no focus was queued (`_setInitialFocus`, `core.py` 422 to 435). At the fake focus, 50 ms after a menu's end that no focus followed, it is that the focus object has not changed (`_fakeFocus`, `IAccessibleHandler/__init__.py` 991 to 1002). A UI Automation focus its other thread queues during the read is not seen, so both are queued. When a button "OK" is told as the focus while a list that had the focus before is read, NVDA says "OK button", then "Files list".
+
+Verbatim, in the rewrite's Core: judges again in the step that queues the object it read, and drops it when a focus was queued meanwhile, or, for the fake focus, already waited as its read began. It says "OK button" alone. A focus handled before the read, or told after the object was queued, is said as NVDA says it ([live focus](../design/live-focus.md), sections 6.2 and 6.9). **Approved** (Dickson, 2026-12-17).
+
+Its limit: if the focus that displaced the reading is gone before its job reads it, Verbatim says nothing until the next focus, where NVDA says "Files list". **Approved** (Dickson, 2026-12-17).
+
 ### While a focus is pending
 
 NVDA runs its event queue inside a script with `flushQueue`, which takes the head of the queue `qsize() + 1` times (`queueHandler.py` 61 to 63), so one event that arrived meanwhile can run too.

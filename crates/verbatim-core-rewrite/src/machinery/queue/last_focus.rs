@@ -3,15 +3,19 @@
 //! in the queue, written as a focus joins (`docs/design/live-focus.md`,
 //! section 6.2). This is the one module that reaches its fields: every
 //! reader judges it through a method here, made at the moment of deciding,
-//! and none hands the value out, so none can keep it across a wait.
+//! and none hands the value out, so none can keep it across a wait. A focus
+//! that joins writes it through [`LastQueuedFocus::join`] alone, which
+//! judges the [`JoinRule`] it joins by in the same call.
 
 use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{CoreRef, Identity, Kept, PeerGeneration, Token};
 
+use crate::core::Core;
 use crate::features::CaretRead;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::FocusCommit;
+use crate::machinery::reducer::Refusal;
 
 /// The last queued focus: `None` at start and after the listener whose
 /// token it held ended. A foreground never empties it, as NVDA's never does
@@ -83,23 +87,76 @@ impl CaretTarget {
 /// Word's document window class.
 const WORD: &str = "_WwG";
 
-/// Why the last queued focus drops a foreground.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Drops {
-    /// The last queued focus is within its window.
-    Within,
-    /// It has the last queued focus's event ids.
-    SameIds,
+/// The rule a focus joins by, with what the rule needs of the focus. Each is
+/// judged on what Core holds as the focus joins, so an answer from before a
+/// read decides nothing.
+#[derive(Debug)]
+pub(in crate::machinery) enum JoinRule {
+    /// A foreground with these event ids: refused by the rules of
+    /// [`LastQueuedFocus::drops_foreground`]. NVDA judges them before it
+    /// builds the foreground's object (`processForegroundWinEvent`,
+    /// `IAccessibleHandler/__init__.py` 843 to 867; `docs/parity/focus-events.md`,
+    /// "A focus told while its window's foreground is read").
+    Foreground(MsaaIds),
+    /// The startup focus: refused if any focus is set. NVDA tests that
+    /// before it reads the object (`_setInitialFocus`, `core.py` 422 to 435;
+    /// `docs/parity/focus-events.md`, "A focus told while Core reads the
+    /// focus itself").
+    Startup,
+    /// The fake focus, whose job began at the commit `since`: refused if a
+    /// focus waits, or one was committed since. NVDA tests the second alone,
+    /// before it reads the object (`_fakeFocus`,
+    /// `IAccessibleHandler/__init__.py` 991 to 1002; the same parity entry).
+    Fake { since: FocusCommit },
+    /// A UI Automation focus, judged at its arrival in the step that joins
+    /// it, by its tell and [`LastQueuedFocus::uia_repeat`]
+    /// ([`judge_focus`](crate::machinery::focus::judge_focus)), as NVDA's
+    /// handler judges and queues it in one call (`UIAHandler/__init__.py`
+    /// 874 to 958).
+    Arrived,
+    /// None, as NVDA queues `gainFocus` with no test against a focus queued
+    /// meanwhile: an MSAA focus, whose repeat is judged once its object is
+    /// read (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to
+    /// 783), a menu start (`processMenuStartWinEvent`, 940 to 974) and the
+    /// return to the user's desktop (`_handleUserDesktop`, 809 to 813).
+    Unjudged,
 }
 
 impl LastQueuedFocus {
+    /// Makes `queued` the last queued focus of `core`, if `rule` allows it
+    /// on what `core` holds now, or says why not. It takes `core` and not
+    /// the record, since the fake focus's rule reads the queue and the
+    /// commits too, which own those facts.
+    pub(in crate::machinery) fn join(
+        core: &mut Core,
+        queued: QueuedFocus,
+        rule: &JoinRule,
+    ) -> Result<(), Refusal> {
+        let last = &core.queue.last_focus;
+        let refused = match rule {
+            JoinRule::Foreground(ids) => last.drops_foreground(*ids),
+            JoinRule::Startup => last.is_set().then_some(Refusal::FocusTold),
+            JoinRule::Fake { since } => {
+                let told = core.queue.focus_waits() || !core.focus.still_at(since);
+                told.then_some(Refusal::FocusTold)
+            }
+            JoinRule::Arrived | JoinRule::Unjudged => None,
+        };
+        if let Some(why) = refused {
+            return Err(why);
+        }
+        let after = core.focus.this_commit();
+        core.queue.last_focus.write(queued, after);
+        Ok(())
+    }
+
     /// Writes `queued`, as `_trackFocusObject` writes it as a focus is
-    /// queued (`eventHandler.py` 173 to 183).
+    /// queued (`eventHandler.py` 173 to 183). `after` is the commit held as
+    /// it is written, so that a later event tells whether any focus was
+    /// committed since.
     // TODO(port): not below the lock screen while Windows is locked
     // (177 to 183), once Core keeps the lock record.
-    /// `after` is the commit held as it is written, so that a later event
-    /// tells whether any focus was committed since.
-    pub(crate) fn queue(&mut self, queued: QueuedFocus, after: FocusCommit) {
+    fn write(&mut self, queued: QueuedFocus, after: FocusCommit) {
         self.0 = Some((queued, after));
     }
 
@@ -143,12 +200,12 @@ impl LastQueuedFocus {
         }
     }
 
-    /// Why it drops a foreground on `window` with the event ids `ids`, if
-    /// it does (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py`
-    /// 843 to 867): its window is under that window, which for a window in
+    /// Why it drops a foreground with the event ids `ids`, if it does
+    /// (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py` 843 to
+    /// 867): its window is under the foreground's, which for a window in
     /// front is its own top-level window; or it is an MSAA object with those
     /// event ids.
-    pub(crate) fn drops_foreground(&self, window: WindowHandle, ids: MsaaIds) -> Option<Drops> {
+    pub(crate) fn drops_foreground(&self, ids: MsaaIds) -> Option<Refusal> {
         let (root, same) = match self.focus() {
             None => return None,
             Some(QueuedFocus::Element { root, .. }) => (*root, false),
@@ -157,10 +214,10 @@ impl LastQueuedFocus {
                 identity.as_ref().and_then(Identity::event_ids) == Some(ids.event_ids()),
             ),
         };
-        if root == window {
-            Some(Drops::Within)
+        if root == ids.window {
+            Some(Refusal::FocusWithin)
         } else if same {
-            Some(Drops::SameIds)
+            Some(Refusal::SameIds)
         } else {
             None
         }
@@ -193,8 +250,7 @@ impl LastQueuedFocus {
         }
     }
 
-    /// Whether one is set: the startup focus job ends when one is, as
-    /// `_setInitialFocus` returns (`core.py` 422 to 435).
+    /// Whether one is set.
     pub(crate) const fn is_set(&self) -> bool {
         self.0.is_some()
     }
@@ -207,6 +263,23 @@ impl LastQueuedFocus {
                 (*caret, after.clone())
             }
         })
+    }
+
+    /// Makes `queued` the last queued focus of `core` by no rule, for a test.
+    #[cfg(test)]
+    pub(crate) fn set(core: &mut Core, queued: QueuedFocus) {
+        Self::join(core, queued, &JoinRule::Unjudged).expect("no rule refuses");
+    }
+
+    /// Joins `queued` as the fake focus whose job began at `since`, for a
+    /// test.
+    #[cfg(test)]
+    pub(crate) fn join_fake(
+        core: &mut Core,
+        queued: QueuedFocus,
+        since: FocusCommit,
+    ) -> Result<(), Refusal> {
+        Self::join(core, queued, &JoinRule::Fake { since })
     }
 
     /// Its element's id, for a test.

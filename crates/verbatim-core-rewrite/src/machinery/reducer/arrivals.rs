@@ -26,6 +26,7 @@ use crate::machinery::kinds::{Kind, Teller};
 use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
 use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
 use crate::machinery::queue::Placed;
+use crate::machinery::queue::last_focus::JoinRule;
 use crate::machinery::settings::ReportBackgroundProgressBars;
 use crate::machinery::tickets::{Awaited, Timed, after};
 use crate::machinery::what::On;
@@ -298,9 +299,9 @@ impl Shared {
                     self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
-                let after = self.core.focus.this_commit();
-                self.core.queue.last_focus.queue(queued, after);
-                self.arrive(Kind::Focus, job.into(), (None, None), cause);
+                if let Err(why) = self.join_focus(&JoinRule::Arrived, (queued, job), cause) {
+                    self.log_of(trace, Decision::Refused(why));
+                }
             }
             ListenerTell::Uia { tell, checked } => {
                 let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());

@@ -14,26 +14,30 @@ use super::{Job, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus};
+use crate::machinery::queue::last_focus::{CaretTarget, JoinRule, QueuedFocus};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus has been queued since
 /// Core started; otherwise the object with the focus, queued as a focus
-/// with no repeat test.
+/// with no repeat test, unless one was queued while it was read
+/// ([`JoinRule::Startup`]).
 pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
+    // Asked only to save the read: the rule decides as the focus joins.
     if cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return Ok(());
     }
-    queue_object_with_focus(&mut cx).await;
+    queue_object_with_focus(&mut cx, &JoinRule::Startup).await;
     Ok(())
 }
 
 /// NVDA's `_fakeFocus`: run only while the commit held when it was queued
 /// stays, since any commit drops it; the object
 /// with the focus queued as a focus, tested as an MSAA focus with no force
-/// is (`processFocusNVDAEvent`), and a UI Automation one with none.
+/// is (`processFocusNVDAEvent`), and a UI Automation one with none, unless a
+/// focus was told before it joined ([`JoinRule::Fake`]).
 pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
+    let since = cx.with(false, |shared| shared.core.focus.this_commit());
     let (object, queued, api) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
@@ -56,17 +60,18 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             return Ok(());
         }
     }
-    cx.queue_focus(Job::drawn(object.node), queued);
+    cx.queue_focus(&JoinRule::Fake { since }, (queued, Job::drawn(object.node)));
     Ok(())
 }
 
 /// Queues the object with the focus as a focus, writing the last queued
 /// focus, as NVDA queues `gainFocus` on `objectWithFocus()` with no repeat
-/// test (`core.py` 433; `IAccessibleHandler/__init__.py` 812). When it finds
-/// none, nothing joins and why is logged.
-pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
+/// test (`core.py` 433; `IAccessibleHandler/__init__.py` 812), if `rule`
+/// allows it as it joins. When it finds none, nothing joins and why is
+/// logged.
+pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx, rule: &JoinRule) {
     match object_with_focus(cx).await {
-        Ok((object, queued, _)) => cx.queue_focus(Job::drawn(object.node), queued),
+        Ok((object, queued, _)) => cx.queue_focus(rule, (queued, Job::drawn(object.node))),
         Err(none) => cx.note(Decision::NoObject(none)),
     }
 }

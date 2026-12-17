@@ -140,12 +140,6 @@ impl Queue {
         &self.last_focus
     }
 
-    /// NVDA's last queued focus, for a test to set.
-    #[cfg(test)]
-    pub(crate) const fn last_focus_mut(&mut self) -> &mut LastQueuedFocus {
-        &mut self.last_focus
-    }
-
     /// Begins a trace, at the step of `now`, as `began` says: its cause.
     pub(super) fn begin_trace(&mut self, began: Began, now: Time) -> Cause {
         Cause::new(self.traces.next(), began, now)

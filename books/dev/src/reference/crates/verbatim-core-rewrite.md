@@ -342,11 +342,16 @@ an ancestry read before. The pump, the commit, the cut and the lists are the
 UI Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
 `gain_element` does.
 
+Every focus joins through `Shared::join_focus`, which queues its job only if
+`LastQueuedFocus::join` wrote it as the last queued focus. `join` is the one
+way a focus writes that record: it takes a `JoinRule`, judges it on what Core
+holds then, and writes or gives the refusal.
+
 A foreground joins the same way, its object read with no tests, but only if
-`LastQueuedFocus::drops_foreground` does not drop it in the step that joins
-it: a UI Automation focus told inside the window during that read has joined
-by then, and says the window's title itself when it is read with its
-ancestors. If its element is gone at its turn, nothing says the window until
+`LastQueuedFocus::drops_foreground` does not drop it as it joins
+(`JoinRule::Foreground`): a UI Automation focus told inside the window
+during that read has joined by then, and says the window's title itself when
+it is read with its ancestors. If its element is gone at its turn, nothing says the window until
 another focus arrives. The foreground's older events are tried after such a
 refusal, so an older MSAA focus that still answers that it is focused is said
 after the newer one, which it cuts
@@ -719,7 +724,9 @@ the window's API is chosen as for a focus event, and its outpost reads the
 focused object as a candidate, through UI Automation's focused element
 (`plan::focus_of`) or by following the client object's `accFocus` chain
 (`Redirect::FocusChain`). The object joins as the last queued focus
-(`QueuedFocus::Object`, for either API) and runs as a drained focus. The
+(`QueuedFocus::Object`, for either API) and runs as a drained focus, unless
+a focus was told while it was read (`JoinRule::Startup`; `JoinRule::Fake` for
+the fake focus), which then is the one said. The
 desktop window and a ghost are read plain by the focus listener's plain
 slot (`Subject::<CoreRef<PlainWindow>>::plain`, a window whose `NodeWindow::process` is
 `ServedBy::Plain`), and the desktop is named "Desktop" by the `Desktop`
