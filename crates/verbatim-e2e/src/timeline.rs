@@ -12,10 +12,9 @@
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use verbatim_model::{TraceId, UtteranceEnding};
-use verbatim_protocol::peer::Time;
 
 /// One thing that happened during a scenario: a gesture pressed, an
 /// injected key combination, typed text, or a heard utterance.
@@ -99,13 +98,10 @@ pub enum Said {
     Event(String),
 }
 
-/// One [`TimelineKind`] paired with the [`Instant`] it was recorded at,
-/// and the same moment on the system's clock ([`now`]), which the run's
-/// clock, on which Verbatim stamps its speech frames, was set from.
+/// One [`TimelineKind`] paired with the [`Instant`] it was recorded at.
 #[derive(Debug, Clone)]
 struct TimelineEntry {
     at: Instant,
-    clock: Time,
     kind: TimelineKind,
 }
 
@@ -120,12 +116,6 @@ struct TimelineEntry {
 #[derive(Debug, Clone)]
 pub struct Timeline {
     entries: Arc<Mutex<Vec<TimelineEntry>>>,
-    /// The newest stamp on Verbatim's clock that arrived (a speech frame's
-    /// time, on the run's shared clock, `verbatim_process::clock`), with the
-    /// instant it arrived: what a moment of the harness's is turned into
-    /// Verbatim's time by ([`Self::on_verbatim_clock`]), so an agent's machine whose clock differs
-    /// from the host's still has its own times compared.
-    verbatim_stamp: Arc<Mutex<Option<(Time, Instant)>>>,
 }
 
 impl Timeline {
@@ -134,43 +124,7 @@ impl Timeline {
     pub fn new() -> Self {
         Self {
             entries: Arc::new(Mutex::new(Vec::new())),
-            verbatim_stamp: Arc::new(Mutex::new(None)),
         }
-    }
-
-    /// Records that a frame stamped `stamp` on Verbatim's clock
-    /// arrived at `arrived`.
-    pub(crate) fn mark_verbatim_clock(&self, stamp: Time, arrived: Instant) {
-        *self
-            .verbatim_stamp
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some((stamp, arrived));
-    }
-
-    /// The moment `at` on Verbatim's clock, the run's shared clock: the
-    /// newest stamp that arrived, moved by the time from its arrival to `at`
-    /// on the harness's monotonic clock. A frame's time on the wire makes it
-    /// early by that much. `None` before any stamp has arrived.
-    #[must_use]
-    pub fn on_verbatim_clock(&self, at: Instant) -> Option<Time> {
-        let (stamp, arrived) = (*self
-            .verbatim_stamp
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner))?;
-        let moved = |by: std::time::Duration| u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
-        Some(Time(if at >= arrived {
-            stamp.0.saturating_add(moved(at - arrived))
-        } else {
-            stamp.0.saturating_sub(moved(arrived - at))
-        }))
-    }
-
-    /// When the step `step` ([`Self::current_step`]) began: its first
-    /// entry's instant, `None` for a step with no entries.
-    #[must_use]
-    pub fn step_began(&self, step: &Range<usize>) -> Option<Instant> {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries.get(step.start).map(|entry| entry.at)
     }
 
     /// Records a gesture identifier at the current instant.
@@ -295,21 +249,33 @@ impl Timeline {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries.push(TimelineEntry {
             at: Instant::now(),
-            clock: now(),
             kind,
         });
     }
 
-    /// The last gesture, keys, or typed text injected at or before
-    /// `observed`, described as the rendered timeline describes it: the step
-    /// an utterance observed at that time answers, for the latency report.
+    /// The last gesture, keys, or typed text injected at or before `at`,
+    /// described as the rendered timeline describes it: the step an event at
+    /// that moment came in, for the latency report.
     #[must_use]
-    pub fn step_at(&self, observed: Time) -> Option<String> {
+    pub fn step_at(&self, at: Instant) -> Option<String> {
+        self.newest_step(|entry| entry.at <= at)
+    }
+
+    /// The last gesture, keys, or typed text injected so far, described as
+    /// [`step_at`](Self::step_at) describes it.
+    #[must_use]
+    pub fn last_step(&self) -> Option<String> {
+        self.newest_step(|_| true)
+    }
+
+    /// The newest gesture, keys, or typed text among the entries `among`
+    /// takes.
+    fn newest_step(&self, among: impl Fn(&TimelineEntry) -> bool) -> Option<String> {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries
             .iter()
             .rev()
-            .filter(|entry| entry.clock <= observed)
+            .filter(|entry| among(entry))
             .find_map(|entry| match &entry.kind {
                 TimelineKind::Gesture(identifier) => Some(format!("gesture {identifier}")),
                 TimelineKind::Keys(keys) => Some(format!("keys {}", keys.join(" "))),
@@ -509,17 +475,6 @@ fn summarize_step(step: &[TimelineEntry], start: Instant) -> String {
     }
 }
 
-/// Now, read from the system's clock in the run's unit, microseconds since
-/// the Unix epoch: the harness is no process of the run's, so it has no
-/// reading of the run's own clock.
-pub(crate) fn now() -> Time {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(Time(0), |since| {
-            Time(u64::try_from(since.as_micros()).unwrap_or(u64::MAX))
-        })
-}
-
 impl Default for Timeline {
     fn default() -> Self {
         Self::new()
@@ -530,23 +485,25 @@ impl Default for Timeline {
 mod tests {
     use super::*;
 
-    /// A harness moment is the newest stamp's time moved by how long after
-    /// or before the stamp's arrival it is, whatever the harness's own
-    /// wall clock reads.
+    /// The step at a moment is the newest input made by then, and the last
+    /// step the newest made; an action of the harness's is neither.
     #[test]
-    fn a_moment_is_read_on_verbatim_s_clock_from_the_newest_stamp() {
-        let second = std::time::Duration::from_millis(1_000);
+    fn the_step_at_a_moment_is_the_newest_input_by_then() {
         let timeline = Timeline::new();
-        let earlier = Instant::now();
-        let arrived = earlier + second;
-        assert_eq!(timeline.on_verbatim_clock(arrived), None);
-        timeline.mark_verbatim_clock(Time(1_000_000), earlier);
-        timeline.mark_verbatim_clock(Time(5_000_000), arrived);
-        assert_eq!(
-            timeline.on_verbatim_clock(arrived + 2 * second),
-            Some(Time(7_000_000))
-        );
-        assert_eq!(timeline.on_verbatim_clock(earlier), Some(Time(4_000_000)));
+        assert_eq!(timeline.last_step(), None);
+        let before = Instant::now();
+        while Instant::now() == before {}
+        timeline.push_keys(&["downarrow"]);
+        let between = Instant::now();
+        while Instant::now() == between {}
+        timeline.push_gesture("kb:verbatim+v");
+        timeline.push_action("bring forward", "Notepad");
+        timeline.push_utterance("menu", None);
+        let menu = Some("gesture kb:verbatim+v".to_owned());
+        assert_eq!(timeline.step_at(before), None);
+        assert_eq!(timeline.step_at(between), Some("keys downarrow".to_owned()));
+        assert_eq!(timeline.step_at(Instant::now()), menu);
+        assert_eq!(timeline.last_step(), menu);
     }
 
     #[test]

@@ -612,18 +612,13 @@ fn connect_nvda(agent: &mut AgentClient) -> io::Result<OtherReader> {
              so NVDA with the add-on must be running in the agent's session, session {session}: {error}"
         ))
     })?;
-    let hello_at = crate::timeline::now();
     let version = hello["nvda_version"]
         .as_str()
         .unwrap_or("(unknown version)")
         .to_owned();
     let timeline = Timeline::new();
-    let (source, sink) = crate::nvda::speech_source(
-        Box::new(transcript),
-        hello_at,
-        timeline.clone(),
-        quiet.period,
-    )?;
+    let (source, sink) =
+        crate::nvda::speech_source(Box::new(transcript), timeline.clone(), quiet.period)?;
     let speech = SpeechCollector::comparing(source, sink, timeline.clone())?;
     println!(
         "compare mode: NVDA {version} in session {session}, quiet period {:?}",

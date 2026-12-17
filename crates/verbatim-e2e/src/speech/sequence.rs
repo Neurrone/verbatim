@@ -257,7 +257,7 @@ impl SpeechCollector {
         }
         let outcome = OptionalOutcome {
             text: text.to_owned(),
-            step: self.timeline.step_at(crate::timeline::now()),
+            step: self.timeline.last_step(),
             endings,
         };
         self.timeline

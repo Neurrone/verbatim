@@ -12,7 +12,6 @@
 //! agree on where a run's artifacts are.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,7 +19,10 @@ use std::path::{Path, PathBuf};
 use verbatim_log::{ASSIGNED, Category, ENDED, LOG_ENDS, Line, LineKind};
 use verbatim_model::TraceId;
 
-use crate::speech::LatencyRow;
+mod summary;
+
+pub(crate) use summary::latency_csv;
+pub use summary::{OutpostCrash, ScenarioSummary};
 
 /// Environment variable overriding [`artifacts_root`]'s default. Read by both
 /// a scenario subprocess (`crates/verbatim-e2e`) and, when set in the same
@@ -28,9 +30,6 @@ use crate::speech::LatencyRow;
 /// it spawns), so the two always agree on where artifacts land without any explicit
 /// wiring between the two binaries.
 pub const ARTIFACTS_DIR_ENV: &str = "VERBATIM_E2E_ARTIFACTS_DIR";
-
-/// File name [`ScenarioSummary::write`] writes, inside [`scenario_dir`].
-const SUMMARY_FILE_NAME: &str = "summary.txt";
 
 /// The root directory every scenario's artifacts (summary, timeline and
 /// stderr log) are written under:
@@ -63,162 +62,6 @@ fn resolve_artifacts_root(override_path: Option<String>) -> PathBuf {
 #[must_use]
 pub fn scenario_dir(root: &Path, scenario_name: &str) -> PathBuf {
     root.join(scenario_name)
-}
-
-/// The one-line-per-fact result of running a single scenario: written by
-/// [`ScenarioSummary::write`] at the end of every run (pass or fail), for
-/// people and the workflow's summary to read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScenarioSummary {
-    /// The scenario's name, matching [`crate::registry::ScenarioDef::name`].
-    pub name: String,
-    /// Whether the scenario (setup, body, teardown, and the final clean
-    /// quit) completed without error.
-    pub passed: bool,
-    /// How many of the run's utterances carry the time of the event behind
-    /// them (the startup speech and the desktop's announcement carry none),
-    /// the rows of `latency.csv`
-    /// ([`crate::speech::SpeechCollector::latency_rows`]), read once
-    /// Verbatim has quit. It counts utterances, not traces, so one trace's
-    /// several utterances count several times. `None` when the run read no
-    /// speech, as in compare mode.
-    pub latency_records: Option<usize>,
-    /// How many of those utterances started to play, the run's last one
-    /// included.
-    pub latency_reached_audio: Option<usize>,
-    /// The worst event-to-queue latency (milliseconds) across those
-    /// utterances, or `None` when there were none. This is the
-    /// deterministic pipeline latency — event observed to speech queued —
-    /// independent of the synthesizer.
-    pub max_event_to_queue_ms: Option<u64>,
-    /// The worst event-to-audio latency (milliseconds) across those
-    /// utterances that played, or `None` when none did. An utterance's time
-    /// to audio includes the time it waited while the speech queued before
-    /// it played, so an utterance behind others in one step has a far
-    /// larger figure than the first. Under the capture synth's instant sink
-    /// this is close to the pipeline latency; under a real synth it
-    /// includes synthesis and that waiting, and is the looser end-to-end
-    /// smoke number.
-    pub max_event_to_audio_ms: Option<u64>,
-    /// The outposts that crashed during the run, whether or not its steps
-    /// passed ([`crate::scenario::Scenario::outpost_crashes`]), or `None`
-    /// when they could not be read. [`ScenarioSummary::new`] leaves it
-    /// `None`; the run sets it once Verbatim has exited.
-    pub outpost_crashes: Option<Vec<OutpostCrash>>,
-    /// What became of each optional utterance the run asserted, in order,
-    /// as [`crate::speech::OptionalOutcome`] displays it, such as
-    /// `"Working on it..." after keys enter: cut off`.
-    /// [`ScenarioSummary::new`] leaves it empty; the run sets it.
-    pub optional_utterances: Vec<String>,
-}
-
-/// One outpost (a `verbatim-outpost.exe` or `verbatim-listener.exe`
-/// process) that crashed during a scenario: it ended on an unhandled
-/// exception or a fail-fast, which Windows reports as an abnormal exit or
-/// an exit code that is an exception code, and the scenario did not end it
-/// on purpose.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutpostCrash {
-    /// The process id it had.
-    pub pid: u32,
-    /// Its exit code, which for a crash is the exception code, such as
-    /// `0xC0000005` for an access violation or `0xC0000409` for a
-    /// fail-fast; `None` when it could not be read.
-    pub exit_code: Option<i32>,
-    /// Where its crash dump was copied on this machine, or `None` when no
-    /// dump of it was written or it could not be copied.
-    pub dump: Option<String>,
-}
-
-impl std::fmt::Display for OutpostCrash {
-    /// `pid 1234, code 0xC0000005, dump <path>`, with `unknown` for an
-    /// unread code and `none` for a missing dump: the form a summary line
-    /// holds.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "pid {}, code ", self.pid)?;
-        match self.exit_code {
-            Some(code) => write!(f, "0x{:08X}", u32::from_ne_bytes(code.to_ne_bytes()))?,
-            None => f.write_str("unknown")?,
-        }
-        write!(f, ", dump {}", self.dump.as_deref().unwrap_or("none"))
-    }
-}
-
-impl ScenarioSummary {
-    /// Builds a summary from a scenario's outcome and, when the run read
-    /// its speech, the latency rows of every utterance it heard.
-    #[must_use]
-    pub fn new(name: &str, passed: bool, latency: Option<&[LatencyRow]>) -> Self {
-        Self {
-            name: name.to_owned(),
-            passed,
-            latency_records: latency.map(<[LatencyRow]>::len),
-            latency_reached_audio: latency.map(|rows| {
-                rows.iter()
-                    .filter(|row| row.event_to_audio_ms.is_some())
-                    .count()
-            }),
-            max_event_to_queue_ms: latency
-                .and_then(|rows| rows.iter().map(|row| row.event_to_queue_ms).max()),
-            max_event_to_audio_ms: latency
-                .and_then(|rows| rows.iter().filter_map(|row| row.event_to_audio_ms).max()),
-            outpost_crashes: None,
-            optional_utterances: Vec::new(),
-        }
-    }
-
-    /// Writes this summary to `dir` (created if missing) as
-    /// [`SUMMARY_FILE_NAME`], plain `key: value` lines.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `dir` cannot be created or the file cannot be
-    /// written.
-    pub fn write(&self, dir: &Path) -> io::Result<()> {
-        fs::create_dir_all(dir)?;
-        let mut text = String::new();
-        let _ = writeln!(text, "name: {}", self.name);
-        let _ = writeln!(
-            text,
-            "result: {}",
-            if self.passed { "pass" } else { "fail" }
-        );
-        let _ = writeln!(
-            text,
-            "latency_records: {}",
-            format_optional_count(self.latency_records)
-        );
-        let _ = writeln!(
-            text,
-            "latency_reached_audio: {}",
-            format_optional_count(self.latency_reached_audio)
-        );
-        let _ = writeln!(
-            text,
-            "max_event_to_queue_ms: {}",
-            format_optional_u64(self.max_event_to_queue_ms)
-        );
-        let _ = writeln!(
-            text,
-            "max_event_to_audio_ms: {}",
-            format_optional_u64(self.max_event_to_audio_ms)
-        );
-        match &self.outpost_crashes {
-            Some(crashes) => {
-                let _ = writeln!(text, "outpost_crashes: {}", crashes.len());
-                for crash in crashes {
-                    let _ = writeln!(text, "outpost_crash: {crash}");
-                }
-            }
-            None => {
-                let _ = writeln!(text, "outpost_crashes: unknown");
-            }
-        }
-        for outcome in &self.optional_utterances {
-            let _ = writeln!(text, "optional_utterance: {outcome}");
-        }
-        fs::write(dir.join(SUMMARY_FILE_NAME), text)
-    }
 }
 
 /// How many past runs of each scenario [`archive_run`] keeps.
@@ -596,14 +439,6 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-fn format_optional_count(value: Option<usize>) -> String {
-    value.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
-}
-
-fn format_optional_u64(value: Option<u64>) -> String {
-    value.map_or_else(|| "unknown".to_owned(), |ms| ms.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use verbatim_test_temp::TempFolder;
@@ -741,74 +576,6 @@ mod tests {
 
     fn temp_dir(name: &str) -> TempFolder {
         TempFolder::new(&format!("e2e-artifacts-{name}"))
-    }
-
-    #[test]
-    fn summary_round_trips_its_outpost_crashes() {
-        let dir = temp_dir("round-trip-crashes");
-        let mut summary = ScenarioSummary::new("conhost_leave_flood", false, None);
-        summary.outpost_crashes = Some(vec![
-            OutpostCrash {
-                pid: 1234,
-                exit_code: Some(i32::from_ne_bytes(0xC000_0005_u32.to_ne_bytes())),
-                dump: Some(r"C:\artifacts\verbatim-outpost.exe.1234.dmp".to_owned()),
-            },
-            OutpostCrash {
-                pid: 5678,
-                exit_code: None,
-                dump: None,
-            },
-        ]);
-        summary.write(&dir).expect("writes the summary");
-
-        let text = fs::read_to_string(dir.join(SUMMARY_FILE_NAME)).expect("reads the file");
-        assert!(text.ends_with(concat!(
-            "outpost_crashes: 2\n",
-            r"outpost_crash: pid 1234, code 0xC0000005, dump C:\artifacts\verbatim-outpost.exe.1234.dmp",
-            "\noutpost_crash: pid 5678, code unknown, dump none\n",
-        )));
-    }
-
-    #[test]
-    fn summary_round_trips_its_optional_utterances() {
-        let dir = temp_dir("round-trip-optional");
-        let mut summary = ScenarioSummary::new("explorer_folder_window", true, None);
-        summary.optional_utterances = vec![
-            "\"Working on it...\" after keys enter: cut off".to_owned(),
-            "\"Working on it...\" after keys enter: absent".to_owned(),
-        ];
-        summary.write(&dir).expect("writes the summary");
-
-        let text = fs::read_to_string(dir.join(SUMMARY_FILE_NAME)).expect("reads the file");
-        assert!(text.ends_with(concat!(
-            "optional_utterance: \"Working on it...\" after keys enter: cut off\n",
-            "optional_utterance: \"Working on it...\" after keys enter: absent\n",
-        )));
-    }
-
-    #[test]
-    fn new_counts_reached_audio_among_the_records() {
-        let records = sample_records();
-        let summary = ScenarioSummary::new("scenario", true, Some(&records));
-        assert_eq!(summary.latency_records, Some(3));
-        assert_eq!(summary.latency_reached_audio, Some(2));
-    }
-
-    fn sample_records() -> Vec<LatencyRow> {
-        vec![
-            latency_row(Some(10)),
-            latency_row(Some(20)),
-            latency_row(None),
-        ]
-    }
-
-    fn latency_row(event_to_audio_ms: Option<u64>) -> LatencyRow {
-        LatencyRow {
-            step: None,
-            text: "OK button".to_owned(),
-            event_to_queue_ms: 5,
-            event_to_audio_ms,
-        }
     }
 
     /// A defect and a panic are found, and a line of another kind is not,

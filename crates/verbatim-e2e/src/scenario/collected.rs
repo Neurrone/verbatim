@@ -1,6 +1,5 @@
 //! What is kept of a run: its logs, its crash dumps, its defects and its latency.
 
-use std::fmt::Write as _;
 use std::path::Path;
 use std::{fs, io};
 
@@ -15,7 +14,7 @@ use super::{
     TIMELINE_FILE_NAME, VERBATIM_DUMP_FILE_STEM, is_remote,
 };
 use crate::agent_client::AgentClient;
-use crate::artifacts::OutpostCrash;
+use crate::artifacts::{OutpostCrash, latency_csv};
 use crate::run_recording::RunFolder;
 
 impl Scenario {
@@ -95,7 +94,10 @@ impl Scenario {
         if self.is_comparing() {
             return problems;
         }
-        if let Err(error) = fs::write(dir.join(LATENCY_FILE_NAME), self.latency_csv()) {
+        if let Err(error) = fs::write(
+            dir.join(LATENCY_FILE_NAME),
+            latency_csv(&self.speech.latency_rows()),
+        ) {
             problems.push(format!("could not write the latency report: {error}"));
         }
         match self.agent.read_file(&self.stderr_log_path) {
@@ -140,25 +142,6 @@ impl Scenario {
         }
         problems.extend(self.collect_crash_dumps(dir));
         problems
-    }
-
-    /// The latency report: one line per utterance that carries the time of
-    /// the event behind it, with the step it answered.
-    fn latency_csv(&self) -> String {
-        let mut csv = String::from("step,utterance,event_to_queue_ms,event_to_audio_ms\n");
-        for row in self.speech.latency_rows() {
-            let quote = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
-            let _ = writeln!(
-                csv,
-                "{},{},{},{}",
-                quote(row.step.as_deref().unwrap_or("")),
-                quote(&row.text),
-                row.event_to_queue_ms,
-                row.event_to_audio_ms
-                    .map_or_else(String::new, |ms| ms.to_string())
-            );
-        }
-        csv
     }
 
     /// Fetches every log the Verbatim launch `pid` wrote into `dir`, from

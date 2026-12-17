@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -55,7 +55,6 @@ use verbatim_e2e::agent_client::AgentClient;
 use verbatim_e2e::nvda::{Transcript, TranscriptEvent, session_port};
 use verbatim_e2e::{artifacts, compare as compare_mode};
 use verbatim_model::UtteranceEnding;
-use verbatim_protocol::peer::Time;
 
 use capture::capture;
 use package::PACKAGE;
@@ -130,10 +129,13 @@ enum Source {
         started: Instant,
     },
     /// The local Verbatim's speech subscription, read on a thread of its
-    /// own, and each queued utterance's text, to name one cut off.
+    /// own, each frame with the moment it was read, each queued utterance's
+    /// text, to name one cut off, and the moment the entries' times count
+    /// from.
     Verbatim {
-        frames: Receiver<io::Result<Frame>>,
+        frames: Receiver<(Instant, io::Result<Frame>)>,
         texts: HashMap<u64, String>,
+        started: Instant,
     },
 }
 
@@ -158,13 +160,14 @@ impl Source {
 
     fn verbatim() -> io::Result<Self> {
         let mut control = ControlClient::connect_pipe()?;
+        let started = Instant::now();
         verbatim_control::client::ok_or_error(control.request(Request::SubscribeSpeech)?)?;
         let (sender, frames) = mpsc::channel();
         thread::spawn(move || {
             loop {
                 let frame = control.next_frame();
                 let failed = frame.is_err();
-                if sender.send(frame).is_err() || failed {
+                if sender.send((Instant::now(), frame)).is_err() || failed {
                     return;
                 }
             }
@@ -173,21 +176,22 @@ impl Source {
         Ok(Self::Verbatim {
             frames,
             texts: HashMap::new(),
+            started,
         })
     }
 
     /// Milliseconds on the clock this source stamps its entries with.
     fn now_ms(&self) -> i64 {
         match self {
-            Self::Nvda { started, .. } => {
-                i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX)
+            Self::Nvda { started, .. } | Self::Verbatim { started, .. } => {
+                millis_between(*started, Instant::now())
             }
-            Self::Verbatim { .. } => epoch_ms(),
         }
     }
 
     /// The entries recorded since the last call, each with its time on
-    /// this source's clock.
+    /// this source's clock: for Verbatim's, when its frame was read, so that
+    /// no time of its run's clock is compared with the one here.
     fn poll(&mut self) -> io::Result<Vec<(i64, Entry)>> {
         match self {
             Self::Nvda {
@@ -205,19 +209,21 @@ impl Source {
                     })
                     .collect()
             }
-            Self::Verbatim { frames, texts } => {
+            Self::Verbatim {
+                frames,
+                texts,
+                started,
+            } => {
                 let mut lines = Vec::new();
-                while let Ok(frame) = frames.try_recv() {
+                while let Ok((read, frame)) = frames.try_recv() {
+                    let ms = millis_between(*started, read);
                     match frame? {
                         Frame::Speech {
-                            utterance,
-                            text,
-                            queued_at,
-                            ..
+                            utterance, text, ..
                         } => {
                             texts.insert(utterance.0, text.clone());
                             lines.push((
-                                millis(queued_at),
+                                ms,
                                 Entry::Speech {
                                     tag: utterance.to_string(),
                                     text,
@@ -232,7 +238,7 @@ impl Source {
                                 UtteranceEnding::Failed(why) => format!("failed ({why})"),
                             };
                             lines.push((
-                                epoch_ms(),
+                                ms,
                                 Entry::Ended {
                                     how,
                                     tag: utterance.to_string(),
@@ -240,8 +246,8 @@ impl Source {
                                 },
                             ));
                         }
-                        Frame::Sound { indication, at } => {
-                            lines.push((millis(at), Entry::Sound(indication)));
+                        Frame::Sound { indication, .. } => {
+                            lines.push((ms, Entry::Sound(indication)));
                         }
                         Frame::Reply { .. }
                         | Frame::Error { .. }
@@ -257,21 +263,9 @@ impl Source {
     }
 }
 
-/// Now, in milliseconds since the Unix epoch, which the run's clock counts
-/// from.
-fn epoch_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| millis_of(since.as_millis()))
-}
-
-/// A frame's time, in milliseconds since the Unix epoch.
-fn millis(at: Time) -> i64 {
-    i64::try_from(at.0 / 1_000).unwrap_or(i64::MAX)
-}
-
-fn millis_of(ms: u128) -> i64 {
-    i64::try_from(ms).unwrap_or(i64::MAX)
+/// The whole milliseconds from `started` to `at`, which is not before it.
+fn millis_between(started: Instant, at: Instant) -> i64 {
+    i64::try_from(at.duration_since(started).as_millis()).unwrap_or(i64::MAX)
 }
 
 /// What `compare` runs: the scenario, the agent, and the quiet period

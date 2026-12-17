@@ -276,7 +276,10 @@ step's trace ID is the one the speech frame of the utterance the
 assertion failed on carries; when it failed on none, an utterance never
 queued, it is the newest heard in the step. `latency_rows` gives one row
 per utterance with the time of the event behind it, which the run saves
-as `latency.csv`; no latency budget is enforced (`books/dev/src/reference/testing.md`).
+as `latency.csv`. A row's step is the one its event came in: the event is
+placed on the harness's clock as long before the frame's arrival as it was
+before the utterance was queued on the run's, so the two clocks are never
+compared, whatever an agent on another machine reads. No latency budget is enforced (`books/dev/src/reference/testing.md`).
 
 ## Compare mode
 
@@ -302,7 +305,7 @@ shorter (`compare::QuietPeriod`).
   scenarios need nothing of NVDA's own. A reader thread polls the
   transcript every `POLL_INTERVAL` (50 ms). Each speech entry becomes
   `Frame::Speech` with an utterance id of its own, the flattened text, a
-  trace ID of NVDA's own, such as `nvda:12`, and its time on the harness's clock, followed
+  trace ID of NVDA's own, such as `nvda:12`, and its time from the transcript's `Hello`, followed
   at once by `Frame::SpeechEnded`, completed, since the add-on reports
   only what NVDA queued. A cancel, or any other event, goes on the
   timeline as `nvda cancel` and is no frame. The sink answers

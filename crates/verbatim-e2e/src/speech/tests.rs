@@ -500,8 +500,75 @@ fn latency_rows_measure_from_the_event() {
         vec![LatencyRow {
             step: None,
             text: "first".to_owned(),
-            event_to_queue_ms: 5,
-            event_to_audio_ms: Some(50),
+            event_to_queue_ms: Ok(5),
+            event_to_audio_ms: Some(Ok(50)),
+        }]
+    );
+}
+
+/// An utterance is filed under the step its event answers, wherever the run's
+/// clock stands against the harness's: hours behind it, as here at first, or
+/// hours ahead. Its event's place is told by how long before its arrival it
+/// was, not by its stamp.
+#[test]
+fn an_utterance_is_filed_under_its_step_whatever_the_runs_clock_reads() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970");
+    let now = u64::try_from(now.as_micros()).expect("a time");
+    let hour = 60 * 60 * 1_000_000;
+    for clock in [now - 3 * hour, now + 3 * hour] {
+        let timeline = Timeline::new();
+        let (mut speech, mut script) = scripted(timeline.clone(), HANG);
+        timeline.push_keys(&["downarrow"]);
+        let frame = |id, text: &str, observed| Frame::Speech {
+            utterance: UtteranceId(id),
+            trace_id: "core-1:1".parse().expect("a trace id"),
+            text: text.to_owned(),
+            event_observed_at: Some(Time(observed)),
+            queued_at: Time(clock),
+        };
+        script.feed(vec![
+            frame(1, "before the key", clock - hour),
+            frame(2, "after the key", clock),
+            ended(1, UtteranceEnding::Completed),
+            ended(2, UtteranceEnding::Completed),
+        ]);
+        speech.expect(&["before the key", "after the key"]);
+        let steps: Vec<Option<String>> = speech
+            .latency_rows()
+            .into_iter()
+            .map(|row| row.step)
+            .collect();
+        assert_eq!(steps, [None, Some("keys downarrow".to_owned())]);
+    }
+}
+
+/// Stamps out of order are told as that, never as no time at all.
+#[test]
+fn a_latency_row_tells_stamps_out_of_order() {
+    let mut speech = collector(vec![
+        Frame::Speech {
+            utterance: UtteranceId(1),
+            trace_id: "core-1:1".parse().expect("a trace id"),
+            text: "first".to_owned(),
+            event_observed_at: Some(Time(1_000_000)),
+            queued_at: Time(999_990),
+        },
+        started(1),
+        ended(1, UtteranceEnding::Completed),
+    ]);
+    speech.expect(&["first"]);
+    assert_eq!(
+        speech.latency_rows(),
+        [LatencyRow {
+            step: None,
+            text: "first".to_owned(),
+            event_to_queue_ms: Err(Backwards {
+                earlier: Time(1_000_000),
+                later: Time(999_990),
+            }),
+            event_to_audio_ms: Some(Ok(50)),
         }]
     );
 }
@@ -525,8 +592,8 @@ fn the_speech_up_to_the_connections_end_is_taken() {
         vec![LatencyRow {
             step: None,
             text: "last".to_owned(),
-            event_to_queue_ms: 5,
-            event_to_audio_ms: Some(50),
+            event_to_queue_ms: Ok(5),
+            event_to_audio_ms: Some(Ok(50)),
         }]
     );
 }

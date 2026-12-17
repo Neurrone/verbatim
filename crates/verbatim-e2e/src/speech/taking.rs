@@ -221,8 +221,8 @@ impl SpeechCollector {
     /// ([`Self::take_steps`]), and once a run whose quit of Verbatim
     /// failed has ended, when the connection's end may never come.
     pub fn take_remaining(&mut self) {
-        while let Ok(Ok(frame)) = self.frames.try_recv() {
-            self.absorb(frame);
+        while let Ok(Ok(arrived)) = self.frames.try_recv() {
+            self.absorb(arrived);
         }
     }
 
@@ -248,8 +248,8 @@ impl SpeechCollector {
         loop {
             let wait = deadline.saturating_duration_since(Instant::now());
             match self.frames.recv_timeout(wait) {
-                Ok(Ok(frame)) => {
-                    self.absorb(frame);
+                Ok(Ok(arrived)) => {
+                    self.absorb(arrived);
                 }
                 Ok(Err(io::Error { .. })) | Err(RecvTimeoutError::Disconnected) => {
                     self.ended = true;
@@ -283,8 +283,8 @@ impl SpeechCollector {
         loop {
             let wait = deadline.saturating_duration_since(Instant::now());
             match self.frames.recv_timeout(wait) {
-                Ok(Ok(frame)) => {
-                    let _ = self.take(Ok(frame));
+                Ok(Ok(arrived)) => {
+                    let _ = self.take(Ok(arrived));
                 }
                 Ok(Err(io::Error { .. })) | Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => self.fail(&format!(
@@ -320,8 +320,8 @@ impl SpeechCollector {
         loop {
             let wait = deadline.saturating_duration_since(Instant::now());
             match self.frames.recv_timeout(wait) {
-                Ok(Ok(frame)) => {
-                    let _ = self.take(Ok(frame));
+                Ok(Ok(arrived)) => {
+                    let _ = self.take(Ok(arrived));
                 }
                 // The connection's end, as the agent shuts it once the
                 // reader's pipe closes.

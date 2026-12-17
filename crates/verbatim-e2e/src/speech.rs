@@ -70,7 +70,7 @@ use std::time::{Duration, Instant};
 use verbatim_control::client::{self as control, Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
-use verbatim_protocol::peer::Time;
+use verbatim_protocol::peer::{Backwards, Time};
 
 use crate::compare::CompareStep;
 use crate::timeline::Timeline;
@@ -175,10 +175,17 @@ pub struct Heard {
 #[derive(Clone, Debug)]
 struct Timing {
     text: String,
+    /// When its [`Frame::Speech`] arrived, on the harness's clock; the
+    /// other times are on the run's.
+    arrived: Instant,
     event_observed_at: Option<Time>,
     queued_at: Time,
     audio_started_at: Option<Time>,
 }
+
+/// How long after an utterance's event something came, in whole
+/// milliseconds, or the two stamps when they are out of order.
+pub type AfterEvent = Result<u64, Backwards>;
 
 /// One row of the latency report: an utterance, the step it answered, and
 /// how long it took from the event behind it to the queue and to audio.
@@ -190,11 +197,16 @@ pub struct LatencyRow {
     pub step: Option<String>,
     /// The utterance's text.
     pub text: String,
-    /// From the event to the utterance being queued, in milliseconds.
-    pub event_to_queue_ms: u64,
-    /// From the event to its audio starting, in milliseconds; `None` when
-    /// it never played.
-    pub event_to_audio_ms: Option<u64>,
+    /// From the event to the utterance being queued.
+    pub event_to_queue_ms: AfterEvent,
+    /// From the event to its audio starting; `None` when it never played.
+    pub event_to_audio_ms: Option<AfterEvent>,
+}
+
+/// A frame, and when the reader thread read it, on the harness's clock.
+struct Arrived {
+    frame: Frame,
+    at: Instant,
 }
 
 /// One frame, as the collector reads it.
@@ -215,7 +227,7 @@ pub struct SpeechCollector {
     sink: Box<dyn RequestSink>,
     /// The frames the reader thread has read, already on the timeline, in
     /// the order they came, or the error that ended the connection.
-    frames: mpsc::Receiver<io::Result<Frame>>,
+    frames: mpsc::Receiver<io::Result<Arrived>>,
     /// The reader thread, joined when the collector is dropped, once the
     /// connection is shut down.
     reader: Option<JoinHandle<()>>,
@@ -381,8 +393,8 @@ impl SpeechCollector {
 
     /// Records one frame, which the reader thread has put on the timeline,
     /// in the collector's state.
-    fn absorb(&mut self, frame: Frame) -> Absorbed {
-        match frame {
+    fn absorb(&mut self, arrived: Arrived) -> Absorbed {
+        match arrived.frame {
             Frame::Speech {
                 utterance,
                 trace_id,
@@ -399,6 +411,7 @@ impl SpeechCollector {
                     utterance,
                     Timing {
                         text: text.clone(),
+                        arrived: arrived.at,
                         event_observed_at,
                         queued_at,
                         audio_started_at: None,
@@ -486,7 +499,7 @@ impl SpeechCollector {
 
     /// Absorbs one frame the reader thread passed on, keeping any
     /// utterance it announces in [`Self::pending`].
-    fn take(&mut self, received: io::Result<Frame>) -> io::Result<Absorbed> {
+    fn take(&mut self, received: io::Result<Arrived>) -> io::Result<Absorbed> {
         let absorbed = self.absorb(received?);
         if let Absorbed::Utterance(utterance) = &absorbed {
             self.pending.push_back(utterance.clone());
@@ -668,7 +681,8 @@ impl SpeechCollector {
             .filter_map(|timing| {
                 let observed = timing.event_observed_at?;
                 Some(LatencyRow {
-                    step: self.timeline.step_at(observed),
+                    step: happened(timing.arrived, observed, timing.queued_at)
+                        .and_then(|at| self.timeline.step_at(at)),
                     text: timing.text.clone(),
                     event_to_queue_ms: millis_between(observed, timing.queued_at),
                     event_to_audio_ms: timing
@@ -695,10 +709,27 @@ impl Drop for SpeechCollector {
     }
 }
 
-/// The whole milliseconds from `earlier` to `later`, 0 when `later` is the
-/// earlier of the two.
-const fn millis_between(earlier: Time, later: Time) -> u64 {
-    later.0.saturating_sub(earlier.0) / 1_000
+/// The whole milliseconds from the event `observed` to `later`.
+fn millis_between(observed: Time, later: Time) -> AfterEvent {
+    later.since(observed).map(|us| us / 1_000)
+}
+
+/// When the event `observed` happened on the harness's clock, its utterance
+/// `queued` and the frame saying so `arrived`: as long before the arrival as
+/// it was before the queueing. The run's clock and the harness's are never
+/// compared, only a length of time on one taken from a moment on the other,
+/// so it is late by the frame's time on the wire. `None` for a moment before
+/// any this clock has, which is before every step.
+fn happened(arrived: Instant, observed: Time, queued: Time) -> Option<Instant> {
+    match queued.since(observed) {
+        Ok(us) => arrived.checked_sub(Duration::from_micros(us)),
+        Err(stamps) => arrived.checked_add(Duration::from_micros(micros_backwards(stamps))),
+    }
+}
+
+/// How far out of order two stamps are, in microseconds.
+pub(crate) const fn micros_backwards(stamps: Backwards) -> u64 {
+    stamps.earlier.0 - stamps.later.0
 }
 
 /// The utterance a compare-mode assertion's placeholder [`Heard`] names,
@@ -721,14 +752,15 @@ fn reader_stopped() -> io::Error {
 fn read_frames(
     mut source: Box<dyn FrameSource>,
     timeline: &Timeline,
-    passed: &mpsc::Sender<io::Result<Frame>>,
+    passed: &mpsc::Sender<io::Result<Arrived>>,
 ) {
     let mut texts: HashMap<UtteranceId, String> = HashMap::new();
     loop {
         match source.next_frame() {
             Ok(frame) => {
+                let at = Instant::now();
                 record(timeline, &mut texts, &frame);
-                if passed.send(Ok(frame)).is_err() {
+                if passed.send(Ok(Arrived { frame, at })).is_err() {
                     return;
                 }
             }
@@ -755,15 +787,12 @@ fn record(timeline: &Timeline, texts: &mut HashMap<UtteranceId, String>, frame: 
             utterance,
             trace_id,
             text,
-            queued_at,
             ..
         } => {
-            timeline.mark_verbatim_clock(*queued_at, Instant::now());
             timeline.push_utterance(text, Some(*trace_id));
             texts.insert(*utterance, text.clone());
         }
-        Frame::SpeechStarted { utterance, at } => {
-            timeline.mark_verbatim_clock(*at, Instant::now());
+        Frame::SpeechStarted { utterance, .. } => {
             timeline.push_audio_started(&text_of(texts, utterance));
         }
         Frame::SpeechEnded { utterance, ending } => {
