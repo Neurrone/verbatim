@@ -44,7 +44,8 @@ use clap::{Parser, Subcommand};
 use verbatim_control::client::{Client, ok_or_error};
 use verbatim_control::protocol::{DumpedNode, FieldRead};
 use verbatim_control::protocol::{
-    Frame, LatencyRecord, LatencyStage, OutpostState, ReplyPayload, Request, StatusInfo,
+    Frame, LatencyRecord, LatencyStage, OutpostState, OutpostStatus, ReplyPayload, Request,
+    StatusInfo,
 };
 use verbatim_model::{NodeSnapshot, NormalizedEvent, PropertyChange, Role};
 use verbatim_protocol::peer::{Backwards, Time};
@@ -179,19 +180,24 @@ fn print_status(status: &StatusInfo) {
         return;
     }
     for outpost in &status.outposts {
-        let state = match outpost.state {
-            OutpostState::Starting { outpost: None } => "starting, not yet running".to_owned(),
-            OutpostState::Starting { outpost: Some(pid) } => format!("starting, outpost pid {pid}"),
-            OutpostState::Ready { outpost } => format!("ready, outpost pid {outpost}"),
-            OutpostState::Restarting => "restarting".to_owned(),
-        };
-        let program = outpost.program;
-        println!(
-            "outpost: program pid {} created at {} ms, {state}",
-            program.pid,
-            program.created / 10_000
-        );
+        println!("{}", outpost_line(outpost));
     }
+}
+
+/// One outpost as a line: the program it reads, with its creation time as
+/// Windows counts it, the number the protocol carries, and its state.
+fn outpost_line(outpost: &OutpostStatus) -> String {
+    let state = match outpost.state {
+        OutpostState::Starting { outpost: None } => "starting, not yet running".to_owned(),
+        OutpostState::Starting { outpost: Some(pid) } => format!("starting, outpost pid {pid}"),
+        OutpostState::Ready { outpost } => format!("ready, outpost pid {outpost}"),
+        OutpostState::Restarting => "restarting".to_owned(),
+    };
+    let program = outpost.program;
+    format!(
+        "outpost: program pid {} created at {} (100 ns units since 1601), {state}",
+        program.pid, program.created
+    )
 }
 
 fn watch_events(client: &mut Client) -> io::Result<()> {
@@ -519,6 +525,23 @@ mod tests {
             duration_us: 500,
         };
         assert_eq!(stage_line(&reducer), "reducer: 0.5 ms");
+    }
+
+    /// A program's creation time prints whole, as the reply carries it, so
+    /// two runs that differ only in it can be told apart.
+    #[test]
+    fn an_outposts_line_gives_its_programs_creation_time_as_windows_counts_it() {
+        let line = outpost_line(&OutpostStatus {
+            program: verbatim_protocol::peer::ProcessRun {
+                pid: verbatim_model::Pid::of::<40>(),
+                created: 133_000_000_000_000_001,
+            },
+            state: OutpostState::Restarting,
+        });
+        assert_eq!(
+            line,
+            "outpost: program pid 40 created at 133000000000000001 (100 ns units since 1601), restarting"
+        );
     }
 
     /// A queued utterance prints its time from its event in milliseconds,

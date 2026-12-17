@@ -252,7 +252,7 @@ scenario opened that also holds your tabs, as above:
   window restored.
 
 **A gesture pressed just after launch does nothing, though the control
-plane answers `Ok`.** The control server starts before Core's GUI can
+plane answers `Ok`.** The control plane starts before Core's GUI can
 act on gestures, and before the focus listener and the outpost reading
 Verbatim's own windows are ready, so an early gesture's menu is never
 shown or never seen. Wait for `ready` in

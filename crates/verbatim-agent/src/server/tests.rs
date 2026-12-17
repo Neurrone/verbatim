@@ -299,7 +299,7 @@ fn read_file_over_the_wire() {
 /// complete the control protocol's own `Hello` and a `Status` request
 /// answered in Core's place.
 #[test]
-fn tunnel_reaches_a_real_control_server() {
+fn tunnel_reaches_a_real_control_plane() {
     let pipe_name = r"\\.\pipe\verbatim-agent-test-tunnel";
     let control_plane = ControlPlane::start_on(
         pipe_name,

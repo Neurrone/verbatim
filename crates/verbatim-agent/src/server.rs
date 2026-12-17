@@ -3,8 +3,7 @@
 //! [`Request::OpenControlTunnel`] to the matching module, and hands that
 //! one off to [`tunnel`](crate::tunnel) once its pre-tunnel reply is sent.
 //!
-//! One thread per connection, matching the control-plane server's model;
-//! unlike that server, there is no shared registry or broadcast to
+//! One thread per connection: there is no shared registry or broadcast to
 //! synchronize, so each connection's handling is entirely self-contained.
 
 mod connection;

@@ -18,7 +18,7 @@ pub struct RequestEnvelope {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     /// Must be the first request on a connection; agrees on a protocol
-    /// version. Refused on mismatch, mirroring the control server's rule.
+    /// version. Refused on mismatch, where the control plane answers the lower version.
     Hello {
         /// The highest protocol version the client speaks.
         protocol_version: u32,

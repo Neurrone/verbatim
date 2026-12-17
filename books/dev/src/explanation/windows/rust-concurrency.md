@@ -43,9 +43,9 @@ Two channel families appear:
   nothing fancier is needed.
 - `crossbeam_channel` — the de-facto standard upgrade
   (multi-consumer, `select!` over several channels, better
-  performance). Verbatim uses it wherever a channel is load-bearing:
-  the speech manager's threads, the supervisor, the outpost's worker
-  and the control server.
+  performance). The speech manager's threads
+  (`crates/verbatim-speech/src/manager.rs`) and the GUI
+  (`crates/verbatim-gui/src/gui_core.rs`) use it.
 
 A third queue is not a channel: verbatim.exe's reducer takes its
 inputs from an I/O completion port

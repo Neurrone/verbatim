@@ -57,7 +57,8 @@ The subcommands:
 
 - `status` prints the process id, version, active synthesizer (none before
   speech has started), and one line per known outpost: the program it
-  reads, as its process id and creation time in milliseconds since 1601,
+  reads, as its process id and its creation time, the number Windows gives
+  and the JSON carries, counted in units of 100 ns since 1601 (UTC),
   and its state, starting (with its own pid once it runs), ready with its
   pid, or restarting.
 - `watch-events` subscribes to normalized accessibility events and prints
