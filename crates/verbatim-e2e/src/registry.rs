@@ -37,8 +37,9 @@ use std::io::{self, Write as _};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
 
+use verbatim_log::{Category, Selection};
 use verbatim_scenario::files::Found;
-use verbatim_scenario::scenario::Start;
+use verbatim_scenario::scenario::{Check, Start};
 
 use crate::artifacts::{self, OutpostCrash, ScenarioSummary};
 use crate::compare::{self, ReportHeader};
@@ -131,6 +132,21 @@ impl ScenarioDef {
     /// Whether its reader starts as its body's first step (`start body`).
     fn starts_in_body(&self) -> bool {
         self.found.scenario.start == Start::InBody
+    }
+
+    /// Whether its logs are to hold the last thing said's one trace.
+    fn is_traced(&self) -> bool {
+        self.found.scenario.check == Some(Check::Traced)
+    }
+
+    /// The lines Verbatim logs unless [`crate::scenario::LOG_ENV`] says
+    /// otherwise: the events' routine detail for `check traced`, none for
+    /// those of every other run.
+    fn lines(&self) -> Option<Selection> {
+        self.is_traced().then_some(Selection::DebugOf {
+            first: Category::Events,
+            rest: Vec::new(),
+        })
     }
 
     /// What its start opens before the reader starts: a `start body`
@@ -326,7 +342,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
     }
 
     let started = def.opened().and_then(|before| match mode {
-        Mode::Verbatim => Scenario::launch_with(None, before),
+        Mode::Verbatim => Scenario::launch_with(None, before, def.lines()),
         Mode::Compare => Scenario::compare_with(None, before),
     });
     let mut scenario = started.unwrap_or_else(|error| {
@@ -352,6 +368,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
     // reaches it: on the performance counter, which the run's recording
     // places on its clock (`docs/design/recording.md`, 7.5).
     let body_end = verbatim_process::clock::counter();
+    let last_said = FailurePoint::now(scenario.timeline()).trace;
     // Where the body failed, with what it failed with: a failed speech
     // assertion records its own point, and any other failure's is the
     // step under way now, before the teardown adds to the timeline.
@@ -405,6 +422,9 @@ fn run(def: &ScenarioDef, mode: Mode) {
     };
     problems.extend(scenario.clean_up());
     problems.extend(scenario.collect_run_artifacts(&dir));
+    if def.is_traced() && mode == Mode::Verbatim && body_outcome.is_ok() {
+        problems.extend(artifacts::untraced(&dir, last_said));
+    }
     let outpost_crashes = if let Some(steps) = &steps {
         problems.extend(write_comparison(def, &scenario, &dir, steps));
         None

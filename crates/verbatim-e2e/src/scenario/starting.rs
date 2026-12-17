@@ -14,7 +14,7 @@ use verbatim_agent::protocol::EventOutcome;
 use verbatim_config::Settings;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_log::{Level, NoSelection, Selection, VERBATIM_LOG};
+use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
 
 use super::collected::crash_dumps;
 use super::documents::{Opened, close_notepad_tabs, close_opened, open_document, open_in_front};
@@ -47,18 +47,18 @@ pub(super) fn ready_timeout(folder: Option<&RunFolder>) -> Duration {
 }
 
 /// The `RUST_LOG` Verbatim is launched with: the lines `given`, [`LOG_ENV`]'s
-/// value, asks for, or `unset`'s when there is none, with every line the run
+/// value, asks for, or `unset` when there is none, with every line the run
 /// is judged by.
 ///
 /// # Errors
 ///
 /// `given` is no [`Selection`].
-fn launch_filter(given: Result<String, VarError>, unset: Level) -> io::Result<String> {
+fn launch_filter(given: Result<String, VarError>, unset: Selection) -> io::Result<String> {
     let selection = match given {
         Ok(given) => given
             .parse()
             .map_err(|why: NoSelection| io::Error::other(format!("{LOG_ENV}: {why}")))?,
-        Err(VarError::NotPresent) => Selection::Level(unset),
+        Err(VarError::NotPresent) => unset,
         Err(VarError::NotUnicode(given)) => {
             let why = NoSelection::Level(given.to_string_lossy().into_owned());
             return Err(io::Error::other(format!("{LOG_ENV} is not Unicode: {why}")));
@@ -163,7 +163,9 @@ pub(super) struct NvdaRun {
 impl Scenario {
     /// Launches a fresh Verbatim with `configure` applied to the fixed
     /// settings, from the desktop every scenario starts from, with what
-    /// `before` opens ([`Opened`]) when there is one.
+    /// `before` opens ([`Opened`]) when there is one, logging `lines`, or
+    /// its reader's level's when there are none, unless [`LOG_ENV`] says
+    /// otherwise.
     ///
     /// In order: closes the Notepad harness tabs an earlier run left, as
     /// tabs, and ends every process the agent launched for an earlier run
@@ -192,8 +194,9 @@ impl Scenario {
     pub fn launch_with(
         configure: Option<fn(&mut Settings)>,
         before: Option<Opened>,
+        lines: Option<Selection>,
     ) -> io::Result<Self> {
-        Self::start(configure, before, &REWRITE, None)
+        Self::start(configure, before, &REWRITE, lines, None)
     }
 
     /// [`Scenario::launch_with`] in compare mode ([`crate::compare`]): the
@@ -213,7 +216,7 @@ impl Scenario {
         configure: Option<fn(&mut Settings)>,
         before: Option<Opened>,
     ) -> io::Result<Self> {
-        Self::start(configure, before, &REWRITE, Some(connect_nvda))
+        Self::start(configure, before, &REWRITE, None, Some(connect_nvda))
     }
 
     /// [`Scenario::compare_with`] for a recording run ([`crate::nvda_run`]),
@@ -224,7 +227,7 @@ impl Scenario {
     ///
     /// As [`Scenario::launch_with`], before Verbatim's launch.
     pub(crate) fn recording_with(before: Option<Opened>) -> io::Result<Self> {
-        Self::start(None, before, &REWRITE, Some(connect_nothing))
+        Self::start(None, before, &REWRITE, None, Some(connect_nothing))
     }
 
     /// The agent, for what only a scenario file's run asks of it.
@@ -242,6 +245,7 @@ impl Scenario {
         configure: Option<fn(&mut Settings)>,
         before: Option<Opened>,
         images: &'static Images,
+        lines: Option<Selection>,
         other: Option<fn(&mut AgentClient) -> io::Result<OtherReader>>,
     ) -> io::Result<Self> {
         let agent_addr =
@@ -254,6 +258,7 @@ impl Scenario {
         // that: Windows 11 Notepad ended by its handle keeps its tabs, and
         // opens them again next time, with their documents, which are kept
         // until their tabs close.
+        let unset = lines.unwrap_or(Selection::Level(images.level));
         let mut agent = AgentClient::connect(&agent_addr)?;
         close_notepad_tabs(&mut agent, DOCUMENT_MARKER)?;
         let ended = agent.end_launched(CLOSE_TIMEOUT)?;
@@ -370,7 +375,7 @@ impl Scenario {
             if !is_audible() {
                 env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
-            let filter = launch_filter(std::env::var(LOG_ENV), images.level)?;
+            let filter = launch_filter(std::env::var(LOG_ENV), unset)?;
             env.push(("RUST_LOG".to_owned(), filter));
             let launch_env = env[1..].to_vec();
             let launched =
@@ -672,16 +677,23 @@ pub(super) fn require_ready(control: &mut ControlClient) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Level, Selection, VarError, launch_filter};
+    use verbatim_log::Level;
+
+    use super::{Selection, VarError, launch_filter};
 
     /// Verbatim is launched with the lines asked for, or its reader's
     /// level's, and the judged lines.
     #[test]
     fn a_launch_writes_the_lines_asked_for_and_those_it_is_judged_by() {
         let filter = |level| Selection::Level(level).filter_with_judged();
-        let unset = launch_filter(Err(VarError::NotPresent), Level::InputOutput).unwrap();
+        let unset = launch_filter(
+            Err(VarError::NotPresent),
+            Selection::Level(Level::InputOutput),
+        )
+        .unwrap();
         assert_eq!(unset, filter(Level::InputOutput));
-        let given = launch_filter(Ok("info".to_owned()), Level::InputOutput).unwrap();
+        let given =
+            launch_filter(Ok("info".to_owned()), Selection::Level(Level::InputOutput)).unwrap();
         assert_eq!(given, filter(Level::Info));
     }
 
@@ -694,7 +706,7 @@ mod tests {
             Ok("loud".to_owned()),
             Err(VarError::NotUnicode("info".into())),
         ] {
-            let refused = launch_filter(given, Level::InputOutput).unwrap_err();
+            let refused = launch_filter(given, Selection::Level(Level::InputOutput)).unwrap_err();
             let said = refused.to_string();
             assert!(said.starts_with("VERBATIM_E2E_LOG"), "{said}");
             assert!(said.contains("debug_warning, input_output"), "{said}");

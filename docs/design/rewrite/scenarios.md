@@ -46,7 +46,7 @@ Each verb maps to one request the end-to-end agent already serves, so every run 
 - `write <path> <file>` (planned): write a file in the harness folder from a file beside the scenario.
 - `start-reader`: the first step of a `start body` scenario, and only there. It sends no input, so it ends `until handled` alone, held at the reader's readiness and its idle report.
 - `quit-reader`: the control plane's `Quit`, only in a `start body` scenario.
-- `check <fact> <value>`: a fact of Verbatim's own run that is not speech, after the body's last step with no `until`, checked in Verbatim's runs only, from a fixed list in the runner: `check exit-code <code>`, which waits for the reader's exit up to the quit timeout and compares its code. `check toggled capslock on` is planned.
+- `check <fact> <value>`: a fact of Verbatim's own run that is not speech, after the body's last step with no `until`, checked in Verbatim's runs only, from a fixed list in the runner: `check exit-code <code>`, which waits for the reader's exit up to the quit timeout and compares its code; and `check traced`, which finds the trace id of the last thing said in the listener's lines, Core's and the latency record once the logs are collected, the run logging `debug,events` unless told otherwise (Claude, 2026-12-17). `check toggled capslock on` is planned.
 
 In a scenario that opens no fixture, of the reader's own windows, a reader gesture (`press verbatim+v`) is sent whatever is in front, since the reader's hook takes it so that no application receives it, and other input once a window of the reader's own process is in front, waited for up to the window bound and refused if none comes.
 

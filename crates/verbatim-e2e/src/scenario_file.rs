@@ -488,10 +488,15 @@ impl Live {
             let late = scenario.take_all_queued();
             assert!(late.is_empty(), "said after the last step: {late:?}");
         }
-        if let Some(Check::ExitCode(code)) = self.found.scenario.check {
-            let exited = scenario.reader_exit();
-            let exited = exited.unwrap_or_else(|error| panic!("check exit-code {code}: {error}"));
-            assert_eq!(exited, Some(code), "check exit-code {code}");
+        match self.found.scenario.check {
+            Some(Check::ExitCode(code)) => {
+                let exited = scenario.reader_exit();
+                let exited =
+                    exited.unwrap_or_else(|error| panic!("check exit-code {code}: {error}"));
+                assert_eq!(exited, Some(code), "check exit-code {code}");
+            }
+            // Checked once the run's logs are collected (`crate::registry`).
+            Some(Check::Traced) | None => {}
         }
         assert!(
             self.snapshot.is_some(),

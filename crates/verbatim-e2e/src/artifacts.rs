@@ -17,7 +17,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use verbatim_log::{ASSIGNED, ENDED, LOG_ENDS, Line, LineKind};
+use verbatim_log::{ASSIGNED, Category, ENDED, LOG_ENDS, Line, LineKind};
 use verbatim_model::TraceId;
 
 use crate::speech::LatencyRow;
@@ -371,6 +371,53 @@ fn lines_carrying(trace: TraceId, sources: &[(String, String)]) -> Vec<Found> {
     found
 }
 
+/// What `trace`, a focus's, is missing from among the logs collected into
+/// `dir`: a line of the listener's, one of Core's and the latency record's,
+/// each shown with the lines that do carry it; nothing when one search for
+/// it finds all three. None is missing every one.
+#[must_use]
+pub fn untraced(dir: &Path, trace: Option<TraceId>) -> Option<String> {
+    let Some(trace) = trace else {
+        return Some("check traced: nothing with a trace was said last".to_owned());
+    };
+    let lines = match failure_lines(dir, Some(trace)) {
+        Ok(lines) => lines,
+        Err(error) => return Some(format!("check traced: the logs could not be read: {error}")),
+    };
+    let heads: Vec<_> = lines
+        .iter()
+        .filter_map(|line| Line::parse(line.split_once(": ")?.1))
+        .map(|line| line.head)
+        .collect();
+    let cores = |latency: bool| {
+        heads.iter().any(|head| {
+            // Speech's one input and output line is the latency record
+            // (`verbatim_log::latency!`).
+            let recorded =
+                head.kind == LineKind::InputOutput && head.about == Category::Speech.word();
+            head.process.starts_with("core-") && recorded == latency
+        })
+    };
+    let missing: Vec<&str> = [
+        (
+            "the listener's",
+            heads.iter().any(|head| head.process == "listener"),
+        ),
+        ("Core's", cores(false)),
+        ("the latency record's", cores(true)),
+    ]
+    .into_iter()
+    .filter_map(|(whose, found)| (!found).then_some(whose))
+    .collect();
+    (!missing.is_empty()).then(|| {
+        format!(
+            "check traced: no line of {} carries {trace}; those that do:\n{}",
+            missing.join(", "),
+            lines.join("\n")
+        )
+    })
+}
+
 /// Every line of the log `text`, a file of Verbatim's named `file`, that
 /// states a defect of Verbatim's own, each prefixed with the file's name:
 /// a defect's line ([`LineKind::Defect`]), or a panic's, which every
@@ -613,6 +660,43 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// `check traced` passes when the listener, Core and the latency record
+    /// each have a line of the trace, and names each that has none.
+    #[test]
+    fn a_focus_is_traced_when_each_process_and_the_latency_record_show_it() {
+        let trace: TraceId = "listener-1.2:1".parse().expect("a trace id");
+        let dir = temp_dir("traced");
+        fs::create_dir_all(&dir).expect("creates the directory");
+        let time = "2026-10-09T09:59:55.500000Z";
+        let write = |name: &str, lines: &[&str]| {
+            let lines: Vec<String> = lines
+                .iter()
+                .map(|head| format!("{time} {head} [{trace}] said\n"))
+                .collect();
+            fs::write(dir.join(name), lines.concat()).expect("writes");
+        };
+        write("listener.log", &["listener debug events"]);
+        write(
+            "verbatim.log",
+            &["core-1 debug events", "core-1 input-output speech"],
+        );
+        assert_eq!(super::untraced(&dir, Some(trace)), None);
+        write("listener.log", &[]);
+        write("verbatim.log", &["core-1 input-output speech"]);
+        let missing = super::untraced(&dir, Some(trace)).expect("two are missing");
+        assert!(
+            missing.starts_with("check traced: no line of the listener's, Core's carries"),
+            "{missing}"
+        );
+        write("verbatim.log", &["core-1 debug events"]);
+        let missing = super::untraced(&dir, Some(trace)).expect("the latency record is missing");
+        assert!(
+            missing.contains("the latency record's carries"),
+            "{missing}"
+        );
+        assert!(super::untraced(&dir, None).is_some());
     }
 
     #[test]

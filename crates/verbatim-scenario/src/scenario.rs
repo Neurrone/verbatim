@@ -60,6 +60,10 @@ pub enum Check {
     /// `check exit-code <code>`: the reader's process exited with this
     /// code, which the check waits for.
     ExitCode(i32),
+    /// `check traced`: the trace of the last thing said is in the listener's
+    /// lines, Core's and the latency record, once the run's logs are
+    /// collected.
+    Traced,
 }
 
 impl Check {
@@ -69,6 +73,7 @@ impl Check {
                 .parse()
                 .map(Self::ExitCode)
                 .map_err(|error| format!("{code:?} is no exit code: {error}")),
+            ("traced", "") => Ok(Self::Traced),
             _ => Err(format!("{line:?} is no fact the runner checks")),
         }
     }
@@ -78,6 +83,7 @@ impl fmt::Display for Check {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ExitCode(code) => write!(formatter, "check exit-code {code}"),
+            Self::Traced => formatter.write_str("check traced"),
         }
     }
 }
