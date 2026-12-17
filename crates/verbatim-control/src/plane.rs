@@ -1,4 +1,4 @@
-//! The control plane of the rewrite's Core: one thread of its own, which
+//! Core's control plane: one thread of its own, which
 //! owns the pipe's instances and every connection, with its session,
 //! subscriptions and outgoing queue, and the startup speech history, and
 //! waits on one completion port where every pipe operation completes and
@@ -12,6 +12,7 @@
 //! one at a time, in order: while one is out to Core, the next line waits
 //! in the connection's bytes.
 
+mod pipe;
 mod posting;
 mod serving;
 
@@ -25,15 +26,25 @@ use verbatim_log::{self as log, Category};
 use verbatim_process::link::RootPort;
 
 use crate::protocol::OutpostStatus;
-use crate::server::{build_owner_only_security_descriptor, pipe_handle};
 use verbatim_model::Pid;
 
+use pipe::{build_owner_only_security_descriptor, pipe_handle};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
 use serving::{Accepting, History, Life, Plane, Synth};
 
 /// How many bytes one read of a connection asks for.
 const READ_SIZE: usize = 4096;
+
+/// How many frames a connection's queue may hold: a subscriber with this
+/// many still to be written when the next is broadcast is dropped, so that it
+/// sees its stream end rather than miss a frame.
+const OUTBOUND_QUEUE_DEPTH: usize = 256;
+
+/// The most speech frames kept for the first subscriber: far more than
+/// Verbatim says at startup, so a long wait before anyone subscribes cannot
+/// grow the history without bound.
+const STARTUP_HISTORY_LIMIT: usize = 1024;
 
 /// What the plane answers a request for the trace of inputs, until the
 /// logging and latency work rebuilds it: a feature not yet there, not a

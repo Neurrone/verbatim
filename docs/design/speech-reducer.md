@@ -354,7 +354,7 @@ Read from the public items of `crates/verbatim-speech`, `crates/verbatim-audio`,
 | `marks_cancelled`, `marks_failed` | old Core, as `UtteranceCancelled` and `UtteranceFailed` | `Ended` alone, for a stopped and a failed utterance alike (section 5) |
 | `utterance_ended(UtteranceEnding)` | the ledger; the control plane's `SpeechEnded` | the control plane frame, posted by the reducer with how it ended; `Ended` to Core |
 | `sound_played`, `speech_paused` | the control plane's report of sounds; the ledger | Core's shell as it plays a sound; the reducer as it pauses |
-| `Frame::Speech`, `SpeechStarted`, `SpeechEnded` to control-plane clients, the end-to-end harness among them | `ControlServer::broadcast_speech` and `ControlServer::broadcast_speech_ended` in `crates/verbatim-control/src/server.rs` | the same frames, once per utterance (section 5), a public contract unchanged, posted to the control plane's thread rather than broadcast under its lock |
+| `Frame::Speech`, `SpeechStarted`, `SpeechEnded` to control-plane clients, the end-to-end harness among them | `Broadcast::speech`, `speech_started` and `speech_ended` in `crates/verbatim-control/src/plane/posting.rs` | the same frames, once per utterance (section 5), a public contract unchanged, posted to the control plane's thread |
 | The `SpeakToken`, one speaker | "Only the reducer speaks" | Core alone mints utterances; the speech reducer is the only producer on the speech lane |
 | Threads `verbatim-speech-queue` and `verbatim-synth` | thread priorities, the ownership check | the speech reducer's one thread |
 | The mirror of descriptors and values, read by the GUI under a lock | `crates/verbatim-speech/src/host.rs` | gone: answers carry them |

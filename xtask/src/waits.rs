@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn a_test_module_in_a_file_of_its_own_is_test_code() {
         assert!(is_test_file(Path::new(
-            "crates/verbatim-control/src/server/tests.rs"
+            "crates/verbatim-control/src/plane/tests.rs"
         )));
         assert!(is_test_file(Path::new(
             "crates/verbatim-process/src/log_tests.rs"
@@ -377,7 +377,7 @@ mod tests {
             "crates/verbatim-reader-rules-rewrite/src/execute/calls_tests/objects.rs"
         )));
         assert!(!is_test_file(Path::new(
-            "crates/verbatim-control/src/server/session.rs"
+            "crates/verbatim-control/src/plane/serving.rs"
         )));
     }
 }

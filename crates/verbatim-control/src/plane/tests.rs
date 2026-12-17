@@ -17,7 +17,6 @@ use crate::protocol::Request;
 use crate::protocol::RequestEnvelope;
 use crate::protocol::StatusInfo;
 use crate::protocol::{PROTOCOL_VERSION, Program, read_message, write_message};
-use crate::server::OUTBOUND_QUEUE_DEPTH;
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
@@ -186,6 +185,31 @@ fn a_first_request_not_hello_is_answered_with_an_error_and_the_end() {
     client.end();
     let mut next = rig.client();
     rig.nothing_forwarded_before(&mut next, 2);
+}
+
+/// `Hello` is answered with the lower of the client's version and the
+/// plane's.
+#[test]
+fn a_hello_is_answered_with_the_lower_version() {
+    let rig = Rig::new();
+    for (offered, agreed) in [(0, 0), (PROTOCOL_VERSION + 1, PROTOCOL_VERSION)] {
+        let mut client = Client::open(&rig.name);
+        client.send(
+            1,
+            Request::Hello {
+                protocol_version: offered,
+            },
+        );
+        assert_eq!(
+            client.frame(),
+            Frame::Reply {
+                to: 1,
+                payload: ReplyPayload::Hello {
+                    protocol_version: agreed
+                }
+            }
+        );
+    }
 }
 
 #[test]
@@ -505,6 +529,34 @@ fn a_speech_subscriber_gets_the_history_then_live_frames() {
     rig.post(speech_ended(4));
     assert_eq!(later.frame(), *speech_ended(4).frame());
     assert_eq!(speech.frame(), *speech_ended(4).frame());
+}
+
+/// With no subscriber the history is kept below its limit and dropped at
+/// it, so speech is not copied without end for a plane no one uses; a
+/// subscriber after that gets only what follows.
+#[test]
+fn the_speech_history_is_dropped_once_full_with_no_subscriber() {
+    let limit = STARTUP_HISTORY_LIMIT as u64;
+    for (posted, replayed) in [(limit - 1, limit - 1), (limit, 0)] {
+        let rig = Rig::new();
+        for utterance in 0..posted {
+            rig.post(speech_ended(utterance));
+        }
+        let mut client = rig.client();
+        client.send(2, Request::SubscribeSpeech);
+        assert_eq!(
+            client.frame(),
+            Frame::Reply {
+                to: 2,
+                payload: ReplyPayload::Ok
+            }
+        );
+        for utterance in 0..replayed {
+            assert_eq!(client.frame(), *speech_ended(utterance).frame());
+        }
+        rig.post(speech_ended(posted));
+        assert_eq!(client.frame(), *speech_ended(posted).frame());
+    }
 }
 
 /// Frames posted from two threads reach a subscriber in the inbox's

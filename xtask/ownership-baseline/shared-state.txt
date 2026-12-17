@@ -15,7 +15,6 @@ crates/verbatim-audio/src/notices.rs 4
 crates/verbatim-audio/src/silent.rs 1
 crates/verbatim-audio/src/sound.rs 1
 crates/verbatim-audio/src/wav.rs 1
-crates/verbatim-control/src/server.rs 2
 # reason: the driver and its running job take turns on one thread, and a job's
 # calls that act at once need Core's records.
 crates/verbatim-core-rewrite/src/machinery/cx.rs 1

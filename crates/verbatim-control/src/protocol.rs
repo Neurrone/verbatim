@@ -24,7 +24,7 @@ pub use message::{MessageReader, read_message, write_message};
 pub use state::{
     AncestryEntry, App, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry,
     FocusReport, HeldIds, OutpostState, OutpostStatus, Outstanding, PendingEntry, Program,
-    ServedBy, SnapshotFocus, StatusInfo, WaitsAt,
+    ServedBy, StatusInfo, WaitsAt,
 };
 
 /// The protocol version this vocabulary defines. Version 1 added
@@ -47,7 +47,8 @@ pub use state::{
 /// and states as a [`FieldRead`], a failed read apart from an empty one.
 /// Version 8 gives a trace id as its text, such as `listener-1.2:481`, which
 /// names the process that began it, and gives the focus report's focus and
-/// ancestors under `ancestry`, not `line`, each ancestor without its value.
+/// ancestors under `ancestry`, not `line`, each ancestor without its value; it
+/// removes the old app's answer to [`Request::DumpFocus`].
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
@@ -289,8 +290,6 @@ pub enum ReplyPayload {
     NotIdle(Outstanding),
     /// Answer to [`Request::DumpFocus`].
     Focus(FocusReport),
-    /// The old app's answer to [`Request::DumpFocus`].
-    FocusSnapshots(Box<SnapshotFocus>),
 }
 
 #[cfg(test)]

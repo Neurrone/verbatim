@@ -51,7 +51,7 @@ subcommand name:
   `OpenControlTunnel` and then handing the socket to
   `Client::from_tcp_stream`.
 - Anything else passed to `--connect` is treated as a literal named-pipe
-  path, for tests that start a `ControlServer` on a non-default pipe name.
+  path, for tests that start a `ControlPlane` on a non-default pipe name.
 
 The subcommands:
 

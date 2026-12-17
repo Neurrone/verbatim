@@ -8,16 +8,13 @@
 //! open in the pre-tunnel reply, per the protocol's contract, before
 //! committing the connection to raw byte relaying.
 //!
-//! The pipe side uses overlapped I/O for the same reason
-//! `verbatim_control::server`'s pipe transport does (see that module's
-//! doc comment): a synchronous (non-overlapped) pipe handle serializes
-//! reads and writes at the driver level, so a blocking read pending on one
-//! thread would stall a concurrent write on another, even across
+//! The pipe side uses overlapped I/O, since a synchronous (non-overlapped)
+//! pipe handle serializes reads and writes at the driver level, so a
+//! blocking read pending on one thread would stall a concurrent write on another, even across
 //! independent handles to the same instance. A full-duplex tunnel needs
 //! one thread reading and another writing at the same time, so the pipe
 //! handle here is opened with `FILE_FLAG_OVERLAPPED` and each direction
-//! uses its own event, exactly as the server does on its side of the same
-//! pipe.
+//! uses its own event.
 
 use std::io::{self, BufReader, Read, Write as _};
 use std::net::{Shutdown, TcpStream};
@@ -159,8 +156,8 @@ impl std::fmt::Display for PipeEnd {
 /// Each handle is an `OwnedHandle`, which the standard library makes `Send`
 /// and `Sync`, so the pipe is too with no claim of its own. `handle` is used
 /// from two threads, each issuing only its own direction of I/O (`ReadFile`
-/// versus `WriteFile`) with its own event, as `verbatim_control::server`'s
-/// `RawPipe` does; `stop_event` is only signalled and waited on.
+/// versus `WriteFile`) with its own event; `stop_event` is only signalled
+/// and waited on.
 pub(crate) struct OverlappedPipe {
     handle: OwnedHandle,
     read_event: OwnedHandle,

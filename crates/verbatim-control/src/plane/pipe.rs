@@ -1,13 +1,23 @@
-//! Who may open the pipe: the user that runs Verbatim.
+//! The pipe's instances, and who may open them: the user that runs
+//! Verbatim, on this machine.
 
 use std::io;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    TokenUser,
+};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
+};
+use windows::Win32::System::Pipes::{
+    CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+    PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{PCWSTR, PWSTR};
@@ -15,7 +25,7 @@ use windows::core::{PCWSTR, PWSTR};
 /// Owns a security descriptor allocated by
 /// `ConvertStringSecurityDescriptorToSecurityDescriptorW`, freed with
 /// `LocalFree` on drop.
-pub(crate) struct SecurityDescriptor(pub(super) PSECURITY_DESCRIPTOR);
+pub(super) struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
 
 // SAFETY: the underlying block is heap memory with no thread affinity; it
 // is only ever read by `CreateNamedPipeW`.
@@ -102,7 +112,7 @@ fn current_user_sid_string() -> io::Result<String> {
 /// grants `GENERIC_ALL` to the owning user's SID and nobody else. This is
 /// documented as equivalent to, and simpler than, building the ACL by hand
 /// with `InitializeSecurityDescriptor`/`SetSecurityDescriptorDacl`.
-pub(crate) fn build_owner_only_security_descriptor() -> io::Result<SecurityDescriptor> {
+pub(super) fn build_owner_only_security_descriptor() -> io::Result<SecurityDescriptor> {
     let sid = current_user_sid_string()?;
     let sddl = format!("D:P(A;;GA;;;{sid})");
     let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
@@ -119,4 +129,51 @@ pub(crate) fn build_owner_only_security_descriptor() -> io::Result<SecurityDescr
     }
     .map_err(io::Error::other)?;
     Ok(SecurityDescriptor(descriptor))
+}
+
+/// One overlapped, duplex, byte-mode instance of the pipe `pipe_name`,
+/// open to its owner alone and to no remote client; the first instance
+/// when `first`, which fails when another process holds the name.
+pub(super) fn pipe_handle(
+    pipe_name: &str,
+    security: &SecurityDescriptor,
+    first: bool,
+) -> io::Result<OwnedHandle> {
+    let wide: Vec<u16> = pipe_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>())
+            .map_err(io::Error::other)?,
+        lpSecurityDescriptor: security.0.0,
+        bInheritHandle: false.into(),
+    };
+    // Overlapped, since a synchronous handle serializes its reads and writes
+    // at the driver level, even across duplicated handles: a read waiting
+    // for a client's next request would hold up every write to it.
+    let mut open_mode = PIPE_ACCESS_DUPLEX;
+    open_mode.0 |= FILE_FLAG_OVERLAPPED.0;
+    if first {
+        open_mode.0 |= FILE_FLAG_FIRST_PIPE_INSTANCE.0;
+    }
+    // SAFETY: `wide` is a valid, null-terminated wide string; `attributes`
+    // is valid for the duration of this call and points at a security
+    // descriptor kept alive by the caller.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            PCWSTR(wide.as_ptr()),
+            open_mode,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_UNLIMITED_INSTANCES,
+            4096,
+            4096,
+            0,
+            Some(&raw const attributes),
+        )
+    };
+    if handle.is_invalid() {
+        // The thread's last error, which `CreateNamedPipeW` set: a pipe held
+        // by another process is `ERROR_ACCESS_DENIED`.
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the handle was just created, and nothing else owns it.
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle.0) })
 }

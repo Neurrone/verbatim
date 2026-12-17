@@ -2,23 +2,10 @@
 //! their outposts, and a dumped node.
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::{NodeDetails, NodeSnapshot, Pid, Role, StateSet, TreeNode};
+use verbatim_model::{NodeDetails, Pid, Role, StateSet};
 use verbatim_protocol::peer::{Id, ProcessRun};
 
 use super::FieldRead;
-
-/// The old app's answer to [`Request::DumpFocus`](super::Request::DumpFocus), in version 5's shape,
-/// which it keeps until it is deleted: its focus, ancestors and navigator
-/// object as snapshots.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SnapshotFocus {
-    /// The focused object, if Core knows one.
-    pub focus: Option<NodeSnapshot>,
-    /// The focus's ancestors, outermost first.
-    pub ancestors: Vec<NodeSnapshot>,
-    /// The navigator object, if there is one.
-    pub navigator: Option<NodeSnapshot>,
-}
 
 /// Core's focus and what it is doing, for [`Request::DumpFocus`](super::Request::DumpFocus). The
 /// navigator is the committed focus until object navigation is built.
@@ -278,35 +265,8 @@ pub struct DumpedNode {
     pub children: Vec<DumpedNode>,
 }
 
-impl DumpedNode {
-    /// `node`'s tree, its ids and backends left out.
-    #[must_use]
-    pub fn of(node: TreeNode) -> Self {
-        let TreeNode { snapshot, children } = node;
-        let NodeSnapshot {
-            role,
-            name,
-            value,
-            states,
-            details,
-            ..
-        } = snapshot;
-        // The old app's tree holds no failed read.
-        Self {
-            role: Ok(Some(role)),
-            name: Ok(name),
-            value: Ok(value),
-            states: Ok(Some(states)),
-            details,
-            children: children.into_iter().map(Self::of).collect(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use verbatim_model::Backend;
-
     use super::*;
 
     /// A run's creation time in Windows' count reads as whole milliseconds,
@@ -322,49 +282,6 @@ mod tests {
             Program {
                 pid: Pid::of::<7>(),
                 created_ms: 12_345
-            }
-        );
-    }
-
-    /// A dump's node keeps every fact but its id and backend, and its
-    /// children in order.
-    #[test]
-    fn a_dumped_node_keeps_the_facts_and_drops_the_ids() {
-        let snapshot = |name: &str| NodeSnapshot {
-            id: verbatim_model::NodeId::new(5),
-            backend: Backend::Uia,
-            role: Role::Button,
-            name: Some(name.into()),
-            value: Some("v".into()),
-            states: StateSet::default(),
-            details: NodeDetails::default(),
-        };
-        let tree = TreeNode {
-            snapshot: snapshot("root"),
-            children: vec![
-                TreeNode {
-                    snapshot: snapshot("first"),
-                    children: Vec::new(),
-                },
-                TreeNode {
-                    snapshot: snapshot("second"),
-                    children: Vec::new(),
-                },
-            ],
-        };
-        let leaf = |name: &str| DumpedNode {
-            role: Ok(Some(Role::Button)),
-            name: Ok(Some(name.into())),
-            value: Ok(Some("v".into())),
-            states: Ok(Some(StateSet::default())),
-            details: NodeDetails::default(),
-            children: Vec::new(),
-        };
-        assert_eq!(
-            DumpedNode::of(tree),
-            DumpedNode {
-                children: vec![leaf("first"), leaf("second")],
-                ..leaf("root")
             }
         );
     }

@@ -11,14 +11,16 @@ use verbatim_process::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
 
+use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
-use super::{ABANDONED, CoreSink, Forwarded, NO_LATENCY, NO_RECORDER, READ_SIZE, SynthName};
-use crate::protocol::{Frame, ReplyPayload, Request, RequestEnvelope, StatusInfo};
-use crate::send_keys;
-use crate::server::{
-    OUTBOUND_QUEUE_DEPTH, STARTUP_HISTORY_LIMIT, SecurityDescriptor, negotiate_protocol_version,
-    pipe_handle,
+use super::{
+    ABANDONED, CoreSink, Forwarded, NO_LATENCY, NO_RECORDER, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
+    STARTUP_HISTORY_LIMIT, SynthName,
 };
+use crate::protocol::{
+    Frame, PROTOCOL_VERSION, ReplyPayload, Request, RequestEnvelope, StatusInfo,
+};
+use crate::send_keys;
 
 /// The plane's records, its thread's alone.
 pub(super) struct Plane {
@@ -668,6 +670,17 @@ impl Connection {
         }
         self.writer.close();
     }
+}
+
+/// Negotiates the protocol version for a connection: the lower of what the
+/// client offers and what this build speaks. The number is all that
+/// changes: the plane speaks its own version's vocabulary whatever the
+/// client offers, so a client of an earlier version cannot decode a frame a
+/// later one changed ([`PROTOCOL_VERSION`]). A client that sends a request a
+/// later version removed has its connection closed, as for any malformed
+/// request.
+fn negotiate_protocol_version(client_version: u32) -> u32 {
+    client_version.min(PROTOCOL_VERSION)
 }
 
 /// Logs a read that ended with `error`: as routine when the client left, or

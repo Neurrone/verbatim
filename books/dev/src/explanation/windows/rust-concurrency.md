@@ -134,9 +134,9 @@ modules:
   thread then reads an end in one of three ways: blocking on it
   alone, through a completion port shared with other ends (the
   relay), or by waiting on its event with others
-  (`crates/verbatim-process/src/transport.rs`; the control-plane
-  server and the agent tunnel each document the same reason,
-  `crates/verbatim-control/src/server.rs`,
+  (`crates/verbatim-process/src/transport.rs`; the control
+  plane's pipe and the agent tunnel each document the same reason,
+  `crates/verbatim-control/src/plane/pipe.rs`,
   `crates/verbatim-agent/src/tunnel.rs`). A blocked read is ended by
   `CancelIoEx` from another thread (the agent tunnel), by closing the
   handle, or by the peer closing.

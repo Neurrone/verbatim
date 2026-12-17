@@ -2084,7 +2084,6 @@ dependencies = [
 name = "verbatim-control"
 version = "0.1.0"
 dependencies = [
- "crossbeam-channel",
  "serde",
  "serde_json",
  "verbatim-input",

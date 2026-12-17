@@ -6,11 +6,11 @@ use std::thread;
 
 use base64::Engine as _;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
+use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{
     Frame as ControlFrame, ReplyPayload as ControlReplyPayload, Request as ControlRequest,
-    StatusInfo, read_message, write_message,
+    read_message, write_message,
 };
-use verbatim_control::server::{ControlServer, ServerHandlers};
 use verbatim_model::Pid;
 
 use super::*;
@@ -293,32 +293,29 @@ fn read_file_over_the_wire() {
 }
 
 /// End to end: an agent tunnels a real control-plane connection to a
-/// stub `ControlServer`. Exercises the full handoff — the agent
+/// `ControlPlane`. Exercises the full handoff — the agent
 /// protocol's `Hello`/`OpenControlTunnel` on a raw `TcpStream`, then
 /// the same stream handed to `verbatim_control::client::Client` to
 /// complete the control protocol's own `Hello` and a `Status` request
-/// against stub handlers.
+/// answered in Core's place.
 #[test]
 fn tunnel_reaches_a_real_control_server() {
     let pipe_name = r"\\.\pipe\verbatim-agent-test-tunnel";
-    let handlers = ServerHandlers {
-        status: Box::new(|| StatusInfo {
-            pid: Pid::of::<4242>(),
-            version: "test".to_owned(),
-            active_synth: None,
-            outposts: Vec::new(),
-            ready: true,
+    let control_plane = ControlPlane::start_on(
+        pipe_name,
+        Box::new(|forwarded| {
+            let Forwarded::Status(reply) = forwarded else {
+                panic!("only a status is asked for, not {forwarded:?}");
+            };
+            reply.answer(Answer::Status(CoreStatus {
+                pid: Pid::of::<4242>(),
+                version: "test".to_owned(),
+                outposts: Vec::new(),
+                ready: true,
+            }));
         }),
-        open_menu: Box::new(|| Ok(())),
-        latency: Box::new(|_| Vec::new()),
-        dump_tree: Box::new(|_| Err("not exercised".to_owned())),
-        dump_recorder: Box::new(|| Err("not exercised".to_owned())),
-        quit: Box::new(|| {}),
-        await_idle: Box::new(|_, _| Ok(())),
-        dump_focus: Box::new(|| Err("not exercised".to_owned())),
-    };
-    let control_server =
-        ControlServer::start_on(pipe_name, handlers).expect("starts the control server");
+    )
+    .expect("starts the control plane");
 
     let addr = start_agent(pipe_name);
 
@@ -391,5 +388,5 @@ fn tunnel_reaches_a_real_control_server() {
     }
 
     drop(control_client);
-    drop(control_server);
+    drop(control_plane);
 }

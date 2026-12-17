@@ -1,19 +1,16 @@
 //! Control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number").
 //!
 //! One protocol fronting Core for dev tooling and, later, remote support:
-//! event and speech streams, gesture and key injection, status, latency
-//! timelines, lifecycle. The only transport is a named
-//! pipe whose owner-only security descriptor, restricting it to the owning
-//! interactive user, is the sole access control; remote SMB clients are
-//! rejected, and the protocol itself carries no authentication. A Verbatim
-//! inside a VM is reached by a client running inside that VM, or through
-//! the test agent's control tunnel. Remote support, with its own
-//! transport, is not implemented. The E2E harness and `verbatim-inspect`
-//! are the first clients (D8).
+//! event and speech streams, key injection, status, latency timelines and
+//! dumps. [`protocol`] holds its vocabulary, [`plane`] serves it from Core's
+//! process, [`client`] is the client every tool shares, and [`send_keys`]
+//! presses the keys a client asks for.
 //!
-//! Milestone M1 pulled a minimal protocol v0 forward from M2 so every M1
-//! change is verifiable live: [`protocol`] holds the vocabulary,
-//! [`server`] the named-pipe server, and [`client`] the client.
+//! The only transport is a named pipe whose owner-only security descriptor,
+//! restricting it to the owning interactive user, is the sole access
+//! control; remote SMB clients are rejected, and the protocol itself carries
+//! no authentication. A Verbatim inside a VM is reached by a client running
+//! inside that VM, or through the test agent's control tunnel.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -42,4 +39,3 @@ pub mod client;
 pub mod plane;
 pub mod protocol;
 pub mod send_keys;
-pub mod server;
