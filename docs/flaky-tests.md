@@ -17,6 +17,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: not yet known. NVDA's log is not at debug level and shows only a 0.5 s freeze 30 s earlier, so which event made NVDA say the title again is not shown.
 - Fix: none yet. A recurrence in a reference run is read with NVDA's log at debug level.
 
+## The Open dialog said without its text
+
+- Scenario: `dialog_in_notepad`, the rewrite's, locally, 1 of 10 runs on 2026-12-17.
+- How: Control+O said "Open dialog" where the snapshot has "Open dialog File name:".
+- Cause: the dialog's text is read while Notepad is still building the dialog. In that run's recording the dialog's client answered `accChildCount` with 17 and `AccessibleChildren`, asked at once for 17, gave 8, so the "File name:" label was not among the children walked. In a run that said the text, the same call gave all 17. NVDA gathers a dialog's children by the same two calls (`_get_children`, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1417).
+- Fix: none yet.
+
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.
