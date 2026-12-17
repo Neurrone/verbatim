@@ -27,7 +27,7 @@ Each step comes before what is built on it, and everything that changes what a r
 2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
 3. The typed protocol: the focus ancestry as site 1. Done.
 4. Tells and logging: `SpeechMark`, `Cached`, logging's spans and the one trace id. Done.
-5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
+5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id, then part B of "Logging and latency": the fourteen latency stages in control protocol version 8 and `Latency`.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
 8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret watches; then the scenarios recorded, and their replay in CI.

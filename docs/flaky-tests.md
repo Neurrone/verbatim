@@ -19,7 +19,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 ## The Open dialog said without its text
 
-- Scenario: `dialog_in_notepad`, the rewrite's, locally, 1 of 10 runs on 2026-12-17.
+- Scenario: `dialog_in_notepad`, the rewrite's, locally, 1 of 10 runs and then 1 of 20 on 2026-12-17.
 - How: Control+O said "Open dialog" where the snapshot has "Open dialog File name:".
 - Cause: the dialog's text is read while Notepad is still building the dialog. In that run's recording the dialog's client answered `accChildCount` with 17 and `AccessibleChildren`, asked at once for 17, gave 8, so the "File name:" label was not among the children walked. In a run that said the text, the same call gave all 17. NVDA gathers a dialog's children by the same two calls (`_get_children`, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1417).
 - Fix: none yet.

@@ -521,8 +521,9 @@ fn ssml(sequence: &SpeechSequence, language: &str, pitch: i32) -> String {
 }
 
 /// Reads the index marks `OneCore` placed in the audio, as times in
-/// `TimeSpan` ticks, in time order. Only marks whose name is a number
-/// [`IndexMark::from_number`] reads are ours.
+/// `TimeSpan` ticks, in time order. This driver names every mark it places
+/// with a number [`IndexMark::from_number`] reads, so another name is a
+/// defect, as it is in eSpeak NG's driver.
 fn read_marks(
     stream: &windows::Media::SpeechSynthesis::SpeechSynthesisStream,
 ) -> Result<Vec<(u64, IndexMark)>, SynthError> {
@@ -532,8 +533,12 @@ fn read_marks(
     let mut marks = Vec::new();
     for marker in markers {
         let Ok(name) = marker.Text() else { continue };
-        let number = name.to_string().parse().ok();
-        let Some(mark) = number.and_then(IndexMark::from_number) else {
+        let name = name.to_string();
+        let Some(mark) = name.parse().ok().and_then(IndexMark::from_number) else {
+            log::defect!(
+                Category::Synthesizers,
+                %name, "OneCore reported a mark this driver did not place"
+            );
             continue;
         };
         let ticks = marker

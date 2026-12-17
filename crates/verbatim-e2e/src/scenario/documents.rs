@@ -4,12 +4,13 @@ use std::collections::HashSet;
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::{WindowCondition, WindowInfo};
+use verbatim_agent::protocol::{ForegroundInfo, WindowCondition, WindowInfo};
 
 use super::cleanup::{Closing, close_launch};
 use super::foreground::{
     bring_launched_forward, describe_foreground, dialogs_of, not_brought_forward,
 };
+use super::names::is_harness_name;
 use super::starting::{SETTINGS_TITLE, with_cleanup};
 use super::{CLOSE_TIMEOUT, Launched, Scenario, WINDOW_TIMEOUT, harness_marker};
 use crate::agent_client::AgentClient;
@@ -283,11 +284,48 @@ pub(super) fn open_in_front(
 }
 
 /// Whether `image` is Windows 11 Notepad's.
-fn is_notepad(image: &str) -> bool {
+pub(super) fn is_notepad(image: &str) -> bool {
     image.eq_ignore_ascii_case("notepad.exe")
 }
 
-/// Closes every Notepad tab whose title holds `marker`, one at a time:
+/// A Notepad tab that holds a document of the harness's, as its window's
+/// title says while the tab is the one shown.
+#[derive(Debug, PartialEq, Eq)]
+struct HarnessTab {
+    /// The document's name, as [`harness_marker`] made it.
+    document: String,
+    /// Whether the title marks unsaved changes.
+    unsaved: bool,
+}
+
+impl HarnessTab {
+    /// The harness's tab a Notepad window titled `title` shows, or `None`
+    /// for a tab of any other file, which is a person's.
+    fn of(title: &str) -> Option<Self> {
+        let (unsaved, shown) = title
+            .strip_prefix('*')
+            .map_or((false, title), |shown| (true, shown));
+        let document = shown.strip_suffix(".txt - Notepad")?;
+        is_harness_name(document).then(|| Self {
+            document: document.to_owned(),
+            unsaved,
+        })
+    }
+
+    /// The tab of `document` in `window` as `desktop` has it, or `None`
+    /// when another window is in front or `window` shows another tab.
+    fn in_front(desktop: &ForegroundInfo, window: &WindowInfo, document: &str) -> Option<Self> {
+        desktop
+            .foreground
+            .as_ref()
+            .filter(|front| front.window == window.window && is_notepad(&front.image))
+            .and_then(|front| Self::of(&front.title))
+            .filter(|tab| tab.document == document)
+    }
+}
+
+/// Closes every Notepad tab of a document of the harness's, this run's or an
+/// earlier one's, one at a time:
 /// brings its window to the foreground, which the agent may do without
 /// input as the program that injected the last input, and presses the key
 /// its title asks for ([`closing_key`]). Windows
@@ -298,13 +336,20 @@ fn is_notepad(image: &str) -> bool {
 /// was saved, or became unsaved, which the next step then answers. A dialog
 /// the window has open would take the keys, so it is closed first, by its
 /// handle.
-pub(super) fn close_notepad_tabs(agent: &mut AgentClient, marker: &str) -> io::Result<()> {
+///
+/// The title is read again just before the key, and none is sent when the
+/// harness's tab is no longer the one in front. What is left is the time from
+/// that read until Notepad takes the key: a tab or window that comes to the
+/// front within it, by a person's hand or Notepad's own, takes the key, since
+/// keys go to whatever is in front.
+pub(super) fn close_notepad_tabs(agent: &mut AgentClient) -> io::Result<()> {
     let mut saved = HashSet::new();
     loop {
         let windows = agent.foreground_info()?.windows;
-        let Some(window) = windows
+        let Some((window, tab)) = windows
             .iter()
-            .find(|window| is_notepad(&window.image) && window.title.contains(marker))
+            .filter(|window| is_notepad(&window.image))
+            .find_map(|window| Some((window, HarnessTab::of(&window.title)?)))
         else {
             return Ok(());
         };
@@ -330,40 +375,50 @@ pub(super) fn close_notepad_tabs(agent: &mut AgentClient, marker: &str) -> io::R
                 not_brought_forward(agent, outcome)
             )));
         }
-        let Some(key) = closing_key(&window.title, &mut saved) else {
+        let desktop = agent.foreground_info()?;
+        let Some(tab) = HarnessTab::in_front(&desktop, window, &tab.document) else {
             return Err(io::Error::other(format!(
-                "Notepad's tab {:?} is unsaved again after it was saved, so it was left open; close it yourself",
-                window.title
+                "Notepad's tab {:?} was no longer in front as its key was to be sent, so it was left open; close it yourself: {}",
+                window.title,
+                describe_foreground(&desktop)
             )));
         };
+        let Some(key) = closing_key(&tab, &mut saved) else {
+            return Err(io::Error::other(format!(
+                "Notepad's tab of {:?} is unsaved again after it was saved, so it was left open; close it yourself",
+                tab.document
+            )));
+        };
+        let title = desktop.foreground.map(|front| front.title);
+        let title = title.unwrap_or_else(|| window.title.clone());
         agent.send_keys(&[key.to_owned()])?;
         let (changed, desktop) = agent.wait_for_window(
             WindowCondition::NoneTitledExactly {
-                title: window.title.clone(),
+                title: title.clone(),
             },
             CLOSE_TIMEOUT,
         )?;
         if !changed {
             return Err(io::Error::other(format!(
-                "Notepad's tab {:?} did not answer {key} within {CLOSE_TIMEOUT:?} (a tab Notepad restored from an earlier session whose document is gone shows a \"Cannot find the file\" dialog, which blocks closing it; dismiss it and close the tab): {}",
-                window.title,
+                "Notepad's tab {title:?} did not answer {key} within {CLOSE_TIMEOUT:?} (a tab Notepad restored from an earlier session whose document is gone shows a \"Cannot find the file\" dialog, which blocks closing it; dismiss it and close the tab): {}",
                 describe_foreground(&desktop)
             )));
         }
     }
 }
 
-/// The key that brings the Notepad tab titled `title` a step nearer to
+/// The key that brings the Notepad tab `tab` a step nearer to
 /// closed: Control+S while its title marks unsaved changes, else Control+W.
 /// A tab can become unsaved by the Control+W itself: sent as a restored tab
 /// came to the front, it once typed a "w" into the document (2026-12-17).
-/// `saved` holds the titles saved so far: `None` is a tab unsaved again
-/// after it was saved, whose document something keeps changing.
-fn closing_key(title: &str, saved: &mut HashSet<String>) -> Option<&'static str> {
-    if !title.starts_with('*') {
+/// `saved` holds the documents saved so far, whose names no two tabs share
+/// ([`harness_marker`]): `None` is a tab unsaved again after it was saved,
+/// whose document something keeps changing.
+fn closing_key(tab: &HarnessTab, saved: &mut HashSet<String>) -> Option<&'static str> {
+    if !tab.unsaved {
         return Some("control+w");
     }
-    saved.insert(title.to_owned()).then_some("control+s")
+    saved.insert(tab.document.clone()).then_some("control+s")
 }
 
 /// Closes what a start opened before it failed, last opened first, as
@@ -395,7 +450,15 @@ pub(super) fn launch_action(command: &str, title: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::window;
     use super::*;
+
+    fn tab(document: &str, unsaved: bool) -> HarnessTab {
+        HarnessTab {
+            document: document.to_owned(),
+            unsaved,
+        }
+    }
 
     /// Each key is chosen from the title the tab has by then: a tab the
     /// Control+W typed into is saved, then closed. One unsaved a second time
@@ -403,17 +466,73 @@ mod tests {
     #[test]
     fn a_tab_that_becomes_unsaved_is_saved_once_and_then_closed() {
         let mut saved = HashSet::new();
-        let mut keys = |titles: &[&str]| -> Vec<_> {
-            let keys = titles.iter().map(|title| closing_key(title, &mut saved));
+        let mut keys = |tabs: &[(&str, bool)]| -> Vec<_> {
+            let keys = tabs
+                .iter()
+                .map(|&(document, unsaved)| closing_key(&tab(document, unsaved), &mut saved));
             keys.collect()
         };
         assert_eq!(
-            keys(&["a - Notepad", "*a - Notepad", "a - Notepad"]),
+            keys(&[("a", false), ("a", true), ("a", false)]),
             [Some("control+w"), Some("control+s"), Some("control+w")]
         );
+        assert_eq!(keys(&[("a", true), ("b", true)]), [None, Some("control+s")]);
+    }
+
+    /// A person's file is never saved or closed, whatever its name starts
+    /// with.
+    #[test]
+    fn only_a_tab_of_a_document_the_harness_made_is_its_own() {
+        let document = harness_marker("notes");
+        let of = |title: &str| HarnessTab::of(title);
         assert_eq!(
-            keys(&["*a - Notepad", "*b - Notepad"]),
-            [None, Some("control+s")]
+            of(&format!("{document}.txt - Notepad")),
+            Some(tab(&document, false))
         );
+        assert_eq!(
+            of(&format!("*{document}.txt - Notepad")),
+            Some(tab(&document, true))
+        );
+        for title in [
+            "verbatim-e2e-notes.txt - Notepad".to_owned(),
+            "*verbatim-e2e-notes.txt - Notepad".to_owned(),
+            format!("{document} - Copy.txt - Notepad"),
+            format!("{document}.txt.bak - Notepad"),
+            "Notepad".to_owned(),
+        ] {
+            assert_eq!(of(&title), None, "{title}");
+        }
+    }
+
+    /// The key goes only to the tab it was chosen for, read as it is just
+    /// before: one that became unsaved since is seen so, and another tab,
+    /// window or program in front gets none.
+    #[test]
+    fn a_tab_is_in_front_only_as_its_own_window_shows_it() {
+        let (document, other) = (harness_marker("notes"), harness_marker("others"));
+        let held = window(&format!("{document}.txt - Notepad"), "Notepad.exe", 4);
+        let seen = |front: Option<WindowInfo>| {
+            let desktop = ForegroundInfo {
+                foreground: front,
+                windows: Vec::new(),
+            };
+            HarnessTab::in_front(&desktop, &held, &document)
+        };
+        assert_eq!(seen(Some(held.clone())), Some(tab(&document, false)));
+        let mut unsaved = held.clone();
+        unsaved.title.insert(0, '*');
+        assert_eq!(seen(Some(unsaved)), Some(tab(&document, true)));
+        let titled = |title: &str| WindowInfo {
+            title: title.to_owned(),
+            ..held.clone()
+        };
+        assert_eq!(seen(Some(titled("mine.txt - Notepad"))), None);
+        assert_eq!(seen(Some(titled(&format!("{other}.txt - Notepad")))), None);
+        let elsewhere = WindowInfo {
+            window: held.window + 1,
+            ..held.clone()
+        };
+        assert_eq!(seen(Some(elsewhere)), None);
+        assert_eq!(seen(None), None);
     }
 }

@@ -50,6 +50,7 @@ mod foreground;
 mod images;
 mod keys;
 mod launch_evidence;
+mod names;
 mod programs;
 mod runner_load;
 mod settings;
@@ -58,7 +59,6 @@ mod verbatim_run;
 mod wait_chains;
 
 use std::io;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{ListPosition, WindowInfo};
@@ -82,6 +82,7 @@ pub use images::{
 pub(crate) use launch_evidence::{
     LaunchEvidence, launch_evidence_of, write_launch_evidence, write_start_failure,
 };
+pub use names::{DOCUMENT_MARKER, harness_marker, run_token};
 pub use starting::{Launch, Start};
 use starting::{NvdaRun, no_verbatim};
 
@@ -142,13 +143,6 @@ const PROCESS_DUMP_TIMEOUT: Duration = Duration::from_secs(60);
 /// of [`Scenario::record_dumps`]' deadline left is not started, since the
 /// agent could not finish it.
 const MIN_DUMP_TIME: Duration = Duration::from_secs(1);
-
-/// Text in the title of every window the harness opens on purpose: the
-/// document a [`Document`] names is named with it, so
-/// its window can be told from the user's own windows of the same
-/// application and found by title (a Notepad harness tab closed as a tab),
-/// as NVDA's system tests name their Notepad documents.
-pub const DOCUMENT_MARKER: &str = "verbatim-e2e-";
 
 /// How long a window the harness waits for is given to appear and take the
 /// foreground, or to go: a bound on a hang.
@@ -660,45 +654,6 @@ pub(crate) const DESKTOP_TITLE: &str = "Program Manager";
 /// The class of the desktop's window, Program Manager: the one window a
 /// scenario starts with shown and not minimized.
 const DESKTOP_CLASS: &str = "Progman";
-
-/// The text naming a harness document, folder, or window `name` in this
-/// run: the shared [`DOCUMENT_MARKER`], `name`, and a token unique to this
-/// run of the test binary. A document of a fixed name would let an
-/// application restore state saved by an earlier run, as Windows 11 Notepad
-/// restores a file's last selection, which a failed run can leave anywhere;
-/// a new name has none. A window titled with it is found by that title,
-/// and closed by that title by the next launch's sweep when nothing else
-/// identifies it ([`sweep_leftovers`](starting::sweep_leftovers)).
-#[must_use]
-pub fn harness_marker(name: &str) -> String {
-    format!("{DOCUMENT_MARKER}{name}-{}", run_token())
-}
-
-/// The token unique to this run of the test binary that every
-/// [`harness_marker`] ends with.
-#[must_use]
-pub fn run_token() -> &'static str {
-    static TOKEN: OnceLock<String> = OnceLock::new();
-    TOKEN.get_or_init(document_token)
-}
-
-/// A token unique to this run of the test binary: the milliseconds since the Unix epoch, in
-/// base 36, so a harness document's name stays short.
-fn document_token() -> String {
-    let mut value = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis());
-    let mut digits = Vec::new();
-    loop {
-        let digit = u8::try_from(value % 36).unwrap_or(0);
-        digits.push(char::from_digit(u32::from(digit), 36).unwrap_or('0'));
-        value /= 36;
-        if value == 0 {
-            break;
-        }
-    }
-    digits.iter().rev().collect()
-}
 
 #[cfg(test)]
 mod tests {

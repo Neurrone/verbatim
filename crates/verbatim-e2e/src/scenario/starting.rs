@@ -17,13 +17,16 @@ use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
 
 use super::collected::crash_dumps;
-use super::documents::{Opened, close_notepad_tabs, close_opened, open_document, open_in_front};
+use super::documents::{
+    Opened, close_notepad_tabs, close_opened, is_notepad, open_document, open_in_front,
+};
 use super::dumps::ToDump;
 use super::foreground::{describe_window, describe_windows};
 use super::images::{
     Images, REWRITE, VERBATIM_EXE_ENV, build_default_source_binaries, launch_logs_dir,
     stage_binaries, verbatim_exe_path, verbatim_stderr_log_path,
 };
+use super::names::is_harness_name;
 use super::settings::{run_settings, write_remote_settings, write_settings};
 use super::{
     CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
@@ -260,7 +263,7 @@ impl Scenario {
         // until their tabs close.
         let unset = lines.unwrap_or(Selection::Level(images.level));
         let mut agent = AgentClient::connect(&agent_addr)?;
-        close_notepad_tabs(&mut agent, DOCUMENT_MARKER)?;
+        close_notepad_tabs(&mut agent)?;
         let ended = agent.end_launched(CLOSE_TIMEOUT)?;
         if ended > 0 {
             println!("ended {ended} process(es) an earlier run left running");
@@ -509,8 +512,8 @@ pub(super) fn ready_event_name() -> String {
 /// behind: every process the agent launched that is still running is ended
 /// by its own handle; every window an abandoned scenario left
 /// ([`AgentClient::close_abandoned_windows`]) is reported and closed by its
-/// handle; every window titled with [`DOCUMENT_MARKER`] is closed (a
-/// Notepad harness tab as a tab); and the harness files and folders left
+/// handle; every window titled with a name the harness makes
+/// ([`is_harness_name`]) is closed (a Notepad harness tab as a tab); and the harness files and folders left
 /// in `directory` are deleted, but not Notepad's documents
 /// ([`HARNESS_FILE_EXTENSIONS`]).
 ///
@@ -520,7 +523,7 @@ pub(super) fn ready_event_name() -> String {
 fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
     // Tabs first, as tabs: a Notepad ended by its handle keeps them for its
     // next session, without their documents, which are deleted below.
-    close_notepad_tabs(agent, DOCUMENT_MARKER)?;
+    close_notepad_tabs(agent)?;
     let ended = agent.end_launched(CLOSE_TIMEOUT)?;
     if ended > 0 {
         println!("ended {ended} process(es) an earlier run left running");
@@ -549,10 +552,18 @@ fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
     // closed every window an abandoned scenario it watched left, so these
     // are the windows of a run whose agent has since restarted, which only
     // their titles identify.
-    let remaining = agent.close_windows(DOCUMENT_MARKER, CLOSE_TIMEOUT)?;
+    // Notepad's were closed above, as tabs.
+    let mut remaining = Vec::new();
+    for window in agent.foreground_info()?.windows {
+        let name = window.title.split_once(" - ");
+        let name = name.map_or(window.title.as_str(), |(name, _)| name);
+        if is_harness_name(name) && !is_notepad(&window.image) {
+            remaining.extend(agent.close_window(&window, CLOSE_TIMEOUT)?);
+        }
+    }
     if !remaining.is_empty() {
         return Err(io::Error::other(format!(
-            "window(s) an earlier run left open, titled with {DOCUMENT_MARKER:?}, did not close within {CLOSE_TIMEOUT:?}: {}",
+            "window(s) an earlier run left open, titled with a harness name, did not close within {CLOSE_TIMEOUT:?}: {}",
             describe_windows(&remaining)
         )));
     }

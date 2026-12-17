@@ -13,8 +13,7 @@ use super::foreground::{
 };
 use super::starting::settings_prelaunch;
 use super::{
-    CLOSE_TIMEOUT, DOCUMENT_MARKER, Launched, NOTEPAD_CLASS, QUIT_TIMEOUT, Reader, Scenario,
-    VerbatimState,
+    CLOSE_TIMEOUT, Launched, NOTEPAD_CLASS, QUIT_TIMEOUT, Reader, Scenario, VerbatimState,
 };
 use crate::agent_client::AgentClient;
 
@@ -221,7 +220,7 @@ pub(super) fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<
                 // exit. Never its window while a harness tab is open:
                 // Notepad keeps the tabs of a window that closes for its
                 // next session.
-                match close_notepad_tabs(agent, DOCUMENT_MARKER) {
+                match close_notepad_tabs(agent) {
                     Ok(()) => tabs_closed = true,
                     Err(error) => problems.push(error.to_string()),
                 }
