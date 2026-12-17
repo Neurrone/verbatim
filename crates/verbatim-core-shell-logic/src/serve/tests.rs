@@ -4,17 +4,17 @@
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_core_rewrite::{
-    ChildKind, Decision, Effect, FocusReport, Input, LaunchTicket, Reducer, Status, ToChild,
-    Traced, Wake,
+    ChildKind, Decision, Effect, FocusReport, Input, LaunchTicket, Reducer, Status, ToChild, Wake,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::Pid;
 use verbatim_model::{ReaderSettings, WindowHandle};
-use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 
@@ -78,7 +78,9 @@ impl Shell for Recording {
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
-            | Effect::Exit(_)) => format!("{other:?}")
+            | Effect::Exit(..)
+            | Effect::Play(..)
+            | Effect::Gesture(..)) => format!("{other:?}")
                 .chars()
                 .take_while(|c| c.is_alphanumeric())
                 .collect(),
@@ -142,6 +144,7 @@ fn ping(number: RequestNumber) -> ToChild {
             handled: Handled::NoneYet,
             ids: BTreeSet::new(),
         },
+        trace: TRACE,
         ask: ListenerAsk::Ping,
     }))
 }
@@ -158,6 +161,7 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
             pid: Pid::of::<4>(),
             created: 1,
         },
+        NonZeroU32::MIN,
     );
     let mut shell = Recording::default();
     assert!(matches!(
@@ -194,7 +198,7 @@ fn an_inline_result_is_stepped_after_its_list() {
                 effects
             }
             Input::RefusedHung(refused) => {
-                vec![Effect::Log(Traced::OutOfTurn, Decision::Late(*refused))]
+                vec![Effect::Log(None, Decision::Late(*refused))]
             }
             Input::Listener(..)
             | Input::Outpost(..)
@@ -213,6 +217,7 @@ fn an_inline_result_is_stepped_after_its_list() {
             | Input::Checked(..)
             | Input::Worked(..)
             | Input::SpeechProgress(_)
+            | Input::ErrorLogged(_)
             | Input::HarnessKey(_)
             | Input::Control(_)
             | Input::Quit(_)
@@ -305,6 +310,7 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
             pid: Pid::of::<4>(),
             created: 1,
         },
+        NonZeroU32::MIN,
     );
     let ended = serve_to_end(reducer, &mut shell, |_, reducer| {
         (strays.load(Ordering::Relaxed), reducer)
@@ -329,7 +335,7 @@ impl Shell for Releasing {
     fn due(&mut self) {}
 
     fn apply(&mut self, effect: Effect, _: &mut Vec<Input>) -> Result<(), &'static str> {
-        if let Effect::Exit(_) = effect {
+        if let Effect::Exit(..) = effect {
             return Err("exited");
         }
         Ok(())
@@ -378,7 +384,7 @@ fn cores_exit_stops_the_loop() {
     let mut reducer = Scripted {
         script: |input: &Input| {
             if let Input::KeysReset = input {
-                vec![Effect::Exit(verbatim_core_rewrite::Leaving::Quit)]
+                vec![Effect::Exit(verbatim_core_rewrite::Leaving::Quit, TRACE)]
             } else {
                 Vec::new()
             }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use verbatim_model::{
-    CaretKey, FocusTextKind, GestureId, HookForeground, TraceId, VerbatimKeys, WindowHandle,
+    CaretKey, FocusTextKind, GestureId, HookForeground, VerbatimKeys, WindowHandle,
 };
 
 use super::VK_RETURN;
@@ -42,8 +42,7 @@ impl Default for DecisionConfig {
     }
 }
 
-/// A gesture the state machine decided to raise: the hook stamps it with a
-/// trace id ([`RaisedGesture::stamped`]) as it reports it.
+/// A gesture the state machine decided to raise.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RaisedGesture {
     /// The bound gesture that fired.
@@ -59,32 +58,6 @@ pub struct RaisedGesture {
     /// auto-repeat tick with no intervening key-up) counts as a further
     /// press, as NVDA counts it (`docs/nvda/input.md`, "Script resolution"). Any key other than a modifier that completes no bound
     /// gesture ends the streak, as in NVDA.
-    pub repeat: u8,
-}
-
-impl RaisedGesture {
-    /// This gesture, tagged with `trace_id` for tracing.
-    #[must_use]
-    pub fn stamped(self, trace_id: TraceId) -> EmittedGesture {
-        EmittedGesture {
-            trace_id,
-            gesture: self.gesture,
-            repeat: self.repeat,
-        }
-    }
-}
-
-/// A raised gesture tagged for tracing, as the hook reports it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EmittedGesture {
-    /// A freshly minted trace ID correlating this keypress with everything it
-    /// causes downstream
-    /// (legacy:books/dev/src/reference/crates/verbatim-core.md, "The flight
-    /// recorder").
-    pub trace_id: TraceId,
-    /// The gesture that fired.
-    pub gesture: GestureId,
-    /// Its multi-press repeat count ([`RaisedGesture::repeat`]).
     pub repeat: u8,
 }
 

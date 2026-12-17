@@ -254,8 +254,8 @@ impl Speech {
             // The ledger has the utterance's path before speech's first
             // callback, which comes after `say_as`.
             Said::Say(id, key, speech, path) => {
-                self.ledger.said(id.id(), path);
-                let trace = TraceId::from_raw(path.cause().trace().get());
+                let trace = path.cause().trace();
+                self.ledger.said(id.id(), *path);
                 let segments = speech.segments().to_vec();
                 self.manager.say_as(&self.token, id, segments, (key, trace));
             }
@@ -264,18 +264,18 @@ impl Speech {
         }
     }
 
-    /// Plays `earcon` as the theme gives it: its sound, its words or
-    /// nothing.
-    pub fn play(&mut self, earcon: Earcon) {
-        self.manager.play_earcon(&mut self.token, earcon);
+    /// Plays `earcon` on `trace` as the theme gives it: its sound, its words
+    /// or nothing.
+    pub fn play(&mut self, earcon: Earcon, trace: TraceId) {
+        self.manager.play_earcon(&mut self.token, earcon, trace);
     }
 
-    /// Plays the exit sound as the theme gives it, and waits until it has
-    /// been heard to its end, or `until`.
-    pub fn farewell(&mut self, until: std::time::Instant) -> Heard {
+    /// Plays the exit sound on `trace` as the theme gives it, and waits
+    /// until it has been heard to its end, or `until`.
+    pub fn farewell(&mut self, trace: TraceId, until: std::time::Instant) -> Heard {
         let heard = self
             .manager
-            .play_earcon_heard(&mut self.token, Earcon::Exit);
+            .play_earcon_heard(&mut self.token, Earcon::Exit, trace);
         if heard.wait_until(until) {
             Heard::Heard
         } else {
@@ -301,7 +301,7 @@ enum Said {
         CallerUtteranceId,
         KeySeq,
         verbatim_core_rewrite::Speech,
-        verbatim_core_rewrite::Path,
+        Box<verbatim_core_rewrite::Path>,
     ),
     StopAll,
     DropStale(Vec<UtteranceId>),
@@ -310,13 +310,13 @@ enum Said {
 impl SpeechEffect {
     /// `Effect::Say`, its path completed as the shell applies it.
     #[must_use]
-    pub const fn say(
+    pub fn say(
         id: CallerUtteranceId,
         key: KeySeq,
         speech: verbatim_core_rewrite::Speech,
         path: verbatim_core_rewrite::Path,
     ) -> Self {
-        Self(Said::Say(id, key, speech, path))
+        Self(Said::Say(id, key, speech, Box::new(path)))
     }
 
     /// `Effect::StopAllSpeech`.

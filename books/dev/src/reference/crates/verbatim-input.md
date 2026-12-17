@@ -41,9 +41,8 @@ Public API:
   `HookedKey` into its inputs (`verbatim_core_rewrite::hooked`), which
   replay shares.
 - `DecisionConfig`, `DecisionMachine`, `KeyInput`, `KeySource`,
-  `HoldPermit`, `Decision`, `Act`, `Verdict`, `PressReport`, `RaisedGesture`,
-  `EmittedGesture` — the pure state machine, which owns its `GestureMap`,
-  given at construction, and reads no clock, trace id or shared state.
+  `HoldPermit`, `Decision`, `Act`, `Verdict`, `PressReport`, `RaisedGesture` — the pure state machine, which owns its `GestureMap`,
+  given at construction, and reads no clock or shared state.
   It decides each key transition whole; the hook gathers its inputs,
   carries out the verdict and reports. `on_key(input)` takes a `KeyInput`: the
   event; the time in microseconds on the run's shared clock, which the
@@ -62,8 +61,7 @@ Public API:
   speech, if any; `modifier`, whether a press is of a modifier, the
   Verbatim modifier acting as one included, false for a release; and one `Act`, a variant for each combination that can
   occur: `Swallowed`, raising nothing; `Gesture`, swallowed, raising a
-  bound gesture (a `RaisedGesture`, which the hook stamps with a trace id
-  as it reports it, `stamped(trace_id)`, making an `EmittedGesture`) with
+  bound gesture (a `RaisedGesture`) with
   the places among the unsent keys of its `mask`'s press and release (below); `Held`, a
   caret key's press held back, with the observed gesture, the `CaretKey`
   the map gives it and its place; `Reaches`, passed now or deferred to a
@@ -204,8 +202,7 @@ rules):
   toggles while acting as the modifier. In share mode the modifier's
   transitions pass down the hook chain instead, so a screen reader hooked
   behind Verbatim sees the modifier held and swallows it itself.
-- A key-down forming a bound gesture is swallowed and raised, for the
-  hook to stamp with a freshly minted `TraceId`. An
+- A key-down forming a bound gesture is swallowed and raised. An
   unbound companion key falls through to the application as a bare
   keypress — NVDA behavior, so an unrecognized chord is not eaten.
 - One record of the keys down: every key the machine has seen go down and

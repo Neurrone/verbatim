@@ -616,12 +616,15 @@ mod tests {
         let timeline = Timeline::new();
         timeline.push_utterance("Verbatim started", None);
         timeline.push_keys(&["downarrow"]);
-        timeline.push_utterance("> banana", Some(TraceId::mint()));
+        timeline.push_utterance(
+            "> banana",
+            Some("listener-1.2:1".parse().expect("a trace id")),
+        );
         timeline.push_audio_started("> banana");
         timeline.push_ended("> banana", &UtteranceEnding::Completed);
         timeline.push_gesture("kb:verbatim+v");
         timeline.push_keys(&["uparrow"]);
-        let failed_trace = TraceId::mint();
+        let failed_trace: TraceId = "listener-1.2:2".parse().expect("a trace id");
         timeline.push_utterance("> apple", Some(failed_trace));
         timeline.push_ended("> apple", &UtteranceEnding::Cancelled);
         let failed = timeline.current_step();

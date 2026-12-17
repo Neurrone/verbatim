@@ -77,6 +77,7 @@ fn hang() {
             request(1),
             None,
             batch(vec![caret(subject.clone())]),
+            verbatim_protocol::peer::fixtures::TRACE,
         ));
         let at = match run(job) {
             Outcome::Ran(run) => run.finish(),
@@ -85,7 +86,12 @@ fn hang() {
             }
         };
         let pass = batch(caret_pass(&|| subject.text(), &baseline(&at[0])));
-        Job::Steps(Run::new(request(2), None, pass))
+        Job::Steps(Run::new(
+            request(2),
+            None,
+            pass,
+            verbatim_protocol::peer::fixtures::TRACE,
+        ))
     });
     assert_eq!(held, "FragmentRoot");
     // The call after the held one is refused, which stops the pass with

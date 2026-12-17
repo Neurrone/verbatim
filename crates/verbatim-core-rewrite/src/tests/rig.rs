@@ -4,17 +4,20 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::num::NonZeroU32;
 use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
+use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{KeySeq, Pid, ReaderSettings, WindowHandle};
+use verbatim_model::{KeySeq, Pid, ReaderSettings, TraceId, TraceIds, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::{self, Of, Side, focus_subject};
 use verbatim_protocol::peer::step::{self, Found};
 use verbatim_protocol::peer::{
-    FromListener, Id, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time,
+    FromListener, FromOutpost, Id, ListenerTell, PeerGeneration, ProcessKey, ProcessRun,
+    ReaderOutpostTell, RequestNumber, Time,
 };
 
 use super::effects::{Said, at, decision, outpost_ended};
@@ -113,8 +116,19 @@ pub(super) struct Rig {
     pub(super) latest_key: KeySeq,
     /// What each utterance's saying job handed speech, in order.
     pub(super) unsaid: Vec<crate::Unsaid>,
-    /// The trace of each decision logged, in order.
-    pub(super) traces: Vec<crate::Traced>,
+    /// Each decision logged with its trace, in order.
+    pub(super) logged: Vec<(Option<TraceId>, Decision)>,
+    /// The trace of each sound played, in order.
+    pub(super) played: Vec<TraceId>,
+    /// Each gesture's line with its trace, in order.
+    pub(super) gestures: Vec<(Option<TraceId>, RaisedGesture)>,
+    /// The trace of each request sent to a child and each blocking work
+    /// begun, in order.
+    pub(super) sent_on: Vec<TraceId>,
+    /// The ids its readers give the events they tell, and those given, in
+    /// order.
+    tells: TraceIds,
+    pub(super) told: Vec<TraceId>,
     /// The last step's time, which the next may not precede, as no clock's
     /// can.
     stepped: Time,
@@ -136,7 +150,7 @@ impl Rig {
     pub(super) fn new() -> Self {
         let mut rig = Self::starting();
         rig.unopenable.insert(OWN.pid.get());
-        let did = ["launch Listener", "open 7", WATCHES_OWN];
+        let did = ["play Start", "launch Listener", "open 7", WATCHES_OWN];
         assert_eq!(rig.step(Input::Time), did);
         let own = Decision::NotOpened(
             Peer::Outpost(OWN),
@@ -188,6 +202,7 @@ impl Rig {
     pub(super) fn pooled() -> Self {
         let mut rig = Self::starting();
         let did = [
+            "play Start",
             "launch Listener",
             "open 7",
             WATCHES_OWN,
@@ -203,7 +218,7 @@ impl Rig {
 
     fn starting() -> Self {
         Self {
-            reducer: Reducer::new(Time(0), &ReaderSettings::default(), OWN),
+            reducer: Reducer::new(Time(0), &ReaderSettings::default(), OWN, NonZeroU32::MIN),
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),
@@ -239,7 +254,12 @@ impl Rig {
             stalled: false,
             latest_key: KeySeq::NONE_YET,
             unsaid: Vec::new(),
-            traces: Vec::new(),
+            logged: Vec::new(),
+            played: Vec::new(),
+            gestures: Vec::new(),
+            sent_on: Vec::new(),
+            tells: TraceIds::new(fixtures::TRACE.origin()),
+            told: Vec::new(),
             stepped: Time(0),
             front: None,
             in_front: Some(crate::machinery::work::FocusWindowRead::Gone),
@@ -344,6 +364,7 @@ impl Rig {
     /// still open unless the test said it is late ([`Self::late`]).
     #[track_caller]
     pub(super) fn sending(&mut self, from: PeerGeneration, said: Said) {
+        let said = self.begun(said);
         let side = self.peers.entry(from).or_default();
         let late = std::mem::take(&mut self.late);
         let (open, input) = match said {
@@ -361,6 +382,29 @@ impl Rig {
             "a message of a request open only when the test does not call it late"
         );
         self.run(input);
+    }
+
+    /// `said`, whose event, if it tells one, begins a trace of its own, as
+    /// each does in its reader.
+    fn begun(&mut self, mut said: Said) -> Said {
+        let trace = match &mut said {
+            Said::Listener(FromListener::Event(tell)) => match &mut **tell {
+                ListenerTell::WinEvent(tell) => &mut tell.trace,
+                ListenerTell::UiaFocus(tell) => &mut tell.trace,
+                ListenerTell::Uia { tell, .. } => &mut tell.trace,
+                ListenerTell::Hung(tell) => &mut tell.trace,
+            },
+            Said::Outpost(FromOutpost::Event { tell, .. }) => match &mut **tell {
+                ReaderOutpostTell::Uia(tell) => &mut tell.trace,
+                ReaderOutpostTell::Terminal(tell) => &mut tell.trace,
+                ReaderOutpostTell::Hung(tell) => &mut tell.trace,
+            },
+            Said::Listener(FromListener::Answer(_) | FromListener::Process(_))
+            | Said::Outpost(FromOutpost::Answer(_)) => return said,
+        };
+        *trace = self.tells.next();
+        self.told.push(*trace);
+        said
     }
 
     /// The next message a peer sends answers or follows a request that has

@@ -1,7 +1,8 @@
 //! What one step of the reducer takes and what it gives.
 
+use verbatim_input::RaisedGesture;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::{CallerUtteranceId, KeySeq, Pid, UtteranceId, WindowHandle};
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
@@ -9,7 +10,7 @@ use verbatim_protocol::peer::{
 
 use super::Leaving;
 use super::check::InUse;
-use super::decisions::{Decision, Traced};
+use super::decisions::Decision;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::probe;
 use crate::machinery::commands::{Chord, Resolved};
@@ -84,6 +85,10 @@ pub enum Input {
     HarnessKey(HarnessNumber),
     /// A request of the control plane's.
     Control(ControlInput),
+    /// An error line was logged in Core's process, on this trace, none when
+    /// it showed none: the error sound is played, as NVDA's log handler
+    /// plays one for each.
+    ErrorLogged(Option<TraceId>),
     /// Quit, in this way: every child is closed, and Core exits at the end
     /// of the step. A second quit does nothing.
     Quit(Leaving),
@@ -201,9 +206,15 @@ pub enum Effect {
     /// does (`gui/__init__.py` 202 to 207).
     ShowMenu,
     /// Core quits: its process ends, after the exit sound for
-    /// `Leaving::Quit` and with none for `Leaving::Replaced`. The last
-    /// effect Core gives.
-    Exit(Leaving),
-    /// Log a decision, with the trace of the entry it is about.
-    Log(Traced, Decision),
+    /// `Leaving::Quit`, on this trace, and with none for
+    /// `Leaving::Replaced`. The last effect Core gives.
+    Exit(Leaving, TraceId),
+    /// Play this sound, on this trace.
+    Play(Earcon, TraceId),
+    /// Log this gesture, which the user made, with the trace of what it
+    /// began, none when it began nothing, as when it only passes.
+    Gesture(Option<TraceId>, RaisedGesture),
+    /// Log a decision, with the trace of the work it is about, none for one
+    /// about a peer.
+    Log(Option<TraceId>, Decision),
 }

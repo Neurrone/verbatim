@@ -605,10 +605,10 @@ pub enum WinEvent {
     Ia2CaretMoved, Ia2DocumentLoadComplete, Ia2AttributeChanged, Ia2PageChanged,
     ConsoleCaret, ConsoleUpdateRegion, ConsoleUpdateSimple, ConsoleUpdateScroll, ConsoleLayout,
 }
-pub struct ReaderUiaFocusTell { pub element: ReaderTold, pub cached: PropertyReads, pub window: Box<WindowFacts>,
-                          pub checked: ReaderChecked, pub process: ProcessKey, pub at: Time }
-pub struct ReaderUiaTell { pub event: UiaEvent, pub element: ReaderTold, pub cached: PropertyReads,
-                     pub window: TellWindow, pub process: ProcessKey, pub at: Time }
+pub struct ReaderUiaFocusTell { pub element: ReaderTold, pub cached: Cached, pub window: Box<WindowFacts>,
+                          pub checked: ReaderChecked, pub process: ProcessKey, pub at: Time, pub trace: TraceId }
+pub struct ReaderUiaTell { pub event: UiaEvent, pub element: ReaderTold, pub cached: Cached,
+                     pub window: TellWindow, pub process: ProcessKey, pub at: Time, pub trace: TraceId }
 pub enum UiaEvent { MenuOpened, ElementSelected, WindowOpened,
                     Notification { text: String, kind: NotificationKind, processing: NotificationProcessing, activity: String },
                     Progress { percent: Percent, place: Option<(i32, i32)> },
@@ -617,10 +617,10 @@ pub enum UiaEvent { MenuOpened, ElementSelected, WindowOpened,
 /// typed constructor and by the one parse that checks the kind.
 pub struct PropertyChange { property: UiaProperty, value: Reading }
 /// A window found hung while a UI Automation event was handled.
-pub struct HungTell { pub window: Box<WindowFacts>, pub process: ProcessKey, pub at: Time }
+pub struct HungTell { pub window: Box<WindowFacts>, pub process: ProcessKey, pub at: Time, pub trace: TraceId }
 pub enum ReaderOutpostTell { Uia(ReaderUiaTell), Terminal(ReaderTerminalTell), Hung(HungTell) }
 /// A change signal of the terminal the follow names, told with the terminal's node.
-pub struct ReaderTerminalTell { pub node: ReaderRef<UiaNode>, pub cached: PropertyReads, pub window: TellWindow, pub process: ProcessKey, pub at: Time }
+pub struct ReaderTerminalTell { pub node: ReaderRef<UiaNode>, pub cached: Cached, pub window: TellWindow, pub process: ProcessKey, pub at: Time, pub trace: TraceId }
 pub enum ReaderTold { Element { token: ReaderRef<Token>, runtime_id: ElementKey }, Followed { runtime_id: ElementKey } }
 ```
 
@@ -1568,9 +1568,9 @@ pub enum WinEvent {                                    // new: a payload in its 
     Ia2CaretMoved, Ia2DocumentLoadComplete, Ia2AttributeChanged, Ia2PageChanged,
     ConsoleCaret, ConsoleUpdateRegion, ConsoleUpdateSimple, ConsoleUpdateScroll, ConsoleLayout,
 }
-pub struct ReaderUiaFocusTell { pub element: ReaderTold, pub cached: PropertyReads, pub window: Box<WindowFacts>,
-                          pub checked: ReaderChecked, pub process: ProcessKey, pub at: Time }  // new
-pub struct HungTell { pub window: Box<WindowFacts>, pub process: ProcessKey, pub at: Time }  // new: was a Tell of kind HungWindow
+pub struct ReaderUiaFocusTell { pub element: ReaderTold, pub cached: Cached, pub window: Box<WindowFacts>,
+                          pub checked: ReaderChecked, pub process: ProcessKey, pub at: Time, pub trace: TraceId }  // new
+pub struct HungTell { pub window: Box<WindowFacts>, pub process: ProcessKey, pub at: Time, pub trace: TraceId }  // new: was a Tell of kind HungWindow
 // ReaderUiaTell, ReaderTold, ReaderChecked and the window facts are shared with the outposts (section 19.7).
 ```
 
@@ -1584,12 +1584,12 @@ pub enum FromOutpost {                                 // changed
 pub enum OutpostResult { Steps(Results), Pong(Vitals), Idle }  // unchanged
 
 pub enum ReaderOutpostTell { Uia(ReaderUiaTell), Terminal(ReaderTerminalTell), Hung(HungTell) }  // new
-pub struct ReaderTerminalTell { pub node: ReaderRef<UiaNode>, pub cached: PropertyReads, pub window: TellWindow,
-                          pub process: ProcessKey, pub at: Time }  // new: was a Tell of kind TerminalChanged with Told::Node
+pub struct ReaderTerminalTell { pub node: ReaderRef<UiaNode>, pub cached: Cached, pub window: TellWindow,
+                          pub process: ProcessKey, pub at: Time, pub trace: TraceId }  // new: was a Tell of kind TerminalChanged with Told::Node
 
 // Shared by both readers' tells.
-pub struct ReaderUiaTell { pub event: UiaEvent, pub element: ReaderTold, pub cached: PropertyReads,
-                     pub window: TellWindow, pub process: ProcessKey, pub at: Time }  // new
+pub struct ReaderUiaTell { pub event: UiaEvent, pub element: ReaderTold, pub cached: Cached,
+                     pub window: TellWindow, pub process: ProcessKey, pub at: Time, pub trace: TraceId }  // new
 pub enum UiaEvent {                                    // new: replaces EventKind and Payload for UI Automation
     MenuOpened, ElementSelected, WindowOpened,
     Notification { text: String, kind: NotificationKind, processing: NotificationProcessing, activity: String },

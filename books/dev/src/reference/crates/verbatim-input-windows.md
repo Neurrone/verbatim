@@ -68,14 +68,13 @@ crate's own `KeyReport`s, in the order decided:
   system timer's resolution of about 16 milliseconds, and converted to
   Unix time it could fall after the application handled the key.
 - `Held` and `Deferred`, below.
-- `Typed`, the text the key types, with a trace id minted when it was
-  observed and its number (the source of a typed key's press,
+- `Typed`, the text the key types, with its number (the source of a typed key's press,
   `PressAction::Typed`).
 - `Passed`, any other key-down passed to the application that types no
   text and is neither observed, a modifier, a lock key, nor a key Windows
   gives a meaning outside the text (Pause, Print Screen, Sleep, and the
   browser, volume, media and launch keys, which never edit and would only
-  leave a caret watch open until its bound), with its trace id, number
+  leave a caret watch open until its bound), with its number
   and `pressed_at_us` (the source of a caret key judged by where the
   caret landed, `CaretMotion::Other`).
 - `Gesture`, a bound gesture that fired, or a lock

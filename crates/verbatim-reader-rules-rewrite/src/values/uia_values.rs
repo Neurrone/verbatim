@@ -4,7 +4,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{Number, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Role, State, StateSet, TableCounts, WindowHandle};
-use verbatim_protocol::peer::{CachedId, UiaProperty};
+use verbatim_protocol::peer::{AppFailure, CachedId, UiaProperty};
 use verbatim_windows_calls::api::Gated;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -16,6 +16,12 @@ use crate::platform::{
     WindowFacts, WindowReads,
 };
 use crate::text;
+
+/// `number`, whose property's read fails when it is not finite, as a value
+/// of a type no reader reads does.
+fn finite(number: f64) -> Call<Number> {
+    Number::finite(number).ok_or(CallError::Failed(AppFailure::Unreadable))
+}
 
 /// The values of an element's properties read from its cache and Windows'
 /// own facts alone: what an event's handler reads of its sender, and what a
@@ -173,7 +179,7 @@ impl<A: CallbackApis> Cached<'_, A> {
                 .and_then(Pid::known)
                 .map(PropertyValue::Process),
             UiaConversion::Number => match self.cached(first)? {
-                Value::R8(number) => Some(PropertyValue::Number(Number(number))),
+                Value::R8(number) => Some(PropertyValue::Number(finite(number)?)),
                 Value::Absent
                 | Value::Bool(_)
                 | Value::I4(_)
@@ -516,11 +522,14 @@ impl<P: Apis> Uia<'_, P> {
                 // No range: the raw value, as NVDA says it.
                 (Some(_) | None, Some(_) | None) => range,
             };
-            return Ok(Some(format!("{}%", percent.round_ties_even())));
+            return Ok(Some(format!("{}%", finite(percent)?.rounded())));
         }
         if let Some(text) = cached.text(value)? {
             return Ok(Some(text));
         }
-        Ok(range.map(|number| format!("{}", number.round_ties_even())))
+        Ok(match range {
+            Some(range) => Some(finite(range)?.rounded()),
+            None => None,
+        })
     }
 }

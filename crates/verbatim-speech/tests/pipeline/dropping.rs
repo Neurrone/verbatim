@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use verbatim_model::{
-    CallerUtteranceId, FocusNow, KeySeq, NodeId, ObjectKey, TraceId, UtteranceEnding, UtteranceId,
+    CallerUtteranceId, FocusNow, KeySeq, NodeId, ObjectKey, UtteranceEnding, UtteranceId,
 };
 
 use crate::rig::{STEP_TIMEOUT, control_manager, queued, recv_started, said};
-use crate::{about, play_to_the_end};
+use crate::{TRACE, about, play_to_the_end};
 
 /// A cancel wakes a driver waiting for its synthesizer, which has pushed no
 /// audio yet, through the waker it registered, so the utterance ends
@@ -119,19 +119,16 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
     let playing = CallerUtteranceId::FIRST;
     let (stale, kept) = (playing.next(), playing.next().next());
     let key = KeySeq::new(1);
-    harness.manager.say_as(
-        &harness.token,
-        playing,
-        said("playing"),
-        (key, TraceId::mint()),
-    );
+    harness
+        .manager
+        .say_as(&harness.token, playing, said("playing"), (key, TRACE));
     assert_eq!(recv_started(&harness.started), "playing");
     harness
         .manager
-        .say_as(&harness.token, stale, said("stale"), (key, TraceId::mint()));
+        .say_as(&harness.token, stale, said("stale"), (key, TRACE));
     harness
         .manager
-        .say_as(&harness.token, kept, said("kept"), (key, TraceId::mint()));
+        .say_as(&harness.token, kept, said("kept"), (key, TRACE));
 
     harness
         .manager

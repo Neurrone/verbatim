@@ -83,6 +83,7 @@ fn turn() -> MutexGuard<'static, ()> {
 fn quiet() -> Hearing<FollowHeard<Element>> {
     Hearing::new(
         std::sync::Arc::new(|_| {}),
+        verbatim_protocol::peer::fixtures::TRACE.origin(),
         verbatim_recording::recorder::unrecorded(),
     )
 }
@@ -283,7 +284,12 @@ pub fn hung_after(
     let (held, outcome) = abandoned(app, child, |run, subject| {
         let mut all = vec![read(desktop_client(), &[PropertyId::Name])];
         all.extend(steps(run, subject));
-        Job::Steps(Run::new(request(2), None, batch(all)))
+        Job::Steps(Run::new(
+            request(2),
+            None,
+            batch(all),
+            verbatim_protocol::peer::fixtures::TRACE,
+        ))
     });
     let Outcome::Abandoned(run) = outcome else {
         panic!("a batch's job gave {outcome:?}, not a stop at a refused call");
@@ -333,7 +339,12 @@ pub fn abandoned(
             .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
     };
-    let steps = |steps: Vec<Op>| match run(Job::Steps(Run::new(request(1), None, batch(steps)))) {
+    let steps = |steps: Vec<Op>| match run(Job::Steps(Run::new(
+        request(1),
+        None,
+        batch(steps),
+        verbatim_protocol::peer::fixtures::TRACE,
+    ))) {
         Outcome::Ran(run) => run.finish(),
         other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
             panic!("a batch's job gave {other:?}")
@@ -568,7 +579,11 @@ pub fn follow(node: &ReaderNodeRef) -> Job {
         panic!("a follow names an element, not {node:?}");
     };
     let follow = Follow::fixture(element, FollowGroup::Base);
-    Job::Own(OutpostJob::Open(Opening::new(request(FOLLOW), follow)))
+    Job::Own(OutpostJob::Open(Opening::new(
+        request(FOLLOW),
+        follow,
+        verbatim_protocol::peer::fixtures::TRACE,
+    )))
 }
 
 /// The registration of what a follow's job found.
@@ -576,6 +591,7 @@ pub fn registering(outcome: Outcome) -> Following<Element> {
     let Outcome::Own(OpenedFollow {
         number,
         opened: Ok(Opened { elements, group }),
+        trace,
     }) = outcome
     else {
         panic!("the follow's job gave {outcome:?}");
@@ -584,5 +600,6 @@ pub fn registering(outcome: Outcome) -> Following<Element> {
         number,
         elements,
         group,
+        trace,
     }
 }

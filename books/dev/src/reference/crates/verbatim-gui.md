@@ -92,8 +92,8 @@ Public API:
   and sounds folders, the theme the configuration names with its options
   (`configured`), `activate` (make a theme the one speech presents with,
   live, and tell the reducer what it wants fetched), `set_options`,
-  `persist` (save the choice), `play`, `speak`, and `play_earcon` for
-  previews. The page lists the sound files and reads a sound to play
+  `persist` (save the choice), `play`, `speak`, `play_earcon` for
+  previews, and `begin_trace`, the trace of something asked of the page. The page lists the sound files and reads a sound to play
   directly, through neither `FilesApi` nor the recording, since the GUI is
   not replayed. The app implements it over its configuration store and
   speech manager.

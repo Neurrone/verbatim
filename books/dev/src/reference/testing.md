@@ -110,7 +110,7 @@ How the rule is enforced:
 What the rule means in code:
 
 - `BTreeMap` and `BTreeSet` everywhere on the path, and a fixed-hasher map only where a measurement shows a cost that matters, named with its figure; none is taken. Reason: one kind of map leaves no key classification for review, so Clippy can enforce the rule whole. The terminal alignment's five lookups by row hash are ordered collections too, accepting 12 to 62% more time on those lookups' cases than fixed-hasher maps because the simpler code is preferred (`books/dev/src/reference/performance.md`).
-- Times and trace ids are inputs: microseconds on the run's shared clock, never an `Instant`, and a trace id carried by the input that caused the work, `TraceId::from_raw` in tests. Reason: an `Instant` cannot be recorded or generated, and the mint is a process-wide counter.
+- Times and trace ids are inputs: microseconds on the run's shared clock, never an `Instant`, and a trace id carried by the input that caused the work, `verbatim_protocol::peer::fixtures::TRACE` in tests that read none. Reason: an `Instant` cannot be recorded or generated.
 - A reducer is pure with calls as its effects: a local read it needs is an ask, an effect answered by an input.
 - Each generated case runs twice from a new owner and the two effect sequences are compared by their `Debug` text, which is ordered because every map on the path is ordered.
 

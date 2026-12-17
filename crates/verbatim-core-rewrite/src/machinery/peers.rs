@@ -2,6 +2,7 @@
 //! with its program. A peer's end has two halves, each queued at its own
 //! time (`docs/design/protocol.md`, change 1).
 
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
 use super::cx::Cx;
@@ -41,9 +42,12 @@ impl Entry for Job {
 
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
-            cx.with(true, |shared| match self.0 {
+            cx.with_turn(true, |shared, turn| match self.0 {
                 Became::Closed(run) => shared.core.focus.ended(run),
-                Became::Exited(peer, ended) => shared.peer_ended(peer, ended),
+                Became::Exited(peer, ended) => {
+                    let trace = turn.borrow().trace();
+                    shared.peer_ended(trace, (peer, ended));
+                }
                 Became::Gone(program) => shared.core.peers.gone(program),
                 // The pool is filled by its rule, at the end of the step.
                 Became::WaitedOut(Peer::UnassignedOutpost) => {
@@ -58,10 +62,11 @@ impl Entry for Job {
 
 impl Shared {
     /// `peer`'s child, whose pipe ended at `ended`, exited: it is run again
-    /// after a wait from now, if Core wants it.
-    pub(super) fn peer_ended(&mut self, peer: Peer, ended: Time) {
+    /// after a wait from now, if Core wants it, for the job of trace
+    /// `trace`.
+    pub(super) fn peer_ended(&mut self, trace: TraceId, (peer, ended): (Peer, Time)) {
         if let Some(wait) = self.core.peers.failed(peer, ended) {
-            let until = self.queue_after(wait, Job(Became::WaitedOut(peer)).into());
+            let until = self.queue_after(trace, wait, Job(Became::WaitedOut(peer)).into());
             self.core.peers.wait_out(peer, until);
         }
     }

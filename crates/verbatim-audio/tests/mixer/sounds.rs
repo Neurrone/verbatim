@@ -3,9 +3,9 @@
 use std::sync::atomic::Ordering;
 
 use verbatim_audio::{DeviceFormat, Sound};
-use verbatim_model::{TraceId, UtteranceEnding};
+use verbatim_model::UtteranceEnding;
 
-use crate::rig::{FORMAT, PCM, WAIT, ended, harness, samples, started, utterance};
+use crate::rig::{FORMAT, PCM, WAIT, ended, harness, samples, started, trace, utterance};
 
 /// A sound of `frames` frames, every sample `value`, in the test's PCM
 /// format.
@@ -214,7 +214,7 @@ fn a_sound_played_to_its_end_for_an_older_format_ends_at_once_with_nothing_writt
     // limit, sees it at the pass the push wakes it for, before it takes
     // the push.
     harness.device.reopen.store(true, Ordering::SeqCst);
-    let trace = TraceId::mint();
+    let trace = trace(1);
     harness
         .earcons
         .play_to_end(utterance(1), trace, &sound(4, 2_000), 1.0)

@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Malformed, Results};
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::walk::Budget;
@@ -172,6 +173,8 @@ pub(crate) struct Out {
     pub(in crate::machinery) sent: Time,
     /// When Core stops waiting for it; `None` for one that lasts.
     pub(in crate::machinery) due: Option<Due>,
+    /// The trace of the work that asked it, which its message carries.
+    pub(in crate::machinery) trace: TraceId,
 }
 
 /// What a request's call is about, by which one is in another's way.

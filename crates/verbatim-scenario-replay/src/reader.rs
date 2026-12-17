@@ -11,11 +11,12 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
+use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::Listened;
+use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
@@ -93,6 +94,8 @@ pub struct Reading<R: Root<Element, Sent: Pair>> {
     root: R,
     generation: PeerGeneration,
     world: Rc<RefCell<World>>,
+    /// The traces its callbacks' events begin.
+    traces: Rc<EventTraces>,
     /// Its workers and registration thread, and its main thread's link.
     bench: Bench<R::Sent, Turns>,
     /// The next place on the pipe to Core.
@@ -128,18 +131,20 @@ where
     Outcome<Element, R::Sent>: serde::Serialize,
 {
     /// The reader of `generation` whose root is `root`, over `world`,
-    /// started: its start's effects made.
+    /// started: its start's effects made. Its events' traces are `origin`'s.
     fn start(
         root: R,
-        generation: PeerGeneration,
+        (generation, origin): (PeerGeneration, Origin),
         world: &Rc<RefCell<World>>,
         runs: Runs,
     ) -> (Self, Written) {
+        let traces = Rc::new(EventTraces::new(origin));
         let mut reading = Self {
             root,
             generation,
             world: Rc::clone(world),
-            bench: Bench::over(Turns(Rc::clone(world)), runs),
+            bench: Bench::over(Turns(Rc::clone(world)), runs, Rc::clone(&traces)),
+            traces,
             sent: 0,
             given: BTreeMap::new(),
             ended: false,
@@ -391,12 +396,12 @@ where
 }
 
 impl Reader {
-    /// The reader of `generation` that `start`, its log's `Start`, names,
+    /// The reader of a generation and an origin that `start`, its log's `Start`, names,
     /// over `world`, started at its main thread's first line at `place`;
     /// none for a `Start` no reader has.
     pub fn start(
         start: &Start,
-        generation: PeerGeneration,
+        ids: (PeerGeneration, Origin),
         world: &Rc<RefCell<World>>,
         (thread, place): (ThreadNo, usize),
     ) -> Option<(Self, Written)> {
@@ -405,14 +410,14 @@ impl Reader {
             Start::Listener { ignored } => {
                 let ignored = ignored.iter().copied().collect();
                 let root = stepping(|| ListenerRoot::new(ignored));
-                let (reading, written) = Reading::start(root, generation, world, Runs::Listener);
+                let (reading, written) = Reading::start(root, ids, world, Runs::Listener);
                 Some((Self::Listener(Box::new(reading), Hooks::Unset), written))
             }
             Start::Outpost { remote_operations } => {
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
                 let api = Replayed::new(Turns(Rc::clone(world)));
                 let root = OutpostRoot::new(api);
-                let (reading, written) = Reading::start(root, generation, world, runs);
+                let (reading, written) = Reading::start(root, ids, world, runs);
                 Some((Self::Outpost(Box::new(reading)), written))
             }
             Start::Core(_) | Start::Unreplayed => None,
@@ -529,7 +534,7 @@ fn delivered_to_hooks(
     delivered: &Delivered,
 ) {
     if matches!(hooks, Hooks::Unset) {
-        *hooks = set_listener_hooks(&reading.world, thread);
+        *hooks = set_listener_hooks(&reading.world, &reading.traces, thread);
     }
     let Hooks::Set { heard } = hooks else {
         return;
@@ -556,18 +561,22 @@ fn delivered_to_hooks(
 
 /// Sets the listener's hooks over the recording, from the start of the
 /// hook thread `thread`, with the live hooks' sinks.
-fn set_listener_hooks(world: &Rc<RefCell<World>>, thread: ThreadNo) -> Hooks {
+fn set_listener_hooks(
+    world: &Rc<RefCell<World>>,
+    traces: &Rc<EventTraces>,
+    thread: ThreadNo,
+) -> Hooks {
     world.borrow_mut().from_start(thread);
     let heard = Rc::new(RefCell::new(Vec::new()));
     let sink = || {
         let world = Rc::downgrade(world);
-        let heard = Rc::clone(&heard);
+        let (heard, traces) = (Rc::clone(&heard), Rc::clone(traces));
         WinEventSink::new(move |callback| {
             let Some(world) = world.upgrade() else {
                 return;
             };
             let mut api = Replayed::new(Turns(world));
-            if let Some(tell) = hooked_tell(&mut api, callback) {
+            if let Some(tell) = hooked_tell(&mut api, callback, traces.next()) {
                 heard.borrow_mut().push(Listened::WinEvent(tell));
             }
         })

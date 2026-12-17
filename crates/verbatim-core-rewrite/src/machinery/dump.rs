@@ -20,7 +20,7 @@ use verbatim_protocol::peer::{
 use super::failure::OrEmpty as _;
 use super::harness::{Answer, Reply};
 use super::links::{Owner, Posed};
-use super::reducer::{Shared, Traced};
+use super::reducer::Shared;
 use super::thing::{Reader, Thing};
 use super::tickets::after;
 
@@ -289,11 +289,7 @@ impl Shared {
         let drops = self.core.timers.drops();
         let posed = Posed::new(walk, about.window, number, drops, || None, deliver);
         let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask(
-            (about.reader, Traced::OutOfTurn),
-            posed,
-            Some(due),
-            Owner::Control,
-        );
+        let trace = self.own_cause().trace();
+        self.ask((about.reader, trace), posed, Some(due), Owner::Control);
     }
 }

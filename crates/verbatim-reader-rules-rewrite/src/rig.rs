@@ -326,8 +326,8 @@ impl<M: Shown<Element>> Desk<M> {
                 }
                 Did::ReleasesOnRegistration(count)
             }
-            Effect::Log(what) => Did::Logged(what),
-            Effect::Defect(what) => Did::Defect(what),
+            Effect::Log(_, what) => Did::Logged(what),
+            Effect::Defect(_, what) => Did::Defect(what),
         }
     }
 

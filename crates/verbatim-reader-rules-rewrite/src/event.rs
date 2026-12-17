@@ -6,6 +6,8 @@
 mod check;
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -14,10 +16,10 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{Origin, Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    AppFailure, CachedId, EventKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
+    AppFailure, Cached, CachedId, EventKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
     PropertyChange, PropertyReads, ServedBy, Time, UiaEvent, UiaProperty,
 };
 
@@ -29,6 +31,34 @@ use verbatim_windows_calls::api::{ClockApi, ProcessApi, WindowsApi};
 
 use check::facet;
 pub use check::{CheckedElement, CheckedEvent, EventCheck};
+
+/// The traces a reader's events begin, each numbered as its callback is
+/// entered: one count for the reader, shared by its threads, since Windows
+/// chooses the thread that delivers an event. A dropped event leaves a gap
+/// in the numbers.
+#[derive(Debug)]
+pub struct EventTraces {
+    origin: Origin,
+    last: AtomicU64,
+}
+
+impl EventTraces {
+    /// The traces of `origin`'s events, none begun yet.
+    #[must_use]
+    pub const fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            last: AtomicU64::new(0),
+        }
+    }
+
+    /// The next event's trace.
+    pub fn next(&self) -> TraceId {
+        // Only that each number is given once matters, so no order is kept.
+        let last = self.last.fetch_add(1, Ordering::Relaxed);
+        TraceId::new(self.origin, NonZeroU64::MIN.saturating_add(last))
+    }
+}
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
@@ -110,7 +140,9 @@ pub struct About {
     /// Its window, if that was hung then.
     pub hung: Option<Box<WindowFacts>>,
     /// The properties its kind caches.
-    pub cached: PropertyReads,
+    pub cached: Cached,
+    /// The trace it began.
+    pub trace: TraceId,
 }
 
 /// The programs the windows a message names are served by and of, as their
@@ -145,6 +177,7 @@ impl About {
             window,
             process,
             at: self.at,
+            trace: self.trace,
         })
     }
 }
@@ -282,6 +315,7 @@ pub fn uia_heard<P: CallbackApis>(
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
     change: Option<(PropertyId, Result<Value, AppFailure>)>,
+    trace: TraceId,
 ) -> Result<Heard<P::Element>, NotHeard> {
     let runtime_id = match values::cached_runtime_id(api, &sender) {
         Ok(id) => id.ok_or(NotHeard::NoRuntimeId)?,
@@ -314,6 +348,7 @@ pub fn uia_heard<P: CallbackApis>(
     };
     let cached =
         values::read_element(api, &sender, nearest, kind.entry().cached).map_err(not_heard)?;
+    let cached = told_cached(cached)?;
     let change = change.map(|change| property_changed(api, (&sender, nearest), change));
     let Some(said) = Said::of(kind, change.transpose()?) else {
         log::defect!(
@@ -323,8 +358,14 @@ pub fn uia_heard<P: CallbackApis>(
         );
         return Err(NotHeard::Defect);
     };
-    let about = stamped(&mut WindowReads(api), said, (process, window), cached)
-        .ok_or(NotHeard::NoProcess)?;
+    let about = stamped(
+        &mut WindowReads(api),
+        said,
+        (process, window),
+        cached,
+        trace,
+    )
+    .ok_or(NotHeard::NoProcess)?;
     // Put on its way only once it is heard, so that no path drops it in
     // transit.
     let object = Object {
@@ -352,6 +393,23 @@ pub enum NotHeard {
     /// A read of its cache broke the reader's own rule, logged as
     /// a defect where it was found.
     Defect,
+}
+
+/// The values an event was cached with, as its tell carries them.
+///
+/// # Errors
+///
+/// [`NotHeard::Defect`], logged, for a value not of its property's kind,
+/// which only a defect of the reads gives.
+fn told_cached(reads: PropertyReads) -> Result<Cached, NotHeard> {
+    Cached::new(reads).map_err(|wrong| {
+        log::defect!(
+            Category::Events,
+            ?wrong,
+            "an event's cached value is not of its property's kind; the event is dropped"
+        );
+        NotHeard::Defect
+    })
 }
 
 /// Why an event whose sender's cache could not be read is not heard.
@@ -390,7 +448,18 @@ fn property_changed<P: CallbackApis>(
         // A new value of a type no reader reads is told as unread.
         Err(failure) => Err(failure),
         Ok(Value::Text(text)) if !text.is_empty() => Ok(Some(PropertyValue::Text(text))),
-        Ok(Value::R8(number)) => Ok(Some(PropertyValue::Number(Number(number)))),
+        Ok(Value::R8(number)) => {
+            let number = Number::finite(number).ok_or_else(|| {
+                log::handled!(
+                    Category::Events,
+                    ?property,
+                    number,
+                    "a changed property's number is not finite; it is told as unread"
+                );
+                AppFailure::Unreadable
+            });
+            number.map(|number| Some(PropertyValue::Number(number)))
+        }
         Ok(
             Value::Absent
             | Value::Bool(_)
@@ -430,7 +499,8 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi>(
     platform: &mut WindowReads<'_, A>,
     said: Said,
     (process, window): (Option<Pid>, Option<WindowHandle>),
-    cached: PropertyReads,
+    cached: Cached,
+    trace: TraceId,
 ) -> Option<About> {
     // UI Automation's own process for the element first, and with none the
     // window's serving process; a console whose host is unread names none.
@@ -451,6 +521,7 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi>(
         at: platform.now(),
         hung,
         cached,
+        trace,
     })
 }
 

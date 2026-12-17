@@ -216,15 +216,27 @@ impl Limiter {
         }
     }
 
-    /// Every event it holds, each once, by the trace it was heard on.
-    pub(crate) fn causes(&self) -> Vec<Cause> {
-        let all = self
-            .focus
+    /// Every place it holds, in no order.
+    fn places(&self) -> impl Iterator<Item = &(Counter, Rc<Heard>)> {
+        self.focus
             .values()
             .chain(self.generic.values())
-            .chain(&self.menu);
+            .chain(&self.menu)
+    }
+
+    /// The oldest event it holds, by the trace it was heard on.
+    pub(crate) fn oldest(&self) -> Option<Cause> {
+        let oldest = self.places().min_by_key(|(counter, _)| *counter);
+        oldest.map(|(_, heard)| heard.cause)
+    }
+
+    /// Every event it holds, each once, by the trace it was heard on, the
+    /// oldest first.
+    pub(crate) fn causes(&self) -> Vec<Cause> {
+        let mut places: Vec<_> = self.places().collect();
+        places.sort_by_key(|(counter, _)| *counter);
         let mut causes: Vec<Cause> = Vec::new();
-        for (_, heard) in all {
+        for (_, heard) in places {
             if !causes.contains(&heard.cause) {
                 causes.push(heard.cause);
             }

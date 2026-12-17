@@ -22,8 +22,8 @@ pub(in crate::machinery) use with_focus::queue_object_with_focus;
 
 use std::convert::Infallible;
 
-use verbatim_model::UtteranceId;
 use verbatim_model::objects::FollowGroup;
+use verbatim_model::{TraceId, UtteranceId};
 use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::UiaFocusTell;
 use verbatim_protocol::peer::plan::{completion, focus_of};
@@ -208,22 +208,24 @@ impl Shared {
     /// longer the one held.
     fn commit_focus(
         &mut self,
+        trace: TraceId,
         found: NodeFound,
         commit: Commit<Unnamed>,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
         let never_ending = commit.never_ending();
         let commit = commit.named(self.core.own);
         let Some(next) = self.core.focus.next(&commit) else {
-            self.log(Decision::NotFocused(NotKept::Walk));
+            self.log_of(trace, Decision::NotFocused(NotKept::Walk));
             return None;
         };
         if let Some(never_ending) = never_ending {
-            self.log(never_ending);
+            self.log_of(trace, never_ending);
         }
         let ended = matches!(found, NodeFound::ReaderEnded);
         let reach = match found {
             NodeFound::Node(node) => {
-                self.reach(next.handle(commit.focus.identity(), node.clone()), node)
+                let handle = next.handle(commit.focus.identity(), node.clone());
+                self.reach(trace, handle, node)
             }
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
         };
@@ -236,12 +238,12 @@ impl Shared {
 
     /// The focus a write commits, as the event control `handle`, found as
     /// `node`, watched.
-    fn reach(&mut self, handle: FocusHandle, node: NodeRef) -> Reach {
+    fn reach(&mut self, trace: TraceId, handle: FocusHandle, node: NodeRef) -> Reach {
         let each: Each = Box::new(move |tell| {
             let event = Event::followed(tell, On::Focus(handle.clone()));
             Some(events::Job::new(event).into())
         });
-        let watch = self.watch(&node, FollowGroup::Base, each);
+        let watch = self.watch(trace, &node, FollowGroup::Base, each);
         Reach::Watched {
             node,
             watch,
@@ -254,6 +256,7 @@ impl Shared {
     /// nothing changes.
     fn reattach(
         &mut self,
+        trace: TraceId,
         detached: &AsOf<Focus, NodeWindow>,
         identity: Option<Identity>,
         node: NodeRef,
@@ -261,20 +264,21 @@ impl Shared {
         let Some(next) = self.core.focus.next_reattach(detached, identity.as_ref()) else {
             return;
         };
-        let reach = self.reach(next.handle(identity, node.clone()), node);
+        let reach = self.reach(trace, next.handle(identity, node.clone()), node);
         self.core.focus.reattach(next, reach);
     }
 
     /// Keeps a late result about the focus `of` in `slot`, or drops it.
     pub(in crate::machinery) fn keep_for(
         &mut self,
+        trace: TraceId,
         of: &FocusCommit,
         slot: FocusSlot,
         ticket: Ticket,
     ) {
         if let Err(ticket) = self.core.focus.keep(of, slot, ticket) {
             drop(ticket);
-            self.log(Decision::NotFocused(NotKept::Late(slot)));
+            self.log_of(trace, Decision::NotFocused(NotKept::Late(slot)));
         }
     }
 
@@ -282,10 +286,12 @@ impl Shared {
     /// for an older commit is logged, and a follow's `Unset` is not, as
     /// NVDA's `handleCaretMove` returns for an object no longer the
     /// navigator (`review.py` 165 to 176).
-    fn review_to(&mut self, of: &FocusNode, review: Review) {
+    fn review_to(&mut self, trace: TraceId, of: &FocusNode, review: Review) {
         match self.core.focus.review_to(of, review) {
             Ok(()) | Err(Review::Unset) => {}
-            Err(Review::Text { .. }) => self.log(Decision::NotFocused(NotKept::Review)),
+            Err(Review::Text { .. }) => {
+                self.log_of(trace, Decision::NotFocused(NotKept::Review));
+            }
         }
     }
 }
@@ -478,8 +484,9 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
     let Ok(found) = found else {
         return Ok(());
     };
-    cx.with(true, |shared| {
-        shared.reattach(&detached, found.identity, found.node);
+    cx.with_turn(true, |shared, turn| {
+        let trace = turn.borrow().trace();
+        shared.reattach(trace, &detached, found.identity, found.node);
     });
     Ok(())
 }
@@ -646,7 +653,10 @@ enum Ran {
 /// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
 async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) -> Ran {
-    let committed = cx.with(true, |shared| shared.commit_focus(found, commit));
+    let committed = cx.with_turn(true, |shared, turn| {
+        let trace = turn.borrow().trace();
+        shared.commit_focus(trace, found, commit)
+    });
     let Some((lent, expired)) = committed else {
         return Ran::Stale;
     };
@@ -689,7 +699,10 @@ impl Cx {
     /// written for a focus no longer committed.
     pub fn review_to(&mut self, focus: &FocusNode, review: Review) {
         let of = focus.clone();
-        self.with(true, |shared| shared.review_to(&of, review));
+        self.with_turn(true, |shared, turn| {
+            let trace = turn.borrow().trace();
+            shared.review_to(trace, &of, review);
+        });
     }
 
     /// Commits `node` as the focus now and runs its lists, nested in this

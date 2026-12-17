@@ -124,12 +124,13 @@ line of code that called `Cx::ask` or another wait.
 
 ## Traces and paths
 
-Each input that queues work begins a trace
+Each input that queues work has a trace
 ([logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
-section 4): a key's press that queues something, a tell, a mark reached, a
-due and a late result each begin their own, numbered from 1 by the queue
-(`Queue::begin_trace`), a number at 2^32 a defect (`Defect::TraceBound`).
-The trace's `Cause` carries its number, how it began (`Began::Key`,
+sections 3.7 and 4): a tell brings its event's, which its reader began, and
+a key's press that queues something, a mark reached, a due and a late result
+each begin one of Core's (`Queue::begin_trace`), whose origin is the
+generation `Reducer::new` is given.
+The trace's `Cause` carries its id, how it began (`Began::Key`,
 `Event` with the listener's check, `Mark` or `Core`) and the step that
 took it. A job queued by a job keeps its trace (`Cx::queue`, `Cx::cause`).
 A waiting entry carries its cause and when it joined; a running job's
@@ -142,9 +143,12 @@ paused while other jobs ran. Two stamps out of order spoil the figures
 which the shell completes with the time it applies it
 (`Unsaid::said`), into the `Path` the latency ledger reads.
 
-Each `Effect::Log` names the trace it is about, `Traced::Of`, or
-`Traced::OutOfTurn` for a decision no job's turn made (a watch's, a
-dump's, a held view's), and `Decision::severity` gives the `Severity` the
+A job logs a decision with `Cx::log`, which names its trace, and
+`Shared::log_of` takes the trace of any other work. A decision about a reader
+itself, or a request whose record is gone, names none (`Shared::log_own`).
+`Decision::Joined` names the other traces whose work a trace goes on with:
+the events the pump takes, or the trace that asked for a timer, a mark or a
+late answer. Each `Effect::Log` carries the trace, or none, and `Decision::severity` gives the `Severity` the
 shell logs it at, written beside the `Decision` enum so that a new decision
 is classed where it is declared. `Queue::replace` hands back the replaced entries'
 traces, each logged as replaced on its own trace.

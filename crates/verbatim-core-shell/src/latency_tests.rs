@@ -2,27 +2,27 @@
 //! allow, with the times each callback reads.
 
 use std::cell::RefCell;
-use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use verbatim_core_rewrite::Unsaid;
 use verbatim_input_windows::LastKey;
 use verbatim_live::core_shell::door::run::Unplaced;
-use verbatim_model::UtteranceId;
-use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+use verbatim_log::LineKind;
+use verbatim_model::{TraceId, UtteranceId};
+use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Time;
 
-use super::{CAPACITY, Ledger, Record};
+use super::{CAPACITY, Ledger, MEASURED, Record};
 
 thread_local! {
-    static LINES: RefCell<Vec<(u64, String)>> = const { RefCell::new(Vec::new()) };
+    static LINES: RefCell<Vec<(TraceId, String)>> = const { RefCell::new(Vec::new()) };
 }
 
-fn record_line(trace: TraceNumber, line: &str) {
-    LINES.with_borrow_mut(|lines| lines.push((trace.get(), line.to_owned())));
+fn record_line(trace: TraceId, line: &str) {
+    LINES.with_borrow_mut(|lines| lines.push((trace, line.to_owned())));
 }
 
-fn lines() -> Vec<(u64, String)> {
+fn lines() -> Vec<(TraceId, String)> {
     LINES.take()
 }
 
@@ -32,8 +32,10 @@ fn ledger() -> (Ledger, Arc<LastKey>) {
     (ledger, last_key)
 }
 
-fn trace(number: u64) -> TraceNumber {
-    TraceNumber::fixture(NonZeroU64::new(number).expect("a trace"))
+fn trace(number: u64) -> TraceId {
+    format!("listener-1.1:{number}")
+        .parse()
+        .expect("a trace id")
 }
 
 /// A key's path: pressed at 1,000, stepped at 1,100, run at once, its one
@@ -74,7 +76,7 @@ fn the_line_is_written_as_the_device_takes_the_first_frame() {
     let utterance = UtteranceId(1);
     ledger.said(utterance, key_path(17));
     speaks(&ledger, utterance, false);
-    assert_eq!(lines(), [(17, LINE.to_owned())]);
+    assert_eq!(lines(), [(trace(17), LINE.to_owned())]);
     assert_eq!(ledger.records().live.len(), 0);
     ledger.ended(utterance);
     assert_eq!(lines(), []);
@@ -89,7 +91,7 @@ fn with_a_clock_the_line_waits_for_its_report() {
     speaks(&ledger, utterance, true);
     assert_eq!(lines(), []);
     ledger.audio_heard(utterance, Ok(Time(13_000)));
-    let [(17, line)] = &lines()[..] else {
+    let [(_, line)] = &lines()[..] else {
         panic!("one line")
     };
     assert!(
@@ -99,15 +101,17 @@ fn with_a_clock_the_line_waits_for_its_report() {
 }
 
 /// A device clock's time that cannot be placed leaves the utterance no
-/// line, with a defect.
+/// line, with a warning on its trace and no error.
 #[test]
 fn a_device_time_that_cannot_be_placed_writes_no_line() {
     let (ledger, _) = ledger();
     let utterance = UtteranceId(1);
     ledger.said(utterance, key_path(17));
     speaks(&ledger, utterance, true);
-    let count = defects(|| ledger.audio_heard(utterance, Err(Unplaced::Later)));
-    assert_eq!(count, 1);
+    let unplaced = || ledger.audio_heard(utterance, Err(Unplaced::Later));
+    let ((), logged) = verbatim_test_log::logged(unplaced);
+    let logged: Vec<_> = logged.iter().map(|line| (line.kind, line.trace)).collect();
+    assert_eq!(logged, [(LineKind::Warning, Some(trace(17)))]);
     ledger.ended(utterance);
     assert_eq!(lines(), []);
 }
@@ -121,7 +125,7 @@ fn an_utterance_ended_before_the_clocks_report_has_its_line_then() {
     ledger.said(utterance, key_path(17));
     speaks(&ledger, utterance, true);
     ledger.ended(utterance);
-    assert_eq!(lines(), [(17, LINE.to_owned())]);
+    assert_eq!(lines(), [(trace(17), LINE.to_owned())]);
     assert_eq!(ledger.records().live.len(), 0);
 }
 
@@ -147,6 +151,42 @@ fn one_line_per_trace() {
     speaks(&ledger, UtteranceId(1), false);
     speaks(&ledger, UtteranceId(2), false);
     assert_eq!(lines().len(), 1);
+}
+
+/// A trace first spoken after a later one has its line: no order of the
+/// numbers of two traces says which spoke first.
+#[test]
+fn a_trace_spoken_after_a_later_one_has_its_line() {
+    let (ledger, _) = ledger();
+    ledger.said(UtteranceId(1), key_path(18));
+    ledger.said(UtteranceId(2), key_path(17));
+    speaks(&ledger, UtteranceId(1), false);
+    speaks(&ledger, UtteranceId(2), false);
+    let traces: Vec<TraceId> = lines().into_iter().map(|(trace, _)| trace).collect();
+    assert_eq!(traces, [trace(18), trace(17)]);
+}
+
+/// The traces measured are remembered to a bound, and no further.
+#[test]
+fn the_traces_measured_are_bounded() {
+    let (ledger, _) = ledger();
+    for number in 1..=(MEASURED as u64 + 1) {
+        ledger.said(UtteranceId(number), key_path(number));
+    }
+    let records = ledger.records();
+    assert_eq!(records.measured.len(), MEASURED);
+    assert_eq!(records.measured[0], trace(2));
+}
+
+/// Each line the log is given is written on its utterance's trace.
+#[test]
+fn a_latency_line_is_written_on_its_trace() {
+    let ((), logged) = verbatim_test_log::logged(|| super::log_line(trace(17), "a line"));
+    let logged: Vec<_> = logged
+        .iter()
+        .map(|line| (line.message.as_str(), line.trace))
+        .collect();
+    assert_eq!(logged, [("a line", Some(trace(17)))]);
 }
 
 /// The last key before the queue ends the line with the time from it; one

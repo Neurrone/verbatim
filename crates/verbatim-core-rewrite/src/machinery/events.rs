@@ -515,10 +515,6 @@ impl Cx {
     pub(in crate::machinery) const fn running(&self) -> Option<u32> {
         self.nesting.running
     }
-
-    pub(in crate::machinery) fn log(&self, decision: Decision) {
-        self.with(true, |shared| shared.log(decision));
-    }
 }
 
 /// Runs `what` about `on`, a control with `behaviours`, from `start`: the
@@ -784,15 +780,11 @@ impl Queued for Job {
             About::On(event) => Box::pin(told(cx, *event)),
             About::Focus(event, after) => {
                 if cx.still(&after) {
-                    cx.with(false, |shared| {
-                        shared.log(Decision::Dropped(Dropped::NeverCommitted));
-                    });
+                    cx.note(Decision::Dropped(Dropped::NeverCommitted));
                     return Box::pin(async { Ok(()) });
                 }
                 let Some(focus) = cx.with(false, |shared| shared.core.focus.handle()) else {
-                    cx.with(false, |shared| {
-                        shared.log(Decision::Dropped(Dropped::NoFocus));
-                    });
+                    cx.note(Decision::Dropped(Dropped::NoFocus));
                     return Box::pin(async { Ok(()) });
                 };
                 Box::pin(told(cx, event.map(|()| On::Focus(focus))))

@@ -37,7 +37,9 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::Answer(_)
         | Effect::AnswerAfterSpeech(_)
         | Effect::ShowMenu
-        | Effect::Exit(_)
+        | Effect::Exit(..)
+        | Effect::Play(..)
+        | Effect::Gesture(..)
         | Effect::Log(..) => None,
     }
 }
@@ -63,6 +65,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use verbatim_model::act::Act;
+    use verbatim_protocol::peer::fixtures::TRACE;
     use verbatim_protocol::peer::{RequestNumber, Time};
 
     use super::super::commands::Chord;
@@ -75,7 +78,7 @@ mod tests {
     #[test]
     fn each_act_is_made_by_an_effect() {
         let number = RequestNumber(NonZeroU64::MIN);
-        let work = |work| Effect::Work(Work::new(number, work, Time(0)));
+        let work = |work| Effect::Work(Work::new((number, TRACE), work, Time(0)));
         let effects = [
             Effect::SendKeys(Vec::new()),
             Effect::Press(Chord::new(Vec::new(), 0x41, 0x1E, false)),

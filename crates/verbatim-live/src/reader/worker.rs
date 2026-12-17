@@ -6,7 +6,7 @@
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 
-use verbatim_log::{self as log, Category};
+use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_protocol::peer::{Time, Worked};
 
 use verbatim_reader_rules_rewrite::arena::Names;
@@ -99,11 +99,15 @@ fn run<R: Served>(
                 // platform's gate let through, which the replay counts
                 // alike (`docs/design/recording.md`, "The call gate and
                 // the call counts").
-                let began = worker.platform.now();
-                let outcome = worker.run(job, names);
-                let ended = worker.platform.now();
-                let counts = worker.platform.take_counts();
-                log::debug!(Category::Processes, worker = id.get(), ?counts, "a job ran");
+                let trace = job.trace();
+                let (outcome, [began, ended], counts) = log::under(SpanKind::Job, trace, || {
+                    let began = worker.platform.now();
+                    let outcome = worker.run(job, names);
+                    let ended = worker.platform.now();
+                    let counts = worker.platform.take_counts();
+                    log::debug!(Category::Processes, worker = id.get(), ?counts, "a job ran");
+                    (outcome, [began, ended], counts)
+                });
                 let figures = timed(began, ended, counts.total());
                 done(id, Done::Ran(outcome, figures));
             }

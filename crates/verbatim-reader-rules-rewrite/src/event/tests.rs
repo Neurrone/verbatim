@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use verbatim_log::LineKind;
 use verbatim_model::Pid;
 use verbatim_model::objects::{Probe, ProviderAnswer};
-use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyReads, Time, UiaEvent};
+use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, PropertyReads, Time, UiaEvent};
 use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 use verbatim_windows_calls::object::ObjectId;
@@ -58,7 +58,8 @@ fn checked(
             program: None,
             at: Time(0),
             hung: None,
-            cached: PropertyReads::default(),
+            cached: Cached::default(),
+            trace: verbatim_protocol::peer::fixtures::TRACE,
         },
         element: UnopenedElement::of::<Apis>(el("sender")),
         runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
@@ -179,7 +180,8 @@ fn focus_checked_with(
             program: None,
             at: Time(0),
             hung: None,
-            cached,
+            cached: Cached::new(cached).unwrap(),
+            trace: verbatim_protocol::peer::fixtures::TRACE,
         },
         element: UnopenedElement::of::<Apis>(el("sender")),
         runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
@@ -243,12 +245,7 @@ fn a_list_view_items_focus_is_told_with_its_parents_automation_id() {
         },
         true,
     );
-    let parent = found
-        .about
-        .cached
-        .0
-        .iter()
-        .find(|read| read.id == PropertyId::ParentAutomationId);
+    let parent = found.about.cached.answer(PropertyId::ParentAutomationId);
     assert_eq!(
         parent.map(|read| &read.value),
         Some(&Ok(Some(PropertyValue::Text(
@@ -449,9 +446,7 @@ fn a_failed_parent_automation_id_read_is_told_by_its_kind() {
         let parent = found
             .about
             .cached
-            .0
-            .iter()
-            .find(|read| read.id == PropertyId::ParentAutomationId)
+            .answer(PropertyId::ParentAutomationId)
             .map(|read| read.value.clone());
         assert_eq!(parent, Some(told));
     }

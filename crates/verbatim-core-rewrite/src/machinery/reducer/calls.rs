@@ -6,14 +6,15 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId};
+use verbatim_model::{HANDLING_DEADLINE, KeySeq, TraceId, UtteranceId};
+use verbatim_protocol::cause::Began;
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
     Cancel, CancelReason, Follow, ListenerAsk, NodeRef, PeerGeneration, ServedBy, Unanswered,
     WINDOW,
 };
 
-use super::decisions::{Decision, Defect, NotKept, Traced};
+use super::decisions::{Decision, Defect, NotKept};
 use super::inputs::Effect;
 use super::requests::tell_held;
 use super::{PROBED_FOR, Shared};
@@ -34,8 +35,8 @@ impl Shared {
 
     pub(super) fn fired(&mut self, by: TimerNumber, timed: Timed) {
         match timed {
-            Timed::Job(job) => {
-                let cause = self.own_cause();
+            Timed::Job(job, asked) => {
+                let cause = self.cause_joined(Began::Core(self.core.now), asked);
                 self.result(Awaited::Timer(by), job, cause);
             }
             Timed::Request(number) => {
@@ -62,7 +63,9 @@ impl Shared {
             Timed::Sleep => self.slept(by),
             Timed::Direct => {
                 let cause = self.own_cause();
-                self.core.queue.direct_due(by, cause, self.core.now);
+                if let Some(asked) = self.core.queue.direct_due(by, cause, self.core.now) {
+                    self.log_of(cause.trace(), Decision::Joined(vec![asked]));
+                }
             }
             Timed::Pump => self.core.queue.pump_due(by),
         }
@@ -76,7 +79,7 @@ impl Shared {
             let mut turn = front.turn.borrow_mut();
             let (slept_at, wake) = turn.run.waits.take_sleep(by)?;
             let counted = turn.slept(slept_at, now);
-            Some((wake, turn.cause.trace(), counted))
+            Some((wake, turn.trace(), counted))
         });
         match woken {
             Some((wake, trace, counted)) => {
@@ -86,7 +89,7 @@ impl Shared {
             }
             // Only the front holds a sleep's timer, and dropping it cancels
             // the timer before any fires.
-            None => self.log(Decision::Defect(Defect::StraySleep)),
+            None => self.log_own(Decision::Defect(Defect::StraySleep)),
         }
     }
 
@@ -96,7 +99,7 @@ impl Shared {
                 Notice::Due(timer) => self.core.timers.cancel(timer),
                 Notice::Key(key) => self.let_go(key),
                 Notice::Ticket(of) => self.unwanted(of),
-                Notice::Misread(number) => self.log(Decision::Defect(Defect::Misread(number))),
+                Notice::Misread(number) => self.log_own(Decision::Defect(Defect::Misread(number))),
             }
         }
     }
@@ -141,7 +144,7 @@ impl Shared {
     pub(in crate::machinery) fn say_marked(&mut self, turn: &Turn, speech: Marked) -> Ticket {
         let (speech, marks) = speech.apart();
         let utterance = self.say(turn, speech);
-        self.core.utterances.expect(utterance, marks);
+        self.core.utterances.expect(utterance, marks, turn.trace());
         self.ticket(Awaited::Utterance(utterance))
     }
 
@@ -156,7 +159,7 @@ impl Shared {
         speech: Speech,
     ) {
         let Some(subject) = self.core.focus.mark(focus) else {
-            self.log(Decision::NotFocused(NotKept::Speech));
+            self.log_of(turn.trace(), Decision::NotFocused(NotKept::Speech));
             return;
         };
         let utterance = self.say(turn, speech);
@@ -172,7 +175,7 @@ impl Shared {
         speech: Speech,
     ) {
         let Some(subject) = self.core.focus.mark_entry(ancestor) else {
-            self.log(Decision::NotFocused(NotKept::Speech));
+            self.log_of(turn.trace(), Decision::NotFocused(NotKept::Speech));
             return;
         };
         let utterance = self.say(turn, speech);
@@ -197,7 +200,6 @@ impl Shared {
         self.arrive(Kind::Other, job, (None, None), cause);
     }
 
-    /// Queues `job` once `delay` has passed.
     /// Has the job of `turn` sleep for `delay`, waiting at `at` for
     /// `wake`.
     pub(in crate::machinery) fn sleep(
@@ -219,18 +221,29 @@ impl Shared {
     }
 
     /// Puts `job` in the direct table, to run `delay` from now, ahead of
-    /// the waiting entries.
-    pub(in crate::machinery) fn run_ahead_after(&mut self, delay: Duration, job: Job) {
+    /// the waiting entries, for the job of trace `asked`.
+    pub(in crate::machinery) fn run_ahead_after(
+        &mut self,
+        asked: TraceId,
+        delay: Duration,
+        job: Job,
+    ) {
         let due = self
             .core
             .timers
             .at(after(self.core.now, delay), Timed::Direct);
-        self.core.queue.run_ahead(due, job);
+        self.core.queue.run_ahead(due, job, asked);
     }
 
-    pub(in crate::machinery) fn queue_after(&mut self, delay: Duration, job: Job) -> Ticket {
+    /// Queues `job` once `delay` has passed, for the job of trace `asked`.
+    pub(in crate::machinery) fn queue_after(
+        &mut self,
+        asked: TraceId,
+        delay: Duration,
+        job: Job,
+    ) -> Ticket {
         let at = after(self.core.now, delay);
-        let timer = self.core.timers.add(at, Timed::Job(job));
+        let timer = self.core.timers.add(at, Timed::Job(job, asked));
         self.ticket(Awaited::Timer(timer))
     }
 
@@ -264,11 +277,11 @@ impl Shared {
         Some(state)
     }
 
-    /// Asks `asked` about `about` for the job of trace `traced`, whose
+    /// Asks `asked` about `about` for the job of trace `trace`, whose
     /// outcome becomes the job `then` gives.
     pub(in crate::machinery) fn call<A: 'static, F: From<Unanswered> + 'static>(
         &mut self,
-        traced: Traced,
+        trace: TraceId,
         about: Thing,
         asked: Prepared<A, F>,
         then: impl FnOnce(Result<A, F>) -> Job + Send + 'static,
@@ -278,11 +291,11 @@ impl Shared {
         let asked = asked.with_verdicts(|| self.core.walk_verdicts());
         let posed = Posed::new(asked, about.window, number, drops, || None, then);
         let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask((about.reader, traced), posed, Some(due), Owner::Call);
+        self.ask((about.reader, trace), posed, Some(due), Owner::Call);
         self.ticket(Awaited::Request(number))
     }
 
-    /// Watches `node` for the events of `group`, each of which becomes the job
+    /// Watches `node`, for the job of trace `trace`, for the events of `group`, each of which becomes the job
     /// `each` gives. Only a UI Automation element is followed, since a
     /// follow registers handlers on elements alone and the listener hears an
     /// MSAA object's events; an MSAA object's watch, and a plain window's
@@ -291,6 +304,7 @@ impl Shared {
     /// `docs/design/typed-protocol.md`, section 9).
     pub(in crate::machinery) fn watch(
         &mut self,
+        trace: TraceId,
         node: &NodeRef,
         group: FollowGroup,
         each: Each,
@@ -307,7 +321,7 @@ impl Shared {
             if !plain {
                 let about = Thing::from(node);
                 let posed = Posed::watch(Follow::of(element, group), about.window, number, each);
-                self.ask((about.reader, Traced::OutOfTurn), posed, None, Owner::Watch);
+                self.ask((about.reader, trace), posed, None, Owner::Watch);
             }
         }
         self.ticket(Awaited::Request(number))

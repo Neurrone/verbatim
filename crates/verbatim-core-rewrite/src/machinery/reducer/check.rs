@@ -4,8 +4,7 @@
 //! job waits for, and which calls are in the way of a newer one
 //! (`docs/design/rewrite/design.md`, "The front window").
 
-use verbatim_model::ThreadId;
-use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, ThreadId, TraceId, WindowHandle};
 use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered};
 
@@ -50,15 +49,16 @@ pub(super) enum Next {
 
 impl GenerationRecord {
     /// Stops the withdrawn requests in the way of one that has waited long
-    /// enough at `now`, and gives the awaited ones in its way. One is in the
-    /// way of a newer one about another window of its program, when its own
+    /// enough at `now`, and gives the awaited ones in its way, each with its
+    /// trace. One is in the way of a newer one about another window of its program, when its own
     /// is not in use.
-    fn free(&mut self, in_use: &InUse, now: Time) -> Vec<RequestNumber> {
+    fn free(&mut self, in_use: &InUse, now: Time) -> Vec<(RequestNumber, TraceId)> {
         let awaited = self.out.iter().filter(|(_, out)| out.judged_by().is_some());
-        let awaited = awaited.filter_map(|(number, out)| Some((*number, out.sent, out.about()?)));
+        let awaited =
+            awaited.filter_map(|(number, out)| Some((*number, out.trace, out.sent, out.about()?)));
         let awaited: Vec<_> = awaited.collect();
         let in_the_way = |number: RequestNumber, about: &About| {
-            let blocks = |(newer, sent, by): &(RequestNumber, Time, About)| {
+            let blocks = |(newer, _, sent, by): &(RequestNumber, TraceId, Time, About)| {
                 *newer > number
                     && after(*sent, CHECK) <= now
                     && by.program == about.program
@@ -72,8 +72,8 @@ impl GenerationRecord {
         let stops = stopped.map(|(number, _)| (number, CancelReason::ForegroundStop));
         self.cancels.extend(stops);
         let left = awaited.iter();
-        let left = left.filter(|(number, _, about)| in_the_way(*number, about));
-        left.map(|(number, ..)| *number).collect()
+        let left = left.filter(|(number, _, _, about)| in_the_way(*number, about));
+        left.map(|(number, trace, ..)| (*number, *trace)).collect()
     }
 }
 
@@ -130,8 +130,8 @@ impl Shared {
                 stopped.extend(up.free(&in_use, now));
             }
         }
-        for number in stopped {
-            self.log(Decision::Left(number));
+        for (number, trace) in stopped {
+            self.log_of(trace, Decision::Left(number));
             let why = Unanswered::Left.into();
             self.withdraw(number, CancelReason::ForegroundStop, why);
         }
@@ -156,22 +156,23 @@ impl Shared {
         };
         if let Some((number, began, deliver)) = turn.run.waits.take_work(work_over) {
             let counted = turn.worked(began, self.core.now);
-            let trace = turn.cause.trace();
+            let trace = turn.trace();
             drop(turn);
             self.spoiled(trace, counted);
-            self.log(Decision::Left(number));
+            self.log_of(trace, Decision::Left(number));
             self.effects.push(Effect::AbandonWork(number));
             deliver(Err(WorkFailed::Left));
         } else if let Waits::Answer { number, began } | Waits::CaretPass { number, began } =
             turn.run.waits
         {
+            let trace = turn.trace();
             drop(turn);
             let judged = self.core.links.judged().into_iter();
             let mut own = judged.filter(|(each, _)| *each == number);
             let left = own.next().is_some_and(|(_, window)| left(&window))
                 && focus.is_none_or(|focus| left(&focus));
             if left && lasted(began, CHECK) {
-                self.log(Decision::Left(number));
+                self.log_of(trace, Decision::Left(number));
                 let why = Unanswered::Left.into();
                 self.withdraw(number, CancelReason::Withdrawn, why);
             }

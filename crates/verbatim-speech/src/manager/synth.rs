@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
 use verbatim_audio::{PcmFormat, SpeechLane};
-use verbatim_log::{self as log, Category};
+use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::UtteranceId;
 
 use super::control::QueueEvent;
@@ -113,7 +113,9 @@ impl SynthThread {
         while let Ok(command) = synth_rx.recv() {
             match command {
                 SynthCommand::Job(job) => {
-                    run_job(self.driver.as_mut(), lane, events, &job);
+                    log::under(SpanKind::Synthesis, job.sequence.trace_id, || {
+                        run_job(self.driver.as_mut(), lane, events, &job);
+                    });
                     // A hosted driver's values change by themselves when a
                     // new host refuses one: the mirror, which the settings
                     // dialog shows, is compared with the driver's values
@@ -499,5 +501,109 @@ impl SynthSink for PipelineSink<'_> {
 
     fn on_cancel(&mut self, wake: CancelWake) {
         self.cancel.on_cancel(wake);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crossbeam_channel::unbounded;
+    use verbatim_audio::MixerBuilder;
+    use verbatim_log::LineKind;
+    use verbatim_model::{TraceId, UtteranceEnding};
+    use verbatim_test_log::{Line, logged};
+
+    use super::*;
+    use crate::SettingDescriptor;
+
+    /// Fails every utterance.
+    struct Failing;
+
+    impl SynthDriver for Failing {
+        fn id(&self) -> SynthId {
+            SynthId::new("failing")
+        }
+        fn supported_settings(&self) -> Vec<SettingDescriptor> {
+            Vec::new()
+        }
+        fn setting(&self, _: &SettingId) -> Option<SettingValue> {
+            None
+        }
+        fn set_setting(&mut self, id: &SettingId, _: SettingValue) -> Result<(), SynthError> {
+            Err(SynthError::Setting(format!("no setting {id}")))
+        }
+        fn places_marks(&self) -> bool {
+            true
+        }
+        fn speak(&mut self, _: &SpeechSequence, _: &mut dyn SynthSink) -> Result<(), SynthError> {
+            Err(SynthError::Synthesis("asked to fail".to_owned()))
+        }
+    }
+
+    /// Saves nothing.
+    struct NoStore;
+
+    impl SpeechSettingsStore for NoStore {
+        fn saved(&self, _: &SynthId) -> Vec<(SettingId, SettingValue)> {
+            Vec::new()
+        }
+        fn persist(&mut self, _: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {}
+    }
+
+    /// Hears nothing.
+    struct NoEvents;
+
+    impl SpeechEvents for NoEvents {
+        fn utterance_queued(&self, _: UtteranceId, _: TraceId, _: &str, _: Instant) {}
+        fn audio_started(&self, _: UtteranceId, _: TraceId, _: bool, _: Instant) {}
+        fn utterance_ended(&self, _: UtteranceId, _: TraceId, _: &UtteranceEnding, _: Instant) {}
+    }
+
+    /// The line of an utterance whose synthesis failed shows the
+    /// utterance's trace.
+    #[test]
+    fn a_failed_synthesis_is_logged_on_its_utterances_trace() {
+        let mut registry = SynthRegistry::new();
+        registry.register(
+            SynthId::new("failing"),
+            "Failing synth",
+            Box::new(|| Ok(Box::new(Failing) as Box<dyn SynthDriver>)),
+        );
+        let (started, _answer) = unbounded();
+        let mut synth = SynthThread::start(
+            registry,
+            &SynthId::new("failing"),
+            Box::new(NoStore),
+            &started,
+        )
+        .expect("the synthesizer starts");
+        let mut mixer = MixerBuilder::silent();
+        let source = mixer.source(Arc::new(|_, _| {})).expect("a source");
+        let mut lane = mixer.speech_lane(source);
+        let _mixer = mixer.start().expect("the mixer starts");
+        let trace: TraceId = "listener-1.2:17".parse().expect("a trace id");
+        let (commands, taken) = unbounded();
+        let job = Job {
+            sequence: SpeechSequence {
+                utterance: UtteranceId(5),
+                trace_id: trace,
+                language: None,
+                items: vec![SpeechItem::Text("alpha".to_owned())],
+            },
+            cancel: Arc::new(CancelToken::new()),
+            generation: 0,
+        };
+        for command in [SynthCommand::Job(job), SynthCommand::Shutdown] {
+            assert!(commands.send(command).is_ok(), "the thread's end is here");
+        }
+        let (inbox, _queue) = inbox::channel_inbox(verbatim_recording::recorder::unrecorded());
+        let ((), lines) = logged(|| synth.run(&mut lane, &NoEvents, &taken, inbox.as_ref()));
+        let failed: Vec<(LineKind, &str, Option<TraceId>)> = lines
+            .iter()
+            .map(|line: &Line| (line.kind, line.message.as_str(), line.trace))
+            .collect();
+        assert_eq!(
+            failed,
+            [(LineKind::Warning, "synthesis failed", Some(trace))]
+        );
     }
 }

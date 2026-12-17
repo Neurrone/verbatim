@@ -67,7 +67,7 @@ A turn of Core's thread that does not end is a defect. Past Core's step limit (s
 
 ### 2.5 What users hear
 
-On a panic or a hang, Core ends with no sound of its own; the new Core plays the start sound, then speaks the focus. There is no announcement of the restart. When the breaker stops Verbatim, nothing is heard (section 8).
+On a panic or a hang, Core ends with no sound of its own; the new Core plays the start sound, its reducer's first effect (`Effect::Play` from `Reducer::new`), then speaks the focus. There is no announcement of the restart. When the breaker stops Verbatim, nothing is heard (section 8).
 
 ## 3. Single instance, replacement and the end of the session
 

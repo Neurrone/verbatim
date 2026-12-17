@@ -8,12 +8,59 @@ use super::{PropertyId, ValueKind};
 use crate::objects::{HeldIds, Probe, RuntimeId};
 use crate::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 
-/// A number a property reads as a double, such as a range value. Two
+/// A number a property reads as a double, such as a range value: always
+/// finite, since a message holds no other (JSON writes one as `null`). Two
 /// numbers are equal when their bits are, so that a value compares with
 /// itself.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Number(pub f64);
+#[serde(try_from = "f64", into = "f64")]
+pub struct Number(f64);
+
+impl Number {
+    /// The number `value`; `None` for one that is not finite.
+    #[must_use]
+    pub fn finite(value: f64) -> Option<Self> {
+        value.is_finite().then_some(Self(value))
+    }
+
+    /// It, as a double.
+    #[must_use]
+    pub const fn get(self) -> f64 {
+        self.0
+    }
+
+    /// It rounded half to even and written as a whole number, as Python's
+    /// `f"{round(x)}"` writes it: a negative zero as "0".
+    #[must_use]
+    pub fn rounded(self) -> String {
+        // Adding zero makes a negative zero positive.
+        format!("{}", self.0.round_ties_even() + 0.0)
+    }
+}
+
+/// A number that is not finite, which no message carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotFinite;
+
+impl fmt::Display for NotFinite {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the number is not finite")
+    }
+}
+
+impl TryFrom<f64> for Number {
+    type Error = NotFinite;
+
+    fn try_from(value: f64) -> Result<Self, NotFinite> {
+        Self::finite(value).ok_or(NotFinite)
+    }
+}
+
+impl From<Number> for f64 {
+    fn from(number: Number) -> Self {
+        number.0
+    }
+}
 
 impl PartialEq for Number {
     fn eq(&self, other: &Self) -> bool {

@@ -148,7 +148,7 @@ struct Replaying {
 enum Woke {
     /// A `take` of its thread's, with the input a replayed reader wrote for
     /// a message it names.
-    Take(Take, Option<Input>),
+    Take(Take, Option<Box<Input>>),
     /// A wake that brought nothing: its timer's.
     Due,
 }
@@ -275,7 +275,7 @@ impl Core {
                             .and_then(|sent| received.remove(&sent)),
                         Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => None,
                     };
-                    self.turn(vec![Woke::Take(take, message)]);
+                    self.turn(vec![Woke::Take(take, message.map(Box::new))]);
                 }
                 Some(_) | None => {}
             }
@@ -317,8 +317,12 @@ impl Core {
                 .miss(format_args!("Core took {take:?} before its start"));
             return;
         };
+        let Some(generation) = self.shell.log.generation() else {
+            self.shell.miss("Core's log names no generation");
+            return;
+        };
         let now = self.shell.world.borrow_mut().now();
-        let mut reducer = Reducer::new(Time(now), &settings, own);
+        let mut reducer = Reducer::new(Time(now), &settings, own, generation);
         if let Some(said) = announcement {
             reducer.announce_recording(said);
         }
@@ -507,7 +511,7 @@ impl Replaying {
             Item::Control(control) => self.control(&control),
             Item::Stop(Stop::Quit) | Item::Quit => vec![Input::Quit(Leaving::Quit)],
             Item::Stop(Stop::Replaced) => vec![Input::Quit(Leaving::Replaced)],
-            Item::ErrorLogged => Vec::new(),
+            Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
             Item::Strayed(_) | Item::ReleaseHeldKeys(_) => {
                 self.miss(format_args!("an item the replay does not take: {text}"));
                 Vec::new()
@@ -722,13 +726,17 @@ impl Shell for Replaying {
             )),
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => answer.give(),
-            Effect::Exit(_) => return Err(()),
+            Effect::Exit(..) => return Err(()),
             Effect::Log(_, decision) => self.decisions.push(decision),
             Effect::SendKeys(_) | Effect::Press(_) => {
                 self.miss("Core sent keys, which no key held or command makes yet");
             }
-            // A watched program's exit comes as recorded, as a child's does.
-            Effect::Watch(_)
+            // A sound and a gesture's line are no output the replay compares,
+            // and a watched program's exit comes as recorded, as a child's
+            // does.
+            Effect::Play(..)
+            | Effect::Gesture(..)
+            | Effect::Watch(_)
             | Effect::EndChild(_)
             | Effect::Profiles(_)
             | Effect::AbandonWork(_)
@@ -751,7 +759,7 @@ impl Shell for Replaying {
 
     fn take<D: Steps>(&mut self, woken: Woke, reducer: &D) -> Taken {
         Taken::Inputs(match woken {
-            Woke::Take(_, Some(message)) => vec![message],
+            Woke::Take(_, Some(message)) => vec![*message],
             Woke::Take(take, None) => self.taken(&take, reducer),
             // Stepped as `Time`, before it is taken.
             Woke::Due => Vec::new(),
@@ -759,14 +767,15 @@ impl Shell for Replaying {
     }
 }
 
-/// `value` with every trace id taken out: a trace id is minted from a
-/// count the replay's processes share, so it is not an output compared.
+/// `value` with every trace id taken out: a callback live that dropped its
+/// event took a number, which the replay never sees, so an id is not an
+/// output compared.
 #[must_use]
 pub fn without_trace_ids(value: serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => serde_json::Value::Object(
             map.into_iter()
-                .filter(|(key, _)| key != "trace_id")
+                .filter(|(key, _)| key != "trace" && key != "trace_id")
                 .map(|(key, value)| (key, without_trace_ids(value)))
                 .collect(),
         ),

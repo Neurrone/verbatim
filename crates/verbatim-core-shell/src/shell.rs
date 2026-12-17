@@ -29,7 +29,7 @@ use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 use verbatim_core_shell_logic::inbox;
-use verbatim_log::Category;
+use verbatim_log::{Category, SpanKind};
 use verbatim_windows_calls::api::{ClockApi, Recorded};
 
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
@@ -52,7 +52,7 @@ use verbatim_live::core_shell::door::link::{
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::Earcon;
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
@@ -186,22 +186,18 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
     )?;
     crate::core_exit::connect(shell.inbox.clone());
     let errors = shell.inbox.clone();
-    verbatim_live::core_shell::door::run::on_error(move || {
+    verbatim_live::core_shell::door::run::on_error(move |line| {
         // Refused only as the process ends.
-        let _ = errors.send(Item::ErrorLogged);
+        let _ = errors.send(Item::ErrorLogged { line });
     });
     let _stops = watch_stops(stops, &shell.inbox)?;
-    // The start sound, before anything else Core plays or says, as NVDA
-    // plays it (`core.py` 737 to 741), and before Core's first step: every
-    // start plays it, a restart's included (`docs/design/guardian.md`,
-    // section 2.5).
-    shell.devices.play(Earcon::Start);
     let Reducing {
         settings,
         own,
         announcement,
     } = recorder.take(reducing);
-    let mut reducer = Reducer::new(crate::Shell::now(&mut shell), &settings, own);
+    let generation = shell.launcher.generation();
+    let mut reducer = Reducer::new(crate::Shell::now(&mut shell), &settings, own, generation);
     if let Some(said) = announcement {
         reducer.announce_recording(said);
     }
@@ -383,76 +379,12 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
         self.recorder.due();
     }
 
+    /// Each effect of a trace's is made under it, so that every line its
+    /// making writes shows it.
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
-        match effect {
-            Effect::Send(sending) => {
-                let (generation, message, window) = sending.into_parts();
-                self.send(generation, &message, window, inline);
-            }
-            Effect::Watch(runs) => {
-                for run in runs.iter() {
-                    self.watch(*run);
-                }
-            }
-            Effect::ClosePipe(open) => self.close_pipe(open.close()),
-            Effect::Launch(ticket, kind) => {
-                self.launcher.launch(ticket, kind, self.inbox.clone());
-            }
-            Effect::Open(generation, run) => inline.push(self.open(generation, run)),
-            Effect::EndChild(generation) => self.end_child(generation),
-            Effect::Check(windows) => {
-                inline.push(verbatim_core_shell_logic::check(&mut self.windows, windows));
-            }
-            Effect::Log(traced, decision) => crate::log::decision(traced, &decision),
-            Effect::Ready => {
-                verbatim_log::info!(Category::Processes, "Core is ready");
-                self.ready.set(&mut self.acts);
-            }
-            // `Decision::Exited` has logged the exit.
-            Effect::OutpostEnded(program, end) => {
-                let program = Program::of(program);
-                // A plane gone means the process is ending.
-                let _ = self.frames.post(Broadcast::outpost_ended(program, end));
-            }
-            Effect::Answer(answer) => answer.give(),
-            Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
-            Effect::ShowMenu => {
-                if self.devices.show_menu(MenuAt::CentreOfDesktop) == MenuPosted::Ended {
-                    verbatim_log::handled!(
-                        Category::Processes,
-                        "Verbatim's menu was asked for after the GUI ended"
-                    );
-                }
-            }
-            Effect::Exit(leaving) => self.exit(leaving),
-            Effect::Say(id, key, speech, unsaid) => {
-                // Stamped as the shell applies it, after the step.
-                let path = unsaid.said(Time(self.clock.now()));
-                self.devices.speak(SpeechEffect::say(id, key, speech, path));
-            }
-            Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),
-            Effect::DropStaleSpeech(ids) => self.devices.speak(SpeechEffect::drop_stale(ids)),
-            // Today's speech speaks under the settings it started with:
-            // configuration profiles come with the speech reducer.
-            Effect::Profiles(stack) => {
-                verbatim_log::debug!(
-                    Category::Processes,
-                    ?stack,
-                    "today's speech takes no profile stack"
-                );
-            }
-            // No key is held or deferred until Core publishes a hook view
-            // with live focus, and no command presses a chord yet.
-            Effect::SendKeys(_) | Effect::Press(_) => {
-                verbatim_log::defect!(
-                    Category::Processes,
-                    "Core sent keys, which no key held or command makes yet"
-                );
-            }
-            Effect::Work(work) => inline.push(Input::Worked(self.work(work))),
-            // Every `Work` is answered at once.
-            Effect::AbandonWork(_) => {}
-        }
+        verbatim_log::under(SpanKind::Effect, trace_of(&effect), || {
+            self.make(effect, inline);
+        });
         Ok(())
     }
 
@@ -504,14 +436,8 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 vec![Input::Quit(Leaving::Quit)]
             }
             Waking::Item(Item::ReleaseHeldKeys(lost)) => return Taken::Release(lost),
-            Waking::Item(Item::ErrorLogged) => {
-                self.devices.play(Earcon::Error);
-                Vec::new()
-            }
-            Waking::Hooked(FromHook::Key(key)) => {
-                crate::log::gesture(&key);
-                reducer.key(&key)
-            }
+            Waking::Item(Item::ErrorLogged { line }) => vec![Input::ErrorLogged(line)],
+            Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
             Waking::Hooked(FromHook::Handled(number)) => {
                 vec![Input::HarnessKey(HarnessNumber::new(number))]
             }
@@ -586,6 +512,81 @@ impl<W: Windows, D: Devices> crate::Waits for CoreShell<W, D> {
 }
 
 impl<W: Windows, D: Devices> CoreShell<W, D> {
+    /// Makes `effect`, pushing the inputs its making gives at once.
+    fn make(&mut self, effect: Effect, inline: &mut Vec<Input>) {
+        match effect {
+            Effect::Send(sending) => {
+                let (generation, message, window) = sending.into_parts();
+                self.send(generation, &message, window, inline);
+            }
+            Effect::Watch(runs) => {
+                for run in runs.iter() {
+                    self.watch(*run);
+                }
+            }
+            Effect::ClosePipe(open) => self.close_pipe(open.close()),
+            Effect::Launch(ticket, kind) => {
+                self.launcher.launch(ticket, kind, self.inbox.clone());
+            }
+            Effect::Open(generation, run) => inline.push(self.open(generation, run)),
+            Effect::EndChild(generation) => self.end_child(generation),
+            Effect::Check(windows) => {
+                inline.push(verbatim_core_shell_logic::check(&mut self.windows, windows));
+            }
+            Effect::Log(_, decision) => crate::log::decision(&decision),
+            Effect::Gesture(_, raised) => crate::log::gesture(&raised),
+            Effect::Play(earcon, trace) => self.devices.play(earcon, trace),
+            Effect::Ready => {
+                verbatim_log::info!(Category::Processes, "Core is ready");
+                self.ready.set(&mut self.acts);
+            }
+            // `Decision::Exited` has logged the exit.
+            Effect::OutpostEnded(program, end) => {
+                let program = Program::of(program);
+                // A plane gone means the process is ending.
+                let _ = self.frames.post(Broadcast::outpost_ended(program, end));
+            }
+            Effect::Answer(answer) => answer.give(),
+            Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
+            Effect::ShowMenu => {
+                if self.devices.show_menu(MenuAt::CentreOfDesktop) == MenuPosted::Ended {
+                    verbatim_log::handled!(
+                        Category::Processes,
+                        "Verbatim's menu was asked for after the GUI ended"
+                    );
+                }
+            }
+            Effect::Exit(leaving, trace) => self.exit(leaving, trace),
+            Effect::Say(id, key, speech, unsaid) => {
+                // Stamped as the shell applies it, after the step.
+                let path = unsaid.said(Time(self.clock.now()));
+                self.devices.speak(SpeechEffect::say(id, key, speech, path));
+            }
+            Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),
+            Effect::DropStaleSpeech(ids) => self.devices.speak(SpeechEffect::drop_stale(ids)),
+            // Today's speech speaks under the settings it started with:
+            // configuration profiles come with the speech reducer.
+            Effect::Profiles(stack) => {
+                verbatim_log::debug!(
+                    Category::Processes,
+                    ?stack,
+                    "today's speech takes no profile stack"
+                );
+            }
+            // No key is held or deferred until Core publishes a hook view
+            // with live focus, and no command presses a chord yet.
+            Effect::SendKeys(_) | Effect::Press(_) => {
+                verbatim_log::defect!(
+                    Category::Processes,
+                    "Core sent keys, which no key held or command makes yet"
+                );
+            }
+            Effect::Work(work) => inline.push(Input::Worked(self.work(work))),
+            // Every `Work` is answered at once.
+            Effect::AbandonWork(_) => {}
+        }
+    }
+
     /// Does `work` inline, as a check's reads are, by the shell's neutral
     /// half.
     fn work(&mut self, work: Work) -> WorkAnswered {
@@ -637,6 +638,34 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 Vec::new()
             }
         }
+    }
+}
+
+/// The trace `effect` is made for, none for one that is of no one trace.
+const fn trace_of(effect: &Effect) -> Option<TraceId> {
+    match effect {
+        Effect::Log(trace, _) | Effect::Gesture(trace, _) => *trace,
+        Effect::Say(_, _, _, unsaid) => Some(unsaid.trace()),
+        Effect::Work(work) => Some(work.trace()),
+        Effect::Play(_, trace) | Effect::Exit(_, trace) => Some(*trace),
+        Effect::Send(sending) => sending.message().trace(),
+        Effect::Watch(_)
+        | Effect::ClosePipe(_)
+        | Effect::Launch(..)
+        | Effect::Open(..)
+        | Effect::EndChild(_)
+        | Effect::Check(_)
+        | Effect::Ready
+        | Effect::OutpostEnded(..)
+        | Effect::Answer(_)
+        | Effect::AnswerAfterSpeech(_)
+        | Effect::ShowMenu
+        | Effect::StopAllSpeech
+        | Effect::DropStaleSpeech(_)
+        | Effect::Profiles(_)
+        | Effect::SendKeys(_)
+        | Effect::Press(_)
+        | Effect::AbandonWork(_) => None,
     }
 }
 

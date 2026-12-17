@@ -52,8 +52,8 @@ pub use scripts::{
     selection_bindings,
 };
 pub use state::{
-    Act, Decision, DecisionConfig, DecisionMachine, EmittedGesture, HoldPermit, KeyInput,
-    KeySource, KeySpeechEffect, PressReport, RaisedGesture, Verdict,
+    Act, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource,
+    KeySpeechEffect, PressReport, RaisedGesture, Verdict,
 };
 pub use tables::Tables;
 pub use toggle::ToggleKey;

@@ -110,7 +110,11 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
     let number = verbatim_protocol::peer::fixtures::request(1);
     let (root, answered, strayed) = std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
-        let hearing = Hearing::<FollowHeard<Element>>::new(Arc::new(|_| {}), recorder);
+        let hearing = Hearing::<FollowHeard<Element>>::new(
+            Arc::new(|_| {}),
+            verbatim_protocol::peer::fixtures::TRACE.origin(),
+            recorder,
+        );
         let (answer, answers) = mpsc::channel();
         let registering = Registering::<FromOutpost>::start(&hearing, move |made| {
             let _ = answer.send(made);
@@ -136,6 +140,7 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
                 window: desktop,
             }],
             group: FollowGroup::Base,
+            trace: verbatim_protocol::peer::fixtures::TRACE,
         });
         registering.unregister(number);
         let answered = answers.recv().expect("the registration's answer");

@@ -20,9 +20,9 @@ use std::collections::btree_map::Entry;
 use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::PropertyId;
+use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, EventKind, RequestNumber, Teller};
@@ -47,6 +47,8 @@ pub struct Following<E> {
     pub elements: Vec<FollowedElement<E>>,
     /// Their group.
     pub group: FollowGroup,
+    /// The trace the follow was asked for.
+    pub trace: TraceId,
 }
 
 /// What an outpost's callback hands its root: an event of an element it
@@ -71,7 +73,7 @@ pub trait Of: Copy {
     /// The registration its handlers are added for.
     fn route(self) -> Route;
 
-    /// Builds what was heard of `sender`, on the callback's thread, with no
+    /// Builds what was heard of `sender`, an event that began `trace`, on the callback's thread, with no
     /// call into the application: the sender's properties come from the
     /// event's cache, and a follow's window is the one its registration was
     /// given, whose facts are window functions'.
@@ -85,6 +87,7 @@ pub trait Of: Copy {
         kind: EventKind,
         sender: P::Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
+        trace: TraceId,
     ) -> Result<Self::Delivered<P::Element>, NotHeard>;
 }
 
@@ -105,8 +108,9 @@ impl Of for Desktop {
         kind: EventKind,
         sender: P::Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
+        trace: TraceId,
     ) -> Result<Listened<P::Element>, NotHeard> {
-        uia_heard(api, kind, (sender, None), change).map(Listened::Uia)
+        uia_heard(api, kind, (sender, None), change, trace).map(Listened::Uia)
     }
 }
 
@@ -132,10 +136,11 @@ impl Of for Follow {
         kind: EventKind,
         sender: P::Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
+        trace: TraceId,
     ) -> Result<FollowHeard<P::Element>, NotHeard> {
         let Self(number, window) = self;
         let facts = Ok(acceptance(&mut WindowReads(api), window));
-        let heard = uia_heard(api, kind, (sender, Some(window)), change)?;
+        let heard = uia_heard(api, kind, (sender, Some(window)), change, trace)?;
         Ok(FollowHeard {
             number,
             window: facts,
@@ -145,17 +150,18 @@ impl Of for Follow {
 }
 
 /// What a handler of `of`'s, added to hear events of `kind`, hands the root
-/// for `callback`, the routing every callback runs, live and in replay;
+/// for `callback`, which began `trace`: the routing every callback runs, live and in replay;
 /// none for an invocation it drops, which is logged.
 pub fn heard<P: CallbackApis, O: Of>(
     api: &mut P,
     of: O,
     kind: EventKind,
     callback: UiaCallback<P::Element>,
+    trace: TraceId,
 ) -> Option<O::Delivered<P::Element>> {
     let made = match callback {
         UiaCallback::Focus { sender } | UiaCallback::Event { sender, .. } => {
-            of.heard(api, kind, sender, None)
+            of.heard(api, kind, sender, None, trace)
         }
         UiaCallback::Property {
             sender,
@@ -166,7 +172,7 @@ pub fn heard<P: CallbackApis, O: Of>(
             // A value of a type the readers do not read tells the change
             // with its value unread.
             let value = answers::new_value(&value);
-            of.heard(api, kind, sender, Some((*followed, value)))
+            of.heard(api, kind, sender, Some((*followed, value)), trace)
         }
         UiaCallback::Structure { .. } | UiaCallback::Notification { .. } => {
             log::defect!(
@@ -178,7 +184,10 @@ pub fn heard<P: CallbackApis, O: Of>(
         }
     };
     match made {
-        Ok(delivered) => Some(delivered),
+        Ok(delivered) => {
+            log::debug!(Category::Events, ?kind, "UI Automation event received");
+            Some(delivered)
+        }
         Err(not) => {
             log_not_heard(kind, not);
             None
@@ -443,6 +452,7 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
             number,
             elements,
             group,
+            trace: _,
         } = following;
         let opened: Vec<_> = elements
             .into_iter()

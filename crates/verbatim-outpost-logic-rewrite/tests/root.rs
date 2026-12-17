@@ -104,6 +104,7 @@ fn frame<M: Serialize>(message: &M) -> Vec<u8> {
 
 fn ping(number: u64) -> Vec<u8> {
     frame(&ToUnassignedOutpost::Ping {
+        trace: verbatim_protocol::peer::fixtures::TRACE,
         number: request(number),
         deadline: None,
         handled: Handled::NoneYet,
@@ -116,6 +117,7 @@ fn assign() -> Vec<u8> {
 
 fn asked(number: u64) -> Vec<u8> {
     frame(&ToAssignedOutpost::Ask(Ask {
+        trace: verbatim_protocol::peer::fixtures::TRACE,
         number: request(number),
         deadline: None,
         held: HeldView {

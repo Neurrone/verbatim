@@ -63,7 +63,7 @@ Each row says what the item becomes.
 | `Outcome { Result, Refused, NotThere, NotResponding, Ended }` | the same five (ADR 0003), with no reason in `Refused` (Core reads none, `ending` in `reducer/launches.rs`) or `Ended` |
 | `Refusal { NotFocused, ReadThroughUia, ReadThroughMsaa, Unsupported, Malformed }` | removed |
 | old `batch::Op` (21 kinds) | the rewrite's step list, narrowed (change 7) |
-| `tell::Event.trace_id`, `EventTiming`, `hop_us`, `protocol::Urgent` | nothing: each reducer traces its own inputs; pipes are first in, first out |
+| `tell::Event.trace_id`, `EventTiming`, `hop_us`, `protocol::Urgent` | `trace: TraceId` on every tell, which the reader that heard the event began, and on every `Ask` and `Ping`, the asking job's (`logging-latency.md`, section 3.7); pipes are first in, first out |
 | `tell::Event.application` | `FromListener::Process { pid, running }` |
 | `tell::EventObject` | `Told { Element, Msaa, Followed, Node }` |
 | `UiaSnapshotFact`, `DumpedTree` | the event's cached values and kept token; the control plane's `DumpTree` |
@@ -83,7 +83,7 @@ Every item is mapped in the process layout study, section 11 (`process-layout.md
 | listener `--listener`, `--generation` | removed: each binary has one role; the generation is dropped (ruling) |
 | listener `--ignore-pids` | kept, the one carrier of the list to the listener (change 5) |
 | `VERBATIM_IGNORE_PIDS` | read by Core's shell at start (change 5) |
-| nothing: the readers' recording | added by the recording's writers, waiting for Dickson (`recording.md` 3.10, decision 8): `--recording-folder <path> --recording-generation <n> --recording-peer <n>` on the listener's and each outpost's line in a recording generation, the peer being the launch's `PeerGeneration`; every argument quoted by Windows' command-line rules, and the line read with `args_os` |
+| nothing: the readers' recording | added by the recording's writers, waiting for Dickson (`recording.md` 3.10, decision 8): `--recording-folder <path>` on the listener's and each outpost's line in a recording generation; every argument quoted by Windows' command-line rules, and the line read with `args_os` |
 | `VERBATIM_CLOCK_OFFSET_US` | kept: the guardian's first act is `clock::hand_on` |
 | each child's trace ring section | created by the launcher (change 1) |
 | the guardian's `old_outposts_gone`, `old_listener_gone` | removed: the guardian ends a dead Core's generation before it starts a new Core (change 18) |
@@ -445,14 +445,12 @@ enum KeyboardFocus { Read(Result<bool, NoAnswer>), Placeholder, NoWindow }      
 In Core's process:
 
 ```rust
-pub struct TraceNumber(NonZeroU64);                               // numbered by Core's reducer, per Core run; not the old app's `TraceId`
 pub enum Began { Key(Time), Event { at: Time, check: Check }, Mark(Time), Core(Time) }
 pub enum Check { Checked(Worked), Unchecked }
-pub struct Cause { trace: TraceNumber, began: Began, stepped: Time }
+pub struct Cause { trace: TraceId, began: Began, stepped: Time }
 struct Waiting { /* as now */ cause: Cause, joined: Time }
 struct Turn { /* as now */ cause: Cause, joined: Time, ran: Time, asks: Asks }   // the running entry's shared turn
-enum Effect { .., Say(CallerUtteranceId, KeySeq, Speech, Unsaid), .., Log(Traced, Decision), .. }
-enum Traced { Of(TraceNumber), OutOfTurn }
+enum Effect { .., Say(CallerUtteranceId, KeySeq, Speech, Unsaid), .., Log(Option<TraceId>, Decision), Gesture(Option<TraceId>, RaisedGesture), Play(Earcon, TraceId), .. }
 struct Say { utterance: UtteranceId, latest_key: KeySeq, speech: Speech, path: Path }   // the speech reducer's input
 enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: Time }, Ended { utterance: UtteranceId } }
 ```

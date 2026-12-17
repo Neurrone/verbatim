@@ -13,7 +13,7 @@ use super::message::{
 use super::position::{Counted, Position, WINDOW};
 use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 use super::properties::{NodeApi, ReadSet};
-use super::read::{PropertyRead, PropertyReads};
+use super::read::{Cached, PropertyRead, PropertyReads};
 use super::reference::{
     CoreRef, HeldObjects, IntoCore, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, UiaNode,
 };
@@ -29,7 +29,7 @@ use verbatim_model::class::Class;
 use verbatim_model::objects::{ElementKey, MsaaIds, WindowRelation, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{Origin, Pid, ReaderGeneration, TraceId, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.
 #[must_use]
@@ -295,16 +295,22 @@ pub fn told(token: u64) -> ReaderTold {
 }
 
 /// Every property `kind` is cached with, each read as absent.
+///
+/// # Panics
+///
+/// Never: an absent value is of every kind.
 #[must_use]
-pub fn cached(kind: EventKind) -> PropertyReads {
-    PropertyReads(
+#[expect(clippy::expect_used, reason = "an absent value is of every kind")]
+pub fn cached(kind: EventKind) -> Cached {
+    let absent = PropertyReads(
         (kind.entry().cached.iter())
             .map(|id| PropertyRead {
                 id: id.id(),
                 value: Ok(None),
             })
             .collect(),
-    )
+    );
+    Cached::new(absent).expect("no value is of another kind")
 }
 
 /// What the listener found at an event's delivery: nothing, by a job that
@@ -319,6 +325,15 @@ pub fn checked() -> ReaderChecked {
     }
 }
 
+/// The trace of a fixture's tell: the first of listener 1.1.
+pub const TRACE: TraceId = TraceId::new(
+    Origin::Listener(ReaderGeneration {
+        core: NonZeroU32::MIN,
+        peer: NonZeroU64::MIN,
+    }),
+    NonZeroU64::MIN,
+);
+
 /// A UI Automation event of process 40, on an element the reader keeps as
 /// token `token`, in no window.
 #[must_use]
@@ -330,6 +345,7 @@ pub fn uia(event: UiaEvent, token: u64) -> ReaderUiaTell {
         window: Ok(None),
         process: ProcessKey::Run(RUN),
         at: Time(0),
+        trace: TRACE,
     }
 }
 
@@ -344,6 +360,7 @@ pub fn focus(token: u64) -> ReaderUiaFocusTell {
         checked: checked(),
         process: ProcessKey::Run(RUN),
         at: Time(0),
+        trace: TRACE,
     }
 }
 
@@ -355,6 +372,7 @@ pub const fn win(event: WinEvent, ids: MsaaIds) -> WinEventTell {
         ids,
         thread: EventThread::NotReported,
         at: Time(0),
+        trace: TRACE,
     }
 }
 
@@ -526,6 +544,7 @@ pub fn tell(kind: EventKind, token: u64) -> ListenerTell {
             window: window_of_class(1, "Window"),
             process: ProcessKey::Run(RUN),
             at: Time(0),
+            trace: TRACE,
         }),
         (None, None) => panic!("no listener tells {kind:?}"),
     }

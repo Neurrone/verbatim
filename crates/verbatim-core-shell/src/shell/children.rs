@@ -13,6 +13,7 @@ use verbatim_live::core_shell::door::process::{
     ExitWait, Exiting, RunState, end_without_detach, run_state,
 };
 use verbatim_log::{self as log, Category};
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
@@ -84,7 +85,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. Nothing is applied after it.
-    pub(super) fn exit(&mut self, leaving: Leaving) -> ! {
+    pub(super) fn exit(&mut self, leaving: Leaving, trace: TraceId) -> ! {
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
@@ -102,7 +103,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let ending = self.devices.end_menu(EXIT_LIMIT);
         match leaving {
             Leaving::Quit => {
-                if self.devices.farewell(deadline) == Heard::NotHeard {
+                if self.devices.farewell(trace, deadline) == Heard::NotHeard {
                     log::warning!(
                         Category::Processes,
                         bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"

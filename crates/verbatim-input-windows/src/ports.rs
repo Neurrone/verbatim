@@ -473,9 +473,9 @@ impl Outlet for ToCore {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_input::{EmittedGesture, KeyboardLayout, Tables};
+    use verbatim_input::{KeyboardLayout, RaisedGesture, Tables};
     use verbatim_model::stroke::Stroke;
-    use verbatim_model::{CaretKey, GestureId, TraceId};
+    use verbatim_model::{CaretKey, GestureId};
     use verbatim_process::link::{RingTaker, RootPort};
     use verbatim_process::port_queue::{PortQueue, port_queue};
     use verbatim_recording::recorder::Stamp;
@@ -513,9 +513,8 @@ mod tests {
             .expect("a held gesture")
     }
 
-    fn emitted(trace_id: TraceId, gesture: &str, repeat: u8) -> EmittedGesture {
-        EmittedGesture {
-            trace_id,
+    fn emitted(gesture: &str, repeat: u8) -> RaisedGesture {
+        RaisedGesture {
             gesture: GestureId::parse(gesture).expect("valid id"),
             repeat,
         }
@@ -533,7 +532,6 @@ mod tests {
 
     fn typed(key_seq: KeySeq) -> KeyReport {
         KeyReport::Typed {
-            trace_id: TraceId::mint(),
             key_seq,
             text: "a".to_owned(),
             pressed_at_us: PRESSED_AT_US,
@@ -662,17 +660,15 @@ mod tests {
 
     /// Every report but `Handled`, of key `key`.
     fn reports_but_handled(key: KeySeq) -> Vec<KeyReport> {
-        let gesture = |name| emitted(TraceId::mint(), name, 0);
+        let gesture = |name| emitted(name, 0);
         vec![
             KeyReport::Alt { down: true },
             typed(key),
             KeyReport::Passed {
-                trace_id: TraceId::mint(),
                 key_seq: key,
                 pressed_at_us: PRESSED_AT_US,
             },
             KeyReport::Control {
-                trace_id: TraceId::mint(),
                 key_seq: key,
                 pressed_at_us: PRESSED_AT_US,
             },

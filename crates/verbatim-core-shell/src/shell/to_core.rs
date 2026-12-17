@@ -129,7 +129,7 @@ impl CoreInbox {
             | Item::Stop(_)
             | Item::ReleaseHeldKeys(_)
             | Item::Quit
-            | Item::ErrorLogged) => ToCore::Item(self.recorder.send(item)),
+            | Item::ErrorLogged { .. }) => ToCore::Item(self.recorder.send(item)),
         })
     }
 

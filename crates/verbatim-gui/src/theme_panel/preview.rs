@@ -6,7 +6,7 @@ use verbatim_i18n::messages;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
     BulletStyle, Earcon, LineStyle, Message, Phrase, SegmentContent, SpeechPriority, TextFormat,
-    TraceId, Utterance, UtteranceSegment,
+    Utterance, UtteranceSegment,
 };
 
 use super::{ThemePanel, read_sound};
@@ -17,16 +17,17 @@ impl ThemePanel {
         let Some(indication) = self.indication else {
             return;
         };
+        let trace_id = self.host.begin_trace();
         match preview_of(indication) {
             Preview::Speech(segments) => self.host.speak(Utterance {
-                trace_id: TraceId::mint(),
+                trace_id,
                 priority: SpeechPriority::Interrupt,
                 segments,
                 source: None,
                 validity: None,
                 say_all: false,
             }),
-            Preview::Event(earcon) => self.host.play_earcon(earcon),
+            Preview::Event(earcon) => self.host.play_earcon(earcon, trace_id),
         }
     }
 

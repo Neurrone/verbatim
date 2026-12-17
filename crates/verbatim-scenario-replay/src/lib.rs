@@ -39,8 +39,9 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input, ToChild};
+use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
-use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ThreadNo};
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy};
 use verbatim_recording::load::Folder;
 
@@ -253,8 +254,19 @@ impl Replay {
         let Some(process) = self.processes.get(turn.process) else {
             return;
         };
-        let LogId::Reader { peer, .. } = process.id else {
+        let LogId::Reader {
+            role,
+            generation: core,
+            peer,
+            ..
+        } = process.id
+        else {
             return;
+        };
+        let ids = ReaderGeneration { core, peer };
+        let origin = match role {
+            ReaderRole::Listener => Origin::Listener(ids),
+            ReaderRole::Outpost => Origin::Outpost(ids),
         };
         let Some(world) = self.worlds.get(turn.process).map(Rc::clone) else {
             return;
@@ -266,9 +278,12 @@ impl Replay {
                 .miss(&process.id, format_args!("its log holds no process line"));
             return;
         };
-        let Some((reader, written)) =
-            Reader::start(start, generation, &world, (turn.thread, turn.place))
-        else {
+        let Some((reader, written)) = Reader::start(
+            start,
+            (generation, origin),
+            &world,
+            (turn.thread, turn.place),
+        ) else {
             self.judge.borrow_mut().miss(
                 &process.id,
                 format_args!("its log starts as no reader's: {start:?}"),

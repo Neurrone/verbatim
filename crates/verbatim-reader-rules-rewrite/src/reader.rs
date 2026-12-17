@@ -3,6 +3,7 @@
 
 use std::fmt::Debug;
 
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Results, Vitals};
 use verbatim_protocol::peer::{
     CancelReason, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef, RequestNumber, Spent, Token,
@@ -39,11 +40,11 @@ pub enum Effect<E: Debug, M: Role<E>> {
     /// and no worker of their application can take: it may block, and is
     /// never abandoned.
     ReleaseOnRegistration(Vec<UnopenedElement<E>>),
-    /// Log something that was dropped.
-    Log(&'static str),
+    /// Log something that was dropped, with the trace it was of.
+    Log(Option<TraceId>, &'static str),
     /// Log a defect: something only a bug in the reader brings about, which
-    /// is dropped.
-    Defect(&'static str),
+    /// is dropped, with the trace it was of.
+    Defect(Option<TraceId>, &'static str),
 }
 
 /// A root's state, as a simulation checks it.
@@ -173,7 +174,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::batch::{Batch, Subject, Visible};
-    use verbatim_protocol::peer::fixtures::{request, sent, text};
+    use verbatim_protocol::peer::fixtures::{TRACE, request, sent, text};
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
     use super::{Effect, Reader};
@@ -190,7 +191,7 @@ mod tests {
             let subject = Subject::from(&sent::<verbatim_protocol::peer::UiaNode>(1, 1));
             let steps = vec![Visible { subject }.into()];
             let batch = Batch::new(steps, Vec::new()).expect("a batch");
-            let run = Run::new(request(number), None, batch);
+            let run = Run::new(request(number), None, batch, TRACE);
             reader.crew.give(slot, Job::Steps(run));
         }
         let effects = reader.finish();

@@ -22,9 +22,10 @@ use std::sync::mpsc;
 
 use crate::Charge;
 use crate::{CallbackCalls, Live, System};
-use verbatim_log::{self as log, Category};
+use verbatim_log::{self as log, Category, SpanKind};
+use verbatim_model::{Origin, TraceId};
 use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
-use verbatim_reader_rules_rewrite::event::Listened;
+use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::UnopenedElement;
 use verbatim_reader_rules_rewrite::registration::{
     self, Desktop, FollowHeard, Following, Of, Registrar,
@@ -45,6 +46,8 @@ pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
 /// the reader's own kind of delivery, and the recorder.
 pub struct Hearing<D> {
     deliver: Deliver<D>,
+    /// The traces its events begin, one count for every callback.
+    traces: Arc<EventTraces>,
     /// The process's recorder, which each callback's calls are recorded to.
     recorder: &'static Recorder,
 }
@@ -53,6 +56,7 @@ impl<D> Clone for Hearing<D> {
     fn clone(&self) -> Self {
         Self {
             deliver: Arc::clone(&self.deliver),
+            traces: Arc::clone(&self.traces),
             recorder: self.recorder,
         }
     }
@@ -65,11 +69,22 @@ impl<D> std::fmt::Debug for Hearing<D> {
 }
 
 impl<D> Hearing<D> {
-    /// Callbacks handing what they hear to `deliver`, their calls recorded
-    /// to `recorder`.
+    /// Callbacks handing what they hear to `deliver`, each event a trace of
+    /// `origin`'s, their calls recorded to `recorder`.
     #[must_use]
-    pub const fn new(deliver: Deliver<D>, recorder: &'static Recorder) -> Self {
-        Self { deliver, recorder }
+    pub fn new(deliver: Deliver<D>, origin: Origin, recorder: &'static Recorder) -> Self {
+        Self {
+            deliver,
+            traces: Arc::new(EventTraces::new(origin)),
+            recorder,
+        }
+    }
+
+    /// Runs `callback` for one event Windows delivers, with the event's
+    /// trace, which each line it logs shows.
+    fn event<T>(&self, callback: impl FnOnce(TraceId) -> T) -> T {
+        let trace = self.traces.next();
+        log::under(SpanKind::Event, trace, || callback(trace))
     }
 
     /// The process's recorder.
@@ -110,6 +125,10 @@ pub trait Registers:
         hearing: &Hearing<Self::Delivered>,
         registration: Self::Registration,
     ) -> Self::Answer;
+
+    /// The trace `registration` was asked for; `None` for the listener's,
+    /// which its start asks.
+    fn asked_for(registration: &Self::Registration) -> Option<TraceId>;
 }
 
 impl Registers for FromListener {
@@ -124,6 +143,10 @@ impl Registers for FromListener {
         (): (),
     ) -> ListenerAnswer {
         ListenerAnswer::Registered(registrar.desktop(api, |kind| sink(hearing, Desktop, kind)))
+    }
+
+    fn asked_for((): &()) -> Option<TraceId> {
+        None
     }
 }
 
@@ -141,6 +164,10 @@ impl Registers for FromOutpost {
             sink(hearing, of, kind)
         })
     }
+
+    fn asked_for(following: &Following<Element>) -> Option<TraceId> {
+        Some(following.trace)
+    }
 }
 
 /// The sink of a handler of `of`'s that hears events of `kind`: on UI
@@ -156,21 +183,27 @@ where
     O::Delivered<Element>: 'static,
 {
     let hearing = hearing.clone();
-    UiaSink::new(move |callback| {
+    let recorder = hearing.recorder();
+    let heard = move |callback, trace| {
         let mta = match Mta::join() {
             Ok(mta) => mta,
             Err(error) => {
                 log::defect!(Category::Events, %error,
                     "a UI Automation callback's thread could not join the apartment");
-                return;
+                return None;
             }
         };
-        let mut api = Recorded::new(CallbackCalls::new(mta), hearing.recorder());
-        let delivered = registration::heard(&mut api, of, kind, callback);
+        let mut api = Recorded::new(CallbackCalls::new(mta), recorder);
+        let delivered = registration::heard(&mut api, of, kind, callback, trace);
         api.into_api().end().leave();
-        if let Some(delivered) = delivered {
-            hearing.deliver(delivered);
-        }
+        delivered
+    };
+    UiaSink::new(move |callback| {
+        hearing.event(|trace| {
+            if let Some(delivered) = heard(callback, trace) {
+                hearing.deliver(delivered);
+            }
+        });
     })
 }
 
@@ -363,13 +396,16 @@ fn take<S: Registers>(
 ) {
     match asked {
         Asked::Register(registration) => {
-            answer(S::register(
-                registrar,
-                api,
-                may_block,
-                hearing,
-                registration,
-            ));
+            let asked_for = S::asked_for(&registration);
+            log::under(SpanKind::Job, asked_for, || {
+                answer(S::register(
+                    registrar,
+                    api,
+                    may_block,
+                    hearing,
+                    registration,
+                ));
+            });
         }
         Asked::Unregister(number) => registrar.unfollow(api, number),
         Asked::Release(elements) => {
@@ -414,7 +450,7 @@ impl Hooks {
             let sink = || {
                 let api = Rc::clone(&api);
                 let hearing = hearing.clone();
-                WinEventSink::new(move |callback| {
+                let heard = move |callback, trace| {
                     // Each event arrives from the loop, never inside
                     // another's handling or a hook's setting.
                     let Ok(mut api) = api.try_borrow_mut() else {
@@ -422,11 +458,16 @@ impl Hooks {
                             Category::Events,
                             "a WinEvent arrived while the hook thread's reads were in use; it is dropped"
                         );
-                        return;
+                        return None;
                     };
-                    if let Some(tell) = hooked_tell(&mut *api, callback) {
-                        hearing.deliver(Listened::WinEvent(tell));
-                    }
+                    hooked_tell(&mut *api, callback, trace)
+                };
+                WinEventSink::new(move |callback| {
+                    hearing.event(|trace| {
+                        if let Some(tell) = heard(callback, trace) {
+                            hearing.deliver(Listened::WinEvent(tell));
+                        }
+                    });
                 })
             };
             let hooks = set_hooks(&mut *api.borrow_mut(), sink)
@@ -444,7 +485,79 @@ mod tests {
 
     use verbatim_windows_calls::api::{Recorded, UiaApi as _};
 
-    use super::forbid_com;
+    use verbatim_log::{self as log, Category};
+    use verbatim_model::TraceId;
+    use verbatim_model::objects::FollowGroup;
+    use verbatim_protocol::peer::FromOutpost;
+    use verbatim_protocol::peer::fixtures::{TRACE, request};
+    use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following, Registrar};
+    use verbatim_recording::recorder::unrecorded;
+    use verbatim_test_log::{Line, logged};
+    use verbatim_win32::threads::{MayBlock, Mta};
+
+    use super::{Asked, Hearing, forbid_com, take};
+    use crate::reader::platform::Element;
+
+    /// Callbacks of a reader's, which hand what they hear nowhere.
+    fn hearing() -> Hearing<FollowHeard<Element>> {
+        Hearing::new(std::sync::Arc::new(|_| {}), TRACE.origin(), unrecorded())
+    }
+
+    /// The trace each of `lines` shows.
+    fn traces(lines: &[Line]) -> Vec<Option<TraceId>> {
+        lines.iter().map(|line| line.trace).collect()
+    }
+
+    /// What the callback of an event says of dropping it shows the event's
+    /// own trace, the next event's another.
+    #[test]
+    fn a_dropped_events_line_shows_the_events_trace() {
+        let hearing = hearing();
+        let (begun, lines) = logged(|| {
+            [1, 2].map(|event| {
+                hearing.event(|trace| {
+                    log::handled!(Category::Uia, event, "an event is dropped");
+                    trace
+                })
+            })
+        });
+        assert_eq!(begun[0], TRACE);
+        assert_ne!(begun[0], begun[1]);
+        assert_eq!(traces(&lines), begun.map(Some));
+    }
+
+    /// What is written while a follow is registered shows the trace it was
+    /// asked for.
+    #[test]
+    fn a_registrations_lines_show_the_trace_that_asked() {
+        let lines = MayBlock::spawn("registering".to_owned(), |may_block| {
+            let mta = Mta::join().expect("the apartment");
+            let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
+            let mut api = Recorded::new(live, unrecorded());
+            let following = Following {
+                number: request(1),
+                elements: Vec::new(),
+                group: FollowGroup::Base,
+                trace: TRACE,
+            };
+            let ((), lines) = logged(|| {
+                take::<FromOutpost>(
+                    &mut Registrar::default(),
+                    &mut api,
+                    may_block,
+                    &hearing(),
+                    &|_| log::info!(Category::Uia, "registered"),
+                    Asked::Register(following),
+                );
+            });
+            crate::reader::platform::end_api(api).leave();
+            lines
+        })
+        .expect("a thread")
+        .join()
+        .expect("the registering thread");
+        assert_eq!(traces(&lines), [Some(TRACE)]);
+    }
 
     /// The environment variable that makes the test below its own child.
     const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";

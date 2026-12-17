@@ -579,8 +579,8 @@ mod tests {
 
     #[test]
     fn a_failure_shows_its_trace_s_lines_in_time_order() {
-        let trace = TraceId::mint();
-        let other = TraceId::mint();
+        let [trace, other] = ["listener-1.2:1", "listener-1.2:2"]
+            .map(|text| text.parse::<TraceId>().expect("a trace id"));
         let dir = temp_dir("failure-lines");
         fs::create_dir_all(&dir).expect("creates the directory");
         // Each line carrying the trace is shown, and the other trace's

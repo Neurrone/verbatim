@@ -102,6 +102,7 @@ fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached>
         &std::env::temp_dir(),
         OutpostOptions::default(),
         Vec::new(),
+        std::num::NonZeroU32::MIN,
         verbatim_live::core_shell::door::launch::CoreRecording::Off,
     );
     let pipe = super::test_pipe();
@@ -180,7 +181,7 @@ fn pinging() -> (
     let spec = ChildSpec {
         exe: std::path::Path::new(r"C:\Windows\System32\ping.exe"),
         arguments: &arguments,
-        log_name: &verbatim_process::log::ProcessName::parse("verbatim-core-shell-ping").unwrap(),
+        log_name: &verbatim_process::log::ProcessName::outpost(std::num::NonZeroU64::MIN),
     };
     let ends = ChildEnds {
         commands: theirs_in,
@@ -287,6 +288,7 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         &std::env::temp_dir(),
         OutpostOptions::default(),
         Vec::new(),
+        std::num::NonZeroU32::MIN,
         verbatim_live::core_shell::door::launch::CoreRecording::Off,
     );
     let pipe = super::test_pipe();

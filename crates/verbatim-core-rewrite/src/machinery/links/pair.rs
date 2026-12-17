@@ -1,6 +1,7 @@
 //! Each pair of peers' messages: what Core may send each kind of reader, and
 //! what comes back.
 
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Results, Vitals};
 use verbatim_protocol::peer::{
     Addressed, Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, ListenerResult, OutpostAsk,
@@ -152,30 +153,34 @@ pub(in crate::machinery) enum Paired {
 }
 
 impl Paired {
-    /// The request `number`, with its deadline and what Core holds of the
-    /// child's.
+    /// The request `number`, with its deadline, the trace of the work that
+    /// asks it and what Core holds of the child's.
     pub(in crate::machinery) fn message(
         self,
         number: RequestNumber,
         deadline: Option<Time>,
         held: HeldView,
+        trace: TraceId,
     ) -> ToChild {
         match self {
             Self::Listener(ask) => ToChild::Listener(ToListener::Ask(Ask {
                 number,
                 deadline,
                 held,
+                trace,
                 ask,
             })),
             Self::UnassignedPing => ToChild::Unassigned(ToUnassignedOutpost::Ping {
                 number,
                 deadline,
                 handled: held.handled,
+                trace,
             }),
             Self::Assigned(ask) => ToChild::Assigned(ToAssignedOutpost::Ask(Ask {
                 number,
                 deadline,
                 held,
+                trace,
                 ask,
             })),
         }
@@ -202,6 +207,17 @@ impl ToChild {
             Self::Listener(ToListener::Ask(Ask { number, .. }))
             | Self::Unassigned(ToUnassignedOutpost::Ping { number, .. })
             | Self::Assigned(ToAssignedOutpost::Ask(Ask { number, .. })) => Some(*number),
+            Self::Listener(_) | Self::Unassigned(_) | Self::Assigned(_) => None,
+        }
+    }
+
+    /// The trace of the work it asks for, `None` when it asks none.
+    #[must_use]
+    pub const fn trace(&self) -> Option<TraceId> {
+        match self {
+            Self::Listener(ToListener::Ask(Ask { trace, .. }))
+            | Self::Unassigned(ToUnassignedOutpost::Ping { trace, .. })
+            | Self::Assigned(ToAssignedOutpost::Ask(Ask { trace, .. })) => Some(*trace),
             Self::Listener(_) | Self::Unassigned(_) | Self::Assigned(_) => None,
         }
     }

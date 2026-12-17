@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_model::{Backend, HANDLING_DEADLINE, WindowHandle};
+use verbatim_model::{Backend, HANDLING_DEADLINE, TraceId, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Redirect;
@@ -187,9 +187,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
             // Only a fault of the shell is a defect; the user leaving, or
             // the work not started in time, is a reason of its own.
             Err(why @ (WorkFailed::Failed | WorkFailed::NotBuilt | WorkFailed::Malformed)) => {
-                cx.with(false, |shared| {
-                    shared.log(Decision::Defect(Defect::ForegroundFailed));
-                });
+                cx.note(Decision::Defect(Defect::ForegroundFailed));
                 InFront::Failed(why)
             }
             Err(why @ (WorkFailed::NotStarted | WorkFailed::Left)) => InFront::Failed(why),
@@ -205,6 +203,16 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     else {
         return;
     };
+    // The pump runs on one trace, and the events it takes began others.
+    let own = cx.cause().trace();
+    let causes = limiter.causes().into_iter();
+    let others: Vec<TraceId> = causes
+        .map(|cause| cause.trace())
+        .filter(|trace| *trace != own)
+        .collect();
+    if !others.is_empty() {
+        cx.note(Decision::Joined(others));
+    }
     let teller = Teller::Listener(of);
     let always = cx.with(false, |shared| {
         shared.core.queue.last_focus.always_allowed()
@@ -281,9 +289,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
 fn fake_focus(cx: &mut Cx, heard: &Heard) {
     cx.with(false, |shared| shared.fate(heard.cause(), Decision::Faked));
     let Some(focus) = cx.with(false, |shared| shared.core.focus.live_commit()) else {
-        cx.with(false, |shared| {
-            shared.log(Decision::NotFocused(NotKept::Late(FocusSlot::FakeFocus)));
-        });
+        cx.note(Decision::NotFocused(NotKept::Late(FocusSlot::FakeFocus)));
         return;
     };
     cx.queue_after_focus(FAKE_FOCUS_DELAY, focus, focus::Job::fake)
@@ -366,9 +372,7 @@ async fn read_windows(
         }
         Err(WorkFailed::NotStarted | WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
         Err(WorkFailed::Failed | WorkFailed::NotBuilt | WorkFailed::Malformed) => {
-            cx.with(false, |shared| {
-                shared.log(Decision::Defect(Defect::AcceptanceFailed));
-            });
+            cx.note(Decision::Defect(Defect::AcceptanceFailed));
             Decision::Dropped(Dropped::Unread)
         }
     };

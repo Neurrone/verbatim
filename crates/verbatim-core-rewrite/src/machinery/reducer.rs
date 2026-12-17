@@ -15,12 +15,13 @@ pub(super) mod runner;
 mod verdicts;
 
 use std::cell::{Ref, RefCell};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_model::{Pid, ReaderSettings};
-use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+use verbatim_model::{Earcon, Pid, ReaderSettings, TraceId};
+use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessKey, ProcessRun, Time, Unanswered};
 
@@ -44,7 +45,7 @@ pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 pub use decisions::{
     Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Refusal, Severity,
-    Traced, WatchEnd,
+    WatchEnd,
 };
 pub use inputs::{Effect, Input, SpeechProgress, Unopened};
 use launches::EndedBy;
@@ -197,7 +198,9 @@ impl Shared {
         if leaving == Leaving::Quit {
             self.effects.push(Effect::StopAllSpeech);
         }
-        self.effects.push(Effect::Exit(leaving));
+        // The farewell begins a trace of its own.
+        let trace = self.own_cause().trace();
+        self.effects.push(Effect::Exit(leaving, trace));
     }
 }
 
@@ -230,13 +233,20 @@ impl std::fmt::Debug for Reducer {
 }
 
 impl Reducer {
-    /// Core as it starts, its own process `own`: it launches the listener,
-    /// and opens its own program's outpost, which is recorded as any other
+    /// Core as it starts, its own process `own`, the Core its guardian ran
+    /// as `generation`: it plays the start sound, before anything else it
+    /// plays or says, launches the listener, and opens its own program's
+    /// outpost, which is recorded as any other
     /// (`docs/design/protocol.md`, changes 2 and 4).
     #[must_use]
-    pub fn new(now: Time, settings: &ReaderSettings, own: ProcessRun) -> Self {
+    pub fn new(
+        now: Time,
+        settings: &ReaderSettings,
+        own: ProcessRun,
+        generation: NonZeroU32,
+    ) -> Self {
         let (notice, notices) = channel();
-        let core = Core::new(now, Timers::new(notice), settings, own);
+        let core = Core::new(now, Timers::new(notice), settings, (own, generation));
         // The speech root starts with the stack Core starts with.
         let told_stack = core.stack();
         let mut shared = Shared {
@@ -255,6 +265,8 @@ impl Reducer {
             #[cfg(feature = "sim")]
             calls: 0,
         };
+        let started = shared.own_cause().trace();
+        shared.effects.push(Effect::Play(Earcon::Start, started));
         shared.core.peers.served(Peer::UnassignedOutpost, now);
         shared.run_peer(Peer::Listener);
         let recorded = applications::Job(applications::Told::Started(ProcessKey::Run(own)));
@@ -353,28 +365,35 @@ impl Shared {
         self.queue_initial_focus();
     }
 
-    /// Logs a decision about a peer or the reducer's own records.
-    pub(in crate::machinery) fn log(&mut self, decision: Decision) {
-        self.effects.push(Effect::Log(Traced::OutOfTurn, decision));
+    /// Logs a decision about a peer, or about a request whose record is
+    /// gone, which no trace is known for. A job has a trace, so it cannot
+    /// call this.
+    fn log_own(&mut self, decision: Decision) {
+        self.effects.push(Effect::Log(None, decision));
     }
 
-    /// Logs a decision on the trace `traced`.
-    pub(in crate::machinery) fn log_traced(&mut self, traced: Traced, decision: Decision) {
-        self.effects.push(Effect::Log(traced, decision));
-    }
-
-    /// Logs a decision about the entry of trace `trace`.
-    pub(in crate::machinery) fn log_of(&mut self, trace: TraceNumber, decision: Decision) {
-        self.effects.push(Effect::Log(Traced::Of(trace), decision));
+    /// Logs a decision on the trace `trace`.
+    pub(in crate::machinery) fn log_of(&mut self, trace: TraceId, decision: Decision) {
+        self.effects.push(Effect::Log(Some(trace), decision));
     }
 
     /// Begins a trace at this step, as `began` says.
     pub(in crate::machinery) fn begin_trace(&mut self, began: Began) -> Cause {
-        let (cause, bound) = self.core.queue.begin_trace(began, self.core.now);
-        if bound {
-            self.log_of(cause.trace(), Decision::Defect(Defect::TraceBound));
-        }
+        self.core.queue.begin_trace(began, self.core.now)
+    }
+
+    /// Begins a trace of Core's at this step for what the trace `asked`
+    /// asked for, and logs that the two are one chain.
+    fn cause_joined(&mut self, began: Began, asked: TraceId) -> Cause {
+        let cause = self.begin_trace(began);
+        self.log_of(cause.trace(), Decision::Joined(vec![asked]));
         cause
+    }
+
+    /// The cause of a tell whose reader began the trace `trace`, taken at
+    /// this step.
+    const fn told_cause(&self, trace: TraceId, began: Began) -> Cause {
+        Cause::new(trace, began, self.core.now)
     }
 
     /// A cause of Core's own, made at this step.
@@ -384,11 +403,7 @@ impl Shared {
 
     /// Logs the stamps out of order that spoiled the figures of trace
     /// `trace`'s job, if they did.
-    pub(in crate::machinery) fn spoiled(
-        &mut self,
-        trace: TraceNumber,
-        counted: Result<(), Backwards>,
-    ) {
+    pub(in crate::machinery) fn spoiled(&mut self, trace: TraceId, counted: Result<(), Backwards>) {
         if let Err(backwards) = counted {
             self.log_of(trace, Decision::Defect(Defect::Backwards(backwards)));
         }
@@ -409,7 +424,7 @@ impl Shared {
             Input::Undecoded(from) => {
                 let child = self.core.links.child(from);
                 if child.is_some_and(|(_, child)| !child.ending()) {
-                    self.log(Decision::Malformed(from, None));
+                    self.log_own(Decision::Malformed(from, None));
                 }
             }
             Input::PipeEnded(from) => self.close(from, Unanswered::ReaderEnded),
@@ -442,6 +457,12 @@ impl Shared {
             Input::SpeechProgress(progress) => self.speech_progress(progress),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),
+            // One sound, and nothing that can log an error, so that an
+            // error line never raises another.
+            Input::ErrorLogged(line) => {
+                let trace = line.unwrap_or_else(|| self.own_cause().trace());
+                self.effects.push(Effect::Play(Earcon::Error, trace));
+            }
             Input::Quit(leaving) => self.quit(leaving),
             #[cfg(any(test, feature = "sim"))]
             // A probe stands for a command's job, which asks at once.

@@ -19,12 +19,19 @@ use super::rig::{Did, Rig};
 use crate::commands::Resolved;
 use crate::machinery::tickets::after;
 use crate::probe::{self, Job};
-use crate::{Asks, Cx, Defect, Ended, Input, Path, SpeechProgress, Traced, Verdict};
+use crate::{Asks, Cx, Defect, Ended, Input, Path, SpeechProgress, Verdict};
 
 /// The path of the utterance said `nth`, completed as if said at the rig's
 /// time.
 fn path(rig: &Rig, nth: usize) -> Path {
     rig.unsaid[nth].said(rig.now)
+}
+
+/// The number of `path`'s trace.
+fn number(path: &Path) -> u64 {
+    let trace = path.cause().trace().to_string();
+    let (_, number) = trace.rsplit_once(':').expect("a number");
+    number.parse().expect("a number")
 }
 
 /// The figures of `path`'s job, which no stamp spoiled.
@@ -203,7 +210,7 @@ fn each_input_that_queues_begins_its_own_trace() {
     });
     assert_eq!(two, ["say two"]);
     let (one, two) = (path(&rig, 0), path(&rig, 1));
-    assert_eq!(one.cause().trace().get() + 1, two.cause().trace().get());
+    assert_eq!(number(&one) + 1, number(&two));
     assert_eq!(one.cause().began(), Began::Core(rig.now));
 }
 
@@ -218,13 +225,13 @@ fn an_item_stepped_while_a_job_awaits_begins_its_own_trace() {
     rig.tells(item).nothing();
     let did = answered_with(&mut rig, Spent::NoWorker);
     assert_eq!(did, ["say Ok(None)", "watch 60 created 1"]);
-    let asked = path(&rig, 0).cause().trace().get();
+    let asked = number(&path(&rig, 0));
     let did = rig.probe(|mut cx: Cx| async move {
         cx.say("after");
         Ok(())
     });
     assert_eq!(did, ["say after"]);
-    assert_eq!(path(&rig, 1).cause().trace().get(), asked + 2);
+    assert_eq!(number(&path(&rig, 1)), asked + 2);
 }
 
 /// Blocking work's time counts as work.
@@ -341,20 +348,20 @@ fn a_tells_utterance_carries_its_time_and_check() {
 }
 
 /// An entry another replaces has its replacement logged on its own trace:
-/// the first tell's, one past the asking job's.
+/// the first tell's, which the listener began.
 #[test]
 fn a_replaced_entry_is_logged_on_its_own_trace() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig.tell(EventKind::UiaElementSelected, 1).nothing();
-    rig.traces.clear();
+    rig.logged.clear();
     rig.tell(EventKind::UiaElementSelected, 1).nothing();
-    let [Traced::Of(replaced)] = rig.traces[..] else {
-        panic!("the replacement is logged on a trace: {:?}", rig.traces);
+    let [(Some(replaced), _)] = rig.logged[..] else {
+        panic!("the replacement is logged on a trace: {:?}", rig.logged);
     };
     let did = answered_with(&mut rig, Spent::NoWorker);
     assert_eq!(did, ["say Ok(None)"]);
-    assert_eq!(replaced.get(), path(&rig, 0).cause().trace().get() + 1);
+    assert_eq!(replaced, rig.told[0]);
     rig.decided();
 }
 

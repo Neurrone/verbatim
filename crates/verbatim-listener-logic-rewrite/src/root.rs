@@ -62,7 +62,7 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
             // shell's defect.
             ShellInput::Due => return Err(ReaderEnd::Defect),
             ShellInput::Completed(worker, outcome, figures) => {
-                Input::Completed(worker, outcome, figures)
+                Input::Completed(worker, *outcome, figures)
             }
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
             ShellInput::Delivered(Listened::Uia(heard)) => Input::Heard(heard),

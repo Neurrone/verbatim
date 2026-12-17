@@ -28,8 +28,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use std::num::{NonZeroU32, NonZeroU64};
-use verbatim_model::Pid;
+use verbatim_model::{Pid, ReaderGeneration};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::fixtures::TRACE;
 use verbatim_protocol::peer::message::{
     Answer, Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult,
     OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
@@ -66,29 +67,36 @@ enum Reader {
     Outpost,
 }
 
-fn start(reader: Reader, log_name: &str) -> Started {
-    start_recording(reader, log_name, ChildRecording::Off)
+/// The reader's generation on its line.
+const GENERATION: ReaderGeneration = ReaderGeneration {
+    core: NonZeroU32::MIN,
+    peer: NonZeroU64::MIN,
+};
+
+fn start(reader: Reader) -> Started {
+    start_recording(reader, ChildRecording::Off)
 }
 
 /// A reader started as [`start`] does, recording as `recording` says.
-fn start_recording(reader: Reader, log_name: &str, recording: ChildRecording) -> Started {
+fn start_recording(reader: Reader, recording: ChildRecording) -> Started {
     let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    let log_name = ProcessName::parse(log_name).expect("a name");
-    let named = log_name.clone();
+    let log_name = match reader {
+        Reader::Listener => ProcessName::listener(),
+        Reader::Outpost => ProcessName::outpost(GENERATION.peer),
+    };
     let arguments = move |pipe_in, pipe_out| {
-        let log_name = named.clone();
         let pipes = Pipes { pipe_in, pipe_out };
         let recording = recording.clone();
         match reader {
             Reader::Listener => ListenerLine {
-                log_name,
+                generation: GENERATION,
                 ignored: Vec::new(),
                 recording,
             }
             .command_line(pipes),
             Reader::Outpost => OutpostLine {
-                log_name,
+                generation: GENERATION,
                 options: OutpostOptions::default(),
                 recording,
             }
@@ -129,6 +137,7 @@ fn ask<A>(number: u64, ask: A) -> Ask<A> {
             ids: BTreeSet::new(),
         },
         ask,
+        trace: TRACE,
     }
 }
 
@@ -214,7 +223,7 @@ impl Started {
 /// test (`an_undecodable_frame_ends_the_reader`).
 #[test]
 fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
-    let mut started = start(Reader::Listener, "shell-test-ping");
+    let mut started = start(Reader::Listener);
     started.send(&ToListener::Ask(ask(1, ListenerAsk::Ping)));
     let (ping, started) = listeners_next(started, "the ping is answered");
     let ping = ping.expect("an answer before the pipe's end");
@@ -230,11 +239,12 @@ fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
 /// (`docs/design/protocol.md`, change 3).
 #[test]
 fn an_outpost_answers_pings_before_and_after_its_program() {
-    let mut started = start(Reader::Outpost, "shell-test-outpost-ping");
+    let mut started = start(Reader::Outpost);
     let ping = ToUnassignedOutpost::Ping {
         number: request(1),
         deadline: None,
         handled: Handled::NoneYet,
+        trace: TRACE,
     };
     started.send(&ping);
     let answered = |started: &mut Started, of| {
@@ -257,7 +267,7 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
 /// anything (`docs/design/protocol.md`, change 6, sequence 22).
 #[test]
 fn an_outpost_whose_programs_id_names_another_run_ends_program_gone() {
-    let mut started = start(Reader::Outpost, "shell-test-outpost-reused");
+    let mut started = start(Reader::Outpost);
     let another = ProcessRun {
         created: own_run().created.wrapping_sub(1),
         ..own_run()
@@ -287,7 +297,7 @@ fn an_outpost_whose_program_has_exited_ends_program_gone() {
     drop(sort.stdin.take());
     sort.wait().expect("the child ends");
     drop(sort);
-    let mut started = start(Reader::Outpost, "shell-test-outpost-exited");
+    let mut started = start(Reader::Outpost);
     started.send(&assign(run));
     started.send(&ToAssignedOutpost::Ask(ask(1, OutpostAsk::Ping)));
     let (written, end) = started.outpost_ended();
@@ -313,7 +323,7 @@ fn assign(program: ProcessRun) -> ToUnassignedOutpost {
 /// cannot take, ends it `Malformed` (`docs/design/protocol.md`, change 3).
 #[test]
 fn a_request_before_an_outposts_program_ends_it_as_malformed() {
-    let mut started = start(Reader::Outpost, "shell-test-outpost-early");
+    let mut started = start(Reader::Outpost);
     started.send(&ToAssignedOutpost::Ask(ask(1, OutpostAsk::Barrier)));
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::Malformed));
 }
@@ -323,7 +333,7 @@ fn a_request_before_an_outposts_program_ends_it_as_malformed() {
 /// (`docs/design/protocol.md`, change 6).
 #[test]
 fn an_undecodable_frame_ends_the_listener_as_malformed() {
-    let mut started = start(Reader::Listener, "shell-test-malformed");
+    let mut started = start(Reader::Listener);
     let mut frame = Vec::new();
     put_frame(&mut frame, |body| {
         body.extend_from_slice(b"not a message");
@@ -342,10 +352,8 @@ fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
     let folder = TempFolder::new("reader-start-order");
     let recording = ChildRecording::On {
         folder: folder.path().to_owned(),
-        generation: NonZeroU32::MIN,
-        peer: NonZeroU64::MIN,
     };
-    let mut started = start_recording(Reader::Listener, "shell-test-start-order", recording);
+    let mut started = start_recording(Reader::Listener, recording);
     started.send(&ToListener::Ask(ask(1, ListenerAsk::Ping)));
     let (ping, started) = listeners_next(started, "the ping is answered");
     assert!(ping.is_some(), "an answer before the pipe's end");

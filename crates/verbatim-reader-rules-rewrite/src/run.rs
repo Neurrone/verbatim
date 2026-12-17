@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
+use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
@@ -52,6 +52,8 @@ pub struct Opened<E> {
 pub struct Run {
     /// Its request.
     pub number: RequestNumber,
+    /// The trace it is asked for.
+    pub trace: TraceId,
     pub(crate) batch: Arc<Batch>,
     /// What its steps name.
     ids: Vec<Id>,
@@ -82,11 +84,17 @@ pub(crate) enum Owners {
 impl Run {
     /// A batch with every step still to run.
     #[must_use]
-    pub fn new(number: RequestNumber, deadline: Option<Time>, mut batch: Batch) -> Self {
+    pub fn new(
+        number: RequestNumber,
+        deadline: Option<Time>,
+        mut batch: Batch,
+        trace: TraceId,
+    ) -> Self {
         let mut ids = Vec::new();
         batch.names_ids(&mut |named| ids.push(named.id()));
         Self {
             number,
+            trace,
             batch: Arc::new(batch),
             ids,
             deadline,
@@ -100,10 +108,15 @@ impl Run {
     /// The same, reading the owners of the windows its outcomes name: the
     /// listener's, which tells Core of each before the answer that names it.
     #[must_use]
-    pub fn reading_owners(number: RequestNumber, deadline: Option<Time>, batch: Batch) -> Self {
+    pub fn reading_owners(
+        number: RequestNumber,
+        deadline: Option<Time>,
+        batch: Batch,
+        trace: TraceId,
+    ) -> Self {
         Self {
             owners: Owners::Read(Programs::new()),
-            ..Self::new(number, deadline, batch)
+            ..Self::new(number, deadline, batch, trace)
         }
     }
 
@@ -311,6 +324,7 @@ pub(crate) struct Unreached;
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
+    use verbatim_protocol::peer::fixtures::TRACE;
     use verbatim_protocol::peer::{AppFailure, Failure};
 
     use super::{holds, lets_run};
@@ -363,9 +377,9 @@ mod tests {
             }))
         };
         let batch = || Batch::new(vec![focus()], Vec::new()).expect("a well-formed batch");
-        let mut outposts = Run::new(request(1), None, batch());
+        let mut outposts = Run::new(request(1), None, batch(), TRACE);
         assert_eq!(outposts.read_owner(key), Err(ReadsNoOwners));
-        let mut listeners = Run::reading_owners(request(2), None, batch());
+        let mut listeners = Run::reading_owners(request(2), None, batch(), TRACE);
         assert_eq!(listeners.read_owner(key), Ok(()));
     }
 }

@@ -14,7 +14,7 @@ use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, PropertyRead, PropertyReads};
 
 use super::APP;
 use super::events::states_now;
@@ -248,8 +248,8 @@ fn window(class: &str) -> Box<WindowFacts> {
 
 /// The values a UI Automation tell caches of a control's role and whether
 /// it has a text pattern.
-fn cached(role: Role, text_pattern: bool) -> PropertyReads {
-    PropertyReads(vec![
+fn cached(role: Role, text_pattern: bool) -> Cached {
+    let reads = PropertyReads(vec![
         PropertyRead {
             id: PropertyId::Role,
             value: Ok(Some(PropertyValue::Role(role))),
@@ -258,7 +258,8 @@ fn cached(role: Role, text_pattern: bool) -> PropertyReads {
             id: PropertyId::HasTextPattern,
             value: Ok(Some(PropertyValue::Flag(text_pattern))),
         },
-    ])
+    ]);
+    Cached::new(reads).expect("each of its property's kind")
 }
 
 #[test]
@@ -278,7 +279,7 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
         none
     );
     // An MSAA tell caches nothing, and a walk that failed names no window.
-    let nothing = PropertyReads::default();
+    let nothing = Cached::default();
     let msaa = Ok(Some(window("SysTreeView32")));
     assert_eq!(chosen_told(&msaa, &nothing, &rules), Judged::UNREAD);
     assert_eq!(

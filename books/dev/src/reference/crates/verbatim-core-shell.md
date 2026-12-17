@@ -36,9 +36,7 @@ before any thread runs.
   `VERBATIM_LOG_FOLDER`, a missing or malformed value ending the start with
   `StartFailed`'s code; starts the log's writer last
   ([verbatim-process](verbatim-process.md), `log`), so no thread runs
-  while the environment changes; namespaces the speech pipeline's own
-  trace ids by its pid, above Core's trace numbers, which stay below
-  2^32; holds the processes
+  while the environment changes; holds the processes
   `VERBATIM_IGNORE_PIDS` names, through `verbatim-core-shell-logic`'s
   `Ignored::hold` over its recorded process calls
   (`windows::IgnoredProcesses`, `windows::hold_ignored`); reads what the keyboard hook starts with
@@ -92,9 +90,8 @@ before any thread runs.
   the start with `StartFailed`'s code (`shell::Unstarted::ControlPipe`);
   then its devices (`shell::Attached`): speech first, then the keyboard hook,
   telling Core's inbox the hook is installed (`Input::Hooked`, a fact of
-  Core's readiness); then it plays the start sound (`Earcon::Start`)
-  before anything else Core plays or says, at every start, a restart's
-  included; then the reducer, and serves them (`serve_to_end`) until a wait fails, when it
+  Core's readiness); then the reducer, whose first effect is the start sound, at every
+  start, a restart's included, and serves them (`serve_to_end`) until a wait fails, when it
   logs the defect and ends the process with the defect's code, the
   reducer still held, as the panic hook ends it before unwinding: dropped,
   the reducer would drop every live child's open pipe, each logged as a
@@ -182,8 +179,8 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with no kill on
   close (`verbatim_process::launch_kept`), and its log
   file, `listener.log` or `outpost-<generation>.log`, and starts the child
-  with its launch line (`verbatim_process::arguments::rewrite`): the
-  listener's `--ignore-pids`, an outpost's `--classic-uia` from
+  with its launch line (`verbatim_process::arguments::rewrite`): its
+  `--generation`, the listener's `--ignore-pids`, an outpost's `--classic-uia` from
   `uia.remote_operations`. Its one answer is its reply token, which
   carries the reducer's `LaunchTicket` back: `Launched` with the
   resources, or `LaunchFailed` when the token is dropped unanswered, by a
@@ -230,10 +227,14 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   answered `FocusWindowRead`: the desktop window, a ghost with the hung
   window it stands for, a hung window, a program's window with its facts
   and its process, or `Gone`.
-- `Log(traced, decision)`: at the levels of
+- Each effect of one trace's is made under it (`trace_of`,
+  `verbatim_log::under`), so every line its making writes shows it.
+- `Log(trace, decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
-  section 3.4 (`Decision::severity`), with the trace it is about, or
-  none for a decision out of any job's turn.
+  section 3.4 (`Decision::severity`).
+- `Gesture(trace, gesture)`: the key's `input` line.
+- `Play(earcon, trace)`: the sound, or the theme's words for it, through
+  speech's token.
 - `Ready`: logged as information, and the harness's ready event set, when it
   named one.
 - `OutpostEnded`: posted once to the control plane, which writes it to
@@ -250,8 +251,7 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Say(id, key, speech, unsaid)`: stamped `said` on the run's clock as
   the shell applies it, which completes its path (`Unsaid::said`); the
   path goes to the latency ledger, then the utterance is spoken by
-  today's pipeline under Core's own id and its trace number as its trace
-  id (`SpeechManager::say_as`), queued behind what is said, fenced by its
+  today's pipeline under Core's own id and its trace (`SpeechManager::say_as`), queued behind what is said, fenced by its
   key, so that a later key's cut drops it if it arrives after. The three
   speech effects reach the devices as a `speech::SpeechEffect`, a sealed
   record made by one constructor each. `StopAllSpeech`: `SpeechControl::cancel`.
@@ -301,13 +301,16 @@ crossings and calls, blocking work and running other jobs, the reducer
 and the hand to speech), the speech stages from the callbacks; it closes
 with the time from the last key (`LastKey`, which the hook writes and
 the ledger reads as a `SeenKey`) when that key came before the queue.
-Two stamps out of order leave the line out, with a defect. The speech
+Two stamps out of order leave the line out, with a defect, and a device
+clock's time that cannot be placed on the run's leaves it out with a warning.
+Each of the newest 256 traces has one line, its first utterance's. The speech
 frame's event time is the cause's, for a key or a reader's event, as the
 ledger gives it.
 
 An error logged anywhere in Core's process posts `Item::ErrorLogged`
-(`log::on_error`), and Core's thread plays the error sound
-(`Earcon::Error`) through speech's token; the reducer is not stepped.
+(`log::on_error`) with the trace its line was written in, and the reducer
+answers `Input::ErrorLogged` with one `Play` of `Earcon::Error` on that
+trace, or on one of its own, and logs nothing.
 
 `Effect::ShowMenu`, Verbatim+V's, posts the GUI `show` with
 `Placement::CentreOfDesktop`, NVDA's placement; a post the GUI refuses,

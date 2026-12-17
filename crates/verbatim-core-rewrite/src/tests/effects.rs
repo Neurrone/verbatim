@@ -53,8 +53,16 @@ impl Rig {
                 "answer idle after speech".to_owned()
             }
             Effect::ShowMenu => "show menu".to_owned(),
-            Effect::Exit(Leaving::Quit) => "exit with the exit sound".to_owned(),
-            Effect::Exit(Leaving::Replaced) => "exit silently".to_owned(),
+            Effect::Play(sound, trace) => {
+                self.played.push(trace);
+                format!("play {sound:?}")
+            }
+            Effect::Gesture(trace, gesture) => {
+                self.gestures.push((trace, gesture));
+                return None;
+            }
+            Effect::Exit(Leaving::Quit, _) => "exit with the exit sound".to_owned(),
+            Effect::Exit(Leaving::Replaced, _) => "exit silently".to_owned(),
             Effect::OutpostEnded(run, end) => {
                 self.outposts_ended.push((run, end));
                 return None;
@@ -87,6 +95,7 @@ impl Rig {
             }
             Effect::Work(work) => {
                 let number = work.number();
+                self.sent_on.push(work.trace());
                 let work = work.work();
                 let foreground = crate::ShellWork::FocusWindow(crate::StartWindow::Foreground);
                 if let (true, Some(read)) = (*work == foreground, self.in_front.clone()) {
@@ -101,9 +110,9 @@ impl Rig {
                 assert_eq!(self.work, Some(number), "the work begun last");
                 "abandon work".to_owned()
             }
-            Effect::Log(traced, decision) => {
-                self.traces.push(traced);
-                // A list's run, a defect and a missing foreground each go to
+            Effect::Log(trace, decision) => {
+                self.logged.push((trace, decision.clone()));
+                // A chain's link is in `logged` alone. A list's run, a defect and a missing foreground each go to
                 // their own record; every other decision is a line a test reads.
                 if let Decision::Defect(defect) = decision {
                     assert_eq!(self.defects.pop(), Some(defect));
@@ -117,7 +126,7 @@ impl Rig {
                         | Decision::Refocused(_)
                 ) {
                     self.ran.push(decision);
-                } else {
+                } else if !matches!(decision, Decision::Joined(_)) {
                     self.decisions.push(decision);
                 }
                 return None;
@@ -136,6 +145,9 @@ impl Rig {
         judged: Option<WindowHandle>,
     ) -> Option<String> {
         let peer = self.name(to);
+        if let Some(trace) = message.trace() {
+            self.sent_on.push(trace);
+        }
         let side = self.peers.entry(to).or_default();
         let read = match &message {
             ToChild::Listener(ToListener::Cancel(cancel))
@@ -180,6 +192,7 @@ impl Rig {
                 number,
                 deadline,
                 handled,
+                trace,
             }) => {
                 let mut ping = Ask {
                     number,
@@ -188,6 +201,7 @@ impl Rig {
                         handled,
                         ids: BTreeSet::new(),
                     },
+                    trace,
                     ask: (),
                 };
                 return self.ask(to, &peer, &mut ping, |unit| unit, &Asked::Ping, judged);
@@ -337,7 +351,9 @@ impl Rig {
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
-            | Effect::Exit(_)
+            | Effect::Exit(..)
+            | Effect::Play(..)
+            | Effect::Gesture(..)
             | Effect::Log(..)) => panic!("{effect:?} is no effect on a child"),
         }
     }
@@ -405,7 +421,6 @@ pub(super) fn decision(decision: &Decision) -> String {
         }
         Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
         Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
-        Decision::Unusable(property) => format!("unusable {property:?}"),
         Decision::Refused(why) => format!("refused {why:?}"),
         Decision::NoObject(why) => format!("no object {why:?}"),
         Decision::NoForeground(why) => format!("no foreground {why:?}"),
@@ -424,7 +439,8 @@ pub(super) fn decision(decision: &Decision) -> String {
         | Decision::Runs { .. }
         | Decision::Unmade { .. }
         | Decision::Refocused(_)
-        | Decision::Defect(_) => panic!("{decision:?} is a list's run or a defect"),
+        | Decision::Joined(_)
+        | Decision::Defect(_) => panic!("{decision:?} is a list's run, a chain's link or a defect"),
     }
 }
 

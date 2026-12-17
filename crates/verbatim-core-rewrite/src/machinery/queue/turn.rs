@@ -5,8 +5,8 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
-use verbatim_model::KeySeq;
-use verbatim_protocol::cause::{Cause, TraceNumber};
+use verbatim_model::{KeySeq, TraceId};
+use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{Backwards, Spent, Time};
 
 use super::Resume;
@@ -269,6 +269,11 @@ impl Turn {
         self.at.map(|at| WaitPoint { job, at })
     }
 
+    /// Its trace.
+    pub(in crate::machinery) const fn trace(&self) -> TraceId {
+        self.cause.trace()
+    }
+
     /// Its job pauses at `at` while what `pause` runs runs, and goes on
     /// when `resume` is told: the entry leaves the front as the job's poll
     /// ends, which it awaits at once.
@@ -285,12 +290,6 @@ impl Turn {
         };
     }
 }
-
-/// The trace number at which Core's numbers would reach the earcons' trace
-/// ids, which start at Core's process id times 2^32: one Core run's
-/// 2^32nd trace, logged as a defect (`docs/design/logging-latency.md`,
-/// section 4.1).
-pub(super) const TRACE_BOUND: u64 = 1 << 32;
 
 /// What a saying job hands speech with its utterance: its cause, when it
 /// joined the queue and began running, and its figures so far. Only
@@ -340,7 +339,7 @@ impl Unsaid {
 
     /// Its trace.
     #[must_use]
-    pub const fn trace(&self) -> TraceNumber {
+    pub const fn trace(&self) -> TraceId {
         self.cause.trace()
     }
 }

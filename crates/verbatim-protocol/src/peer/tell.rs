@@ -19,12 +19,12 @@ use super::matcher::{WrongKind, of_kind};
 use super::message::{Time, Worked};
 use super::program::ProcessKey;
 use super::properties::UiaProperty;
-use super::read::{PropertyReads, Reading};
+use super::read::{Cached, Reading};
 use super::reference::{ReaderRef, Token, UiaNode};
 use super::window::{TellWindow, WindowFacts};
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
 use verbatim_model::property::PropertyId;
-use verbatim_model::{ThreadId, WindowHandle};
+use verbatim_model::{ThreadId, TraceId, WindowHandle};
 
 pub use held::{Checked, Kept, OutpostTell, TerminalTell, Told, UiaFocusTell, UiaTell};
 
@@ -127,12 +127,13 @@ impl EventThread {
 /// use verbatim_protocol::peer::Time;
 /// use verbatim_model::objects::MsaaIds;
 ///
-/// fn told(ids: MsaaIds) -> WinEventTell {
+/// fn told(ids: MsaaIds, trace: verbatim_model::TraceId) -> WinEventTell {
 ///     WinEventTell {
 ///         event: WinEvent::Focus,
 ///         ids,
 ///         thread: EventThread::NotReported,
 ///         at: Time(0),
+///         trace,
 ///         process: verbatim_model::Pid::of::<4>(),
 ///     }
 /// }
@@ -157,6 +158,8 @@ pub struct WinEventTell {
     pub thread: EventThread,
     /// When the hook received it.
     pub at: Time,
+    /// The trace its event began.
+    pub trace: TraceId,
 }
 
 impl WinEventTell {
@@ -179,7 +182,7 @@ pub struct ReaderUiaFocusTell {
     /// The element.
     pub element: ReaderTold,
     /// The values cached with it.
-    pub cached: PropertyReads,
+    pub cached: Cached,
     /// Its nearest window, with the facts it is judged on: a focus in no
     /// window found is not told, as Core takes none.
     pub window: Box<WindowFacts>,
@@ -189,6 +192,8 @@ pub struct ReaderUiaFocusTell {
     pub process: ProcessKey,
     /// When the reader received it.
     pub at: Time,
+    /// The trace its event began.
+    pub trace: TraceId,
 }
 
 /// A UI Automation event other than a focus, from the listener or an
@@ -200,13 +205,15 @@ pub struct ReaderUiaTell {
     /// The element.
     pub element: ReaderTold,
     /// The values cached with it.
-    pub cached: PropertyReads,
+    pub cached: Cached,
     /// The window it is judged by, with the facts it is judged on.
     pub window: TellWindow,
     /// The program that serves it.
     pub process: ProcessKey,
     /// When the reader received it.
     pub at: Time,
+    /// The trace its event began.
+    pub trace: TraceId,
 }
 
 impl ReaderUiaTell {
@@ -227,6 +234,8 @@ pub struct HungTell {
     pub process: ProcessKey,
     /// When the reader received the event.
     pub at: Time,
+    /// The trace its event began.
+    pub trace: TraceId,
 }
 
 impl HungTell {
@@ -249,13 +258,15 @@ pub struct ReaderTerminalTell {
     /// The terminal's node.
     pub node: ReaderRef<UiaNode>,
     /// The values cached with it.
-    pub cached: PropertyReads,
+    pub cached: Cached,
     /// The window it is judged by.
     pub window: TellWindow,
     /// The program that serves it.
     pub process: ProcessKey,
     /// When the reader received it.
     pub at: Time,
+    /// The trace its event began.
+    pub trace: TraceId,
 }
 
 impl ReaderTerminalTell {
@@ -489,6 +500,7 @@ names_no_ids!(Time, Worked, ElementKey, WinEventTell, UiaEvent);
 
 #[cfg(test)]
 mod tests {
+    use super::super::read::{PropertyRead, PropertyReads};
     use super::event_kinds::UIA_FOCUS_CACHED;
     use super::*;
 
@@ -542,11 +554,43 @@ mod tests {
         let name = UiaProperty::of(PropertyId::Name).unwrap();
         let text = Ok(Some(PropertyValue::Text("Save".to_owned())));
         assert!(PropertyChange::new(name, text).is_ok());
-        let number = Ok(Some(PropertyValue::Number(Number(1.0))));
+        let number = Ok(Some(PropertyValue::Number(Number::finite(1.0).unwrap())));
         assert!(PropertyChange::new(name, number.clone()).is_err());
         assert!(PropertyChange::new(name, Ok(None)).is_ok());
         let wire = serde_json::to_string(&(name, number)).unwrap();
         assert!(serde_json::from_str::<PropertyChange>(&wire).is_err());
+    }
+
+    /// A tell with a cached value of another kind than its property's, or
+    /// with no trace, does not decode, and a change takes its property's
+    /// place among the cached values.
+    #[test]
+    fn a_tell_of_a_wrong_kind_or_no_trace_does_not_decode() {
+        use verbatim_model::property::PropertyValue;
+        let cached = |value| {
+            PropertyReads(vec![PropertyRead {
+                id: PropertyId::Name,
+                value: Ok(Some(value)),
+            }])
+        };
+        let text = |text: &str| PropertyValue::Text(text.to_owned());
+        assert!(Cached::new(cached(PropertyValue::Flag(true))).is_err());
+        let mut tell = super::super::fixtures::focus(3);
+        tell.cached = Cached::new(cached(text("Save"))).unwrap();
+        let wire = serde_json::to_string(&tell).unwrap();
+        assert!(serde_json::from_str::<ReaderUiaFocusTell>(&wire).is_ok());
+        let named = serde_json::to_string(&cached(text("Save"))).unwrap();
+        let flagged = serde_json::to_string(&cached(PropertyValue::Flag(true))).unwrap();
+        let trace = format!(",\"trace\":\"{}\"", tell.trace);
+        for (part, broken) in [(named.as_str(), flagged.as_str()), (trace.as_str(), "")] {
+            assert!(wire.contains(part), "{wire}");
+            let wire = wire.replacen(part, broken, 1);
+            assert!(serde_json::from_str::<ReaderUiaFocusTell>(&wire).is_err());
+        }
+        let name = UiaProperty::of(PropertyId::Name).unwrap();
+        let change = PropertyChange::new(name, Ok(Some(text("Saved")))).unwrap();
+        let after = tell.cached.with(&change);
+        assert_eq!(after, Cached::new(cached(text("Saved"))).unwrap());
     }
 
     /// Each kind the listener tells comes back as that kind from its tell,
@@ -575,14 +619,16 @@ mod tests {
             window: window_of_class(1, "Window"),
             process: run,
             at: Time(0),
+            trace: super::super::fixtures::TRACE,
         });
         assert_eq!((hung.kind(), hung.program()), (EventKind::HungWindow, run));
         let terminal = ReaderOutpostTell::Terminal(ReaderTerminalTell {
             node: sent(4, 1),
-            cached: PropertyReads(Vec::new()),
+            cached: Cached::default(),
             window: Ok(None),
             process: run,
             at: Time(0),
+            trace: super::super::fixtures::TRACE,
         });
         assert_eq!(
             (terminal.kind(), terminal.program()),
@@ -629,6 +675,7 @@ mod tests {
             ids,
             thread: EventThread::NotReported,
             at: Time(0),
+            trace: super::super::fixtures::TRACE,
         };
         assert_eq!(
             tell(WinEvent::NameChange).merge_key(),

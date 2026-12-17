@@ -10,14 +10,17 @@ carry.
 
 ## Identity, nodes and the reducer's contract
 
-- `TraceId`: correlates one observed OS event or keypress with everything
-  it causes, through outpost, reducer, speech queue, synth, and audio.
-  `mint()` allocates process-unique increasing ids; `namespace(pid)`,
-  called once at every process's startup, seeds the counter with the
-  process id in the high 32 bits, so ids minted in Core and in each
-  outpost never collide in the latency ledger. Only the processes that
-  observe events mint; a reducer takes every trace id with the input that
-  caused the work. `from_raw(u64)` gives a fixed id, for tests and samples.
+- `TraceId`: names one event, key or input of Verbatim's own with everything
+  it causes, in every process, by its `Origin`, the process that began it, and
+  its number there. Its `Display` and `FromStr` are its one text form,
+  `listener-1.2:481`, which serde writes too, so one search finds a trace in
+  every log, message and recording. `TraceIds` gives one origin's numbers in
+  turn, on one thread; a reader's callbacks count with the reader rules'
+  `EventTraces`. A reader's `ReaderGeneration` is its Core's generation, then
+  its own, the value of its `--generation`.
+- `property::Number`: a number a property reads as a double, always finite.
+  `Number::finite` is the one parse, which decoding calls too, and `rounded`
+  the whole number said of it.
 - `OutpostId`, `NodeId`, `Issuer`, `Pid`: small identity types. A
   `Pid` is never 0: `Pid::known(id)` is the one parse, `None` for 0, and
   `Pid::of::<7>()` is an id written in the code, where 0 does not compile;

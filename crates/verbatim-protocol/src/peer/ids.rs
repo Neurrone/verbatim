@@ -153,6 +153,8 @@ names_no_ids!(
     verbatim_model::WindowHandle,
     verbatim_model::property::PropertyId,
     super::read::PropertyReads,
+    super::read::Cached,
+    verbatim_model::TraceId,
     super::failure::NoAnswer,
     super::failure::Failure,
     verbatim_model::objects::RuntimeId,

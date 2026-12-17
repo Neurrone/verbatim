@@ -423,13 +423,20 @@ pub trait SynthDriver: Send {
 
 #[cfg(test)]
 mod tests {
+    use std::num::{NonZeroU32, NonZeroU64};
+
+    use verbatim_model::Origin;
+
     use super::*;
+
+    /// The trace of every utterance here: no test reads it.
+    const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
     #[test]
     fn splitting_at_marks_keeps_each_mark_after_the_text_before_it() {
         let sequence = SpeechSequence {
             utterance: UtteranceId(1),
-            trace_id: TraceId::mint(),
+            trace_id: TRACE,
             language: None,
             items: vec![
                 SpeechItem::Text("one".to_owned()),
@@ -457,7 +464,7 @@ mod tests {
     fn text_items_are_joined_by_one_space() {
         let sequence = SpeechSequence {
             utterance: UtteranceId(1),
-            trace_id: TraceId::mint(),
+            trace_id: TRACE,
             language: None,
             items: vec![
                 SpeechItem::Text("one".to_owned()),

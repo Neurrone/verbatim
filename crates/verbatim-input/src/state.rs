@@ -26,8 +26,8 @@ use crate::map::GestureMap;
 use crate::{KeyEvent, ToggleKey};
 
 pub use decision::{
-    Act, DEFAULT_MULTI_PRESS_TIMEOUT, Decision, DecisionConfig, EmittedGesture, HoldPermit,
-    KeyInput, KeySource, KeySpeechEffect, PressReport, RaisedGesture, Verdict,
+    Act, DEFAULT_MULTI_PRESS_TIMEOUT, Decision, DecisionConfig, HoldPermit, KeyInput, KeySource,
+    KeySpeechEffect, PressReport, RaisedGesture, Verdict,
 };
 
 /// Virtual-key code of caps lock.
@@ -245,7 +245,7 @@ impl LoneModifier {
 ///   transitions pass down the hook chain rather than being swallowed, so a
 ///   screen reader hooked behind Verbatim can use the same modifier for the
 ///   chords Verbatim leaves unbound.
-/// - Multi-press counting: each [`EmittedGesture`] carries a `repeat` count.
+/// - Multi-press counting: each [`RaisedGesture`] carries a `repeat` count.
 ///   Pressing the same bound gesture again within `multi_press_timeout` of
 ///   its previous genuine press increments the count (0, 1, 2, and on,
 ///   saturating); a different gesture or the window elapsing resets it to 0.

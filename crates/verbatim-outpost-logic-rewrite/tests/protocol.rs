@@ -673,6 +673,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
     let mut handled = Handled::NoneYet;
     for number in 1..=200 {
         let ping = ToUnassignedOutpost::Ping {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             number: request(number),
             deadline: None,
             handled,
@@ -720,6 +721,7 @@ fn an_outpost_takes_only_what_its_state_can() {
     };
     let asked = || {
         ToAssignedOutpost::Ask(Ask {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             number: request(1),
             deadline: None,
             held: HeldView {
@@ -734,6 +736,7 @@ fn an_outpost_takes_only_what_its_state_can() {
         Err(Untaken(Stage::Unassigned))
     );
     let unassigned = ToUnassignedOutpost::Ping {
+        trace: verbatim_protocol::peer::fixtures::TRACE,
         number: request(2),
         deadline: None,
         handled: Handled::NoneYet,

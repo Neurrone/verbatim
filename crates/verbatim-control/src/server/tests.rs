@@ -132,7 +132,7 @@ fn session_dispatches_requests_and_delivers_a_broadcast_to_a_subscriber() {
     // The session registered itself under connection id 1; broadcast
     // against the registry directly, the same call
     // `ControlServer::broadcast_event` makes.
-    let trace_id = TraceId::mint();
+    let trace_id: TraceId = "core-1:1".parse().expect("a trace id");
     {
         let registry = registry.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = registry.get(&1).expect("connection is registered");
@@ -331,7 +331,7 @@ fn integration_hello_status_subscribe_and_broadcast_over_a_real_pipe() {
         }
     );
 
-    let trace_id = TraceId::mint();
+    let trace_id: TraceId = "core-1:1".parse().expect("a trace id");
     let event = NormalizedEvent::ValueChanged {
         node_id: NodeId::new(1),
         value: Some("hi".to_owned()),

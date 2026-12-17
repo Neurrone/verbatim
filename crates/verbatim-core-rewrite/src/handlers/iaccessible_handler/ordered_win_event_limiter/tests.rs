@@ -3,9 +3,11 @@
 
 use std::rc::Rc;
 
-use verbatim_model::WindowHandle;
+use std::num::{NonZeroU32, NonZeroU64};
+
 use verbatim_model::objects::MsaaIds;
-use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+use verbatim_model::{Origin, TraceId, WindowHandle};
+use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{EventThread, Time, WinEventTell, fixtures};
 
@@ -43,11 +45,9 @@ fn heard_on(
 
 /// Trace `trace`'s cause.
 fn cause(trace: u64) -> Cause {
-    let mut number = TraceNumber::after(None);
-    for _ in 1..trace {
-        number = TraceNumber::after(Some(number));
-    }
-    Cause::new(number, Began::Core(Time(0)), Time(0))
+    let number = NonZeroU64::new(trace).expect("a number");
+    let trace = TraceId::new(Origin::Core(NonZeroU32::MIN), number);
+    Cause::new(trace, Began::Core(Time(0)), Time(0))
 }
 
 /// The traces of `events`, in their order.

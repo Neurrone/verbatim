@@ -96,11 +96,11 @@ impl Link<E, FromListener> for Scripted {
         self.made.push("release");
     }
 
-    fn logged(&mut self, _: &'static str) {
+    fn logged(&mut self, _: Option<verbatim_model::TraceId>, _: &'static str) {
         self.made.push("logged");
     }
 
-    fn defect(&mut self, _: &'static str) {
+    fn defect(&mut self, _: Option<verbatim_model::TraceId>, _: &'static str) {
         self.made.push("defect");
     }
 }
@@ -251,9 +251,9 @@ fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
 fn effects_are_made_in_order_until_a_defect() {
     let mut root = Writing {
         effects: vec![vec![
-            Effect::Log("first"),
+            Effect::Log(None, "first"),
             Effect::Abandon(WorkerId::mint(1)),
-            Effect::Defect("after"),
+            Effect::Defect(None, "after"),
         ]],
         ..Writing::default()
     };
@@ -372,7 +372,7 @@ fn a_failed_send_ends_the_reader_keeping_the_effects_after_it() {
         (Unsent::AfterEnd, ReaderEnd::Defect),
     ] {
         let mut root = Writing {
-            effects: vec![vec![process(), Effect::Log("after")]],
+            effects: vec![vec![process(), Effect::Log(None, "after")]],
             ..Writing::default()
         };
         let mut link = Scripted {

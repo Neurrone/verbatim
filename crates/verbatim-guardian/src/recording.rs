@@ -226,10 +226,10 @@ impl GuardianRecording {
         }
     }
 
-    /// What generation `generation` records and says, read now: the
+    /// What the Core about to start records and says, read now: the
     /// recording process's handle, `ready` and, at `video`,
     /// `video_running`. An exit read for the first time is written.
-    pub fn for_generation(&mut self, generation: NonZeroU32) -> CoreRecording {
+    pub fn for_next_core(&mut self) -> CoreRecording {
         self.read_exit();
         let Self::On {
             folder,
@@ -252,7 +252,6 @@ impl GuardianRecording {
         };
         CoreRecording::On {
             folder: folder.clone(),
-            generation,
             recorded,
         }
     }

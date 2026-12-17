@@ -99,9 +99,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use verbatim_input::map::GestureMap;
-use verbatim_input::state::{DecisionConfig, DecisionMachine, EmittedGesture};
+use verbatim_input::state::{DecisionConfig, DecisionMachine, RaisedGesture};
 use verbatim_model::stroke::Stroke;
-use verbatim_model::{HookForeground, KeySeq, TraceId};
+use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 
 pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
@@ -154,7 +154,7 @@ pub(crate) enum KeyReport {
     /// editing chord.
     Observed {
         /// The gesture.
-        gesture: EmittedGesture,
+        gesture: RaisedGesture,
         /// The key's number.
         key_seq: KeySeq,
         /// Microseconds since the Unix epoch when the hook procedure ran,
@@ -174,7 +174,7 @@ pub(crate) enum KeyReport {
     /// Its release is held back too.
     Held {
         /// The gesture.
-        gesture: EmittedGesture,
+        gesture: RaisedGesture,
         /// The caret key the gesture map gives the gesture.
         key: verbatim_model::CaretKey,
         /// The key's number.
@@ -200,8 +200,6 @@ pub(crate) enum KeyReport {
     /// a modifier or a lock key: the source of a caret key judged by where
     /// the caret landed (`CaretMotion::Other`).
     Passed {
-        /// Minted when the key was observed.
-        trace_id: TraceId,
         /// The key's number.
         key_seq: KeySeq,
         /// As [`KeyReport::Observed`]'s.
@@ -211,8 +209,6 @@ pub(crate) enum KeyReport {
     /// typed key's press (`PressAction::Typed`). A tab is a tab character and Enter a
     /// carriage return; a dead key types nothing until the key after it.
     Typed {
-        /// Minted when the key was observed.
-        trace_id: TraceId,
         /// The key's number.
         key_seq: KeySeq,
         /// The text typed.
@@ -229,8 +225,6 @@ pub(crate) enum KeyReport {
     /// key that completes no observed gesture is also reported
     /// [`KeyReport::Passed`].
     Control {
-        /// Minted when the key was observed.
-        trace_id: TraceId,
         /// The key's number.
         key_seq: KeySeq,
         /// As [`KeyReport::Typed`]'s.
@@ -240,7 +234,7 @@ pub(crate) enum KeyReport {
     /// (its `kb:` gesture), for the reducer to run or announce.
     Gesture {
         /// The gesture.
-        gesture: EmittedGesture,
+        gesture: RaisedGesture,
         /// The key's number.
         key_seq: KeySeq,
         /// As [`KeyReport::Observed`]'s.

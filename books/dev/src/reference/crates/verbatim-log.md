@@ -1,8 +1,8 @@
 # verbatim-log
 
 Verbatim's one way to log, in every process. It is a vocabulary crate held
-to the determinism rule, whose dependencies are `tracing` and `serde`'s
-crates. It holds the
+to the determinism rule, whose dependencies are `tracing`, `serde`'s crates
+and `verbatim-model`, for `TraceId`. It holds the
 calls, the levels a user chooses among, the categories every call names and
 the form of a line; [verbatim-process](verbatim-process.md), `log`, writes
 the lines. What each level is for is in
@@ -20,8 +20,12 @@ log::handled!(Category::Uia, id, ?why, "a property's read failed; it is sent as 
 ```
 
 Fields and messages are written as `tracing`'s are. A call whose line is not
-written does not evaluate its arguments. A field named `trace` is shown in
-the line's brackets.
+written does not evaluate its arguments.
+
+`under(kind, trace, work)` runs `work` inside a `tracing` span that holds
+`trace`, and every line written in it on that thread shows the id in its
+brackets; a line outside any shows `[-]`. `SpanKind` names the kinds of work. No
+call takes a trace as a field, so a line has one way to name it.
 
 | Call | Written from `log_level` | For |
 |---|---|---|

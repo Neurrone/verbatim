@@ -125,7 +125,12 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   failed read stay apart up to Core, which empties a failure only through
   its `or_empty`. A `PropertySet` parses `PropertyReads`, refusing
   (`SetMismatch`) a missing, repeated, unasked or mistyped property, and
-  keeps each field's `Result`.
+  keeps each field's `Result`. The values a tell's event was cached with are a
+  `Cached`, made by `Cached::new` in the reader and as Core decodes the tell,
+  which refuses a value of another kind than its property's.
+- Every tell, `Ask` and `Ping` carries a required `TraceId`
+  ([logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+  section 3.7): the event's, or the asking job's.
 - A tell is one of the listener's `ListenerTell` or an outpost's
   `ReaderOutpostTell`, whose variants are the kinds each tells, so a reader writes only its own kinds (`tell.rs`). A
   `WinEventTell` is the hook's own arguments: its `WinEvent`, whose

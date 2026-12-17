@@ -3,32 +3,28 @@
 //! its children's ends (`docs/design/logging-latency.md`, section 3.4) and
 //! the gestures. A defect of Verbatim's own fails an end-to-end scenario.
 
-use verbatim_core_rewrite::{Decision, Severity, Traced};
+use verbatim_core_rewrite::{Decision, Severity};
 use verbatim_core_shell_logic::ExitRead;
-use verbatim_input::HookedKey;
+use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::run::{ProcessName, ended};
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
-/// Writes `decision` at its severity, with the trace it is about, none for a decision out of any job's turn.
-pub fn decision(traced: Traced, decision: &Decision) {
-    let trace = match traced {
-        Traced::Of(trace) => Some(trace.get()),
-        Traced::OutOfTurn => None,
-    };
+/// Writes `decision` at its severity.
+pub fn decision(decision: &Decision) {
     match decision.severity() {
         Severity::Defect => {
-            log::defect!(Category::Events, trace, ?decision, "Core found a defect");
+            log::defect!(Category::Events, ?decision, "Core found a defect");
         }
         Severity::Warning => {
-            log::warning!(Category::Events, trace, ?decision, "Core decided");
+            log::warning!(Category::Events, ?decision, "Core decided");
         }
-        Severity::Info => log::info!(Category::Processes, trace, ?decision, "Core decided"),
+        Severity::Info => log::info!(Category::Processes, ?decision, "Core decided"),
         Severity::DebugWarning => {
-            log::handled!(Category::Events, trace, ?decision, "Core decided");
+            log::handled!(Category::Events, ?decision, "Core decided");
         }
-        Severity::Debug => log::debug!(Category::Events, trace, ?decision, "Core decided"),
+        Severity::Debug => log::debug!(Category::Events, ?decision, "Core decided"),
     }
 }
 
@@ -85,21 +81,15 @@ pub fn exit_read(name: &ProcessName, read: &ExitRead) {
     }
 }
 
-/// Writes the gesture `key` raised or completed, as NVDA logs one
-/// (`nvda/source/inputCore.py`, `executeGesture`), and nothing for a key
-/// that is none.
-pub fn gesture(key: &HookedKey) {
-    let decision = key.decision();
-    if key.event().pressed
-        && let Some(raised) = decision.emitted().or(decision.observed())
-    {
-        log::io!(
-            Category::Keyboard,
-            repeat = raised.repeat,
-            "input {}",
-            raised.gesture
-        );
-    }
+/// Writes a gesture a key raised or completed, as NVDA logs one
+/// (`nvda/source/inputCore.py`, `executeGesture`).
+pub fn gesture(raised: &RaisedGesture) {
+    log::io!(
+        Category::Keyboard,
+        repeat = raised.repeat,
+        "input {}",
+        raised.gesture
+    );
 }
 
 #[cfg(test)]

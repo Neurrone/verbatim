@@ -11,7 +11,7 @@ use verbatim_input::FromHook;
 use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
 use verbatim_log::{self as log, Category};
-use verbatim_model::Earcon;
+use verbatim_model::{Earcon, TraceId};
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
@@ -51,12 +51,14 @@ pub trait Devices {
     /// unsent keys after it; the keys already in Core's ring are still taken.
     fn stop_keys(&mut self);
 
-    /// Plays `earcon` outside any utterance, as the theme gives it: the
-    /// start sound as Core starts, the error sound for an error logged.
-    fn play(&mut self, earcon: Earcon);
+    /// Plays `earcon` outside any utterance, on `trace`, as the theme gives
+    /// it: the start sound as Core starts, the error sound for an error
+    /// logged.
+    fn play(&mut self, earcon: Earcon, trace: TraceId);
 
-    /// Plays the exit sound and waits until it has been heard, or `until`.
-    fn farewell(&mut self, until: Instant) -> Heard;
+    /// Plays the exit sound on `trace` and waits until it has been heard,
+    /// or `until`.
+    fn farewell(&mut self, trace: TraceId, until: Instant) -> Heard;
 
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
@@ -252,12 +254,12 @@ impl Devices for Attached {
         self.hook.stop();
     }
 
-    fn play(&mut self, earcon: Earcon) {
-        self.speech.play(earcon);
+    fn play(&mut self, earcon: Earcon, trace: TraceId) {
+        self.speech.play(earcon, trace);
     }
 
-    fn farewell(&mut self, until: Instant) -> Heard {
-        self.speech.farewell(until)
+    fn farewell(&mut self, trace: TraceId, until: Instant) -> Heard {
+        self.speech.farewell(trace, until)
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
@@ -322,7 +324,7 @@ impl Devices for Detached {
 
     fn stop_keys(&mut self) {}
 
-    fn play(&mut self, earcon: Earcon) {
+    fn play(&mut self, earcon: Earcon, _: TraceId) {
         log::debug!(
             Category::Speech,
             ?earcon,
@@ -330,7 +332,7 @@ impl Devices for Detached {
         );
     }
 
-    fn farewell(&mut self, _: Instant) -> Heard {
+    fn farewell(&mut self, _: TraceId, _: Instant) -> Heard {
         Heard::Heard
     }
 

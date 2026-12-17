@@ -51,9 +51,7 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
                     (about, subject)
                 }
                 Err(why) => {
-                    cx.with(false, |shared| {
-                        shared.log(Decision::NoForeground(NoObject::Unread(why)));
-                    });
+                    cx.note(Decision::NoForeground(NoObject::Unread(why)));
                     return None;
                 }
             }
@@ -70,30 +68,22 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
             Subject::<CoreRef<PlainWindow>>::plain(window).into(),
         ),
         Ok(FocusWindowRead::Gone) => {
-            cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::Gone));
-            });
+            cx.note(Decision::NoForeground(NoObject::Gone));
             return None;
         }
         Ok(FocusWindowRead::ConsoleHostUnread(_)) => {
-            cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::ConsoleHostUnread));
-            });
+            cx.note(Decision::NoForeground(NoObject::ConsoleHostUnread));
             return None;
         }
         Err(failed) => {
-            cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::Failed(failed)));
-            });
+            cx.note(Decision::NoForeground(NoObject::Failed(failed)));
             return None;
         }
     };
     match cx.ask(about, ReadStep::<()>::of(subject).with_node()).await {
         Ok(found) => Some(found),
         Err(why) => {
-            cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::Unread(why)));
-            });
+            cx.note(Decision::NoForeground(NoObject::Unread(why)));
             None
         }
     }

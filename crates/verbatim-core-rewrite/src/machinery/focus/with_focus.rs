@@ -37,7 +37,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
     let (object, queued, api) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
-            cx.with(false, |shared| shared.log(Decision::NoObject(none)));
+            cx.note(Decision::NoObject(none));
             return Ok(());
         }
     };
@@ -52,7 +52,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             Err(Unforced::NotFocused) => Some(Decision::Refused(Refusal::NotFocused)),
         };
         if let Some(why) = why {
-            cx.with(false, |shared| shared.log(why));
+            cx.note(why);
             return Ok(());
         }
     }
@@ -67,7 +67,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
     match object_with_focus(cx).await {
         Ok((object, queued, _)) => cx.queue_focus(Job::drawn(object.node), queued),
-        Err(none) => cx.with(false, |shared| shared.log(Decision::NoObject(none))),
+        Err(none) => cx.note(Decision::NoObject(none)),
     }
 }
 

@@ -2,9 +2,9 @@
 //! the reducer's own, which the reducer changes as things arrive.
 
 use std::marker::PhantomData;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 
-use verbatim_model::{Backend, ReaderSettings, WindowHandle};
+use verbatim_model::{Backend, Origin, ReaderSettings, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
 
@@ -60,7 +60,12 @@ pub struct Core {
 }
 
 impl Core {
-    pub(crate) fn new(now: Time, timers: Timers, file: &ReaderSettings, own: ProcessRun) -> Self {
+    pub(crate) fn new(
+        now: Time,
+        timers: Timers,
+        file: &ReaderSettings,
+        (own, generation): (ProcessRun, NonZeroU32),
+    ) -> Self {
         Self {
             peers: Peers::default(),
             features: Features::default(),
@@ -70,7 +75,7 @@ impl Core {
             applications: Applications::default(),
             presses: Presses::default(),
             settings: Settings::new(file),
-            queue: Queue::default(),
+            queue: Queue::new(Origin::Core(generation)),
             keys: UnsentKeys::default(),
             links: Links::default(),
             timers,

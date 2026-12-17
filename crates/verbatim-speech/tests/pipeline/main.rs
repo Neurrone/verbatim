@@ -26,13 +26,14 @@ mod marks;
 mod rig;
 mod settings;
 
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, unbounded};
 use verbatim_audio::SpeechLane;
 use verbatim_model::{
-    FocusValidity, NodeId, Role, SegmentContent, SpeechPriority, TraceId, Utterance,
+    FocusValidity, NodeId, Origin, Role, SegmentContent, SpeechPriority, TraceId, Utterance,
     UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 use verbatim_speech::{
@@ -44,6 +45,9 @@ use rig::{
     FORMAT, Recorder, STEP_TIMEOUT, TestStore, capture_manager, control_manager, mixer, queued,
     recv_started, theme_without_sounds, utterance,
 };
+
+/// The trace of every utterance here: no test reads it.
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
 #[test]
 fn next_lane_jumps_ahead_of_queued_and_each_completes_once_played() {
@@ -165,7 +169,7 @@ fn renders_tokens_through_capture_synth() {
     let id = manager.speak(
         &token,
         Utterance {
-            trace_id: TraceId::mint(),
+            trace_id: TRACE,
             priority: SpeechPriority::Queued,
             segments: vec![
                 UtteranceSegment::text("Settings"),
@@ -206,7 +210,7 @@ fn about(text: &str, node: u64) -> Utterance {
 /// waits until it has all played.
 fn play_to_the_end(probe: &mut SpeechLane, ended: &Receiver<UtteranceEnding>, length: Duration) {
     let utterance = UtteranceId(u64::MAX);
-    probe.register(utterance, TraceId::mint(), 0);
+    probe.register(utterance, TRACE, 0);
     let frames =
         usize::try_from(length.as_millis()).unwrap() * FORMAT.sample_rate.get() as usize / 1_000;
     assert!(

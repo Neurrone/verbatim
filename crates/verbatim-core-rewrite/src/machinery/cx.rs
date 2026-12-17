@@ -33,7 +33,7 @@ use super::links::Peer;
 use super::queue::last_focus::QueuedFocus;
 use super::queue::{Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
-use super::reducer::{Effect, Shared, Traced};
+use super::reducer::{Decision, Effect, Shared};
 use super::speech::{Marked, Speech};
 use super::thing::Thing;
 use super::tickets::Ticket;
@@ -137,7 +137,10 @@ impl UnkeptFocus<'_> {
     /// (`IAccessibleHandler/__init__.py` 988 to 994).
     pub fn keep_for(self, slot: FocusSlot) {
         let Self { cx, ticket, of } = self;
-        cx.0.with(true, |shared| shared.keep_for(&of, slot, ticket));
+        cx.0.with_turn(true, |shared, turn| {
+            let trace = turn.borrow().trace();
+            shared.keep_for(trace, &of, slot, ticket);
+        });
     }
 }
 
@@ -216,6 +219,20 @@ impl Cx {
             shared.tell_stack();
         }
         done
+    }
+
+    /// Logs `decision` on the job's trace, as an act of the job's.
+    pub(in crate::machinery) fn log(&self, decision: Decision) {
+        self.with_turn(true, |shared, turn| {
+            shared.log_of(turn.borrow().trace(), decision);
+        });
+    }
+
+    /// Logs `decision` on the job's trace, without acting.
+    pub(in crate::machinery) fn note(&self, decision: Decision) {
+        self.with_turn(false, |shared, turn| {
+            shared.log_of(turn.borrow().trace(), decision);
+        });
     }
 
     /// Waits for what `begin` has the reducer send.
@@ -529,8 +546,8 @@ impl Cx {
         let about = about.into();
         let then = move |outcome| then(outcome).into();
         let ticket = self.with_turn(true, |shared, turn| {
-            let traced = Traced::Of(turn.borrow().cause.trace());
-            shared.call(traced, about, asked.prepare(), then)
+            let trace = turn.borrow().trace();
+            shared.call(trace, about, asked.prepare(), then)
         });
         let cx = Lent(self);
         Unkept { cx, ticket }
@@ -548,8 +565,8 @@ impl Cx {
         let (about, of, asked) = asked.prepare();
         let then = move |outcome| then(outcome).into();
         let ticket = self.with_turn(true, |shared, turn| {
-            let traced = Traced::Of(turn.borrow().cause.trace());
-            shared.call(traced, about, asked, then)
+            let trace = turn.borrow().trace();
+            shared.call(trace, about, asked, then)
         });
         let cx = Lent(self);
         let of = of.commit();
@@ -569,7 +586,10 @@ impl Cx {
         each: impl Fn(OutpostTell) -> J + Send + 'static,
     ) -> Unkept<'_> {
         let each = Box::new(move |tell| Some(each(tell).into()));
-        let ticket = self.with(true, |shared| shared.watch(node, group, each));
+        let ticket = self.with_turn(true, |shared, turn| {
+            let trace = turn.borrow().trace();
+            shared.watch(trace, node, group, each)
+        });
         let cx = Lent(self);
         Unkept { cx, ticket }
     }
@@ -604,14 +624,20 @@ impl Cx {
     /// timer.
     pub fn run_ahead_after<J: Into<Job>>(&mut self, delay: Duration, job: fn() -> J) {
         let job = job().into();
-        self.with(true, |shared| shared.run_ahead_after(delay, job));
+        self.with_turn(true, |shared, turn| {
+            let trace = turn.borrow().trace();
+            shared.run_ahead_after(trace, delay, job);
+        });
     }
 
     /// Queues the job that `job` gives once `delay` has passed. `job` captures
     /// nothing, so the job reads what is true when it runs.
     pub fn queue_after<J: Into<Job>>(&mut self, delay: Duration, job: fn() -> J) -> Unkept<'_> {
         let job = job().into();
-        let ticket = self.with(true, |shared| shared.queue_after(delay, job));
+        let ticket = self.with_turn(true, |shared, turn| {
+            let trace = turn.borrow().trace();
+            shared.queue_after(trace, delay, job)
+        });
         let cx = Lent(self);
         Unkept { cx, ticket }
     }
@@ -627,7 +653,10 @@ impl Cx {
         job: fn() -> J,
     ) -> UnkeptFocus<'_> {
         let job = job().into();
-        let ticket = self.with(true, |shared| shared.queue_after(delay, job));
+        let ticket = self.with_turn(true, |shared, turn| {
+            let trace = turn.borrow().trace();
+            shared.queue_after(trace, delay, job)
+        });
         let cx = Lent(self);
         UnkeptFocus { cx, ticket, of }
     }

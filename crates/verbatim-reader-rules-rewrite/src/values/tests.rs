@@ -300,6 +300,8 @@ fn a_progress_bars_value_is_its_range_as_a_percentage() {
     assert_eq!(bar(r(3.5), r(0.0), r(100.0)), Some(shown("4%")));
     assert_eq!(bar(r(7.0), r(5.0), r(5.0)), Some(shown("7%")));
     assert_eq!(bar(Value::Absent, r(0.0), r(100.0)), Some(shown("busy")));
+    // Only the number to be rounded need be finite.
+    assert_eq!(bar(r(1.0), r(0.0), r(f64::INFINITY)), Some(shown("0%")));
 }
 
 /// A list's shortcut is read only of a list, its role read first in the

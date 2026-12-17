@@ -478,7 +478,9 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::Answer(_)
         | Effect::AnswerAfterSpeech(_)
         | Effect::ShowMenu
-        | Effect::Exit(_)
+        | Effect::Exit(..)
+        | Effect::Play(..)
+        | Effect::Gesture(..)
         | Effect::Log(..) => None,
     });
     assert_eq!(held.collect::<Vec<_>>(), [1, 0]);

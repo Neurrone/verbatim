@@ -133,7 +133,7 @@ fn scripted(timeline: Timeline, end: Duration) -> (SpeechCollector, Script) {
 fn queued(id: u64, text: &str) -> Frame {
     Frame::Speech {
         utterance: UtteranceId(id),
-        trace_id: TraceId::mint(),
+        trace_id: "core-1:1".parse().expect("a trace id"),
         text: text.to_owned(),
         event_observed_at_ms: Some(1_000),
         queued_at_ms: 1_005,
@@ -566,7 +566,7 @@ fn a_connection_that_does_not_end_is_reported() {
 #[test]
 fn a_failure_prints_the_sequences_the_steps_trace_and_the_failed_step_in_full() {
     let timeline = Timeline::new();
-    let stray = TraceId::mint();
+    let stray: TraceId = "listener-1.2:7".parse().expect("a trace id");
     let (mut speech, mut script) = scripted(timeline.clone(), HANG);
     script.feed(vec![
         queued(1, "first"),
@@ -603,7 +603,7 @@ fn a_failure_prints_the_sequences_the_steps_trace_and_the_failed_step_in_full() 
 #[test]
 fn an_utterance_never_queued_is_traced_by_the_steps_newest_utterance_or_by_none() {
     let timeline = Timeline::new();
-    let heard_first = TraceId::mint();
+    let heard_first: TraceId = "listener-1.2:7".parse().expect("a trace id");
     let (mut speech, mut script) = scripted(timeline.clone(), SHORT);
     timeline.push_keys(&["downarrow"]);
     script.feed(vec![

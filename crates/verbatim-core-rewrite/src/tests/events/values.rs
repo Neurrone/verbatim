@@ -5,7 +5,7 @@ use std::any::Any;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, PropertyRead, PropertyReads, ReaderOutpostTell, ReaderUiaTell,
+    AppFailure, Cached, EventKind, PropertyRead, PropertyReads, ReaderOutpostTell, ReaderUiaTell,
     RequestNumber, fixtures,
 };
 
@@ -25,7 +25,7 @@ pub(in crate::tests) fn states_now(rig: &mut Rig, watch: RequestNumber, states: 
     let states = PropertyValue::States(states.iter().copied().collect());
     let changed = fixtures::changed(PropertyId::States, Ok(Some(states)));
     let tell = ReaderUiaTell {
-        cached: PropertyReads::default(),
+        cached: Cached::default(),
         ..fixtures::uia(changed, 7)
     };
     rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Uia(tell))
@@ -75,11 +75,12 @@ fn told_now(
     has_value: Option<bool>,
     (property, value): (PropertyId, PropertyValue),
 ) -> Did {
+    let cached = PropertyReads(vec![PropertyRead {
+        id: PropertyId::HasValuePattern,
+        value: Ok(has_value.map(PropertyValue::Flag)),
+    }]);
     let tell = ReaderUiaTell {
-        cached: PropertyReads(vec![PropertyRead {
-            id: PropertyId::HasValuePattern,
-            value: Ok(has_value.map(PropertyValue::Flag)),
-        }]),
+        cached: Cached::new(cached).expect("of its kind"),
         ..fixtures::uia(fixtures::changed(property, Ok(Some(value))), 7)
     };
     rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Uia(tell))
@@ -119,7 +120,7 @@ fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
             &mut rig,
             watch,
             PropertyId::RangeValue,
-            PropertyValue::Number(Number(range)),
+            PropertyValue::Number(Number::finite(range).expect("finite")),
         );
         let said = [format!("say {value}"), format!("say value Some({value:?})")];
         assert_eq!(told, said);
@@ -141,7 +142,12 @@ fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
     probe::script([says; 3]);
     let medium = PropertyValue::Text("medium".to_owned());
     let mut did = told_now(&mut rig, watch, Some(true), (PropertyId::Value, medium));
-    let range = || (PropertyId::RangeValue, PropertyValue::Number(Number(51.0)));
+    let range = || {
+        (
+            PropertyId::RangeValue,
+            PropertyValue::Number(Number::finite(51.0).expect("finite")),
+        )
+    };
     did.push(told_now(&mut rig, watch, Some(true), range()));
     did.push(told_now(&mut rig, watch, None, range()));
     // The default says the value once, as it changed only then.
@@ -174,6 +180,35 @@ fn a_value_told_as_failed_is_said_as_none() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
+/// A range value that is not a finite number comes as failed, and leaves the
+/// value as it was: nothing is said, as in NVDA, whose `round` raises before
+/// it says anything (`NVDAObjects/UIA/__init__.py` 2370 to 2375), and no
+/// decision is logged.
+#[test]
+fn a_range_value_told_as_failed_says_nothing() {
+    let mut rig = Rig::listening_with(&[APP]);
+    crate::tests::inputs::first(&mut rig);
+    let watch = rig.last(crate::tests::APP);
+    let range = |value| PropertyValue::Number(Number::finite(value).expect("finite"));
+    let told = property_now(&mut rig, watch, PropertyId::RangeValue, range(42.0));
+    assert_eq!(told, ["say 42"]);
+    let cached = PropertyReads(vec![PropertyRead {
+        id: PropertyId::HasValuePattern,
+        value: Ok(Some(PropertyValue::Flag(false))),
+    }]);
+    let failed = fixtures::changed(PropertyId::RangeValue, Err(AppFailure::Unreadable));
+    let tell = ReaderUiaTell {
+        cached: Cached::new(cached).expect("of its kind"),
+        ..fixtures::uia(failed, 7)
+    };
+    let tell = ReaderOutpostTell::Uia(tell);
+    rig.followed_pumped(crate::tests::APP, watch, tell)
+        .nothing();
+    let told = property_now(&mut rig, watch, PropertyId::RangeValue, range(42.0));
+    told.nothing();
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
 /// A hung window and a terminal's change an outpost tells on the focus's
 /// watch are items of that watch, and a hung window the listener tells is
 /// an event of no element; each runs its list and says nothing, as neither
@@ -186,13 +221,15 @@ fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
     crate::tests::inputs::first(&mut rig);
     let watch = rig.last(crate::tests::APP);
     let hung = || HungTell {
+        trace: fixtures::TRACE,
         window: fixtures::window_of_class(1, "Window"),
         process: ProcessKey::Run(fixtures::RUN),
         at: Time(0),
     };
     let terminal = ReaderTerminalTell {
+        trace: fixtures::TRACE,
         node: fixtures::sent(9, 1),
-        cached: PropertyReads::default(),
+        cached: Cached::default(),
         window: Ok(None),
         process: ProcessKey::Run(fixtures::RUN),
         at: Time(0),

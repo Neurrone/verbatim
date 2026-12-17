@@ -37,7 +37,7 @@ Public API:
   continues it and each message is decoded exactly once. The speech
   subscription carries three frames per utterance (decision D17).
   `Speech` is sent when the utterance is queued and carries its
-  `UtteranceId`, the trace id, the rendered text, the observation
+  `UtteranceId`, the trace id as its text, the rendered text, the observation
   timestamp of the triggering event when there is one, and the queue
   time. `SpeechStarted` carries the utterance id and the time its first
   frame played, and is absent for an utterance that never played.

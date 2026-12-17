@@ -12,10 +12,10 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::shell::{
-    Ending, Item, Left, Root, ShellInput, Stop, Undecoded, Waits, exit_code, woken,
+    Ending, Item, Left, Link, Root, ShellInput, Stop, Undecoded, Waits, exit_code, woken,
 };
 
-use super::Shell;
+use super::{Shell, Started};
 use crate::reader::platform::Element;
 use verbatim_recording::recorder::unrecorded;
 
@@ -70,9 +70,15 @@ fn a_passed_due_is_stepped_before_queued_input() {
     let stepped = std::thread::spawn(|| {
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell =
-            Shell::<FromListener>::new((commands, messages), unrecorded(), Runs::Listener)
-                .expect("a shell");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: unrecorded(),
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
         shell
             .process
             .inbox
@@ -99,9 +105,15 @@ fn an_undecodable_frame_ends_the_reader() {
     let (ending, stepped) = std::thread::spawn(|| {
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell =
-            Shell::<FromListener>::new((commands, messages), unrecorded(), Runs::Listener)
-                .expect("a shell");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: unrecorded(),
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
         let mut frame = Vec::new();
         for message in [&b"ok"[..], b"not a message"] {
             put_frame(&mut frame, |body| {
@@ -132,4 +144,34 @@ fn an_undecodable_frame_ends_the_reader() {
     assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
     assert_eq!(stepped, ["due", "message"]);
     assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
+}
+
+/// What the root says of work it dropped, such as an outpost's opening that
+/// failed, shows that work's trace, and shows none where it names none.
+#[test]
+fn a_roots_lines_show_the_trace_it_names() {
+    let trace = verbatim_protocol::peer::fixtures::TRACE;
+    let lines = std::thread::spawn(move || {
+        let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: unrecorded(),
+                origin: trace.origin(),
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        let ((), lines) = verbatim_test_log::logged(|| {
+            shell.logged(Some(trace), "an opening failed");
+            shell.defect(Some(trace), "an opening failed");
+            shell.logged(None, "an answer to nothing");
+        });
+        lines
+    })
+    .join()
+    .expect("the shell's thread");
+    let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
+    assert_eq!(traces, [Some(trace), Some(trace), None]);
 }

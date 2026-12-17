@@ -180,7 +180,7 @@ fn a_wrong_value_names_its_own_type() {
             PropertyValue::Process(crate::Pid::of::<7>()),
             ValueKind::Process,
         ),
-        (PropertyValue::Number(Number(0.5)), ValueKind::Number),
+        (PropertyValue::Number(half()), ValueKind::Number),
     ];
     for (value, found) in others {
         let values = PropertyValues(vec![answer(PropertyId::Name, Some(value))]);
@@ -234,10 +234,36 @@ fn values_travel_as_json_and_back() {
     );
 }
 
+/// The number 0.5.
+fn half() -> Number {
+    Number::finite(0.5).unwrap()
+}
+
+/// A number that is not finite is refused, as a value and as the `null`
+/// JSON writes for it; and a whole number is written as Python writes it.
+#[test]
+fn a_number_is_finite_and_rounds_as_pythons() {
+    for refused in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(Number::finite(refused), None);
+    }
+    assert!(serde_json::from_str::<Number>("null").is_err());
+    assert_eq!(serde_json::to_string(&half()).unwrap(), "0.5");
+    assert_eq!(serde_json::from_str::<Number>("0.5").unwrap(), half());
+    for (number, written) in [
+        (-0.4, "0"),
+        (0.5, "0"),
+        (1.5, "2"),
+        (-2.6, "-3"),
+        (51.0, "51"),
+    ] {
+        assert_eq!(Number::finite(number).unwrap().rounded(), written);
+    }
+}
+
 #[test]
 fn a_number_equals_itself() {
-    assert_eq!(Number(0.5), Number(0.5));
-    assert_ne!(Number(0.5), Number(0.25));
+    assert_eq!(half(), half());
+    assert_ne!(Number::finite(0.5), Number::finite(0.25));
 }
 
 /// A property set names each detail one of whose properties it holds,

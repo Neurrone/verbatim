@@ -7,6 +7,7 @@
 
 use std::fmt::Debug;
 
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
 
 use crate::arena::Names;
@@ -33,6 +34,12 @@ pub trait Role<E: Debug>: Outgoing + Sized {
 
     /// The request a job of its own is for, `None` for one of no request.
     fn request(job: &Self::Job) -> Option<RequestNumber>;
+
+    /// The trace a job of its own is run for.
+    fn trace(job: &Self::Job) -> TraceId;
+
+    /// The trace the job that gave `done` was run for.
+    fn trace_of(done: &Self::Done) -> TraceId;
 
     /// The elements a job of its own is lent.
     fn lent(job: &Self::Job, ids: &Ids<E>) -> Names<E>
@@ -118,6 +125,14 @@ impl<E: Debug> Role<E> for FromListener {
         None
     }
 
+    fn trace(check: &Self::Job) -> TraceId {
+        check.about.trace
+    }
+
+    fn trace_of(checked: &Self::Done) -> TraceId {
+        checked.about.trace
+    }
+
     fn lent(check: &Self::Job, ids: &Ids<E>) -> Names<E>
     where
         E: Clone,
@@ -156,6 +171,16 @@ impl<E: Debug> Role<E> for FromOutpost {
         Some(match job {
             OutpostJob::Open(opening) => opening.number,
         })
+    }
+
+    fn trace(job: &Self::Job) -> TraceId {
+        match job {
+            OutpostJob::Open(opening) => opening.trace,
+        }
+    }
+
+    fn trace_of(opened: &Self::Done) -> TraceId {
+        opened.trace
     }
 
     fn lent(job: &Self::Job, ids: &Ids<E>) -> Names<E>

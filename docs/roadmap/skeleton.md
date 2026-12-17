@@ -27,7 +27,7 @@ Each step comes before what is built on it, and everything that changes what a r
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
 2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
 3. The typed protocol: the focus ancestry as site 1. Done.
-4. Tells and logging: logging's spans, then `Cached` with the one trace id, and `SpeechMark`.
+4. Tells and logging: `SpeechMark`, which ends it; logging's spans, `Cached` and the one trace id are done.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
@@ -88,8 +88,8 @@ Each step comes before what is built on it, and everything that changes what a r
 
 - [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B waits for Dickson, and the control plane answers `Latency` as not yet rebuilt.
  - [x] Logging on `tracing-appender`, with one file for the guardian, Core and the recording process; a run whose logs lost lines or were not closed fails end to end (sections 3.3, 3.4 and 3.6). Built (Claude, 2026-12-17).
- - [ ] The trace in spans (section 3.7).
- - [ ] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7).
+ - [x] The trace in spans (section 3.7). Built (Claude, 2026-12-17).
+ - [x] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7). Built (Claude, 2026-12-17).
  - [ ] The 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 6).
 
 ### Recording and replay

@@ -271,9 +271,10 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         let mut posts = self.posts.iter_mut();
         let Some((slot, post)) = posts.find(|(_, post)| post.worker == worker) else {
             self.abandoned.remove(&worker);
+            let trace = outcome.trace();
             self.effects.push(Effect::End(worker, outcome));
             self.effects
-                .push(Effect::Log("an abandoned worker's answer"));
+                .push(Effect::Log(trace, "an abandoned worker's answer"));
             return None;
         };
         let slot = *slot;
@@ -285,8 +286,9 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
             // A live worker's gate is never dead, so its calls are never
             // refused: its steps still to run fail as its defect.
             Outcome::Abandoned(mut run) => {
+                let trace = Some(run.trace);
                 self.effects
-                    .push(Effect::Defect("a live worker's call was refused"));
+                    .push(Effect::Defect(trace, "a live worker's call was refused"));
                 run.fail_rest(Failure::Defect);
                 Completed::Ran(run)
             }
@@ -349,7 +351,7 @@ impl<E: Debug> Crew<E, FromListener> {
 mod tests {
     use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
     use verbatim_protocol::peer::fixtures::focus_subject;
-    use verbatim_protocol::peer::fixtures::{request, text};
+    use verbatim_protocol::peer::fixtures::{TRACE, request, text};
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
     use super::{Crew, Posted, Slot, WorkerId};
@@ -370,7 +372,7 @@ mod tests {
         };
         let batch =
             Batch::new(vec![Op::Read(BatchStep::boxed(read))], Vec::new()).expect("one step");
-        Run::new(request(number), None, batch)
+        Run::new(request(number), None, batch, TRACE)
     }
 
     fn steps(number: u64) -> Job<String, FromOutpost> {
@@ -483,7 +485,7 @@ mod tests {
         // The abandoned worker ends, its outcome let go with it.
         let late: &Effects = &[
             Effect::End(FIRST, Outcome::Ran(run(3))),
-            Effect::Log("an abandoned worker's answer"),
+            Effect::Log(Some(TRACE), "an abandoned worker's answer"),
         ];
         assert_eq!(dispatched(&mut crew), text(&late));
     }
@@ -505,7 +507,7 @@ mod tests {
         assert_eq!(format!("{ran:?}"), "None");
         let late: &Effects = &[
             Effect::End(FIRST, Outcome::Abandoned(run(3))),
-            Effect::Log("an abandoned worker's answer"),
+            Effect::Log(Some(TRACE), "an abandoned worker's answer"),
         ];
         assert_eq!(dispatched(&mut crew), text(&late));
     }
@@ -523,7 +525,10 @@ mod tests {
             panic!("the run is passed on");
         };
         assert_eq!(format!("{:?}", run.finish()), "[Failed(Defect)]");
-        let defect: &Effects = &[Effect::Defect("a live worker's call was refused")];
+        let defect: &Effects = &[Effect::Defect(
+            Some(TRACE),
+            "a live worker's call was refused",
+        )];
         assert_eq!(dispatched(&mut crew), text(&defect));
     }
 }

@@ -242,6 +242,31 @@ fn a_value_is_the_value_patterns_else_the_range_rounded_and_none_for_explorers_i
     );
 }
 
+/// A range value that is not a finite number is no number to say, so it
+/// fails alone, and the rest of the control is read; a rounded value is
+/// never "-0", as Python's `round` gives an integer.
+#[test]
+fn a_range_value_not_finite_fails_alone_and_a_rounded_one_is_never_minus_zero() {
+    let slider = |range: f64| {
+        let mut script = element(&[
+            (uia::NAME, text("Volume")),
+            (VALUE_VALUE, Value::Absent),
+            (uia::RANGE_VALUE, Value::R8(range)),
+        ]);
+        readings(&mut script, &[PropertyId::Value, PropertyId::Name])
+    };
+    let name = Ok(Some(shown("Volume")));
+    for range in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let failed = Err(AppFailure::Unreadable);
+        assert_eq!(slider(range), [failed.clone(), name.clone()], "{range}");
+        // The range value alone, as an event's cache gives it, too.
+        let mut script = element(&[(uia::RANGE_VALUE, Value::R8(range))]);
+        let alone = readings(&mut script, &[PropertyId::RangeValue]);
+        assert_eq!(alone, [failed], "{range}");
+    }
+    assert_eq!(slider(-0.4), [Ok(Some(shown("0"))), name]);
+}
+
 #[test]
 fn a_description_is_the_first_text_that_is_not_empty() {
     let description = |full: &str, help: &str| {
@@ -328,7 +353,7 @@ fn a_range_value_is_its_double() {
             &[(uia::RANGE_VALUE, Value::R8(5.5))],
             PropertyId::RangeValue
         ),
-        Some(PropertyValue::Number(Number(5.5)))
+        Some(PropertyValue::Number(Number::finite(5.5).unwrap()))
     );
     assert_eq!(
         one(&[(uia::RANGE_VALUE, Value::I4(5))], PropertyId::RangeValue),

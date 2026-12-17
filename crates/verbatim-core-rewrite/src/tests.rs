@@ -38,6 +38,7 @@ mod stale_speech;
 mod startup;
 mod status;
 mod things;
+mod traces;
 
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{ProcessRun, fixtures};

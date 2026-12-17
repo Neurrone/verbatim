@@ -164,7 +164,7 @@ fn outpost_ended() -> Broadcast {
 fn speech(index: u64, text: &str) -> Broadcast {
     Broadcast::speech(
         UtteranceId(index),
-        verbatim_model::TraceId::mint(),
+        "core-1:1".parse().expect("a trace id"),
         text.to_owned(),
         None,
         0,

@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use verbatim_model::{
-    CallerUtteranceId, Message, Phrase, Role, SegmentContent, SpeechMark, State, UtteranceId,
-    UtteranceSegment,
+    CallerUtteranceId, Message, Phrase, Role, SegmentContent, SpeechMark, State, TraceId,
+    UtteranceId, UtteranceSegment,
 };
 use verbatim_protocol::peer::Identity;
 
@@ -238,7 +238,8 @@ pub(crate) enum Announced {
 /// once its subject is no longer current.
 #[derive(Debug)]
 enum Sent {
-    Plain(Marks),
+    /// Its marks' jobs, and the trace it was said on.
+    Plain(Marks, TraceId),
     Focus(AsOf<Focus, Announced>),
 }
 
@@ -261,9 +262,9 @@ impl Utterances {
         next
     }
 
-    /// Awaits the marks of `utterance`.
-    pub(super) fn expect(&mut self, utterance: UtteranceId, marks: Marks) {
-        self.sent.insert(utterance, Sent::Plain(marks));
+    /// Awaits the marks of `utterance`, said on the trace `trace`.
+    pub(super) fn expect(&mut self, utterance: UtteranceId, marks: Marks, trace: TraceId) {
+        self.sent.insert(utterance, Sent::Plain(marks, trace));
     }
 
     /// Keeps which control `utterance` announced, until it ends.
@@ -271,15 +272,15 @@ impl Utterances {
         self.sent.insert(utterance, Sent::Focus(subject));
     }
 
-    /// Takes the next job that is due once speech has reached `mark`. A voice
-    /// can skip a mark with no text before the next one, so every mark up to
+    /// Takes the next job that is due once speech has reached `mark`, with the
+    /// trace its utterance was said on. A voice can skip a mark with no text before the next one, so every mark up to
     /// it is reached, as in NVDA's `_handleIndex` (`speech/manager.py`).
-    pub(super) fn reached(&mut self, utterance: UtteranceId, mark: u32) -> Option<Job> {
-        let Some(Sent::Plain(marks)) = self.sent.get_mut(&utterance) else {
+    pub(super) fn reached(&mut self, utterance: UtteranceId, mark: u32) -> Option<(Job, TraceId)> {
+        let Some(Sent::Plain(marks, trace)) = self.sent.get_mut(&utterance) else {
             return None;
         };
         let due = marks.pop_front_if(|(each, _)| *each <= mark);
-        due.map(|(_, job)| job)
+        due.map(|(_, job)| (job, *trace))
     }
 
     /// Forgets `utterance`, which ended.
@@ -290,7 +291,7 @@ impl Utterances {
     /// Forgets `utterance`, whose marks' ticket was dropped. Only a plain
     /// utterance has marks, so a ticket.
     pub(super) fn unwanted(&mut self, utterance: UtteranceId) {
-        if let Some(Sent::Plain(_)) = self.sent.get(&utterance) {
+        if let Some(Sent::Plain(..)) = self.sent.get(&utterance) {
             self.sent.remove(&utterance);
         }
     }
@@ -303,7 +304,7 @@ impl Utterances {
     ) -> Vec<UtteranceId> {
         let focus = self.sent.iter().filter_map(|(id, sent)| match sent {
             Sent::Focus(subject) => Some((id, subject)),
-            Sent::Plain(_) => None,
+            Sent::Plain(..) => None,
         });
         let expired = focus.filter(|(_, subject)| !current(subject));
         expired.map(|(id, _)| *id).collect()

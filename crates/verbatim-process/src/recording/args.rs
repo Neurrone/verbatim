@@ -8,7 +8,6 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 
 use crate::arguments::quote;
@@ -244,8 +243,6 @@ pub enum CoreRecording {
     On {
         /// The recording's folder.
         folder: PathBuf,
-        /// The guardian's count of the generations it started, from 1.
-        generation: NonZeroU32,
         /// What it records and says.
         recorded: Recorded,
     },
@@ -255,10 +252,6 @@ pub enum CoreRecording {
 pub const RECORDING: &str = "--recording";
 /// Core's and a reader's flag of the recording's folder.
 pub const RECORDING_FOLDER: &str = "--recording-folder";
-/// Core's and a reader's flag of the generation.
-pub const RECORDING_GENERATION: &str = "--recording-generation";
-/// A reader's flag of its launch's peer generation.
-pub const RECORDING_PEER: &str = "--recording-peer";
 
 /// Why recording arguments were refused, naming the flag: a launch's,
 /// given by a user, or those another process handed on.
@@ -292,22 +285,11 @@ fn set_once(
     Ok(())
 }
 
-/// A positive number's value.
-fn count<T: std::str::FromStr>(flag: &str, value: &OsStr) -> Result<T, Refused> {
-    value
-        .to_str()
-        .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
-        .and_then(|text| text.parse().ok())
-        .ok_or_else(|| Refused(format!("{flag} {} is no count from 1", value.display())))
-}
-
 /// The recording's values a child's command line holds.
 #[derive(Default)]
 struct Values {
     recording: Option<OsString>,
     folder: Option<OsString>,
-    generation: Option<OsString>,
-    peer: Option<OsString>,
 }
 
 impl Values {
@@ -321,10 +303,6 @@ impl Values {
                 &mut values.recording
             } else if argument == RECORDING_FOLDER {
                 &mut values.folder
-            } else if argument == RECORDING_GENERATION {
-                &mut values.generation
-            } else if argument == RECORDING_PEER {
-                &mut values.peer
             } else {
                 rest.push(argument);
                 continue;
@@ -342,24 +320,14 @@ impl CoreRecording {
     #[must_use]
     pub fn arguments(&self) -> OsString {
         let mut line = OsString::new();
-        if let Self::On {
-            folder,
-            generation,
-            recorded,
-        } = self
-        {
+        if let Self::On { folder, recorded } = self {
             push(&mut line, RECORDING, OsStr::new(recorded.name()));
             push(&mut line, RECORDING_FOLDER, folder.as_os_str());
-            push(
-                &mut line,
-                RECORDING_GENERATION,
-                OsStr::new(&generation.to_string()),
-            );
         }
         line
     }
 
-    /// Takes the recording's arguments out of Core's `args`, the three
+    /// Takes the recording's arguments out of Core's `args`, the two
     /// together or none, giving the rest.
     ///
     /// # Errors
@@ -371,24 +339,19 @@ impl CoreRecording {
             Values {
                 recording: None,
                 folder: None,
-                generation: None,
-                peer: None,
             } => Self::Off,
             Values {
                 recording: Some(recorded),
                 folder: Some(folder),
-                generation: Some(generation),
-                peer: None,
             } => Self::On {
                 recorded: Recorded::parse(&recorded).ok_or_else(|| {
                     Refused(format!("{RECORDING} {} is not known", recorded.display()))
                 })?,
                 folder: PathBuf::from(folder),
-                generation: count(RECORDING_GENERATION, &generation)?,
             },
             Values { .. } => {
                 return Err(Refused(format!(
-                    "Core takes {RECORDING}, {RECORDING_FOLDER} and {RECORDING_GENERATION} together, and no {RECORDING_PEER}"
+                    "Core takes {RECORDING} and {RECORDING_FOLDER} together"
                 )));
             }
         };
@@ -406,10 +369,6 @@ pub enum ChildRecording {
     On {
         /// The recording's folder.
         folder: PathBuf,
-        /// Its Core generation.
-        generation: NonZeroU32,
-        /// Its launch's peer generation.
-        peer: NonZeroU64,
     },
 }
 
@@ -419,29 +378,17 @@ impl ChildRecording {
     #[must_use]
     pub fn arguments(&self) -> OsString {
         let mut line = OsString::new();
-        if let Self::On {
-            folder,
-            generation,
-            peer,
-        } = self
-        {
+        if let Self::On { folder } = self {
             push(&mut line, RECORDING_FOLDER, folder.as_os_str());
-            push(
-                &mut line,
-                RECORDING_GENERATION,
-                OsStr::new(&generation.to_string()),
-            );
-            push(&mut line, RECORDING_PEER, OsStr::new(&peer.to_string()));
         }
         line
     }
 
-    /// Takes the recording's arguments out of a reader's `args`, the three
-    /// together or none, giving the rest.
+    /// Takes the recording's arguments out of a reader's `args`, giving the rest.
     ///
     /// # Errors
     ///
-    /// A partial or malformed set, which ends the reader as a start
+    /// A malformed one, or Core's own, which ends the reader as a start
     /// failure.
     pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let (values, rest) = Values::take(args)?;
@@ -449,23 +396,15 @@ impl ChildRecording {
             Values {
                 recording: None,
                 folder: None,
-                generation: None,
-                peer: None,
             } => Self::Off,
             Values {
                 recording: None,
                 folder: Some(folder),
-                generation: Some(generation),
-                peer: Some(peer),
             } => Self::On {
                 folder: PathBuf::from(folder),
-                generation: count(RECORDING_GENERATION, &generation)?,
-                peer: count(RECORDING_PEER, &peer)?,
             },
             Values { .. } => {
-                return Err(Refused(format!(
-                    "a reader takes {RECORDING_FOLDER}, {RECORDING_GENERATION} and {RECORDING_PEER} together, and no {RECORDING}"
-                )));
+                return Err(Refused(format!("a reader takes no {RECORDING}")));
             }
         };
         Ok((recording, rest))
@@ -568,62 +507,34 @@ mod tests {
 
     #[test]
     fn core_and_reader_recordings_round_trip_and_refuse_a_partial_set() {
-        let n = |n| NonZeroU32::new(n).unwrap();
         let core = CoreRecording::On {
             folder: PathBuf::from(r"C:\my rec\"),
-            generation: n(2),
             recorded: Recorded::VideoFailed,
         };
         let line = core.arguments();
         assert_eq!(
             line,
-            OsString::from(
-                r#" --recording video-failed --recording-folder "C:\my rec\\" --recording-generation 2"#
-            )
+            OsString::from(r#" --recording video-failed --recording-folder "C:\my rec\\""#)
         );
         let parsed = os(&[
             "--recording",
             "video-failed",
             "--recording-folder",
             r"C:\my rec\",
-            "--recording-generation",
-            "2",
             "--extensions-off",
         ]);
         let (back, rest) = CoreRecording::take(parsed).unwrap();
         assert_eq!(back, core);
         assert_eq!(rest, os(&["--extensions-off"]));
         assert!(CoreRecording::take(os(&["--recording", "video"])).is_err());
-        assert!(
-            CoreRecording::take(os(&[
-                "--recording",
-                "video",
-                "--recording-folder",
-                "x",
-                "--recording-generation",
-                "0"
-            ]))
-            .is_err()
-        );
         let child = ChildRecording::On {
             folder: PathBuf::from(r"C:\r"),
-            generation: n(1),
-            peer: NonZeroU64::new(7).unwrap(),
         };
-        let parsed = os(&[
-            "--pipe-in",
-            "4",
-            "--recording-folder",
-            r"C:\r",
-            "--recording-generation",
-            "1",
-            "--recording-peer",
-            "7",
-        ]);
+        let parsed = os(&["--pipe-in", "4", "--recording-folder", r"C:\r"]);
         let (back, rest) = ChildRecording::take(parsed).unwrap();
         assert_eq!(back, child);
         assert_eq!(rest, os(&["--pipe-in", "4"]));
-        assert!(ChildRecording::take(os(&["--recording-folder", "x"])).is_err());
+        assert!(ChildRecording::take(os(&["--recording-folder"])).is_err());
         assert_eq!(
             ChildRecording::take(os(&[])).unwrap().0,
             ChildRecording::Off

@@ -234,6 +234,7 @@ fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
         number,
         elements: vec![followed(first, 5), followed(second, 6), followed(third, 7)],
         group: FollowGroup::Base,
+        trace: verbatim_protocol::peer::fixtures::TRACE,
     };
     let mut routed = Vec::new();
     let registered = registrar.follow(&mut api, &ReplayMayBlock, following, |of, kind| {
@@ -300,6 +301,7 @@ fn desktop_and_follow(
         number,
         elements: vec![followed(element, 5)],
         group: FollowGroup::Base,
+        trace: verbatim_protocol::peer::fixtures::TRACE,
     };
     let registered = registrar.follow(api, &ReplayMayBlock, following, |_, _| sink());
     assert_eq!(registered.made, Ok(()));

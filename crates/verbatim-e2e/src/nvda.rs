@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{Origin, TraceIds, UtteranceEnding, UtteranceId};
 
 use crate::speech::{FrameSource, RequestSink};
 use crate::timeline::Timeline;
@@ -300,6 +300,8 @@ struct Poller {
     hello_unix_ms: u64,
     /// The id the next speech entry is queued under, counting up from 1.
     next_utterance: u64,
+    /// The traces its utterances are given.
+    traces: TraceIds,
     items: mpsc::Sender<Item>,
     shared: Arc<Mutex<Shared>>,
 }
@@ -363,10 +365,10 @@ impl Poller {
                 self.next_utterance += 1;
                 let queued_at_ms = self.hello_unix_ms.saturating_add(entry.ms);
                 // NVDA's speech carries no trace of Verbatim's: each
-                // utterance gets one of its own, which nothing reads.
+                // utterance is one of its own.
                 let queued = Frame::Speech {
                     utterance,
-                    trace_id: TraceId::mint(),
+                    trace_id: self.traces.next(),
                     text,
                     event_observed_at_ms: None,
                     queued_at_ms,
@@ -514,6 +516,7 @@ fn parts(
         last_seq: 0,
         hello_unix_ms,
         next_utterance: 1,
+        traces: TraceIds::new(Origin::Nvda),
         items: items.clone(),
         shared: Arc::clone(&shared),
     };

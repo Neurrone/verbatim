@@ -60,7 +60,7 @@ use std::time::Instant;
 use crossbeam_channel::{bounded, unbounded};
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PlaybackEvent};
 use verbatim_config::Indication;
-use verbatim_log::{self as log, Category};
+use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechPriority, TraceId, Utterance,
     UtteranceEnding, UtteranceId, UtteranceSegment,
@@ -368,8 +368,8 @@ impl SpeechManager {
     /// since Core names its stale speech itself
     /// ([`SpeechControl::drop_utterances`]), and no say-all sound, since the
     /// rewrite's say-all speaks plain text, which no theme gives a sound;
-    /// its trace id is `trace`, Core's trace number, which its callbacks
-    /// and the speech frames carry.
+    /// its trace id is `trace`, which its callbacks and the speech frames
+    /// carry.
     pub fn say_as(
         &self,
         _token: &SpeakToken,
@@ -444,9 +444,9 @@ impl SpeechManager {
     /// (`Effect::PlayEarcon`): its sound plays now on its own mixer source,
     /// through the token's lane, mixed over any speech and never cancelled
     /// by it, and its words, when the theme speaks it, are queued as
-    /// speech. Non-blocking: a sound that finds the lane full, which only a
+    /// speech on `trace`. Non-blocking: a sound that finds the lane full, which only a
     /// stalled audio thread leaves it, is not heard, and is logged.
-    pub fn play_earcon(&self, token: &mut SpeakToken, earcon: Earcon) {
+    pub fn play_earcon(&self, token: &mut SpeakToken, earcon: Earcon, trace: TraceId) {
         let (sound, words) = self.themes.get().earcon(earcon);
         if let Some((sound, gain)) = sound {
             match token.earcons.play(&sound, gain) {
@@ -460,7 +460,7 @@ impl SpeechManager {
             }
         }
         if let Some(words) = words {
-            self.speak(token, earcon_words(words));
+            self.speak(token, earcon_words(words, trace));
         }
     }
 
@@ -473,7 +473,12 @@ impl SpeechManager {
     /// thread that executes the reducer's effects while another waits; that
     /// thread never waits for the mixer.
     #[must_use]
-    pub fn play_earcon_heard(&self, token: &mut SpeakToken, earcon: Earcon) -> EarconHeard {
+    pub fn play_earcon_heard(
+        &self,
+        token: &mut SpeakToken,
+        earcon: Earcon,
+        trace: TraceId,
+    ) -> EarconHeard {
         let (sound, words) = self.themes.get().earcon(earcon);
         let (ended_tx, ended_rx) = unbounded::<UtteranceId>();
         let mut waiting = Vec::new();
@@ -481,7 +486,7 @@ impl SpeechManager {
             let id = mint_utterance();
             self.waiters.wait_for(id, ended_tx.clone());
             waiting.push(id);
-            match token.earcons.play_to_end(id, TraceId::mint(), &sound, gain) {
+            match token.earcons.play_to_end(id, trace, &sound, gain) {
                 Ok(()) => {
                     self.events
                         .sound_played(Indication::of_earcon(earcon), Instant::now());
@@ -497,7 +502,7 @@ impl SpeechManager {
             let id = mint_utterance();
             self.waiters.wait_for(id, ended_tx);
             waiting.push(id);
-            self.speak_as(id, earcon_words(words));
+            self.speak_as(id, earcon_words(words, trace));
         }
         EarconHeard {
             ended: ended_rx,
@@ -548,10 +553,10 @@ fn mint_utterance() -> UtteranceId {
     UtteranceId(NEXT_UTTERANCE.fetch_add(1, Ordering::Relaxed))
 }
 
-/// The utterance speaking an event's words.
-fn earcon_words(words: String) -> Utterance {
+/// The utterance speaking an event's words, on `trace`.
+fn earcon_words(words: String, trace_id: TraceId) -> Utterance {
     Utterance {
-        trace_id: TraceId::mint(),
+        trace_id,
         priority: SpeechPriority::Queued,
         segments: vec![UtteranceSegment::text(words)],
         source: None,
@@ -585,7 +590,9 @@ fn playback_listener(
             trace_id,
             clocked,
         } => {
-            log::debug!(Category::Speech, %utterance, trace = %trace_id, clocked, "audio_started");
+            log::under(SpanKind::Speech, trace_id, || {
+                log::debug!(Category::Speech, %utterance, clocked, "audio_started");
+            });
             events.audio_started(utterance, trace_id, clocked, now);
         }
         PlaybackEvent::Mark {
@@ -593,7 +600,9 @@ fn playback_listener(
             trace_id,
             mark,
         } => {
-            log::debug!(Category::Speech, %utterance, trace = %trace_id, mark, "mark_reached");
+            log::under(SpanKind::Speech, trace_id, || {
+                log::debug!(Category::Speech, %utterance, mark, "mark_reached");
+            });
             events.mark_reached(utterance, trace_id, IndexMark(mark), now);
         }
         PlaybackEvent::Heard {
@@ -608,17 +617,13 @@ fn playback_listener(
             trace_id,
             ending,
         } => {
-            if let UtteranceEnding::Failed(why) = &ending {
-                log::handled!(
-                    Category::Speech,
-                    %utterance, trace = %trace_id, why, "an utterance failed"
-                );
-            } else {
-                log::debug!(
-                    Category::Speech,
-                    %utterance, trace = %trace_id, ?ending, "utterance_ended"
-                );
-            }
+            log::under(SpanKind::Speech, trace_id, || {
+                if let UtteranceEnding::Failed(why) = &ending {
+                    log::handled!(Category::Speech, %utterance, why, "an utterance failed");
+                } else {
+                    log::debug!(Category::Speech, %utterance, ?ending, "utterance_ended");
+                }
+            });
             events.utterance_ended(utterance, trace_id, &ending, now);
             let _ = inbox::post(&*queue_tx, QueueEvent::Ended(utterance, ending));
         }

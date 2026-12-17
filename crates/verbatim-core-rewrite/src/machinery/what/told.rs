@@ -1,11 +1,9 @@
 //! Making a told event's data.
 
 use verbatim_model::StateSet;
-use verbatim_model::property::{Property, PropertyId, props};
+use verbatim_model::property::{Number, Property, PropertyId, props};
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{
-    AppFailure, EventKind, NoAnswer, PropertyRead, PropertyReads, UiaEvent,
-};
+use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, UiaEvent};
 
 use super::run::{kept_behaviours, reported};
 use super::{
@@ -18,7 +16,6 @@ use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::reducer::Decision;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules};
 
 /// What a tell's kind becomes.
@@ -38,8 +35,7 @@ impl What {
     /// of a control of the focus ancestry updates what the ancestry keeps of it
     /// first. A control outside the ancestry is presented with only the values
     /// its tell carries, and its behaviours are chosen from them and its
-    /// window's class. A carried value Core cannot use is logged and leaves
-    /// what was known.
+    /// window's class.
     pub(crate) fn told(cx: &mut Cx, event: &Event<On>) -> Option<(Judged, Self)> {
         let made = MadeByCore(());
         let on = event.object();
@@ -53,16 +49,13 @@ impl What {
             }
             Becomes::Nothing => return None,
         };
-        let mut told = event.cached().clone();
-        if let Said::Uia(UiaEvent::PropertyChanged(change)) = event.said() {
-            let property = change.property().id();
-            told.0.retain(|answer| answer.id != property);
-            told.0.push(PropertyRead {
-                id: property,
-                value: change.value().clone(),
-            });
-        }
-        let carries = Carries::of(cx, &told);
+        let told = match event.said() {
+            Said::Uia(UiaEvent::PropertyChanged(change)) => event.cached().with(change),
+            Said::Win(_) | Said::UiaFocus | Said::Uia(_) | Said::Terminal | Said::Hung => {
+                event.cached().clone()
+            }
+        };
+        let carries = Carries::of(&told);
         let at = on.ancestry_entry();
         let rules = Rules::loaded();
         let kept = cx.with(true, |shared| {
@@ -99,16 +92,15 @@ fn told_behaviours(cx: &Cx, event: &Event<On>) -> Judged {
 /// base cache request has them (`UIAHandler/__init__.py` 61 to 74 and 548 to
 /// 555), and from the class of its tell's `window`: unread when the tell's
 /// kind caches no role or text pattern, as an MSAA event's caches nothing, or
-/// its window's walk failed. A value Core cannot use is logged as the event's
-/// data is made, and leaves them unread.
-pub(crate) fn chosen_told(window: &TellWindow, told: &PropertyReads, rules: &Rules<'_>) -> Judged {
+/// its window's walk failed.
+pub(crate) fn chosen_told(window: &TellWindow, told: &Cached, rules: &Rules<'_>) -> Judged {
     class_told(window, told).map_or(Judged::UNREAD, |class| {
         Judged::chosen(behaviours::of(&class, rules))
     })
 }
 
 /// What [`chosen_told`] chooses from, `None` when it is unread.
-fn class_told(window: &TellWindow, told: &PropertyReads) -> Option<ClassRead> {
+fn class_told(window: &TellWindow, told: &Cached) -> Option<ClassRead> {
     let window_class = match window {
         Ok(Some(facts)) => facts.window.class.name().map(str::to_owned),
         Ok(None) => None,
@@ -124,14 +116,14 @@ fn class_told(window: &TellWindow, told: &PropertyReads) -> Option<ClassRead> {
     ))
 }
 
-/// Its kind caches no value of the property, or the one cached is of no use.
+/// Its kind caches no value of the property.
 struct Uncached;
 
 /// The value of `P` cached in `told`.
-fn cached<P: Property>(told: &PropertyReads) -> Result<Option<P::Value>, Uncached> {
+fn cached<P: Property>(told: &Cached) -> Result<Option<P::Value>, Uncached> {
     match value::<P>(told) {
-        Ok(announcement::Change::To(value)) => Ok(value),
-        Ok(announcement::Change::Keep) | Err(Unusable(_)) => Err(Uncached),
+        announcement::Change::To(value) => Ok(value),
+        announcement::Change::Keep => Err(Uncached),
     }
 }
 
@@ -291,17 +283,16 @@ struct Carries {
 }
 
 impl Carries {
-    /// What `told` carries, logging each value Core cannot use, which keeps
-    /// what was known of it.
-    fn of(cx: &Cx, told: &PropertyReads) -> Self {
+    /// What `told` carries.
+    fn of(told: &Cached) -> Self {
         // A range value is the value only of a control with no Value
         // pattern, as NVDA's UIA `_get_value` rounds it only when `UIAValue`
         // is not supported (`NVDAObjects/UIA/__init__.py` 2370 to 2375). A
         // control with one, or not known to lack one, keeps what was known:
         // its Value's own change tells the value.
-        let now = match usable(cx, value::<props::Value>(told)) {
+        let now = match value::<props::Value>(told) {
             announcement::Change::Keep => match cached::<props::HasValuePattern>(told) {
-                Ok(Some(false)) => match usable(cx, range_value(told)) {
+                Ok(Some(false)) => match range_value(told) {
                     announcement::Change::To(Some(range)) => announcement::Change::To(Some(range)),
                     announcement::Change::To(None) | announcement::Change::Keep => {
                         announcement::Change::Keep
@@ -312,11 +303,11 @@ impl Carries {
             carried @ announcement::Change::To(_) => carried,
         };
         Self {
-            name: usable(cx, value::<props::Name>(told)),
-            role: usable(cx, value::<props::Role>(told)),
+            name: value::<props::Name>(told),
+            role: value::<props::Role>(told),
             value: now,
-            states: usable(cx, value::<props::States>(told)),
-            description: usable(cx, value::<props::Description>(told)),
+            states: value::<props::States>(told),
+            description: value::<props::Description>(told),
         }
     }
 
@@ -348,50 +339,20 @@ fn carried<T: Clone>(
     }
 }
 
-/// `carried`, or for a value Core cannot use, logged, what was known.
-fn usable<T>(
-    cx: &Cx,
-    carried: Result<announcement::Change<T>, Unusable>,
-) -> announcement::Change<T> {
-    carried.unwrap_or_else(|Unusable(property)| {
-        cx.log(Decision::Unusable(property));
-        announcement::Change::Keep
-    })
-}
-
-/// A carried value of this property Core cannot use: of another type, or a
-/// range value that is not a finite number.
-struct Unusable(PropertyId);
-
 /// What `told` carries for `P`: `Keep` when it carries none, and `To(None)`
-/// when the control has none.
-fn value<P: Property>(
-    told: &PropertyReads,
-) -> Result<announcement::Change<Option<P::Value>>, Unusable> {
+/// when the control has none or its read failed.
+fn value<P: Property>(told: &Cached) -> announcement::Change<Option<P::Value>> {
     let Some(answer) = told.answer(P::ID) else {
-        return Ok(announcement::Change::Keep);
+        return announcement::Change::Keep;
     };
-    match answer.value.clone().or_empty() {
-        Some(value) => P::take(value)
-            .map(|value| announcement::Change::To(Some(value)))
-            .ok_or(Unusable(P::ID)),
-        None => Ok(announcement::Change::To(None)),
-    }
+    // `Cached` holds each value as its property's kind, so it is taken.
+    announcement::Change::To(answer.value.clone().or_empty().and_then(P::take))
 }
 
-/// The value a carried range value stands for: rounded half to even and
-/// written as a whole number, as Python's `f"{round(x)}"` writes it.
-fn range_value(told: &PropertyReads) -> Result<announcement::Change<Option<String>>, Unusable> {
-    Ok(match value::<props::RangeValue>(told)? {
-        announcement::Change::To(Some(range)) => {
-            let rounded = range.0.round_ties_even();
-            if !rounded.is_finite() {
-                return Err(Unusable(PropertyId::RangeValue));
-            }
-            // Adding zero writes a negative zero as "0", as Python does.
-            announcement::Change::To(Some(format!("{}", rounded + 0.0)))
-        }
-        announcement::Change::To(None) => announcement::Change::To(None),
+/// The value a carried range value stands for, as NVDA writes it.
+fn range_value(told: &Cached) -> announcement::Change<Option<String>> {
+    match value::<props::RangeValue>(told) {
+        announcement::Change::To(range) => announcement::Change::To(range.map(Number::rounded)),
         announcement::Change::Keep => announcement::Change::Keep,
-    })
+    }
 }

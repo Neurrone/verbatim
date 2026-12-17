@@ -110,7 +110,10 @@ impl ThemeHost for FakeHost {
     fn speak(&self, utterance: Utterance) {
         self.spoken.lock().unwrap().push(utterance);
     }
-    fn play_earcon(&self, earcon: Earcon) {
+    fn begin_trace(&self) -> TraceId {
+        "core-1:1".parse().expect("a trace id")
+    }
+    fn play_earcon(&self, earcon: Earcon, _: TraceId) {
         self.events.lock().unwrap().push(earcon);
     }
 }

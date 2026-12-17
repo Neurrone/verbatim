@@ -53,6 +53,11 @@ fn taken(events: &ToCoreEvents<Heard>) -> Vec<String> {
     std::mem::take(&mut *events.sink.0.lock().expect("unpoisoned"))
 }
 
+/// The trace Core numbers `number`.
+fn trace(number: u64) -> TraceId {
+    format!("core-1:{number}").parse().expect("a trace id")
+}
+
 /// Core's first utterance.
 const CORES: UtteranceId = CallerUtteranceId::FIRST.id();
 
@@ -62,8 +67,8 @@ fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
     let before = verbatim_live::core_shell::door::run::now_us();
     let now = Instant::now();
     let after = verbatim_live::core_shell::door::run::now_us();
-    events.mark_reached(CORES, TraceId::mint(), IndexMark(3), now);
-    events.utterance_ended(CORES, TraceId::mint(), &UtteranceEnding::Completed, now);
+    events.mark_reached(CORES, trace(1), IndexMark(3), now);
+    events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
     let mut told = taken(&events);
     // The mark is stamped with the callback's own time, on the run's clock,
     // within a microsecond and the gap between `at_us`'s two readings.
@@ -94,7 +99,7 @@ fn speech_is_reported_to_the_plane() {
     let events = told();
     let now = Instant::now();
     let own = UtteranceId::PIPELINE_FIRST;
-    let trace = TraceId::mint();
+    let trace = trace(1);
     events.utterance_queued(own, trace, "hello", now);
     events.audio_started(own, trace, false, now);
     let reported = taken(&events);
@@ -114,19 +119,17 @@ fn speech_is_reported_to_the_plane() {
 /// milliseconds on the run's clock, which the ledger read from its path.
 #[test]
 fn cores_speech_frame_carries_its_keys_time() {
-    use std::num::NonZeroU64;
     use verbatim_core_rewrite::Unsaid;
-    use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+    use verbatim_protocol::cause::{Began, Cause};
     use verbatim_protocol::peer::Time;
 
     let events = told();
-    let number = TraceNumber::fixture(NonZeroU64::new(17).expect("a trace"));
-    let cause = Cause::new(number, Began::Key(Time(5_000_000)), Time(5_000_100));
+    let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let asks = (0, 0, (0, 0, 0));
     let path =
         Unsaid::fixture(cause, (Time(5_000_100), Time(5_000_100)), asks).said(Time(5_000_200));
     events.ledger.said(CORES, path);
-    let trace = TraceId::from_raw(17);
+    let trace = trace(17);
     events.utterance_queued(CORES, trace, "hello", Instant::now());
     let reported = taken(&events);
     let reported: Vec<_> = reported.iter().map(|frame| strip_times(frame)).collect();
@@ -166,8 +169,8 @@ fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
     let events = told();
     let now = Instant::now();
     let own = UtteranceId::PIPELINE_FIRST;
-    events.mark_reached(own, TraceId::mint(), IndexMark(3), now);
-    events.utterance_ended(own, TraceId::mint(), &UtteranceEnding::Completed, now);
+    events.mark_reached(own, trace(1), IndexMark(3), now);
+    events.utterance_ended(own, trace(1), &UtteranceEnding::Completed, now);
     assert_eq!(
         taken(&events),
         ["frame SpeechEnded { utterance: UtteranceId(9223372036854775808), ending: Completed }"]
@@ -181,7 +184,7 @@ fn a_mark_core_never_numbers_is_not_told() {
     let events = told();
     let beyond = IndexMark(u64::from(u32::MAX) + 1);
     let defects = crate::tests::defects_logged(|| {
-        events.mark_reached(CORES, TraceId::mint(), beyond, Instant::now());
+        events.mark_reached(CORES, trace(1), beyond, Instant::now());
     });
     assert_eq!(defects, 1);
     assert_eq!(taken(&events), [""; 0]);
@@ -250,11 +253,11 @@ fn an_utterances_progress_is_written_as_speech_lines() {
     events.recorder = memory.recorder;
     let now = Instant::now();
     let next = UtteranceId(CORES.0 + 1);
-    events.utterance_queued(CORES, TraceId::mint(), "hello", now);
-    events.audio_started(CORES, TraceId::mint(), true, now);
-    events.mark_reached(CORES, TraceId::mint(), IndexMark(3), now);
-    events.utterance_ended(CORES, TraceId::mint(), &UtteranceEnding::Completed, now);
-    events.utterance_ended(next, TraceId::mint(), &UtteranceEnding::Cancelled, now);
+    events.utterance_queued(CORES, trace(1), "hello", now);
+    events.audio_started(CORES, trace(1), true, now);
+    events.mark_reached(CORES, trace(1), IndexMark(3), now);
+    events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
+    events.utterance_ended(next, trace(1), &UtteranceEnding::Cancelled, now);
     let written: Vec<(&str, serde_json::Value)> = memory
         .written()
         .expect("a log")

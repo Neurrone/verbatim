@@ -117,7 +117,7 @@ impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {
             // shell's defect.
             ShellInput::Due => return Err(ReaderEnd::Defect),
             ShellInput::Completed(worker, outcome, figures) => {
-                Input::Completed(worker, outcome, figures)
+                Input::Completed(worker, *outcome, figures)
             }
             ShellInput::Answered(registered) => Input::Registered(registered),
             ShellInput::Delivered(FollowHeard {

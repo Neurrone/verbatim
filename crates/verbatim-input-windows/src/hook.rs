@@ -28,7 +28,7 @@ use verbatim_input::state::{
 };
 use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
-use verbatim_model::{HookForeground, KeySeq, TraceId};
+use verbatim_model::{HookForeground, KeySeq};
 
 use crate::typed::Typed;
 use crate::{Effects, ForegroundView, KeyPorts, KeyReport, typed};
@@ -258,7 +258,6 @@ fn report_passed(
     if !state.ports.takes_typing() {
         return;
     }
-    let trace_id = TraceId::mint();
     let deferred: Vec<(u16, bool)> = state.machine.deferred_transitions().collect();
     let front = state.front;
     let typed = state.typing.translate(
@@ -268,7 +267,6 @@ fn report_passed(
     );
     if let Some(Typed::Text(text)) = typed {
         state.ports.report(KeyReport::Typed {
-            trace_id,
             key_seq,
             text,
             pressed_at_us,
@@ -277,7 +275,6 @@ fn report_passed(
     }
     if typing == PressReport::TranslatedOrPassed {
         state.ports.report(KeyReport::Passed {
-            trace_id,
             key_seq,
             pressed_at_us,
         });
@@ -285,7 +282,6 @@ fn report_passed(
     // A control character ends the word after what else the key did.
     if typed == Some(Typed::Control) {
         state.ports.report(KeyReport::Control {
-            trace_id: TraceId::mint(),
             key_seq,
             pressed_at_us,
         });
@@ -358,8 +354,7 @@ fn report_deferred(state: &mut HookState, stroke: Option<Stroke>, pressed: bool)
 /// its new state to be announced, as NVDA announces it.
 fn report_toggle(state: &mut HookState, toggle: verbatim_input::ToggleKey, key_seq: KeySeq) {
     state.ports.report(KeyReport::Gesture {
-        gesture: verbatim_input::state::EmittedGesture {
-            trace_id: TraceId::mint(),
+        gesture: verbatim_input::state::RaisedGesture {
             gesture: toggle.gesture(),
             repeat: 0,
         },
@@ -478,7 +473,7 @@ fn decide_reading(
         Act::Swallowed => {}
         Act::Gesture { gesture, mask } => {
             state.ports.report(KeyReport::Gesture {
-                gesture: gesture.stamped(TraceId::mint()),
+                gesture,
                 key_seq,
                 pressed_at_us: unix_us(),
             });
@@ -489,7 +484,7 @@ fn decide_reading(
             key,
             place,
         } => state.ports.report(KeyReport::Held {
-            gesture: gesture.stamped(TraceId::mint()),
+            gesture,
             key,
             key_seq,
             pressed_at_us: unix_us(),
@@ -503,7 +498,7 @@ fn decide_reading(
         } => {
             if let Some(observed) = observed {
                 state.ports.report(KeyReport::Observed {
-                    gesture: observed.stamped(TraceId::mint()),
+                    gesture: observed,
                     key_seq,
                     pressed_at_us: unix_us(),
                 });

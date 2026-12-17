@@ -14,12 +14,17 @@ use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, Program, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_core_rewrite::{
-    ControlInput, Effect, HarnessNumber, Idleness, Input, Leaving, Reducer, Wake,
+    ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Leaving, Reducer,
+    ToChild, Wake,
 };
+use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::launch::OutpostOptions;
-use verbatim_model::{Pid, ReaderSettings, WindowHandle};
+use verbatim_model::{Earcon, GestureId, Pid, ReaderSettings, TraceId, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{ProcessRun, Time};
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
 use crate::harness::{Fault, ReadyEvent};
@@ -94,6 +99,7 @@ fn start_with<D: Devices>(
         &std::env::temp_dir(),
         OutpostOptions::default(),
         Vec::new(),
+        std::num::NonZeroU32::MIN,
         verbatim_live::core_shell::door::launch::CoreRecording::Off,
     );
     let control = (pipe, ReadyEvent::Unnamed);
@@ -121,7 +127,12 @@ fn reducer<D: Devices>(shell: &mut CoreShell<NoWindows, D>) -> Reducer {
         pid: Pid::known(std::process::id()).expect("this process"),
         created: 1,
     };
-    Reducer::new(shell.now(), &ReaderSettings::default(), own)
+    Reducer::new(
+        shell.now(),
+        &ReaderSettings::default(),
+        own,
+        std::num::NonZeroU32::MIN,
+    )
 }
 
 /// What Core's thread takes from its next wake, which must come by the
@@ -356,11 +367,11 @@ impl Devices for Noting {
         self.note("stop keys".to_owned());
     }
 
-    fn play(&mut self, earcon: verbatim_model::Earcon) {
-        self.note(format!("play {earcon:?}"));
+    fn play(&mut self, earcon: Earcon, trace: TraceId) {
+        self.note(format!("play {earcon:?} {trace}"));
     }
 
-    fn farewell(&mut self, _: std::time::Instant) -> crate::shell::Heard {
+    fn farewell(&mut self, _: TraceId, _: std::time::Instant) -> crate::shell::Heard {
         self.note("farewell".to_owned());
         crate::shell::Heard::Heard
     }
@@ -390,17 +401,65 @@ fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
 }
 
 /// An error logged in Core's process, posted to Core's thread as the log's
-/// hook posts it, plays the error sound there and steps nothing.
+/// hook posts it, is an input of its line's trace, and the reducer's one
+/// effect for it plays the error sound there on that trace.
 #[test]
 fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     let (mut shell, _pipe, noted) = noted_shell();
-    let reducer = reducer(&mut shell);
+    let mut reducer = reducer(&mut shell);
+    let line = Some("listener-1.1:7".parse().expect("a trace id"));
     shell
         .inbox
-        .send(Item::ErrorLogged)
+        .send(Item::ErrorLogged { line })
         .expect("Core's inbox takes it");
-    assert!(taken(&mut shell, &reducer).is_empty());
-    assert_eq!(*noted.lock().expect("noted"), ["play Error"]);
+    let mut inputs = taken(&mut shell, &reducer);
+    let now = shell.now();
+    let effects = reducer.step(inputs.remove(0), now);
+    assert!(inputs.is_empty(), "{inputs:?}");
+    let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
+    for effect in effects.into_iter().filter(plays) {
+        let Ok(()) = shell.apply(effect, &mut Vec::new());
+    }
+    assert_eq!(*noted.lock().expect("noted"), ["play Error listener-1.1:7"]);
+}
+
+/// What the shell writes as it makes an effect shows the effect's trace: a
+/// decision, a gesture, and an ask to a child with no open pipe.
+#[test]
+fn a_line_written_making_an_effect_shows_its_trace() {
+    let (mut shell, _pipe) = shell();
+    let trace: TraceId = "listener-1.1:7".parse().expect("a trace id");
+    let generation = PeerGeneration(request(1));
+    let open = LaunchTicket::fixture(generation).launched(|_| {});
+    let ask = ToChild::Listener(ToListener::Ask(Ask {
+        number: request(5),
+        held: HeldView {
+            handled: Handled::NoneYet,
+            ids: std::collections::BTreeSet::new(),
+        },
+        deadline: None,
+        trace,
+        ask: ListenerAsk::Ping,
+    }));
+    let mut effects = vec![
+        Effect::Log(Some(trace), Decision::DialogTextTooLong),
+        Effect::Gesture(
+            Some(trace),
+            RaisedGesture {
+                gesture: GestureId::parse("kb:leftarrow").expect("a gesture"),
+                repeat: 0,
+            },
+        ),
+    ];
+    open.send(&mut effects, ask, None);
+    for effect in effects {
+        let ((), lines) = logged(|| {
+            let Ok(()) = shell.apply(effect, &mut Vec::new());
+        });
+        let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
+        assert_eq!(traces, [Some(trace)], "{lines:?}");
+    }
+    let _ = open.close();
 }
 
 /// `OpenMenu` is taken between turns, stepping nothing: the menu is asked
@@ -536,7 +595,9 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Stop(Stop::Replaced),
         Item::Control(crate::control::Control::Quit),
         Item::Quit,
-        Item::ErrorLogged,
+        Item::ErrorLogged {
+            line: Some("listener-1.1:7".parse().expect("a trace id")),
+        },
     ];
     for item in items {
         let written = serde_json::to_string(&item).unwrap();

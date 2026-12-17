@@ -29,7 +29,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use verbatim_audio::{AudioTap, ClockReading, DeviceFormat, PlaybackEvent, WavRecorder};
-use verbatim_model::{TraceId, UtteranceEnding};
+use verbatim_model::UtteranceEnding;
 
 use rig::{
     Harness, ManualDevice, PCM, SPOKEN, WAIT, ended, harness, harness_on, harness_recorded,
@@ -185,13 +185,13 @@ fn an_utterance_registered_under_a_generation_before_a_cancel_ends_cancelled_unh
     let mut harness = harness();
     harness.control.cancel();
     harness.control.cancel();
-    let late = TraceId::mint();
+    let late = rig::trace(1);
     harness.lane.register(utterance(1), late, 1);
     let _ = harness.write(1, 20);
     harness.lane.finish(utterance(1));
     assert_eq!(harness.next(), ended(1, late, UtteranceEnding::Cancelled));
 
-    let spared = TraceId::mint();
+    let spared = rig::trace(2);
     harness.lane.register(utterance(2), spared, 2);
     assert!(harness.write(2, 10).is_continue());
     harness.lane.finish(utterance(2));
@@ -283,7 +283,7 @@ fn a_failure_on_a_later_source_rewinds_an_earlier_one() {
     harness.device.settle();
     assert_eq!(harness.device.written(), [SPOKEN; 10]);
 
-    harness.probe.register(utterance(900), TraceId::mint(), 0);
+    harness.probe.register(utterance(900), rig::trace(900), 0);
     harness
         .probe
         .fail(utterance(900), "synthesis failed".to_owned());
@@ -302,7 +302,7 @@ fn a_failure_on_a_later_source_rewinds_an_earlier_one() {
 #[test]
 fn a_failure_on_an_earlier_source_rewinds_a_later_one() {
     let mut harness = harness();
-    harness.probe.register(utterance(900), TraceId::mint(), 0);
+    harness.probe.register(utterance(900), rig::trace(900), 0);
     assert!(
         harness
             .probe

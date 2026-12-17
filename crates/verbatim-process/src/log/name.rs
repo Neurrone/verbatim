@@ -2,10 +2,6 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 
-/// The flag naming the process in the log, which the guardian gives Core
-/// and Core gives an outpost: neither knows its own generation otherwise.
-pub const LOG_NAME: &str = "--log-name";
-
 /// A process's name, which each line of its log holds and its log file is
 /// named by: one word of letters, digits, `-`, `_` and `.`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,13 +46,6 @@ impl ProcessName {
             .chars()
             .map(|character| if named(character) { character } else { '_' });
         Self("synth-".chars().chain(id).collect())
-    }
-
-    /// The name `text` is, as [`LOG_NAME`] gives it; none for text that is
-    /// no name.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        (!text.is_empty() && text.chars().all(named)).then(|| Self(text.to_owned()))
     }
 
     /// The name.

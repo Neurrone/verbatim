@@ -1,15 +1,19 @@
 //! A focus whose read or walk fails, or that is not accepted.
 
-use verbatim_model::property::PropertyId;
+use verbatim_model::Role;
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{ListenerTell, Outcome, ReaderChecked, fixtures};
+use verbatim_protocol::peer::{
+    AppFailure, Cached, ListenerTell, Outcome, PropertyRead, ReaderChecked, fixtures,
+};
 
 use super::{gained, held, stops_at};
 use crate::Peer;
 use crate::tests::APP;
 use crate::tests::inputs::{
-    TIMED_OUT, control, finds, first, focus_tell, focuses, hears, ids, reacted,
+    TIMED_OUT, answered, control, control_of, finds, first, focus_tell, focuses, has, hears,
+    identified, ids, reacted, walk,
 };
 use crate::tests::rig::{Did, Rig};
 
@@ -166,22 +170,15 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
     }
 }
 
-/// A tell whose cached caret value has the wrong kind broke the
-/// listener's rule: the focus is dropped, a defect, not judged as if the
-/// value were absent.
+/// A tell that lacks the values its kind caches broke the listener's rule:
+/// the focus is dropped, a defect. One of the wrong kind never decodes.
 #[test]
-fn a_focus_whose_cached_class_name_has_the_wrong_kind_is_dropped() {
+fn a_focus_whose_tell_caches_no_class_name_is_dropped() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let before = held(&mut rig);
     let mut tell = crate::tests::inputs::focus_of(4, 1, None);
-    let class = tell
-        .cached
-        .0
-        .iter_mut()
-        .find(|read| read.id == PropertyId::ClassName);
-    class.expect("a focus's tell caches its class name").value =
-        Ok(Some(verbatim_model::property::PropertyValue::Flag(true)));
+    tell.cached = Cached::default();
     rig.defects.push(crate::Defect::Uncached);
     assert_eq!(rig.heard(ListenerTell::UiaFocus(tell)), [""; 0]);
     assert_eq!(held(&mut rig), before);
@@ -240,4 +237,34 @@ fn a_walk_that_read_no_ancestry_commits_by_its_failure() {
         assert_eq!(held(&mut rig).ancestry, before.ancestry);
         assert_eq!(rig.decided(), logged);
     }
+}
+
+/// A slider whose value is not a finite number, which its reader answers as
+/// failed, is said without its value, where NVDA's `round` raises and NVDA
+/// says nothing of it (`docs/parity/focus-announcement.md`).
+#[test]
+fn a_focused_slider_whose_value_failed_is_said_without_it() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let failed = PropertyRead {
+        id: PropertyId::Value,
+        value: Err(AppFailure::Unreadable),
+    };
+    let role = has(PropertyId::Role, PropertyValue::Role(Role::Slider));
+    let read = identified(1, 1, control_of(1, [role, failed]));
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let steps = vec![
+        StepOutcome::Done(Done::Read(read)),
+        StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
+    ];
+    let answer = answered(steps);
+    assert_eq!(rig.answer(Peer::Listener, answer), ["ask 40 Read"]);
+    let did = finds(&mut rig, 1, 1);
+    let expected = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c1 Slider",
+    ];
+    assert_eq!(did, expected);
+    assert_eq!(rig.decided(), [""; 0]);
 }

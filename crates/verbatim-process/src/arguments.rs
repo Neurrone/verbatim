@@ -79,8 +79,9 @@ impl Default for OutpostOptions {
 /// The flag a listener's arguments begin with.
 pub const LISTENER_ARG: &str = "--listener";
 
-/// The flag of a listener's generation.
-const GENERATION_ARG: &str = "--generation";
+/// The flag of a process's own generation: Core's, from the guardian, and a
+/// reader's ([`verbatim_model::ReaderGeneration`]), from Core.
+pub const GENERATION: &str = "--generation";
 
 /// The command-line option that hands the focus listener the pids of the
 /// processes Verbatim ignores ([`crate::held::IgnoredProcesses`]).
@@ -222,7 +223,7 @@ impl ListenerArguments {
         };
         let generation = self.generation;
         format!(
-            "{LISTENER_ARG} --pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION_ARG} {generation}{ignore}"
+            "{LISTENER_ARG} --pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION} {generation}{ignore}"
         )
     }
 
@@ -245,7 +246,7 @@ impl ListenerArguments {
             match argument.as_str() {
                 "--pipe-in" => pipe_in = value.parse().ok(),
                 "--pipe-out" => pipe_out = value.parse().ok(),
-                GENERATION_ARG => generation = value.parse().ok(),
+                GENERATION => generation = value.parse().ok(),
                 IGNORE_PIDS_ARG => arguments.ignored = ignored(value)?,
                 "--target-pid" | "--spare" | "--classic-uia" | "--attach" => return None,
                 _ => {}
@@ -269,22 +270,22 @@ impl ListenerArguments {
 pub mod rewrite {
     use std::ffi::{OsStr, OsString};
 
-    use super::{IGNORE_PIDS_ARG, OutpostOptions, Pipes};
+    use super::{GENERATION, IGNORE_PIDS_ARG, OutpostOptions, Pipes};
     use crate::InheritedPipes;
-    use crate::log::{LOG_NAME, ProcessName};
+    use crate::log::ProcessName;
     use crate::recording::args::ChildRecording;
-    use verbatim_model::Pid;
+    use verbatim_model::{Origin, Pid, ReaderGeneration};
 
     /// The flag of an outpost whose workers read by plain calls.
     const CLASSIC_UIA_ARG: &str = "--classic-uia";
 
     /// The focus listener's line: `--pipe-in <handle> --pipe-out <handle>
-    /// --log-name <name>`, then `--ignore-pids <pids>` when any process is ignored, then its
+    /// --generation <core>.<reader>`, then `--ignore-pids <pids>` when any process is ignored, then its
     /// recording's arguments when it records.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ListenerLine {
-        /// Its name in the log.
-        pub log_name: ProcessName,
+        /// Its generation.
+        pub generation: ReaderGeneration,
         /// The processes Verbatim ignores entirely, whose facts the
         /// listener drops.
         pub ignored: Vec<Pid>,
@@ -293,12 +294,12 @@ pub mod rewrite {
     }
 
     /// An outpost's line: `--pipe-in <handle> --pipe-out <handle>
-    /// --log-name <name>`, then `--classic-uia` when remote operations are off, then its
+    /// --generation <core>.<reader>`, then `--classic-uia` when remote operations are off, then its
     /// recording's arguments when it records.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct OutpostLine {
-        /// Its name in the log.
-        pub log_name: ProcessName,
+        /// Its generation.
+        pub generation: ReaderGeneration,
         /// How it reads its application.
         pub options: OutpostOptions,
         /// Whether it records, and where.
@@ -316,13 +317,25 @@ pub mod rewrite {
     }
 
     impl ListenerLine {
+        /// Its name in the log.
+        #[must_use]
+        pub fn log_name(&self) -> ProcessName {
+            ProcessName::listener()
+        }
+
+        /// What its traces begin with.
+        #[must_use]
+        pub const fn origin(&self) -> Origin {
+            Origin::Listener(self.generation)
+        }
+
         /// The command line, given the child's pipe ends.
         #[must_use]
         pub fn command_line(&self, pipes: Pipes) -> OsString {
             let Pipes { pipe_in, pipe_out } = pipes;
-            let name = self.log_name.as_str();
+            let generation = self.generation;
             let mut line = OsString::from(format!(
-                "--pipe-in {pipe_in} --pipe-out {pipe_out} {LOG_NAME} {name}"
+                "--pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION} {generation}"
             ));
             if !self.ignored.is_empty() {
                 let pids: Vec<String> = self
@@ -341,13 +354,13 @@ pub mod rewrite {
         ///
         /// # Errors
         ///
-        /// A pipe or the name is missing, an argument is not the listener's, or its
+        /// A pipe or the generation is missing or malformed, an argument is not the listener's, or its
         /// recording's arguments are malformed.
         pub fn parse(args: Vec<OsString>) -> Result<(InheritedPipes, Self), LineRefused> {
             let (recording, args) =
                 ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut ignored = Vec::new();
-            let (pipes, log_name) = parse(&args, |argument, value| match argument {
+            let (pipes, generation) = parse(&args, |argument, value| match argument {
                 IGNORE_PIDS_ARG => {
                     ignored = super::ignored(value?)?;
                     Some(true)
@@ -356,7 +369,7 @@ pub mod rewrite {
             })
             .ok_or_else(|| LineRefused("not a listener's command line".to_owned()))?;
             let line = Self {
-                log_name,
+                generation,
                 ignored,
                 recording,
             };
@@ -365,13 +378,25 @@ pub mod rewrite {
     }
 
     impl OutpostLine {
+        /// Its name in the log.
+        #[must_use]
+        pub fn log_name(&self) -> ProcessName {
+            ProcessName::outpost(self.generation.peer)
+        }
+
+        /// What its traces begin with.
+        #[must_use]
+        pub const fn origin(&self) -> Origin {
+            Origin::Outpost(self.generation)
+        }
+
         /// The command line, given the child's pipe ends.
         #[must_use]
         pub fn command_line(&self, pipes: Pipes) -> OsString {
             let Pipes { pipe_in, pipe_out } = pipes;
-            let name = self.log_name.as_str();
+            let generation = self.generation;
             let mut line = OsString::from(format!(
-                "--pipe-in {pipe_in} --pipe-out {pipe_out} {LOG_NAME} {name}"
+                "--pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION} {generation}"
             ));
             if !self.options.remote_operations {
                 line.push(format!(" {CLASSIC_UIA_ARG}"));
@@ -385,13 +410,13 @@ pub mod rewrite {
         ///
         /// # Errors
         ///
-        /// A pipe or the name is missing, an argument is not an outpost's, or its
+        /// A pipe or the generation is missing or malformed, an argument is not an outpost's, or its
         /// recording's arguments are malformed.
         pub fn parse(args: Vec<OsString>) -> Result<(InheritedPipes, Self), LineRefused> {
             let (recording, args) =
                 ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut options = OutpostOptions::default();
-            let (pipes, log_name) = parse(&args, |argument, _| match argument {
+            let (pipes, generation) = parse(&args, |argument, _| match argument {
                 CLASSIC_UIA_ARG => {
                     options.remote_operations = false;
                     Some(false)
@@ -400,7 +425,7 @@ pub mod rewrite {
             })
             .ok_or_else(|| LineRefused("not an outpost's command line".to_owned()))?;
             let line = Self {
-                log_name,
+                generation,
                 options,
                 recording,
             };
@@ -408,17 +433,17 @@ pub mod rewrite {
         }
     }
 
-    /// The pipes and the name in `args`, each other argument given to `other` with the
+    /// The pipes and the generation in `args`, each other argument given to `other` with the
     /// one after it: `other` answers whether it took that value, or `None`
     /// for an argument the line does not have, which refuses the line. An
     /// argument that is not valid Unicode is none of a line's.
     fn parse(
         args: &[OsString],
         mut other: impl FnMut(&str, Option<&str>) -> Option<bool>,
-    ) -> Option<(Pipes, ProcessName)> {
+    ) -> Option<(Pipes, ReaderGeneration)> {
         let mut pipe_in = None;
         let mut pipe_out = None;
-        let mut log_name = None;
+        let mut generation = None;
         let mut index = 0;
         while let Some(argument) = args.get(index) {
             let value = args
@@ -434,8 +459,8 @@ pub mod rewrite {
                     pipe_out = Some(value?.parse().ok()?);
                     true
                 }
-                LOG_NAME => {
-                    log_name = Some(ProcessName::parse(value?)?);
+                GENERATION => {
+                    generation = Some(value?.parse().ok()?);
                     true
                 }
                 argument => other(argument, value)?,
@@ -446,23 +471,28 @@ pub mod rewrite {
             pipe_in: pipe_in?,
             pipe_out: pipe_out?,
         };
-        Some((pipes, log_name?))
+        Some((pipes, generation?))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU32;
     use std::path::PathBuf;
 
     use super::rewrite::{ListenerLine, OutpostLine};
     use super::*;
-    use crate::log::ProcessName;
     use crate::recording::args::ChildRecording;
+    use verbatim_model::ReaderGeneration;
 
     const PIPES: Pipes = Pipes {
         pipe_in: 412,
         pipe_out: 416,
+    };
+
+    /// The seventh reader of the second Core.
+    const GENERATION_7: ReaderGeneration = ReaderGeneration {
+        core: std::num::NonZeroU32::new(2).unwrap(),
+        peer: std::num::NonZeroU64::new(7).unwrap(),
     };
 
     /// `line` split as a child's command line is, after its program's name.
@@ -562,37 +592,33 @@ mod tests {
     #[test]
     fn the_rewrite_lines_round_trip_and_refuse_the_others() {
         let listener = |ignored, recording| ListenerLine {
-            log_name: ProcessName::listener(),
+            generation: GENERATION_7,
             ignored,
             recording,
         };
         let outpost = |remote_operations| OutpostLine {
-            log_name: ProcessName::outpost(std::num::NonZeroU64::new(7).unwrap()),
+            generation: GENERATION_7,
             options: OutpostOptions { remote_operations },
             recording: ChildRecording::Off,
         };
         for (line, text) in [
             (
                 listener(Vec::new(), ChildRecording::Off),
-                "--pipe-in 412 --pipe-out 416 --log-name listener".to_owned(),
+                "--pipe-in 412 --pipe-out 416 --generation 2.7".to_owned(),
             ),
             (
-                listener(
-                    vec![Pid::of::<30>(), Pid::of::<31>()],
-                    ChildRecording::Off,
-                ),
-                "--pipe-in 412 --pipe-out 416 --log-name listener --ignore-pids 30,31".to_owned(),
+                listener(vec![Pid::of::<30>(), Pid::of::<31>()], ChildRecording::Off),
+                "--pipe-in 412 --pipe-out 416 --generation 2.7 --ignore-pids 30,31".to_owned(),
             ),
             (
                 listener(
                     Vec::new(),
                     ChildRecording::On {
                         folder: PathBuf::from(r"C:\rec"),
-                        generation: NonZeroU32::MIN,
-                        peer: std::num::NonZeroU64::new(4).unwrap(),
                     },
                 ),
-                r"--pipe-in 412 --pipe-out 416 --log-name listener --recording-folder C:\rec --recording-generation 1 --recording-peer 4".to_owned(),
+                r"--pipe-in 412 --pipe-out 416 --generation 2.7 --recording-folder C:\rec"
+                    .to_owned(),
             ),
         ] {
             assert_eq!(line.command_line(PIPES), OsString::from(&text));
@@ -601,14 +627,22 @@ mod tests {
                 Ok((crate::InheritedPipes::named(PIPES), line))
             );
         }
+        let logged = |line: &OutpostLine| (line.log_name(), line.origin().to_string());
+        assert_eq!(
+            logged(&outpost(true)),
+            (
+                crate::log::ProcessName::outpost(GENERATION_7.peer),
+                "outpost-2.7".to_owned()
+            )
+        );
         for (line, text) in [
             (
                 outpost(true),
-                "--pipe-in 412 --pipe-out 416 --log-name outpost-7",
+                "--pipe-in 412 --pipe-out 416 --generation 2.7",
             ),
             (
                 outpost(false),
-                "--pipe-in 412 --pipe-out 416 --log-name outpost-7 --classic-uia",
+                "--pipe-in 412 --pipe-out 416 --generation 2.7 --classic-uia",
             ),
         ] {
             assert_eq!(line.command_line(PIPES), OsString::from(text));
@@ -618,23 +652,24 @@ mod tests {
             );
         }
         for refused in [
-            "--pipe-in 412 --pipe-out 416 --log-name x --classic-uia",
-            "--pipe-in 412 --pipe-out 416 --log-name x --generation 1",
-            "--listener --pipe-in 412 --pipe-out 416 --log-name x",
+            "--pipe-in 412 --pipe-out 416 --generation 1.2 --classic-uia",
+            "--pipe-in 412 --pipe-out 416 --generation 1",
+            "--pipe-in 412 --pipe-out 416 --generation 1.2 --log-name x",
+            "--listener --pipe-in 412 --pipe-out 416 --generation 1.2",
             "--pipe-in 412 --pipe-out 416",
-            "--pipe-in 412 --pipe-out 416 --log-name",
-            "--pipe-in 412 --pipe-out 416 --log-name a/b",
-            "--pipe-in 412 --log-name x",
-            "--log-name x --pipe-in 412 --pipe-out",
+            "--pipe-in 412 --pipe-out 416 --generation",
+            "--pipe-in 412 --pipe-out 416 --generation 1.02",
+            "--pipe-in 412 --generation 1.2",
+            "--generation 1.2 --pipe-in 412 --pipe-out",
         ] {
             assert!(ListenerLine::parse(os_split(refused)).is_err(), "{refused}");
         }
         for refused in [
-            "--pipe-in 412 --pipe-out 416 --log-name x --ignore-pids 30",
-            "--pipe-in 412 --pipe-out 416 --log-name x --target-pid 7",
-            "--pipe-in 412 --pipe-out 416 --log-name x --spare 7",
-            "--log-name x --pipe-out 416",
-            "--pipe-in 412 --pipe-out 416 --log-name x --recording-folder x",
+            "--pipe-in 412 --pipe-out 416 --generation 1.2 --ignore-pids 30",
+            "--pipe-in 412 --pipe-out 416 --generation 1.2 --target-pid 7",
+            "--pipe-in 412 --pipe-out 416 --generation 1.2 --spare 7",
+            "--generation 1.2 --pipe-out 416",
+            "--pipe-in 412 --pipe-out 416 --generation 1.2 --recording-folder",
         ] {
             assert!(OutpostLine::parse(os_split(refused)).is_err(), "{refused}");
         }

@@ -32,12 +32,14 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         deadline: Some(Time(9)),
         held: held.clone(),
         ask,
+        trace: fixtures::TRACE,
     };
     let asked = |ask| Ask {
         number,
         deadline: Some(Time(9)),
         held: held.clone(),
         ask,
+        trace: fixtures::TRACE,
     };
     let cancel = || Cancel {
         cancelled: vec![(number, CancelReason::ForegroundStop)],
@@ -82,6 +84,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
             number,
             deadline: None,
             handled: held.handled,
+            trace: fixtures::TRACE,
         },
         ToUnassignedOutpost::Handled(held.handled),
     ];
@@ -131,6 +134,7 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
             deadline: None,
             held: held.clone(),
             ask,
+            trace: fixtures::TRACE,
         }))
     };
     let before = [

@@ -6,16 +6,14 @@ use std::fmt::{self, Write as _};
 
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
+use tracing_subscriber::field::RecordFields;
 use tracing_subscriber::fmt::FmtContext;
 use tracing_subscriber::fmt::format::{FormatEvent, FormatFields, Writer};
 use tracing_subscriber::fmt::time::{FormatTime, SystemTime};
 use tracing_subscriber::registry::LookupSpan;
 use verbatim_log::{Category, Head, LineKind};
 
-use super::ProcessName;
-
-/// The field that is a line's trace id, shown in its place in the head.
-const TRACE: &str = "trace";
+use super::{ProcessName, trace_in};
 
 /// The form of this process's lines.
 pub(super) struct Form {
@@ -30,29 +28,29 @@ where
 {
     fn format_event(
         &self,
-        _: &FmtContext<'_, S, N>,
+        context: &FmtContext<'_, S, N>,
         mut writer: Writer<'_>,
         event: &Event<'_>,
     ) -> fmt::Result {
         let mut said = Said::default();
         event.record(&mut said);
         let (kind, about) = LineKind::of(event.metadata());
+        let trace = trace_in(context.event_scope()).map(|trace| trace.to_string());
         let head = Head {
             time: &utc_now(),
             process: self.process.as_str(),
             kind,
             about,
-            trace: said.trace.as_deref(),
+            trace: trace.as_deref(),
         };
         writeln!(writer, "{head}{}{}", said.message, said.fields)
     }
 }
 
-/// What an event says, as its line has it: each part but the trace begins
-/// with the space before it.
+/// What an event says, as its line has it: each part begins with the space
+/// before it.
 #[derive(Default)]
 struct Said {
-    trace: Option<String>,
     message: String,
     fields: String,
 }
@@ -61,11 +59,6 @@ impl Visit for Said {
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
         // Writing to a `String` never fails.
         match field.name() {
-            TRACE => {
-                let mut trace = String::new();
-                let _ = write!(Escaped(&mut trace), "{value:?}");
-                self.trace = Some(trace);
-            }
             "message" => {
                 self.message.push(' ');
                 let _ = write!(Escaped(&mut self.message), "{value:?}");
@@ -74,6 +67,16 @@ impl Visit for Said {
                 let _ = write!(Escaped(&mut self.fields), " {name}={value:?}");
             }
         }
+    }
+}
+
+/// Writes nothing of a span's fields, whose trace alone a line shows
+/// ([`super::Traces`]).
+pub(super) struct NoFields;
+
+impl<'writer> FormatFields<'writer> for NoFields {
+    fn format_fields<R: RecordFields>(&self, _: Writer<'writer>, _: R) -> fmt::Result {
+        Ok(())
     }
 }
 

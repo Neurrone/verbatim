@@ -8,8 +8,8 @@
 //! and replayed.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEvent as Told, WinEventTell};
 use verbatim_windows_calls::api::{
     ClockApi, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
@@ -563,13 +563,15 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Option<(Told, M
     Some((told, ids))
 }
 
-/// What a sink of the listener's hooks hands the root of `callback`: the
-/// event [`listened`] keeps, stamped with its thread and the time; nothing
+/// What a sink of the listener's hooks hands the root of `callback`, which
+/// began `trace`: the event [`listened`] keeps, stamped with its thread and
+/// the time; nothing
 /// for an event dropped, or one filtered over a replayed read the
 /// recording lacks, which the replay listed.
 pub fn hooked_tell<A: WindowsApi + ClockApi>(
     api: &mut A,
     callback: MsaaCallback,
+    trace: TraceId,
 ) -> Option<WinEventTell> {
     let MsaaCallback::WinEvent {
         event,
@@ -604,6 +606,7 @@ pub fn hooked_tell<A: WindowsApi + ClockApi>(
         ids,
         thread: EventThread::of(thread),
         at: Time(api.now()),
+        trace,
     })
 }
 
@@ -883,7 +886,7 @@ mod hooks_tests {
             .answers(Call::Windows(WindowsCall::InputDesktopOpens {}), &false);
         script.clock = Some(1234);
         let mut api = Replayed::new(script);
-        let told = hooked_tell(&mut api, callback);
+        let told = hooked_tell(&mut api, callback, verbatim_protocol::peer::fixtures::TRACE);
         assert_eq!(
             told,
             Some(WinEventTell {
@@ -897,11 +900,19 @@ mod hooks_tests {
                 },
                 thread: EventThread::of(7),
                 at: Time(1234),
+                trace: verbatim_protocol::peer::fixtures::TRACE,
             })
         );
         let script =
             Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &Some(desktop));
-        assert_eq!(hooked_tell(&mut Replayed::new(script), callback), None);
+        assert_eq!(
+            hooked_tell(
+                &mut Replayed::new(script),
+                callback,
+                verbatim_protocol::peer::fixtures::TRACE
+            ),
+            None
+        );
     }
 }
 

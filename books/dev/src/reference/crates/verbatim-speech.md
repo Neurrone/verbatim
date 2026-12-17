@@ -106,14 +106,14 @@ Public API:
   `themes()` returns the manager's `ThemeHandle`, holding that theme,
   which the presenter and `play_earcon` read and the settings
   dialog switches.
-  `play_earcon(token, earcon)` reports an event at once (`Effect::PlayEarcon`)
+  `play_earcon(token, earcon, trace)` reports an event at once (`Effect::PlayEarcon`)
   as the active theme says: its sound plays now on the events' own mixer
   source, through the token's lane, mixed over speech and never cancelled
   by it (a progress tone rising with the percentage), and its words, when
   the theme speaks it or its sound is unavailable, are queued as an
   utterance. A sound that finds the lane full, which only a stalled audio
   thread leaves it, is not heard, and is logged.
-  `play_earcon_heard(token, earcon)` does the same and returns at once with an
+  `play_earcon_heard(token, earcon, trace)` does the same and returns at once with an
   `EarconHeard`, whose `wait_until(deadline)` waits until the event has
   been heard: its sound plays as an utterance of its own on the events'
   source (`Lane::play_to_end`), which ends when the sound has played to

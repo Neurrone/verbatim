@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn a_line_is_read_back_as_it_was_written() {
         for kind in LineKind::ALL {
-            for trace in [None, Some("17")] {
+            for trace in [None, Some("core-1:17")] {
                 let head = Head {
                     time: "2026-12-17T09:52:33.590112Z",
                     process: "outpost-7",

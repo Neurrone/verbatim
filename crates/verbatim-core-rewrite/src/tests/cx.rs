@@ -218,7 +218,9 @@ mod sim {
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
-            | Effect::Exit(_)
+            | Effect::Exit(..)
+            | Effect::Play(..)
+            | Effect::Gesture(..)
             | Effect::Log(..) => None,
         });
         found.collect()

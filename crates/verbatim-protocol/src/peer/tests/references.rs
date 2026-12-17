@@ -233,6 +233,7 @@ fn a_tell_holds_what_cores_form_names() {
         window: uia.window.clone(),
         process: uia.process,
         at: uia.at,
+        trace: crate::peer::fixtures::TRACE,
     });
     let selected = ReaderOutpostTell::Uia(uia).into_core(&mut objects.holding(None));
     let terminal = terminal.into_core(&mut objects.holding(None));

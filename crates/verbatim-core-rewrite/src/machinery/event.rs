@@ -5,7 +5,7 @@
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, HungTell, Identity, NoAnswer, OutpostTell, ProcessKey, PropertyReads,
+    Cached, CoreRef, EventKind, HungTell, Identity, NoAnswer, OutpostTell, ProcessKey,
     TerminalTell, Token, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent,
 };
 
@@ -44,7 +44,7 @@ pub struct Event<O = EventObject> {
     said: Said,
     program: ProcessKey,
     window: TellWindow,
-    cached: PropertyReads,
+    cached: Cached,
     object: O,
 }
 
@@ -124,7 +124,7 @@ impl<O> Event<O> {
 
     /// The values cached with it.
     #[must_use]
-    pub const fn cached(&self) -> &PropertyReads {
+    pub const fn cached(&self) -> &Cached {
         &self.cached
     }
 
@@ -173,7 +173,7 @@ impl<O> Event<O> {
             said: Said::Hung,
             program,
             window: Ok(Some(window)),
-            cached: PropertyReads::default(),
+            cached: Cached::default(),
             object,
         }
     }
@@ -189,7 +189,7 @@ impl<O> Event<O> {
             said: Said::Win(event),
             program,
             window: Ok(Some(window)),
-            cached: PropertyReads::default(),
+            cached: Cached::default(),
             object,
         }
     }

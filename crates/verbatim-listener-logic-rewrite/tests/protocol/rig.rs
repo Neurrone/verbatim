@@ -10,9 +10,9 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Op};
 use verbatim_protocol::peer::fixtures::{self, request, text};
 use verbatim_protocol::peer::{
-    Addressed, AppName, Ask, Cancel, CancelReason, EventKind, EventThread, FromListener, Handled,
-    HeldView, HungTell, Id, ListenerAsk, ListenerTell, Position, ProcessKey, ProcessRun, Program,
-    PropertyReads, Time, ToListener, WinEvent, WinEventTell, WorkerId,
+    Addressed, AppName, Ask, Cached, Cancel, CancelReason, EventKind, EventThread, FromListener,
+    Handled, HeldView, HungTell, Id, ListenerAsk, ListenerTell, Position, ProcessKey, ProcessRun,
+    Program, Time, ToListener, WinEvent, WinEventTell, WorkerId,
 };
 use verbatim_reader_rules_rewrite::event::{About, CheckedEvent, EventCheck, Heard, Object, Said};
 use verbatim_reader_rules_rewrite::platform::Call;
@@ -167,6 +167,7 @@ impl Listening {
 
     fn ask(&mut self, number: u64, ask: ListenerAsk) {
         let ask = ToListener::Ask(Ask {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             number: request(number),
             deadline: None,
             held: self.held.clone(),
@@ -215,12 +216,13 @@ impl Listening {
             Said::Uia(fixtures::uia_event(kind).expect("a UI Automation event's kind"))
         };
         About {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             said,
             process: self.process.0,
             program: self.process.1.clone(),
             at: Time(self.now),
             hung: None,
-            cached: PropertyReads::default(),
+            cached: Cached::default(),
         }
     }
 
@@ -257,6 +259,7 @@ impl Listening {
         (window, object): (WindowHandle, i32),
     ) -> WinEventTell {
         let tell = WinEventTell {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             event,
             ids: MsaaIds {
                 window,
@@ -284,6 +287,7 @@ impl Listening {
         did.extend(process.map(crate::process));
         did.extend(told.map(|process| {
             event(ListenerTell::Hung(HungTell {
+                trace: verbatim_protocol::peer::fixtures::TRACE,
                 window: in_front(NOTEPAD),
                 process,
                 at: Time(self.now),

@@ -206,7 +206,12 @@ impl Reader {
     /// Runs `batch`, due by `deadline`.
     fn run(&mut self, batch: Batch, deadline: Option<Time>) -> Outcome<ObjectId, FromOutpost> {
         self.asked += 1;
-        let run = Run::new(request(self.asked), deadline, batch);
+        let run = Run::new(
+            request(self.asked),
+            deadline,
+            batch,
+            verbatim_protocol::peer::fixtures::TRACE,
+        );
         let job = Job::<_, FromOutpost>::Steps(run);
         self.worker.run(job, Names::new())
     }
@@ -425,7 +430,13 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         script.world().program(Pid::of::<8120>(), notepad());
         script.world().hung(WindowHandle::of::<31>(), false);
         script.world().now(Time(0));
-        let heard = uia_heard(script.api(), kind, (el("sender"), None), None);
+        let heard = uia_heard(
+            script.api(),
+            kind,
+            (el("sender"), None),
+            None,
+            verbatim_protocol::peer::fixtures::TRACE,
+        );
         assert!(heard.is_ok(), "{kind:?}: {heard:?}");
         assert!(script.world().done(), "{kind:?}: {script:?}");
     }

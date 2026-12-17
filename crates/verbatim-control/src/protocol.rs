@@ -1,4 +1,4 @@
-//! Control-plane protocol v7 ([`PROTOCOL_VERSION`] gives each version's
+//! Control-plane protocol v8 ([`PROTOCOL_VERSION`] gives each version's
 //! change).
 //!
 //! Newline-delimited compact JSON over the named pipe
@@ -45,7 +45,9 @@ pub use state::{
 /// requires every field an older peer could leave out, a none sent as
 /// `null`, and gives a dumped node's and a focus entry's role, name, value
 /// and states as a [`FieldRead`], a failed read apart from an empty one.
-pub const PROTOCOL_VERSION: u32 = 7;
+/// Version 8 gives a trace id as its text, such as `listener-1.2:481`, which
+/// names the process that began it.
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
 /// application's call failed, so that a failed read shows apart from an
@@ -324,13 +326,13 @@ mod tests {
         assert_eq!(read_frame, frame);
     }
 
-    /// Version 7 requires a none to be sent: a frame that leaves out its
+    /// Every version since 7 requires a none to be sent: a frame that leaves out its
     /// observed time is refused, never read as speech with no event.
     #[test]
     fn a_frame_missing_a_required_none_is_refused() {
         let frame = Frame::Speech {
             utterance: verbatim_model::UtteranceId(3),
-            trace_id: verbatim_model::TraceId::mint(),
+            trace_id: "core-1:1".parse().expect("a trace id"),
             text: "OK".to_owned(),
             event_observed_at_ms: None,
             queued_at_ms: 5,

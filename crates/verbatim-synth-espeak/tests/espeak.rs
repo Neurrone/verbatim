@@ -33,15 +33,19 @@
 )]
 
 use std::io::{Read, Write};
+use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::ControlFlow;
 use std::process::{Command, Stdio};
 
 use verbatim_audio::PcmFormat;
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{Origin, TraceId, UtteranceId};
 use verbatim_speech::{
     IndexMark, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver, SynthError,
     SynthSink,
 };
+
+/// The trace of every utterance here: no test reads it.
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 use verbatim_synth_espeak::EspeakSynth;
 
 /// The sentence the tests speak.
@@ -327,7 +331,7 @@ impl SynthSink for Record {
 fn sequence(items: Vec<SpeechItem>) -> SpeechSequence {
     SpeechSequence {
         utterance: UtteranceId(1),
-        trace_id: TraceId::mint(),
+        trace_id: TRACE,
         language: None,
         items,
     }

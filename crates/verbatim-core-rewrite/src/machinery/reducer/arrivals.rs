@@ -1,7 +1,8 @@
 //! What the readers tell: each event judged, and queued or refused.
 
+use verbatim_model::TraceId;
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_protocol::cause::{Began, Cause, Check, TraceNumber};
+use verbatim_protocol::cause::{Began, Cause, Check};
 use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_protocol::peer::{
     Answer, EventKind, FromListener, FromOutpost, IntoCore, ListenerTell, PeerGeneration,
@@ -117,7 +118,7 @@ impl Shared {
         let Some((peer, child)) = self.core.links.child(from) else {
             // Its generation was judged dead, and its pipe closed.
             if let Some(number) = of {
-                self.log(Decision::Late(number));
+                self.log_own(Decision::Late(number));
             }
             return Err(NotTaken);
         };
@@ -132,7 +133,7 @@ impl Shared {
         let Some(linked) = self.core.links.linked(from).filter(|_| wrote == pair) else {
             // One of another pair's, or of a child with no pipe yet, which
             // wrote nothing.
-            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+            self.log_own(Decision::Malformed(from, Some(Malformed::Kind)));
             return Err(NotTaken);
         };
         let Some(number) = of else {
@@ -144,16 +145,16 @@ impl Shared {
         // A starting child is asked only its first `Ping`, so any other
         // message about a request of its is malformed.
         if self.core.links.up(from).is_none() {
-            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+            self.log_own(Decision::Malformed(from, Some(Malformed::Kind)));
         } else {
-            self.log(Decision::Late(number));
+            self.log_own(Decision::Late(number));
         }
         Err(NotTaken)
     }
 
     /// Judges a probed peer by how its `Ping` ended: a healthy answer keeps
-    /// it, and brings a starting one up.
-    pub(super) fn judge(&mut self, probed: PeerGeneration, ending: &Ending) {
+    /// it, and brings a starting one up. Its `Ping` was of trace `trace`.
+    pub(super) fn judge(&mut self, probed: PeerGeneration, trace: TraceId, ending: &Ending) {
         let at = after(self.core.now, SILENT_FOR);
         if self.core.links.linked(probed).is_none() {
             // Its end is what ended the probe.
@@ -172,7 +173,7 @@ impl Shared {
                 self.kill(probed);
             }
             Ok(Replied::Steps(_) | Replied::Idle) => {
-                self.log(Decision::Malformed(probed, Some(Malformed::Kind)));
+                self.log_of(trace, Decision::Malformed(probed, Some(Malformed::Kind)));
                 self.kill(probed);
             }
         }
@@ -181,13 +182,18 @@ impl Shared {
     /// Ends a listener whose first `Barrier` was not answered `Idle`, as
     /// its desktop registration was not made (`docs/design/protocol.md`,
     /// change 4).
-    pub(super) fn registration_failed(&mut self, listener: PeerGeneration, ending: &Ending) {
+    pub(super) fn registration_failed(
+        &mut self,
+        listener: PeerGeneration,
+        trace: TraceId,
+        ending: &Ending,
+    ) {
         if self.core.links.up(listener).is_none() {
             // Its end is what ended the request.
             return;
         }
         if ending.is_ok() {
-            self.log(Decision::Malformed(listener, Some(Malformed::Kind)));
+            self.log_of(trace, Decision::Malformed(listener, Some(Malformed::Kind)));
         }
         self.kill(listener);
     }
@@ -201,9 +207,9 @@ impl Shared {
                 reached,
             } => {
                 let mut cause = None;
-                while let Some(job) = self.core.utterances.reached(utterance, mark) {
+                while let Some((job, said)) = self.core.utterances.reached(utterance, mark) {
                     let cause =
-                        *cause.get_or_insert_with(|| self.begin_trace(Began::Mark(reached)));
+                        *cause.get_or_insert_with(|| self.cause_joined(Began::Mark(reached), said));
                     self.result(Awaited::Utterance(utterance), job, cause);
                 }
             }
@@ -232,15 +238,15 @@ impl Shared {
                 | Owner::Control(_) => None,
             }
         });
+        let (at, trace) = match &tell {
+            ReaderOutpostTell::Uia(tell) => (tell.at, tell.trace),
+            ReaderOutpostTell::Terminal(tell) => (tell.at, tell.trace),
+            ReaderOutpostTell::Hung(tell) => (tell.at, tell.trace),
+        };
         let Some((each, objects)) = watch else {
             // Only a watch is a follow, whose events these are.
-            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+            self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
             return;
-        };
-        let at = match &tell {
-            ReaderOutpostTell::Uia(tell) => tell.at,
-            ReaderOutpostTell::Terminal(tell) => tell.at,
-            ReaderOutpostTell::Hung(tell) => tell.at,
         };
         let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
         let program = about.unwrap_or_else(|| tell.program());
@@ -251,11 +257,11 @@ impl Shared {
                     at,
                     check: Check::Unchecked,
                 };
-                let cause = self.begin_trace(began);
+                let cause = self.told_cause(trace, began);
                 let of = Some(Awaited::Request(follow));
                 self.arrive(kind, job, (None, of), cause);
             }
-            None => self.log(Decision::Untaken(follow)),
+            None => self.log_of(trace, Decision::Untaken(follow)),
         }
     }
 
@@ -272,12 +278,12 @@ impl Shared {
         match tell {
             ListenerTell::WinEvent(tell) => self.win_event(from, tell),
             ListenerTell::UiaFocus(tell) => {
-                let Some(tell) = self.turned(from, tell.process, tell) else {
+                let Some(tell) = self.turned(from, (tell.process, tell.trace), tell) else {
                     return;
                 };
                 self.core.verdicts.write(tell.checked.probe, self.core.now);
                 let check = Check::Checked(tell.checked.worked);
-                let cause = self.begin_trace(Began::Event { at: tell.at, check });
+                let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
                 let last = &self.core.queue.last_focus;
                 let arrival = focus::judge_focus(&tell, last, background, &Requested::default());
                 let trace = cause.trace();
@@ -289,7 +295,7 @@ impl Shared {
                     | Arrival::Event) => return self.unqueued(trace, &other),
                 };
                 let Some(job) = focus::Job::of_focus(tell) else {
-                    self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+                    self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
                 let after = self.core.focus.this_commit();
@@ -298,12 +304,12 @@ impl Shared {
             }
             ListenerTell::Uia { tell, checked } => {
                 let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());
-                let Some(tell) = self.turned(from, tell.process, tell) else {
+                let Some(tell) = self.turned(from, (tell.process, tell.trace), tell) else {
                     return;
                 };
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
-                let cause = self.begin_trace(Began::Event { at: tell.at, check });
+                let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
                 let arrival = focus::judge_event(&tell, background, &Requested::default());
                 if !matches!(arrival, Arrival::Event) {
                     return self.unqueued(cause.trace(), &arrival);
@@ -314,7 +320,7 @@ impl Shared {
             }
             ListenerTell::Hung(tell) => {
                 let check = Check::Unchecked;
-                let cause = self.begin_trace(Began::Event { at: tell.at, check });
+                let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
                 let kind = Kind::of_event(teller, EventKind::HungWindow, tell.merge_key());
                 let ids = MsaaIds {
                     window: tell.window.window.handle,
@@ -328,16 +334,16 @@ impl Shared {
         }
     }
 
-    /// What `message`, a tell of `from`'s about the program `program`, is to
-    /// Core, its references held.
+    /// What `message`, a tell of `from`'s about the program `program` on the
+    /// trace `trace`, is to Core, its references held.
     fn turned<M: IntoCore>(
         &mut self,
         from: PeerGeneration,
-        program: ProcessKey,
+        (program, trace): (ProcessKey, TraceId),
         message: M,
     ) -> Option<M::Core> {
         let Some(linked) = self.core.links.linked(from) else {
-            self.log(Decision::Defect(Defect::NoLink(from)));
+            self.log_of(trace, Decision::Defect(Defect::NoLink(from)));
             return None;
         };
         Some(message.into_core(&mut linked.objects.holding(Some(program))))
@@ -345,7 +351,7 @@ impl Shared {
 
     /// Logs what the arrival made of a UI Automation tell it queued nothing
     /// for, on the trace `trace`.
-    fn unqueued(&mut self, trace: TraceNumber, arrival: &Arrival) {
+    fn unqueued(&mut self, trace: TraceId, arrival: &Arrival) {
         let decision = match *arrival {
             Arrival::Dropped(why) => Decision::Refused(why),
             Arrival::Broken => Decision::Dropped(Dropped::ReaderBroke),
@@ -362,7 +368,7 @@ impl Shared {
     /// hears.
     fn win_event(&mut self, from: PeerGeneration, tell: WinEventTell) {
         let check = Check::Unchecked;
-        let cause = self.begin_trace(Began::Event { at: tell.at, check });
+        let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
         let trace = cause.trace();
         let asks = match tell.event {
             WinEvent::DesktopSwitch {
@@ -378,7 +384,7 @@ impl Shared {
             | WinEvent::ConsoleUpdateSimple
             | WinEvent::ConsoleUpdateScroll
             | WinEvent::ConsoleLayout => {
-                return self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+                return self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
             }
             // NVDA's callback asks at once only for a focus
             // (`internalWinEventHandler.py` 193).

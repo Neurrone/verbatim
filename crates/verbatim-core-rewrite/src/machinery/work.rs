@@ -4,7 +4,7 @@
 
 use std::marker::PhantomData;
 
-use verbatim_model::WindowHandle;
+use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{ProcessKey, RequestNumber, Time};
 
@@ -30,14 +30,22 @@ pub struct Work {
     number: RequestNumber,
     asked: ShellWork,
     not_after: Time,
+    trace: TraceId,
 }
 
 impl Work {
-    pub(crate) const fn new(number: RequestNumber, work: ShellWork, not_after: Time) -> Self {
+    /// The work `work` of number `number`, which the job of trace `trace`
+    /// waits for.
+    pub(crate) const fn new(
+        (number, trace): (RequestNumber, TraceId),
+        work: ShellWork,
+        not_after: Time,
+    ) -> Self {
         Self {
             number,
             asked: work,
             not_after,
+            trace,
         }
     }
 
@@ -46,6 +54,12 @@ impl Work {
     #[must_use]
     pub const fn number(&self) -> RequestNumber {
         self.number
+    }
+
+    /// The trace of the job that waits for it.
+    #[must_use]
+    pub const fn trace(&self) -> TraceId {
+        self.trace
     }
 
     /// The work.
@@ -505,7 +519,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use verbatim_model::WindowHandle;
-    use verbatim_protocol::peer::{RequestNumber, Time};
+    use verbatim_protocol::peer::{RequestNumber, Time, fixtures};
 
     use super::{
         Asked, FocusWindowRead, PointerMove, PointerMoved, ScreenPoint, ScreenRect, ShellWork,
@@ -517,7 +531,7 @@ mod tests {
 
     /// The work `asked`, numbered [`NUMBER`], not to start after 90 µs.
     fn work(asked: ShellWork) -> Work {
-        Work::new(NUMBER, asked, Time(90))
+        Work::new((NUMBER, fixtures::TRACE), asked, Time(90))
     }
 
     /// An answer as the reducer takes it, shown.

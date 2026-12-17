@@ -11,7 +11,7 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{Answers, CancelReason, RequestNumber, Time, Unanswered};
 
-use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared, Traced};
+use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared};
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::drain;
@@ -162,7 +162,10 @@ impl Shared {
             return direct.is_some();
         }
         if self.core.queue.start_pump() {
-            let cause = self.own_cause();
+            // The pump runs on the trace of the oldest event it will sort,
+            // or on one of its own with none left.
+            let oldest = self.core.queue.oldest_unsorted();
+            let cause = oldest.unwrap_or_else(|| self.own_cause());
             let job = drain::Job::pump().into();
             let entry = self.core.queue.pump_entry(job, cause, self.core.now);
             self.begin_entry(entry, task);
@@ -203,7 +206,7 @@ impl Shared {
                 None
             }
             Waits::Nothing { .. } => {
-                let trace = front.turn.borrow().cause.trace();
+                let trace = front.turn.borrow().trace();
                 self.log_of(trace, Decision::Defect(Defect::StrayWait));
                 Some(front)
             }
@@ -223,11 +226,11 @@ impl Shared {
     /// The job of `turn` gave up, for this reason.
     pub(in crate::machinery) fn gave_up(&mut self, turn: &Turn, why: GaveUp) {
         if let Some(no_place) = why.no_place() {
-            self.log(Decision::Defect(Defect::Plan(PlanFault::no_place(
-                no_place,
-            ))));
+            let fault = Defect::Plan(PlanFault::no_place(no_place));
+            self.log_of(turn.trace(), Decision::Defect(fault));
         }
-        self.log(Decision::GaveUp(turn.job, turn.point(), why));
+        let trace = turn.trace();
+        self.log_of(trace, Decision::GaveUp(turn.job, turn.point(), why));
     }
 
     // The running job's waits, each written on its own turn.
@@ -319,6 +322,7 @@ impl Shared {
     ) {
         let number = self.core.mint();
         let now = self.core.now;
+        let trace = turn.borrow().trace();
         {
             let mut turn = turn.borrow_mut();
             turn.at = Some(at);
@@ -330,14 +334,14 @@ impl Shared {
         }
         let not_after = after(now, HANDLING_DEADLINE);
         self.effects
-            .push(Effect::Work(Work::new(number, work, not_after)));
+            .push(Effect::Work(Work::new((number, trace), work, not_after)));
     }
 
     /// Asks for the job of `turn`, unless its chain's due time has passed
     /// or it is a caret pass's and a command waits already.
     fn ask_at(&mut self, turn: &SharedTurn, reader: Reader, posed: Posed<Deliver<()>>, due: Time) {
         let ends = self.withdraws(&turn.borrow().run.waits);
-        let trace = turn.borrow().cause.trace();
+        let trace = turn.borrow().trace();
         let why = if let Some(number) = ends {
             self.log_of(trace, Decision::Aborted(number));
             Halt::Withdrawn
@@ -345,12 +349,9 @@ impl Shared {
             Unanswered::NotResponding.into()
         } else {
             let turn = Rc::clone(turn);
-            self.ask(
-                (reader, Traced::Of(trace)),
-                posed,
-                Some(due),
-                move |deliver| Owner::Front(deliver, turn),
-            );
+            self.ask((reader, trace), posed, Some(due), move |deliver| {
+                Owner::Front(deliver, turn)
+            });
             return;
         };
         (posed.deliver)(Err(why));
@@ -378,7 +379,7 @@ impl Shared {
         let front = self.core.queue.front();
         let ends = front.and_then(|front| {
             let turn = front.turn.borrow();
-            Some((self.withdraws(&turn.run.waits)?, turn.cause.trace()))
+            Some((self.withdraws(&turn.run.waits)?, turn.trace()))
         });
         let Some((number, trace)) = ends else {
             return false;
@@ -399,14 +400,14 @@ impl Shared {
             let mut turn = front.turn.borrow_mut();
             let (_, began, deliver) = turn.run.waits.take_work(|awaited, _| awaited == number)?;
             let counted = turn.worked(began, now);
-            Some((deliver, turn.cause.trace(), counted))
+            Some((deliver, turn.trace(), counted))
         });
         match taken {
             Some((deliver, trace, counted)) => {
                 deliver(done.ok_or(WorkFailed::NotStarted));
                 self.spoiled(trace, counted);
             }
-            None => self.log(Decision::Late(number)),
+            None => self.log_own(Decision::Late(number)),
         }
     }
 }
@@ -441,16 +442,19 @@ impl Shared {
     ) {
         let point = turn.point();
         if point.is_some() {
-            self.log(Decision::Defect(Defect::DecidedLate(at, point)));
+            self.log_of(
+                turn.trace(),
+                Decision::Defect(Defect::DecidedLate(at, point)),
+            );
         }
     }
 
     /// Logs what the job of `turn`, which acts, carried across its last
     /// wait.
     pub(in crate::machinery) fn log_carried(&mut self, turn: &mut Turn) {
-        let point = turn.point();
+        let (point, trace) = (turn.point(), turn.trace());
         for at in turn.run.reads.carried() {
-            self.log(Decision::Defect(Defect::Carried(at, point)));
+            self.log_of(trace, Decision::Defect(Defect::Carried(at, point)));
         }
     }
 }

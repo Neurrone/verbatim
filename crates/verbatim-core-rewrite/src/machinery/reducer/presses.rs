@@ -39,6 +39,10 @@ impl Shared {
         });
         // A key no job takes, if held, goes now.
         self.comes_to(resolved, held, (&mut cause, began));
+        if let Some(gesture) = press.gesture {
+            let trace = cause.as_ref().map(Cause::trace);
+            self.effects.push(Effect::Gesture(trace, gesture));
+        }
     }
 
     /// Queues what a press came to, its command's job owning `held`, on the

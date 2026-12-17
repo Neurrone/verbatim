@@ -45,7 +45,9 @@ use verbatim_protocol::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
     ToListener, ToUnassignedOutpost,
 };
-use verbatim_protocol::peer::{Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time};
+use verbatim_protocol::peer::{
+    Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
+};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND_US: u64 = 20_000_000;
@@ -125,6 +127,7 @@ fn ping(kind: ChildKind, number: u64) -> ToChild {
     let number = request(number);
     match kind {
         ChildKind::Listener => ToChild::Listener(ToListener::Ask(Ask {
+            trace: fixtures::TRACE,
             number,
             deadline: None,
             held: HeldView {
@@ -134,6 +137,7 @@ fn ping(kind: ChildKind, number: u64) -> ToChild {
             ask: ListenerAsk::Ping,
         })),
         ChildKind::Outpost => ToChild::Unassigned(ToUnassignedOutpost::Ping {
+            trace: fixtures::TRACE,
             number,
             deadline: None,
             handled: Handled::NoneYet,
@@ -168,6 +172,7 @@ fn launcher(folder: &Path) -> Launcher {
         folder,
         OutpostOptions::default(),
         Vec::new(),
+        std::num::NonZeroU32::MIN,
         verbatim_process::recording::args::CoreRecording::Off,
     )
 }
@@ -273,6 +278,7 @@ fn launch(
         | Input::Worked(..)
         | Input::Time
         | Input::SpeechProgress(_)
+        | Input::ErrorLogged(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)
@@ -337,6 +343,7 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
         | Input::Worked(..)
         | Input::Time
         | Input::SpeechProgress(_)
+        | Input::ErrorLogged(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)
@@ -403,6 +410,7 @@ fn a_launch_of_a_missing_executable_fails() {
         | Input::Worked(..)
         | Input::Time
         | Input::SpeechProgress(_)
+        | Input::ErrorLogged(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)

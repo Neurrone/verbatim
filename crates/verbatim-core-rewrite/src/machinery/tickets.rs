@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use verbatim_model::{KeySeq, UtteranceId};
+use verbatim_model::{KeySeq, TraceId, UtteranceId};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber, Time};
 
 use crate::core::NotSend;
@@ -112,8 +112,8 @@ pub(crate) fn after(now: Time, delay: Duration) -> Time {
 /// What a timer does when its time comes.
 #[derive(Debug)]
 pub(crate) enum Timed {
-    /// Queues this job.
-    Job(Job),
+    /// Queues this job, for the trace that asked for it.
+    Job(Job, TraceId),
     /// Ends this request.
     Request(RequestNumber),
     /// Probes a silent peer.
@@ -221,7 +221,7 @@ impl Timers {
     pub(crate) fn work(&self) -> usize {
         let waiting = self.waiting.values();
         waiting
-            .filter(|(_, timed)| matches!(timed, Timed::Job(_) | Timed::Key(_) | Timed::Direct))
+            .filter(|(_, timed)| matches!(timed, Timed::Job(..) | Timed::Key(_) | Timed::Direct))
             .count()
     }
 

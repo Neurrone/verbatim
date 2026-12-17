@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
+use verbatim_process::arguments::GENERATION;
 use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
 use verbatim_process::guardian::page::CoreLink;
-use verbatim_process::log::{LOG_NAME, ProcessName};
+use verbatim_process::log::ProcessName;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Observed, Recorder};
@@ -413,15 +414,12 @@ impl Guardian<'_> {
             return Next::Exit(gone);
         };
         self.generations = generation.get();
-        let recording = self.options.recording.for_generation(generation);
+        let recording = self.options.recording.for_next_core();
         let started = (|| {
             let link = CoreLink::new()?;
             let job = GenerationJob::create()?;
             let mut arguments = std::ffi::OsString::from(format!("--guardian {}", link.argument()));
-            arguments.push(format!(
-                " {LOG_NAME} {}",
-                ProcessName::core(generation).as_str()
-            ));
+            arguments.push(format!(" {GENERATION} {generation}"));
             if extensions == Extensions::Off {
                 arguments.push(" --extensions-off");
             }

@@ -16,13 +16,13 @@
 //! change 17).
 
 use std::collections::BTreeMap;
-use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use verbatim_log::Category;
+use verbatim_log::{Category, SpanKind, under};
+use verbatim_model::TraceId;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
 use verbatim_process::log;
@@ -201,7 +201,7 @@ pub fn run<R: Root<Element, Sent: Served>>(
     started: Started,
     runs: Runs,
 ) -> ! {
-    let shell = start(started.pipes, started.recorder, runs);
+    let shell = start(started, runs);
     let root = make(shell.recorder);
     shell.serve(root, |_| Ok(None))
 }
@@ -213,19 +213,15 @@ pub fn run_listener<R: Root<Element, Sent = FromListener>>(
     started: Started,
     runs: Runs,
 ) -> ! {
-    let shell = start(started.pipes, started.recorder, runs);
+    let shell = start(started, runs);
     let root = make(shell.recorder);
     shell.serve(root, |hearing| Hooks::start(hearing).map(Some))
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
-fn start<S: Served>(
-    (commands, messages): (OwnedHandle, OwnedHandle),
-    recorder: &'static Recorder,
-    runs: Runs,
-) -> Shell<S> {
+fn start<S: Served>(started: Started, runs: Runs) -> Shell<S> {
     prioritize_role("main", ThreadPriority::Highest);
-    match Shell::new((commands, messages), recorder, runs) {
+    match Shell::new(started, runs) {
         Ok(shell) => shell,
         Err(error) => {
             verbatim_log::error!(Category::Processes, %error, "the reader could not start");
@@ -267,11 +263,12 @@ struct PipePlaces {
 }
 
 impl<S: Served> Shell<S> {
-    fn new(
-        (commands, messages): (OwnedHandle, OwnedHandle),
-        recorder: &'static Recorder,
-        runs: Runs,
-    ) -> std::io::Result<Self> {
+    fn new(started: Started, runs: Runs) -> std::io::Result<Self> {
+        let Started {
+            pipes: (commands, messages),
+            recorder,
+            origin,
+        } = started;
         let mta = Mta::join().map_err(std::io::Error::other)?;
         forbid_com();
         let mut port = RootPort::new()?;
@@ -280,7 +277,7 @@ impl<S: Served> Shell<S> {
         let deliver = Arc::new(move |delivered| {
             let _ = delivering.send(Item::Delivered(delivered));
         });
-        let hearing = Hearing::new(deliver, recorder);
+        let hearing = Hearing::new(deliver, origin, recorder);
         // The one registration thread, which makes the reader's
         // registrations and releases what a thread that must stay
         // responsive dropped (`CallbackApis::blocking`), running with its client
@@ -543,12 +540,16 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         self.process.registering.release(elements);
     }
 
-    fn logged(&mut self, what: &'static str) {
-        verbatim_log::handled!(Category::Processes, what, "the root dropped something");
+    fn logged(&mut self, trace: Option<TraceId>, what: &'static str) {
+        under(SpanKind::Effect, trace, || {
+            verbatim_log::handled!(Category::Processes, what, "the root dropped something");
+        });
     }
 
-    fn defect(&mut self, what: &'static str) {
-        verbatim_log::defect!(Category::Processes, what, "the root dropped a defect");
+    fn defect(&mut self, trace: Option<TraceId>, what: &'static str) {
+        under(SpanKind::Effect, trace, || {
+            verbatim_log::defect!(Category::Processes, what, "the root dropped a defect");
+        });
     }
 }
 

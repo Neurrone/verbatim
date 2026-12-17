@@ -48,12 +48,14 @@ mod level;
 mod line;
 mod messages;
 mod selection;
+mod trace;
 
 pub use json::json_error;
 pub use level::{Level, LevelSetting};
 pub use line::{Head, Line};
 pub use messages::{ASSIGNED, ENDED, LOG_ENDS, READ, VERBATIM_LOG};
 pub use selection::{NoSelection, Selection};
+pub use trace::{SPANS, SpanKind, trace_of, under};
 #[doc(hidden)]
 pub use tracing as __tracing;
 use tracing::Metadata;

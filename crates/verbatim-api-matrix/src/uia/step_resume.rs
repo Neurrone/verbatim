@@ -68,7 +68,12 @@ fn hang() {
     let mut app = MockApp::start_tree(Api::Uia);
     let (held, outcome) = hung_after(&mut app, Child::Notes, |run, start| {
         let first = batch(vec![below(&start, Way::Children, Budget::of::<2>())]);
-        let Outcome::Ran(first) = run(Job::Steps(Run::new(request(1), None, first))) else {
+        let Outcome::Ran(first) = run(Job::Steps(Run::new(
+            request(1),
+            None,
+            first,
+            verbatim_protocol::peer::fixtures::TRACE,
+        ))) else {
             panic!("the first part did not run");
         };
         let resume = paused(&first.finish()[0], Budget::MAX).expect("a pause");

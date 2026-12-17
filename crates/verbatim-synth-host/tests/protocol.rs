@@ -50,6 +50,7 @@
     clippy::unwrap_used
 )]
 
+use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::ControlFlow;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -59,7 +60,7 @@ use std::thread;
 use std::time::Duration;
 
 use verbatim_audio::PcmFormat;
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{Origin, TraceId, UtteranceId};
 use verbatim_process::clock::now_us;
 use verbatim_process::event::Event;
 use verbatim_speech::{
@@ -76,6 +77,9 @@ use windows::Win32::System::Threading::{
     SYNCHRONIZATION_SYNCHRONIZE, SetEvent, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::HSTRING;
+
+/// The trace of every utterance here: no test reads it.
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
 /// The audio format the scripted driver speaks in.
 const FORMAT: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());
@@ -363,7 +367,7 @@ fn a_value_a_new_host_refuses_is_answered_as_the_new_hosts_own() {
 fn sequence(id: u64, text: &str) -> SpeechSequence {
     SpeechSequence {
         utterance: UtteranceId(id),
-        trace_id: TraceId::mint(),
+        trace_id: TRACE,
         language: None,
         items: vec![SpeechItem::Text(text.to_owned())],
     }

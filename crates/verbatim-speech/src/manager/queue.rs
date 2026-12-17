@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use crossbeam_channel::Sender;
 use verbatim_audio::SourceControl;
-use verbatim_log::{self as log, Category};
+use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{
     FocusNow, FocusValidity, KeySeq, SpeechPriority, TraceId, Utterance, UtteranceEnding,
     UtteranceId,
@@ -150,13 +150,14 @@ impl QueueThread {
         let text = sequence.text();
         self.events
             .utterance_queued(id, sequence.trace_id, &text, Instant::now());
-        log::io!(
-            Category::Speech,
-            utterance = %id,
-            trace = %sequence.trace_id,
-            priority = ?utterance.priority,
-            "speaking {text:?}"
-        );
+        log::under(SpanKind::Speech, sequence.trace_id, || {
+            log::io!(
+                Category::Speech,
+                utterance = %id,
+                priority = ?utterance.priority,
+                "speaking {text:?}"
+            );
+        });
         // Speech arriving while paused cancels what was paused first, as
         // the key press that would otherwise have come first does.
         if self.paused {
@@ -238,13 +239,14 @@ impl QueueThread {
     /// cancelled, unspoken, exactly as if it had come before the cancel.
     fn fenced_off(&self, id: UtteranceId, utterance: &Utterance) {
         let sequence = self.theme.flatten(utterance, id);
-        log::debug!(
-            Category::Speech,
-            utterance = %id,
-            trace = %sequence.trace_id,
-            cancelled_through = self.cancelled_through.get(),
-            "utterance cancelled: a later key press cancelled speech before it arrived"
-        );
+        log::under(SpanKind::Speech, sequence.trace_id, || {
+            log::debug!(
+                Category::Speech,
+                utterance = %id,
+                cancelled_through = self.cancelled_through.get(),
+                "utterance cancelled: a later key press cancelled speech before it arrived"
+            );
+        });
         let now = Instant::now();
         self.events
             .utterance_queued(id, sequence.trace_id, &sequence.text(), now);

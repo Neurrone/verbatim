@@ -13,9 +13,10 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
-use super::{Done, ToWorker, spawn};
+use super::{Done, ToWorker, run, spawn};
 use crate::Lease;
 use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_win32::threads::MayBlock;
 
 /// Two reads of the desktop window's client object's name.
 fn reads() -> Job<crate::reader::platform::Element, FromListener> {
@@ -34,7 +35,12 @@ fn reads() -> Job<crate::reader::platform::Element, FromListener> {
         })
     };
     let batch = Batch::new(vec![read(), read()], Vec::new()).expect("a batch");
-    Job::Steps(Run::new(request(1), None, batch))
+    Job::Steps(Run::new(
+        request(1),
+        None,
+        batch,
+        verbatim_protocol::peer::fixtures::TRACE,
+    ))
 }
 
 /// What worker 7 answers for the reads, with its lease held or let go
@@ -99,4 +105,44 @@ fn an_abandoned_worker_makes_no_further_call() {
         held.iter().all(|step| matches!(step, StepOutcome::Done(_))),
         "{held:?}"
     );
+}
+
+/// What a worker writes as it runs a job shows the trace the job was asked
+/// for.
+#[test]
+fn a_jobs_lines_show_the_trace_that_asked() {
+    let lines = MayBlock::spawn("working".to_owned(), |may_block| {
+        let (_lease, leased) = Lease::new();
+        let (to, jobs) = mpsc::channel();
+        let recorder = verbatim_recording::recorder::unrecorded();
+        for message in [
+            ToWorker::Job(reads(), Names::new()),
+            ToWorker::End(Outcome::Done),
+        ] {
+            to.send(recorder.send(message))
+                .expect("the test holds its end");
+        }
+        let worker = (Runs::Listener, leased);
+        let ((), lines) = verbatim_test_log::logged(|| {
+            run(
+                WorkerId::mint(7),
+                worker,
+                &jobs,
+                &|_, _| {},
+                may_block,
+                recorder,
+            );
+        });
+        lines
+    })
+    .expect("a thread")
+    .join()
+    .expect("the worker's thread");
+    let trace = verbatim_protocol::peer::fixtures::TRACE;
+    assert!(
+        lines.iter().all(|line| line.trace == Some(trace)),
+        "{lines:?}"
+    );
+    let last = lines.last().map(|line| line.message.as_str());
+    assert_eq!(last, Some("a job ran"));
 }

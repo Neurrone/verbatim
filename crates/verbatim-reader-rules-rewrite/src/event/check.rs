@@ -10,11 +10,11 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::window::{Facet, TellWindow};
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, Id, MergeKey, Merged, NoAnswer, PropertyRead, Reading,
+    AppFailure, Cached, EventKind, Id, MergeKey, Merged, NoAnswer, PropertyChange, Reading,
 };
 use verbatim_windows_calls::api::uia::TreeStep;
 
-use super::{About, Programs, Said, acceptance, named_programs};
+use super::{About, Programs, Said, acceptance, named_programs, uia_property};
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe};
 use crate::platform::{
@@ -192,16 +192,30 @@ fn focus_reads<P: Apis>(
     // The task switcher's item is told by its parent.
     if is(Role::ListItem) && class("ListViewItem") {
         let parent = values::parent_automation_id(platform, element);
-        let answers = &mut found.about.cached.0;
-        answers.retain(|answer| answer.id != PropertyId::ParentAutomationId);
-        answers.push(PropertyRead {
-            id: PropertyId::ParentAutomationId,
-            // Core takes a parent whose read failed as none, as NVDA's is
-            // no switcher.
-            value: parent_reading(parent),
-        });
+        // Core takes a parent whose read failed as none, as NVDA's is no
+        // switcher.
+        found.about.cached = with_parent(&found.about.cached, parent_reading(parent));
     }
     found.keyboard_focus = Some(has_focus(platform, element));
+}
+
+/// `cached`, with `parent` as the parent's automation id.
+fn with_parent(cached: &Cached, parent: Reading) -> Cached {
+    let change = uia_property(PropertyId::ParentAutomationId)
+        .map(|property| PropertyChange::new(property, parent));
+    match change {
+        Some(Ok(change)) => cached.with(&change),
+        Some(Err(wrong)) => {
+            log::defect!(
+                Category::Events,
+                ?wrong,
+                "a parent's automation id was read as another kind than text"
+            );
+            cached.clone()
+        }
+        // Logged as a defect where it was looked for.
+        None => cached.clone(),
+    }
 }
 
 /// The probe of a window its class does not decide: one of `probes` begun

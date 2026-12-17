@@ -330,9 +330,13 @@ fn invalid(detail: &str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::TraceId;
+    use std::num::{NonZeroU32, NonZeroU64};
+    use verbatim_model::{Origin, TraceId};
 
     use super::*;
+
+    /// The trace of every utterance here: no test reads it.
+    const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
     use crate::driver::SpeechItem;
 
     #[test]
@@ -340,7 +344,7 @@ mod tests {
         let to_host = vec![
             ToHost::Speak(SpeechSequence {
                 utterance: UtteranceId(3),
-                trace_id: TraceId::mint(),
+                trace_id: TRACE,
                 language: Some("en".to_owned()),
                 items: vec![
                     SpeechItem::Text("one".to_owned()),

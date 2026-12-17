@@ -36,7 +36,7 @@ pub mod link {
 /// The launch of a reader: its pipes, its line and its job.
 pub mod launch {
     pub use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
-    pub use verbatim_process::arguments::{OutpostOptions, Pipes};
+    pub use verbatim_process::arguments::{GENERATION, OutpostOptions, Pipes};
     pub use verbatim_process::overlapped::{End, Flow, pipe};
     pub use verbatim_process::recording::args::{ChildRecording, CoreRecording, Recorded, Refused};
     pub use verbatim_process::recording::start::{Build, Starting};
@@ -67,7 +67,7 @@ pub mod guardian {
 pub mod run {
     pub use verbatim_process::clock::{Unplaced, at_us, hand_on, now_us};
     pub use verbatim_process::log::{
-        Chosen, FOLDER_VARIABLE, LOG_NAME, LogFolder, ProcessName, ended, finish, on_error, start,
+        Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
         write_panic_line,
     };
     pub use verbatim_process::report_error;

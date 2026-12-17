@@ -11,6 +11,7 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 use verbatim_log::{self as log, Category};
+use verbatim_model::ReaderGeneration;
 use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::rewrite::{LineRefused, ListenerLine, OutpostLine};
 use verbatim_process::recording::args::ChildRecording;
@@ -44,20 +45,17 @@ pub trait Logged {
 fn reader_log(
     recording: &ChildRecording,
     role: ReaderRole,
+    generation: ReaderGeneration,
     pid: NonZeroU32,
 ) -> Option<(&Path, LogId)> {
     match recording {
-        ChildRecording::On {
-            folder,
-            generation,
-            peer,
-        } => Some((
+        ChildRecording::On { folder } => Some((
             folder,
             LogId::Reader {
                 role,
                 pid,
-                generation: *generation,
-                peer: *peer,
+                generation: generation.core,
+                peer: generation.peer,
             },
         )),
         ChildRecording::Off => None,
@@ -75,7 +73,7 @@ impl Line for (InheritedPipes, OutpostLine) {
 
 impl Logged for OutpostLine {
     fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)> {
-        reader_log(&self.recording, ReaderRole::Outpost, pid)
+        reader_log(&self.recording, ReaderRole::Outpost, self.generation, pid)
     }
 }
 
@@ -90,7 +88,7 @@ impl Line for (InheritedPipes, ListenerLine) {
 
 impl Logged for ListenerLine {
     fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)> {
-        reader_log(&self.recording, ReaderRole::Listener, pid)
+        reader_log(&self.recording, ReaderRole::Listener, self.generation, pid)
     }
 }
 
@@ -158,8 +156,7 @@ mod tests {
         text.split(' ').map(OsString::from).collect()
     }
 
-    const RECORDING: &str = "--pipe-in 412 --pipe-out 416 --log-name x --recording-folder runs \
-                             --recording-generation 2 --recording-peer 5";
+    const RECORDING: &str = "--pipe-in 412 --pipe-out 416 --generation 2.5 --recording-folder runs";
 
     /// A reader's line that records names its log by the reader's own role,
     /// Core's generation and the launch's peer generation.
@@ -194,7 +191,7 @@ mod tests {
     fn a_line_with_no_recording_has_no_log() {
         let pid = NonZeroU32::new(7).unwrap();
         let (_, parsed) = <(InheritedPipes, OutpostLine)>::parse(line(
-            "--pipe-in 412 --pipe-out 416 --log-name x",
+            "--pipe-in 412 --pipe-out 416 --generation 2.5",
         ))
         .unwrap();
         assert_eq!(parsed.log(pid), None);

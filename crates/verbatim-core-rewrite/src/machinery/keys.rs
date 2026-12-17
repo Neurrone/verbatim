@@ -8,7 +8,7 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use verbatim_input::state::VK_MASK;
-use verbatim_input::{Act, HookedKey, KeySpeechEffect, Verdict};
+use verbatim_input::{Act, HookedKey, KeySpeechEffect, RaisedGesture, Verdict};
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::Time;
@@ -37,6 +37,8 @@ pub struct Press {
     /// `keyboardHandler.py` 553 to 554): the Verbatim modifier, or Shift,
     /// Control, Alt or a Windows key.
     pub(super) modifier: bool,
+    /// The gesture the hook named, if it named one, which the log tells.
+    pub(super) gesture: Option<RaisedGesture>,
 }
 
 impl Press {
@@ -57,6 +59,16 @@ impl Press {
             at,
             speech,
             modifier,
+            gesture: None,
+        }
+    }
+
+    /// The same press, which the hook named `gesture`.
+    #[must_use]
+    pub fn named(self, gesture: RaisedGesture) -> Self {
+        Self {
+            gesture: Some(gesture),
+            ..self
         }
     }
 }
@@ -357,6 +369,10 @@ pub fn hooked(
             None if decision.verdict() == Verdict::Swallow => Resolved::Refused(Refused::Passes),
             None => Resolved::Refused(commands::unmapped(event.vk)),
         };
+        let press = match named {
+            Some(raised) => press.named(raised.clone()),
+            None => press,
+        };
         inputs.push(Input::Pressed(press, resolved));
     }
     if let Verdict::Defer(place) = decision.verdict() {
@@ -443,6 +459,7 @@ mod tests {
     }
 
     use std::cell::RefCell;
+    use std::num::NonZeroU32;
 
     use verbatim_input::{
         DecisionConfig, DecisionMachine, GestureMap, HoldPermit, KeyEvent, KeyInput, KeySource,
@@ -464,6 +481,14 @@ mod tests {
         Resolved::Refused(Refused::Described)
     }
 
+    /// The gesture `id` as the hook raises it at its first press.
+    fn raised(id: &str) -> RaisedGesture {
+        RaisedGesture {
+            gesture: GestureId::parse(id).expect("a gesture"),
+            repeat: 0,
+        }
+    }
+
     /// The time the tests' keys are decided at.
     const AT: u64 = 5_000;
 
@@ -483,7 +508,12 @@ mod tests {
             };
             Self {
                 machine: DecisionMachine::new(DecisionConfig::default(), map),
-                reducer: Reducer::new(Time(1_000), &ReaderSettings::default(), own),
+                reducer: Reducer::new(
+                    Time(1_000),
+                    &ReaderSettings::default(),
+                    own,
+                    NonZeroU32::MIN,
+                ),
                 last: KeySeq::NONE_YET,
             }
         }
@@ -567,7 +597,8 @@ mod tests {
             Time(AT),
             KeySpeech::Cancels,
             false,
-        );
+        )
+        .named(raised("kb:downarrow"));
         let expected = vec![Input::Pressed(press, Resolved::Refused(Refused::Described))];
         assert_eq!(inputs, format!("{expected:?}"));
         assert_eq!(
@@ -617,7 +648,8 @@ mod tests {
         let (inputs, mask_at) = hook.key(masking(home));
         let mask_at = mask_at.expect("the gesture is masked");
         assert_eq!(RESOLVED.with_borrow(Clone::clone), ["kb:alt+home+verbatim"]);
-        let press = Press::new(KeySeq::new(3), None, Time(AT), KeySpeech::Cancels, false);
+        let press = Press::new(KeySeq::new(3), None, Time(AT), KeySpeech::Cancels, false)
+            .named(raised("kb:verbatim+alt+home"));
         let mask = |place, pressed| Input::Deferred {
             stroke: Stroke {
                 vk: VK_MASK,

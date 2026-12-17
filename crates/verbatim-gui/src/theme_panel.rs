@@ -38,7 +38,7 @@ use verbatim_config::{
 };
 use verbatim_i18n::messages::{self, ThemeLabels};
 use verbatim_log::{self as log, Category};
-use verbatim_model::{Earcon, Utterance};
+use verbatim_model::{Earcon, TraceId, Utterance};
 
 use crate::bridge::ffi;
 use crate::plan::accessible_name;
@@ -66,10 +66,12 @@ pub trait ThemeHost: Send + Sync {
     fn persist(&self, id: &str, options: ThemeOptions);
     /// Plays `sound` at once at `gain`, 1.0 for as recorded.
     fn play(&self, sound: &Sound, gain: f32);
+    /// The trace of something the user asks of the panel.
+    fn begin_trace(&self) -> TraceId;
     /// Speaks `utterance` through the active theme.
     fn speak(&self, utterance: Utterance);
-    /// Reports `earcon` as the active theme says.
-    fn play_earcon(&self, earcon: Earcon);
+    /// Reports `earcon` as the active theme says, on `trace`.
+    fn play_earcon(&self, earcon: Earcon, trace: TraceId);
 }
 
 /// A sound the sound choice offers.

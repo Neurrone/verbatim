@@ -4,6 +4,7 @@
 
 use std::fmt::Debug;
 
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::{Follow, Id, NamesIds, RequestNumber};
 
 use crate::arena::{Arena, Names};
@@ -25,6 +26,19 @@ pub enum Job<E: Debug, M: Role<E>> {
     Release(Vec<Id>, Vec<UnopenedElement<E>>),
 }
 
+impl<E: Debug, M: Role<E>> Job<E, M> {
+    /// The trace it is run for, `None` for a release, which may be of
+    /// several.
+    #[must_use]
+    pub fn trace(&self) -> Option<TraceId> {
+        match self {
+            Self::Steps(run) => Some(run.trace),
+            Self::Own(own) => Some(M::trace(own)),
+            Self::Release(..) => None,
+        }
+    }
+}
+
 /// The jobs only an outpost gives.
 #[derive(serde::Serialize, Debug)]
 pub enum OutpostJob {
@@ -41,6 +55,8 @@ pub struct Opening {
     pub number: RequestNumber,
     /// What it follows.
     pub follow: Follow,
+    /// The trace it is asked for.
+    pub trace: TraceId,
     /// The ids it names.
     ids: Vec<Id>,
 }
@@ -48,12 +64,13 @@ pub struct Opening {
 impl Opening {
     /// The opening of the follow `number`.
     #[must_use]
-    pub fn new(number: RequestNumber, mut follow: Follow) -> Self {
+    pub fn new(number: RequestNumber, mut follow: Follow, trace: TraceId) -> Self {
         let mut ids = Vec::new();
         follow.names_ids(&mut |named| ids.push(named.id()));
         Self {
             number,
             follow,
+            trace,
             ids,
         }
     }
@@ -94,6 +111,15 @@ pub enum Completed<E: Debug, M: Role<E>> {
 }
 
 impl<E: Debug, M: Role<E>> Outcome<E, M> {
+    /// The trace its job was run for, `None` for a release.
+    pub(crate) fn trace(&self) -> Option<TraceId> {
+        match self {
+            Self::Ran(run) | Self::Abandoned(run) => Some(run.trace),
+            Self::Own(done) => Some(M::trace_of(done)),
+            Self::Done => None,
+        }
+    }
+
     /// Lets go of what it holds, on its worker's thread, as an abandoned
     /// worker's outcome is let go at its end.
     pub fn let_go(self, may_block: &impl Opens<E>) {
@@ -110,6 +136,8 @@ impl<E: Debug, M: Role<E>> Outcome<E, M> {
 pub struct OpenedFollow<E> {
     /// The follow's request.
     pub number: RequestNumber,
+    /// The trace the follow was asked for.
+    pub trace: TraceId,
     /// What it found.
     pub opened: Result<Opened<E>, Unanswered>,
 }
@@ -204,6 +232,7 @@ impl<P: Apis> Worker<P> {
         let opened = execute::open(&mut self.platform, &self.arena, names, &opening.follow);
         OpenedFollow {
             number: opening.number,
+            trace: opening.trace,
             opened,
         }
     }

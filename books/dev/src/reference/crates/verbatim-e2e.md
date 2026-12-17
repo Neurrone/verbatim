@@ -302,7 +302,7 @@ shorter (`compare::QuietPeriod`).
   scenarios need nothing of NVDA's own. A reader thread polls the
   transcript every `POLL_INTERVAL` (50 ms). Each speech entry becomes
   `Frame::Speech` with an utterance id of its own, the flattened text, a
-  trace ID minted for it, and its time on the harness's clock, followed
+  trace ID of NVDA's own, such as `nvda:12`, and its time on the harness's clock, followed
   at once by `Frame::SpeechEnded`, completed, since the add-on reports
   only what NVDA queued. A cancel, or any other event, goes on the
   timeline as `nvda cancel` and is no frame. The sink answers

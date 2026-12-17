@@ -26,7 +26,7 @@ use verbatim_protocol::peer::fixtures::{
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Addressed, Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled,
+    Addressed, Answer, Ask, Assignment, Cached, Cancel, CancelReason, Follow, FromOutpost, Handled,
     HeldView, HungTell, Id, Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk,
     OutpostResult, Position, ProcessKey, PropertyReads, ReaderNodeRef, ReaderOutpostTell,
     ReaderRef, ReaderTerminalTell, ReaderTold, ReaderUiaTell, Spent, Time, ToAssignedOutpost,
@@ -247,7 +247,7 @@ pub fn told(follow: u64, kind: EventKind, at: u64, element: ReaderTold) -> Did<F
         at: Time(at),
         element,
         // The events these tests hear carry no cached value.
-        cached: PropertyReads::default(),
+        cached: Cached::default(),
         ..uia(event, 0)
     };
     Did::Sent(FromOutpost::Event {
@@ -260,8 +260,9 @@ pub fn told(follow: u64, kind: EventKind, at: u64, element: ReaderTold) -> Did<F
 /// at `at`.
 pub fn terminal_told(follow: u64, at: u64, node: ReaderRef<UiaNode>) -> Did<FromOutpost> {
     let tell = ReaderTerminalTell {
+        trace: verbatim_protocol::peer::fixtures::TRACE,
         node,
-        cached: PropertyReads::default(),
+        cached: Cached::default(),
         window: Ok(None),
         process: ProcessKey::Run(RUN),
         at: Time(at),
@@ -291,6 +292,7 @@ pub fn element(number: u64) -> ReaderTold {
 /// at `at`.
 pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
     let tell = HungTell {
+        trace: verbatim_protocol::peer::fixtures::TRACE,
         window: Box::new(facts.clone()),
         process: ProcessKey::Run(RUN),
         at: Time(at),
@@ -389,6 +391,7 @@ impl Served {
     /// Asks `ask` as request `number`, with no deadline.
     pub fn ask_for(&mut self, number: u64, ask: OutpostAsk) {
         self.core(ToAssignedOutpost::Ask(Ask {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             number: request(number),
             deadline: None,
             held: self.held.clone(),
@@ -497,6 +500,7 @@ impl Served {
             }
         });
         Outcome::Own(OpenedFollow {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             number: request(number),
             opened,
         })
@@ -573,12 +577,13 @@ impl Served {
     /// be hung.
     pub fn heard_of(&mut self, follow: u64, kind: EventKind, hung: Option<Box<WindowFacts>>) {
         let about = About {
+            trace: verbatim_protocol::peer::fixtures::TRACE,
             said: said(kind),
             process: Pid::of::<40>(),
             program: Some(program(RUN)),
             at: Time(self.now),
             hung,
-            cached: PropertyReads::default(),
+            cached: Cached::default(),
         };
         let object = Object {
             element: unopened("document"),

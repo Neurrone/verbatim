@@ -6,7 +6,7 @@
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::fixtures::element_key;
+use verbatim_protocol::peer::fixtures::{TRACE, element_key};
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, Time};
 use verbatim_windows_calls::api::callback::UiaCallback;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -62,7 +62,7 @@ fn delivered(
     kind: EventKind,
     callback: UiaCallback<ObjectId>,
 ) -> Option<Heard<ObjectId>> {
-    match heard(platform.api(), Desktop, kind, callback)? {
+    match heard(platform.api(), Desktop, kind, callback, TRACE)? {
         Listened::Uia(heard) => Some(heard),
         Listened::WinEvent(tell) => panic!("a UI Automation handler heard {tell:?}"),
     }
@@ -192,6 +192,7 @@ fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
         super::Follow(number, WindowHandle::of::<31>()),
         kind,
         callback,
+        TRACE,
     )
     .expect("heard");
     assert_eq!(heard.number, number);

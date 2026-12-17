@@ -34,6 +34,7 @@
 )]
 
 use std::ffi::OsString;
+use std::num::NonZeroU32;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -48,16 +49,15 @@ use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
+use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
-use verbatim_live::core_shell::door::guardian::{GuardianLink, LinkMiss};
-use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::launch::{CoreRecording, Refused};
+use verbatim_live::core_shell::door::launch::{GENERATION, OutpostOptions};
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_log::Category;
-use verbatim_model::TraceId;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::Disk;
@@ -75,15 +75,7 @@ fn main() -> ExitCode {
     let arguments = match Live::arguments::<Arguments>() {
         Ok(arguments) => arguments,
         Err(malformed) => {
-            report_error!("Verbatim's Core was given a malformed recording: {malformed}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
-    };
-    let given = match &arguments.guardian {
-        GuardianArgument::Absent => None,
-        GuardianArgument::Given(value) => Some(value.as_str()),
-        GuardianArgument::NoValue => {
-            report_error!("Verbatim's Core was given --guardian with no value");
+            report_error!("Verbatim's Core cannot start: {malformed}");
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
@@ -94,13 +86,9 @@ fn main() -> ExitCode {
     // SAFETY: the values are the handles the guardian made inheritable for
     // this process alone; nothing else in it owns them, and this is the
     // one take.
-    let link = unsafe { GuardianLink::take(given) };
+    let link = unsafe { GuardianLink::take(Some(&arguments.guardian)) };
     let link = match link {
         Ok(link) => link,
-        Err(LinkMiss::Missing) => {
-            report_error!("Verbatim's Core runs only under its guardian: run {GUARDIAN}.exe");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
         Err(miss) => {
             report_error!("Verbatim's Core cannot take its guardian's link: {miss}");
             end_without_detach(CoreEnd::StartFailed.code());
@@ -147,17 +135,8 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let name = match arguments.log_name() {
-        Ok(name) => name,
-        Err(miss) => {
-            report_error!("Verbatim's Core cannot start: {miss}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
-    };
+    let name = log::ProcessName::core(arguments.generation);
     let (filter, recorder) = start_log(name, logs, chosen, (&arguments, &read));
-    // Core's trace numbers stay below 2^32, the speech pipeline's own ids
-    // above it, so the two never meet in a speech frame.
-    TraceId::namespace(std::process::id());
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
@@ -186,6 +165,7 @@ fn main() -> ExitCode {
         &folder,
         options,
         ignored.pids(),
+        arguments.generation,
         arguments.recording.clone(),
     );
     let keys = match KeysStart::new(&settings) {
@@ -216,7 +196,7 @@ fn main() -> ExitCode {
         Ok(pipe) => pipe,
         Err(error) => cannot_start(&error),
     };
-    let record = sound_file(&arguments.recording);
+    let record = sound_file(arguments.generation, &arguments.recording);
     let ready = ReadyEvent::parse(first::variable(&read, harness::READY_EVENT));
     let speech = language_and_speech(&settings, &folder, (audio, record), recorder);
     // Both ends of the GUI's channel are made before Core's thread, which
@@ -341,32 +321,20 @@ fn core_unstarted(
     }
 }
 
-/// `--guardian` on Core's command line.
-#[derive(Debug, Default)]
-enum GuardianArgument {
-    /// It was not given.
-    #[default]
-    Absent,
-    /// It was the last argument, with no value after it.
-    NoValue,
-    /// It was given this value.
-    Given(String),
-}
-
 /// Core's command line.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Arguments {
     /// The line as it was given, which Core's start reads.
     line: Vec<OsString>,
-    /// `--guardian`, and its value.
-    guardian: GuardianArgument,
-    /// `--log-name`, Core's name in the log; none when it is missing or no
-    /// name.
-    log_name: Option<log::ProcessName>,
+    /// `--guardian`'s value, the link its guardian made.
+    guardian: String,
+    /// `--generation`, which Core this is of its guardian's: its name in
+    /// the log, the origin of its traces and its recorded log's id.
+    generation: NonZeroU32,
     /// `--extensions-off`.
     extensions_off: bool,
-    /// Whether this generation records, from `--recording`,
-    /// `--recording-folder` and `--recording-generation`.
+    /// Whether this generation records, from `--recording` and
+    /// `--recording-folder`.
     recording: CoreRecording,
 }
 
@@ -381,13 +349,11 @@ impl verbatim_live::Line for Arguments {
 impl verbatim_live::Logged for Arguments {
     fn log(&self, pid: std::num::NonZeroU32) -> Option<(&Path, verbatim_recording::ids::LogId)> {
         match &self.recording {
-            CoreRecording::On {
-                folder, generation, ..
-            } => Some((
+            CoreRecording::On { folder, .. } => Some((
                 folder,
                 verbatim_recording::ids::LogId::Core {
                     pid,
-                    generation: *generation,
+                    generation: self.generation,
                 },
             )),
             CoreRecording::Off => None,
@@ -396,52 +362,50 @@ impl verbatim_live::Logged for Arguments {
 }
 
 impl Arguments {
-    /// Core's name in the log, or why Core cannot start without it.
-    fn log_name(&self) -> Result<log::ProcessName, String> {
-        self.log_name
-            .clone()
-            .ok_or_else(|| format!("its guardian gave it no {}", log::LOG_NAME))
-    }
-
     /// Parses the arguments, as `args_os` gives them; one Core does not
     /// know, or one that is not Unicode, is reported and passed over.
     ///
     /// # Errors
     ///
-    /// The recording's arguments are partial or malformed.
+    /// No guardian started this Core, its guardian gave it no generation,
+    /// or the recording's arguments are partial or malformed.
     fn read(arguments: Vec<OsString>) -> Result<Self, Refused> {
         let line = arguments.clone();
         let (recording, rest) = CoreRecording::take(arguments)?;
-        let mut parsed = Self {
-            line,
-            recording,
-            ..Self::default()
-        };
+        let (mut guardian, mut generation, mut extensions_off) = (None, None, false);
         let mut arguments = rest.into_iter();
         while let Some(argument) = arguments.next() {
             match argument.to_str() {
+                // A value that is not Unicode is no link's, and the link's
+                // parse refuses it, naming it.
                 Some("--guardian") => {
-                    // A value that is not Unicode is no link's, and the
-                    // link's parse refuses it, naming it.
-                    parsed.guardian = match arguments.next() {
-                        Some(value) => {
-                            GuardianArgument::Given(value.to_string_lossy().into_owned())
-                        }
-                        None => GuardianArgument::NoValue,
-                    };
-                }
-                Some(log::LOG_NAME) => {
-                    parsed.log_name = arguments
+                    guardian = arguments
                         .next()
-                        .and_then(|value| log::ProcessName::parse(value.to_str()?));
+                        .map(|value| value.to_string_lossy().into_owned());
                 }
-                Some("--extensions-off") => parsed.extensions_off = true,
+                Some(GENERATION) => {
+                    generation = arguments
+                        .next()
+                        .and_then(|value| value.to_str()?.parse().ok());
+                }
+                Some("--extensions-off") => extensions_off = true,
                 Some(_) | None => {
                     report_error!("Verbatim's Core passes over the argument {argument:?}");
                 }
             }
         }
-        Ok(parsed)
+        Ok(Self {
+            line,
+            guardian: guardian.ok_or_else(|| {
+                Refused(format!(
+                    "it runs only under its guardian: run {GUARDIAN}.exe"
+                ))
+            })?,
+            generation: generation
+                .ok_or_else(|| Refused(format!("its guardian gave it no {GENERATION}")))?,
+            extensions_off,
+            recording,
+        })
     }
 }
 
@@ -496,16 +460,11 @@ fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static 
 /// records at the `video` level, `speech-core-<pid>-<generation>.wav` in
 /// the recording's folder; none at any other level, where no tap runs
 /// (`docs/design/recording.md`, section 3.6).
-fn sound_file(recording: &CoreRecording) -> Option<PathBuf> {
+fn sound_file(generation: NonZeroU32, recording: &CoreRecording) -> Option<PathBuf> {
     match recording {
-        CoreRecording::On {
-            folder,
-            generation,
-            recorded,
-        } if recorded.taps_sound() => Some(folder.join(format!(
-            "speech-core-{}-{generation}.wav",
-            std::process::id()
-        ))),
+        CoreRecording::On { folder, recorded } if recorded.taps_sound() => Some(folder.join(
+            format!("speech-core-{}-{generation}.wav", std::process::id()),
+        )),
         CoreRecording::On { .. } | CoreRecording::Off => None,
     }
 }
@@ -528,7 +487,7 @@ mod tests {
         let pid = NonZeroU32::new(7).unwrap();
         let line = |text: &str| -> Vec<OsString> { text.split(' ').map(OsString::from).collect() };
         let recording = Arguments::parse(line(
-            "--recording detailed --recording-folder runs --recording-generation 3",
+            "--guardian 1 --generation 3 --recording detailed --recording-folder runs",
         ))
         .unwrap();
         assert_eq!(
@@ -541,30 +500,35 @@ mod tests {
                 }
             ))
         );
-        let plain = Arguments::parse(line("--extensions-off")).unwrap();
+        let plain = Arguments::parse(line("--guardian 1 --generation 3")).unwrap();
         assert_eq!(plain.log(pid), None);
     }
 
-    /// Core takes its name in the log from its guardian, and refuses to
-    /// start with none: not given, given with no value, or no name.
+    /// Core takes its generation from its guardian, and refuses to start
+    /// with none: not given, given with no value, or no generation's
+    /// number. Started with no guardian, it names the program to run.
     #[test]
-    fn core_refuses_a_missing_or_malformed_log_name() {
-        let name = |arguments: &[&str]| {
-            let line = arguments.iter().map(OsString::from).collect();
-            Arguments::parse(line).unwrap().log_name()
+    fn core_refuses_a_line_with_no_guardian_or_no_generation() {
+        let parsed = |arguments: &[&str]| {
+            Arguments::parse(arguments.iter().map(OsString::from).collect())
+                .map(|arguments| arguments.generation.get())
+                .map_err(|refused| refused.to_string())
         };
-        assert_eq!(
-            name(&["--log-name", "core-1"]).map(|name| name.as_str().to_owned()),
-            Ok("core-1".to_owned())
-        );
-        let refused = Err("its guardian gave it no --log-name".to_owned());
+        assert_eq!(parsed(&["--guardian", "1", "--generation", "3"]), Ok(3));
         for missing in [
             &["--extensions-off"][..],
-            &["--log-name"],
-            &["--log-name", ""],
-            &["--log-name", "core 1"],
+            &["--generation"],
+            &["--generation", ""],
+            &["--generation", "0"],
+            &["--generation", "1.2"],
         ] {
-            assert_eq!(name(missing), refused, "{missing:?}");
+            let line: Vec<&str> = ["--guardian", "1"].iter().chain(missing).copied().collect();
+            let refused = Err("its guardian gave it no --generation".to_owned());
+            assert_eq!(parsed(&line), refused, "{missing:?}");
         }
+        assert_eq!(
+            parsed(&["--generation", "3"]),
+            Err("it runs only under its guardian: run verbatim-guardian.exe".to_owned())
+        );
     }
 }

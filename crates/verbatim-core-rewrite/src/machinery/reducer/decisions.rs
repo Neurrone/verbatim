@@ -2,9 +2,7 @@
 
 use std::mem::Discriminant;
 
-use verbatim_model::Role;
-use verbatim_model::property::PropertyId;
-use verbatim_protocol::cause::TraceNumber;
+use verbatim_model::{Role, TraceId};
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::walk_answers::StopWhy;
@@ -22,16 +20,6 @@ use crate::machinery::links::Peer;
 use crate::machinery::queue::WaitPoint;
 use crate::machinery::what::On;
 
-/// The trace a decision is about (`docs/design/logging-latency.md`,
-/// section 7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Traced {
-    /// The trace of the entry it is about.
-    Of(TraceNumber),
-    /// None: it is about a peer, or the reducer's own records.
-    OutOfTurn,
-}
-
 /// A decision of the reducer's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -41,6 +29,10 @@ pub enum Decision {
     Malformed(PeerGeneration, Option<Malformed>),
     /// An event of this watch that no feature takes.
     Untaken(RequestNumber),
+    /// This trace goes on from these: a job or an utterance of theirs asked
+    /// for what began it, or its drain took their events
+    /// (`docs/design/logging-latency.md`, section 4.1).
+    Joined(Vec<TraceId>),
     /// A newer event of this teller's replaced a waiting one.
     Replaced(Teller),
     /// This watch ended, or could not be opened, in this way.
@@ -98,10 +90,6 @@ pub enum Decision {
     },
     /// A focus executed inside the event of this number was committed.
     Refocused(Option<u32>),
-    /// A tell carried a value of this property that Core cannot use, of
-    /// another type or a range value that is not a finite number; the event
-    /// keeps what was known of the property.
-    Unusable(PropertyId),
     /// An event was refused, at its arrival or at the drain, so: no entry
     /// was made of it.
     Refused(Refusal),
@@ -179,7 +167,6 @@ impl Decision {
             | Self::NoForeground(_)
             | Self::GaveUp(..)
             | Self::Unmade { .. }
-            | Self::Unusable(_)
             | Self::NoDialogText(_)
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
@@ -189,6 +176,7 @@ impl Decision {
             | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
             Self::Entry { .. }
             | Self::Runs { .. }
+            | Self::Joined(_)
             | Self::Late(_)
             | Self::Untaken(_)
             | Self::Replaced(_)
@@ -431,10 +419,6 @@ pub enum Defect {
     /// Two stamps on the run's one clock came out of order, which spoils
     /// the figures of the job they were taken for.
     Backwards(Backwards),
-    /// One Core run began its 2^32nd trace, past which its numbers would
-    /// meet the earcons' trace ids (`docs/design/logging-latency.md`,
-    /// section 4.1).
-    TraceBound,
     /// The shell failed to read windows' acceptance facts, which user32's
     /// reads of a window never do.
     AcceptanceFailed,

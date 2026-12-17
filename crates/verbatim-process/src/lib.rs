@@ -343,7 +343,7 @@ mod tests {
                 .expect("a pipe");
         let named = |handle: &OwnedHandle| handle.as_raw_handle() as usize;
         let same = take_inherited_pipes(line(format!(
-            "--pipe-in {} --pipe-out {} --log-name x",
+            "--pipe-in {} --pipe-out {} --generation 1.2",
             named(&child_in),
             named(&child_in)
         )))
@@ -351,7 +351,7 @@ mod tests {
         assert!(same.to_string().contains("the same"), "{same}");
         let event = event::Event::new().expect("an event");
         let not_a_pipe = take_inherited_pipes(line(format!(
-            "--pipe-in {} --pipe-out {} --log-name x",
+            "--pipe-in {} --pipe-out {} --generation 1.2",
             named(&child_in),
             event.raw().0 as usize
         )))
@@ -361,7 +361,7 @@ mod tests {
             "{not_a_pipe}"
         );
         let given = line(format!(
-            "--pipe-in {} --pipe-out {} --log-name x",
+            "--pipe-in {} --pipe-out {} --generation 1.2",
             child_in.into_raw_handle() as usize,
             child_out.into_raw_handle() as usize
         ));

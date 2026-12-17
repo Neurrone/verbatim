@@ -1,13 +1,15 @@
 //! The requests out: each one sent, withdrawn, answered or refused, and its
 //! answer delivered to what asked it.
 
+use verbatim_model::TraceId;
 use verbatim_model::objects::Probe;
+use verbatim_protocol::cause::Began;
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::{
     CancelReason, HeldView, PeerGeneration, ProcessKey, RequestNumber, Spent, Time, Unanswered,
 };
 
-use super::decisions::{Decision, Defect, PlanFault, Traced, Unsendable, WatchEnd};
+use super::decisions::{Decision, Defect, PlanFault, Unsendable, WatchEnd};
 use super::inputs::Effect;
 use super::launches::EndedBy;
 use super::{Readiness, Shared};
@@ -81,29 +83,29 @@ impl Shared {
         (from, spent): (Option<PeerGeneration>, Option<Spent>),
         ending: Ending,
     ) {
+        let asked = out.trace;
         match out.owner {
             Owner::Front(deliver, turn) => {
-                let (delivered, probes) = self.parse(deliver, (from, out.program), ending);
+                let (delivered, probes) = self.parse(deliver, (from, out.program, asked), ending);
                 let malformed = delivered.malformed;
                 self.core.verdicts.write(probes, self.core.now);
-                self.refused(from, malformed);
+                self.refused(from, asked, malformed);
                 let mut turn = turn.borrow_mut();
                 if let Some(answered) = turn.run.waits.answered() {
                     turn.run.waits = answered;
                 }
                 let counted = turn.delivered(out.sent, self.core.now, spent);
-                let trace = turn.cause.trace();
                 drop(turn);
-                self.spoiled(trace, counted);
+                self.spoiled(asked, counted);
             }
             Owner::Call(deliver) => {
                 let (Delivered { outcome, malformed }, probes) =
-                    self.parse(deliver, (from, out.program), ending);
+                    self.parse(deliver, (from, out.program, asked), ending);
                 // Before the request's job resumes, whether or not the job
                 // reads them.
                 self.core.verdicts.write(probes, self.core.now);
-                self.refused(from, malformed);
-                let cause = self.own_cause();
+                self.refused(from, asked, malformed);
+                let cause = self.cause_joined(Began::Core(self.core.now), asked);
                 self.result(Awaited::Request(number), outcome, cause);
             }
             Owner::Watch(_) => {
@@ -112,24 +114,24 @@ impl Shared {
                     Err(Halt::Refused) => WatchEnd::Refused,
                     Err(Halt::Unanswered(why)) => WatchEnd::Unanswered(why),
                     Ok(_) | Err(Halt::Withdrawn) => {
-                        self.refused(from, Some(Malformed::Kind));
+                        self.refused(from, asked, Some(Malformed::Kind));
                         WatchEnd::Unanswered(Unanswered::Malformed)
                     }
                 };
-                self.log(Decision::WatchEnded(number, how));
+                self.log_of(asked, Decision::WatchEnded(number, how));
             }
-            Owner::Ping(probed) => self.judge(probed, &ending),
+            Owner::Ping(probed) => self.judge(probed, asked, &ending),
             Owner::Registration(_) if matches!(ending, Ok(Replied::Idle)) => {
                 if let Readiness::Waiting { registered, .. } = &mut self.readiness {
                     *registered = true;
                 }
             }
-            Owner::Registration(listener) => self.registration_failed(listener, &ending),
+            Owner::Registration(listener) => self.registration_failed(listener, asked, &ending),
             Owner::Barrier(reader) => {
                 let answered = match &ending {
                     Ok(Replied::Idle) | Err(Halt::Unanswered(Unanswered::ReaderEnded)) => true,
                     Ok(Replied::Steps(_) | Replied::Pong(_)) => {
-                        self.refused(from, Some(Malformed::Kind));
+                        self.refused(from, asked, Some(Malformed::Kind));
                         false
                     }
                     Err(Halt::Unanswered(_) | Halt::Ended | Halt::Refused | Halt::Withdrawn) => {
@@ -140,21 +142,21 @@ impl Shared {
             }
             Owner::Control(deliver) => {
                 let (Delivered { outcome, malformed }, _) =
-                    self.parse(deliver, (from, out.program), ending);
-                self.refused(from, malformed);
+                    self.parse(deliver, (from, out.program, asked), ending);
+                self.refused(from, asked, malformed);
                 self.effects.push(Effect::Answer(outcome));
             }
         }
     }
 
-    /// Has `deliver` parse what the request of the program `program` ended
-    /// with, the references in its steps' results held as the objects of
+    /// Has `deliver` parse what the request of the program `program`, of
+    /// trace `trace`, ended with, the references in its steps' results held as the objects of
     /// the peer that answered, `from`, with the probes the answer says were
     /// made: none of one that did not parse.
     fn parse<T>(
         &mut self,
         deliver: Deliver<T>,
-        (from, program): (Option<PeerGeneration>, Option<ProcessKey>),
+        (from, program, trace): (Option<PeerGeneration>, Option<ProcessKey>, TraceId),
         ending: Ending,
     ) -> (Delivered<T>, Vec<Probe>) {
         let halt = match (ending, from) {
@@ -165,7 +167,7 @@ impl Shared {
                     let parsed = delivered.malformed.is_none();
                     return (delivered, if parsed { probes } else { Vec::new() });
                 }
-                self.log(Decision::Defect(Defect::NoLink(from)));
+                self.log_of(trace, Decision::Defect(Defect::NoLink(from)));
                 Unanswered::Malformed.into()
             }
             // No result of another kind answers steps, and none comes of no
@@ -176,9 +178,14 @@ impl Shared {
         (deliver(Err(halt)), Vec::new())
     }
 
-    fn refused(&mut self, from: Option<PeerGeneration>, malformed: Option<Malformed>) {
+    fn refused(
+        &mut self,
+        from: Option<PeerGeneration>,
+        trace: TraceId,
+        malformed: Option<Malformed>,
+    ) {
         if let (Some(from), Some(malformed)) = (from, malformed) {
-            self.log(Decision::Malformed(from, Some(malformed)));
+            self.log_of(trace, Decision::Malformed(from, Some(malformed)));
         }
     }
 
@@ -217,11 +224,11 @@ impl Shared {
     }
 
     /// Asks `reader` what the running job posed, whose results `owner` takes,
-    /// a broken plan logged on the trace `traced`. It is awaited until
+    /// on the trace `trace`, which the request takes. It is awaited until
     /// `due`, or for as long as it lasts.
     pub(in crate::machinery) fn ask<T>(
         &mut self,
-        (reader, traced): (Reader, Traced),
+        (reader, trace): (Reader, TraceId),
         posed: Posed<T>,
         due: Option<Time>,
         owner: impl FnOnce(T) -> Owner,
@@ -237,7 +244,7 @@ impl Shared {
             let (asking, taken) = question.to(to);
             if taken.unheld {
                 let unheld = Defect::Unheld(posed.number);
-                self.log_traced(traced, Decision::Defect(unheld));
+                self.log_of(trace, Decision::Defect(unheld));
             }
             names = taken.holds;
             Ok((to, pair.ask(asking)))
@@ -257,6 +264,7 @@ impl Shared {
                 .filter(|window| !window.process.is_plain()),
             sent: self.core.now,
             due: None,
+            trace,
         };
         match asked {
             Ok((generation, Ok(paired))) => {
@@ -274,13 +282,13 @@ impl Shared {
             // change 3).
             Ok((_, Err(Asking::Steps(_) | Asking::Follow(_)))) => {
                 let unsent = PlanFault::unsent(posed.number, Unsendable::Unpaired);
-                self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
+                self.log_of(trace, Decision::Defect(Defect::Plan(unsent)));
                 self.deliver(out, posed.number, (None, None), Err(Halt::Refused));
             }
             Err(NotAsked::Malformed(malformed)) => {
                 let why = Unsendable::Malformed(malformed);
                 let unsent = PlanFault::unsent(posed.number, why);
-                self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
+                self.log_of(trace, Decision::Defect(Defect::Plan(unsent)));
                 let why = Unanswered::Malformed;
                 self.deliver(out, posed.number, (None, None), Err(why.into()));
             }
@@ -290,7 +298,7 @@ impl Shared {
         }
     }
 
-    /// Asks for the reducer itself.
+    /// Asks for the reducer itself, on a trace it begins here.
     pub(in crate::machinery) fn post_own(
         &mut self,
         generation: PeerGeneration,
@@ -311,6 +319,7 @@ impl Shared {
                 window: None,
                 sent: self.core.now,
                 due,
+                trace: self.own_cause().trace(),
             },
         };
         self.post(generation, unsent);
@@ -349,9 +358,8 @@ impl Shared {
         if let Owner::Front(_, turn) = &out.owner {
             let mut turn = turn.borrow_mut();
             let counted = turn.started_reader(out.sent, self.core.now);
-            let trace = turn.cause.trace();
             drop(turn);
-            self.spoiled(trace, counted);
+            self.spoiled(out.trace, counted);
         }
         out.sent = self.core.now;
         let window = out.judged_by().map(|window| window.handle);
@@ -360,6 +368,7 @@ impl Shared {
             self.deliver(out, number, (None, None), Err(ended));
             return;
         };
+        let trace = out.trace;
         let held = match window {
             // The shell may refuse to send it, so it tells the peer nothing
             // for certain.
@@ -367,7 +376,7 @@ impl Shared {
             None => tell_held(generation, linked, &mut self.effects),
         };
         linked.out.insert(number, out);
-        let message = ask.message(number, deadline, held);
+        let message = ask.message(number, deadline, held, trace);
         open.send(&mut self.effects, message, window);
     }
 
@@ -394,7 +403,7 @@ pub(super) fn held(
     let many = ids.len() > most_held();
     if many && !std::mem::replace(&mut linked.crowded, true) {
         let many = Decision::ManyHeld(generation, ids.len());
-        effects.push(Effect::Log(Traced::OutOfTurn, many));
+        effects.push(Effect::Log(None, many));
     }
     HeldView { handled, ids }
 }

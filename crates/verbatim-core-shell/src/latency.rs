@@ -18,14 +18,18 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use verbatim_core_rewrite::Path;
 use verbatim_input_windows::{LastKey, SeenKey};
 use verbatim_live::core_shell::door::run::Unplaced;
-use verbatim_log::{self as log, Category};
-use verbatim_model::UtteranceId;
-use verbatim_protocol::cause::{Began, Check, TraceNumber};
+use verbatim_log::{self as log, Category, SpanKind};
+use verbatim_model::{TraceId, UtteranceId};
+use verbatim_protocol::cause::{Began, Check};
 use verbatim_protocol::peer::{Backwards, Time};
 use verbatim_speech::SynthTiming;
 
 /// The most live records kept: utterances said and not yet ended.
 pub const CAPACITY: usize = 256;
+
+/// The most traces remembered as measured: far more than are still speaking
+/// when a later trace speaks.
+const MEASURED: usize = 256;
 
 /// One utterance's record: its life is one value, each stage's stamps in
 /// the variant reached. It leaves the ledger at its line or its end.
@@ -67,13 +71,14 @@ struct Synthesis {
     to_mixer: Option<Time>,
 }
 
-/// The live records, oldest first, and the newest trace measured.
+/// The live records and the traces measured, each oldest first.
 #[derive(Debug, Default)]
 struct Records {
     live: VecDeque<(UtteranceId, Record)>,
-    /// Trace numbers only grow within a Core run, so an utterance of this
-    /// trace or an older one is a later utterance of a measured trace.
-    measured: Option<TraceNumber>,
+    /// The newest [`MEASURED`] traces that had their first utterance, whose
+    /// later ones are not measured. Each reader numbers its own, so no order
+    /// of their numbers tells which spoke first.
+    measured: VecDeque<TraceId>,
 }
 
 /// The ledger: its records and the hook's last key.
@@ -84,7 +89,7 @@ pub struct Ledger {
     records: Mutex<Records>,
     last_key: Arc<LastKey>,
     /// Where each line goes: the log, or a test's list.
-    lines: fn(TraceNumber, &str),
+    lines: fn(TraceId, &str),
 }
 
 impl fmt::Debug for Ledger {
@@ -94,8 +99,8 @@ impl fmt::Debug for Ledger {
 }
 
 /// Writes a latency line to the log.
-fn log_line(trace: TraceNumber, line: &str) {
-    log::latency!(%trace, "{line}");
+fn log_line(trace: TraceId, line: &str) {
+    log::under(SpanKind::Speech, trace, || log::latency!("{line}"));
 }
 
 /// What a callback stamps a record with, and when.
@@ -113,7 +118,7 @@ impl Ledger {
         Self::with(last_key, log_line)
     }
 
-    fn with(last_key: Arc<LastKey>, lines: fn(TraceNumber, &str)) -> Self {
+    fn with(last_key: Arc<LastKey>, lines: fn(TraceId, &str)) -> Self {
         Self {
             records: Mutex::new(Records::default()),
             last_key,
@@ -131,12 +136,15 @@ impl Ledger {
     pub fn said(&self, utterance: UtteranceId, path: Path) {
         let trace = path.cause().trace();
         let mut records = self.records();
-        let record = if records.measured.is_some_and(|measured| trace <= measured) {
+        let record = if records.measured.contains(&trace) {
             Record::Unmeasured {
                 observed: observed(&path),
             }
         } else {
-            records.measured = Some(trace);
+            records.measured.push_back(trace);
+            if records.measured.len() > MEASURED {
+                records.measured.pop_front();
+            }
             Record::Said { path }
         };
         records.live.push_back((utterance, record));
@@ -279,18 +287,24 @@ impl Ledger {
     }
 
     /// The device's clock passed `utterance`'s first frame at `at`, placed
-    /// on the run's clock; one that could not be placed leaves it no line.
+    /// on the run's clock; one that could not be placed leaves it no line,
+    /// which is a warning and no defect: the two clocks disagreeing is the
+    /// device's doing, and only the measurement is lost.
     pub fn audio_heard(&self, utterance: UtteranceId, at: Result<Time, Unplaced>) {
         match at {
             Ok(heard) => self.write(utterance, Some(heard)),
             Err(unplaced) => {
-                log::defect!(
-                    Category::Speech,
-                    ?utterance,
-                    ?unplaced,
-                    "the device clock's time could not be placed on the run's clock"
-                );
-                self.take_playing(utterance);
+                let Some((heard, ..)) = self.take_playing(utterance) else {
+                    return;
+                };
+                log::under(SpanKind::Speech, heard.path.cause().trace(), || {
+                    log::warning!(
+                        Category::Speech,
+                        ?utterance,
+                        ?unplaced,
+                        "the device clock's time could not be placed on the run's clock; the utterance has no latency line"
+                    );
+                });
             }
         }
     }
@@ -337,10 +351,13 @@ impl Ledger {
         match line(&heard, speech, played, heard_at) {
             Ok(line) => (self.lines)(trace, &line),
             Err(backwards) => {
-                log::defect!(
-                    Category::Speech,
-                    %trace, ?backwards, "two stamps of an utterance's path came out of order; it has no latency line"
-                );
+                log::under(SpanKind::Speech, trace, || {
+                    log::defect!(
+                        Category::Speech,
+                        ?backwards,
+                        "two stamps of an utterance's path came out of order; it has no latency line"
+                    );
+                });
             }
         }
     }

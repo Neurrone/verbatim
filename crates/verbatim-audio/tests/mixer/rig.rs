@@ -3,6 +3,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
+use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -14,7 +15,7 @@ use verbatim_audio::{
     Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Published, SourceControl, SpeechLane,
     Waker,
 };
-use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{Origin, TraceId, UtteranceEnding, UtteranceId};
 
 /// Counts every allocation and free made on each thread, so the audio
 /// thread's own can be read on it ([`ManualDevice`] copies them at each
@@ -497,10 +498,16 @@ pub(super) fn samples(count: usize, value: i16) -> Vec<i16> {
 /// The device sample [`Harness::speak`] writes: 1,000 as 16-bit audio.
 pub(super) const SPOKEN: f32 = 1_000.0 / 32_768.0;
 
+/// The trace tests number `number`.
+pub(super) fn trace(number: u64) -> TraceId {
+    let number = NonZeroU64::new(number).expect("a trace's number is not zero");
+    TraceId::new(Origin::Core(NonZeroU32::MIN), number)
+}
+
 impl Harness {
-    /// Registers utterance `id` under the source's cancel generation now.
+    /// Registers utterance `id`, on the trace of its number, under the source's cancel generation now.
     pub(super) fn register(&mut self, id: u64) -> TraceId {
-        let trace = TraceId::mint();
+        let trace = trace(id);
         let generation = self.control.generation();
         self.lane.register(utterance(id), trace, generation);
         trace
@@ -547,7 +554,7 @@ impl Harness {
     fn delivered(&mut self) {
         self.probes += 1;
         let probe = utterance(u64::MAX - self.probes);
-        self.probe.register(probe, TraceId::mint(), 0);
+        self.probe.register(probe, trace(probe.0), 0);
         self.probe.finish(probe);
         assert_eq!(
             self.probed.recv_timeout(WAIT),

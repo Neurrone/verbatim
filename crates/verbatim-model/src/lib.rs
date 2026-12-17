@@ -47,6 +47,7 @@ pub mod steps;
 pub mod stroke;
 mod terminal;
 mod text;
+mod trace;
 mod tree;
 pub mod window;
 
@@ -78,67 +79,15 @@ pub use text::{
     SelectionDifference, SentenceMoved, TextAnchor, TextAttributes, TextChunk, TextDetails,
     TextFailure, TextMovement, TextPoint, TextPosition, TextProvider, TextUnit, had_effect,
 };
+pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};
 pub use tree::{
     Backend, CellPosition, NodeDetails, NodeSnapshot, ObjectKey, Rect, Role, State, StateSet,
     TableCounts, TableId, TreeNode, WindowIdentity,
 };
 
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-
-/// Correlates one observed OS event or keypress with everything it causes.
-///
-/// A `TraceId` is minted the moment an OS event or keypress is first
-/// observed and is carried through the outpost, the reducer, the speech
-/// queue, the synth, and audio submission, so the full timeline of any
-/// utterance — event observed, speech queued, audio started — is a single
-/// query (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct TraceId(u64);
-
-/// The mint counter behind [`TraceId::mint`].
-static NEXT_TRACE_ID: AtomicU64 = AtomicU64::new(1);
-
-impl TraceId {
-    /// Mints a trace ID that is unique within this process and strictly
-    /// greater than every ID minted before it.
-    #[must_use]
-    pub fn mint() -> Self {
-        Self(NEXT_TRACE_ID.fetch_add(1, Ordering::Relaxed))
-    }
-
-    /// Namespaces this process's trace IDs by seeding the mint counter with
-    /// the process id in the high 32 bits. Verbatim runs as several
-    /// processes (Core and one outpost per application), each minting trace
-    /// IDs independently; their IDs meet in Core's latency ledger and the
-    /// flight recorder, so every process calls this once at startup, before
-    /// any ID is minted, to keep the ID spaces disjoint.
-    pub fn namespace(pid: u32) {
-        NEXT_TRACE_ID.store((u64::from(pid) << 32) | 1, Ordering::Relaxed);
-    }
-
-    /// The trace ID `raw`, given rather than minted: for tests and samples,
-    /// whose IDs must not depend on what else the process minted first.
-    #[must_use]
-    pub const fn from_raw(raw: u64) -> Self {
-        Self(raw)
-    }
-
-    /// The trace ID as an integer, for a vocabulary crate that
-    /// carries it without knowing it ([`TraceId::from_raw`] gives it back).
-    #[must_use]
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-}
-
-impl fmt::Display for TraceId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
 
 /// Name of the window property `verbatim-gui` stamps on Core's hidden 1x1
 /// main frame (decision D9): set (`SetPropW`) at the frame's creation and
@@ -352,17 +301,6 @@ impl NodeId {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the mint's own test: listed under the determinism rule's exceptions"
-    )]
-    fn trace_ids_are_unique_and_increasing() {
-        let first = TraceId::mint();
-        let second = TraceId::mint();
-        assert!(second > first);
-    }
 
     #[test]
     fn node_ids_compare_by_value() {

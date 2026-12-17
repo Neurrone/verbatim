@@ -8,19 +8,21 @@
 //! them into the store, and mixes and writes a whole device queue, since
 //! the device here plays everything between passes.
 
+use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{Origin, TraceId, UtteranceId};
 
 use super::builder::audio_loop;
 use super::run::Pass;
 use super::{MixerBuilder, OUTBOUND, recover, source_capacity};
 use crate::fallback::Fallback;
-use std::num::{NonZeroU16, NonZeroU32};
-
 use crate::{AudioDevice, AudioError, DeviceEvents, DeviceFormat, SilentWake};
+
+/// The trace of every utterance here: no test reads it.
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
 /// The largest format the mixer accepts, with a 40 ms queue.
 const WORST: DeviceFormat = DeviceFormat {
@@ -93,7 +95,7 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
     let mut times = Vec::with_capacity(usize::try_from(PASSES).unwrap());
     for id in 0..=PASSES {
         let utterance = UtteranceId(id);
-        lane.register(utterance, TraceId::mint(), 0);
+        lane.register(utterance, TRACE, 0);
         let released = lane
             .lane
             .source

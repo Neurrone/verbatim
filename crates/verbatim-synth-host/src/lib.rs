@@ -56,8 +56,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use verbatim_audio::PcmFormat;
-use verbatim_log::{self as log, Category};
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_log::{self as log, Category, SpanKind};
+use verbatim_model::UtteranceId;
 use verbatim_process::clock::now_us;
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame, put_frame_with_raw};
@@ -130,7 +130,9 @@ pub fn serve(
             Command::Skip(utterance) => FromHost::Done(utterance),
             Command::Speak(sequence, received) => {
                 let utterance = sequence.utterance;
-                let result = speak(&host, driver.as_mut(), &sequence, received);
+                let result = log::under(SpanKind::Synthesis, sequence.trace_id, || {
+                    speak(&host, driver.as_mut(), &sequence, received)
+                });
                 if host.broken.get() {
                     return ExitCode::FAILURE;
                 }
@@ -166,12 +168,11 @@ fn speak(
     sequence: &SpeechSequence,
     received: Received,
 ) -> Result<(), SynthError> {
-    log::debug!(Category::Synthesizers, trace = %sequence.trace_id, stage = "host request");
+    log::debug!(Category::Synthesizers, stage = "host request");
     host.commands.borrow_mut().begin(sequence.utterance);
     let mut sink = PipeSink {
         host,
         utterance: sequence.utterance,
-        trace_id: sequence.trace_id,
         audio: false,
         received,
     };
@@ -489,9 +490,7 @@ struct PipeSink<'a> {
     host: &'a Host,
     /// The utterance being spoken.
     utterance: UtteranceId,
-    /// The trace the utterance belongs to, and whether the driver has given
-    /// audio yet, for the stage log.
-    trace_id: TraceId,
+    /// The driver has given audio, for the stage log.
     audio: bool,
     /// When the request was read, for the first audio's timing.
     received: Received,
@@ -504,7 +503,7 @@ impl SynthSink for PipeSink<'_> {
         }
         let first = (!self.audio).then(|| {
             self.audio = true;
-            log::debug!(Category::Synthesizers, trace = %self.trace_id, stage = "host audio");
+            log::debug!(Category::Synthesizers, stage = "host audio");
             FromHost::FirstAudio(
                 self.utterance,
                 HostTiming {

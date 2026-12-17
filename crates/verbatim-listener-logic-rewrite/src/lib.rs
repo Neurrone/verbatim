@@ -215,11 +215,12 @@ impl<E: Clone + Debug> Listener<E> {
                 deadline,
                 held,
                 ask,
+                trace,
             }) => {
                 self.reader.held(&held);
                 match ask {
                     ListenerAsk::Steps(batch) => {
-                        let run = Run::reading_owners(number, deadline, batch.into_batch());
+                        let run = Run::reading_owners(number, deadline, batch.into_batch(), trace);
                         self.start(run);
                     }
                     ListenerAsk::Ping => {
@@ -315,7 +316,7 @@ impl<E: Clone + Debug> Listener<E> {
             Desktop::Registering => {}
             Desktop::Registered => {
                 let twice = "a second desktop registration";
-                self.reader.effect(Effect::Defect(twice));
+                self.reader.effect(Effect::Defect(None, twice));
             }
         }
     }
@@ -491,7 +492,11 @@ impl<E: Clone + Debug> Listener<E> {
         };
         self.know_programs(programs);
         let About {
-            said, at, cached, ..
+            said,
+            at,
+            cached,
+            trace,
+            ..
         } = about;
         let tell: Box<dyn FnOnce(ReaderTold) -> FromListener> = match said {
             // NVDA's focus handler takes no focus outside a window it found
@@ -505,12 +510,13 @@ impl<E: Clone + Debug> Listener<E> {
                         checked,
                         process: key,
                         at,
+                        trace,
                     };
                     FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
                 }),
                 Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
                     let unplaced = "a focus in no window found is not told";
-                    self.reader.effect(Effect::Log(unplaced));
+                    self.reader.effect(Effect::Log(Some(trace), unplaced));
                     return self.reader.crew.release(slot, vec![unkept(element)]);
                 }
             },
@@ -522,12 +528,13 @@ impl<E: Clone + Debug> Listener<E> {
                     window,
                     process: key,
                     at,
+                    trace,
                 };
                 FromListener::Event(Box::new(ListenerTell::Uia { tell, checked }))
             }),
             Said::Terminal => {
                 let terminal = "the listener heard a terminal's change, which only a follow hears";
-                self.reader.effect(Effect::Defect(terminal));
+                self.reader.effect(Effect::Defect(Some(trace), terminal));
                 return self.reader.crew.release(slot, vec![unkept(element)]);
             }
         };

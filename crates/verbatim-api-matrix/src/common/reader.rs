@@ -41,6 +41,7 @@ impl Reader {
     pub fn delivering(deliver: Deliver) -> Self {
         Self::hearing(Hearing::new(
             deliver,
+            verbatim_protocol::peer::fixtures::TRACE.origin(),
             verbatim_recording::recorder::unrecorded(),
         ))
     }
@@ -99,7 +100,12 @@ impl Reader {
     /// Runs `steps` as one batch, keeping what their answers name until
     /// [`Self::release`].
     pub fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
-        let job = Job::Steps(Run::new(request(1), None, batch(steps)));
+        let job = Job::Steps(Run::new(
+            request(1),
+            None,
+            batch(steps),
+            verbatim_protocol::peer::fixtures::TRACE,
+        ));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
             outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {

@@ -96,10 +96,10 @@ Public API:
   (`docs/design/recording.md`, sections 3.10 and 8.2). `args`: the
   guardian's `--record <detailed|video>` and absolute `--record-folder`
   (`Record`), the folder's check (`check_folder`, which refuses a folder
-  that is not empty), Core's `--recording`, `--recording-folder` and
-  `--recording-generation` (`CoreRecording`, with what was recorded,
+  that is not empty), Core's `--recording` and `--recording-folder`
+  (`CoreRecording`, with what was recorded,
   `Recorded`: `detailed`, `video`, `video-failed` or `recorder-failed`)
-  and a reader's, with its peer generation (`ChildRecording`).
+  and a reader's `--recording-folder` (`ChildRecording`).
   `segments`: `Segments`, the recorder's sink over a process's log
   segments, with the segment thread `verbatim-segments` that makes the
   next segment at half use and retires a full one. `start`: a process's
@@ -429,8 +429,12 @@ Public API:
   the writer thread `verbatim-log`, after every change to the
   environment; `ProcessName` is one word:
   `guardian`, `core-<generation>`, `recorder`, `listener`,
-  `outpost-<generation>` or `synth-<synthesizer>`; the guardian gives Core its
-  own, and Core each reader its own, as `--log-name` (`LOG_NAME`).
+  `outpost-<generation>` or `synth-<synthesizer>`; Core and each reader make theirs from their
+  `--generation` (`arguments::GENERATION`), which the guardian counts for Core and
+  Core mints for a reader. `on_error(hook)` calls `hook` for each error line with
+  the trace it was written in, or none. A line's trace is that of the innermost
+  span of `verbatim_log::under` it was written in, which the layer `Traces` parses
+  as the span is made; every filter but `off` passes those spans.
   `Chosen::from_settings(setting)` is Core's filter, `RUST_LOG` when it
   parses, else the level's, and `Chosen::from_env()` every other process's,
   `RUST_LOG` else `info`; one passed over is logged once. Every thread formats its own line and queues it for the

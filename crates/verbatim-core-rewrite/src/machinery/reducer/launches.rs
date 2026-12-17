@@ -252,7 +252,7 @@ impl Shared {
                 return self.core.links.start(peer, Child { generation, state });
             }
         };
-        self.log(Decision::NotOpened(peer, generation, why));
+        self.log_own(Decision::NotOpened(peer, generation, why));
         self.answer_all(unsent(requests).collect(), Unanswered::NotThere);
         if let Peer::Outpost(run) = peer {
             self.queue(peers::Job(Became::Gone(run)).into());
@@ -317,6 +317,7 @@ impl Shared {
             launch,
         };
         self.core.links.start(peer, Child { generation, state });
+        let trace = self.own_cause().trace();
         // Its deadline is the start's, whose own timer ends it.
         let ping = Unsent {
             number: probe,
@@ -329,6 +330,7 @@ impl Shared {
                 window: None,
                 sent: self.core.now,
                 due: None,
+                trace,
             },
         };
         self.send(generation, ping);
@@ -415,7 +417,7 @@ impl Shared {
                 launch: Launch::Opening | Launch::Pending(_),
                 ..
             } => {
-                self.log(Decision::Ended(peer, generation));
+                self.log_own(Decision::Ended(peer, generation));
                 self.answer_all(unsent(requests).collect(), why);
                 return self.exited_at(peer, ended);
             }
@@ -437,7 +439,7 @@ impl Shared {
         let state = ChildState::Ending(Closing { ended, bound });
         self.core.links.start(peer, Child { generation, state });
         self.effects.push(Effect::ClosePipe(open));
-        self.log(Decision::Ended(peer, generation));
+        self.log_own(Decision::Ended(peer, generation));
         if peer == Peer::Listener {
             self.listener_ended(generation);
         }
@@ -460,7 +462,10 @@ impl Shared {
     /// launch with no backoff (Claude, 2026-12-08).
     fn exited_at(&mut self, peer: Peer, ended: Time) {
         match peer {
-            Peer::UnassignedOutpost => self.peer_ended(peer, ended),
+            Peer::UnassignedOutpost => {
+                let trace = self.own_cause().trace();
+                self.peer_ended(trace, (peer, ended));
+            }
             Peer::Listener | Peer::Outpost(_) => {
                 self.queue(peers::Job(Became::Exited(peer, ended)).into());
             }
@@ -484,15 +489,15 @@ impl Shared {
             self.effects.push(Effect::EndChild(generation));
             return;
         }
-        self.log(Decision::Defect(Defect::NeverExited(generation)));
+        self.log_own(Decision::Defect(Defect::NeverExited(generation)));
         self.drop_exited(generation, None);
     }
 
     /// The child `generation` exited: the address's half of its end.
     pub(super) fn exited(&mut self, generation: PeerGeneration, end: ChildEnd) {
-        self.log(Decision::Exited(generation, end));
+        self.log_own(Decision::Exited(generation, end));
         if end == ChildEnd::Deliberate(ReaderEnd::Malformed) {
-            self.log(Decision::Defect(Defect::WroteMalformed(generation)));
+            self.log_own(Decision::Defect(Defect::WroteMalformed(generation)));
         }
         // The shell waits for an exit only once Core has closed the pipe,
         // but the exit alone ends the record: a child still up is closed

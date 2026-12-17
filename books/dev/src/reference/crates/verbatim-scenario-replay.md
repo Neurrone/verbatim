@@ -79,8 +79,10 @@ before writing a message's `take`.
 - The run-twice check: each recording is replayed twice, and the two must
   say and depart alike.
 
-Trace ids are taken out of every comparison, since they are minted from a
-count the replay's processes share.
+Trace ids are taken out of every comparison: a live callback that dropped its
+event took a number the replay never sees, and two threads may take theirs in
+another order. A difference is printed whole, so search the recorded logs for
+the recorded side's id.
 
 ## Keys
 

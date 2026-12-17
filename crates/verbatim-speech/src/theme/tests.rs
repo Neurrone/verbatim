@@ -1,13 +1,17 @@
 //! The theme's presenting of segments and events.
 
+use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_audio::PcmFormat;
 use verbatim_config::{Tone, VoiceStyle};
 use verbatim_model::{
-    BulletStyle, LineStyle, Message, Role, SegmentContent, SpeechPriority, State, TextFormat,
-    TraceId, Utterance, UtteranceId, UtteranceSegment,
+    BulletStyle, LineStyle, Message, Origin, Role, SegmentContent, SpeechPriority, State,
+    TextFormat, TraceId, Utterance, UtteranceId, UtteranceSegment,
 };
 
 use super::*;
+
+/// The trace of every utterance here: no test reads it.
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 use crate::driver::{IndexMark, SpeechItem, SpeechSequence};
 
 /// The WAV file at `path`, read with `std` as a test's fixture.
@@ -18,7 +22,7 @@ fn decode(path: &std::path::Path) -> Result<Sound, AudioError> {
 
 fn utterance_of(segments: Vec<UtteranceSegment>) -> Utterance {
     Utterance {
-        trace_id: TraceId::mint(),
+        trace_id: TRACE,
         priority: SpeechPriority::Queued,
         segments,
         source: None,

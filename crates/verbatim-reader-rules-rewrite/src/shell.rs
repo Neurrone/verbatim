@@ -19,6 +19,7 @@ use std::io;
 
 use serde::de::DeserializeOwned;
 use verbatim_log::{self as log, Category};
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{Time, Worked};
 use verbatim_windows_calls::api::ClockApi;
@@ -34,7 +35,7 @@ use crate::worker::{Job, Outcome};
 #[derive(Debug)]
 pub enum ShellInput<E: Debug, S: Hears<E>> {
     /// What a worker's job gave, with the job's figures.
-    Completed(WorkerId, Outcome<E, S>, Worked),
+    Completed(WorkerId, Box<Outcome<E, S>>, Worked),
     /// The process's answer to what the root asked of it beyond the
     /// shared effects: a registration made, or a process's exit.
     Answered(S::Answer),
@@ -236,11 +237,11 @@ pub trait Link<E: Debug, S: Hears<E>>: ClockApi {
     /// Has the registration thread release `elements`.
     fn release(&mut self, elements: Vec<UnopenedElement<E>>);
 
-    /// Logs something the root dropped.
-    fn logged(&mut self, what: &'static str);
+    /// Logs something the root dropped, of `trace`.
+    fn logged(&mut self, trace: Option<TraceId>, what: &'static str);
 
-    /// Logs a defect the root dropped.
-    fn defect(&mut self, what: &'static str);
+    /// Logs a defect the root dropped, of `trace`.
+    fn defect(&mut self, trace: Option<TraceId>, what: &'static str);
 }
 
 /// A link that waits for its wakes itself: the live shell's. The replay is
@@ -336,7 +337,7 @@ pub fn woken<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
             while let Some(posted) = items.next() {
                 let input = match link.take(posted) {
                     Item::Completed(worker, outcome, figures) => {
-                        ShellInput::Completed(worker, outcome, figures)
+                        ShellInput::Completed(worker, Box::new(outcome), figures)
                     }
                     Item::Unstarted(worker, error) => {
                         left.items.extend(items);
@@ -503,8 +504,8 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
         Effect::Abandon(worker) => link.abandon(worker).map_err(defect)?,
         Effect::Own(asks) => link.ask(asks),
         Effect::ReleaseOnRegistration(elements) => link.release(elements),
-        Effect::Log(what) => link.logged(what),
-        Effect::Defect(what) => link.defect(what),
+        Effect::Log(trace, what) => link.logged(trace, what),
+        Effect::Defect(trace, what) => link.defect(trace, what),
     }
     Ok(())
 }

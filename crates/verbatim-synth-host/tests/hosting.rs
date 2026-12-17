@@ -30,11 +30,12 @@
 )]
 
 use std::cell::Cell;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 
 use verbatim_audio::PcmFormat;
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{Origin, TraceId, UtteranceId};
 use verbatim_speech::{
     IndexMark, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver, SynthError,
     SynthId, SynthSink,
@@ -48,6 +49,9 @@ use windows::Win32::System::Threading::{
     OpenProcess, OpenThread, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ResumeThread, SuspendThread,
     THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
 };
+
+/// The trace of every utterance here: no test reads it.
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
 /// The longest a killed host may take to exit; it only bounds a hang.
 const EXIT_TIMEOUT_MS: u32 = 10_000;
@@ -68,7 +72,7 @@ fn onecore() -> HostedSynth {
 fn sequence(id: u64, items: Vec<SpeechItem>) -> SpeechSequence {
     SpeechSequence {
         utterance: UtteranceId(id),
-        trace_id: TraceId::mint(),
+        trace_id: TRACE,
         language: None,
         items,
     }

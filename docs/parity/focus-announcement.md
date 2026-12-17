@@ -51,6 +51,19 @@ Verbatim, in the rewrite's Core, does as NVDA, reading the text in the focus's j
 
 **Approved** (Dickson, 2026-12-16): the edit field, the container roles and the dialog chosen by its window class until they are built ([events and objects](../roadmap/events-objects.md)), the rest as they are.
 
+### A value that is not a finite number
+
+NVDA rounds a UI Automation control's range value with Python's `round` (`NVDAObjects/UIA/__init__.py` 2370 to 2375, and for a progress bar 2939 to 2950), which raises for infinity or not a number. `getObjectPropertiesSpeech` catches only `NotImplementedError` (`speech/speech.py` 745 to 750), so `executeEvent` logs the exception and drops the rest of the event (`eventHandler.py` 358 to 359). On a focus, NVDA has said the containers entered by then (417 to 419) and says nothing of the control.
+
+Verbatim's reader answers such a value as one it could not read, and the rest of the control is said.
+
+| Case | NVDA | Verbatim |
+|---|---|---|
+| Focus on a slider named Volume whose value is not a number | nothing | "Volume slider" |
+| The focused slider's value changes to one that is not a number | nothing | nothing |
+
+**Approved** (Dickson, 2026-12-17).
+
 ### Entered containers
 
 NVDA speaks a dialog or group box entered on the way to the focus with its name, its role and, as its description, the dialog's text or the group's label text (`NVDAObjects/behaviors.py`, `Dialog`); it says nothing of an MSAA pane at a window's client place, a layout role; and it speaks a static text entered as an ancestor whose name is blank by its text.

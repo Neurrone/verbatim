@@ -301,7 +301,7 @@ pub(super) fn queued(text: &str) -> Utterance {
 
 pub(super) fn utterance(text: &str, priority: SpeechPriority) -> Utterance {
     Utterance {
-        trace_id: TraceId::mint(),
+        trace_id: crate::TRACE,
         priority,
         segments: vec![UtteranceSegment::text(text)],
         source: None,

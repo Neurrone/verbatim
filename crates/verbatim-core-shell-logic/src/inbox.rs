@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 
 /// The parts of an item that differ between Core's shell, which holds
@@ -76,10 +77,12 @@ pub enum Item<P: Parts> {
     /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
     /// quits.
     Quit,
-    /// An error was logged on some thread of Core's process: the shell
-    /// plays the error sound, as NVDA plays it for a logged error, with no
-    /// input to the reducer.
-    ErrorLogged,
+    /// An error was logged on some thread of Core's process, for which the
+    /// reducer plays the error sound, as NVDA plays it for a logged error.
+    ErrorLogged {
+        /// The trace the line was written in.
+        line: Option<TraceId>,
+    },
 }
 
 /// A launched child as its item's line holds it.

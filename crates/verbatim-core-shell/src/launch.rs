@@ -7,6 +7,7 @@
 //! unanswered, by a failed launch, a panic or a thread that never started.
 
 use std::ffi::OsString;
+use std::num::NonZeroU32;
 use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
 
@@ -19,7 +20,7 @@ use verbatim_live::core_shell::door::launch::{ListenerLine, OutpostLine};
 use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
 use verbatim_live::core_shell::door::run::ProcessName;
 use verbatim_log::{self as log, Category};
-use verbatim_model::Pid;
+use verbatim_model::{Pid, ReaderGeneration};
 
 use crate::shell::{CoreInbox, Item};
 use verbatim_core_shell_logic::inbox::LaunchedChild;
@@ -87,6 +88,8 @@ pub struct Launcher {
     options: OutpostOptions,
     /// The processes Verbatim ignores, given to every listener.
     ignored: Vec<Pid>,
+    /// This Core's generation, which each reader's line holds.
+    generation: NonZeroU32,
     /// Whether this generation records, from which each reader's own
     /// recording is made.
     recording: CoreRecording,
@@ -99,6 +102,7 @@ impl Launcher {
         folder: &std::path::Path,
         options: OutpostOptions,
         ignored: Vec<Pid>,
+        generation: NonZeroU32,
         recording: CoreRecording,
     ) -> Self {
         Self {
@@ -106,6 +110,7 @@ impl Launcher {
             outpost: folder.join("verbatim-outpost-rewrite.exe"),
             options,
             ignored,
+            generation,
             recording,
         }
     }
@@ -128,16 +133,17 @@ impl Launcher {
         }
     }
 
-    /// The recording a reader of the launch of `peer` is handed.
-    fn child_recording(&self, peer: std::num::NonZeroU64) -> ChildRecording {
+    /// This Core's generation, the origin of its traces.
+    pub(crate) const fn generation(&self) -> NonZeroU32 {
+        self.generation
+    }
+
+    /// The recording a reader is handed.
+    fn child_recording(&self) -> ChildRecording {
         match &self.recording {
             CoreRecording::Off => ChildRecording::Off,
-            CoreRecording::On {
-                folder, generation, ..
-            } => ChildRecording::On {
+            CoreRecording::On { folder, .. } => ChildRecording::On {
                 folder: folder.clone(),
-                generation: *generation,
-                peer,
             },
         }
     }
@@ -149,26 +155,30 @@ impl Launcher {
         let reply = Reply {
             answer: Some((inbox, ticket)),
         };
-        let recording = self.child_recording(generation.0.0);
+        let recording = self.child_recording();
+        let readers = ReaderGeneration {
+            core: self.generation,
+            peer: generation.0.0,
+        };
         let (exe, line, log_name) = match kind {
             ChildKind::Listener => {
-                let log_name = ProcessName::listener();
                 let line = ListenerLine {
-                    log_name: log_name.clone(),
+                    generation: readers,
                     ignored: self.ignored.clone(),
                     recording,
                 };
+                let log_name = line.log_name();
                 let line: Box<dyn Fn(Pipes) -> OsString + Send> =
                     Box::new(move |pipes| line.command_line(pipes));
                 (self.listener.clone(), line, log_name)
             }
             ChildKind::Outpost => {
-                let log_name = ProcessName::outpost(generation.0.0);
                 let line = OutpostLine {
-                    log_name: log_name.clone(),
+                    generation: readers,
                     options: self.options,
                     recording,
                 };
+                let log_name = line.log_name();
                 let line: Box<dyn Fn(Pipes) -> OsString + Send> =
                     Box::new(move |pipes| line.command_line(pipes));
                 (self.outpost.clone(), line, log_name)

@@ -2354,6 +2354,7 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
+ "verbatim-test-log",
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
@@ -2369,6 +2370,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "verbatim-model",
  "workspace-hack",
 ]
 
@@ -2568,6 +2570,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-recording",
  "verbatim-synth-capture",
+ "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-text",
  "workspace-hack",
@@ -2666,6 +2669,7 @@ version = "0.1.0"
 dependencies = [
  "tracing",
  "verbatim-log",
+ "verbatim-model",
  "workspace-hack",
 ]
 

@@ -14,6 +14,7 @@ use super::position::Position;
 use super::program::{ProcessKey, ProcessRun};
 use super::reference::{Addressed, CoreRef, ReaderRef, UiaNode};
 use super::tell::{ListenerTell, ReaderOutpostTell};
+use verbatim_model::TraceId;
 use verbatim_model::objects::FollowGroup;
 
 /// A time on the run's shared clock, in microseconds.
@@ -180,6 +181,8 @@ pub struct Ask<A> {
     pub held: HeldView,
     /// What is asked.
     pub ask: A,
+    /// The trace it is asked for.
+    pub trace: TraceId,
 }
 
 /// A request's one answer, of the pair's results.
@@ -303,6 +306,8 @@ pub enum ToUnassignedOutpost {
         deadline: Option<Time>,
         /// How far Core has stepped its messages.
         handled: Handled,
+        /// The trace it is asked for.
+        trace: TraceId,
     },
     /// How far Core has stepped its messages, once it has stepped its whole
     /// window. It holds no ids, so it is told none.

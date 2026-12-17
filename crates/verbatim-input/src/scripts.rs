@@ -27,7 +27,7 @@ use verbatim_model::{CaretKey, CaretMotion, GestureId};
 /// Verbatim+F12 speaks the time and the second speaks the date; the first
 /// press of Verbatim+F11 opens the system tray list and the second opens the
 /// taskbar list. None of that repeat-count dispatch lives here — it is the
-/// consumer's job, driven by [`crate::EmittedGesture`]'s `repeat` field.
+/// consumer's job, driven by [`crate::RaisedGesture`]'s `repeat` field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScriptAction {
     /// Report the current (navigator) object; repeated presses spell then

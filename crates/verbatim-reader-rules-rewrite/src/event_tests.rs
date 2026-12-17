@@ -54,7 +54,7 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
         changed(&mut script, PropertyId::RangeValue, Value::R8(0.5)),
         Ok((
             PropertyId::RangeValue,
-            Ok(Some(PropertyValue::Number(Number(0.5))))
+            Ok(Some(PropertyValue::Number(Number::finite(0.5).unwrap())))
         ))
     );
     for value in [Value::Text(String::new()), Value::Bool(true), Value::Absent] {
@@ -72,6 +72,11 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
             (PropertyId::Name, Err(AppFailure::Unreadable)),
         )),
         Ok((PropertyId::Name, Err(AppFailure::Unreadable)))
+    );
+    // So is a number that is not finite, which no message carries.
+    assert_eq!(
+        changed(&mut script, PropertyId::RangeValue, Value::R8(f64::NAN)),
+        Ok((PropertyId::RangeValue, Err(AppFailure::Unreadable)))
     );
     // A number for a name is of another kind than the name's: none.
     assert_eq!(
@@ -159,6 +164,34 @@ fn a_followed_property_is_one_ui_automation_reads() {
         verbatim_test_log::kinds(&lines),
         [verbatim_log::LineKind::Defect]
     );
+}
+
+/// A cached value of another kind than its property's is a defect of the
+/// reads: logged, and its event dropped, as Core would not decode it.
+#[test]
+fn a_cached_value_of_another_kind_drops_its_event_as_a_defect() {
+    use verbatim_protocol::peer::{PropertyRead, PropertyReads};
+    let cached = |value| {
+        let id = PropertyId::Name;
+        super::told_cached(PropertyReads(vec![PropertyRead { id, value }]))
+    };
+    let (dropped, lines) =
+        verbatim_test_log::logged(|| cached(Ok(Some(PropertyValue::Flag(true)))));
+    assert_eq!(dropped, Err(super::NotHeard::Defect));
+    assert_eq!(
+        verbatim_test_log::kinds(&lines),
+        [verbatim_log::LineKind::Defect]
+    );
+    assert!(cached(Ok(None)).is_ok());
+}
+
+/// Each event of a reader's begins a trace of its own, numbered from 1.
+#[test]
+fn each_event_begins_a_trace_of_its_readers() {
+    let trace = verbatim_protocol::peer::fixtures::TRACE;
+    let traces = super::EventTraces::new(trace.origin());
+    assert_eq!(traces.next(), trace);
+    assert_eq!(traces.next().to_string(), "listener-1.1:2");
 }
 
 /// Every event's cache request holds its sender's runtime id and process.

@@ -252,7 +252,12 @@ impl Reader {
     }
 
     fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
-        let job = Job::Steps(Run::new(request(1), None, batch(steps)));
+        let job = Job::Steps(Run::new(
+            request(1),
+            None,
+            batch(steps),
+            verbatim_protocol::peer::fixtures::TRACE,
+        ));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
             outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
@@ -265,7 +270,12 @@ impl Reader {
     /// thread counting each program's instructions: the outcomes, and the
     /// counts in the order the programs ran.
     fn keep_counted(&mut self, steps: Vec<Op>) -> (Vec<StepOutcome>, Vec<Option<u32>>) {
-        let run = Run::new(request(1), None, batch(steps));
+        let run = Run::new(
+            request(1),
+            None,
+            batch(steps),
+            verbatim_protocol::peer::fixtures::TRACE,
+        );
         match self
             .worker
             .run_driven(run, contract(Arc::clone(&self.seen)))

@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use super::{
     Chosen, FolderMiss, LINES, LogFolder, Passed, ProcessName, Writer, finish, start, start_writing,
 };
-use verbatim_log::{Category, Level, LevelSetting, Line, LineKind, Selection};
+use verbatim_log::{Category, Level, LevelSetting, Line, LineKind, Selection, SpanKind};
+use verbatim_model::{Origin, TraceId};
 
 /// The variable naming the case a child runs.
 const CHILD: &str = "VERBATIM_LOG_TEST_CHILD";
@@ -67,7 +68,7 @@ fn texts(did: &Mutex<Vec<Vec<u8>>>) -> Vec<String> {
 
 /// A process's name.
 fn name() -> ProcessName {
-    ProcessName::parse("test-1").unwrap()
+    ProcessName::outpost(std::num::NonZeroU64::MIN)
 }
 
 /// `text` with the leading UTC time of each line of the log's form written
@@ -101,7 +102,7 @@ fn the_end_writes_each_queued_line_whole_then_the_closing_line() {
     assert_eq!(did[..2], ["one\n".to_owned(), long]);
     assert_eq!(
         untimed(&did[2]),
-        "<time> test-1 info general [-] the log ends dropped=0\n"
+        "<time> outpost-1 info general [-] the log ends dropped=0\n"
     );
 }
 
@@ -390,15 +391,10 @@ impl Write for Shared {
 
 /// What `work` logs, as `name()` writes it with `filter`.
 fn logged(filter: &str, work: impl FnOnce()) -> String {
-    use tracing_subscriber::layer::SubscriberExt as _;
     let sink = Shared::default();
     let written = sink.clone();
-    let lines = tracing_subscriber::fmt::layer()
-        .event_format(super::format::Form { process: name() })
-        .with_writer(move || written.clone());
-    let subscriber = tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::new(filter))
-        .with(lines);
+    let chosen = Chosen::of(Some(filter.to_owned()), &LevelSetting::default());
+    let subscriber = super::subscriber(name(), chosen.filter, move || written.clone());
     tracing::subscriber::with_default(subscriber, work);
     let bytes = sink.0.lock().unwrap().clone();
     String::from_utf8(bytes).unwrap()
@@ -554,15 +550,71 @@ fn a_line_has_the_one_form() {
             "a property's read failed; it is sent as failed"
         );
         let said = "Encoding: combo box";
-        verbatim_log::io!(Category::Speech, trace = 17_u64, "speaking {said:?}");
-        let none: Option<u64> = None;
-        verbatim_log::info!(Category::General, trace = none, text = %"one\r\ntwo\u{1b}[2m", "a\nb");
+        verbatim_log::under(SpanKind::Speech, trace(17), || {
+            verbatim_log::io!(Category::Speech, "speaking {said:?}");
+        });
+        verbatim_log::info!(Category::General, text = %"one\r\ntwo\u{1b}[2m", "a\nb");
     });
     assert_eq!(
         untimed(&text),
-        "<time> test-1 debug-warning uia [-] a property's read failed; it is sent as failed id=\"Description\" why=Busy\n\
-         <time> test-1 input-output speech [17] speaking \"Encoding: combo box\"\n\
-         <time> test-1 info general [-] a\\nb text=one\\r\\ntwo\\u{1b}[2m\n"
+        "<time> outpost-1 debug-warning uia [-] a property's read failed; it is sent as failed id=\"Description\" why=Busy\n\
+         <time> outpost-1 input-output speech [core-1:17] speaking \"Encoding: combo box\"\n\
+         <time> outpost-1 info general [-] a\\nb text=one\\r\\ntwo\\u{1b}[2m\n"
+    );
+}
+
+/// The trace numbered `number` of Core's first generation.
+fn trace(number: u64) -> TraceId {
+    let number = std::num::NonZeroU64::new(number).unwrap();
+    TraceId::new(Origin::Core(std::num::NonZeroU32::MIN), number)
+}
+
+/// A line under a span shows its trace at every level, and with a filter
+/// of one category alone; with the log off, nothing is written.
+#[test]
+fn a_line_under_a_span_shows_its_trace_at_every_level() {
+    let work = || {
+        verbatim_log::under(SpanKind::Job, trace(17), log_one_of_each);
+        log_one_of_each();
+    };
+    let levels = Level::ALL.map(Level::filter);
+    let one = "verbatim::uia=trace".to_owned();
+    for filter in levels.into_iter().chain([one]) {
+        let text = logged(&filter, work);
+        assert_eq!(text.is_empty(), filter == "off", "{filter}: {text}");
+        let mut traces: Vec<_> = text
+            .lines()
+            .map(|line| Line::parse(line).unwrap().head.trace)
+            .collect();
+        let untraced = traces.split_off(traces.len() / 2);
+        assert!(traces.iter().all(|trace| *trace == Some("core-1:17")));
+        assert!(untraced.iter().all(Option::is_none), "{filter}: {text}");
+    }
+}
+
+/// The innermost span names the trace, none opens no span, and a panic
+/// leaves its span.
+#[test]
+fn the_innermost_span_names_a_lines_trace() {
+    let line = || verbatim_log::info!(Category::General, "a line");
+    let text = logged(&Level::Info.filter(), || {
+        verbatim_log::under(SpanKind::Effect, trace(1), || {
+            verbatim_log::under(SpanKind::Speech, trace(2), line);
+            line();
+            let panicked = std::panic::catch_unwind(|| {
+                verbatim_log::under(SpanKind::Synthesis, trace(3), || panic!("on purpose"));
+            });
+            assert!(panicked.is_err());
+            line();
+        });
+        verbatim_log::under(SpanKind::Event, None, line);
+    });
+    let traces = text
+        .lines()
+        .map(|line| Line::parse(line).unwrap().head.trace);
+    assert_eq!(
+        traces.collect::<Vec<_>>(),
+        [Some("core-1:2"), Some("core-1:1"), Some("core-1:1"), None]
     );
 }
 
@@ -586,13 +638,9 @@ fn a_line_that_is_off_evaluates_nothing() {
 /// A name is one word of a line and of a file's name.
 #[test]
 fn a_process_is_named_by_one_word() {
-    for refused in ["", "a b", "a/b", "a\\b", "a\n"] {
-        assert_eq!(ProcessName::parse(refused), None, "{refused:?}");
-    }
     let seven = std::num::NonZeroU64::new(7).unwrap();
     let outpost = ProcessName::outpost(seven);
     assert_eq!(outpost.as_str(), "outpost-7");
-    assert_eq!(ProcessName::parse("outpost-7"), Some(outpost));
     assert_eq!(ProcessName::synth("a b").as_str(), "synth-a_b");
 }
 
@@ -678,8 +726,9 @@ fn a_deliberate_end_at_a_defect_writes_its_defect_line() {
     assert_eq!(output.status.code(), Some(4));
 }
 
-/// An error logged runs the error hook on its thread, Core's error sound;
-/// with the log filtered off, it does not.
+/// An error logged runs the error hook on its thread, Core's error sound,
+/// with the trace of its line, or none; with the log filtered off, it does
+/// not.
 #[test]
 fn an_error_runs_the_hook_unless_the_log_is_off() {
     assert_eq!(child("error").status.code(), Some(5));
@@ -763,7 +812,7 @@ fn run_child() {
             crate::child::end_without_detach(7);
         }
         "many" => {
-            let process = ProcessName::parse(&format!("many-{}", std::process::id())).unwrap();
+            let process = ProcessName::synth(&std::process::id().to_string());
             start(process, None, info());
             // Of lengths that differ, one past a memory page.
             for line in 0..2_000 {
@@ -788,19 +837,26 @@ fn run_child() {
             panic!("on purpose");
         }
         "error" | "off" => {
-            static HOOKED: std::sync::atomic::AtomicBool =
-                std::sync::atomic::AtomicBool::new(false);
+            static HOOKED: Mutex<Vec<Option<TraceId>>> = Mutex::new(Vec::new());
             let level = if case == "off" {
                 Level::Disabled
             } else {
                 Level::Info
             };
             start(name(), None, Chosen::of(None, &LevelSetting::Known(level)));
-            super::on_error(|| HOOKED.store(true, std::sync::atomic::Ordering::Relaxed));
-            verbatim_log::error!(Category::General, "an error on purpose");
+            super::on_error(|trace| HOOKED.lock().unwrap().push(trace));
+            let error = || verbatim_log::error!(Category::General, "an error on purpose");
+            verbatim_log::under(SpanKind::Effect, trace(17), error);
+            error();
             finish(verbatim_recording::recorder::quit());
-            let hooked = HOOKED.load(std::sync::atomic::Ordering::Relaxed);
-            crate::child::end_without_detach(if hooked { 5 } else { 6 });
+            let hooked = HOOKED.lock().unwrap().clone();
+            crate::child::end_without_detach(if hooked == [Some(trace(17)), None] {
+                5
+            } else if hooked.is_empty() {
+                6
+            } else {
+                8
+            });
         }
         other => panic!("no case {other}"),
     }

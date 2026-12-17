@@ -262,11 +262,12 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 deadline,
                 held,
                 ask,
+                trace,
             }) => {
                 self.reader.held(&held);
                 match ask {
                     OutpostAsk::Steps(batch) => {
-                        let run = Run::new(number, deadline, batch.question());
+                        let run = Run::new(number, deadline, batch.question(), trace);
                         self.advance(run, Spent::NoWorker);
                     }
                     OutpostAsk::Follow(follow) => {
@@ -274,7 +275,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                         // Core holds the node as long as the follow lasts.
                         let following = Request::Following(follow.node.id(), Follow::Opening);
                         self.requests.insert(number, following);
-                        let opening = Opening::new(number, follow);
+                        let opening = Opening::new(number, follow, trace);
                         self.reader
                             .crew
                             .give(self.reading, Job::Own(OutpostJob::Open(opening)));
@@ -308,7 +309,12 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
 
     /// Registers a follow on what the worker found, or ends it with why it
     /// found nothing.
-    fn opened(&mut self, OpenedFollow { number, opened }: OpenedFollow<E>, worked: Worked) {
+    fn opened(&mut self, opened: OpenedFollow<E>, worked: Worked) {
+        let OpenedFollow {
+            number,
+            trace,
+            opened,
+        } = opened;
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
             if let Ok(Opened { elements, .. }) = opened {
                 let elements = elements.into_iter().map(|followed| followed.element);
@@ -323,6 +329,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                     number,
                     elements,
                     group,
+                    trace,
                 };
                 self.reader
                     .effect(Effect::Own(OutpostAsks::Register(following)));
@@ -338,7 +345,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                     // worker's opening is dropped by the crew.
                     Unanswered::Abandoned => {
                         let refused = "a live worker's opening of a follow was refused";
-                        self.reader.effect(Effect::Defect(refused));
+                        self.reader.effect(Effect::Defect(Some(trace), refused));
                         Ending::Ended
                     }
                 };
@@ -397,7 +404,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             // One answer per registration, given while it is made.
             (Follow::Opening | Follow::Registered, _) => {
                 let twice = "a registration's answer for no registration";
-                self.reader.effect(Effect::Defect(twice));
+                self.reader.effect(Effect::Defect(None, twice));
             }
         }
     }
@@ -446,7 +453,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             } else {
                 "an event of a program that had ended"
             };
-            self.reader.effect(Effect::Log(dropped));
+            self.reader.effect(Effect::Log(Some(about.trace), dropped));
             return;
         };
         if let Some(hang) = about.hang(program) {
@@ -454,7 +461,11 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             self.reader.send(FromOutpost::Event { follow, tell });
         }
         let About {
-            said, at, cached, ..
+            said,
+            at,
+            cached,
+            trace,
+            ..
         } = about;
         let event = match said {
             Said::Uia(event) => event,
@@ -468,6 +479,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                     window,
                     process: program,
                     at,
+                    trace,
                 };
                 let tell = Box::new(ReaderOutpostTell::Terminal(tell));
                 return self.reader.send(FromOutpost::Event { follow, tell });
@@ -475,7 +487,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             Said::Focus => {
                 self.reader.crew.release(self.reading, vec![element]);
                 let focus = "a follow heard a focus, which only the listener hears";
-                return self.reader.effect(Effect::Defect(focus));
+                return self.reader.effect(Effect::Defect(Some(trace), focus));
             }
         };
         let caret = event.kind() == EventKind::UiaTextSelectionChanged;
@@ -488,6 +500,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 window,
                 process: program,
                 at,
+                trace,
             })),
         };
         let kept = self.reader.ids.kept_node(node.id());

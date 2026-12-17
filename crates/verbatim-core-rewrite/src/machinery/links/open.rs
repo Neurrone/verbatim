@@ -106,9 +106,10 @@ impl Open {
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
+    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
     /// let open = LaunchTicket::fixture(generation).launched(|_| {});
     /// let mut effects = Vec::new();
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled };
+    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
     /// let ping = ToChild::Unassigned(ping);
     /// open.send(&mut effects, ping, None);
     /// effects.push(Effect::ClosePipe(open));
@@ -124,9 +125,10 @@ impl Open {
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
+    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
     /// let open = LaunchTicket::fixture(generation).launched(|_| {});
     /// let mut effects = Vec::new();
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled };
+    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
     /// let ping = ToChild::Unassigned(ping);
     /// effects.push(Effect::ClosePipe(open));
     /// open.send(&mut effects, ping, None);
@@ -142,9 +144,10 @@ impl Open {
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
+    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
     /// let open = LaunchTicket::fixture(generation).launched(|_| {});
     /// let mut effects = Vec::new();
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled };
+    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
     /// let ping = ToChild::Unassigned(ping);
     /// open.send(&mut effects, ping, None);
     /// let Some(Effect::Send(sending)) = effects.first() else {
@@ -165,7 +168,8 @@ impl Open {
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled };
+    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
+    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
     /// let message = ToChild::Unassigned(ping);
     /// let send = Effect::Send(Sending { generation, message, window: None });
     /// ```

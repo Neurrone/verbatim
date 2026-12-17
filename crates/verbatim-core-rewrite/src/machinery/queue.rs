@@ -9,8 +9,8 @@ mod turn;
 use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 
-use verbatim_model::KeySeq;
-use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+use verbatim_model::{KeySeq, Origin, TraceId, TraceIds};
+use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{Backwards, PeerGeneration, Time};
 
@@ -31,7 +31,6 @@ use run::Round;
 pub use run::{Entry, Running, WaitPoint};
 pub(crate) use run::{EntryId, Placed, Task, Waiting};
 pub(super) use run::{Pause, Waits};
-use turn::TRACE_BOUND;
 pub use turn::{Asks, Path, Unsaid};
 pub(crate) use turn::{Front, SharedTurn, Turn};
 
@@ -78,8 +77,8 @@ pub(super) struct Resume(pub(super) Sender<()>);
 /// (`docs/design/jobs-and-pump.md`, "The capability").
 #[derive(Debug)]
 enum Direct {
-    /// Before its time, which `due` holds.
-    Timed { due: Due, job: Job },
+    /// Before its time, which `due` holds, put there by the trace `asked`.
+    Timed { due: Due, job: Job, asked: TraceId },
     /// Its time came at the step of `ready`, which began its trace, in the
     /// order `order` among the inputs that ask for a pump.
     Ready {
@@ -91,12 +90,12 @@ enum Direct {
 }
 
 /// The queue and what it knows of arrivals.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Queue {
     last: EntryId,
-    /// The last trace begun, `None` before the first
+    /// The ids of the traces Core begins
     /// (`docs/design/logging-latency.md`, section 4.1).
-    last_trace: Option<TraceNumber>,
+    traces: TraceIds,
     /// The round: none of it is replaced, and a paused job waits for all
     /// of it.
     round: Round,
@@ -117,6 +116,24 @@ pub struct Queue {
 }
 
 impl Queue {
+    /// An empty queue, the traces it begins of `origin`.
+    pub(crate) fn new(origin: Origin) -> Self {
+        Self {
+            last: EntryId::default(),
+            traces: TraceIds::new(origin),
+            round: Round::default(),
+            pump: Pump::default(),
+            order: Order::default(),
+            last_focus: LastQueuedFocus::default(),
+            waiting: VecDeque::new(),
+            front: None,
+            paused: Vec::new(),
+            direct: Vec::new(),
+            newest_key: KeySeq::default(),
+            _not_send: NotSend::default(),
+        }
+    }
+
     /// NVDA's last queued focus.
     #[cfg(test)]
     pub(crate) const fn last_focus(&self) -> &LastQueuedFocus {
@@ -129,13 +146,21 @@ impl Queue {
         &mut self.last_focus
     }
 
-    /// Begins a trace, at the step of `now`, as `began` says: its cause,
-    /// with whether its number reached the bound below which Core's numbers
-    /// stay apart from the earcons' ids, which is a defect (section 4.1).
-    pub(super) fn begin_trace(&mut self, began: Began, now: Time) -> (Cause, bool) {
-        let trace = TraceNumber::after(self.last_trace);
-        self.last_trace = Some(trace);
-        (Cause::new(trace, began, now), trace.get() == TRACE_BOUND)
+    /// Begins a trace, at the step of `now`, as `began` says: its cause.
+    pub(super) fn begin_trace(&mut self, began: Began, now: Time) -> Cause {
+        Cause::new(self.traces.next(), began, now)
+    }
+
+    /// What began the trace of the oldest event a pump will sort, `None`
+    /// when none waits unsorted.
+    pub(super) fn oldest_unsorted(&self) -> Option<Cause> {
+        match &self.pump {
+            Pump::Asked {
+                unsorted: Unsorted::Heard { limiter, .. },
+                ..
+            } => limiter.oldest(),
+            Pump::Asked { .. } | Pump::Idle => None,
+        }
     }
 
     /// Queues `job` behind every entry at the step of `now`, with its
@@ -389,7 +414,7 @@ impl Queue {
 
     /// Drops the waiting jobs that one of kind `newer` replaces, none of them
     /// of the current round; the traces of those it dropped.
-    pub(super) fn replace(&mut self, newer: &Kind) -> Vec<TraceNumber> {
+    pub(super) fn replace(&mut self, newer: &Kind) -> Vec<TraceId> {
         let round = self.round;
         let replaced = |entry: &Waiting| round.past(entry) && newer.replaces(&entry.kind);
         let dropped = self.waiting.iter().filter(|entry| replaced(entry));
@@ -493,7 +518,7 @@ impl Queue {
     /// paused in its figures; whether it did, and the stamps out of order
     /// that spoiled its figures, if they did. A job paused inside a pump
     /// began a later round, which held what the outer one waits for too.
-    pub(super) fn resume(&mut self, now: Time) -> (bool, Option<(TraceNumber, Backwards)>) {
+    pub(super) fn resume(&mut self, now: Time) -> (bool, Option<(TraceId, Backwards)>) {
         let Some(runs) = self.paused.last().map(|paused| paused.runs) else {
             return (false, None);
         };
@@ -514,9 +539,7 @@ impl Queue {
                 asks.running_others_us = asks.running_others_us.saturating_add(ran);
                 Ok(())
             });
-            counted
-                .err()
-                .map(|backwards| (turn.cause.trace(), backwards))
+            counted.err().map(|backwards| (turn.trace(), backwards))
         };
         // The job waits at its pause, holding the receiver.
         let _ = paused.resume.0.send(());
@@ -566,23 +589,29 @@ impl Queue {
         started.chain(waiting).collect()
     }
 
-    /// Puts `job` in the direct table, until `due`.
-    pub(super) fn run_ahead(&mut self, due: Due, job: Job) {
-        self.direct.push(Direct::Timed { due, job });
+    /// Puts `job` in the direct table, until `due`, for the job of trace
+    /// `asked`.
+    pub(super) fn run_ahead(&mut self, due: Due, job: Job, asked: TraceId) {
+        self.direct.push(Direct::Timed { due, job, asked });
     }
 
     /// The time of the direct job of timer `by` came at the step of `now`,
     /// which began its trace, `cause`: it is ready, behind those ready
-    /// before it.
-    pub(super) fn direct_due(&mut self, by: TimerNumber, cause: Cause, now: Time) {
+    /// before it. Gives the trace that put it in the table.
+    pub(super) fn direct_due(
+        &mut self,
+        by: TimerNumber,
+        cause: Cause,
+        now: Time,
+    ) -> Option<TraceId> {
         let order = self.stamp();
         let at = self.direct.iter().position(|direct| match direct {
             Direct::Timed { due, .. } => due.timer() == by,
             Direct::Ready { .. } => false,
         });
         // Its timer leaves the table only with it.
-        let Some(Direct::Timed { job, .. }) = at.map(|at| self.direct.remove(at)) else {
-            return;
+        let Some(Direct::Timed { job, asked, .. }) = at.map(|at| self.direct.remove(at)) else {
+            return None;
         };
         self.direct.push(Direct::Ready {
             job,
@@ -590,6 +619,7 @@ impl Queue {
             ready: now,
             order,
         });
+        Some(asked)
     }
 
     /// Takes the first ready direct job, as an entry to be begun: the
@@ -675,30 +705,5 @@ impl Queue {
     /// A key was pressed: what arrives from now on is fenced by it.
     pub(super) fn pressed(&mut self, key: KeySeq) {
         self.newest_key = self.newest_key.max(key);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::num::NonZeroU64;
-
-    use verbatim_protocol::cause::{Began, TraceNumber};
-    use verbatim_protocol::peer::Time;
-
-    use super::Queue;
-    use super::turn::TRACE_BOUND;
-
-    /// The trace at the bound, where Core's numbers would meet the
-    /// earcons' ids, is a defect; the one before it is not.
-    #[test]
-    fn the_trace_at_the_bound_is_said_and_no_other() {
-        for (last, bound) in [(TRACE_BOUND - 2, false), (TRACE_BOUND - 1, true)] {
-            let mut queue = Queue::default();
-            let last = NonZeroU64::new(last).expect("past the first");
-            queue.last_trace = Some(TraceNumber::fixture(last));
-            let (cause, at_bound) = queue.begin_trace(Began::Core(Time(1)), Time(1));
-            assert_eq!(cause.trace().get(), last.get() + 1);
-            assert_eq!(at_bound, bound, "{last}");
-        }
     }
 }

@@ -29,6 +29,7 @@ fn frame<M: Serialize>(message: &M) -> Vec<u8> {
 
 fn ping(number: u64) -> ToListener {
     ToListener::Ask(Ask {
+        trace: verbatim_protocol::peer::fixtures::TRACE,
         number: request(number),
         deadline: None,
         held: HeldView {

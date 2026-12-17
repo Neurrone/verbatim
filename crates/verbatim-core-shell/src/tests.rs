@@ -2,10 +2,10 @@
 //! defect, and the keyboard hook's wiring as Core's shell runs it.
 
 use verbatim_core_rewrite::commands::{Refused, Resolved};
-use verbatim_core_rewrite::{Input, KeySpeech, Press, Reducer};
+use verbatim_core_rewrite::{Effect, Input, KeySpeech, Press, Reducer};
 use verbatim_input::{
     DecisionConfig, DecisionMachine, HookedKey, KeyEvent, KeyInput, KeySource, KeyboardLayout,
-    Tables,
+    RaisedGesture, Tables,
 };
 use verbatim_log::LineKind;
 use verbatim_model::Pid;
@@ -53,7 +53,12 @@ impl Wiring {
         };
         Self {
             machine: DecisionMachine::new(DecisionConfig::default(), tables.gesture_map()),
-            reducer: Reducer::new(Time(1_000), &ReaderSettings::default(), own),
+            reducer: Reducer::new(
+                Time(1_000),
+                &ReaderSettings::default(),
+                own,
+                std::num::NonZeroU32::MIN,
+            ),
             last_key: KeySeq::NONE_YET,
         }
     }
@@ -139,12 +144,19 @@ fn the_verbatim_modifier_alone_reaches_core_as_a_press_that_cuts_speech_and_runs
 fn a_gesture_is_logged_as_input_and_a_key_that_is_none_is_not() {
     let mut wiring = Wiring::new();
     let mut written = |vk, extended, pressed| {
-        let hooked = wiring.hooked(vk, extended, pressed);
-        let ((), lines) = logged(|| {
-            if let Some(key) = &hooked {
-                crate::log::gesture(key);
-            }
-        });
+        let inputs = wiring.key(vk, extended, pressed);
+        let steps = inputs.into_iter();
+        let effects = steps.flat_map(|input| wiring.reducer.step(input, Time(KEY_AT_US)));
+        let raised: Vec<RaisedGesture> = effects
+            .filter_map(|effect| {
+                if let Effect::Gesture(_, raised) = effect {
+                    Some(raised)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let ((), lines) = logged(|| raised.iter().for_each(crate::log::gesture));
         lines
     };
     assert_eq!(
@@ -154,6 +166,7 @@ fn a_gesture_is_logged_as_input_and_a_key_that_is_none_is_not() {
             category: "keyboard".to_owned(),
             message: "input kb:leftarrow".to_owned(),
             fields: vec![("repeat", "0".to_owned())],
+            trace: None,
         }]
     );
     assert_eq!(written(0x25, true, false), []);

@@ -84,8 +84,6 @@ disallowed-methods = [
     { path = "std::process::id", reason = "the process id is a hidden input" },
     { path = "std::process::exit", reason = "ending the process is an effect, not a transition" },
     { path = "std::process::abort", reason = "ending the process is an effect, not a transition" },
-    { path = "verbatim_model::TraceId::mint", reason = "a process-wide counter: take the trace id with the input that caused the work, or TraceId::from_raw in a test" },
-    { path = "verbatim_model::TraceId::namespace", reason = "seeds a process-wide counter" },
     { path = "f32::exp", reason = "the platform's library: results may differ between platforms and versions" },
     { path = "f32::exp2", reason = "the platform's library: results may differ between platforms and versions" },
     { path = "f32::exp_m1", reason = "the platform's library: results may differ between platforms and versions" },

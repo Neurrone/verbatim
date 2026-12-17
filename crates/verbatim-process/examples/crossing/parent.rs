@@ -109,7 +109,7 @@ pub(super) fn parent(settings: &Settings) {
         &ChildSpec {
             exe: &exe,
             arguments: &arguments,
-            log_name: &verbatim_process::log::ProcessName::parse("crossing-child").expect("a name"),
+            log_name: &verbatim_process::log::ProcessName::outpost(std::num::NonZeroU64::MIN),
         },
         ChildEnds { commands, messages },
     )

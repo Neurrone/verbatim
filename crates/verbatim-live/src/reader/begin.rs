@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::os::windows::io::OwnedHandle;
 
-use verbatim_model::Pid;
+use verbatim_model::{Origin, Pid};
 use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
@@ -34,6 +34,8 @@ pub struct Started {
     pub(crate) pipes: (OwnedHandle, OwnedHandle),
     /// The process's recorder.
     pub(crate) recorder: &'static Recorder,
+    /// What the reader's traces begin with.
+    pub(crate) origin: Origin,
 }
 
 /// Starts an outpost built from `commit`, answering how its workers read,
@@ -42,9 +44,9 @@ pub struct Started {
 pub fn outpost(commit: &'static str) -> (Runs, Started) {
     let (given, started) = begin::<(InheritedPipes, OutpostLine)>(
         "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
-         verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> --log-name <name> \
+         verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--classic-uia] \
-         [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]",
+         [--recording-folder <folder>]",
         commit,
         |line| Start::Outpost {
             remote_operations: line.options.remote_operations,
@@ -59,9 +61,9 @@ pub fn outpost(commit: &'static str) -> (Runs, Started) {
 pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
     let (given, started) = begin::<(InheritedPipes, ListenerLine)>(
         "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
-         verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> --log-name <name> \
+         verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--ignore-pids <pid,pid>] \
-         [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]",
+         [--recording-folder <folder>]",
         commit,
         |line| Start::Listener {
             ignored: line.ignored.clone(),
@@ -90,18 +92,29 @@ impl<L: Logged + Named> Piped for (InheritedPipes, L) {
 /// A line that names its process in the log.
 trait Named {
     /// The name.
-    fn log_name(&self) -> &ProcessName;
+    fn log_name(&self) -> ProcessName;
+
+    /// What its traces begin with.
+    fn origin(&self) -> Origin;
 }
 
 impl Named for OutpostLine {
-    fn log_name(&self) -> &ProcessName {
-        &self.log_name
+    fn log_name(&self) -> ProcessName {
+        self.log_name()
+    }
+
+    fn origin(&self) -> Origin {
+        self.origin()
     }
 }
 
 impl Named for ListenerLine {
-    fn log_name(&self) -> &ProcessName {
-        &self.log_name
+    fn log_name(&self) -> ProcessName {
+        self.log_name()
+    }
+
+    fn origin(&self) -> Origin {
+        self.origin()
     }
 }
 
@@ -129,7 +142,7 @@ where
         }
     };
     let (pipes, line) = line.split();
-    start_log(line.log_name());
+    start_log(&line.log_name());
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         start_failed();
@@ -155,7 +168,13 @@ where
             start: start(&line),
         },
     );
-    (line, Started { pipes, recorder })
+    let origin = line.origin();
+    let started = Started {
+        pipes,
+        recorder,
+        origin,
+    };
+    (line, started)
 }
 
 #[cfg(test)]
@@ -170,14 +189,7 @@ mod tests {
     #[test]
     fn classic_uia_makes_the_workers_read_by_calls() {
         let mode = |classic: &[&str]| {
-            let args = [
-                "--pipe-in",
-                "1",
-                "--pipe-out",
-                "2",
-                "--log-name",
-                "outpost-7",
-            ];
+            let args = ["--pipe-in", "1", "--pipe-out", "2", "--generation", "1.7"];
             let args: Vec<std::ffi::OsString> = args
                 .iter()
                 .chain(classic)

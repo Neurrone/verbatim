@@ -43,7 +43,7 @@ use verbatim_protocol::peer::fixtures::{self, request};
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    Answer, FromListener, Id, Keeper, ListenerResult, ListenerTell, NodeWindow, Outcome,
+    Answer, Cached, FromListener, Id, Keeper, ListenerResult, ListenerTell, NodeWindow, Outcome,
     ProcessKey, ProcessRun, ProgramOf, PropertyReads, ReaderChecked, ReaderKept, ReaderNodeRef,
     ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy, Spent, Time, Token, Worked,
     WorkerId,
@@ -225,7 +225,7 @@ fn focus_found(about: &About, element: &'static str) -> CheckedEvent<Element> {
 struct Expected {
     said: Said,
     element: ReaderTold,
-    cached: PropertyReads,
+    cached: Cached,
     window: TellWindow,
     checked: ReaderChecked,
     process: ProcessKey,
@@ -245,6 +245,7 @@ impl From<Expected> for ListenerTell {
         } = expected;
         match said {
             Said::Focus => Self::UiaFocus(ReaderUiaFocusTell {
+                trace: verbatim_protocol::peer::fixtures::TRACE,
                 element,
                 cached,
                 window: window.expect("a focus's window").expect("a focus's window"),
@@ -254,6 +255,7 @@ impl From<Expected> for ListenerTell {
             }),
             Said::Uia(event) => {
                 let tell = ReaderUiaTell {
+                    trace: verbatim_protocol::peer::fixtures::TRACE,
                     event,
                     element,
                     cached,
@@ -277,7 +279,7 @@ fn focus_told(about: &About, process: ProcessKey, n: u64, kept: ReaderKept) -> E
             token: token(n),
             runtime_id: runtime_id(),
         },
-        cached: PropertyReads::default(),
+        cached: Cached::default(),
         window: Ok(Some(edit_facts())),
         checked: ReaderChecked {
             probe: Some(probe(EDIT, 0)),

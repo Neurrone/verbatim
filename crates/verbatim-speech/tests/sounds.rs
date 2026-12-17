@@ -19,6 +19,7 @@
     clippy::unwrap_used
 )]
 
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,8 +28,8 @@ use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
 };
 use verbatim_model::{
-    Earcon, SegmentContent, SpeechPriority, TextFormat, TraceId, Utterance, UtteranceEnding,
-    UtteranceId, UtteranceSegment,
+    Earcon, Origin, SegmentContent, SpeechPriority, TextFormat, TraceId, Utterance,
+    UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::files::Disk;
 use verbatim_speech::{
@@ -37,6 +38,9 @@ use verbatim_speech::{
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 use verbatim_test_temp::TempFolder;
+
+/// The trace of every utterance here: no test reads it.
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -203,7 +207,7 @@ fn harness() -> Harness {
 
 fn plain(text: &str) -> Utterance {
     Utterance {
-        trace_id: TraceId::mint(),
+        trace_id: TRACE,
         priority: SpeechPriority::Queued,
         segments: vec![UtteranceSegment::text(text)],
         source: None,
@@ -235,7 +239,7 @@ fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
     let id = harness.manager.speak(
         &harness.token,
         Utterance {
-            trace_id: TraceId::mint(),
+            trace_id: TRACE,
             priority: SpeechPriority::Queued,
             segments: vec![
                 UtteranceSegment::text("the"),
@@ -342,7 +346,7 @@ fn an_event_without_a_sound_to_play_is_spoken_instead() {
     let mut harness = harness();
     harness
         .manager
-        .play_earcon(&mut harness.token, Earcon::BrowseMode);
+        .play_earcon(&mut harness.token, Earcon::BrowseMode, TRACE);
     let endings = harness
         .recorder
         .endings
@@ -389,7 +393,7 @@ fn waiting_for_an_event_returns_once_its_sound_has_played_to_its_end() {
     assert!(
         harness
             .manager
-            .play_earcon_heard(&mut harness.token, Earcon::Exit)
+            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE)
             .wait_until(Instant::now() + STEP_TIMEOUT),
         "the exit sound is heard within the bound"
     );
@@ -418,7 +422,7 @@ fn waiting_for_an_event_without_a_sound_returns_once_its_words_are_heard() {
     assert!(
         harness
             .manager
-            .play_earcon_heard(&mut harness.token, Earcon::Exit)
+            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE)
             .wait_until(Instant::now() + STEP_TIMEOUT)
     );
     let endings: Vec<UtteranceEnding> = harness

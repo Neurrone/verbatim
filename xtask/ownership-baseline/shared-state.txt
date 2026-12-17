@@ -60,7 +60,6 @@ crates/verbatim-input-windows/src/ports.rs 1
 # registrar between the work items queued to it, which are boxed closures
 # that cannot carry it from one to the next; it copies no fact.
 crates/verbatim-live/src/reader/events.rs 1
-crates/verbatim-model/src/lib.rs 1
 crates/verbatim-process/src/clock.rs 1
 # reason: the Core page is memory shared between Core and its guardian, the
 # busy stamp and crash record its design names (docs/design/guardian.md,
@@ -85,6 +84,11 @@ crates/verbatim-process/src/transport/sender.rs 1
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together.
 crates/verbatim-reader-rules-rewrite/src/bench.rs 1
+# reason: a reader's one count of the events Windows delivered it, the number
+# of each one's trace, which UI Automation's threads and the hook thread each
+# take the next of as their callback begins, with no thread between them to
+# number for them (logging-latency design 3.7).
+crates/verbatim-reader-rules-rewrite/src/event.rs 1
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.

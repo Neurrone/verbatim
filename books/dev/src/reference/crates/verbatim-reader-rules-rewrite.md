@@ -77,7 +77,9 @@ its first element that fails, keeping those before until its end, and a
 failed desktop group removes its focus handler. Each handler carries its
 `Route`, the desktop's or a follow's number and window, and
 `registration::heard` routes each invocation to what the root takes
-(`Heard`, or a follow's `FollowHeard`). The bench makes them in order, one
+(`Heard`, or a follow's `FollowHeard`). Each event Windows delivers takes the
+next id of the reader's `EventTraces`, first thing in its sink, which
+`registration::heard` and `hooked_tell` are given. The bench makes them in order, one
 per turn of the registration thread (`Bench::register`), and a reducer test
 answers each from the rig's desk (`rig::Desk::asked`).
 

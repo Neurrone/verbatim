@@ -14,7 +14,7 @@ Terms used here:
 
 ## Assessment
 
-- Both items are built on what exists: the start sound is played by Core's shell once speech has started and before Core's first step, through today's speech pipeline as the old app plays it, where the speech reducer's design places it (`docs/design/speech-reducer.md` 139); the exit sound is played and waited for, within a bound, by Core's shell as it exits, after the reducer has cancelled speech, as the old app did and as the speech reducer's design already plans (`docs/design/speech-reducer.md`, section 7, "Sounds outside an utterance").
+- Both items are built on what exists: the start sound is the reducer's first effect, which Core's shell plays through today's speech pipeline as the old app does; the exit sound is played and waited for, within a bound, by Core's shell as it exits, after the reducer has cancelled speech, as the old app did and as the speech reducer's design already plans (`docs/design/speech-reducer.md`, section 7, "Sounds outside an utterance").
 - The GUI runs on the process's main thread, as Dickson ruled (`docs/design/protocol.md` 117, 2026-12-08), with the exit-only menu. `verbatim-gui` gains a second entry, `menu()`, beside `run_gui`, which the old app keeps. Its settings pages move into a type of their own that only the old app's GUI holds, so the exit-only menu cannot reach a settings page by construction rather than by a defect path in forty callbacks.
 - Verbatim+V becomes a Core command, NVDA's `script_showGui`, run in turn like any command, which moves the pointer to the desktop's centre and pops the menu there, as NVDA's `showGui` does; the tray icon and `OpenMenu` open the menu directly at the pointer, as NVDA's tray click does.
 - No new kind of request in Core's protocol and no new control-plane request: `OpenMenu` exists in control protocol version 6 (`Request` in `crates/verbatim-control/src/protocol.rs`). New reducer inputs and effects inside Core's process are not Core's protocol (ADR 0003 names the requests to readers).
@@ -32,7 +32,7 @@ Terms used here:
 - A Verbatim being replaced plays no exit sound and stops at once; every other way Verbatim quits plays it (`docs/parity/system.md` 12, approved by Dickson).
 - Verbatim's menu is on Verbatim+V (`docs/parity/input.md` 9).
 - The speech reducer's plan for sounds outside an utterance (`docs/design/speech-reducer.md` 139 to 140): Core's shell plays the start sound as Core starts and the exit sound at Core's exit, waiting for the exit sound's answer within the guardian's clean-exit wait. This build does the same over today's pipeline, which the speech reducer replaces in the product phase.
-- The recording's design: every start says the recording's announcement after the start sound (`docs/design/recording.md` 667 to 669). The start sound, played before Core's first step, keeps that order.
+- The recording's design: every start says the recording's announcement after the start sound (`docs/design/recording.md` 667 to 669). The start sound, the reducer's first effect, keeps that order.
 - Planned scenario verbs for the startup and exit scenario: `start body`, `start-reader`, `quit-reader`, `until exit`, `check exit-code`, and `reference none` for Verbatim's own menu (`docs/design/rewrite/scenarios.md`, "Header fields", "Steps", "How a step ends").
 - Design principles of CLAUDE.md: one owner per fact, a lifecycle as one state value, misses as variants, one answer path per request, no sleeps or retries, a COM release only on a thread allowed to block.
 
@@ -44,12 +44,12 @@ Entry: the old app's start (legacy:old/verbatim-app/src/main.rs 476 to 479) send
 
 | Old input or output | What relies on it | In the rewrite |
 |---|---|---|
-| `Input::Started`, after the hook and control server | the reducer's one start signal | no input: Core's shell plays the sound before the first step (section 4.1) |
-| `Effect::PlayEarcon(Earcon::Start)` | the start sound heard | `Devices::play(Earcon::Start)`, called by Core's shell (section 4.1) |
+| `Input::Started`, after the hook and control server | the reducer's one start signal | no input: `Reducer::new` gives the sound as its first effect (section 4.1) |
+| `Effect::PlayEarcon(Earcon::Start)` | the start sound heard | `Effect::Play(Earcon::Start, trace)`, which Core's shell gives `Devices::play` (section 4.1) |
 | The theme's choice of sound, words or nothing for `Indication::Start` (`Indication::default_setting` in `crates/verbatim-config/src/theme/indication.rs`) | users who changed the theme | the same: today's pipeline renders it (`SpeechStart::new` loads the configured theme, `crates/verbatim-core-shell/src/speech.rs` 77 to 105) |
 | `Frame::Sound { indication: "start" }` to speech subscribers, kept in the plane's history for the first subscriber (`SpeechHistory` in `crates/verbatim-control/src/server.rs`) | the harness's `startup_speech()` (`crates/verbatim-e2e/src/registry.rs` 613 to 621), asserted at every scenario's start | the same frame: `ToCoreEvents::sound_played` (`speech.rs` 385) posts it to the plane, which starts before speech so the frame is in its history (`CoreShell::start`, `shell.rs`) |
 | No start message spoken (NVDA speaks none, `nvda/source/core.py` 737 to 741) | the scenarios' startup speech | unchanged |
-| Test `the_start_and_error_sounds_play_their_earcons` (legacy:old/verbatim-core/tests/shell.rs) | the start sound's effect | `the_start_sound_is_played_before_the_first_step` (section 10) |
+| Test `the_start_and_error_sounds_play_their_earcons` (legacy:old/verbatim-core/tests/shell.rs) | the start sound's effect | `the_start_sound_is_the_first_effect` (section 10) |
 | The error sound, `Earcon::Error`, from the same reducer function file | errors heard | not this design's: the logging design's part A (`docs/design/logging-latency.md` 57) |
 
 ### 2.2 The exit sound
@@ -121,8 +121,8 @@ The behaviour is ported, not the mechanism: the start sound before anything else
 
 ### 4.1 The start sound
 
-- Core's shell plays `Earcon::Start` through `Devices::play` once speech has started (`Attached::start` starts speech before the hook, `Attached::start` in `shell/devices.rs`) and before it steps the reducer for the first time (`crates/verbatim-core-shell/src/lib.rs`, `serve`). Reason: NVDA plays it before anything else (`core.py` 737 to 741); the guardian's restart relies on every Core start playing it (guardian.md 2.5); and the speech reducer's design has Core's shell play it as Core starts, outside any utterance (`docs/design/speech-reducer.md` 139). Nothing the reducer judges depends on it, so it is not an effect, and the scenario replay is unchanged.
-- `Devices::play(&mut self, earcon)` is today's `SpeechManager::play_earcon`, which renders the theme's sound or words; `verbatim_model::Earcon` is reused (`crates/verbatim-model/src/event.rs` 835 to 857).
+- `Reducer::new` gives `Effect::Play(Earcon::Start, trace)` before anything else, the listener's launch included, and Core's shell plays it through `Devices::play`, speech having started with its devices (`Attached::start` in `shell/devices.rs`). Reason: NVDA plays it before anything else (`core.py` 737 to 741), and the guardian's restart relies on every Core start playing it (guardian.md 2.5).
+- `Devices::play(&mut self, earcon, trace)` is today's `SpeechManager::play_earcon`, which renders the theme's sound or words; `verbatim_model::Earcon` is reused.
 - Every start plays it: the first, each restart, the breaker's last restart with `--extensions-off`, and a replacing launch's Core. The recording's announcement, when that build adds it, follows it.
 
 ### 4.2 The quit and the exit sound
@@ -324,7 +324,7 @@ None.
 
 | Rule | What keeps it |
 |---|---|
-| The start sound before anything else Core plays or says | Core's shell plays it before its first step; statement order; the process test reads `sound: start` first |
+| The start sound before anything else Core plays or says | `Reducer::new` gives it as its first effect; a test of Core's, `the_start_sound_is_the_first_effect`; the process test reads `sound: start` first |
 | The hook stopped before any quit is stepped | Core's shell's take, for all four sources; unit tests |
 | Speech cancelled before the exit sound | the exit rule's order; unit test |
 | Nothing applied after `Exit` | `CoreShell::exit` returns `!`; compile-time |
@@ -454,7 +454,7 @@ Scenario files, `crates/verbatim-core-rewrite/src/features/gui/scenarios/` (plan
 
 ## 13. Decisions made here (Claude, 2026-12-10)
 
-- The start sound is played by Core's shell before its first step, as the speech reducer's design places it, not as a reducer effect.
+- The start sound is the reducer's first effect, so that it has a trace of Core's.
 - `Input::Quit(Leaving)` replaces `ControlInput::Quit`, and the quit's records move to `machinery/reducer.rs`.
 - Core's thread waits at exit for the exit sound and the GUI's end, after setting `exiting`, as it already waits for the plane's finish (`CoreShell::exit` in `shell/children.rs`; speech-reducer.md 140), rather than a reducer state awaiting the sound with a timer, which would add a waiting state and gain nothing heard.
 - The exit's order and bound: `exiting`, one 2-second deadline, the GUI asked to end, the exit sound and then the GUI's end each waited for until that deadline, the plane within its 1 second, then the log's drain once logging and recording land.

@@ -15,9 +15,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::Results;
 use verbatim_protocol::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
-use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{
     Addressed, Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
@@ -26,6 +27,7 @@ use verbatim_protocol::peer::{
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
+use crate::event::EventTraces;
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReplayMayBlock, Runs};
@@ -110,15 +112,25 @@ impl Pair for FromOutpost {
         following: Following<Element>,
     ) -> FollowRegistered {
         let (answers, heard) = (bench.answers.clone(), Rc::clone(&bench.heard));
+        let traces = Rc::clone(&bench.traces);
         bench.registrar.follow(
             &mut bench.registering,
             &ReplayMayBlock,
             following,
-            |of, kind| sink(answers.clone(), of, kind, Rc::clone(&heard)),
+            |of, kind| {
+                sink(
+                    answers.clone(),
+                    of,
+                    kind,
+                    Rc::clone(&traces),
+                    Rc::clone(&heard),
+                )
+            },
         )
     }
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
         ToAssignedOutpost::Ask(Ask {
+            trace: ask.trace,
             number: ask.number,
             deadline: ask.deadline,
             held: ask.held,
@@ -183,8 +195,15 @@ impl Pair for FromListener {
 
     fn make<S: Source + Clone + 'static>(bench: &mut Bench<Self, S>, (): ()) -> ListenerAnswer {
         let (answers, heard) = (bench.answers.clone(), Rc::clone(&bench.heard));
+        let traces = Rc::clone(&bench.traces);
         ListenerAnswer::Registered(bench.registrar.desktop(&mut bench.registering, |kind| {
-            sink(answers.clone(), Desktop, kind, Rc::clone(&heard))
+            sink(
+                answers.clone(),
+                Desktop,
+                kind,
+                Rc::clone(&traces),
+                Rc::clone(&heard),
+            )
         }))
     }
 
@@ -195,6 +214,7 @@ impl Pair for FromListener {
             deadline: ask.deadline,
             held: ask.held,
             ask: ListenerAsk::Steps(batch),
+            trace: ask.trace,
         })
     }
 
@@ -255,11 +275,12 @@ fn sink<S: Source + Clone + 'static, O: Of + 'static>(
     answers: S,
     of: O,
     kind: EventKind,
+    traces: Rc<EventTraces>,
     heard: Rc<RefCell<Vec<O::Delivered<Element>>>>,
 ) -> ReplayedSink {
     ReplayedSink::new(move |callback| {
         let mut api = Replayed::new(answers.clone());
-        if let Some(delivered) = registration::heard(&mut api, of, kind, callback) {
+        if let Some(delivered) = registration::heard(&mut api, of, kind, callback, traces.next()) {
             heard.borrow_mut().push(delivered);
         }
     })
@@ -275,6 +296,8 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     /// The registration thread's API and its registrations.
     registering: Replayed<S>,
     registrar: Registrar<Replayed<S>>,
+    /// The traces its events begin.
+    traces: Rc<EventTraces>,
     /// What its handlers heard, until the root is handed it.
     heard: Rc<RefCell<Vec<M::Delivered>>>,
     /// What the next message says Core holds.
@@ -288,14 +311,15 @@ pub struct Bench<M: Pair, S: Source + Clone> {
 
 impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// A bench over a process's recorded answers, whose workers' platforms
-    /// run their steps as `runs` says.
+    /// run their steps as `runs` says, and whose events begin `traces`.
     #[must_use]
-    pub fn over(answers: S, runs: Runs) -> Self {
+    pub fn over(answers: S, runs: Runs, traces: Rc<EventTraces>) -> Self {
         Self {
             runs,
             registering: Replayed::new(answers.clone()),
             answers,
             registrar: Registrar::default(),
+            traces,
             heard: Rc::new(RefCell::new(Vec::new())),
             held: HeldView {
                 handled: Handled::NoneYet,
@@ -441,6 +465,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             deadline: None,
             held: self.held.clone(),
             ask: Batch::new(steps, Vec::new()).expect("a batch"),
+            trace: TRACE,
         })
     }
 
@@ -646,11 +671,11 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
         self.did.push(Did::ReleasesOnRegistration(count));
     }
 
-    fn logged(&mut self, what: &'static str) {
+    fn logged(&mut self, _: Option<TraceId>, what: &'static str) {
         self.did.push(Did::Logged(what));
     }
 
-    fn defect(&mut self, what: &'static str) {
+    fn defect(&mut self, _: Option<TraceId>, what: &'static str) {
         self.did.push(Did::Defect(what));
     }
 }

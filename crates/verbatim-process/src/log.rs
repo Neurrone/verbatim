@@ -20,14 +20,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use tracing::Subscriber;
+use tracing::span::{Attributes, Id};
 use tracing_appender::non_blocking::{NonBlocking, NonBlockingBuilder, WorkerGuard};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::{Context, SubscriberExt as _};
+use tracing_subscriber::registry::{LookupSpan, Scope};
 use tracing_subscriber::util::SubscriberInitExt as _;
-use verbatim_log::{Category, ENDED, LOG_ENDS, Level, LevelSetting, LineKind};
+use verbatim_log::{Category, ENDED, LOG_ENDS, Level, LevelSetting, LineKind, SPANS, trace_of};
+use verbatim_model::TraceId;
 
-use format::{Form, own_line, utc_now};
-pub use name::{LOG_NAME, ProcessName};
+use format::{Form, NoFields, own_line, utc_now};
+pub use name::ProcessName;
 
 mod format;
 mod name;
@@ -96,7 +100,7 @@ impl Chosen {
             match EnvFilter::try_new(&text) {
                 Ok(filter) => {
                     return Self {
-                        filter,
+                        filter: with_spans(filter, &text),
                         text,
                         passed,
                     };
@@ -116,7 +120,7 @@ impl Chosen {
         };
         let text = level.filter();
         Self {
-            filter: EnvFilter::new(&text),
+            filter: with_spans(EnvFilter::new(&text), &text),
             text,
             passed,
         }
@@ -127,6 +131,17 @@ impl Chosen {
     pub fn text(&self) -> &str {
         &self.text
     }
+}
+
+/// `filter`, of `text`, passing the spans that hold a line's trace as well,
+/// however narrow it is; itself when it writes nothing.
+#[expect(clippy::expect_used, reason = "a fixed text, which every start parses")]
+fn with_spans(filter: EnvFilter, text: &str) -> EnvFilter {
+    if text == Level::Disabled.filter() {
+        return filter;
+    }
+    let spans = format!("{SPANS}=error").parse();
+    filter.add_directive(spans.expect("a directive"))
 }
 
 /// The launch's log folder as the guardian made it.
@@ -293,7 +308,10 @@ struct Log {
 static LOG: OnceLock<Log> = OnceLock::new();
 
 /// The hook told of each error logged, set once ([`on_error`]).
-static ON_ERROR: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+static ON_ERROR: OnceLock<OnError> = OnceLock::new();
+
+/// What is told of each error logged, with its line's trace.
+type OnError = Box<dyn Fn(Option<TraceId>) + Send + Sync>;
 
 /// Starts the log of this process, which each line names as `process`,
 /// filtered by `chosen`, written to standard error by the writer's thread:
@@ -333,17 +351,8 @@ fn start_writing(
         text: _,
         passed,
     } = chosen;
-    let lines = tracing_subscriber::fmt::layer()
-        .event_format(Form { process })
-        .with_writer(log.writer.lines.clone())
-        .with_ansi(false)
-        .log_internal_errors(false);
-    let installed = tracing_subscriber::registry()
-        .with(filter)
-        .with(lines)
-        .with(ErrorHook)
-        .try_init();
-    if let Err(error) = installed {
+    let lines = log.writer.lines.clone();
+    if let Err(error) = subscriber(process, filter, lines).try_init() {
         // Another subscriber was installed first, a defect; its log stays.
         crate::report_error!("a defect: the log's subscriber could not be installed: {error}");
     }
@@ -364,10 +373,27 @@ fn start_writing(
     }
 }
 
-/// Has `hook` told of each error logged from now on, on the thread that
-/// logs it: Core's error sound. It must never wait. Only the first hook
-/// set is kept.
-pub fn on_error(hook: impl Fn() + Send + Sync + 'static) {
+/// What writes each line `filter` passes to `lines`, in `process`'s form.
+fn subscriber<W>(process: ProcessName, filter: EnvFilter, lines: W) -> impl Subscriber + Send + Sync
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    let lines = tracing_subscriber::fmt::layer()
+        .event_format(Form { process })
+        .fmt_fields(NoFields)
+        .with_writer(lines)
+        .with_ansi(false)
+        .log_internal_errors(false);
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(lines)
+        .with(Traces)
+}
+
+/// Has `hook` told of each error logged from now on, with its line's trace,
+/// on the thread that logs it: Core's error sound. It must never wait. Only
+/// the first hook set is kept.
+pub fn on_error(hook: impl Fn(Option<TraceId>) + Send + Sync + 'static) {
     let _ = ON_ERROR.set(Box::new(hook));
 }
 
@@ -416,17 +442,32 @@ pub fn finish(_quit: verbatim_recording::recorder::Quit) {
     }
 }
 
-/// The layer that tells [`on_error`]'s hook of each error.
-struct ErrorHook;
+/// The layer that keeps each span's trace in the span, parsed once, and
+/// tells [`on_error`]'s hook of each error.
+struct Traces;
 
-impl<S: Subscriber> tracing_subscriber::Layer<S> for ErrorHook {
-    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+impl<S> tracing_subscriber::Layer<S> for Traces
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    fn on_new_span(&self, attributes: &Attributes<'_>, id: &Id, context: Context<'_, S>) {
+        if let (Some(trace), Some(span)) = (trace_of(attributes), context.span(id)) {
+            span.extensions_mut().insert(trace);
+        }
+    }
+
+    fn on_event(&self, event: &tracing::Event<'_>, context: Context<'_, S>) {
         if *event.metadata().level() == tracing::Level::ERROR
             && let Some(hook) = ON_ERROR.get()
         {
-            hook();
+            hook(trace_in(context.event_scope(event)));
         }
     }
+}
+
+/// The trace of an event in `spans`: the innermost's that has one.
+fn trace_in<'a, S: LookupSpan<'a>>(spans: Option<Scope<'a, S>>) -> Option<TraceId> {
+    spans?.find_map(|span| span.extensions().get::<TraceId>().copied())
 }
 
 /// The panic line: after its UTC time, `thread '<name>' panicked at

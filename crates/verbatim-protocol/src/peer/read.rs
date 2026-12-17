@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::property::{PropertyId, PropertyValue, ValueKind};
 use verbatim_windows_calls::failure::AppFailure;
 
+use super::matcher::{WrongKind, of_kind};
+use super::tell::PropertyChange;
+
 /// A property's read: its value, `Ok(None)` when the object has none, or
 /// why the call that read it failed.
 pub type Reading = Result<Option<PropertyValue>, AppFailure>;
@@ -33,6 +36,63 @@ impl PropertyReads {
     #[must_use]
     pub fn answer(&self, id: PropertyId) -> Option<&PropertyRead> {
         self.0.iter().find(|answer| answer.id == id)
+    }
+}
+
+/// The values a tell's event was cached with, each of its property's kind:
+/// made by [`Cached::new`], which the decoding calls too, so that no reader
+/// of one checks a kind again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "PropertyReads", into = "PropertyReads")]
+pub struct Cached(PropertyReads);
+
+impl Cached {
+    /// `reads`, as a tell's cached values.
+    ///
+    /// # Errors
+    ///
+    /// [`WrongKind`] for the first value not of its property's kind.
+    pub fn new(reads: PropertyReads) -> Result<Self, WrongKind> {
+        for PropertyRead { id, value } in &reads.0 {
+            if let Ok(Some(value)) = value {
+                of_kind(*id, value)?;
+            }
+        }
+        Ok(Self(reads))
+    }
+
+    /// It, with `change` in place of its property's read.
+    #[must_use]
+    pub fn with(&self, change: &PropertyChange) -> Self {
+        let id = change.property().id();
+        let others = self.0.0.iter().filter(|read| read.id != id).cloned();
+        let changed = PropertyRead {
+            id,
+            value: change.value().clone(),
+        };
+        Self(PropertyReads(
+            others.chain(std::iter::once(changed)).collect(),
+        ))
+    }
+
+    /// The read of `id`, `None` when the event was cached without it.
+    #[must_use]
+    pub fn answer(&self, id: PropertyId) -> Option<&PropertyRead> {
+        self.0.answer(id)
+    }
+}
+
+impl TryFrom<PropertyReads> for Cached {
+    type Error = WrongKind;
+
+    fn try_from(reads: PropertyReads) -> Result<Self, WrongKind> {
+        Self::new(reads)
+    }
+}
+
+impl From<Cached> for PropertyReads {
+    fn from(cached: Cached) -> Self {
+        cached.0
     }
 }
 

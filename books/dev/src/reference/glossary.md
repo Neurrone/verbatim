@@ -275,10 +275,10 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   one model. The built-in default theme is complete; every other theme
   holds only its differences.
   [verbatim-config](crates/verbatim-config.md).
-- **Trace id** — the correlation id minted at the triggering input
-  and carried through event, reducer, speech, and audio, making
-  end-to-end latency timelines possible.
-  [verbatim-model](crates/verbatim-model.md).
+- **Trace id** — the name of one event, key or input of Verbatim's own with
+  everything it causes, in every process: who began it and its number there,
+  `listener-1.2:481` (`verbatim_model::TraceId`). It only labels: no rule decides
+  what is spoken by it.
 - **Tunnel** — the agent's byte relay that turns its TCP connection
   into a raw connection to Verbatim's control-plane pipe.
   [verbatim-agent](crates/verbatim-agent.md).

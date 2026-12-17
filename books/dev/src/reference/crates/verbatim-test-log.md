@@ -2,7 +2,8 @@
 
 The log lines a test's code writes; a dev-dependency only. `logged(work)` runs
 a closure and answers what it returned and each `Line` it logged on that
-thread: its kind, its category's word, its message and its fields.
+thread: its kind, its category's word, its message, its fields and the
+trace of the innermost span it was logged in (`verbatim_log::under`).
 `kinds(&lines)` is for a test that checks no more than the kinds.
 
 A test takes its lines here, never with a subscriber of its own. Reason: while

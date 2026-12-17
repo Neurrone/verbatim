@@ -52,7 +52,7 @@ pub use program::{
 pub use properties::{
     CachedId, CommonProperty, Ia2Property, MsaaProperty, NodeApi, NotOfApi, ReadSet, UiaProperty,
 };
-pub use read::{PropertyRead, PropertyReads, Reading, SetMismatch};
+pub use read::{Cached, PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use reference::{
     ActionNodeRef, Addressed, Anchor, Baseline, CoreRef, HeldObjects, Holding, Ia2Node, IntoCore,
     MsaaNodeRef, NodeRef, Object, PlainMsaaNode, PlainWindow, ReaderActionNodeRef,
