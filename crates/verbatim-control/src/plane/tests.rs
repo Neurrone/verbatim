@@ -9,9 +9,11 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 use verbatim_model::{Pid, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{ProcessRun, Time};
+use verbatim_protocol::peer::{ProcessKey, ProcessRun, Time};
 
+use super::serving::EVENTS_ENCODED;
 use super::*;
+use crate::protocol::EventPlace;
 use crate::protocol::Frame;
 use crate::protocol::ReplyPayload;
 use crate::protocol::Request;
@@ -161,6 +163,20 @@ fn outpost_ended() -> Broadcast {
 }
 
 /// A speech frame of `text` for utterance `index`.
+fn event(job: &str) -> Broadcast {
+    let program = ProcessRun {
+        pid: Pid::of::<40>(),
+        created: 2,
+    };
+    Broadcast::event(
+        "listener-1.1:7".parse().expect("a trace id"),
+        Time(5),
+        job.to_owned(),
+        None,
+        EventPlace::Program(ProcessKey::Run(program)),
+    )
+}
+
 fn speech(index: u64, text: &str) -> Broadcast {
     Broadcast::speech(
         UtteranceId(index),
@@ -535,6 +551,27 @@ fn a_speech_subscriber_gets_the_history_then_live_frames() {
 /// With no subscriber the history is kept below its limit and dropped at
 /// it, so speech is not copied without end for a plane no one uses; a
 /// subscriber after that gets only what follows.
+/// An event goes to event subscribers alone, and is not encoded while there
+/// is none, a speech subscriber being none.
+#[test]
+fn an_event_is_encoded_only_for_an_event_subscriber() {
+    let rig = Rig::new();
+    let mut listener = rig.client();
+    listener.send(2, Request::SubscribeSpeech);
+    listener.frame();
+    rig.post(event("unwatched"));
+    let mut watcher = rig.client();
+    watcher.send(2, Request::SubscribeEvents);
+    watcher.frame();
+    rig.post(event("watched"));
+    rig.post(speech_ended(1));
+    assert_eq!(watcher.frame(), *event("watched").frame());
+    assert_eq!(listener.frame(), *speech_ended(1).frame());
+    let encoded = EVENTS_ENCODED.lock().expect("held");
+    assert!(encoded.iter().any(|job| job == "watched"));
+    assert!(!encoded.iter().any(|job| job == "unwatched"));
+}
+
 #[test]
 fn the_speech_history_is_dropped_once_full_with_no_subscriber() {
     let limit = STARTUP_HISTORY_LIMIT as u64;

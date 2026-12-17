@@ -335,6 +335,12 @@ impl Plane {
             );
             return;
         }
+        let kept = audience == Audience::Speech && matches!(self.history, History::Keeping(_));
+        let mut connections = self.connections.values();
+        if !kept && !connections.any(|connection| connection.takes(audience)) {
+            // Most entries start with no one watching: nothing is encoded.
+            return;
+        }
         let line = match line_of(frame) {
             Ok(line) => line,
             Err(error) => {
@@ -355,11 +361,7 @@ impl Plane {
             }
         }
         for connection in self.connections.values_mut() {
-            let wants = match audience {
-                Audience::Speech => connection.speech,
-                Audience::Events => connection.events,
-            };
-            if !wants || connection.session == Session::Closing {
+            if !connection.takes(audience) {
                 continue;
             }
             if connection.writer.queued() >= OUTBOUND_QUEUE_DEPTH {
@@ -635,6 +637,15 @@ impl Connection {
         Some(line)
     }
 
+    /// Whether it is written the frames broadcast to `audience`.
+    fn takes(&self, audience: Audience) -> bool {
+        let subscribed = match audience {
+            Audience::Speech => self.speech,
+            Audience::Events => self.events,
+        };
+        subscribed && self.session != Session::Closing
+    }
+
     fn send(&mut self, frame: &Frame) {
         match line_of(frame) {
             Ok(line) => self.write(line),
@@ -693,8 +704,16 @@ fn log_read_ended(error: &io::Error, session: Session) {
     }
 }
 
+#[cfg(test)]
+/// The job of every event frame a plane of this process has encoded.
+pub(super) static EVENTS_ENCODED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// `frame` as one JSON line.
 fn line_of(frame: &Frame) -> io::Result<Vec<u8>> {
+    #[cfg(test)]
+    if let Frame::Event { job, .. } = frame {
+        EVENTS_ENCODED.lock().expect("held").push(job.clone());
+    }
     let mut line = serde_json::to_vec(frame).map_err(io::Error::other)?;
     line.push(b'\n');
     Ok(line)

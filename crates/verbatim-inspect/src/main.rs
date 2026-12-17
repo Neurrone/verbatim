@@ -42,13 +42,13 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use verbatim_control::client::{Client, ok_or_error};
-use verbatim_control::protocol::{DumpedNode, FieldRead};
+use verbatim_control::protocol::{DumpedNode, EventPlace, FieldRead};
 use verbatim_control::protocol::{
     Frame, LatencyRecord, LatencyStage, OutpostState, OutpostStatus, ReplyPayload, Request,
     StatusInfo,
 };
-use verbatim_model::{NodeSnapshot, NormalizedEvent, PropertyChange, Role};
-use verbatim_protocol::peer::{Backwards, Time};
+use verbatim_model::Role;
+use verbatim_protocol::peer::{Backwards, ProcessKey, ServedBy, Time};
 
 /// Developer inspection CLI over Verbatim's control plane.
 #[derive(Parser)]
@@ -69,7 +69,8 @@ struct Cli {
 enum Command {
     /// Print pid, version, active synth, and outpost status.
     Status,
-    /// Subscribe to and print normalized accessibility events.
+    /// Subscribe to and print each entry of Core's queue as it starts
+    /// running: its job, its event and the window or program it is about.
     WatchEvents,
     /// Subscribe to and print captured speech.
     WatchSpeech,
@@ -210,7 +211,7 @@ fn watch_events(client: &mut Client) -> io::Result<()> {
 }
 
 /// Both subscriptions on one connection; frames print interleaved in
-/// arrival order, so each event reads directly above the speech it caused.
+/// arrival order, so each entry reads above the speech it caused.
 fn watch_both(client: &mut Client) -> io::Result<()> {
     ok_or_error(client.request(Request::SubscribeEvents)?)?;
     ok_or_error(client.request(Request::SubscribeSpeech)?)?;
@@ -228,52 +229,50 @@ fn watch_both(client: &mut Client) -> io::Result<()> {
 fn event_line(frame: &Frame) -> Option<String> {
     let Frame::Event {
         trace_id,
-        source,
-        backend,
+        at,
+        job,
         event,
-        ..
+        place,
     } = frame
     else {
         return None;
     };
+    let event = event
+        .as_deref()
+        .map_or_else(|| "no event".to_owned(), |event| format!("event {event}"));
     Some(format!(
-        "trace {trace_id} source {source} backend {backend:?}: {}",
-        summarize_event(event)
+        "job {job} (trace {trace_id}) started {}: {event}, {}",
+        timestamp::local(*at),
+        place_text(place)
     ))
 }
 
-fn summarize_event(event: &NormalizedEvent) -> String {
-    match event {
-        NormalizedEvent::FocusChanged { node, .. } => format!("focus: {}", summarize_node(node)),
-        NormalizedEvent::PropertyChanged {
-            node_id, change, ..
-        } => match change {
-            PropertyChange::Name(name) => format!(
-                "{node_id:?} name changed to {}",
-                name.as_deref().unwrap_or("(none)")
-            ),
-            PropertyChange::Value(value) => format!(
-                "{node_id:?} value changed to {}",
-                value.as_deref().unwrap_or("(none)")
-            ),
-            other_change @ (PropertyChange::States(_)
-            | PropertyChange::Description(_)
-            | PropertyChange::Suggestions(_)) => {
-                format!("{node_id:?} property changed: {other_change:?}")
-            }
-        },
-        NormalizedEvent::ValueChanged { node_id, value } => format!(
-            "value change: {node_id:?} = {}",
-            value.as_deref().unwrap_or("(none)")
-        ),
-        other @ (NormalizedEvent::CaretMoved { .. }
-        | NormalizedEvent::TextChanged { .. }
-        | NormalizedEvent::TerminalSnapshot { .. }) => format!("{other:?}"),
+/// What an entry is about, in words: an unread window apart from none.
+fn place_text(place: &EventPlace) -> String {
+    match place {
+        EventPlace::Window { program, window } => {
+            let served = match program {
+                ServedBy::Process(key) => program_text(*key),
+                ServedBy::Unreadable => "a program that could not be read".to_owned(),
+                ServedBy::Plain => "no program".to_owned(),
+            };
+            format!("window {} of {served}", window.get())
+        }
+        EventPlace::Program(key) => format!("{}, no window", program_text(*key)),
+        EventPlace::WindowUnread { program, why } => {
+            format!("{}, window unread: {why:?}", program_text(*program))
+        }
+        EventPlace::Nowhere => "no program or window".to_owned(),
     }
 }
 
-fn summarize_node(node: &NodeSnapshot) -> String {
-    summary(Ok(Some(node.role)), &Ok(node.name.clone()))
+/// A program, its creation time as Windows counts it, the number the
+/// protocol carries.
+fn program_text(key: ProcessKey) -> String {
+    match key {
+        ProcessKey::Run(run) => format!("program pid {} created at {}", run.pid, run.created),
+        ProcessKey::Unopenable(pid) => format!("program pid {pid}, which Windows lets no one open"),
+    }
 }
 
 /// A node's role and name, each as read: none, or a failed read with why,
@@ -440,7 +439,7 @@ fn dump_tree(client: &mut Client, locations: bool) -> io::Result<()> {
 }
 
 /// Prints one tree node per line, indented two spaces per depth level,
-/// reusing [`summarize_node`]'s role-and-name formatting, and, when
+/// in [`summary`]'s role-and-name form, and, when
 /// `locations` were read, where the node is: its rectangle, or that it
 /// reports none, and whether it is off the screen.
 fn print_tree_node(node: &DumpedNode, depth: usize, locations: bool) {
@@ -541,6 +540,57 @@ mod tests {
         assert_eq!(
             line,
             "outpost: program pid 40 created at 133000000000000001 (100 ns units since 1601), restarting"
+        );
+    }
+
+    /// Each entry prints as one line, and a window that could not be read
+    /// apart from none.
+    #[test]
+    fn an_entry_prints_as_one_line_with_its_event_and_place() {
+        use verbatim_protocol::peer::{NoAnswer, ProcessRun};
+        let program = ProcessKey::Run(ProcessRun {
+            pid: verbatim_model::Pid::of::<40>(),
+            created: 133_000_000_000_000_001,
+        });
+        let line = |event: Option<&str>, place| {
+            let line = event_line(&Frame::Event {
+                trace_id: "core-1:1".parse().expect("a trace id"),
+                at: Time(1_000_000),
+                job: "focus".to_owned(),
+                event: event.map(str::to_owned),
+                place,
+            })
+            .expect("an event line");
+            let start = format!(
+                "job focus (trace core-1:1) started {}: ",
+                timestamp::local(Time(1_000_000))
+            );
+            line.strip_prefix(&start).expect(&line).to_owned()
+        };
+        let window = |program| EventPlace::Window {
+            program,
+            window: verbatim_model::WindowHandle::of::<9>(),
+        };
+        assert_eq!(
+            line(Some("name change"), window(ServedBy::Process(program))),
+            "event name change, window 9 of program pid 40 created at 133000000000000001"
+        );
+        assert_eq!(
+            line(None, window(ServedBy::Plain)),
+            "no event, window 9 of no program"
+        );
+        assert_eq!(
+            line(None, EventPlace::Program(program)),
+            "no event, program pid 40 created at 133000000000000001, no window"
+        );
+        let why = NoAnswer::Gone;
+        assert_eq!(
+            line(None, EventPlace::WindowUnread { program, why }),
+            "no event, program pid 40 created at 133000000000000001, window unread: Gone"
+        );
+        assert_eq!(
+            line(None, EventPlace::Nowhere),
+            "no event, no program or window"
         );
     }
 

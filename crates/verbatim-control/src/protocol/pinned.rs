@@ -3,15 +3,14 @@
 //! protocol crate's, each variant, with the model's [`UtteranceEnding`]. A
 //! client may be of another build, so a change here is a change of the
 //! protocol, which [`PROTOCOL_VERSION`] records. The model's other enums,
-//! [`NormalizedEvent`], [`Backend`], [`Role`] and the states of a
-//! [`StateSet`], are pinned only in the variants the values here hold.
+//! [`Role`] and the states of a [`StateSet`], are pinned only in the variants
+//! the values here hold.
 //!
 //! [`pinned!`] matches each enum by its rows' patterns, so a variant without
 //! a row does not compile. Each struct and variant is built with every field
 //! named, so neither does a field added. Only a [`NodeDetails`] that is all
 //! empty is not, beside one that gives every field a value and so shows in
-//! the JSON those an empty one leaves out. The fields a focus event leaves
-//! out, its text and the earlier element, are named and not shown.
+//! the JSON those an empty one leaves out.
 //!
 //! [`pin`] also takes each `null` out in turn, which must be refused.
 
@@ -21,12 +20,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use verbatim_model::{
-    CellPosition, NodeDetails, NodeId, NodeSnapshot, PropertyChange, Rect, Role, StateSet,
-    TableCounts, TableId, WindowHandle,
+    CellPosition, NodeDetails, Pid, Rect, Role, StateSet, TableCounts, TableId, WindowHandle,
 };
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
-    AppFailure, AppName, Id, Keeper, PeerGeneration, ProcessKey, RequestNumber, ServedBy, WorkerId,
+    AppFailure, AppName, Id, Keeper, NoAnswer, PeerGeneration, ProcessKey, RequestNumber, ServedBy,
+    WorkerId,
 };
 
 use super::*;
@@ -58,15 +57,13 @@ fn pin<T: Serialize + DeserializeOwned>(value: &T, json: &str) {
 }
 
 /// The pointer to each field of `json` that is `null`, but for those of a
-/// [`NodeDetails`], a dumped node's `details`, and a [`WindowFacts`], an
-/// event's `window`, which leave an empty field out by design.
+/// [`NodeDetails`], a dumped node's `details`, which leaves an empty field
+/// out by design.
 fn nones(json: &Value) -> Vec<String> {
     let fields: Vec<(String, &Value)> = match json {
         Value::Object(fields) => fields
             .iter()
-            .filter(|(key, value)| {
-                !(value.is_object() && matches!(key.as_str(), "details" | "window"))
-            })
+            .filter(|(key, value)| !(value.is_object() && key.as_str() == "details"))
             .map(|(key, value)| (key.clone(), value))
             .collect(),
         Value::Array(items) => items
@@ -172,67 +169,21 @@ fn every_frame_is_pinned() {
         Frame::Event { .. } => [
             Frame::Event {
                 trace_id: trace(),
-                source: Pid::of::<40>(),
-                backend: Backend::Uia,
-                window: None,
-                event: NormalizedEvent::ValueChanged {
-                    node_id: NodeId::new(5),
-                    value: Some("on".into()),
+                at: Time(1_700_000_000_000_001),
+                job: "focus".into(),
+                event: Some("focus".into()),
+                place: EventPlace::Window {
+                    program: ServedBy::Process(ProcessKey::Run(run())),
+                    window: WindowHandle::of::<9>(),
                 },
-            } => r#"{"Event":{"trace_id":"listener-1.2:481","source":40,"backend":"Uia","window":null,"event":{"ValueChanged":{"node_id":{"outpost":0,"number":5},"value":"on"}}}}"#,
+            } => r#"{"Event":{"trace_id":"listener-1.2:481","at":1700000000000001,"job":"focus","event":"focus","place":{"Window":{"program":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"window":9}}}}"#,
             Frame::Event {
                 trace_id: trace(),
-                source: Pid::of::<40>(),
-                backend: Backend::Uia,
-                window: None,
-                event: NormalizedEvent::PropertyChanged {
-                    node_id: NodeId::new(5),
-                    change: PropertyChange::Suggestions(true),
-                    child_count: None,
-                },
-            } => r#"{"Event":{"trace_id":"listener-1.2:481","source":40,"backend":"Uia","window":null,"event":{"PropertyChanged":{"node_id":{"outpost":0,"number":5},"change":{"Suggestions":true},"child_count":null}}}}"#,
-            Frame::Event {
-                trace_id: trace(),
-                source: Pid::of::<40>(),
-                backend: Backend::Uia,
-                window: None,
-                event: NormalizedEvent::FocusChanged {
-                    node: NodeSnapshot {
-                        id: NodeId::new(5),
-                        backend: Backend::Uia,
-                        role: Role::Button,
-                        name: None,
-                        value: None,
-                        states: StateSet::default(),
-                        details: NodeDetails::default(),
-                    },
-                    whole_window: false,
-                    ancestors: Vec::new(),
-                    text: None,
-                    earlier: None,
-                },
-            } => r#"{"Event":{"trace_id":"listener-1.2:481","source":40,"backend":"Uia","window":null,"event":{"FocusChanged":{"node":{"id":{"outpost":0,"number":5},"backend":"Uia","role":"Button","name":null,"value":null,"states":0,"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":null,"top_level_client":false}},"whole_window":false,"ancestors":[]}}}}"#,
-            Frame::Event {
-                trace_id: trace(),
-                source: Pid::of::<40>(),
-                backend: Backend::Msaa,
-                window: Some(WindowFacts {
-                    top_level: WindowHandle::of::<2>(),
-                    root_owner: WindowHandle::of::<1>(),
-                    topmost: true,
-                    under_active_window: Some(false),
-                    in_foreground: true,
-                    foreground_window: Some(WindowHandle::of::<3>()),
-                    class: "Edit".into(),
-                    application: "notepad".into(),
-                    alt_held: true,
-                    foreground_is_shell: true,
-                }),
-                event: NormalizedEvent::ValueChanged {
-                    node_id: NodeId::new(5),
-                    value: None,
-                },
-            } => r#"{"Event":{"trace_id":"listener-1.2:481","source":40,"backend":"Msaa","window":{"top_level":2,"root_owner":1,"topmost":true,"under_active_window":false,"in_foreground":true,"foreground_window":3,"class":"Edit","application":"notepad","alt_held":true,"foreground_is_shell":true},"event":{"ValueChanged":{"node_id":{"outpost":0,"number":5},"value":null}}}}"#,
+                at: Time(5),
+                job: "pump".into(),
+                event: None,
+                place: EventPlace::Nowhere,
+            } => r#"{"Event":{"trace_id":"listener-1.2:481","at":5,"job":"pump","event":null,"place":"Nowhere"}}"#,
         ],
         Frame::Speech { .. } => [
             Frame::Speech {
@@ -476,6 +427,30 @@ fn every_committed_focus_is_pinned() {
 
 #[test]
 fn every_program_and_its_outposts_state_is_pinned() {
+    pinned!(EventPlace:
+        EventPlace::Window { .. } => [
+            EventPlace::Window { program: ServedBy::Plain, window: WindowHandle::of::<9>() }
+                => r#"{"Window":{"program":"Plain","window":9}}"#,
+        ],
+        EventPlace::Program(_) => [
+            EventPlace::Program(ProcessKey::Unopenable(Pid::of::<4>()))
+                => r#"{"Program":{"Unopenable":4}}"#,
+        ],
+        EventPlace::WindowUnread { .. } => [
+            EventPlace::WindowUnread {
+                program: ProcessKey::Run(run()),
+                why: NoAnswer::Gone,
+            } => r#"{"WindowUnread":{"program":{"Run":{"pid":40,"created":133000000000000001}},"why":"Gone"}}"#,
+        ],
+        EventPlace::Nowhere => [EventPlace::Nowhere => r#""Nowhere""#],
+    );
+    pinned!(NoAnswer:
+        NoAnswer::Gone => [NoAnswer::Gone => r#""Gone""#],
+        NoAnswer::Failed(_) => [
+            NoAnswer::Failed(AppFailure::TimedOut) => r#"{"Failed":"TimedOut"}"#,
+        ],
+        NoAnswer::Defect => [NoAnswer::Defect => r#""Defect""#],
+    );
     pinned!(ServedBy:
         ServedBy::Process(_) => [
             ServedBy::Process(ProcessKey::Unopenable(Pid::of::<5>()))

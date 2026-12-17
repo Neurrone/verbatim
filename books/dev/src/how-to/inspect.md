@@ -61,10 +61,13 @@ The subcommands:
   and the JSON carries, counted in units of 100 ns since 1601 (UTC),
   and its state, starting (with its own pid once it runs), ready with its
   pid, or restarting.
-- `watch-events` subscribes to normalized accessibility events and prints
-  one line per event: the trace id, the source, the backend (UIA or MSAA),
-  and a summary (a focus change's role and name, a property change's new
-  value, and so on).
+- `watch-events` prints one line as each entry of Core's queue starts
+  running, keys' and timers' among them: the job's name, its trace id, its
+  local time, the event it came from or "no event", and what it is about: a
+  window and the program that serves it, a program with no window, a program
+  whose window could not be read, with the failure, or nothing. It holds no
+  text of an application. An event replaced, refused or dropped before its
+  turn has no line here, and the log says why.
 - `watch-speech` subscribes to speech and prints up to three lines per
   utterance, each labelled with its utterance id: one when it is queued
   (with its text, its trace id, and the delta since the triggering
@@ -74,7 +77,7 @@ The subcommands:
 - `watch` subscribes to both on one connection and interleaves them in
   arrival order, each line prefixed `event` or `speech`. Because the lines
   interleave in the order Verbatim actually produced them, an event line
-  reads directly above the speech it caused — the fastest way to eyeball
+  reads above the speech it caused — the fastest way to eyeball
   whether a gesture produced the announcement you expected.
 - `send-gesture <identifier>` presses a keyboard gesture's keys through
   `send-keys`, the Verbatim modifier as Insert, for example
@@ -157,8 +160,7 @@ synthesis, set
 logs `host request` and `host audio` with each trace id.
 - `dump-tree` asks for the accessibility tree of the window holding the
   focus, walked from its top-level window, and prints one node per line
-  indented two spaces per depth level, reusing the same role-and-name
-  summary the event stream uses: "(no role)" or "(no name)" for one the
+  indented two spaces per depth level, with its role and name: "(no role)" or "(no name)" for one the
   application gave none of, and "(role unread: why)" or "(name unread:
   why)" for one whose read failed, with the failure. The rewrite's Core asks the outpost of the
   focus's program, in order behind that outpost's other requests, and
@@ -186,11 +188,11 @@ logs `host request` and `host audio` with each trace id.
   "quitting", and waits for the connection's end, which comes once
   Verbatim has written everything it sent before the quit.
 
-Reading `watch`'s output: each `event` line names the trace id that a
-following `speech` line will usually share, so scanning down the interleaved
-stream shows cause and effect directly — an `event` line for a focus change
-immediately followed by a `speech` line announcing that same control's name,
-role, and state is what a working focus announcement looks like. A `speech`
-line with no matching `event` line above it is Core-originated speech (for
-instance the startup announcement), which has no triggering accessibility
-event.
+Reading `watch`'s output: each `event` line names the trace id that the
+`speech` lines it causes share, so a working focus announcement is a `focus`
+job's line, then a `speech` line of the same trace with that control's name,
+role and state. A key can give several lines of one trace: `cut`, when it
+cancels speech, then its command's job. An MSAA event's job follows a `pump`
+job, which takes the waiting events on the oldest one's trace. A `speech` line
+with no `event` line of its trace above it was said before this client
+subscribed, or is the speech pipeline's own.

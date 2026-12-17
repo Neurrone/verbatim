@@ -7,7 +7,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
 use super::{CoreStatus, SynthName};
-use crate::protocol::{Frame, ReplyPayload};
+use crate::protocol::{EventPlace, Frame, ReplyPayload};
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]
@@ -142,6 +142,27 @@ impl Broadcast {
     #[must_use]
     pub const fn speech_paused(paused: bool, at: Time) -> Self {
         Self::speech_frame(Frame::SpeechPaused { paused, at })
+    }
+
+    /// [`Frame::Event`], to event subscribers.
+    #[must_use]
+    pub const fn event(
+        trace_id: TraceId,
+        at: Time,
+        job: String,
+        event: Option<String>,
+        place: EventPlace,
+    ) -> Self {
+        Self {
+            frame: Frame::Event {
+                trace_id,
+                at,
+                job,
+                event,
+                place,
+            },
+            audience: Audience::Events,
+        }
     }
 
     /// [`Frame::OutpostEnded`], to event subscribers.

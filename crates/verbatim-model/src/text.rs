@@ -10,10 +10,7 @@
 //!   slices text it received, and the outpost converts between UTF-8 bytes
 //!   and its own units (UTF-16 code units, UIA text ranges) at the
 //!   boundary.
-//! - Text arrives with the event that needs it: a caret report carries the
-//!   line at the caret, so Core can answer the next key (Backspace, the
-//!   review cursor following the caret) without a round trip. Larger units
-//!   are read on request, one unit at a time, never the whole document.
+//! - Text is read on request, one unit at a time, never the whole document.
 //! - Every chunk is capped at [`MAX_CHUNK_BYTES`], so one unit cannot grow
 //!   Core's state without bound.
 //! - A unit the provider does not support is refused, never approximated
@@ -381,17 +378,6 @@ impl TextChunk {
     }
 }
 
-/// A selection: its start and its end, the end just past the last selected
-/// character. A collapsed selection (start equal to end) is no selection,
-/// and is reported as `None` wherever a selection is optional.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Selection {
-    /// Where the selection starts.
-    pub start: TextPosition,
-    /// Where it ends.
-    pub end: TextPosition,
-}
-
 /// Text that became selected or stopped being selected, which Core speaks
 /// as NVDA's "selected" and "unselected" announcements.
 ///
@@ -419,57 +405,6 @@ pub struct SelectionChange {
     /// How many characters (grapheme clusters) the whole change has, even
     /// when `text` was cut.
     pub characters: u32,
-}
-
-/// A selection in a caret report.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CaretSelection {
-    /// The selection. Its start is the caret, as NVDA's caret is the
-    /// selection's start, and so a position in the report's line, so that
-    /// what comes before it is known (a Backspace over the selection says
-    /// it).
-    pub range: Selection,
-}
-
-/// Where the caret is: the line it is on, with
-/// [`TextChunk::offset`] at the caret, and the selection.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CaretReport {
-    /// The line containing the caret; its `offset` is the caret.
-    pub line: TextChunk,
-    /// The selection, when something is selected.
-    #[serde(default)]
-    pub selection: Option<CaretSelection>,
-}
-
-/// What the outpost's caret read found for a focus that may have text,
-/// carried with the focus
-/// ([`NormalizedEvent::FocusChanged`](crate::NormalizedEvent::FocusChanged)).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FocusText {
-    /// The caret: Core speaks its line, or "selected" and the selected text
-    /// when something is selected, in place of the focus's value. The
-    /// caret's selection is the one the focus's later caret reports are
-    /// compared with.
-    Caret {
-        /// The line at the caret and the selection.
-        caret: CaretReport,
-        /// The selected text, read with the caret when something is
-        /// selected; `None` when nothing is, or it could not be read, and
-        /// the line is spoken instead.
-        #[serde(default)]
-        selected_text: Option<String>,
-    },
-    /// The node has no text the outpost can read (an MSAA object that is
-    /// not an edit control, a UIA element with no text pattern): Core
-    /// speaks its value instead, as NVDA speaks the value of an object with
-    /// no text interface.
-    NoText,
-    /// The node has text, or may have, but it could not be read now (its
-    /// element is not known, its provider did not answer, or the read
-    /// failed): Core speaks neither its line nor its value, which for a
-    /// document is all of its text.
-    NotRead,
 }
 
 /// What a read found compared with the node's last read, by the comparisons

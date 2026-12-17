@@ -36,19 +36,8 @@ carry.
   plain node; in a message an outpost's id is `{"outpost": n, "number": m}`
   and a plain one `{"plain": n, "number": m}`, written and read by hand
   with no buffering.
-- `WindowHandle` and `WindowFacts`: a native window handle as an opaque
-  number, never 0 (`WindowHandle::new` and `of`, as for `Pid`), and the facts about an event's window its outpost reads with
-  local calls: top-level window, root owner, whether it is topmost,
-  whether a `Windows.UI.Core` window is under the input thread's active
-  window, whether it is in the system's foreground window, that foreground
-  window itself, from the same read, by which Core's title rule decides
-  whether a focus entered the window in front, whether that window is
-  Program Manager's or the taskbar's (`foreground_is_shell`), which say
-  no title, and its class;
-  on a focus change also the application's name as NVDA names an
-  application module (`explorer`) and whether Alt was held (`alt_held`).
-  The reducer classifies events with these
-  (decision D14; ADR 0003, "Acceptance judged in Core").
+- `WindowHandle`: a native window handle as an opaque number, never 0
+  (`WindowHandle::new` and `of`, as for `Pid`).
 - `window`: `ServingProcess`, the process that serves a window as
   Windows' reads name it, an unread console host a variant of its own, and
   `Same`, whether two such reads name the same, `Unknown` when either is a
@@ -300,39 +289,11 @@ implements. What each answer says is in `docs/parity/text.md`,
   `Document` (only for moving to the ends). In a terminal, line is the
   largest unit read.
 
-### Text events Core takes
+### A terminal's text
 
-These are `NormalizedEvent`'s, which `Effect::Observed` carries to the
-control plane's event stream; no reader sends them.
-
-- `FocusChanged`'s `text`, a `FocusText`, read while the outpost handled
-  with the focus (`FocusCaret`) so the caret's line comes with it:
-  `Caret { caret, selected_text }`, `NoText` (Core speaks the value), or
-  `NotRead` (Core speaks neither).
-- `CaretMoved { node_id, caret, selection_changes }`: the caret or selection moved in a node with text. A
-  `CaretReport` is the line at the caret, with its `offset` at the caret,
-  the `CaretSelection` (`None` when nothing is selected), whose start is
-  the caret, in that line. Core takes it in arrival order and gives it
-  for each caret tell's read it takes; `selection_changes` is how the
-  selection changed from Core's selection baseline, by the rule below. A
-  key's own caret event is taken by its watch.
-- `TextChanged { node_id }`: an edit control's text changed; Core says
-  nothing of it.
-- `TerminalSnapshot { node_id, snapshot }`: one full read of a focused
-  terminal, the control plane's protocol version 5 event the test harness
-  waits on; no outpost sends it. A `TerminalSnapshot` is whole by itself: its `text` from the read's start to the document's end, the
-  `screen`, the document's `first_row` and the `caret_line`, each a
-  `TerminalText`; the flags `from_start`, `shrank`, `at_document_start`
-  and `alternate`; `caret_rows_to_end`, `caret_column`, and `above`;
-  `rows_above`, for a count read whose start was refused, the rows above
-  it (`TerminalScope::Count`, the read Core owes after such a lost read);
-  `started_ms` and `ended_ms` on the shared clock (`ended_ms` 0 when not
-  known); `waited`; the screen's `colours` when taken, rows of `TerminalColourRun`; and the
-  `caret`. A `TerminalText` is text without the spaces that pad its lines
-  and each line's padded length as runs (`lengths`): `unpadded` makes one
-  and `padded` gives the text back exactly. The screen is sent beside the
-  text, read as the provider's first visible range in a call of its own,
-  so it is where the user scrolled the view.
+A `TerminalText` is text without the spaces that pad its lines and each line's
+padded length as runs (`lengths`): `unpadded` makes one and `padded` gives the
+text back exactly. A `TerminalColourRun` is the colours of part of a row.
 
 ### Requests and replies
 

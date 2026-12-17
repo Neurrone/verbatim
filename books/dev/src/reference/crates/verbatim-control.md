@@ -31,6 +31,13 @@ version changed.
   event, outside any utterance; a sound in the speech stream is named in its
   utterance's text instead (`sound: spelling-error`). `SpeechPaused` is sent
   once per change, as it is applied.
+- **Entries.** An `Event` goes to event subscribers for each entry of Core's
+  queue, once, as its job starts ([verbatim-core-rewrite](verbatim-core-rewrite.md),
+  "The event stream"), ahead of the speech of its trace's job. It holds no text
+  of an application. Its `EventPlace` tells a window that could not be read
+  apart from none. A first speech subscriber is given the startup history and
+  an event subscriber none, so a client that subscribes late to both can hear
+  speech whose entry it has no frame for.
 - **Reads that fail.** A dumped node's and a focus entry's properties are each
   a `FieldRead`: a value, none, or why the application's call failed, so that
   a failed read shows apart from an empty one, which speech's emptying rule
@@ -163,7 +170,8 @@ dropped. The order the port gets posts in is the one order of every frame and
 answer. A subscriber with 256 frames queued is dropped, logged as handled, and
 the others go on: a subscriber relies on seeing every frame, an utterance's
 ending above all, and its connection's end shows where a dropped frame would
-not; a connection whose read has ended and whose writer has settled is
+not. A frame that no connection takes and no history keeps is not encoded, since
+most entries start with no one watching. A connection whose read has ended and whose writer has settled is
 dropped.
 
 `finish` posts `Finish` and waits up to its bound: the plane stops accepting

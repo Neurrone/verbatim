@@ -258,7 +258,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Tell** — a message a reader sends Core when an event arrives, carrying what came with the event and reads of Windows' own state that cannot hang; a UI Automation event's tell also carries the results of its check thread's calls, and no other tell makes a call into the application.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Terminal snapshot** — one read of a terminal as its outpost sends it
-  to Core (`TerminalSnapshot`): the text from where the read started to
+  to Core: the text from where the read started to
   the document's end, without its lines' padding, the screen, the caret,
   and the read program's flags. A live read is one the outpost takes on
   its own, on a text change or caret event; a whole read is the whole

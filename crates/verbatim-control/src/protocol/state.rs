@@ -109,7 +109,7 @@ impl PartialEq for AncestryEntry {
 /// Whether two reports name the window's server alike. [`ServedBy`] has no
 /// equality of its own, since two processes not read may be two
 /// ([`ServedBy::same_process`]); two reports that each say so say the same.
-fn says_the_same(one: ServedBy, other: ServedBy) -> bool {
+pub(super) fn says_the_same(one: ServedBy, other: ServedBy) -> bool {
     match (one, other) {
         (ServedBy::Process(one), ServedBy::Process(other)) => one == other,
         (ServedBy::Unreadable, ServedBy::Unreadable) | (ServedBy::Plain, ServedBy::Plain) => true,

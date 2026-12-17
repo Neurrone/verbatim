@@ -452,9 +452,9 @@ input methods above:
   launched without the agent's foreground right and brought forward like
   every other launch; `open_settings_page` opens a page of the Settings
   app.
-- `subscribe_events` opens a connection subscribed to the normalized
-  events Core receives, for evidence no speech shows: a caret report, a
-  focus, the end of an outpost (`Frame::OutpostEnded`).
+- `subscribe_events` opens a connection subscribed to the entries of Core's
+  queue as their jobs start (`Frame::Event`) and to the ends of outposts
+  (`Frame::OutpostEnded`), for evidence no speech shows.
 - `wait_for_agent_file` waits, on folder change notifications, for a file
   a script writes; `wait_for_window_in_front` waits on window events;
   `wait_for_event` waits for a launched process to set a named event

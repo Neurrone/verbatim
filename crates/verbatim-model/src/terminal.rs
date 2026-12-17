@@ -1,77 +1,11 @@
 //! A terminal's reads (`books/dev/src/explanation/design/terminal-model.md`, "Where it runs"):
-//! the outpost reads a focused terminal and sends each read to Core as a
-//! [`TerminalSnapshot`], and Core's terminal model aligns it and applies
-//! the reading rules; Core asks for the reads it needs.
+//! Core asks the outpost for the reads it needs, aligns them in its terminal
+//! model and applies the reading rules.
 
 use serde::{Deserialize, Serialize};
 
-/// One read of a focused terminal as the outpost sends it to Core
-/// (`books/dev/src/explanation/design/terminal-model.md`, "Where it runs", and "The read"): the
-/// wire form of the reading rules' read, which Core rebuilds exactly. Each
-/// snapshot is whole by itself and names nothing of an earlier read. Every
-/// text is sent without the spaces that pad its lines, with each line's
-/// padded length ([`TerminalText`]), since the rules measure the screen's
-/// width from the padding. The screen is sent beside the text, not as a
-/// place in it: it is the provider's first visible range, read in a call of
-/// its own, so it is where the user scrolled the view, and the terminal may
-/// write between that call and the text's.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent answers of one read, as the read program gives them"
-)]
-pub struct TerminalSnapshot {
-    /// The text from the read's start to the document's end.
-    pub text: TerminalText,
-    /// The screen's text, for its width and height.
-    pub screen: TerminalText,
-    /// Whether the read started where the last read said to start.
-    pub from_start: bool,
-    /// Whether that start was refused: the text shrank, or the screen
-    /// switched.
-    pub shrank: bool,
-    /// Whether the read started at the document's start.
-    pub at_document_start: bool,
-    /// Whether the screen starts at the document's start.
-    pub alternate: bool,
-    /// The document's first row.
-    pub first_row: TerminalText,
-    /// How many rows the caret's row and those below it hold, to the
-    /// document's end; 0 with no caret.
-    pub caret_rows_to_end: u32,
-    /// The caret's row.
-    pub caret_line: TerminalText,
-    /// The caret's column in its row, in characters.
-    pub caret_column: u32,
-    /// How many rows the read holds above the start it was asked for.
-    pub above: u32,
-    /// For a count read whose start was refused, how many rows lie above
-    /// the read; `None` for any other read.
-    pub rows_above: Option<u32>,
-    /// When the read began, in milliseconds on the clock every process of
-    /// a run shares: output it shows was written before it ended, and
-    /// output read before speech was cut off, which began before the cut,
-    /// is not spoken.
-    pub started_ms: u64,
-    /// When the read ended, on the same clock: the terminal's text and
-    /// caret are as of a moment between its start and its end, so every
-    /// key whose effect it can show reached the program by then, and a key
-    /// is given to the reading rules before the read when it reached the
-    /// program by its end; 0 when not known, the start standing in.
-    pub ended_ms: u64,
-    /// Whether the read waited for Core's speech queue ("Volatile rows").
-    pub waited: bool,
-    /// The screen's colour runs, row by row from the screen's top to the
-    /// document's end, when the read took them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub colours: Option<Vec<Vec<TerminalColourRun>>>,
-    /// The caret the read found, as a caret report.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub caret: Option<crate::CaretReport>,
-}
-
 /// A terminal's text without the spaces that pad its lines, as a
-/// [`TerminalSnapshot`] carries it: each line's padding left out, and how
+/// read carries it: each line's padding left out, and how
 /// long each line was with it, so the text is rebuilt exactly
 /// ([`TerminalText::padded`]). A screen of 120 columns whose lines hold a
 /// few words each sends its words and one run of lengths.

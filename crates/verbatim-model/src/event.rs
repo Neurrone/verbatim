@@ -1,19 +1,12 @@
-//! Normalized events, reducer inputs, and reducer effects.
-//!
-//! The reducer's inputs are normalized events, fetch completions, the
-//! user's keys and gestures, and what the shell's threads learn; its
-//! effects are speech, fetches, and what the shell carries out for it, a
-//! window shown among them. Speech a key caused carries the key's number
-//! ([`KeySeq`]).
+//! The ids of processes, threads and windows, what Core tells the keyboard
+//! hook of the window in front, and the small vocabularies of what Core is
+//! told and what it does.
 
 use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::{Deserialize, Serialize};
 
-use crate::NodeId;
 use crate::shell::ShellItemKind;
-use crate::text::{CaretReport, FocusText, SelectionChange};
-use crate::tree::{NodeSnapshot, StateSet};
 
 /// A Windows process identifier, used to name the application an outpost
 /// watches and to key supervisor state. Never 0, which Windows and UI
@@ -203,8 +196,7 @@ impl From<WindowHandle> for isize {
 }
 
 /// A window that may be none, written as its handle with 0 for none: the
-/// control protocol's form of [`WindowFacts::foreground_window`], and the
-/// readers' messages' of an object's window
+/// readers' messages' form of an object's window
 /// ([`EventIds`](crate::objects::EventIds)).
 pub(crate) mod window_or_zero {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -228,79 +220,6 @@ pub(crate) mod window_or_zero {
     ) -> Result<Option<WindowHandle>, D::Error> {
         u64::deserialize(deserializer).map(WindowHandle::numbered)
     }
-}
-
-/// Facts about the window an event concerns, read by its outpost with local
-/// calls when the event is observed. The reducer classifies every event
-/// against its attention record with these (decision D14;
-/// `docs/nvda/events.md`, "Acceptance filtering").
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts of one read, each a yes or no on the wire"
-)]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WindowFacts {
-    /// The event's top-level window.
-    pub top_level: WindowHandle,
-    /// The top of the event window's owner chain.
-    pub root_owner: WindowHandle,
-    /// Whether the window or its top-level window is topmost (menus, combo
-    /// box popups, the task switcher).
-    pub topmost: bool,
-    /// For a `Windows.UI.Core` window only: whether it is the input thread's
-    /// active window or inside it, the test NVDA uses for UWP windows.
-    /// `None` for every other window class.
-    #[serde(default)]
-    pub under_active_window: Option<bool>,
-    /// Whether the window is in the system's foreground window when the
-    /// event is read: its top-level window is the foreground window, or its
-    /// root owner is the foreground window or the foreground window's root
-    /// owner — NVDA's live foreground test. Windows can raise a window's
-    /// foreground event while refusing it the foreground, and raises none
-    /// when it is given the foreground later, so this is how the reducer
-    /// learns the foreground moved without a foreground fact.
-    #[serde(default)]
-    pub in_foreground: bool,
-    /// The system's foreground window when the event was read, from the
-    /// same `GetForegroundWindow` as `in_foreground`, so no call is added:
-    /// a fact of this report, by which Core decides whether the focus has
-    /// entered the window in front (`docs/parity/focus-context.md`,
-    /// "Window announcement on switching applications"). It is never the
-    /// foreground record, which only the focus listener's foreground
-    /// change sets. `None` when no window was in front, written as 0.
-    #[serde(default, with = "window_or_zero")]
-    pub foreground_window: Option<WindowHandle>,
-    /// The class of the event's own window, which Core's rules for an
-    /// application's windows match, as NVDA's app modules match a window's
-    /// class (decision D6). Only a focus change, the one event those rules
-    /// match, and a focus-now answer carry it; it is empty on every other
-    /// event, and left out of the message, so that they carry no string.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub class: String,
-    /// The application the event belongs to, by the name NVDA gives an
-    /// application module: its executable's file name without the
-    /// extension, lower-cased, such as `explorer` for File Explorer, and for
-    /// a console window its client's. Core's rules for an application's
-    /// elements match it (decision D6). Only a focus change carries it; it is
-    /// empty on every other event and on a focus-now answer, and when the
-    /// name could not be read.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub application: String,
-    /// Whether Alt was held when the event's window facts were read: a fact
-    /// of the keyboard, not of the window, read at the same time and for
-    /// the same rules, since one of them changes what a focus says while
-    /// Alt is held (`docs/nvda/app-modules-mechanism.md`). Only a focus change carries it; `false` on every
-    /// other event and on a focus-now answer, and left out of the message
-    /// when `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub alt_held: bool,
-    /// Whether `foreground_window` is Program Manager's or the taskbar's
-    /// (class `Progman` or `Shell_TrayWnd`), read with it: Core's title
-    /// rule says no title for them, since NVDA takes no foreground event
-    /// for them (`docs/parity/focus-context.md`, "Window announcement on
-    /// switching applications"). Left out of the message when `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub foreground_is_shell: bool,
 }
 
 /// What the keyboard hook needs to know of the foreground window, decided
@@ -357,162 +276,6 @@ impl FocusTextKind {
     pub fn has_text(self) -> bool {
         self != Self::None
     }
-}
-
-/// A property change carried by [`NormalizedEvent::PropertyChanged`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PropertyChange {
-    /// The accessible name changed.
-    Name(Option<String>),
-    /// The value changed (also has a dedicated event; kept here for
-    /// backends that report it as a generic property change).
-    Value(Option<String>),
-    /// The state set changed, carrying the complete new set (not a delta) —
-    /// sourced from MSAA `EVENT_OBJECT_STATECHANGE` and UIA state-bearing
-    /// property changes. The reducer diffs against its stored snapshot to
-    /// decide what to announce (a check box toggling, a control becoming
-    /// unavailable).
-    States(StateSet),
-    /// The description changed (MSAA `EVENT_OBJECT_DESCRIPTIONCHANGE`),
-    /// carrying the new description; `None` also when the active theme does
-    /// not read descriptions.
-    Description(Option<String>),
-    /// An editable field's `ControllerFor` relation changed: `true` when
-    /// it now names elements, a list of suggestions having appeared, and
-    /// `false` when it names none, the list gone (`docs/nvda/events.md`, "Selection in a list the focus controls").
-    Suggestions(bool),
-}
-
-/// What a reader read live, with a focus, of the element it held before
-/// under the focus's identity, a UI Automation runtime id an application
-/// may give to a new element once the one it named dies
-/// (`books/dev/src/reference/adr/0001-focus.md`, "Object identity").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EarlierElement {
-    /// It still has the keyboard focus: the focus is that element.
-    Focused,
-    /// It was read as not having the keyboard focus, or, in a remote
-    /// program, its keyboard-focus read answered no boolean: it is not
-    /// taken as the focus, though it may be alive.
-    NotFocused,
-    /// Its keyboard focus could not be read, other than by time: it is
-    /// gone, and the focus is another element.
-    Gone,
-}
-
-/// An accessibility event, normalized by an outpost from either backend.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum NormalizedEvent {
-    /// Keyboard focus moved to a node.
-    FocusChanged {
-        /// Snapshot of the newly focused node.
-        node: NodeSnapshot,
-        /// Whether this is a whole-window focus: `node` is a top-level
-        /// window standing for the application's focus in it, no control in
-        /// it read, as an outpost reports a foreground change into a window
-        /// it reads through MSAA, following NVDA, whose foreground event
-        /// is a focus on the window, and the held UIA application's title.
-        /// Core cannot tell one from its node, since an MSAA focus on a
-        /// window's client object reads as the same node; it judges it by
-        /// its foreground record, never moves attention for it, and
-        /// refuses it when its focus is in that window and not left
-        /// (`books/dev/src/reference/adr/0001-focus.md`, "The foreground and the window title").
-        #[serde(default)]
-        whole_window: bool,
-        /// The focused node's ancestors, outermost first, complete to the
-        /// desktop, which is not one of them: walked by the outpost before
-        /// emitting, and where a walk was cut by its bound, failed or met a
-        /// window it does not call into, completed by plain windows read
-        /// from Windows' own state (`books/dev/src/reference/adr/0001-focus.md`, "Object
-        /// identity"). The readers leave out
-        /// the ancestors that are not presentable, layout containers among
-        /// them, so it is empty for a top-level window's own focus and can
-        /// be for any focus whose ancestors are all such; the focus's
-        /// window facts name its top-level window. Carried on the event rather than
-        /// fetched afterward so the reducer can speak entered containers
-        /// *before* the control, in NVDA's order, joining this chain to
-        /// the previous focus's where they meet.
-        ancestors: Vec<NodeSnapshot>,
-        /// For a focus that may have text, what the outpost's caret read
-        /// found, made while it handled the focus, so the line at the caret
-        /// comes in the same message as the name, role and states and
-        /// nothing is spoken between them, as NVDA's object announcement
-        /// reads an object's text within it (`docs/nvda/speech.md`, "What
-        /// an object with text says"). `None` for a focus that has no
-        /// text and for a foreground change.
-        /// Boxed, as the rest of the message is large already.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        text: Option<Box<FocusText>>,
-        /// For a UI Automation focus whose node the reader held an element
-        /// for, what it read of that element with this focus; `None` when
-        /// it held none, or its read was cut before that element's.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        earlier: Option<EarlierElement>,
-    },
-    /// A property of a node changed.
-    PropertyChanged {
-        /// The node whose property changed.
-        node_id: NodeId,
-        /// Which property, with its new value.
-        change: PropertyChange,
-        /// The node's number of children, read with the change only where
-        /// speech needs it: a change of states that leaves a Win32 tree
-        /// view item expanded, whose count is spoken when the change makes
-        /// it expanded (`docs/nvda/speech.md`, "How many items an expanded
-        /// tree view item holds"). `None` everywhere else.
-        #[serde(deserialize_with = "crate::required::present")]
-        child_count: Option<u32>,
-    },
-    /// The value of a node changed (slider drag, combo selection, text edit).
-    ValueChanged {
-        /// The node whose value changed.
-        node_id: NodeId,
-        /// The new value.
-        #[serde(deserialize_with = "crate::required::present")]
-        value: Option<String>,
-    },
-    /// The caret or the selection moved in a node with text (UIA's text
-    /// selection changed event, an edit control's caret event), carrying
-    /// the line at the caret and the selection (milestone M4). The outpost
-    /// sends one on every caret or selection change in the focus,
-    /// coalesced so a burst sends the latest only; the focus's own caret
-    /// comes with the focus ([`FocusText`]). It keeps Core's copy of the
-    /// caret current, and speaks only the selection changes it carries, a
-    /// selection no key made
-    /// (the mouse's or the application's), as NVDA reports any selection
-    /// change of the focus after its caret event
-    /// (`docs/nvda/editable-text-and-terminals.md`, "Selection changes").
-    CaretMoved {
-        /// The node whose caret moved.
-        node_id: NodeId,
-        /// Where the caret now is.
-        caret: CaretReport,
-        /// How the selection changed from the one the outpost last reported
-        /// for the node, by the rule of
-        /// [`SelectionChange`](crate::SelectionChange). Always empty for a terminal, and for the
-        /// first report after Verbatim itself selected or moved the caret.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        selection_changes: Vec<SelectionChange>,
-    },
-    /// The text of a node changed (UIA's text changed event, an edit
-    /// control's change notification). Characters typed into a terminal
-    /// wait for this before they are spoken, so a password prompt that
-    /// shows nothing speaks nothing (`docs/parity/terminals.md`, "Typing").
-    TextChanged {
-        /// The node whose text changed.
-        node_id: NodeId,
-    },
-    /// One read of a focused terminal (`books/dev/src/explanation/design/terminal-model.md`,
-    /// "Where it runs"): its text, screen and caret, which Core's terminal
-    /// model aligns and its reading rules judge. Sent in place of
-    /// [`TextChanged`](Self::TextChanged) for a terminal the outpost reads
-    /// live, unless it is identical to the last read sent.
-    TerminalSnapshot {
-        /// The terminal.
-        node_id: NodeId,
-        /// The read.
-        snapshot: Box<crate::TerminalSnapshot>,
-    },
 }
 
 /// A toast's identity: its UIA runtime id, which Core compares with the
@@ -867,7 +630,7 @@ mod percent_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pid, WindowFacts, WindowHandle};
+    use super::{Pid, WindowHandle};
 
     /// A handle of 0 names no window; any other is kept whole, its bits
     /// those Windows gave.
@@ -908,24 +671,5 @@ mod tests {
         assert_eq!(serde_json::to_string(&pid).unwrap(), "7");
         assert_eq!(serde_json::from_str::<Pid>("7").unwrap(), pid);
         assert!(serde_json::from_str::<Pid>("0").is_err());
-    }
-
-    /// No foreground window is written as 0, and read from 0 and from a
-    /// message that leaves it out, so the control protocol's form stands.
-    #[test]
-    fn no_foreground_window_is_written_as_zero() {
-        let read = |text: &str| serde_json::from_str::<WindowFacts>(text).unwrap();
-        let left_out = read(r#"{"top_level":1,"root_owner":2,"topmost":false}"#);
-        assert_eq!(left_out.foreground_window, None);
-        let written = serde_json::to_value(&left_out).unwrap();
-        assert_eq!(written["foreground_window"], 0);
-        assert_eq!(read(&written.to_string()), left_out);
-        let in_front = WindowFacts {
-            foreground_window: Some(WindowHandle::of::<3>()),
-            ..left_out
-        };
-        let written = serde_json::to_value(&in_front).unwrap();
-        assert_eq!(written["foreground_window"], 3);
-        assert_eq!(read(&written.to_string()), in_front);
     }
 }

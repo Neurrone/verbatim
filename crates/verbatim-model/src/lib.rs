@@ -53,9 +53,9 @@ pub mod window;
 
 pub use calls::{CallCounts, CallKind};
 pub use event::{
-    ActionName, Earcon, EarlierElement, FocusTextKind, GuiRequest, HookForeground, LockKey,
-    NormalizedEvent, NotificationKind, NotificationProcessing, Percent, Pid, PropertyChange,
-    QueryKind, ReviewCommand, Script, ThreadId, ToastId, WindowFacts, WindowHandle,
+    ActionName, Earcon, FocusTextKind, GuiRequest, HookForeground, LockKey, NotificationKind,
+    NotificationProcessing, Percent, Pid, QueryKind, ReviewCommand, Script, ThreadId, ToastId,
+    WindowHandle,
 };
 pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
@@ -70,14 +70,14 @@ pub use speech::{
     SpeechMark, SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId,
     UtteranceSegment, UtteranceSource,
 };
-pub use terminal::{TerminalColourRun, TerminalSnapshot, TerminalText, screen_rows};
+pub use terminal::{TerminalColourRun, TerminalText, screen_rows};
 pub use text::{
-    BulletStyle, CaretKey, CaretMotion, CaretReport, CaretSelection, Compared, EditSelection,
-    FocusText, FormatAttribute, FormatRun, FormatSet, HeldAnchors, LanguageRun, LineStyle,
-    MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD, MAX_READ_AHEAD_TEXT,
-    MAX_SELECTION_TEXT_BYTES, MAX_SUMMARY_JSON_BYTES, Selection, SelectionChange,
-    SelectionDifference, SentenceMoved, TextAnchor, TextAttributes, TextChunk, TextDetails,
-    TextFailure, TextMovement, TextPoint, TextPosition, TextProvider, TextUnit, had_effect,
+    BulletStyle, CaretKey, CaretMotion, Compared, EditSelection, FormatAttribute, FormatRun,
+    FormatSet, HeldAnchors, LanguageRun, LineStyle, MAX_CHUNK_BYTES, MAX_RANGE_BYTES,
+    MAX_READ_AHEAD, MAX_READ_AHEAD_TEXT, MAX_SELECTION_TEXT_BYTES, MAX_SUMMARY_JSON_BYTES,
+    SelectionChange, SelectionDifference, SentenceMoved, TextAnchor, TextAttributes, TextChunk,
+    TextDetails, TextFailure, TextMovement, TextPoint, TextPosition, TextProvider, TextUnit,
+    had_effect,
 };
 pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};
 pub use tree::{

@@ -456,9 +456,8 @@ impl Scenario {
     }
 
     /// Opens one more connection to Verbatim's control plane, subscribed to
-    /// the normalized events Core receives and to the inputs it has
-    /// handled: for a scenario that waits for an application event no
-    /// speech shows. Events from before the call are not on it. It reads
+    /// each entry of Core's queue as its job starts, and to the ends of
+    /// outposts: for a scenario that waits for something no speech shows. Events from before the call are not on it. It reads
     /// with the poll interval
     /// ([`crate::agent_client::CONTROL_POLL_INTERVAL`]), so its reader can
     /// check its own deadline.

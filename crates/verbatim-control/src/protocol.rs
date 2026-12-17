@@ -9,17 +9,17 @@
 //! [`Frame::Sound`], and [`Frame::SpeechPaused`] frames, to connections
 //! that subscribed.
 
+mod event;
 mod latency;
 mod message;
 mod state;
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::{
-    Backend, NormalizedEvent, Pid, TraceId, UtteranceEnding, UtteranceId, WindowFacts,
-};
+use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
+pub use event::EventPlace;
 pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
@@ -54,9 +54,10 @@ pub use state::{
 /// Windows' own count; and the process serving a window and a program's name as
 /// the protocol between Verbatim's processes has them. It removes the old app's
 /// answer to [`Request::DumpFocus`]. It refuses every message that leaves out a
-/// none, where version 7 read most as none, except in the model's types that leave an empty
-/// field out by design: [`NodeDetails`](verbatim_model::NodeDetails),
-/// [`WindowFacts`], and the fields of a [`NormalizedEvent`] that say so.
+/// none, where version 7 read most as none, except in
+/// [`NodeDetails`](verbatim_model::NodeDetails), which leaves an empty field
+/// out by design. Its [`Frame::Event`] says which entry of Core's queue
+/// started running, where it carried an application's event.
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
@@ -175,19 +176,25 @@ pub enum Frame {
         /// Human-readable reason.
         message: String,
     },
-    /// One normalized accessibility event (subscription frame).
+    /// An entry of Core's queue whose job started running (subscription
+    /// frame, sent to event subscribers): one for each entry Core runs,
+    /// keys' and timers' among them, as its job starts, and none again when
+    /// the job goes on after a wait. An event that was replaced, refused or
+    /// dropped before its turn has none; the log says what became of it. It
+    /// comes before every speech frame of its entry's.
     Event {
-        /// Trace ID of the event.
+        /// The entry's trace id.
         trace_id: TraceId,
-        /// The application the event came from.
-        source: Pid,
-        /// Which backend sourced it.
-        backend: Backend,
-        /// Facts about the window the event concerns, when it had one.
+        /// The step its job started in, so entries of one step share it.
+        at: Time,
+        /// Its job's name.
+        job: String,
+        /// The name of the kind of event it came from, `None` for an entry
+        /// no event began, or whose job found its object itself.
         #[serde(deserialize_with = "verbatim_model::required::present")]
-        window: Option<WindowFacts>,
-        /// The event itself.
-        event: NormalizedEvent,
+        event: Option<String>,
+        /// What it is about.
+        place: EventPlace,
     },
     /// One utterance queued to be spoken (subscription frame). Every
     /// utterance announced this way is followed, later, by exactly one
