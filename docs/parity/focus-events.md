@@ -19,7 +19,7 @@ Verbatim, in the rewrite's Core: judges the foreground by the same rules again i
 
 What else a user can hear, since the dropped foreground says nothing:
 
-- The focus that dropped the foreground is gone before its job reads it. NVDA says "a.txt - Notepad". Verbatim says nothing, and the window goes unsaid until another focus arrives. NVDA has the same silence only when the focus was queued before the foreground was judged. **Pending** (Claude, 2026-12-17).
+- The focus that dropped the foreground is gone before its job reads it. NVDA says "a.txt - Notepad". Verbatim says nothing, and the window goes unsaid until another focus arrives. NVDA has the same silence only when the focus was queued before the foreground was judged. **Approved** (Dickson, 2026-12-17).
 - That focus is read but its ancestors are not. NVDA says "a.txt - Notepad" after the focus. Verbatim says "Text editor document" without the title. **Pending** (Claude, 2026-12-17).
 - An older MSAA focus waited with the foreground, and it or an ancestor still answers that it is focused. NVDA skips it, since it queued the newer foreground. Verbatim tries it, as NVDA does after a foreground it drops, and says it after "Text editor document", which it cuts, or alone when the document is gone. A focus of the document told again after that is no repeat, and is said again. Each older focus tried costs at least one object read. **Pending** (Claude, 2026-12-17).
 

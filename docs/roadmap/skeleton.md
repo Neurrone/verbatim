@@ -16,7 +16,6 @@ All written: [the text interface](../design/rewrite/text-interface.md), the code
 Waiting for Dickson:
 
 - Every new batch step (design.md, "What Core may ask").
-- Logging and latency's part B: where two of the item's sub-items go (its design, section 9).
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
 - The real-use loop, an option not decided.
 
@@ -86,11 +85,10 @@ Each step comes before what is built on it, and everything that changes what a r
 
 ### Logging and latency
 
-- [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B, with its fourteen new latency stages and the thread that answers `Latency` approved, waits for Dickson on one point (its section 9), and the control plane answers `Latency` as not yet rebuilt.
+- [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B, approved, is left: the fourteen new latency stages in control protocol version 8, and `Latency` answered by the control connection's own thread, which the control plane answers as not yet rebuilt.
  - [x] Logging on `tracing-appender`, with one file for the guardian, Core and the recording process; a run whose logs lost lines or were not closed fails end to end (sections 3.3, 3.4 and 3.6). Built (Claude, 2026-12-17).
  - [x] The trace in spans (section 3.7). Built (Claude, 2026-12-17).
  - [x] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7). Built (Claude, 2026-12-17).
- - [ ] The 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 6).
 
 ### Recording and replay
 
@@ -109,7 +107,7 @@ Each step comes before what is built on it, and everything that changes what a r
  - [ ] The tests deleted with NVDA's recordings returned: the element-valued property check and the speech length test from a real recording.
 - [ ] The cost of recording per event at the worst case, a terminal flood or a busy page, measured when a scenario makes one.
 - [ ] The trace: always on in every reducer, a 64 MiB ring, a dump that never blocks a reducer (design.md, "The trace").
- - [ ] `DumpRecorder` served, and the trace written beside the guardian's dump of Core.
+ - [ ] `DumpRecorder` served, and the trace written beside the guardian's dump of Core, read from the ring ([the guardian](../design/guardian.md), section 9).
  - [ ] The build's commit in every trace dump.
  - [ ] A dump replayed across all processes, kept as a replay test.
  - [ ] The end-to-end harness collecting Core's dumps and each crashed child's trace window.
@@ -151,7 +149,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The guardian refuses a non-interactive session.
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
  - [ ] Core's one panic path releasing the keys the hook holds.
- - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15).
+ - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 10), the harness launching the guardian with `--judge-steps`.
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
  - [ ] The panicking input written as a one-line dump.

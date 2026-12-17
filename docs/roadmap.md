@@ -401,7 +401,6 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 
 | Decision | Kind | Blocks |
 |---|---|---|
-| Logging and latency's part B, `Latency` | Public contracts | The skeleton's logging item |
 | Containment's and the guardian's open points | Trust boundaries; which process runs which work | Containment's build |
 | The walkthrough of the protocol's change 11; a long utterance's piece size and OneCore's first activation | A new kind of request; a budget | The speech reducer |
 | The objects' read set, approved as one list | A new kind of request | Events and objects |

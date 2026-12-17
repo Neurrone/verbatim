@@ -5,7 +5,7 @@ Status: reviewed 2026-12-07; rewritten 2026-12-10 against the code as it stands,
 The build is split (Claude, 2026-12-10):
 
 - **Part A, built next,** needs no decision of Dickson's: the one logging setup per process with its files, levels and defect channel; one writer thread per process (section 3.4); Core's shell writing the reducer's decisions with their trace; the cause and one trace id carried from the hook or the event to the speech frames; the per-job figures, the ledger and the latency line in the log.
-- **Part B, waiting for Dickson on one point** (section 9): moving two sub-items of the roadmap item to the items that can build them, designed here with a recommendation. The rest is approved: the control protocol's fourteen new latency stages, a public contract, in version 8, and the control connection's own thread answering `Latency`.
+- **Part B, approved:** the control protocol's fourteen new latency stages, a public contract, in version 8, and the control connection's own thread answering `Latency`. Two sub-items of the roadmap item are built elsewhere (section 9).
 
 Terms used below:
 
@@ -360,9 +360,9 @@ Every stamp is a `Time`, microseconds since the Unix epoch on the run's shared c
 
 ## 9. Decisions for Dickson
 
-Waiting for him, of part B; part A goes ahead without it:
+None waits for him.
 
-1. **The scope moves.** The item's sub-items "The trace written beside a dump of Core" and "The measurement of the 1-second silence across a Core restart" cannot be built here: the first needs the input ring (skeleton.md, "The trace's ring"), the second the harness launching the guardian with `--judge-steps` and the control plane's `InjectFault`, neither built. Recommended: the dump's trace moves to the trace's ring item; the silence measurement to containment's `InjectFault` sub-item, or to live focus's move of the harness onto the guardian, whichever is built later.
+**The scope moves**, decided 2026-12-17: two of the item's sub-items are built elsewhere, where what they need is built. "The trace written beside a dump of Core" is the trace's ring item's, since it needs the input ring (skeleton.md, "The trace"). "The measurement of the 1-second silence across a Core restart" is containment's, in its `InjectFault` sub-item, since it needs the harness launching the guardian with `--judge-steps` and the control plane's `InjectFault`.
 
 A process's log has no limit of size or age, and the last ten launches are kept (section 3.3).
 
