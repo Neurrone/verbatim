@@ -139,18 +139,25 @@ fn first_line(text: &str) -> &str {
 }
 
 /// Runs the scenario's fixtures once the reader is ready. `hear` waits for
-/// the reader to have said something that holds a text, and nothing more
-/// since.
+/// the reader to have said, of the fixture it is given, something that holds
+/// a text, and nothing more since.
 pub(crate) fn open(
     found: &Found,
     opener: Opener,
     scenario: &mut Scenario,
-    hear: &mut dyn FnMut(&mut Scenario, &str) -> io::Result<()>,
+    hear: &mut dyn FnMut(&mut Scenario, &Fixture, &str) -> io::Result<()>,
 ) -> io::Result<Windows> {
     let mut windows = Windows::default();
     for fixture in &found.scenario.fixtures {
         let name = window_name(found, fixture);
-        open_one(found, opener, fixture, &name, scenario, hear)?;
+        open_one(
+            found,
+            opener,
+            fixture,
+            &name,
+            scenario,
+            &mut |scenario, text| hear(scenario, fixture, text),
+        )?;
         windows.add(scenario, fixture.name(), harness_marker(&name))?;
     }
     Ok(windows)
@@ -430,7 +437,7 @@ impl Live {
         // is compared, so no race of the start's or the fixtures' speech is
         // part of the snapshot (`docs/design/rewrite/scenarios.md`).
         let opener = Opener::Verbatim;
-        let windows = open(found, opener, scenario, &mut |scenario, text| {
+        let windows = open(found, opener, scenario, &mut |scenario, _, text| {
             loop {
                 let _ = scenario.speech().take_collected();
                 let said = {

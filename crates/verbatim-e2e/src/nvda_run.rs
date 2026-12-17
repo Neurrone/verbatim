@@ -13,7 +13,7 @@ use std::time::Duration;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{Reference, Scenario as File, Step};
+use verbatim_scenario::scenario::{Fixture, Reference, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both, Steps};
 
 use crate::nvda_capture::{self, Nvda};
@@ -48,10 +48,34 @@ fn artifacts_of(name: &str, run: &str) -> PathBuf {
     artifacts::scenario_dir(&artifacts::artifacts_root(), &format!("{name}-nvda-{run}"))
 }
 
-/// How long NVDA says nothing after it has handled a step for the step to be
-/// over, by the step's last verb and its evidence's kind: the longest gap measured
-/// for them, and never under [`SHORTEST`].
-const SETTLE: &[(&str, &str, Duration)] = &[];
+/// The longest gap measured for each kind of wait, from NVDA having handled
+/// what is waited for to the last it said of it. A step's kind is its last
+/// verb and its evidence's kind; the others are the run's start, a fixture's
+/// opening and the run's end.
+///
+/// Measured on 2026-12-17 with NVDA alpha-58022,732d1ce2, each wait lasting
+/// [`UNMEASURED`], in 20 runs of `dialog_in_notepad`, 10 of
+/// `switching_windows` and two of `explorer_focus`. The comments count the waits.
+const SETTLE: &[(&str, Duration)] = &[
+    (START, Duration::ZERO),                  // 32
+    ("open notepad", Duration::ZERO),         // 30
+    ("open explorer-folder", Duration::ZERO), // 12
+    ("open text-box", Duration::ZERO),        // 10
+    ("press until focus", Duration::ZERO),    // 72
+    ("press until handled", Duration::ZERO),  // 20
+    ("hold until handled", Duration::ZERO),   // 20
+    ("hold until focus", Duration::ZERO),     // 10
+    ("close until focus", Duration::ZERO),    // 10
+    ("front until focus", Duration::ZERO),    // 10
+    (END, Duration::ZERO),                    // 32
+];
+
+/// The wait for NVDA to have reported the focus as it starts.
+const START: &str = "start";
+
+/// The wait after the last step has ended, which has no next step to find
+/// its late speech by.
+const END: &str = "end";
 
 /// NVDA's multi-press timeout, so that a key is not taken as a double press.
 const SHORTEST: Duration = Duration::from_millis(500);
@@ -59,29 +83,47 @@ const SHORTEST: Duration = Duration::from_millis(500);
 /// How long for a kind not yet measured, whose run prints its gap.
 const UNMEASURED: Duration = Duration::from_secs(10);
 
+/// How long NVDA says nothing for a wait of `kind` to be over, when it is
+/// measured: its longest gap, and never under [`SHORTEST`].
+fn measured(kind: &str) -> Option<Duration> {
+    let known = SETTLE.iter().find(|known| known.0 == kind)?;
+    Some(known.1.max(SHORTEST))
+}
+
 /// A run under way: it owns NVDA, so dropping it asks NVDA to exit without
 /// waiting for it, on a path that has failed already; the run's cleanup
 /// ends NVDA if it does not exit.
 struct Run {
     nvda: Nvda,
-    /// [`UNMEASURED`], but in this module's tests.
-    unmeasured: Duration,
+    /// The longest a wait lasts: [`UNMEASURED`], but in this module's tests.
+    longest: Duration,
     /// Where in NVDA's log the next step's speech starts.
     from: usize,
 }
 
 impl Run {
-    /// Waits until NVDA has said something that holds `text`, and then all it
-    /// says.
-    fn hear(&mut self, text: &str) -> io::Result<()> {
+    /// Waits until NVDA has said something that holds `text` of `fixture`,
+    /// which is opening, and then all it says.
+    fn hear(&mut self, fixture: &Fixture, text: &str) -> io::Result<()> {
         self.nvda.hear(self.from, text)?;
-        self.settle()
+        self.settle(&format!("open {}", fixture.name()), None)?;
+        self.from = self.nvda.log.0.len();
+        Ok(())
     }
 
-    /// Waits until NVDA has said all it says of what is not a step.
-    fn settle(&mut self) -> io::Result<()> {
-        self.nvda.settle(self.from, None, self.unmeasured)?;
-        self.from = self.nvda.log.0.len();
+    /// Waits until NVDA has handled `step`, or what is queued when there is
+    /// none, and has then said all it says. `kind` is the wait's in
+    /// [`SETTLE`].
+    fn settle(&mut self, kind: &str, step: Option<&Step>) -> io::Result<()> {
+        let measured = measured(kind);
+        let quiet = measured.unwrap_or(UNMEASURED).min(self.longest);
+        let settled = self.nvda.settle(self.from, step, quiet)?;
+        if measured.is_none() {
+            let spoke = millis(settled.handled, settled.spoke);
+            println!(
+                "settle time of {kind}: NVDA last spoke {spoke} ms after it handled what was waited for"
+            );
+        }
         Ok(())
     }
 
@@ -108,21 +150,11 @@ impl Run {
         let from = self.from;
         act(step, &mut self.nvda)?;
         let verb = step.then.last().unwrap_or(&step.action).verb();
-        let kind = step.until.kind();
-        let measured = SETTLE
-            .iter()
-            .find(|known| (known.0, known.1) == (verb, kind));
-        let quiet = measured.map_or(self.unmeasured, |known| known.2.max(SHORTEST));
-        let settled = self.nvda.settle(from, Some(step), quiet);
+        let kind = format!("{verb} until {}", step.until.kind());
+        let settled = self.settle(&kind, Some(step));
         // First, since a key that NVDA ignored is why it would not settle.
         self.nvda.log.check_keys(from..self.nvda.log.0.len())?;
-        let settled = settled?;
-        if measured.is_none() {
-            let spoke = millis(settled.handled, settled.spoke);
-            println!(
-                "settle time of {verb} until {kind}: NVDA last spoke {spoke} ms after it handled the step"
-            );
-        }
+        settled?;
         self.from = self.nvda.log.0.len();
         Ok(from..self.from)
     }
@@ -155,14 +187,14 @@ impl Run {
         scenario: &File,
         open: impl FnOnce(&mut Self) -> io::Result<A>,
     ) -> io::Result<Vec<Range<usize>>> {
-        self.settle()?;
+        self.settle(START, None)?;
+        self.from = self.nvda.log.0.len();
         let mut act = open(self)?;
         let steps = scenario.steps.iter();
         let ranges = steps
             .map(|step| self.step(step, &mut act))
             .collect::<io::Result<_>>()?;
-        // The last step's late speech has no next step to be found by.
-        self.nvda.settle(self.from, None, self.unmeasured)?;
+        self.settle(END, None)?;
         self.refuse_late_speech()?;
         Ok(ranges)
     }
@@ -288,7 +320,7 @@ fn ran(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result
     )?;
     let run = Run {
         nvda,
-        unmeasured: UNMEASURED,
+        longest: UNMEASURED,
         from: 0,
     };
     let version = &run.nvda.version;
@@ -302,7 +334,7 @@ fn ran(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result
             found,
             scenario_file::Opener::Nvda,
             scenario,
-            &mut |_, text| run.hear(text),
+            &mut |_, fixture, text| run.hear(fixture, text),
         )?;
         Ok(move |step: &Step, nvda: &mut Nvda| {
             let mut from = nvda.log.0.len();
@@ -438,7 +470,7 @@ mod tests {
         let nvda = Nvda::connected(stream, Duration::from_secs(20), Timeline::new());
         let run = Run {
             nvda: nvda.expect("it is ready"),
-            unmeasured: Duration::ZERO,
+            longest: Duration::ZERO,
             from: 0,
         };
         (run, plugin)
@@ -472,6 +504,16 @@ mod tests {
         );
     }
 
+    #[test]
+    fn only_a_measured_kind_waits_less_than_the_long_wait() {
+        for (kind, gap) in SETTLE {
+            let quiet = measured(kind).expect("in the table");
+            assert!(quiet >= SHORTEST.max(*gap) && quiet < UNMEASURED, "{kind}");
+        }
+        assert_eq!(measured("open windows-terminal"), None);
+        assert_eq!(measured("type until caret"), None);
+    }
+
     const ONE_STEP: &str = "body\npress a\n  until handled";
     const KEY: &str = r#"[1,"key",[65,30,16,"a",null,2]]"#;
 
@@ -487,7 +529,7 @@ mod tests {
             let (run, mut plugin) = run(|_, number| quiet(number));
             let ran = run.record(scenario, folder, |run| {
                 plugin.say(1, "Inner not selected 1 of 4");
-                run.hear("Inner")?;
+                run.hear(&scenario.fixtures[0], "Inner")?;
                 Ok(move |step: &Step, _: &mut Nvda| {
                     plugin.send(r#"[1,"key",[40,80,17,"",null,2]]"#);
                     let Evidence::Focus(name) = &step.until else {
