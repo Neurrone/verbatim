@@ -1,14 +1,11 @@
-//! Speech dropped, spared or held: a cancel, a stale focus, an expired one and a
-//! pause.
+//! Speech dropped or held: a cancel, stale speech Core names, and a pause.
 
 use std::time::Duration;
 
-use verbatim_model::{
-    CallerUtteranceId, FocusNow, KeySeq, NodeId, ObjectKey, UtteranceEnding, UtteranceId,
-};
+use verbatim_model::{CallerUtteranceId, KeySeq, UtteranceEnding, UtteranceId};
 
 use crate::rig::{STEP_TIMEOUT, control_manager, queued, recv_started, said};
-use crate::{TRACE, about, play_to_the_end};
+use crate::{TRACE, play_to_the_end};
 
 /// A cancel wakes a driver waiting for its synthesizer, which has pushed no
 /// audio yet, through the waker it registered, so the utterance ends
@@ -73,41 +70,6 @@ fn speech_an_earlier_key_caused_is_dropped_after_a_later_keys_cancel() {
     );
 }
 
-/// Speech for a focus the user has left is dropped, with everything queued
-/// before it, as NVDA drops expired focus speech; speech after it stays.
-#[test]
-fn expired_focus_speech_is_dropped_with_what_came_before_it() {
-    let harness = control_manager();
-    let first = harness
-        .manager
-        .speak(&harness.token, about("first control", 1));
-    assert_eq!(recv_started(&harness.started), "first control");
-    let second = harness
-        .manager
-        .speak(&harness.token, about("second control", 2));
-    let message = harness.manager.speak(&harness.token, queued("a message"));
-
-    // Focus is now on node 3, inside nothing: both controls have expired.
-    harness.manager.control().drop_expired(FocusNow {
-        focus: ObjectKey::of_id(NodeId::new(3)),
-        ancestors: Vec::new(),
-        foreground: None,
-        menu_item_of_focus: None,
-        replaced: Vec::new(),
-    });
-
-    assert_eq!(recv_started(&harness.started), "a message");
-    harness.finish.send(()).unwrap();
-    assert_eq!(
-        harness.endings_before_a_marker(),
-        vec![
-            (first, UtteranceEnding::Cancelled),
-            (second, UtteranceEnding::Cancelled),
-            (message, UtteranceEnding::Completed),
-        ]
-    );
-}
-
 /// Utterances Core names stale are dropped where the queue holds them: a
 /// waiting one ends cancelled, unspoken, while the one being spoken and
 /// one not named are heard; then a named one being spoken is stopped. An
@@ -155,34 +117,6 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
             (stale.id(), UtteranceEnding::Cancelled),
             (kept.id(), UtteranceEnding::Cancelled),
             (own, UtteranceEnding::Completed),
-        ]
-    );
-}
-
-/// The focus taken silently under a new node: the old node's speech,
-/// playing, and the new node's, waiting, are both heard, the old node
-/// named as replaced by the new, the same object.
-#[test]
-fn focus_speech_of_a_replaced_node_and_of_its_replacement_is_heard() {
-    let harness = control_manager();
-    let old = harness.manager.speak(&harness.token, about("old node", 1));
-    assert_eq!(recv_started(&harness.started), "old node");
-    let new = harness.manager.speak(&harness.token, about("new node", 2));
-    harness.manager.control().drop_expired(FocusNow {
-        focus: ObjectKey::of_id(NodeId::new(2)),
-        ancestors: Vec::new(),
-        foreground: None,
-        menu_item_of_focus: None,
-        replaced: vec![ObjectKey::of_id(NodeId::new(1))],
-    });
-    harness.finish.send(()).unwrap();
-    assert_eq!(recv_started(&harness.started), "new node");
-    harness.finish.send(()).unwrap();
-    assert_eq!(
-        harness.endings_before_a_marker(),
-        vec![
-            (old, UtteranceEnding::Completed),
-            (new, UtteranceEnding::Completed),
         ]
     );
 }
@@ -275,69 +209,4 @@ fn a_pause_holds_speech_until_resumed_and_new_speech_cancels_it() {
     // The marker was spoken after every toggle, so every toggle's report
     // came before its end.
     assert_eq!(harness.recorder.pauses_so_far(), [true, false, true, false]);
-}
-
-/// Waiting focus speech is judged when its turn comes, as NVDA judges it:
-/// valid speech queued ahead of expired speech is still spoken.
-#[test]
-fn waiting_focus_speech_is_judged_when_its_turn_comes() {
-    let harness = control_manager();
-    let message = harness.manager.speak(&harness.token, queued("a message"));
-    assert_eq!(recv_started(&harness.started), "a message");
-    let current = harness
-        .manager
-        .speak(&harness.token, about("the new focus", 3));
-    let left = harness
-        .manager
-        .speak(&harness.token, about("a control left behind", 2));
-    harness.manager.control().drop_expired(FocusNow {
-        focus: ObjectKey::of_id(NodeId::new(3)),
-        ancestors: Vec::new(),
-        foreground: None,
-        menu_item_of_focus: None,
-        replaced: Vec::new(),
-    });
-
-    harness.finish.send(()).unwrap();
-    assert_eq!(recv_started(&harness.started), "the new focus");
-    harness.finish.send(()).unwrap();
-    assert_eq!(
-        harness.endings_before_a_marker(),
-        vec![
-            (message, UtteranceEnding::Completed),
-            (current, UtteranceEnding::Completed),
-            (left, UtteranceEnding::Cancelled),
-        ]
-    );
-}
-
-/// A cancel ends everything handed on at once, though the mixer reports
-/// the endings a little later: a focus change in between must not find the
-/// cancelled speech expired and stop speech handed on since.
-#[test]
-fn a_focus_change_just_after_a_cancel_spares_speech_handed_on_since() {
-    let harness = control_manager();
-    let left = harness
-        .manager
-        .speak(&harness.token, about("a control left behind", 1));
-    assert_eq!(recv_started(&harness.started), "a control left behind");
-    let control = harness.manager.control();
-    control.cancel();
-    let dialog = harness.manager.speak(&harness.token, queued("a dialog"));
-    control.drop_expired(FocusNow {
-        focus: ObjectKey::of_id(NodeId::new(3)),
-        ancestors: vec![ObjectKey::of_id(NodeId::new(2))],
-        foreground: None,
-        menu_item_of_focus: None,
-        replaced: Vec::new(),
-    });
-    assert_eq!(recv_started(&harness.started), "a dialog");
-    harness.finish.send(()).unwrap();
-    assert_eq!(
-        harness.endings_before_a_marker(),
-        vec![
-            (left, UtteranceEnding::Cancelled),
-            (dialog, UtteranceEnding::Completed),
-        ]
-    );
 }

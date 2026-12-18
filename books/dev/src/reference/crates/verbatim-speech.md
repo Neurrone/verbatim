@@ -175,9 +175,9 @@ Public API:
   `cancel_through(key)` posts a key press's cancel and returns whether the
   inbox took it, and `is_open()` whether a cancel given back may be posted
   again; `toggle_pause()` pauses speech where it is, or resumes it when paused,
-  and returns, as `cancel_through` does, whether the inbox took it; `drop_expired(now)` drops focus speech whose `FocusValidity` no
-  longer holds for the `FocusNow` given, and `drop_utterances(ids)` the
-  utterances named, Core's stale focus speech (see "When speech is cut
+  and returns, as `cancel_through` does, whether the inbox took it; and
+  `drop_utterances(ids)` drops the utterances named, Core's stale focus
+  speech (see "When speech is cut
   off" below).
 - `SpeechSettingsHost` (trait) and `SettingsHost` (implementation) — the
   GUI's live handle (`books/dev/src/explanation/design/ownership.md`): list synthesizers, switch the active one
@@ -417,23 +417,15 @@ three things end speech early, all carried to the queue thread as events:
   the earlier keys' scripts, and the fence keeps that order without making
   the cancel wait. `SpeechControl::cancel` cancels the same way with no
   fence, for the reducer's own stops.
-- `SpeechControl::drop_utterances(ids)`, the rewrite's Core's
-  `DropStaleSpeech`, drops the utterances it names wherever the queue
-  thread still holds them: one waiting in a lane ends cancelled, unspoken,
-  and when one has been handed on, everything handed on is stopped, as
-  for expired focus speech below. An id it no longer holds is ignored.
-- `SpeechControl::drop_expired`, which every focus change calls, drops
-  expired focus speech, judged as NVDA judges it. The queue thread
-  remembers the validity of every utterance it has handed on whose ending
-  the mixer has not reported yet. When any of those no longer holds,
-  everything handed on is stopped (the raised generation and the
-  in-flight job's flag): audio cannot be taken out of the middle of the
-  mixer's buffer, so speech handed on after the expired utterance is
-  stopped too, which NVDA keeps. Waiting speech is not judged then: the
-  queue thread keeps the latest `FocusNow`, and `pump` checks each waiting
-  utterance against it when its turn comes, reporting one that no longer
-  holds cancelled and moving on, so valid speech queued ahead of expired
-  speech is still heard. Utterances without a validity never expire.
+- `SpeechControl::drop_utterances(ids)`, Core's `DropStaleSpeech`,
+  drops the utterances it names wherever the queue thread still holds
+  them: one waiting in a lane ends cancelled, unspoken, and when one has
+  been handed on, everything handed on is stopped (the raised generation
+  and the in-flight job's flag): audio cannot be taken out of the middle
+  of the mixer's buffer, so speech handed on after the dropped utterance
+  is stopped too, which NVDA keeps. An id it no longer holds is ignored.
+  Core alone judges which speech is stale, by what each utterance is
+  about.
 - Pausing. Shift's toggle (`QueueItem::toggle_pause`) pauses the
   manager's mixer source (`SourceControl::pause`), which holds its audio and
   playback events where they are; calling it again resumes. Any cancel ends

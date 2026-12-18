@@ -312,7 +312,6 @@ pub(super) fn utterance(text: &str, priority: SpeechPriority) -> Utterance {
         segments: vec![UtteranceSegment::text(text)],
         source: None,
         say_all: false,
-        validity: None,
     }
 }
 

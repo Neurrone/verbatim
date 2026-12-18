@@ -8,8 +8,7 @@ use crossbeam_channel::Sender;
 use verbatim_audio::SourceControl;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{
-    FocusNow, FocusValidity, KeySeq, SpeechMark, SpeechPriority, TraceId, Utterance,
-    UtteranceEnding, UtteranceId,
+    KeySeq, SpeechMark, SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId,
 };
 use verbatim_recording::recorder::Recorder;
 
@@ -33,13 +32,10 @@ pub(super) struct QueueThread {
     /// The cancellation flag of the job the synth thread is working on.
     in_flight: Option<Arc<CancelToken>>,
     /// Utterances handed to the synth thread and the mixer whose ending
-    /// has not been reported yet, oldest first, for dropping expired speech.
-    handed_on: VecDeque<(UtteranceId, Option<FocusValidity>)>,
+    /// has not been reported yet, oldest first, for dropping speech.
+    handed_on: VecDeque<UtteranceId>,
     /// Speech is paused.
     paused: bool,
-    /// Where the focus was last reported, for judging waiting focus speech
-    /// when its turn comes.
-    focus_now: Option<FocusNow>,
     /// The number of the latest key press that cancelled speech: speech
     /// an earlier key press caused is dropped when it arrives.
     cancelled_through: KeySeq,
@@ -68,7 +64,6 @@ impl QueueThread {
             in_flight: None,
             handed_on: VecDeque::new(),
             paused: false,
-            focus_now: None,
             cancelled_through: KeySeq::NONE_YET,
             marked: HashMap::new(),
         }
@@ -118,10 +113,9 @@ impl QueueThread {
                     self.control.pause(self.paused);
                     self.report_pause();
                 }
-                QueueEvent::DropExpired(now) => self.drop_expired(*now),
                 QueueEvent::Drop(ids) => self.drop_utterances(&ids),
                 QueueEvent::Ended(id, ending) => {
-                    self.handed_on.retain(|(handed, _)| *handed != id);
+                    self.handed_on.retain(|handed| *handed != id);
                     if let Some((trace_id, marks)) = self.marked.remove(&id) {
                         match ending {
                             UtteranceEnding::Completed => {}
@@ -163,10 +157,7 @@ impl QueueThread {
         if self.paused {
             self.cancel_everything();
         }
-        let waiting = Waiting {
-            sequence,
-            validity: utterance.validity,
-        };
+        let waiting = Waiting { sequence };
         match utterance.priority {
             SpeechPriority::Interrupt => {
                 self.cancel_everything();
@@ -178,24 +169,8 @@ impl QueueThread {
         self.pump();
     }
 
-    /// The focus moved. As NVDA does, only speech already handed on is
-    /// judged now: when any of it no longer holds, everything handed on is
-    /// stopped. Waiting speech is judged when its turn comes (`pump`),
-    /// against where the focus is then.
-    fn drop_expired(&mut self, now: FocusNow) {
-        let expired = self
-            .handed_on
-            .iter()
-            .any(|(_, validity)| validity.is_some_and(|validity| !validity.holds(&now)));
-        self.focus_now = Some(now);
-        if expired {
-            self.stop_handed_on();
-        }
-    }
-
     /// Drops the utterances `ids`: those waiting end cancelled; when any
-    /// was handed on, everything handed on is stopped, as for expired
-    /// focus speech.
+    /// was handed on, everything handed on is stopped.
     fn drop_utterances(&mut self, ids: &[UtteranceId]) {
         let named = |waiting: &Waiting| ids.contains(&waiting.sequence.utterance);
         let mut dropped = Vec::new();
@@ -208,7 +183,7 @@ impl QueueThread {
         if self
             .handed_on
             .iter()
-            .any(|(handed, _)| ids.contains(handed))
+            .any(|handed| ids.contains(handed))
         {
             self.stop_handed_on();
         }
@@ -227,8 +202,8 @@ impl QueueThread {
         }
         // Everything handed on has just been cancelled. The mixer reports
         // each ending a little later, on its own thread; until then these
-        // must not be judged again, or a focus change in between would
-        // find them expired and stop speech handed on since.
+        // must not be judged again, or a drop in between would stop speech
+        // handed on since.
         self.handed_on.clear();
         self.unpause();
     }
@@ -309,26 +284,14 @@ impl QueueThread {
         if self.in_flight.is_some() {
             return;
         }
-        let Waiting { sequence, validity } = loop {
-            let Some(waiting) = self
-                .next_lane
-                .pop_front()
-                .or_else(|| self.queued_lane.pop_front())
-            else {
-                return;
-            };
-            // Focus speech whose focus has moved on is dropped when its turn
-            // comes, as NVDA checks it before speaking it.
-            let expired = waiting
-                .validity
-                .zip(self.focus_now.as_ref())
-                .is_some_and(|(validity, now)| !validity.holds(now));
-            if !expired {
-                break waiting;
-            }
-            self.end_waiting([waiting]);
+        let Some(Waiting { sequence }) = self
+            .next_lane
+            .pop_front()
+            .or_else(|| self.queued_lane.pop_front())
+        else {
+            return;
         };
-        self.handed_on.push_back((sequence.utterance, validity));
+        self.handed_on.push_back(sequence.utterance);
         if sequence.has_marks() {
             self.marked.insert(
                 sequence.utterance,

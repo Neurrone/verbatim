@@ -27,7 +27,6 @@ fn utterance_of(segments: Vec<UtteranceSegment>) -> Utterance {
         segments,
         source: None,
         say_all: false,
-        validity: None,
     }
 }
 

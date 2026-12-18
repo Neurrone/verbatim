@@ -33,8 +33,8 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, unbounded};
 use verbatim_audio::SpeechLane;
 use verbatim_model::{
-    FocusValidity, NodeId, Origin, Role, SegmentContent, SpeechPriority, TraceId, Utterance,
-    UtteranceEnding, UtteranceId, UtteranceSegment,
+    Origin, Role, SegmentContent, SpeechPriority, TraceId, Utterance, UtteranceEnding,
+    UtteranceId, UtteranceSegment,
 };
 use verbatim_speech::{
     SettingId, SettingValue, SpeechEvents, SpeechManager, SpeechManagerConfig, SpeechSequence,
@@ -177,7 +177,6 @@ fn renders_tokens_through_capture_synth() {
             ],
             source: None,
             say_all: false,
-            validity: None,
         },
     );
 
@@ -193,17 +192,6 @@ fn renders_tokens_through_capture_synth() {
         .map(|record| record.sequence.text())
         .collect();
     assert_eq!(texts, ["Settings menu item", "marker"]);
-}
-
-fn about(text: &str, node: u64) -> Utterance {
-    Utterance {
-        say_all: false,
-        validity: Some(FocusValidity {
-            node: NodeId::new(node),
-            window: None,
-        }),
-        ..queued(text)
-    }
 }
 
 /// Plays `length` of quiet tone through a source of its own on `mixer` and

@@ -67,7 +67,7 @@ pub use settings::{
 };
 pub use shell::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
 pub use speech::{
-    CallerUtteranceId, FocusNow, FocusValidity, Message, Phrase, SegmentContent, SelectionText,
+    CallerUtteranceId, Message, Phrase, SegmentContent, SelectionText,
     SpeechMark, SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId,
     UtteranceSegment, UtteranceSource,
 };

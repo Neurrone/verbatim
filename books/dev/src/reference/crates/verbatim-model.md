@@ -111,18 +111,8 @@ carry.
   touches localization; spans become words at the speech pipeline's
   presentation stage ([verbatim-speech](verbatim-speech.md)). An
   utterance optionally carries an `UtteranceSource`, the described node's
-  role and screen rectangle, for presentation themes; focus speech carries
-  a `validity`; `say_all` marks an utterance say-all reads.
-- `FocusValidity` and `FocusNow`: what focus speech is about, for dropping
-  it once the focus has moved on (`docs/parity/focus-events.md`, "When
-  speech is cut off, and cancellation of expired focus speech").
-  A `FocusValidity` names the node the speech announces and the window
-  that node is when it is one; speech for a node that never had the focus
-  carries none. A `FocusNow` names the focus, its ancestors, and the
-  foreground object when known, each an `ObjectKey`.
-  `FocusValidity::holds(now)` is true when the node is the same object as
-  the focus, an ancestor of it, or the
-  foreground object.
+  role and screen rectangle, for presentation themes; `say_all` marks an
+  utterance say-all reads.
 - `ObjectKey`: an object's identity as Core and the speech manager compare
   it, a node id and the window the node is when it is one, a
   `WindowIdentity` (`ObjectKey::of` a snapshot): the window's handle, the

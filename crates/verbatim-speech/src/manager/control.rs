@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use verbatim_model::{FocusNow, FocusValidity, KeySeq, Utterance, UtteranceEnding, UtteranceId};
+use verbatim_model::{KeySeq, Utterance, UtteranceEnding, UtteranceId};
 
 use crate::SwitchDone;
 use crate::driver::SpeechSequence;
@@ -43,8 +43,6 @@ pub(crate) enum QueueEvent {
     Cancel(Option<KeySeq>),
     /// Pause speech, or resume it when paused.
     TogglePause,
-    /// The focus moved: drop focus speech that no longer holds.
-    DropExpired(Box<FocusNow>),
     /// Drop these utterances wherever they still are
     /// ([`SpeechControl::drop_utterances`]).
     Drop(Vec<UtteranceId>),
@@ -97,19 +95,11 @@ impl SpeechControl {
         inbox::post(&*self.inbox, QueueEvent::TogglePause).is_ok()
     }
 
-    /// Tells the manager where the focus now is: speech being spoken whose
-    /// focus has moved on is stopped, and waiting focus speech is judged
-    /// against this when its turn comes.
-    pub fn drop_expired(&self, now: FocusNow) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::DropExpired(Box::new(now)));
-    }
-
     /// Drops the utterances `ids`, each where the queue still holds it, as
     /// NVDA's speech manager drops cancelled speech: one waiting in a lane
     /// ends cancelled, unspoken; and when one has been handed to the
-    /// synthesizer and the mixer, everything handed on is stopped, as a
-    /// focus change stops expired speech ([`drop_expired`](Self::drop_expired)),
-    /// valid speech handed on after it included, where NVDA speaks that
+    /// synthesizer and the mixer, everything handed on is stopped, speech
+    /// handed on after it included, where NVDA speaks that
     /// speech again (`docs/parity/focus-events.md`, "When speech is cut
     /// off"). An id the queue no longer holds is ignored.
     pub fn drop_utterances(&self, ids: Vec<UtteranceId>) {
@@ -117,8 +107,7 @@ impl SpeechControl {
     }
 }
 
-/// A sequence waiting in a lane, with what its focus speech is about.
+/// A sequence waiting in a lane.
 pub(super) struct Waiting {
     pub(super) sequence: SpeechSequence,
-    pub(super) validity: Option<FocusValidity>,
 }

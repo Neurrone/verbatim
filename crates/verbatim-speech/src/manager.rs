@@ -35,13 +35,11 @@
 //! an `Interrupt` utterance, three things end speech early:
 //! [`SpeechControl::cancel`], which a key press calls; speaking while
 //! paused, which cancels first, as a key press would have; and
-//! [`SpeechControl::drop_expired`], which a focus change calls. As in
-//! NVDA, that judges only speech already handed to the synthesizer and the
-//! mixer: if any of it no longer holds ([`FocusValidity`](verbatim_model::FocusValidity)), everything
-//! handed on is stopped, since audio cannot be taken out of the middle of
-//! the mixer's buffer (NVDA stops at the newest expired utterance). Waiting
-//! speech is judged when its turn comes, against where the focus is then,
-//! and dropped on its own if it no longer holds. [`SpeechControl::toggle_pause`], which Shift calls,
+//! [`SpeechControl::drop_utterances`], with which Core drops the speech it
+//! judged stale: one waiting ends on its own, and one handed to the
+//! synthesizer and the mixer stops everything handed on, since audio cannot
+//! be taken out of the middle of the mixer's buffer.
+//! [`SpeechControl::toggle_pause`], which Shift calls,
 //! holds the speech where it is until it is called again or speech is
 //! cancelled.
 
@@ -382,7 +380,6 @@ impl SpeechManager {
             priority: SpeechPriority::Queued,
             segments,
             source: None,
-            validity: None,
             say_all: false,
         };
         self.post_speech(id.id(), utterance, Some(key));
@@ -511,7 +508,7 @@ impl SpeechManager {
         }
     }
 
-    /// A handle for cancelling, pausing, and dropping expired speech.
+    /// A handle for cancelling, pausing, and dropping stale speech.
     #[must_use]
     pub fn control(&self) -> SpeechControl {
         SpeechControl {
@@ -561,7 +558,6 @@ fn earcon_words(words: String, trace_id: TraceId) -> Utterance {
         segments: vec![UtteranceSegment::text(words)],
         source: None,
         say_all: false,
-        validity: None,
     }
 }
 

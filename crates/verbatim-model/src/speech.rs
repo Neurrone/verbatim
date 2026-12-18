@@ -9,10 +9,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::NodeId;
 use crate::TraceId;
 use crate::text::{BulletStyle, LineStyle};
-use crate::tree::{ObjectKey, Rect, Role, State, WindowIdentity};
+use crate::tree::{Rect, Role, State};
 
 /// Identifies one utterance from the moment the speech pipeline accepts it
 /// until its single ending (decision D17). Unlike a [`TraceId`], which names
@@ -536,12 +535,6 @@ pub struct Utterance {
     /// The node this utterance describes, when there is one, for
     /// presentation themes.
     pub source: Option<UtteranceSource>,
-    /// For focus speech: the node it announces, so the speech manager can
-    /// drop it once that node is no longer relevant to the focus
-    /// ([`FocusValidity`]). `None` for every other utterance, which only a
-    /// cancel ends early.
-    #[serde(deserialize_with = "crate::required::present")]
-    pub validity: Option<FocusValidity>,
     /// Whether say-all is reading this utterance, so the theme's "play
     /// sounds during say all" setting decides whether its indications play
     /// their sounds or are spoken instead (`books/dev/src/reference/crates/verbatim-config.md`,
@@ -549,79 +542,9 @@ pub struct Utterance {
     pub say_all: bool,
 }
 
-/// What focus speech is about, for dropping it once the focus has moved on
-/// (`docs/nvda/speech.md`, "Cancellation", and `docs/nvda/events.md`):
-/// queued or playing speech announcing a node stays valid while that node
-/// is the same object as the focus, an ancestor of the focus, or the
-/// foreground window ([`ObjectKey::is_same_object`]), or if it is the menu
-/// item the focus just left for a menu above it
-/// ([`FocusNow::menu_item_of_focus`]). Speech for a node that never had the
-/// focus, as a dialog announced on entering it, carries none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusValidity {
-    /// The node the speech announces.
-    pub node: NodeId,
-    /// The window that node is, when it is one, so that another outpost's
-    /// node for the same window's object is the same object.
-    #[serde(deserialize_with = "crate::required::present")]
-    pub window: Option<WindowIdentity>,
-}
-
-impl FocusValidity {
-    /// Whether speech with this validity is still worth hearing, given
-    /// where the focus now is.
-    #[must_use]
-    pub fn holds(&self, now: &FocusNow) -> bool {
-        let key = ObjectKey {
-            id: self.node,
-            window: self.window,
-        };
-        key.is_same_object(&now.focus)
-            || now
-                .ancestors
-                .iter()
-                .any(|ancestor| key.is_same_object(ancestor))
-            || now
-                .foreground
-                .is_some_and(|foreground| key.is_same_object(&foreground))
-            || now.menu_item_of_focus == Some(self.node)
-            || now
-                .replaced
-                .iter()
-                .any(|replaced| key.is_same_object(replaced))
-    }
-}
-
-/// Where the focus is, for judging [`FocusValidity`], each object by its
-/// [`ObjectKey`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusNow {
-    /// The focus.
-    pub focus: ObjectKey,
-    /// The focus's ancestors.
-    pub ancestors: Vec<ObjectKey>,
-    /// The foreground object, when known.
-    pub foreground: Option<ObjectKey>,
-    /// The MSAA menu item the focus has just moved from to an MSAA popup
-    /// menu that contains it, as some applications focus a submenu's first
-    /// item and then the submenu: the item's speech is still heard
-    /// (`docs/nvda/speech.md`, "Expired focus speech").
-    #[serde(deserialize_with = "crate::required::present")]
-    pub menu_item_of_focus: Option<NodeId>,
-    /// The nodes of the focus and its ancestors that the focus taken silently
-    /// in their place replaced, under ids that ended or were superseded:
-    /// the same objects as the new ones, whose speech stays valid, as
-    /// NVDA's speech stays valid while its object equals the focus
-    /// (`docs/nvda/speech.md`, "Expired focus speech"). Empty for a focus
-    /// spoken.
-    pub replaced: Vec<ObjectKey>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use crate::{Backend, WindowHandle};
 
     /// A caller's ids stay below the pipeline's first, its last given
     /// again rather than crossing; the pipeline's first is no caller's.
@@ -634,181 +557,5 @@ mod tests {
         assert_eq!(UtteranceId::PIPELINE_FIRST.caller(), None);
         assert_eq!(CallerUtteranceId::FIRST.id(), UtteranceId(1));
         assert_eq!(CallerUtteranceId::FIRST.next().id(), UtteranceId(2));
-    }
-
-    /// Window `handle`'s object, read through `backend`, a stand-in above
-    /// the process boundary when `stand_in` is set.
-    fn window(handle: u64, backend: Backend, stand_in: bool) -> WindowIdentity {
-        WindowIdentity {
-            handle: WindowHandle::try_from(handle).expect("a window"),
-            backend,
-            stand_in,
-        }
-    }
-
-    /// Window `handle`'s MSAA node `id`, or a windowless node's for `None`.
-    fn key(id: u64, handle: Option<u64>) -> ObjectKey {
-        ObjectKey {
-            id: NodeId::new(id),
-            window: handle.map(|handle| window(handle, Backend::Msaa, false)),
-        }
-    }
-
-    /// Window `handle`'s node `id`, read through `backend`.
-    fn key_through(id: u64, handle: u64, backend: Backend, stand_in: bool) -> ObjectKey {
-        ObjectKey {
-            id: NodeId::new(id),
-            window: Some(window(handle, backend, stand_in)),
-        }
-    }
-
-    #[test]
-    fn a_window_node_is_the_same_object_as_another_node_of_its_window() {
-        assert!(key(1, Some(7)).is_same_object(&key(2, Some(7))));
-        assert!(!key(1, Some(7)).is_same_object(&key(2, Some(8))));
-    }
-
-    /// One window's UIA element and its MSAA client are two objects, as
-    /// NVDA never equals objects of two types (`NVDAObject.__eq__`).
-    #[test]
-    fn two_windows_of_one_handle_and_two_backends_are_two_objects() {
-        let uia = key_through(1, 7, Backend::Uia, false);
-        let msaa = key_through(2, 7, Backend::Msaa, false);
-        assert!(!uia.is_same_object(&msaa));
-        assert!(!msaa.is_same_object(&uia));
-        assert!(uia.is_same_object(&key_through(3, 7, Backend::Uia, false)));
-    }
-
-    /// A window described from Windows' state above the process boundary
-    /// stands in for its window's object through either backend, and for
-    /// no other window.
-    #[test]
-    fn a_stand_in_is_the_same_object_as_its_window_through_either_backend() {
-        let stand_in = key_through(1, 7, Backend::Msaa, true);
-        assert!(stand_in.is_same_object(&key_through(2, 7, Backend::Uia, false)));
-        assert!(key_through(2, 7, Backend::Uia, false).is_same_object(&stand_in));
-        assert!(stand_in.is_same_object(&key_through(3, 7, Backend::Msaa, false)));
-        assert!(!stand_in.is_same_object(&key_through(4, 8, Backend::Uia, false)));
-    }
-
-    #[test]
-    fn windowless_nodes_are_the_same_object_only_by_id() {
-        assert!(key(1, None).is_same_object(&key(1, Some(7))));
-        assert!(!key(1, None).is_same_object(&key(2, None)));
-        assert!(!key(1, Some(7)).is_same_object(&key(2, None)));
-    }
-
-    /// A none another process must send is sent as `null`, and a message
-    /// that leaves it out is refused, never read as none.
-    #[test]
-    fn a_message_missing_a_required_none_is_refused() {
-        let validity = FocusValidity {
-            node: NodeId::new(1),
-            window: None,
-        };
-        let now = FocusNow {
-            focus: key(2, None),
-            ancestors: Vec::new(),
-            foreground: None,
-            menu_item_of_focus: None,
-            replaced: Vec::new(),
-        };
-        for (text, field) in [
-            (serde_json::to_string(&validity).unwrap(), "window"),
-            (serde_json::to_string(&now).unwrap(), "menu_item_of_focus"),
-        ] {
-            let null = format!(r#""{field}":null"#);
-            assert!(text.contains(&null), "{text}");
-            let missing = text
-                .replace(&format!(",{null}"), "")
-                .replace(&format!("{null},"), "");
-            let read = if field == "window" {
-                serde_json::from_str::<FocusValidity>(&missing).map(|_| ())
-            } else {
-                serde_json::from_str::<FocusNow>(&missing).map(|_| ())
-            };
-            let error = read.unwrap_err().to_string();
-            assert!(
-                error.starts_with(&format!("missing field `{field}`")),
-                "{error}"
-            );
-        }
-    }
-
-    /// A window's focus speech, reported by one outpost, holds while the
-    /// focus is another outpost's node for the same window.
-    #[test]
-    fn focus_speech_holds_while_the_focus_is_its_object_under_another_node() {
-        let spoken = FocusValidity {
-            node: NodeId::new(1),
-            window: Some(window(7, Backend::Msaa, false)),
-        };
-        let now = |focus| FocusNow {
-            focus,
-            ancestors: Vec::new(),
-            foreground: None,
-            menu_item_of_focus: None,
-            replaced: Vec::new(),
-        };
-        assert!(spoken.holds(&now(key(2, Some(7)))));
-        assert!(!spoken.holds(&now(key(2, Some(8)))));
-    }
-
-    /// A window's focus speech, made for its MSAA client, ends once the
-    /// focus is the same window's UIA element, another object.
-    #[test]
-    fn focus_speech_ends_when_the_focus_is_its_window_through_another_backend() {
-        let spoken = FocusValidity {
-            node: NodeId::new(1),
-            window: Some(window(7, Backend::Msaa, false)),
-        };
-        let now = FocusNow {
-            focus: key_through(2, 7, Backend::Uia, false),
-            ancestors: Vec::new(),
-            foreground: None,
-            menu_item_of_focus: None,
-            replaced: Vec::new(),
-        };
-        assert!(!spoken.holds(&now));
-    }
-
-    /// A window's focus speech holds while the foreground is that window as
-    /// another outpost reported it.
-    #[test]
-    fn focus_speech_holds_while_the_foreground_is_its_window_from_another_outpost() {
-        let spoken = FocusValidity {
-            node: NodeId::new(1),
-            window: Some(window(7, Backend::Msaa, false)),
-        };
-        let now = |foreground| FocusNow {
-            focus: key(3, None),
-            ancestors: vec![key(4, None)],
-            foreground: Some(foreground),
-            menu_item_of_focus: None,
-            replaced: Vec::new(),
-        };
-        assert!(spoken.holds(&now(key(2, Some(7)))));
-        assert!(!spoken.holds(&now(key(2, None))));
-    }
-
-    /// Focus speech of a node a silent re-take replaced holds while the
-    /// new node is the focus: the same object under another id. A node
-    /// not replaced does not.
-    #[test]
-    fn focus_speech_holds_for_a_node_the_focus_replaced() {
-        let spoken = |node| FocusValidity {
-            node: NodeId::new(node),
-            window: None,
-        };
-        let now = FocusNow {
-            focus: key(2, None),
-            ancestors: Vec::new(),
-            foreground: None,
-            menu_item_of_focus: None,
-            replaced: vec![key(1, None)],
-        };
-        assert!(spoken(1).holds(&now));
-        assert!(spoken(2).holds(&now));
-        assert!(!spoken(3).holds(&now));
     }
 }

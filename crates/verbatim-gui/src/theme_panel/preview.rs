@@ -24,7 +24,6 @@ impl ThemePanel {
                 priority: SpeechPriority::Interrupt,
                 segments,
                 source: None,
-                validity: None,
                 say_all: false,
             }),
             Preview::Event(earcon) => self.host.play_earcon(earcon, trace_id),
