@@ -11,7 +11,7 @@ use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{Branch, NodePlace, Subtree};
 use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Pause};
-use verbatim_protocol::peer::{Matcher, NodeRef, NonEmpty, property_set, props};
+use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
 
 use crate::machinery::failure::OrEmpty as _;
 use crate::objects::behaviours::{self, ClassRead, Is, Rules};
@@ -95,6 +95,8 @@ pub struct Descendants<N = NodeRef> {
 #[derive(Debug)]
 struct Child<N> {
     role: Option<Role>,
+    /// The API its node was read through.
+    api: NodeApi,
     states: StateSet,
     /// Its node, kept for a text and a text's next sibling alone.
     node: Option<N>,
@@ -158,12 +160,18 @@ impl Descendants {
         let Branch { node, parent } = branch;
         let role = node.read.role().or_empty().copied();
         let states = node.read.states().or_empty().copied().unwrap_or_default();
-        self.push((role, states), parent.map(NodePlace::get), node.node);
+        let api = NodeApi::of_held(&node.node);
+        self.push((role, states, api), parent.map(NodePlace::get), node.node);
     }
 }
 
 impl<N> Descendants<N> {
-    fn push(&mut self, (role, states): (Option<Role>, StateSet), parent: Option<usize>, node: N) {
+    fn push(
+        &mut self,
+        (role, states, api): (Option<Role>, StateSet, NodeApi),
+        parent: Option<usize>,
+        node: N,
+    ) {
         let place = self.nodes.len();
         let last = match parent {
             Some(parent) => self.nodes.get_mut(parent).map(|under| &mut under.last),
@@ -178,6 +186,7 @@ impl<N> Descendants<N> {
         let node = (after_text || gives_text(role, states)).then_some(node);
         self.nodes.push(Child {
             role,
+            api,
             states,
             node,
             parent,
@@ -195,7 +204,7 @@ impl<N> Descendants<N> {
     pub fn end_the_text(&self) -> bool {
         let last = self.nodes.last();
         let container = last.and_then(|last| self.nodes.get(last.parent?));
-        container.is_some_and(|container| is_dialog(container.role))
+        container.is_some_and(|container| is_dialog(container.role, container.api))
     }
 
     /// The descendants that give text, in the order it is said, by every
@@ -255,12 +264,12 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
     }
 }
 
-/// Whether NVDA makes a container of `role` a `Dialog`, by the behaviours
-/// its role chooses.
+/// Whether NVDA makes a container of `role`, read through `api`, a
+/// `Dialog`, by the behaviours its role chooses.
 // TODO(port): an MSAA client of a dialog's window class inside a dialog,
 // whose class the walk does not read.
-fn is_dialog(role: Option<Role>) -> bool {
-    let read = ClassRead::new(role, None, None, None);
+fn is_dialog(role: Option<Role>, api: NodeApi) -> bool {
+    let read = ClassRead::new(api, role, None, None, None);
     behaviours::of(&read, &Rules::loaded()).has(Is::Dialog)
 }
 

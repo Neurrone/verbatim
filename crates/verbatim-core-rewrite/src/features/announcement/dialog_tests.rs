@@ -1,4 +1,5 @@
 use verbatim_model::{Role, State, StateSet};
+use verbatim_protocol::peer::NodeApi;
 
 use super::{Descendants, Words};
 
@@ -10,7 +11,7 @@ fn tree(rows: &[Row]) -> Descendants<&'static str> {
     let mut tree = Descendants::default();
     for &(name, role, states, parent) in rows {
         let states = states.iter().copied().fold(StateSet::new(), StateSet::with);
-        tree.push((Some(role), states), parent, name);
+        tree.push((Some(role), states, NodeApi::Uia), parent, name);
     }
     tree
 }

@@ -1,7 +1,7 @@
 //! Making a run event's data.
 
-use verbatim_protocol::peer::Unanswered;
 use verbatim_protocol::peer::step::Read;
+use verbatim_protocol::peer::{Identity, NodeApi, Unanswered};
 
 use super::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Hide, Made, MadeByCore, NameChange,
@@ -57,39 +57,10 @@ pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Prese
 /// kept. A focus-ancestry entry's behaviours are those kept since its commit;
 /// any other control's are chosen from the read.
 pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> {
-    let fresh = match on {
-        On::Focus(focus) => match focus.node() {
-            Some(node) => {
-                let mut plan = node.plan();
-                let read = plan.about(|subject| Read::<ControlRead>::of(subject).with_node());
-                let found = cx.ask_focus(plan).await?.get(read)?;
-                Some((found.read, found.identity))
-            }
-            None => None,
-        },
-        On::Ancestor(_) => None,
-        On::Element(EventObject::Element(element)) => {
-            let heard = cx.read_event::<ControlRead>(element).await?;
-            Some((heard.read, heard.identity))
-        }
-        // Neither reader keeps such an object, so nothing can read it.
-        // TODO(port): MSAA objects, read through their program's reader.
-        On::Element(EventObject::Followed(_) | EventObject::Msaa(_)) => {
-            return Err(Unanswered::NotThere.into());
-        }
-    };
-    let rules = Rules::loaded();
+    let fresh = fresh(cx, on).await?;
     let at = on.ancestry_entry();
     match (fresh, kept_behaviours(cx, at.clone())) {
-        (Some((read, identity)), kept) => {
-            let (read, placed, class) = read.split(identity.as_ref());
-            let chosen = || Judged::chosen(behaviours::of(&class, &rules));
-            let behaviours = kept.unwrap_or_else(chosen);
-            Ok((
-                Presented::of(&read, &placed, behaviours, &rules),
-                behaviours,
-            ))
-        }
+        (Some(fresh), kept) => Ok(fresh.presented(kept, &Rules::loaded())),
         (None, Some(behaviours)) => {
             let kept = at.and_then(|at| cx.read_for(presented_at, at));
             let kept = kept.ok_or(Unanswered::NotThere)?;
@@ -97,6 +68,58 @@ pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged
         }
         (None, None) => Err(Unanswered::NotThere.into()),
     }
+}
+
+/// A fresh read of a control, with what its behaviours are chosen from: the
+/// identity it was read with and the API of the node it was read through.
+pub(crate) struct Fresh {
+    read: ControlRead,
+    identity: Option<Identity>,
+    api: NodeApi,
+}
+
+impl Fresh {
+    /// What it is presented as, with its behaviours: `kept` when its focus
+    /// ancestry entry keeps them, else chosen from the read.
+    pub(crate) fn presented(&self, kept: Option<Judged>, rules: &Rules<'_>) -> (Presented, Judged) {
+        let (read, placed, class) = self.read.split(self.identity.as_ref(), self.api);
+        let behaviours = kept.unwrap_or_else(|| Judged::chosen(behaviours::of(&class, rules)));
+        (Presented::of(&read, &placed, behaviours, rules), behaviours)
+    }
+}
+
+/// One fresh read of the control `on` names, `None` where no reader keeps
+/// it.
+pub(crate) async fn fresh(cx: &mut Cx, on: &On) -> Result<Option<Fresh>, GaveUp> {
+    Ok(match on {
+        On::Focus(focus) => match focus.node() {
+            Some(node) => {
+                let mut plan = node.plan();
+                let read = plan.about(|subject| Read::<ControlRead>::of(subject).with_node());
+                let found = cx.ask_focus(plan).await?.get(read)?;
+                Some(Fresh {
+                    api: NodeApi::of_held(&found.node),
+                    read: found.read,
+                    identity: found.identity,
+                })
+            }
+            None => None,
+        },
+        On::Ancestor(_) => None,
+        On::Element(EventObject::Element(element)) => {
+            let heard = cx.read_event::<ControlRead>(element).await?;
+            Some(Fresh {
+                api: heard.node,
+                read: heard.read,
+                identity: heard.identity,
+            })
+        }
+        // Neither reader keeps such an object, so nothing can read it.
+        // TODO(port): MSAA objects, read through their program's reader.
+        On::Element(EventObject::Followed(_) | EventObject::Msaa(_)) => {
+            return Err(Unanswered::NotThere.into());
+        }
+    })
 }
 
 /// Makes a kind with values from one read and the diff.

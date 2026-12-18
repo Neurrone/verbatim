@@ -13,6 +13,7 @@
 
 use verbatim_model::Role;
 use verbatim_model::objects::EventIds;
+use verbatim_protocol::peer::NodeApi;
 use verbatim_window_classes as class;
 
 use super::{iaccessible, uia, window};
@@ -173,47 +174,41 @@ impl Composed {
 /// What NVDA's predicates read of a control to choose its behaviours:
 /// made where they are chosen, from a read or the values cached with a
 /// tell, and never kept. Each field is `None` when the control has none.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassRead {
+    /// The API its node was read through: an `IAccessible2` object takes no
+    /// class of its window's (`NVDAObjects/IAccessible/__init__.py` 760 to
+    /// 768).
+    api: NodeApi,
     role: Option<Role>,
     window_class: Option<String>,
     text_pattern: Option<bool>,
     msaa: Option<EventIds>,
-    /// Whether it is an `IAccessible2` object, which NVDA gives no class of
-    /// its window's (`NVDAObjects/IAccessible/__init__.py` 760 to 768).
-    ia2: bool,
     client_children: Option<u32>,
 }
 
 impl ClassRead {
-    /// A control with `role`, whose nearest window is of `window_class`,
+    /// A control read through `api`, with `role`, whose nearest window is of `window_class`,
     /// which has a UI Automation text pattern when `text_pattern` says so
     /// (only UI Automation answers that), and which is the MSAA object at
     /// `msaa`, as its identity holds it: `None` for an element, or an object
     /// with no address.
     #[must_use]
     pub const fn new(
+        api: NodeApi,
         role: Option<Role>,
         window_class: Option<String>,
         text_pattern: Option<bool>,
         msaa: Option<EventIds>,
     ) -> Self {
         Self {
+            api,
             role,
             window_class,
             text_pattern,
             msaa,
-            ia2: false,
             client_children: None,
         }
-    }
-
-    /// The same, of an `IAccessible2` object when `ia2` says so, as the
-    /// API of the node it was read from names it.
-    #[must_use]
-    pub const fn with_ia2(mut self, ia2: bool) -> Self {
-        self.ia2 = ia2;
-        self
     }
 
     /// The same, of a generic client with `count` children, as the reader
@@ -247,7 +242,12 @@ impl ClassRead {
 
     /// Whether it is an `IAccessible2` object.
     pub(super) const fn is_ia2(&self) -> bool {
-        self.ia2
+        matches!(self.api, NodeApi::Ia2)
+    }
+
+    /// The API its node was read through.
+    pub(crate) const fn api(&self) -> NodeApi {
+        self.api
     }
 
     /// Its children's count, for a generic client whose count was read.
@@ -457,6 +457,7 @@ pub(crate) fn present_by(
 mod tests {
     use verbatim_model::objects::MsaaIds;
     use verbatim_model::{Role, WindowHandle};
+    use verbatim_protocol::peer::NodeApi;
 
     use super::{
         BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, needs_by,
@@ -471,6 +472,7 @@ mod tests {
 
     fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
         ClassRead::new(
+            NodeApi::Uia,
             Some(role),
             Some(window_class.to_owned()),
             text_pattern,
@@ -478,15 +480,21 @@ mod tests {
         )
     }
 
-    /// A control with `role` in a window of class `window_class`, the MSAA
-    /// object at `object` and `child` of it.
+    /// A control with `role` in a window of class `window_class`, the plain
+    /// MSAA object at `object` and `child` of it.
     fn msaa(role: Role, window_class: &str, object: i32, child: i32) -> ClassRead {
+        msaa_of(NodeApi::Msaa, role, window_class, object, child)
+    }
+
+    /// The same, read through `api`.
+    fn msaa_of(api: NodeApi, role: Role, window_class: &str, object: i32, child: i32) -> ClassRead {
         let ids = MsaaIds {
             window: WindowHandle::of::<7>(),
             object,
             child,
         };
         ClassRead::new(
+            api,
             Some(role),
             Some(window_class.to_owned()),
             None,
@@ -647,6 +655,7 @@ mod tests {
         let child = msaa(Role::EditableText, "Edit", CLIENT, 1);
         let element = class(Role::EditableText, "Edit", None);
         let unaddressed = ClassRead::new(
+            NodeApi::Msaa,
             Some(Role::EditableText),
             Some("Edit".to_owned()),
             None,
@@ -660,7 +669,7 @@ mod tests {
         assert_eq!(super::choose(&combo), Behaviours::NONE);
         // An `IAccessible2` client object takes no class of its window's
         // (765, #3872).
-        let ia2 = msaa(Role::EditableText, "Edit", CLIENT, 0).with_ia2(true);
+        let ia2 = msaa_of(NodeApi::Ia2, Role::EditableText, "Edit", CLIENT, 0);
         assert_eq!(super::choose(&ia2), Behaviours::NONE);
     }
 
@@ -738,7 +747,8 @@ mod tests {
             generic("wxWindowNR", CLIENT, Some(2)),
             generic("wxWindowNR", CLIENT, None),
             generic("wxWindowNR", 0, Some(0)),
-            generic("wxWindowNR", CLIENT, Some(0)).with_ia2(true),
+            msaa_of(NodeApi::Ia2, Role::Pane, "wxWindowNR", CLIENT, 0)
+                .with_client_children(Some(0)),
             class(Role::Pane, "wxWindowNR", None).with_client_children(Some(0)),
         ] {
             assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");

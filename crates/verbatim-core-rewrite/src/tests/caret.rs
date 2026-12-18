@@ -106,20 +106,15 @@ fn a_caret_that_moved_says_the_new_line() {
     assert!(rig.idle());
 }
 
-/// A focused classic edit control, its client object an MSAA object read
-/// as node 20 in window 9, an editable text in an `Edit` window, its speech
-/// spoken; an `IAccessible2` object when `ia2`.
-fn classic_edit(ia2: bool) -> Rig {
+/// A classic edit control's client object, an MSAA object read as node 20
+/// in window 9, an editable text in an `Edit` window; an `IAccessible2`
+/// object when `ia2`.
+fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
     use super::inputs::{addressed, control_of, has};
-    use super::msaa::{WINDOW, answers, client, drawn, msaa_focus, object_committed};
+    use super::msaa::{WINDOW, client};
     use verbatim_model::property::{PropertyId, PropertyValue};
     use verbatim_model::{State, StateSet};
-    use verbatim_protocol::peer::batch::Done as Answered;
-    use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
     use verbatim_protocol::peer::{ReaderMsaaNodeRef, ReaderNodeRef};
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
-    drawn(&mut rig, 20, client(0));
     let values = control_of(
         20,
         [
@@ -139,8 +134,20 @@ fn classic_edit(ia2: bool) -> Rig {
         let sent = fixtures::sent(20, WINDOW);
         object.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent));
     }
+    object
+}
+
+/// A focused classic edit control, [`classic_edit_read`], its speech
+/// spoken.
+fn classic_edit(ia2: bool) -> Rig {
+    use super::msaa::{WINDOW, answers, client, drawn, msaa_focus, object_committed};
+    use verbatim_protocol::peer::batch::Done as Answered;
+    use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 20, client(0));
     let read = vec![
-        Answered::Read(object),
+        Answered::Read(classic_edit_read(ia2)),
         super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     assert_eq!(
@@ -205,6 +212,37 @@ fn an_ia2_object_in_an_edit_window_is_no_classic_edit_field() {
         let mut rig = classic_edit(ia2);
         let read = rig.read(|core| crate::features::focus_text(core));
         assert_eq!(read, text, "IAccessible2 {ia2}");
+    }
+}
+
+/// A fresh read of the focus chooses its behaviours by the API its node was
+/// read through, as a commit does, when no ancestry entry keeps them: an
+/// `IAccessible2` object in an `Edit` window is no edit field (765).
+#[test]
+fn a_fresh_read_of_an_ia2_object_chooses_no_classic_edit() {
+    use crate::machinery::what::{On, fresh};
+    use crate::objects::behaviours::{Is, Rules};
+    use verbatim_protocol::peer::batch::Done as Answered;
+    for (ia2, said) in [(false, "say field"), (true, "say none")] {
+        let mut rig = classic_edit(ia2);
+        let probed = rig.probe(|mut cx| async move {
+            let focus = cx.read(|core| core.focus().focus_handle());
+            let focus = focus.expect("a focus is committed");
+            let fresh = fresh(&mut cx, &On::Focus(focus)).await?;
+            let (_, judged) = fresh
+                .expect("a fresh read")
+                .presented(None, &Rules::loaded());
+            let field = judged
+                .known()
+                .is_some_and(|chosen| chosen.has(Is::EditableText));
+            cx.say(if field { "field" } else { "none" });
+            Ok(())
+        });
+        assert_eq!(probed, ["ask 40 Read"]);
+        let read = super::inputs::answered(vec![StepOutcome::Done(Answered::Read(
+            classic_edit_read(ia2),
+        ))]);
+        assert_eq!(rig.answer(APP, read), [said], "IAccessible2 {ia2}");
     }
 }
 

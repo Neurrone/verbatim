@@ -13,7 +13,7 @@ pub mod probe;
 pub mod say_all;
 
 use verbatim_model::FocusTextKind;
-use verbatim_protocol::peer::{AppFailure, EventKind, Identity, property_set, props};
+use verbatim_protocol::peer::{AppFailure, EventKind, Identity, NodeApi, property_set, props};
 
 use crate::core::Core;
 use crate::machinery::commands::{self, Command};
@@ -131,8 +131,13 @@ impl Placed {
 /// focus, [`EnteredRead`] for an ancestor.
 pub trait AncestryRead: verbatim_protocol::peer::PropertySet {
     /// What is kept of it, by its place, and what its behaviours are chosen
-    /// from, with the `identity` it was read with.
-    fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead);
+    /// from, with the `identity` it was read with and the `api` its node was
+    /// read through.
+    fn split(
+        &self,
+        identity: Option<&Identity>,
+        api: NodeApi,
+    ) -> (FocusRead, Placed, behaviours::ClassRead);
 }
 
 property_set! {
@@ -227,9 +232,10 @@ impl CandidateRead {
 
 /// What is kept of an ancestry read `$read`, as it was read, a failure with it,
 /// so that a later rule could tell it from none, then what its behaviours
-/// are chosen from, with the `identity` it was read with.
+/// are chosen from, with the `identity` it was read with and the `api` its
+/// node was read through.
 macro_rules! kept {
-    ($read:expr, $identity:expr) => {
+    ($read:expr, $identity:expr, $api:expr) => {
         (
             FocusRead::new(FocusReadFields {
                 name: $read.name().map(<Option<&_>>::cloned),
@@ -243,6 +249,7 @@ macro_rules! kept {
                 system_menu: $read.system_menu().map(<Option<&_>>::copied),
             }),
             behaviours::ClassRead::new(
+                $api,
                 $read.role().or_empty().copied(),
                 $read.window_class().or_empty().cloned(),
                 $read.text_pattern().or_empty().copied(),
@@ -253,8 +260,12 @@ macro_rules! kept {
 }
 
 impl AncestryRead for ControlRead {
-    fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
-        let (kept, class) = kept!(self, identity);
+    fn split(
+        &self,
+        identity: Option<&Identity>,
+        api: NodeApi,
+    ) -> (FocusRead, Placed, behaviours::ClassRead) {
+        let (kept, class) = kept!(self, identity, api);
         // Only the focus's count is read: a generic client has no children,
         // so it is never an entered ancestor (`docs/design/live-focus.md`,
         // section 13.7).
@@ -268,8 +279,12 @@ impl AncestryRead for ControlRead {
 }
 
 impl AncestryRead for EnteredRead {
-    fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
-        let (kept, class) = kept!(self, identity);
+    fn split(
+        &self,
+        identity: Option<&Identity>,
+        api: NodeApi,
+    ) -> (FocusRead, Placed, behaviours::ClassRead) {
+        let (kept, class) = kept!(self, identity, api);
         let placed = Placed(Place::Entered {
             list_shortcut: self.list_shortcut().map(<Option<&_>>::cloned),
         });

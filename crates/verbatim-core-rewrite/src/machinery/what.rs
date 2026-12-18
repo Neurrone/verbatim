@@ -20,7 +20,7 @@ use crate::objects::behaviours::Judged;
 
 pub(crate) use run::reported;
 #[cfg(test)]
-pub(crate) use run::{kept_behaviours, presented_at};
+pub(crate) use run::{fresh, kept_behaviours, presented_at};
 #[cfg(test)]
 pub(crate) use told::chosen_told;
 

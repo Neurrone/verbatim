@@ -111,11 +111,9 @@ impl Unnamed {
     /// What is kept of `found`, by its place, and what its behaviours are
     /// chosen from.
     fn of<S: AncestryRead, N: OfApi>(found: Found<S, N>) -> Self {
-        let (read, placed, class) = found.read.split(found.identity.as_ref());
         let api = found.node.api();
-        let class = class.with_ia2(api == NodeApi::Ia2);
+        let (read, placed, class) = found.read.split(found.identity.as_ref(), api);
         Self {
-            api,
             identity: found.identity,
             window: found.window,
             read,
@@ -127,8 +125,6 @@ impl Unnamed {
 
 /// A control of the ancestry as read, before the commit names its program.
 struct Unnamed {
-    /// The API it was read through.
-    api: NodeApi,
     identity: Option<Identity>,
     window: NodeWindow,
     read: FocusRead,
@@ -412,12 +408,11 @@ fn fixture_commit(
         });
         let read = ControlRead::parse(PropertyReads(nothing.collect()));
         let read = read.expect("every property answered");
-        let (read, placed, class) = read.split(None);
+        let (read, placed, class) = read.split(None, api);
         // Core holds no program's name, and no listener told this window's:
         // it names none.
         let app = AppName::NotRead;
         let unnamed = Unnamed {
-            api,
             identity: None,
             window,
             read,

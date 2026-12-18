@@ -3,7 +3,7 @@
 use verbatim_model::StateSet;
 use verbatim_model::property::{Number, Property, PropertyId, props};
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, UiaEvent};
+use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent};
 
 use super::run::{kept_behaviours, reported};
 use super::{
@@ -109,6 +109,7 @@ fn class_told(window: &TellWindow, told: &Cached) -> Option<ClassRead> {
     // Only UI Automation caches a text pattern, and its element has no MSAA
     // ids.
     Some(ClassRead::new(
+        NodeApi::Uia,
         cached::<props::Role>(told).ok()?,
         window_class,
         cached::<props::HasTextPattern>(told).ok()?,

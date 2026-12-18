@@ -275,7 +275,6 @@ impl AncestryEntry {
     /// which nothing was said yet.
     pub(in crate::machinery::focus) fn new(unnamed: Unnamed, app: AppName) -> Self {
         let Unnamed {
-            api,
             identity,
             window,
             read,
@@ -284,7 +283,7 @@ impl AncestryEntry {
         } = unnamed;
         let chosen = behaviours::of(&class, &Rules::loaded());
         Self {
-            api,
+            api: class.api(),
             identity,
             window,
             app,
