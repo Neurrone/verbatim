@@ -138,19 +138,20 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// `windowText` (`NVDAObjects/window/__init__.py` 234 to 238). Read once
     /// per step, the states first.
     pub(crate) fn story(&mut self) -> Call<&[u16]> {
-        if self.story.is_none() {
-            let story = if self.protected()? {
+        let story = match self.story.take() {
+            Some(story) => story,
+            None if self.protected()? => {
                 let length = usize::try_from(self.length()?)
                     .map_err(|_past| CallError::Failed(AppFailure::Unreadable))?;
                 vec![u16::from(b'*'); length]
-            } else {
+            }
+            None => {
                 let length = self.length()?;
                 let text = self.platform.window_text(self.window, length)?;
                 text.units().to_vec()
-            };
-            self.story = Some(story);
-        }
-        Ok(self.story.as_deref().unwrap_or_default())
+            }
+        };
+        Ok(self.story.insert(story))
     }
 
     /// The text from `start` to `end`, `_getTextRange` of version 0

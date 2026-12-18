@@ -21,11 +21,12 @@ impl CodePoints {
         let mut end = 0u32;
         let points = char::decode_utf16(units.iter().copied())
             .map(|point| {
-                let (character, length) = match point {
-                    Ok(character) => (character, character.len_utf16()),
-                    Err(_) => (char::REPLACEMENT_CHARACTER, 1),
-                };
-                end = end.saturating_add(u32::try_from(length).unwrap_or(1));
+                // A lone surrogate is one unit, as the replacement
+                // character is, and one character, as NVDA's offset
+                // converter counts it.
+                let character = point.unwrap_or(char::REPLACEMENT_CHARACTER);
+                let length: u32 = if character.len_utf16() == 2 { 2 } else { 1 };
+                end = end.saturating_add(length);
                 (character, end)
             })
             .collect();
