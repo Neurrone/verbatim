@@ -148,7 +148,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The guardian ([design](../design/guardian.md)): start and restart, single instance, hang detection, the breaker, dumps from outside. Built: 6aa4a9085.
 - [x] The guardian refuses a non-interactive session.
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
- - [ ] Core's one panic path releasing the keys the hook holds. Built: Core's end sends its unsent keys (`docs/design/guardian.md` section 2.2 item 1). Left: the hook thread's panic path (`HandedToCore`, `WM_CORE_RESTART`).
+ - [ ] Core's one panic path releasing the keys the hook holds. Built: Core's end sends its unsent keys (`docs/design/guardian.md` section 2.2 item 1). Left: the hook thread's panic path (`docs/design/guardian.md` section 2.2, "The hook thread").
  - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 10), the harness launching the guardian with `--judge-steps`.
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
