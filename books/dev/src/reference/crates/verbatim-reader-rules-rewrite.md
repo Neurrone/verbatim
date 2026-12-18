@@ -393,8 +393,16 @@ posted, each taken just before it is stepped (`Link::take`, live the
 `take` line), or a pipe's completion. `step` and `message` step `Due`
 first once the root's due has passed by the link's clock, and `make`
 makes each effect in order through the link, an effect that ends the
-reader keeping the rest unmade in `Left`. Why the reader ends is an
-`Ending`, whose exit code `exit_code` gives. `Hears` names what a reader's
+reader keeping the rest unmade in `Left`. Each stops with a `Stopped`:
+the reader's `Ending`, whose exit code `exit_code` gives, or
+`Stopped::PipeClosed`, a write that failed because Core closed its pipe
+(std's `BrokenPipe`, which Windows' "The pipe is being closed" and broken
+pipe both are). That decides nothing: Core closes its pipe as it quits or
+replaces the reader, so a write can meet the close before the read meets
+the end. `serve` then steps nothing more, keeping posted items unstepped
+and dropping Core's frames, and the read alone says how the pipe ended:
+`PipeEnded` between frames, else `PipeFailed` or `Undecoded`. A write that
+fails otherwise ends the reader at once, `WriteFailed`. `Hears` names what a reader's
 callbacks hand its root. Its tests run the turn over a scripted link.
 
 With the feature `replay`, `Bench` runs a reader's workers over a

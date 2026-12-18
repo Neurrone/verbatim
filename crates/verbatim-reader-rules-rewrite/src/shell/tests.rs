@@ -7,8 +7,8 @@ use verbatim_protocol::peer::{FromListener, Time};
 use verbatim_windows_calls::api::ClockApi;
 
 use super::{
-    Defect, Ending, Io, Item, Left, Link, Reading, Root, ShellInput, Stop, Undecoded, Unsent, Woke,
-    exit_code, woken,
+    Defect, Ending, Io, Item, Left, Link, Reading, Root, ShellInput, Stop, Stopped, Undecoded,
+    Unsent, Woke, exit_code, woken,
 };
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -157,6 +157,14 @@ impl Root<E> for Writing {
     }
 }
 
+/// The end a stop is, which these tests' stops are.
+fn ended(stopped: Stopped) -> Ending {
+    match stopped {
+        Stopped::Ends(ending) => ending,
+        Stopped::PipeClosed => panic!("a write found the pipe closed"),
+    }
+}
+
 fn registered() -> Item<E, FromListener> {
     Item::Answered(ListenerAnswer::Registered(Ok(())))
 }
@@ -206,7 +214,9 @@ fn an_undecodable_frame_ends_the_reader() {
         frames: vec![b"ok".to_vec()],
         then: Reading::Undecoded("not a frame".to_owned()),
     };
-    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left).expect_err("its end");
+    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left)
+        .map_err(ended)
+        .expect_err("its end");
     assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
     assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
@@ -215,7 +225,9 @@ fn an_undecodable_frame_ends_the_reader() {
         frames: vec![b"not ok".to_vec()],
         then: Reading::Going,
     };
-    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left).expect_err("its end");
+    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left)
+        .map_err(ended)
+        .expect_err("its end");
     assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
 }
@@ -235,6 +247,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
         Woke::Items(vec![unstarted, registered()]),
         &mut left,
     )
+    .map_err(ended)
     .expect_err("its end");
     assert!(
         matches!(&ending, Ending::WorkerUnstarted(worker, error) if *worker == WorkerId::mint(3) && error == "no apartment"),
@@ -265,6 +278,7 @@ fn effects_are_made_in_order_until_a_defect() {
         Woke::Items(vec![registered()]),
         &mut left,
     )
+    .map_err(ended)
     .expect_err("its end");
     assert!(
         matches!(ending, Ending::Defect("no such worker")),
@@ -308,20 +322,24 @@ fn the_pipes_completions_end_the_reader_as_they_say() {
     let mut link = Scripted::default();
     let mut left = Left::default();
     let mut io = |root: &mut Writing, io| woken(root, &mut link, Woke::Io(io), &mut left);
-    let ended = Io::Read {
+    let pipe_ended = Io::Read {
         frames: vec![b"ok".to_vec()],
         then: Reading::Ended(Ok(())),
     };
-    let ending = io(&mut root, ended).expect_err("its end");
+    let ending = io(&mut root, pipe_ended)
+        .map_err(ended)
+        .expect_err("its end");
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
     let failed = Io::Read {
         frames: Vec::new(),
         then: Reading::Ended(Err(error())),
     };
-    let ending = io(&mut root, failed).expect_err("its end");
+    let ending = io(&mut root, failed).map_err(ended).expect_err("its end");
     assert!(matches!(ending, Ending::PipeFailed(_)), "{ending:?}");
-    let ending = io(&mut root, Io::Written(Err(error()))).expect_err("its end");
+    let ending = io(&mut root, Io::Written(Err(error())))
+        .map_err(ended)
+        .expect_err("its end");
     assert!(matches!(ending, Ending::WriteFailed(_)), "{ending:?}");
     io(&mut root, Io::Written(Ok(()))).expect("a write that succeeded");
     io(&mut root, Io::Stray(9)).expect("a stray completion");
@@ -386,6 +404,7 @@ fn a_failed_send_ends_the_reader_keeping_the_effects_after_it() {
             Woke::Items(vec![registered()]),
             &mut left,
         )
+        .map_err(ended)
         .expect_err("its end");
         assert_eq!(exit_code(&ending), code, "{ending:?}");
         assert_eq!(link.made, ["take", "send"]);
@@ -433,4 +452,123 @@ fn serving_steps_each_wake_until_the_reader_ends() {
     );
     assert_eq!(link.made, ["wait", "take"]);
     assert_eq!((left.items.len(), left.effects.len()), (1, 1));
+}
+
+/// A write that fails because Core closed its pipe, "The pipe is being
+/// closed" (232) or a broken pipe (109), whether at its start or at its
+/// completion, stops the reader stepping, and the read alone says how the
+/// pipe ended: its end between frames is a clean end. What comes before
+/// it is kept unstepped, and what Core wrote before its close is not
+/// stepped, for a step could only send.
+#[test]
+fn a_write_to_a_closed_pipe_waits_for_the_reads_end() {
+    let closed = |code| Unsent::Failed(std::io::Error::from_raw_os_error(code));
+    for (unsent, written) in [
+        (Some(closed(232)), None),
+        (Some(closed(109)), None),
+        (None, Some(232)),
+    ] {
+        let mut root = Writing {
+            effects: vec![vec![process(), Effect::Log(None, "after")]],
+            ..Writing::default()
+        };
+        let read_ended = Io::Read {
+            frames: vec![b"ok".to_vec()],
+            then: Reading::Ended(Ok(())),
+        };
+        let mut wakes = vec![Ok(Woke::Items(vec![registered()]))];
+        wakes.extend(written.map(|code| {
+            Ok(Woke::Io(Io::Written(Err(
+                std::io::Error::from_raw_os_error(code),
+            ))))
+        }));
+        wakes.extend([
+            Ok(Woke::Items(vec![registered()])),
+            Ok(Woke::Due),
+            Ok(Woke::Io(read_ended)),
+        ]);
+        let mut link = Scripted {
+            unsent: unsent.into_iter().collect(),
+            wakes: wakes.into(),
+            ..Scripted::default()
+        };
+        let (ending, left) = super::serve(&mut root, &mut link);
+        assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
+        assert_eq!(exit_code(&ending), ReaderEnd::PipeClosed);
+        assert_eq!(root.stepped, ["registered"]);
+        let effects_left = usize::from(written.is_none());
+        assert_eq!((left.items.len(), left.effects.len()), (1, effects_left));
+    }
+}
+
+/// After a write found Core's pipe closed, a read that fails ends the
+/// reader as a broken pipe; and a write that fails for another reason
+/// still ends it so at once, without waiting for the read.
+#[test]
+fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
+    let mut root = Writing {
+        effects: vec![vec![process()]],
+        ..Writing::default()
+    };
+    let read_failed = Io::Read {
+        frames: Vec::new(),
+        then: Reading::Ended(Err(std::io::Error::other("failed"))),
+    };
+    let mut link = Scripted {
+        unsent: vec![Unsent::Failed(std::io::Error::from_raw_os_error(232))],
+        wakes: [
+            Ok(Woke::Items(vec![registered()])),
+            Ok(Woke::Io(read_failed)),
+        ]
+        .into(),
+        ..Scripted::default()
+    };
+    let (ending, _) = super::serve(&mut root, &mut link);
+    assert!(matches!(ending, Ending::PipeFailed(_)), "{ending:?}");
+    assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
+
+    for unsent in [Some(Unsent::Failed(std::io::Error::other("failed"))), None] {
+        let mut root = Writing {
+            effects: vec![vec![process()]],
+            ..Writing::default()
+        };
+        let mut wakes = vec![Ok(Woke::Items(vec![registered()]))];
+        if unsent.is_none() {
+            wakes.push(Ok(Woke::Io(Io::Written(Err(std::io::Error::other(
+                "failed",
+            ))))));
+        }
+        let mut link = Scripted {
+            unsent: unsent.into_iter().collect(),
+            wakes: wakes.into(),
+            ..Scripted::default()
+        };
+        let (ending, _) = super::serve(&mut root, &mut link);
+        assert!(matches!(ending, Ending::WriteFailed(_)), "{ending:?}");
+        assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
+    }
+}
+
+/// A frame whose step's write finds Core's pipe closed, read with the
+/// pipe's end, ends the reader at that end without another wait: the frames
+/// after it are not stepped.
+#[test]
+fn a_closed_write_read_with_the_pipes_end_ends_at_once() {
+    let mut root = Writing {
+        effects: vec![vec![process()]],
+        ..Writing::default()
+    };
+    let read = Io::Read {
+        frames: vec![b"ok".to_vec(), b"ok".to_vec()],
+        then: Reading::Ended(Ok(())),
+    };
+    let mut link = Scripted {
+        unsent: vec![Unsent::Failed(std::io::Error::from_raw_os_error(232))],
+        wakes: [Ok(Woke::Io(read))].into(),
+        ..Scripted::default()
+    };
+    let (ending, _) = super::serve(&mut root, &mut link);
+    assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
+    assert_eq!(root.stepped, ["message"]);
+    assert_eq!(link.made, ["wait", "received", "send"]);
 }

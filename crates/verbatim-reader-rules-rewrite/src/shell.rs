@@ -6,7 +6,9 @@
 //! the shell's [`Link`]. At the end of Core's pipe, an undecodable frame, a
 //! failed write or the root's own end, it stops stepping and says why
 //! ([`Ending`]), with what it had not stepped or made ([`Left`]), which the
-//! main thread never releases.
+//! main thread never releases. A write that fails because Core closed its
+//! pipe decides nothing: the reader stops stepping, and the read alone says
+//! how the pipe ended ([`Stopped::PipeClosed`]).
 //!
 //! Each input is written in the recording by the link where it is taken: a
 //! frame of Core's as its `receive` line, a thread's item as its `take`
@@ -264,7 +266,7 @@ pub enum Ending {
     PipeFailed(io::Error),
     /// A frame of Core's did not decode.
     Undecoded(String),
-    /// A write to Core failed.
+    /// A write to Core failed for a reason other than Core's pipe closing.
     WriteFailed(io::Error),
     /// The main thread's wait failed.
     Port(io::Error),
@@ -274,6 +276,37 @@ pub enum Ending {
     Root(ReaderEnd),
     /// A defect of the shell's: the reader ends at once, with no clean end.
     Defect(&'static str),
+}
+
+/// Why the root's stepping stopped: the reader's end, or a write that found
+/// Core's pipe closed, after which only the read says how the pipe ended.
+#[derive(Debug)]
+pub enum Stopped {
+    /// The reader ends.
+    Ends(Ending),
+    /// A write failed because Core closed its pipe, "The pipe is being
+    /// closed" or a broken pipe, which std gives as `BrokenPipe`: Core
+    /// closes its pipe as it quits or replaces the reader, so a write can
+    /// meet the close before the read meets the end.
+    PipeClosed,
+}
+
+impl From<Ending> for Stopped {
+    fn from(ending: Ending) -> Self {
+        Self::Ends(ending)
+    }
+}
+
+/// What a failed write stops: a closed pipe leaves its end to the read;
+/// any other failure ends the reader at once.
+fn write_failed(error: io::Error) -> Stopped {
+    if error.kind() == io::ErrorKind::BrokenPipe {
+        log::info!(Category::Processes, %error,
+            "a write found Core's pipe closed; the reader steps no more and waits for its read's end");
+        Stopped::PipeClosed
+    } else {
+        Stopped::Ends(Ending::WriteFailed(error))
+    }
 }
 
 /// The inbox's items not stepped, and the root's effects not made, when
@@ -297,39 +330,103 @@ impl<E: Debug, S: Hears<E>, P> Default for Left<E, S, P> {
 }
 
 /// Serves `root` until its end: its start's effects, then a [`woken`] for
-/// each wait.
+/// each wait; after a write that found Core's pipe closed, the read's end
+/// ([`read_to_end`]).
 pub fn serve<E: Debug, R: Root<E>, L: Waits<E, R::Sent>>(
     root: &mut R,
     link: &mut L,
 ) -> (Ending, Left<E, R::Sent, L::Posted>) {
     let mut left = Left::default();
     let started = root.start();
-    let ending = match make(link, started, &mut left) {
-        Err(ending) => ending,
+    let stopped = match make(link, started, &mut left) {
+        Err(stopped) => stopped,
         Ok(()) => loop {
             let woke = match link.wait(root.next_due()) {
                 Ok(woke) => woke,
-                Err(error) => break Ending::Port(error),
+                Err(error) => break Stopped::Ends(Ending::Port(error)),
             };
-            if let Err(ending) = woken(root, link, woke, &mut left) {
-                break ending;
+            if let Err(stopped) = woken(root, link, woke, &mut left) {
+                break stopped;
             }
         },
     };
+    let ending = match stopped {
+        Stopped::Ends(ending) => ending,
+        Stopped::PipeClosed => read_to_end(link, &mut left),
+    };
     (ending, left)
+}
+
+/// After a write found Core's pipe closed: steps the root no more,
+/// since a step could only send, and waits for the read to say how the pipe
+/// ended. Core's close of the pipe closes both its ends, its writes to the
+/// reader finishing first, so the read comes to the end; a reader that has
+/// not exited at Core's shutdown limit is ended by Core. Items posted
+/// meanwhile are kept unstepped in `left`, as at any end, and frames Core
+/// wrote before its close are dropped unstepped.
+fn read_to_end<E: Debug, S: Hears<E>, L: Waits<E, S>>(
+    link: &mut L,
+    left: &mut Left<E, S, L::Posted>,
+) -> Ending {
+    loop {
+        match link.wait(None) {
+            Err(error) => return Ending::Port(error),
+            Ok(Woke::Items(items)) => left.items.extend(items),
+            // No due is waited for; the writer, failed, completes nothing.
+            Ok(Woke::Due | Woke::Io(Io::Written(_))) => {}
+            Ok(Woke::Io(Io::Stray(key))) => stray(key),
+            Ok(Woke::Io(Io::Read { frames, then })) => {
+                unstepped(frames.len());
+                if let Some(ending) = read_end(then) {
+                    return ending;
+                }
+            }
+        }
+    }
+}
+
+/// Logs `count` frames of Core's read after a write found its pipe closed,
+/// which are not stepped.
+fn unstepped(count: usize) {
+    if count > 0 {
+        log::info!(
+            Category::Processes,
+            count,
+            "frames of Core's read after its pipe closed are not stepped"
+        );
+    }
+}
+
+/// How the read stands as an end: none while it goes on.
+fn read_end(then: Reading) -> Option<Ending> {
+    match then {
+        Reading::Going => None,
+        Reading::Ended(Ok(())) => Some(Ending::PipeEnded),
+        Reading::Ended(Err(error)) => Some(Ending::PipeFailed(error)),
+        Reading::Undecoded(error) => Some(Ending::Undecoded(error)),
+    }
+}
+
+/// Logs a completion for no pipe of the reader's, a defect of the shell's.
+fn stray(key: usize) {
+    log::defect!(
+        Category::Processes,
+        key,
+        "a completion for no pipe of the reader's"
+    );
 }
 
 /// Steps the root with what one wait brought.
 ///
 /// # Errors
 ///
-/// The reader ends.
+/// The reader ends, or a write found Core's pipe closed.
 pub fn woken<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     root: &mut R,
     link: &mut L,
     woke: Woke<L::Posted>,
     left: &mut Left<E, R::Sent, L::Posted>,
-) -> Result<(), Ending> {
+) -> Result<(), Stopped> {
     match woke {
         Woke::Due => step(root, link, ShellInput::Due, left),
         Woke::Items(items) => {
@@ -341,17 +438,17 @@ pub fn woken<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
                     }
                     Item::Unstarted(worker, error) => {
                         left.items.extend(items);
-                        return Err(Ending::WorkerUnstarted(worker, error));
+                        return Err(Ending::WorkerUnstarted(worker, error).into());
                     }
                     Item::Answered(answer) => ShellInput::Answered(answer),
                     Item::Delivered(delivered) => ShellInput::Delivered(delivered),
                 };
-                if let Err(ending) = step(root, link, input, left) {
+                if let Err(stopped) = step(root, link, input, left) {
                     // What is left holds elements, which the main thread
                     // does not release: they are kept, unstepped, until the
                     // process ends, as the root's own are.
                     left.items.extend(items);
-                    return Err(ending);
+                    return Err(stopped);
                 }
             }
             Ok(())
@@ -369,30 +466,31 @@ fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     link: &mut L,
     io: Io,
     left: &mut Left<E, R::Sent, L::Posted>,
-) -> Result<(), Ending> {
+) -> Result<(), Stopped> {
     match io {
-        Io::Written(written) => written.map_err(Ending::WriteFailed),
+        Io::Written(written) => written.map_err(write_failed),
         Io::Stray(key) => {
-            log::defect!(
-                Category::Processes,
-                key,
-                "a completion for no pipe of the reader's"
-            );
+            stray(key);
             Ok(())
         }
         Io::Read { frames, then } => {
             // Each frame is decoded as its turn comes, by the root's state
             // then: a message can change what the next may be. The frames
-            // before an undecodable one are Core's, in order.
-            for body in frames {
-                message(root, link, &body, left)?;
+            // before an undecodable one are Core's, in order. A write that
+            // finds the pipe closed leaves the pipe's end to the read, which
+            // may have come with these frames.
+            let mut frames = frames.into_iter();
+            while let Some(body) = frames.next() {
+                match message(root, link, &body, left) {
+                    Ok(()) => {}
+                    Err(Stopped::PipeClosed) => {
+                        unstepped(frames.len());
+                        return Err(read_end(then).map_or(Stopped::PipeClosed, Stopped::Ends));
+                    }
+                    Err(stopped) => return Err(stopped),
+                }
             }
-            match then {
-                Reading::Going => Ok(()),
-                Reading::Ended(Ok(())) => Err(Ending::PipeEnded),
-                Reading::Ended(Err(error)) => Err(Ending::PipeFailed(error)),
-                Reading::Undecoded(error) => Err(Ending::Undecoded(error)),
-            }
+            read_end(then).map_or(Ok(()), |ending| Err(ending.into()))
         }
     }
 }
@@ -404,12 +502,12 @@ fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 ///
 /// # Errors
 ///
-/// The reader ends.
+/// The reader ends, or a write found Core's pipe closed.
 pub fn due_if_passed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     root: &mut R,
     link: &mut L,
     left: &mut Left<E, R::Sent, L::Posted>,
-) -> Result<(), Ending> {
+) -> Result<(), Stopped> {
     let Some(due) = root.next_due() else {
         return Ok(());
     };
@@ -424,13 +522,13 @@ pub fn due_if_passed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 ///
 /// # Errors
 ///
-/// The reader ends.
+/// The reader ends, or a write found Core's pipe closed.
 pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     root: &mut R,
     link: &mut L,
     body: &[u8],
     left: &mut Left<E, R::Sent, L::Posted>,
-) -> Result<(), Ending> {
+) -> Result<(), Stopped> {
     link.received(body);
     due_if_passed(root, link, left)?;
     let now = Time(link.now());
@@ -446,13 +544,13 @@ pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 ///
 /// # Errors
 ///
-/// The reader ends.
+/// The reader ends, or a write found Core's pipe closed.
 pub fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     root: &mut R,
     link: &mut L,
     input: ShellInput<E, R::Sent>,
     left: &mut Left<E, R::Sent, L::Posted>,
-) -> Result<(), Ending> {
+) -> Result<(), Stopped> {
     if matches!(input, ShellInput::Due) {
         link.due();
     } else {
@@ -468,17 +566,17 @@ pub fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 ///
 /// # Errors
 ///
-/// The reader ends.
+/// The reader ends, or a write found Core's pipe closed.
 pub fn make<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
     effects: Vec<Effect<E, S>>,
     left: &mut Left<E, S, L::Posted>,
-) -> Result<(), Ending> {
+) -> Result<(), Stopped> {
     let mut effects = effects.into_iter();
     while let Some(made) = effects.next() {
-        if let Err(ending) = effect(link, made) {
+        if let Err(stopped) = effect(link, made) {
             left.effects.extend(effects);
-            return Err(ending);
+            return Err(stopped);
         }
     }
     Ok(())
@@ -488,14 +586,14 @@ pub fn make<E: Debug, S: Hears<E>, L: Link<E, S>>(
 fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
     effect: Effect<E, S>,
-) -> Result<(), Ending> {
+) -> Result<(), Stopped> {
     let defect = |Defect(what)| Ending::Defect(what);
     match effect {
         Effect::Send(message) => match link.send(message) {
             Ok(()) => {}
-            Err(Unsent::Failed(error)) => return Err(Ending::WriteFailed(error)),
+            Err(Unsent::Failed(error)) => return Err(write_failed(error)),
             Err(Unsent::AfterEnd) => {
-                return Err(Ending::Defect("a message sent after the writer's end"));
+                return Err(Ending::Defect("a message sent after the writer's end").into());
             }
         },
         Effect::Start(worker) => link.start(worker),

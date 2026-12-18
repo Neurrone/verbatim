@@ -1,6 +1,6 @@
 //! The live link over real pipes and the main thread's port: a passed due
-//! stepped before input queued behind it, and an undecodable frame read
-//! after a good one.
+//! stepped before input queued behind it, an undecodable frame read after a
+//! good one, and a write that finds Core's pipe closed.
 
 use std::io::Write as _;
 
@@ -12,7 +12,7 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::shell::{
-    Ending, Item, Left, Link, Root, ShellInput, Stop, Undecoded, Waits, exit_code, woken,
+    Ending, Item, Left, Link, Root, ShellInput, Stop, Undecoded, Waits, exit_code, serve, woken,
 };
 
 use super::{Shell, Started};
@@ -20,7 +20,8 @@ use crate::reader::platform::Element;
 use verbatim_recording::recorder::unrecorded;
 
 /// A root whose due has passed until it is stepped with `Due`, which takes
-/// only the frame `ok` and writes down each input's kind.
+/// only the frames `ok` and `send`, the second sending Core a program's
+/// record, and writes down each input's kind.
 #[derive(Default)]
 struct Overdue {
     stepped: Vec<&'static str>,
@@ -38,11 +39,18 @@ impl Root<Element> for Overdue {
         body: &[u8],
         _: Time,
     ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
-        if body != b"ok" {
-            return Err(Stop::Undecoded(Undecoded("not ok".to_owned())));
-        }
+        let effects = match body {
+            b"ok" => Vec::new(),
+            b"send" => vec![Effect::Send(FromListener::Process(
+                verbatim_protocol::peer::ProcessKey::Run(verbatim_protocol::peer::ProcessRun {
+                    pid: verbatim_model::Pid::of::<7>(),
+                    created: 1,
+                }),
+            ))],
+            _ => return Err(Stop::Undecoded(Undecoded("not ok".to_owned()))),
+        };
         self.stepped.push("message");
-        Ok(Vec::new())
+        Ok(effects)
     }
 
     fn step(
@@ -130,13 +138,7 @@ fn an_undecodable_frame_ends_the_reader() {
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let mut left = Left::default();
-        let ending = loop {
-            let woke = shell.wait(root.next_due()).expect("a wake");
-            if let Err(ending) = woken(&mut root, &mut shell, woke, &mut left) {
-                break ending;
-            }
-        };
+        let (ending, _) = serve(&mut root, &mut shell);
         (ending, root.stepped)
     })
     .join()
@@ -144,6 +146,46 @@ fn an_undecodable_frame_ends_the_reader() {
     assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
     assert_eq!(stepped, ["due", "message"]);
     assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
+}
+
+/// A write to Core's pipe after Core closed it, which Windows fails as
+/// "The pipe is being closed", ends the reader cleanly at the read's end,
+/// as Core's close makes it: Core's frame before its close is stepped.
+#[test]
+fn a_write_after_cores_close_ends_the_reader_cleanly() {
+    let (ending, stepped) = std::thread::spawn(|| {
+        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: unrecorded(),
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        let mut frame = Vec::new();
+        put_frame(&mut frame, |body| {
+            body.extend_from_slice(b"send");
+            Ok(())
+        })
+        .expect("framed");
+        drop(core_reads);
+        let mut core = BlockingWriter::new(core_writes).expect("a writer");
+        core.write_all(&frame).expect("written");
+        drop(core);
+        let mut root = Overdue {
+            stepped: vec!["due"],
+        };
+        let (ending, _) = serve(&mut root, &mut shell);
+        (ending, root.stepped)
+    })
+    .join()
+    .expect("the shell's thread");
+    assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
+    assert_eq!(stepped, ["due", "message"]);
+    assert_eq!(exit_code(&ending), ReaderEnd::PipeClosed);
 }
 
 /// What the root says of work it dropped, such as an outpost's opening that

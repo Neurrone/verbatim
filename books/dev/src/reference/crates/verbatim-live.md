@@ -233,7 +233,9 @@ through `install_panic_hook`, before any unwinding.
 Every end's exit code is a `ReaderEnd`'s (`verbatim_protocol::peer::end`), the
 reader's one end report, which Core parses once into a `ChildEnd`
 ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 6): `PipeClosed`, 0, at the end of
-Core's pipe between frames; `PipeBroke` at a failed read or write;
+Core's pipe between frames, a write that found the pipe closed waiting
+for that end (reader rules' `shell::Stopped`); `PipeBroke` at a failed
+read, or a write that failed otherwise;
 `Malformed` at a frame that does not decode, or that the reducer's state cannot
 take; `StartFailed` when the shell, its hooks or a worker cannot start, the
 listener's desktop registration fails (the reducer's own end, `Stop::Ends`), or

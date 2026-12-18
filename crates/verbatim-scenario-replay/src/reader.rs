@@ -20,7 +20,7 @@ use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
-use verbatim_reader_rules_rewrite::shell::{self, Ending, Item, Left, Root, Woke};
+use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Root, Stopped, Woke};
 use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::ids::ThreadNo;
@@ -158,12 +158,19 @@ where
     }
 
     /// Lists the reader's end, when it ended.
-    fn ran(&mut self, ran: Result<(), Ending>) {
-        if let Err(ending) = ran {
+    fn ran(&mut self, ran: Result<(), Stopped>) {
+        if let Err(stopped) = ran {
             self.ended = true;
-            self.world
-                .borrow()
-                .departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
+            let world = self.world.borrow();
+            match stopped {
+                Stopped::Ends(ending) => {
+                    world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
+                }
+                // The bench's sends never fail.
+                Stopped::PipeClosed => {
+                    world.departure(format_args!("{} found its pipe closed", R::Sent::NAME));
+                }
+            }
         }
     }
 
