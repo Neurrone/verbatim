@@ -8,6 +8,14 @@ use crate::machinery::links::Peer;
 use crate::machinery::queue::{Front, WaitPoint, Waits};
 use crate::machinery::status::Status;
 
+/// A queue report's entries, the request the front awaits and the ids held,
+/// taken apart.
+pub type QueueReportParts = (
+    Vec<(&'static str, Option<WaitPoint>)>,
+    Option<AskedRequest>,
+    Vec<(PeerGeneration, Vec<Id>)>,
+);
+
 /// Core's queue, the request its front awaits and the ids it holds, for
 /// the control plane's `DumpQueue`.
 #[derive(Clone, Debug)]
@@ -58,6 +66,19 @@ impl QueueReport {
             asked,
             held,
         }
+    }
+
+    /// Its queue's entries, the request the front awaits and the ids held,
+    /// taken apart. Each field is named, so that a field added does not compile until
+    /// the shell writes it to the control protocol.
+    #[must_use]
+    pub fn into_parts(self) -> QueueReportParts {
+        let Self {
+            pending,
+            asked,
+            held,
+        } = self;
+        (pending, asked, held)
     }
 
     /// The queue's entries, the front first, then the paused jobs, then

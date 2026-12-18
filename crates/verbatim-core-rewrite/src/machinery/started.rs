@@ -40,6 +40,23 @@ impl Started {
         }
     }
 
+    /// Its trace, the step it started in, its job, its event's kind and
+    /// what it is about, taken apart. Each field is named, so that a field added does not compile until
+    /// the shell writes it to the control protocol.
+    #[must_use]
+    pub const fn into_parts(
+        self,
+    ) -> (TraceId, Time, &'static str, Option<EventKind>, StartedPlace) {
+        let Self {
+            trace,
+            at,
+            job,
+            event,
+            place,
+        } = self;
+        (trace, at, job, event, place)
+    }
+
     /// The entry's trace.
     #[must_use]
     pub const fn trace(&self) -> TraceId {

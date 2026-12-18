@@ -195,7 +195,55 @@ pub struct DumpedProperties {
     location: Location,
 }
 
+/// A dumped node's reads, taken apart: its role's, name's, value's,
+/// states', description's, keyboard shortcut's, position in its set's, set's
+/// size's, level's and class name's, and its location.
+pub type DumpedParts = (
+    Result<Option<Role>, AppFailure>,
+    Result<Option<String>, AppFailure>,
+    Result<Option<String>, AppFailure>,
+    Result<Option<StateSet>, AppFailure>,
+    Result<Option<String>, AppFailure>,
+    Result<Option<String>, AppFailure>,
+    Result<Option<u32>, AppFailure>,
+    Result<Option<u32>, AppFailure>,
+    Result<Option<u32>, AppFailure>,
+    Result<Option<String>, AppFailure>,
+    Location,
+);
+
 impl DumpedProperties {
+    /// Its reads, taken apart in the order [`DumpedParts`] gives. Each field is named, so that a field added does not compile until
+    /// the shell writes it to the control protocol.
+    pub fn into_parts(self) -> DumpedParts {
+        let Self {
+            role,
+            name,
+            value,
+            states,
+            description,
+            keyboard_shortcut,
+            position_in_set,
+            set_size,
+            level,
+            class_name,
+            location,
+        } = self;
+        (
+            role,
+            name,
+            value,
+            states,
+            description,
+            keyboard_shortcut,
+            position_in_set,
+            set_size,
+            level,
+            class_name,
+            location,
+        )
+    }
+
     /// Its role's read.
     #[must_use]
     pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {

@@ -372,7 +372,11 @@ keyboard hook, so no key joins the unsent keys after it, and is stepped as
 to pop the menu at the pointer, as a click on the tray icon does, and the
 client is answered `Ok` once the GUI's channel takes the post, or with
 `MENU_ENDED`'s error once the GUI's loop has ended
-(`control::answer_open_menu`).
+(`control::answer_open_menu`). The shell takes each of Core's records it
+writes apart with the record's `into_parts`, which names every field, so
+that a field Core adds does not compile until the shell writes it; the
+focus report's entries, read by reference, are still read through their
+accessors.
 The hook's report that it handled the harness's numbered key is stepped
 as `Input::HarnessKey`. Once speech has started it posts the plane, in one call
 (`PlaneInbox::speech_ready`), a reader of the active synthesizer

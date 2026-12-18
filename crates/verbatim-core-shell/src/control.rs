@@ -56,13 +56,13 @@ pub fn control_of(forwarded: Forwarded) -> std::io::Result<Control> {
 /// names them.
 pub fn answer_read<S: Steps>(read: Read, reducer: &S) {
     match read {
-        Read::Status(reply) => reply.answer(Answer::Status(status_reply(&reducer.status()))),
+        Read::Status(reply) => reply.answer(Answer::Status(status_reply(reducer.status()))),
         Read::Focus(reply) => {
             let focus = focus_reply(&reducer.focus_report());
             reply.answer(Answer::Reply(ReplyPayload::Focus(focus)));
         }
         Read::Queue(reply) => {
-            let queue = queue_reply(&reducer.queue_report());
+            let queue = queue_reply(reducer.queue_report());
             reply.answer(Answer::Reply(ReplyPayload::Queue(queue)));
         }
     }
@@ -87,7 +87,7 @@ pub fn idle_reply(responder: Responder) -> Reply<Idleness> {
     Reply::new(move |answered| match answered {
         Answered::Given(Idleness::Idle) => responder.answer(Answer::Reply(ReplyPayload::Idle)),
         Answered::Given(Idleness::NotIdle(outstanding)) => responder.answer(Answer::Reply(
-            ReplyPayload::NotIdle(outstanding_reply(&outstanding)),
+            ReplyPayload::NotIdle(outstanding_reply(outstanding)),
         )),
         // The responder's drop answers it abandoned.
         Answered::Abandoned => drop(responder),
@@ -138,7 +138,7 @@ fn node_reply(node: DumpedNode) -> protocol::DumpedNode {
             table_counts,
             children: under,
         } => protocol::DumpedNode::Uia {
-            properties: properties_reply(&properties),
+            properties: properties_reply(properties),
             cell,
             table_counts,
             children: children(under),
@@ -147,32 +147,47 @@ fn node_reply(node: DumpedNode) -> protocol::DumpedNode {
             properties,
             children: under,
         } => protocol::DumpedNode::Msaa {
-            properties: properties_reply(&properties),
+            properties: properties_reply(properties),
             children: children(under),
         },
         DumpedNode::Ia2 {
             properties,
             children: under,
         } => protocol::DumpedNode::Ia2 {
-            properties: properties_reply(&properties),
+            properties: properties_reply(properties),
             children: children(under),
         },
     }
 }
 
-fn properties_reply(properties: &verbatim_core_rewrite::DumpedProperties) -> DumpedProperties {
+/// A dumped node's reads, each field named so that one Core adds does not
+/// compile until it is written here.
+fn properties_reply(properties: verbatim_core_rewrite::DumpedProperties) -> DumpedProperties {
+    let (
+        role,
+        name,
+        value,
+        states,
+        description,
+        keyboard_shortcut,
+        position_in_set,
+        set_size,
+        level,
+        class_name,
+        location,
+    ) = properties.into_parts();
     DumpedProperties {
-        role: *properties.role(),
-        name: properties.name().clone(),
-        value: properties.value().clone(),
-        states: *properties.states(),
-        description: properties.description().clone(),
-        keyboard_shortcut: properties.keyboard_shortcut().clone(),
-        position_in_set: *properties.position_in_set(),
-        set_size: *properties.set_size(),
-        level: *properties.level(),
-        class_name: properties.class_name().clone(),
-        location: match properties.location() {
+        role,
+        name,
+        value,
+        states,
+        description,
+        keyboard_shortcut,
+        position_in_set,
+        set_size,
+        level,
+        class_name,
+        location: match location {
             verbatim_core_rewrite::Location::NotAsked => Location::NotAsked,
             verbatim_core_rewrite::Location::Read(read) => Location::Read(read),
         },
@@ -182,46 +197,57 @@ fn properties_reply(properties: &verbatim_core_rewrite::DumpedProperties) -> Dum
 /// `Status`'s reply: Core's process and version, and the outposts the
 /// reducer lists. The plane adds the active synthesizer.
 #[must_use]
-pub fn status_reply(status: &Status) -> CoreStatus {
-    let outposts = status.outposts().iter().map(|outpost| {
-        let state = match outpost.state() {
+pub fn status_reply(status: Status) -> CoreStatus {
+    let (outposts, ready) = status.into_parts();
+    let outposts = outposts.into_iter().map(|outpost| {
+        let (program, state) = outpost.into_parts();
+        let state = match state {
             verbatim_core_rewrite::OutpostState::Starting(outpost) => {
                 OutpostState::Starting { outpost }
             }
             verbatim_core_rewrite::OutpostState::Ready(outpost) => OutpostState::Ready { outpost },
             verbatim_core_rewrite::OutpostState::Restarting => OutpostState::Restarting,
         };
-        protocol::OutpostStatus {
-            program: outpost.program(),
-            state,
-        }
+        protocol::OutpostStatus { program, state }
     });
     CoreStatus {
         pid: this_process(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         outposts: outposts.collect(),
-        ready: status.ready(),
+        ready,
     }
 }
 
-fn outstanding_reply(outstanding: &Outstanding) -> protocol::Outstanding {
+fn outstanding_reply(outstanding: Outstanding) -> protocol::Outstanding {
+    let (
+        awaited_input,
+        handled_input,
+        unanswered,
+        queue,
+        front,
+        requests,
+        unsettled,
+        utterances,
+        dues,
+    ) = outstanding.into_parts();
     protocol::Outstanding {
-        awaited_input: outstanding.awaited_input().map(HarnessNumber::get),
-        handled_input: outstanding.handled_input().map(HarnessNumber::get),
-        unanswered: outstanding.unanswered().to_vec(),
-        queue: outstanding.queue(),
-        front: outstanding.front().map(str::to_owned),
-        requests: outstanding.requests(),
-        unsettled: outstanding.unsettled(),
-        utterances: outstanding.utterances(),
-        dues: outstanding.dues(),
+        awaited_input: awaited_input.map(HarnessNumber::get),
+        handled_input: handled_input.map(HarnessNumber::get),
+        unanswered,
+        queue,
+        front: front.map(str::to_owned),
+        requests,
+        unsettled,
+        utterances,
+        dues,
     }
 }
 
 /// The frame that tells event subscribers an entry started.
 #[must_use]
-pub fn job_frame(started: &Started) -> Broadcast {
-    let place = match started.place() {
+pub fn job_frame(started: Started) -> Broadcast {
+    let (trace, at, job, event, place) = started.into_parts();
+    let place = match place {
         StartedPlace::Window { program, window } => JobPlace::Window {
             served_by: program,
             window,
@@ -230,9 +256,8 @@ pub fn job_frame(started: &Started) -> Broadcast {
         StartedPlace::WindowUnread { program, why } => JobPlace::WindowUnread { program, why },
         StartedPlace::Nowhere => JobPlace::Nowhere,
     };
-    let event = started.event().map(|kind| kind.entry().name.to_owned());
-    let job = started.job().to_owned();
-    Broadcast::job_started(started.trace(), started.at(), job, event, place)
+    let event = event.map(|kind| kind.entry().name.to_owned());
+    Broadcast::job_started(trace, at, job.to_owned(), event, place)
 }
 
 /// `DumpFocus`'s reply, in the protocol's shape.
@@ -253,16 +278,17 @@ pub fn focus_reply(focus: &Committed) -> CommittedFocus {
 
 /// `DumpQueue`'s reply, in the protocol's shape.
 #[must_use]
-pub fn queue_reply(report: &verbatim_core_rewrite::QueueReport) -> QueueReport {
-    let pending = report.pending().iter().map(|(job, waits)| PendingEntry {
-        job: (*job).to_owned(),
-        waits: waits.as_ref().map(|point| WaitsAt {
+pub fn queue_reply(report: verbatim_core_rewrite::QueueReport) -> QueueReport {
+    let (pending, asked, held) = report.into_parts();
+    let pending = pending.into_iter().map(|(job, waits)| PendingEntry {
+        job: job.to_owned(),
+        waits: waits.map(|point| WaitsAt {
             file: point.at().file().to_owned(),
             line: point.at().line(),
             column: point.at().column(),
         }),
     });
-    let asked = report.asked().map(|asked| match asked {
+    let asked = asked.map(|asked| match asked {
         verbatim_core_rewrite::AskedRequest::Out { number, of, due } => AskedRequest::Out {
             number,
             of: match of {
@@ -276,10 +302,9 @@ pub fn queue_reply(report: &verbatim_core_rewrite::QueueReport) -> QueueReport {
             AskedRequest::NotFound { number }
         }
     });
-    let held = report.held().iter().map(|(reader, ids)| HeldIds {
-        reader: *reader,
-        ids: ids.clone(),
-    });
+    let held = held
+        .into_iter()
+        .map(|(reader, ids)| HeldIds { reader, ids });
     QueueReport {
         pending: pending.collect(),
         asked,
@@ -349,7 +374,7 @@ mod tests {
     #[test]
     fn the_outstanding_work_is_written_field_for_field() {
         assert_eq!(
-            outstanding_reply(&Outstanding::fixture()),
+            outstanding_reply(Outstanding::fixture()),
             protocol::Outstanding {
                 awaited_input: Some(1),
                 handled_input: Some(2),
@@ -491,7 +516,7 @@ mod tests {
             let waits = report.pending()[0].1.expect("the front waits").at();
             assert_ne!(waits.line(), waits.column(), "a swap would show");
             assert_eq!(
-                queue_reply(&report),
+                queue_reply(report),
                 protocol::QueueReport {
                     pending: vec![
                         PendingEntry {

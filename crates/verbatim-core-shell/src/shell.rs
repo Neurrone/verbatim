@@ -546,7 +546,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             }
             Effect::Started(started) => {
                 // A plane gone means the process is ending.
-                let _ = self.frames.post(crate::control::job_frame(&started));
+                let _ = self.frames.post(crate::control::job_frame(started));
             }
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),

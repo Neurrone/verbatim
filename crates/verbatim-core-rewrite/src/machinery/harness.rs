@@ -101,6 +101,20 @@ pub enum Idleness {
     NotIdle(Outstanding),
 }
 
+/// What was outstanding, taken apart in the order [`Outstanding`] declares
+/// its fields.
+pub type OutstandingParts = (
+    Option<HarnessNumber>,
+    Option<HarnessNumber>,
+    Vec<Pid>,
+    usize,
+    Option<&'static str>,
+    usize,
+    usize,
+    usize,
+    usize,
+);
+
 /// What kept Core from being idle, read from its records as it answered.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outstanding {
@@ -141,6 +155,34 @@ impl Outstanding {
             utterances: 8,
             dues: 9,
         }
+    }
+
+    /// Its fields, taken apart in the order they are declared. Each field is named, so that a field added does not compile until
+    /// the shell writes it to the control protocol.
+    #[must_use]
+    pub fn into_parts(self) -> OutstandingParts {
+        let Self {
+            awaited_input,
+            handled_input,
+            unanswered,
+            queue,
+            front,
+            requests,
+            unsettled,
+            utterances,
+            dues,
+        } = self;
+        (
+            awaited_input,
+            handled_input,
+            unanswered,
+            queue,
+            front,
+            requests,
+            unsettled,
+            utterances,
+            dues,
+        )
     }
 
     /// The numbered key the request waited for, if any.

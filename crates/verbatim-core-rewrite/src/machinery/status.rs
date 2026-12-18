@@ -25,6 +25,14 @@ impl Status {
         }
     }
 
+    /// Its outposts and whether Core is ready, taken apart. Each field is named, so that a field added does not compile until
+    /// the shell writes it to the control protocol.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<OutpostStatus>, bool) {
+        let Self { outposts, ready } = self;
+        (outposts, ready)
+    }
+
     /// One for each program's outpost Core wants run or holds a child of,
     /// in the order of their runs; the outposts with no program are not
     /// listed.
@@ -49,6 +57,14 @@ pub struct OutpostStatus {
 }
 
 impl OutpostStatus {
+    /// Its program and where it stands, taken apart. Each field is named, so that a field added does not compile until
+    /// the shell writes it to the control protocol.
+    #[must_use]
+    pub const fn into_parts(self) -> (ProcessRun, OutpostState) {
+        let Self { program, state } = self;
+        (program, state)
+    }
+
     /// The program it reads.
     #[must_use]
     pub const fn program(&self) -> ProcessRun {
