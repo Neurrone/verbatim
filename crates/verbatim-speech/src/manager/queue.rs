@@ -180,11 +180,7 @@ impl QueueThread {
             dropped.extend(out);
         }
         self.end_waiting(dropped);
-        if self
-            .handed_on
-            .iter()
-            .any(|handed| ids.contains(handed))
-        {
+        if self.handed_on.iter().any(|handed| ids.contains(handed)) {
             self.stop_handed_on();
         }
     }

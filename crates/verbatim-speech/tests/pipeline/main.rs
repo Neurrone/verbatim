@@ -33,8 +33,8 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, unbounded};
 use verbatim_audio::SpeechLane;
 use verbatim_model::{
-    Origin, Role, SegmentContent, SpeechPriority, TraceId, Utterance, UtteranceEnding,
-    UtteranceId, UtteranceSegment,
+    Origin, Role, SegmentContent, SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId,
+    UtteranceSegment,
 };
 use verbatim_speech::{
     SettingId, SettingValue, SpeechEvents, SpeechManager, SpeechManagerConfig, SpeechSequence,
