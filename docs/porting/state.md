@@ -207,7 +207,7 @@ struct Queue { last: EntryId, round: EntryId, waiting: VecDeque<Waiting>, front:
 struct Waiting { id: EntryId, kind: Kind, latest_key: KeySeq, key: Option<HeldKey>, of: Option<Awaited>, job: Job }   // of: the late result it came from, whose ticket's drop removes it
 struct Front { latest_key: KeySeq, key: Option<HeldKey>, job: &'static str, at: Option<&'static Location<'static>>, run: Run }
 struct Run { waits: Waits }
-enum Waits { Nothing { chain: Option<Time> }, Answer { number: RequestNumber, began: Time }, CaretWatch { number: RequestNumber, began: Time }, Work { number: RequestNumber, began: Time, deliver: Worked } }   // began: when the wait's chain of requests began, judged by the give-up; a waiting command or focus ends a caret watch alone
+enum Waits { Nothing { chain: Option<Time> }, Answer { number: RequestNumber, began: Time }, CaretPass { number: RequestNumber, began: Time }, Work { number: RequestNumber, began: Time, deliver: Worked }, Sleep { due: Due, slept_at: Time, wake: Sender<()> }, Paused { resume: Resume, runs: Pause } }   // began: when the wait's chain of requests began, judged by the give-up; a joining command withdraws a caret pass alone
 struct Paused { front: Front, resume: Resume, runs: Runs }   // a job that asked to run what's pending, its future held by the reducer
 enum Runs { Round, Of { of: Awaited, before: EntryId } }   // Of: the focus job's pump of its watch
 // planned: a menu slot, `enum MenuSlot { Empty, Held(Job) }`, and the last queued focus,

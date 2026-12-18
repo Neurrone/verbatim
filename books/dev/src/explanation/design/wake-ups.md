@@ -125,9 +125,10 @@ The items keep their numbers, since code and the crate guides cite them.
     console, listens to UIA text changes alone. Windows Terminal
     throttles its own UIA events and is unchanged.
 
-A caret key in the console host cannot wait for the blink timer, so the
-outpost's watch checks the caret every 5 ms up to the key's bound: at most
-20 worker wake-ups a key, none while no watch runs (`books/dev/src/explanation/design/key-holding.md`,
+A caret key in the console host cannot wait for the blink timer, so
+Core's caret wait asks the outpost for a pass about every 10 ms up to the
+key's bound, as NVDA's loop polls: each pass a wake of Core and of the
+outpost's worker, none while no caret key waits (`books/dev/src/explanation/design/key-holding.md`,
 "The console host's caret poll").
 
 ## The outpost's hook

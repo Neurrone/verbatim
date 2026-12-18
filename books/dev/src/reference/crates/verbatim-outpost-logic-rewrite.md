@@ -18,12 +18,10 @@ process's registration thread (`OutpostAsks::Register`), so a registration never
 holds up a read, and the elements of the events it tells are released on the
 reading worker, which also keeps the caret's element.
 
-A batch that waits its turn or runs is the crew's. Any other request has one
+A batch that waits its turn or runs is the crew's, a pass of a caret key's
+wait included: the outpost keeps no wait of its own. Any other request has one
 state, `Request`:
 
-- A batch at its `WaitForCaret` waits between looks. `Watch` times them: at
-  once, then at each interval until the bound has passed. An event of
-  the watched text's caret or content brings a look forward.
 - It takes Core's messages by its state (`Stage`): before its program only
   `Ping`, `Handled` and `Assign`, once (`Outpost::unassigned`); after it only
   requests, cancels and held views (`Outpost::assigned`). Either refuses a
@@ -34,8 +32,7 @@ state, `Request`:
   names, and refuses the `Assign` with `Refused::Unheld` when it cannot. The
   executable holds a `RunHeld` there, so the run's id names no other
   process; a replay holds nothing (`hold_nothing`).
-- A `Barrier` is held until no watch waits and no worker has anything left to
-  do but release, and is answered `Idle`. A `Ping` is answered `Pong` at once.
+- A `Barrier` is held until no worker has anything left to do but release, and is answered `Idle`. A `Ping` is answered `Pong` at once.
 - A follow has its record from when it arrives, before the reading worker looks
   for its elements. It lasts until it is withdrawn, its node is not found, or
   its registration fails. The outpost hears nothing of a window's end: the

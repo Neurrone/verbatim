@@ -60,8 +60,7 @@ each idle worker its next job.
 
 `Run` is one batch on its way: the steps' outcomes so far, and the objects
 kept for it. As it finishes, those its answer does not name are released. A worker's `Segment` runs the steps that read an application, and
-hands the run back at the one step the reducer answers, `WaitForCaret`. It also
-hands it back before a step that acts on the application, so that a `Cancel`
+hands the run back before a step that acts on the application, so that a `Cancel`
 is seen before the act. A follow's `Open` job finds what it registers on
 (`execute::open`). No worker registers: a reducer asks the process's registration
 thread with an effect, its own kind's (`Effect::Own`): the listener's
@@ -95,8 +94,7 @@ reducer is handed another reader's outcome or answer, and none has an arm for
 one. An act past its
 request's `deadline` fails with the steps after it. A step is `Skipped` only for its
 condition, so one that names the answer of a step not run is "not there".
-A step the reducer answers takes no condition but `WaitForCaret`'s, which tests
-an earlier step alone (`Run::unless`). A kept id whose check finds its object
+A kept id whose check finds its object
 gone is "not there". `by_id` would fail the step on a check that failed or
 was refused, as it learnt nothing, but no check can end that way yet: a
 window's place is read only through calls that answer "not there"

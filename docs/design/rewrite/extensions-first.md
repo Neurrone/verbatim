@@ -22,7 +22,7 @@ The budget it must meet is D15 (`books/dev/src/explanation/architecture.md` 141 
 The hot path is these steps, and nothing else:
 
 1. Key intake. The keyboard hook's judgement (hold, pass or swallow), the gesture's resolution against the published map, the multi-press stamp, Core's unsent keys (`Keys` in design-v2), the key fence that cuts speech, and cancel and pause.
-2. Caret and typing. A caret key held, passed after its read or at 150 ms, the outpost's caret watch, the caret read and the line, word or character spoken; selection with Shift; Backspace, Delete and Enter in a text field; typed character and word echo, terminals' typing echo included.
+2. Caret and typing. A caret key held, passed after its read or at 150 ms, Core's caret wait, the caret read and the line, word or character spoken; selection with Shift; Backspace, Delete and Enter in a text field; typed character and word echo, terminals' typing echo included.
 3. Event intake. The listener's tell, coalescing and the window, the queue's placement and limiter, abort causes, and the foreground stop.
 4. Event speech. Focus judging (validity, duplicates, pending focus), the focus read with its ancestry and the ancestry join, the announcement's composition (role, states, position, name, value, description), and Core's generic handling of every event kind it speaks: name, value, state and selection changes, notifications, toasts, progress bars, menus, alerts and live output in terminals.
 5. The speech pipeline. `Say`, the speech manager, the synthesizer, the mixer and the audio device.

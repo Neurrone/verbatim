@@ -171,7 +171,8 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   events name it and whose one answer is its ending. It names UI Automation
   elements alone (`ReaderRef<UiaNode>`), since the listener hears MSAA objects'
   events. A `ListenerBatch` is a
-  batch with no step only an outpost runs (`WaitForCaret`).
+  batch sent to the listener, which takes every step, since no step is an
+  outpost's alone.
 - Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
   and creation time, or `Unopenable(Pid)` for one Windows lets no one open,
   whose creation time is never guessed. A window names the process that

@@ -74,7 +74,7 @@ crate's own `KeyReport`s, in the order decided:
   text and is neither observed, a modifier, a lock key, nor a key Windows
   gives a meaning outside the text (Pause, Print Screen, Sleep, and the
   browser, volume, media and launch keys, which never edit and would only
-  leave a caret watch open until its bound), with its number
+  leave a caret key's wait running to its bound), with its number
   and `pressed_at_us` (the source of a caret key judged by where the
   caret landed, `CaretMotion::Other`).
 - `Gesture`, a bound gesture that fired, or a lock

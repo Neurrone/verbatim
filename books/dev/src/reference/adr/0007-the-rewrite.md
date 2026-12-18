@@ -138,8 +138,8 @@ Goals served: correctness and one way per pattern, at some cost to readable feat
 - At once, as ADR 0003 ruled for answers, timers, foreground and lock changes, readers' ends, a desktop switch and the speech cut: the inbox edits Core's records while a job may be waiting on them. Rejected: this was the one source found of a record changing under a waiting job, and NVDA's own state does not change while a script runs.
 - Taken at once, applied in turn, as NVDA does. Taken:
   - A key's speech cut is a queued job, as NVDA queues it (`nvda/source/inputCore.py` 594 to 603), and say-all stops inside that job.
-  - A desktop switch becomes a queued focus. It ends a caret watch as any focus does, and no other wait, with no new hook.
-  - A record's answer or due becomes a wake, and a foreground or lock change, a reader's end and a speech mark become entries, each applied at its turn. The front's own answer, a caret watch's end, the reducer's ends of a peer generation and a held key's 150 ms release act at once on the reducer's own records, and the two monitors keep their rulings ("Values that go stale across a wait").
+  - A desktop switch becomes a queued focus. A caret key's wait that drains it ends silently at that pass, and no other wait ends, with no new hook.
+  - A record's answer or due becomes a wake, and a foreground or lock change, a reader's end and a speech mark become entries, each applied at its turn. The front's own answer, a joining command's withdrawal of a caret key's pass, the reducer's ends of a peer generation and a held key's 150 ms release act at once on the reducer's own records, and the two monitors keep their rulings ("Values that go stale across a wait").
 
 Goals served: correctness against NVDA, and one way per pattern.
 
@@ -154,7 +154,7 @@ Four forms were weighed:
 
 Decided:
 
-- Every question goes through the generic batch. It already covers the caret watch (`WaitForCaret`) and UI Automation remote programs. Remote programs are an execution strategy for batch steps, not a separate form.
+- Every question goes through the generic batch. It covers each pass of a caret key's wait, which Core runs as NVDA's loop ([ADR 0003](0003-readers-tell-core-asks.md)), and UI Automation remote programs. Remote programs are an execution strategy for batch steps, not a separate form.
 - Named requests are the exception, only for what cannot be a step, and each is available to extensions too. Extensions ask with the same steps Core uses.
 - Dickson approves every new batch step.
 - The listener walks a kept element's ancestors by plain calls, never by a remote program. This avoids UI Automation's hang when two processes run remote operations at once.
@@ -170,7 +170,7 @@ The protocol's edges each keep one mechanism (except where marked):
 - Following the committed focus has one form: committing a focus opens its follow and drops the old one. A new follow naming the one it replaced was rejected for the focus: the reader ended the old follow when the new one arrived, so a focus withdrawn before its commit left the committed focus unfollowed.
 - A window's destruction is not passed on to the outpost (Claude, 2026-12-04): the outpost's own destruction hook on its application marks the window's objects as gone one hop sooner than a request from Core could.
 - An application's exit has one teller, the listener (Claude, 2026-12-04), which watches only the programs Core tells it to.
-- Every key has one sender, Core's process, as today: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys, and Core asks the outpost's watch; the hook's 150 ms release, a due kept with the unsent key from the press, covers every case, a caret key still waiting in Core's queue included. The outpost sending the held key, reading the caret, sending and polling as one request (ruled 2026-12-03) was rejected: two senders of one key stream reorder keys (Down, `a`, Down typed fast put the `a` on the line below), and the mechanism failed three review rounds.
+- Every key has one sender, Core's process, as today: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys, and Core waits for its effect, one request to the outpost a pass; the hook's 150 ms release, a due kept with the unsent key from the press, covers every case, a caret key still waiting in Core's queue included. The outpost sending the held key, reading the caret, sending and polling as one request (ruled 2026-12-03) was rejected: two senders of one key stream reorder keys (Down, `a`, Down typed fast put the `a` on the line below), and the mechanism failed three review rounds.
 
 Goals served: one way per pattern, extensions, size (a read adds no message), and real API calls tested (one surface for the matrix to cover).
 

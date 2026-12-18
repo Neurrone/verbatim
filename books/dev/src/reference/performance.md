@@ -677,11 +677,11 @@ events of its own (a UIA focus once it raised one, a focused console
 host terminal); any other wakes the worker, which reads the caret unless
 a read since covers it.
 
-### A caret key's starting read and watch
+### A caret key's starting read and caret wait
 
 A caret key pressed while the focus has text is held by the hook until
-its turn and its starting read, then watched until its effect shows or
-its bound passes (`books/dev/src/explanation/design/key-holding.md`,
+its turn and its starting read, then waited for, pass by pass, until its
+effect shows or its bound passes (`books/dev/src/explanation/design/key-holding.md`,
 whose "Costs" gives the wake-ups and the poll's period).
 
 - The starting read, Backspace's and Control+Backspace's included, and
@@ -699,7 +699,7 @@ whose "Costs" gives the wake-ups and the poll's period).
   32,000 and 1,000,000 UTF-16 units, NVDA's reads beside it
   (`books/dev/src/explanation/design/classic-edit.md`).
 - The confirmation of an MSAA focus behind a caret key, one request for
-  its facts, runs inside the key's watch bound. Latency,
+  its facts, runs inside the key's bound. Latency,
   `stale_focus_behind_a_caret_key`, 2026-11-18, from the focus reaching
   Core to its answer: release P50 2.0, max 2.5 (10 runs); debug P50 2.2,
   P99 6.9, max 7.8 (20 runs). The arrow's "blank" in the empty field is

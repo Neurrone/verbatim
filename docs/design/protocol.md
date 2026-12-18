@@ -192,7 +192,7 @@ struct Follow { node: ReaderRef<UiaNode>, group: FollowGroup, extra: Option<Read
 
 - An outpost writes `FromOutpost` in both its states, so a `Ping`'s answer written while unassigned and read after Core wrote `Assign` decodes in Core's `Assigned` state too.
 - A follow is a standing ask: its events are `FromOutpost::Event` naming it, and its one `Answer` is its ending (`Ended`, `NotThere`, `Refused`). Items, `Part`, `ItemSeq` and the reducer's `Carrier` go.
-- The step list is declared once (`steps!`, `peer/batch.rs`), each step marked with the pairs that take it, and the macro makes `ListenerStep` and `OutpostStep` and their answers. Both take the 20 reading steps; only an outpost takes `WaitForCaret`.
+- The step list is declared once (`steps!`, `peer/batch.rs`), and the listener and an outpost both take every step (`ListenerBatch`).
 - Core keeps one `Plan`; its send turns a batch into the pair's type by the child's typestate, the one place, and a batch with a step the peer does not take is answered `Refused` unsent, as the reader answers it today (`listener-logic-rewrite/src/lib.rs` 228 to 233, `outpost-logic-rewrite/src/lib.rs` 124 to 137).
 - Removed from the wire: `ToPeer`, `Asked`, `Role`, `Item` (its `Started` and `Ready` by change 2, `Mark` and `Ended` by change 11), `Part` and `ItemSeq` (no reader in Core, `Shared::answered` in `reducer.rs`), `Refusal` (Core reads no reason, `ending` in `reducer/launches.rs`), `EndReason` and `AbortedBy` (a reader ends only a follow, whose answer is its end; `PeerEnded` and `ProcessExited` were the supervisor's and `Aborted` only a retired simulator's fault; Core keeps its `Halt`s), `Followed`, `Bound`, `Filters.ignored`.
 - Core and an extension host (extensions phase): `ToHost { Ask(Ask<HostAsk>), Cancel, HeldView }` and `FromHost { Answer, Effect, Wants }` after the same rule (design.md 1060 to 1062), with an unassigned state if a host is launched before its extension is known; the synthesizer host's pipe, the speech reducer's, is typed by that phase.
@@ -441,7 +441,7 @@ enum KeyboardFocus { Read(Result<bool, NoAnswer>), Placeholder, NoWindow }      
 ```
 
 - These are the target shapes, change 16's with `worked`. Change 20 is built first, on today's one `Checked` in `Tell.checked` (`peer/tell.rs`), to which it adds `worked: Worked`; change 16's build then splits that `Checked` into the two above, each keeping `worked`, so one name keeps one shape at each commit. `keyboard_focus` takes the type `failed-calls.md` gives it.
-- One request is one worker job once live focus removes the outpost's caret watch; until then a watched request's answer carries the job that answered it. Core's parse refuses a `Worked` whose `began + took_us` overflows, a malformed message (change 6). No message is added and nothing else on a pipe changes: `Tell.at` already exists.
+- One request is one worker job. Core's parse refuses a `Worked` whose `began + took_us` overflows, a malformed message (change 6). No message is added and nothing else on a pipe changes: `Tell.at` already exists.
 
 In Core's process:
 

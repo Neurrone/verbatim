@@ -46,8 +46,8 @@ in order. It does four things:
    shell reads with `Reducer::next_due` after each step; no effect copies it.
 
 A job is an async function that holds a `Cx`. Only `Cx::ask`, `Cx::ask_focus`,
-`Cx::read_event`, `Cx::send_key_then_ask`, `Cx::run_pending` and
-`Cx::blocking` are awaited, and
+`Cx::read_event`, `Cx::drain`, `Cx::sleep`, `Cx::blocking` and a caret
+key's pass are awaited, and
 anything may happen meanwhile. Every other call acts at once, in the order it is written.
 `Cx::change` only changes records. Speaking, asking for a late result and queueing
 are calls of their own.
@@ -84,7 +84,7 @@ Each call that can fail has its own failure type, holding only what that call
 can produce (`machinery/failure.rs`): the model's `Unanswered` for a request
 with no result, `StepFailed` for one step of a plan, and `NotRead` for a lone
 step or an event's element, which can fail either way; Core's `NeverSent` for
-`Cx::send_key`, `KeyEffect` for `Cx::send_key_then_ask` and `WorkFailed` for
+`Cx::send_key`, `KeyEffect` for `Cx::send_caret_key` and a caret key's pass and `WorkFailed` for
 `Cx::blocking`. Each converts into `GaveUp`, which only `From` builds and
 every job returns. A job that gives up with `?` says nothing and its key
 goes, as at any job's end. The reducer logs `Decision::GaveUp` with the job's
@@ -118,9 +118,12 @@ waiting.
 The reducer gives each job a `Kind` as it joins the queue, from how it
 arrived. `machinery/kinds.rs` holds the kinds and what each does to the jobs
 already there: which waiting jobs it replaces, none of them of the current
-round, which is what was queued when the round began, and whether it ends a
-caret watch. A caret watch is the question of `Cx::send_key_then_ask`, an
-`AfterKey`. The design's rule 7 gives the whole table.
+round, which is what was queued when the round began. A key or command that
+joins while a caret key's pass is out (`Waits::CaretPass`) withdraws that
+pass's request at once, and the key's wait ends silently
+(`KeyEffect::Withdrawn`), as its next pass would end it; a focus ends the wait
+at its next pass (`machinery/caret.rs`). The design's rule 7 gives the whole
+table.
 
 Logs and dumps say where a job waits by a `WaitPoint`: the job's name, and the
 line of code that called `Cx::ask` or another wait.
@@ -182,7 +185,7 @@ traces, each logged as replaced on its own trace.
 
 `Links` holds one link for each generation of a peer, with the requests out
 to it. A request leaves that table once, by its answer, its time running out,
-a command or focus that ends a caret watch, a check, its owner dropping it or its peer
+a command that withdraws a caret key's pass, a check, its owner dropping it or its peer
 ending, and each of those hands its owner the one ending, the reducer
 itself included for the requests it asks.
 
@@ -244,7 +247,7 @@ step, or one past the last place: `place`, `result` and `point` answer
 as `Defect::Plan` (`PlanFault::NoPlace`). Each event becomes an
 `Event` as it is queued (`machinery/event.rs`): a UI Automation or MSAA focus
 the focus job's, any other an event job's ("Handling an event"). A focus that
-NVDA drops before its queue is queued as no focus, so it ends no caret watch
+NVDA drops before its queue is queued as no focus, so it ends no caret key's wait
 (`focus::dropped_on_arrival`): a UI Automation focus whose element has no
 keyboard focus, whose reader keeps nothing for its element, or which is not
 native (`isNativeUIAElement`, judged here from the tell alone: its window's
@@ -256,7 +259,7 @@ MSAA object of its own API (`focus::Job::parse`). A repeat
 of the last focus accepted is queued as a focus and dropped at its turn:
 NVDA judges a repeat at arrival against the last focus queued, a fact Core
 does not hold, so a return to the last focus accepted while a newer focus
-waits is read and said, and a waiting repeat ends a caret watch. A feature
+waits is read and said, and a waiting repeat ends a caret key's wait at its next pass. A feature
 changes what is told by its own record alone, and may get an event that only
 another wanted.
 Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
@@ -436,8 +439,7 @@ so far; another owner adds its own record module, `FactOwner` impl, with its
 `record` in Core, and `Generation` field, and its module to the sealing check's `RECORDS`.
 `FocusNode::plan` makes a
 `FocusPlan`, asked with `Cx::ask_focus` or `Cx::call_focus`;
-`FocusNode::after_key` makes a `FocusAfterKey`, asked with
-`Cx::send_key_then_ask`. Each step about the focus is added with `about`,
+A caret key's passes ask a `FocusPlan` too (`machinery/caret.rs`). Each step about the focus is added with `about`,
 which gives the step a subject naming the node, a new one each time, since
 `Subject` is not `Clone`; a text step is added with `about_text` and an act
 with `about_action`, which give the subject of the type the step takes and
@@ -910,7 +912,7 @@ for it.
 
 `UnsentKeys` keeps the keys the hook held or deferred, in order. A held key is
 kept in the queue with its press's job. The key goes when the job sends it
-(`Cx::send_key`, `Cx::send_key_then_ask`) or ends, or 150 milliseconds after its press whatever job is
+(`Cx::send_key`, `Cx::send_caret_key`) or ends, or 150 milliseconds after its press whatever job is
 running, with the keys behind it up to the next held one. Its drop reaches the
 reducer on the same channel as a dropped ticket's, which is read before each call
 that acts and after each poll.
@@ -926,8 +928,9 @@ Passing a key also passes those ahead of it, which are paused jobs'; a job's end
 does not. A job learns what became of its key from the call that sends it.
 `Cx::send_key` fails only for a key that will never be sent, dropped by a desktop
 switch (`UnsentKeys::switched_away`, which also counts the switch for the
-hook's view). `Cx::send_key_then_ask` asks
-what the key did, so it also fails for one already sent or never held.
+hook's view). `Cx::send_caret_key`, which
+sends a caret key whose effect the job waits for, also fails for one already
+sent (`KeyEffect::KeySent`).
 
 Each `Press` carries what the hook did to speech, a `KeySpeech`
 (`Cancels`, `TogglesPause` or `Untouched`), which the shell has already

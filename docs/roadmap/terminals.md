@@ -66,7 +66,7 @@ Waiting for Dickson:
 - [ ] A console host write that leaves the cursor in place raises no text change: confirmed on the installed build, then NVDA followed, which has the same gap.
 - [ ] An unsettled terminal read with nothing queued behind it is retried, so an empty new console says "blank".
 - [ ] Windows Terminal raising no `TextChanged` for a typed character: settled with at most 20 runs and a second, independent UI Automation client listening.
-- [ ] A key Windows Terminal takes for itself (Control+Shift+Tab) opens no caret watch that waits on its tab switcher.
+- [ ] A key Windows Terminal takes for itself (Control+Shift+Tab) starts no caret wait that waits on its tab switcher.
 - [ ] `conhost_long_lines` hearing "r" after Enter, `conhost_typing` missing a typed "o", and Windows Terminal's launch focus without "window": each cause found ([the known failures](../flaky-tests.md)).
 - [ ] The hosted end-to-end failures of `windows_terminal_two_windows` and `windows_terminal_leave_flood` root-caused from GitHub's run logs; `line_key_flood`, which once read a half-written line, repeated on GitHub's runner; the "hellook1" heard in the recorded hand streams explained.
 - [ ] A console window read through MSAA: NVDA's legacy console overlay with the terminal role (`nvda/source/NVDAObjects/IAccessible/__init__.py:731`) where Verbatim says "pane". The legacy console stays in scope: conhost is still reachable on Windows 11 (Win+R, `conhost`), and NVDA uses its legacy console when the console's UI Automation level is below formatted or its setting forces it (`nvda/source/UIAHandler/utils.py:337`).

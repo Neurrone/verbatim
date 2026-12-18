@@ -30,7 +30,7 @@ Each step comes before what is built on it, and everything that changes what a r
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id, then part B of "Logging and latency": the fourteen latency stages in control protocol version 8 and `Latency`. Done.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide. Done.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
-8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret watches; then the scenarios recorded, and their replay in CI.
+8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
@@ -100,7 +100,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The replay runner's tests, each check shown failing on a broken recording (`crates/verbatim-scenario-replay/tests/broken.rs`).
 - [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), but no scenario replays yet and replay is not in CI: all 12 scenarios are in `crates/verbatim-scenario-replay/awaiting-recording.txt`, 4 recorded in the old format and 8 never.
  - [ ] The skeleton's six scenarios recorded in the current format, and scenario replay run by `cargo xtask ci`: `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`. The other six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md).
- - [ ] Held keys, cut speech and caret watches replayed. Cut speech is replayed from the recording's own speech progress, with no model of the speech pipeline, since [the speech reducer](speech-reducer.md) replaces that pipeline and then runs in the replay itself.
+ - [ ] Held keys, cut speech and caret waits replayed. Cut speech is replayed from the recording's own speech progress, with no model of the speech pipeline, since [the speech reducer](speech-reducer.md) replaces that pipeline and then runs in the replay itself.
  - [ ] The leak check; the run-twice check is built (`replay_twice`).
  - [ ] The runner's markers written to their own file and merged in sealing, which refuses `markers.jsonl` today ([the recording](../design/recording.md), section 6.3).
  - [ ] `Bench::result`'s answered-once check tested or removed.

@@ -1,6 +1,6 @@
 # Keys and commands
 
-Every caret and editing key on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys and asks the watch, and the hook's 150 ms release covers every case. With them, typed echo and the generated gesture map published to the hook.
+Every caret and editing key on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys and waits for its effect, one request to the outpost a pass, and the hook's 150 ms release covers every case. With them, typed echo and the generated gesture map published to the hook.
 
 Rules: [holding caret keys](../../books/dev/src/explanation/design/key-holding.md); NVDA's behaviour in [input](../nvda/input.md).
 
@@ -27,7 +27,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [ ] Setting `keyboard.alertForSpellingErrors`, `boolean(default=True)`. `nvda/source/config/configSpec.py:211`. port: keyboard setting. Generated.
 - [ ] Setting `keyboard.handleInjectedKeys`, `boolean(default=true)`. `nvda/source/config/configSpec.py:212`. port: keyboard setting. Generated.
 - [ ] Setting `keyboard.multiPressTimeout`, `integer(default=500, min=100, max=20000)`. `nvda/source/config/configSpec.py:213`. port: keyboard setting. Generated.
-- [ ] Setting `editableText.caretMoveTimeoutMs`, `integer(min=0, max=2000, default=100)`. `nvda/source/config/configSpec.py:363`. port: caret watch timing. Generated.
+- [ ] Setting `editableText.caretMoveTimeoutMs`, `integer(min=0, max=2000, default=100)`. `nvda/source/config/configSpec.py:363`. port: caret wait timing. Generated.
 
 ### Verbatim's own features
 
@@ -35,7 +35,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ### Verbatim's work
 
-- [ ] Every key has one sender, Core's process, as today: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys, and Core asks the outpost's watch; the hook's 150 ms release, a due kept with the unsent key from the press, covers every case, a caret key still waiting in Core's queue included ([the design](../design/rewrite/design.md), "What Core may ask"). Sending to higher-privilege windows relies on UIAccess.
+- [ ] Every key has one sender, Core's process, as today: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys, and Core waits for its effect, one request to the outpost a pass; the hook's 150 ms release, a due kept with the unsent key from the press, covers every case, a caret key still waiting in Core's queue included ([the design](../design/rewrite/design.md), "What Core may ask"). Sending to higher-privilege windows relies on UIAccess.
 - [ ] A held key's evidence has one clock, and a read withdrawn after it started never becomes the next key's baseline.
 - [ ] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.

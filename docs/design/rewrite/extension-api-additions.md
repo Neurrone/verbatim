@@ -306,7 +306,7 @@ let start = range.collapsed(Start); // no call
 
 ### Mapping to the request list
 
-`caret` is `Op::Caret`; `expand` `Op::ReadText` (its `movement` and `details`); `range` `Op::ReadRange`; `move` `Op::Move`; `find` `Op::FindText`; `select` `Op::Select`, which is `updateCaret` with two equal points and `updateSelection` otherwise; `locate` `Op::Locate`; `visible` `Op::Visible`. Anchors are the protocol's `Anchor`s, named by the lane's record so the held view keeps each while its resource lives. `Op::MoveBySentence`, `WaitForCaret`, `CompareSelection` and `ReadColours` stay Core's: they serve caret keys, selection speech and terminals, the hot path.
+`caret` is `Op::Caret`; `expand` `Op::ReadText` (its `movement` and `details`); `range` `Op::ReadRange`; `move` `Op::Move`; `find` `Op::FindText`; `select` `Op::Select`, which is `updateCaret` with two equal points and `updateSelection` otherwise; `locate` `Op::Locate`; `visible` `Op::Visible`. Anchors are the protocol's `Anchor`s, named by the lane's record so the held view keeps each while its resource lives. `Op::MoveBySentence`, `CompareSelection` and `ReadColours` stay Core's: they serve caret keys, selection speech and terminals, the hot path.
 
 ### Gaps, each Dickson's (CLAUDE.md item 4)
 

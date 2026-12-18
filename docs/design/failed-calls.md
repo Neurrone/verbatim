@@ -279,7 +279,6 @@ The sites in `verbatim-reader-windows/src/platform.rs` and `world.rs` are makers
 |---|---|---|
 | `execute.rs` 871 | a node count past `u32` | `Defect` (below) |
 | `execute.rs` 921 | a matcher's property missing from the read made for it | `Defect` (below) |
-| `execute/look.rs` 23 | the next step is not a `WaitForCaret` | `Defect` (below) |
 | `execute/text.rs` 164, 254 | a text read with no unit | `NoUnit` |
 | `execute/text.rs` 317 | a raw read of another step's kind | `Defect` (below) |
 | `execute/text.rs` 447 | a point of an earlier step that it did not keep | `Defect` if the batch's parse keeps a request from naming such a point, which the build shows with a test first; otherwise the request's fault, answered as malformed |

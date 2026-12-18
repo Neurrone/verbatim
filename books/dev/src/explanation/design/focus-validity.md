@@ -125,14 +125,11 @@ Its users, each matching how NVDA asks:
 
 ### The caret key's confirming read
 
-A caret key in an edit field or a terminal waits for its effect for up to its bound, 100 ms from the key's pass by default. A focus that counts as pending ends the wait and the key says nothing, as NVDA's caret scripts do. NVDA's wait pumps its MSAA events, so an MSAA focus counts only once its focused state is read. Verbatim matches that with a confirming read.
+A caret key in an edit field or a terminal waits for its effect for up to its bound, 100 ms from the key's send by default. The wait is NVDA's loop, run in Core ([holding caret keys](key-holding.md)): each pass drains Core's MSAA events, as NVDA's wait pumps them, so an MSAA focus counts only once the drain has judged it, as NVDA's does.
 
-The key's stage is derived from the request it has out, never stored: starting (its starting read), watching, confirming, a sentence move, and for a terminal its final read after the bound. Each path has a table saying what each arrival does in each stage:
-
-- A key, command or key Core sends withdraws the watch and a confirmation, and the key is silent.
-- A focus that counts withdraws the starting read (Backspace's excepted, which still says what it deletes), the watch, a confirmation and a sentence move, and the key is silent.
-- An unconfirmed MSAA focus raised before the bound withdraws the watch, and the key confirms it.
-- A focus raised at or after the bound, or one that does not count, changes nothing.
+- A key or command that joins ends the wait and the key says nothing; one that joins while a pass's read is out withdraws that read at once.
+- A focus waiting at a pass ends the wait, and the unit at the caret is said before the focus runs, as NVDA's script says it (`editableText.py` 165 to 179).
+- A desktop switch drained in a pass ends the wait, and nothing is said of the key.
 
 To confirm, Core asks the candidate's outpost for its facts alone, naming the candidate's window, while the key's starting point stays held. The facts are stored on the waiting candidate, so each is read at most once, and the key judges again: counts, silent; another unconfirmed focus, confirm it; neither, watch for the rest of the bound. A stored refusal also serves the candidate's own turn, which then asks nothing. A menu start behind the key is confirmed for its role. If the candidate's application hangs, the hang check stops the confirmation and the key ends silent; if its outpost ends, the candidate is stored as not there.
 

@@ -244,9 +244,9 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [The speech reducer](https://github.com/Neurrone/verbatim/blob/main/docs/design/speech-reducer.md).
 - **Starting point** — the text anchor a caret key's starting batch
   mints, held by the outpost, with the key's unit, word, line and
-  selection read beside it, which the key's watch compares the caret with.
-  verbatim-core, "The caret key on the event
-  queue".
+  selection read beside it, which each pass of the key's caret wait
+  compares the caret with.
+  [Holding caret keys](../explanation/design/key-holding.md).
 - **Ancestors Core already knows** — the committed focus's ancestors, sent with a focus request. The reader's walk reads up the ancestor chain until it reaches one of them.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Subject** — the object a step's operation acts on: a node a reader
@@ -301,11 +301,13 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Utterance** — the structured unit of speech (a sequence of spans
   plus source metadata) emitted by the reducer (D12).
   [verbatim-speech](crates/verbatim-speech.md).
-- **Watch** — the outpost's waiting request that looks for a caret key's
-  effect by comparing the application's caret with the key's starting
-  point until its bound: a batch whose first step is `WaitForCaret`.
-  Each comparison is a **check**; the batch's later reads run in the
-  poll that ends it.
+- **Caret pass** — one request of a caret key's wait, which Core runs as
+  NVDA's loop until the key's effect shows or its bound passes: the
+  outpost reads the caret and compares it with the key's starting point,
+  and answers once. Between passes Core drains its events and checks for
+  a waiting command or focus; a command that joins while a pass is out
+  withdraws it.
+  [Holding caret keys](../explanation/design/key-holding.md).
   verbatim-outpost-logic.
 - **Wedge** — an outpost that is alive but no longer answering
   (missed pongs, called stuck) or accumulating parked workers; the

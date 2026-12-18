@@ -431,7 +431,7 @@ interface read {
 
 ### Text
 
-A `read-text` request of steps over a node: `caret`, `expand`, `range`, `move`, `find`, `select`, `locate`, `visible`, mapped to `Caret`, `ReadText`, `ReadRange`, `Move`, `FindText`, `Select`, `Locate` and `Visible`. Points and anchors make a range a local value, so NVDA's `collapse`, `copy` and `setEndPoint` cost nothing. `select` is the one write, shown in the install dialog as "moves the caret in it". `MoveBySentence`, `WaitForCaret`, `CompareSelection` and `ReadColours` stay Core's, since they serve the hot path. Gaps, each a field or kind of an existing operation and so Dickson's (item 4): formatting on `ReadRange`, a case-insensitive `FindText` (NVDA's `find` defaults to case-insensitive, `textInfos/__init__.py` 582), and a comparison of two points that answers rather than skips.
+A `read-text` request of steps over a node: `caret`, `expand`, `range`, `move`, `find`, `select`, `locate`, `visible`, mapped to `Caret`, `ReadText`, `ReadRange`, `Move`, `FindText`, `Select`, `Locate` and `Visible`. Points and anchors make a range a local value, so NVDA's `collapse`, `copy` and `setEndPoint` cost nothing. `select` is the one write, shown in the install dialog as "moves the caret in it". `MoveBySentence`, `CompareSelection` and `ReadColours` stay Core's, since they serve the hot path. Gaps, each a field or kind of an existing operation and so Dickson's (item 4): formatting on `ReadRange`, a case-insensitive `FindText` (NVDA's `find` defaults to case-insensitive, `textInfos/__init__.py` 582), and a comparison of two points that answers rather than skips.
 
 ### What a long read does
 

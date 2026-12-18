@@ -162,10 +162,9 @@ tell, Core asks", which the protocol below carries.
   its `TextDetails`, the format attributes to read (a `FormatSet` of
   `FormatAttribute`s, one per attribute the theme switches), spelling
   and grammar errors, and links, which the outpost reads exactly; a read
-  that names none fetches nothing beyond the text. A `WaitForCaret`
-  carries the starting texts and the effect test's two parts
-  (`batch::EffectTest`), which `had_effect` judges against what a check
-  found (`Compared`). `SentenceMoved` is `MoveBySentence`'s result,
+  that names none fetches nothing beyond the text. A caret key's
+  wait carries the effect test's two parts (`steps::EffectTest`), and
+  `had_effect` judges them against what each pass found (`Compared`). `SentenceMoved` is `MoveBySentence`'s result,
   `SelectionDifference` `CompareSelection`'s, and `EditSelection` an edit
   control's selection offsets.
 
