@@ -79,7 +79,7 @@ The shell keeps no unsent keys: it sends the strokes Core names, with `SendInput
 
 At exit, once the hook is gone, the strokes still unsent are dropped, since they would reach the application after keys pressed since, but none is left down: Core names each key whose last unsent transition is a release, a held stroke counting as one, and the shell releases those Windows has down because a press of them reached the application first. Without this, Shift pressed before a held Down Arrow and released behind it would stay down in Windows after Verbatim exits, since the hook swallowed its release; and so would a key whose first press passed and whose auto-repeat was held, since the hook swallows a held press's release.
 
-If Core ends by a panic on any of its threads or a failed wait, its end gives Windows the unsent keys, every held stroke and deferred transition in order, in one `SendInput` before the process ends, so that a release deferred behind a held key is sent rather than lost (`docs/design/guardian.md`, section 2.2). A panic inside a change of the unsent keys leaves them torn, and then none is sent.
+If Core ends by a panic on any of its threads but the keyboard hook's, or by a failed wait, its end gives Windows the unsent keys, every held stroke and deferred transition in order, in one `SendInput` before the process ends, so that a release deferred behind a held key is sent rather than lost (`docs/design/guardian.md`, section 2.2). A panic inside a change of the unsent keys leaves them torn, and then none is sent.
 
 ## Costs
 
