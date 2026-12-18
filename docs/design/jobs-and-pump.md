@@ -596,6 +596,8 @@ The transport is inside the bound of about 1 to 2 ms to its 99th percentile, and
 5. Processor time per held key, from the same trace: Core 7.5 ms (its own thread 2.3, the rest mostly speech and audio), the outpost 9.1 ms (its worker 5.0).
 6. Core's lateness on its 10 ms caret sleeps, the step that took the sleep's due against the due, 1,274 sleeps: 0.0, 0.1, 0.4, 0.8, 3.6.
 
+Press to injection, from the hook's press to Core's shell handing the stroke to `SendInput`, over the 39 held presses of the one recorded run whose recording was kept: 0.1, 1.5, 3.7, 16.2, 16.2, the low end Delete and Backspace, sent at once, and the maximum the run's first key; against [holding caret keys](../../books/dev/src/explanation/design/key-holding.md)' "Costs" for Notepad, 1.5, 2.0, 9.0, 12.7, 44.8, taken on a debug build.
+
 ### The caret cases
 
 A wait a focus ended says the unit, as NVDA. NVDA's script reads the caret and says the unit at it unless a script waits (`editableText.py` 165 to 179, 189 to 192). Core's caret job returned silently before this design (`features/editable_text.rs` 152, the `?` on `send_key_then_ask`; `key-holding.md` 56). Under the port, "moved, no position" goes back to the feature, which reads the caret and says its unit unless a command waits; Backspace keeps NVDA's own helper (`editableText.py` 293). That silence had no parity entry: a difference built without a record, fixed by this design.
