@@ -1,0 +1,80 @@
+# The end-to-end agent's focus registration beside Verbatim in Notepad, 2026-12-18.
+# First: the wait of the agent's request thread at a caret request, from a wait trace of one notepad_caret run (cargo xtask trace waits, --blocked 'verbatim-agent.exe:*'), the stack where it waited and what readied it, a timer's expiry.
+# Then: a throwaway probe build (not kept) that held every top-level window's element before Verbatim's launch, or with VERBATIM_PROBE_NO_HOLD skipped it, NVDA not running, and logged each UI Automation request's calls with their times in ms. Its 'probe hold' lines and every request of 2 s or more are kept, with the counts of all requests.
+
+## The trace
+verbatim-agent.exe 11932 thread 2156 "" blocked 3002 ms, from 10:50:13.980218 to 10:50:16.983195, woken by ntoskrnl.exe 0 thread 0 "Idle Thread"
+  where it waited, in verbatim-agent.exe 11932:
+    ntoskrnl.exe!KeExpandKernelStackAndCalloutInternal
+    ntoskrnl.exe!EtwpTraceStackWalk
+    ntoskrnl.exe!EtwpStackTraceDispatcher
+    ntoskrnl.exe!EtwpLogContextSwapEvent
+    ntoskrnl.exe!EtwTraceContextSwap
+    ntoskrnl.exe!SwapContext
+    ntoskrnl.exe!KiSwapContext
+    ntoskrnl.exe!KiSwapThread
+    ntoskrnl.exe!KiCommitThreadWait
+    ntoskrnl.exe!KeWaitForSingleObject
+    ntoskrnl.exe!ObWaitForSingleObject
+    ntoskrnl.exe!NtWaitForSingleObject
+    ntoskrnl.exe!KiSystemServiceCopyEnd
+    ntdll.dll!NtWaitForSingleObject
+    kernelbase.dll!WaitForSingleObjectEx
+    uiautomationcore.dll!HrWaitForSingleObject
+    uiautomationcore.dll!ChannelBasedClientConnectionManager::CreateLowBoxChannelBasedClientConnection
+    uiautomationcore.dll!ChannelBasedClientConnectionManager::CreateChannelBasedConnection
+    uiautomationcore.dll!ProviderEntryPoint::GetUiaNode
+    uiautomationcore.dll!ProviderEntryPoint::GetNativeUiaNode
+    uiautomationcore.dll!UiaNodeFactory::CompleteNodeInfo
+    uiautomationcore.dll!UiaNodeFactory::FromPartialNodeInfo
+    uiautomationcore.dll!UiaNodeFactory::FromProviderEntryPoint
+    uiautomationcore.dll!EventManager::AddEventRecord
+    uiautomationcore.dll!ClientEventManager::RegisterHandler
+    uiautomationcore.dll!CUIAutomationBlockingCore::AddFocusChangedEventHandler
+    uiautomationcore.dll!BlockingCoreDispatcher::AddFocusChangedEventHandler
+    uiautomationcore.dll!CUIAutomation::AddFocusChangedEventHandler
+    verbatim-agent.exe!windows::Win32::UI::Accessibility::IUIAutomation::AddFocusChangedEventHandler<enum2$<core::option::Option<ref$<windows::Win32::UI::Accessibility::IUIAutomationCacheRequest> > >,ref$<windows::Win32::UI::Accessibility::IUIAutomationFocusChangedEventHandler> >
+    verbatim-agent.exe!verbatim_agent::focus::text::focused_text
+    verbatim-agent.exe!verbatim_agent::evidence::caret_offset::closure$0
+    verbatim-agent.exe!verbatim_agent::focus::through_uia<u32,verbatim_agent::evidence::caret_offset::closure_env$0>
+    verbatim-agent.exe!verbatim_agent::evidence::caret_offset
+    verbatim-agent.exe!verbatim_agent::server::state::state_request
+    verbatim-agent.exe!verbatim_agent::server::dispatch
+    verbatim-agent.exe!verbatim_agent::server::connection::handle_connection
+    verbatim-agent.exe!verbatim_agent::server::connection::serve::closure$0
+    verbatim-agent.exe!std::sys::backtrace::__rust_begin_short_backtrace<verbatim_agent::server::connection::serve::closure_env$0,tuple$<> >
+    verbatim-agent.exe!std::thread::lifecycle::spawn_unchecked::closure$1::closure$0<verbatim_agent::server::connection::serve::closure_env$0,tuple$<> >
+    verbatim-agent.exe!core::panic::unwind_safe::impl$25::call_once<tuple$<>,std::thread::lifecycle::spawn_unchecked::closure$1::closure_env$0<verbatim_agent::server::connection::serve::closure_env$0,tuple$<> > >
+    verbatim-agent.exe!std::panicking::catch_unwind::do_call<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked::closure$1::closure_env$0<verbatim_agent::server::connection::serve::closure_env$0,tuple$<> > >,tuple$<> >
+    verbatim-agent.exe!std::thread::lifecycle::JoinInner::join<bool>
+    verbatim-agent.exe!std::thread::lifecycle::spawn_unchecked::closure$1<verbatim_agent::server::connection::serve::closure_env$0,tuple$<> >
+    verbatim-agent.exe!core::ops::function::FnOnce::call_once<std::thread::lifecycle::spawn_unchecked::closure_env$1<verbatim_agent::server::connection::serve::closure_env$0,tuple$<> >,tuple$<> >
+    verbatim-agent.exe!std::sys::thread::windows::impl$0::new::thread_start
+    kernel32.dll!BaseThreadInitThunk
+    ntdll.dll!RtlUserThreadStart
+  where it was readied, in ntoskrnl.exe 0:
+    ntoskrnl.exe!EtwpTraceStackWalk
+    ntoskrnl.exe!EtwpLogKernelEvent
+    ntoskrnl.exe!EtwTraceReadyThread
+    ntoskrnl.exe!KiProcessThreadWaitList
+    ntoskrnl.exe!KiProcessExpiredTimerList
+    ntoskrnl.exe!KiTimerExpiration
+    ntoskrnl.exe!KiRetireDpcList
+    ntoskrnl.exe!KiIdleLoop
+
+## The probe, holds skipped: notepad_caret, 5 runs
+2026-12-18T13:08:59.031934Z  WARN verbatim_agent::probe: probe hold off
+2026-12-18T13:09:07.138317Z  WARN verbatim_agent::focus: probe calls request="CaretOffset" held=false total_ms="3023.6" calls=CoCreateInstance=0.1 AddFocusChangedEventHandler=3019.0 GetFocusedElement=1.0 GetCurrentPatternAs=0.1 RemoveFocusChangedEventHandler=1.3 AddAutomationEventHandler=0.6 AddAutomationEventHandler=0.4 read_caret=0.4 RemoveAutomationEventHandler=0.1 RemoveAutomationEventHandler=0.3
+2026-12-18T13:09:18.064040Z  WARN verbatim_agent::probe: probe hold off
+2026-12-18T13:09:34.071246Z  WARN verbatim_agent::probe: probe hold off
+2026-12-18T13:09:42.385886Z  WARN verbatim_agent::focus: probe calls request="CaretOffset" held=false total_ms="3037.1" calls=CoCreateInstance=2.0 AddFocusChangedEventHandler=3029.5 GetFocusedElement=1.2 GetCurrentPatternAs=0.2 RemoveFocusChangedEventHandler=1.6 AddAutomationEventHandler=0.8 AddAutomationEventHandler=0.5 read_caret=0.5 RemoveAutomationEventHandler=0.2 RemoveAutomationEventHandler=0.3
+2026-12-18T13:09:53.214164Z  WARN verbatim_agent::probe: probe hold off
+2026-12-18T13:10:01.476629Z  WARN verbatim_agent::focus: probe calls request="CaretOffset" held=false total_ms="3033.9" calls=CoCreateInstance=0.4 AddFocusChangedEventHandler=3028.3 GetFocusedElement=1.1 GetCurrentPatternAs=0.1 RemoveFocusChangedEventHandler=1.6 AddAutomationEventHandler=0.7 AddAutomationEventHandler=0.5 read_caret=0.5 RemoveAutomationEventHandler=0.1 RemoveAutomationEventHandler=0.3
+2026-12-18T13:10:04.553641Z  WARN verbatim_agent::focus: probe calls request="CaretOffset" held=false total_ms="3031.6" calls=CoCreateInstance=0.1 AddFocusChangedEventHandler=3026.3 GetFocusedElement=1.0 GetCurrentPatternAs=0.1 RemoveFocusChangedEventHandler=1.3 AddAutomationEventHandler=0.9 AddAutomationEventHandler=0.7 read_caret=0.5 RemoveAutomationEventHandler=0.2 RemoveAutomationEventHandler=0.3
+2026-12-18T13:10:15.429785Z  WARN verbatim_agent::probe: probe hold off
+# All requests: 25 in 5 runs.
+
+## The probe, every top-level window held
+# notepad_caret, its first run: 1 runs, 5 requests, 0 of 2 s or more
+# notepad_caret, the other runs: 19 runs, 95 requests, 0 of 2 s or more
+# dialog_in_notepad: 20 runs, 80 requests, 0 of 2 s or more

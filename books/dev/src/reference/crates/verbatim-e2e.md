@@ -73,7 +73,10 @@ scenario, recorded or not, and recording changes nothing else:
    launched as its guardian, `verbatim-guardian.exe`; its Core counts as one
    of the children that must exit with code 0 before it does, and it
    logs at `input_output`.
-2. Sweeps what an earlier run left: Windows 11 Notepad's harness tabs are
+2. Refuses a run of Verbatim while NVDA runs in the agent's session
+   (`NvdaRunning`), before anything else touches the desktop; a run
+   against NVDA, comparing or recording, is not refused.
+   Sweeps what an earlier run left: Windows 11 Notepad's harness tabs are
    closed as tabs first (a Notepad ended by its handle keeps its tabs for
    its next session, without their documents), then every process the
    agent launched that still runs is ended by its own handle and waited
@@ -751,7 +754,8 @@ what its file says. `find` looks one up by name.
   - Processes: `launch_process`, `launch_with_stdin`,
     `launch_minimized_with_stdin` and `write_stdin`,
     `launch_verbatim` (with the foreign terminals named for Verbatim to
-    ignore), `launch_minimized`, `launch_without_foreground_right`,
+    ignore, and, on the connection's first, the scenario's windows held
+    first), `launch_minimized`, `launch_without_foreground_right`,
     `launch_console`, each returning a `Launched` (the pid, and whether
     Windows let the agent allow it the foreground); `kill_process`,
     `end_launched`, `child_processes`, `job_exits`, `wait_for_exit`,
@@ -772,7 +776,7 @@ what its file says. `find` looks one up by name.
     `Scenario::record_runner_load`).
   - Accessibility reads: `focused_element`, `focus_by_automation_id`,
     `name_by_automation_id`, `controlled_items`,
-    `key_toggled`, `screen_reader_flag`, `local_clock`,
+    `key_toggled`, `screen_reader_flag`, `nvda_running`, `local_clock`,
     `wait_for_job_process`, `edit_character_position`,
     `uia_character_position`, `switcher_items`, `caret_offset`,
     `focus_named`.
