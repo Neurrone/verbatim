@@ -160,7 +160,7 @@ enum ChildFacts {
   - with an unassigned outpost `Up`, the oldest is taken in one transition: its child's peer becomes `Outpost(run)`, `assign` consumes its `UnassignedOutpost` and Core writes `Assign` and then the waiting requests; the program's `Opening` child is dropped unlaunched;
   - with none, the child moves to `Starting { launch: Pending(Assigned) }` with `Launch(generation, Outpost)`; at `Launched` Core writes `Assign` and then the first `Ping`;
   - `Unopened` is the `Gone` path (change 8).
-- Unassigned outposts: one rule, run at the end of every step, launches one while fewer than two children of `pool` are `Starting`, `Up` or `Ending`, `Peers.unassigned: Serving` is `Served`, and Verbatim's own outpost is `Up` (design.md 428's start). One that ends before it is taken moves `Peers.unassigned` to `WaitingOut` with the doubling backoff; the rule refills at its due. One taken leaves the pool at once, and the rule replaces it in the same step. They are probed by ordinary liveness.
+- Unassigned outposts: one rule, run at the end of every step, launches one while fewer than two children of `pool` are `Starting`, `Up` or `Ending`, `Peers.pool: Serving` is `Served`, and Verbatim's own outpost is `Up` (design.md 428's start). One that ends before it is taken moves `Peers.pool` to `WaitingOut` with the doubling backoff; the rule refills at its due. One taken leaves the pool at once, and the rule replaces it in the same step. They are probed by ordinary liveness.
 - Verbatim's own outpost is run at start beside the listener (`verbatim-app/src/main.rs` 328 to 336, "a cold outpost races a real keypress sent right after Verbatim's menu opens").
 - Readiness (design.md, "Core") is five facts: the keyboard hook installed, the listener's registration `Barrier` answered `Idle` (change 4), the first focus committed, Verbatim's own outpost `Up`, two unassigned outposts `Up`. Since links move out of turn, it is checked at the end of every step from all of them, as `tell_stack` is (`Shared::write` in `reducer/calls.rs` and `Shared::tell_stack` in `reducer.rs`), and announced once. The harness's idle report counts Core's `Starting` and `Ending` children.
 
@@ -232,7 +232,7 @@ What the desktop follow did, and what does it now:
 
 - The integrity level: read by `Open` and held once, in the program's record in `Peers`, written at each `Opened` and dropped with the record when the program is gone, so it outlives its outpost's end and run again: Windows drops a key Core sends by the program's level, not by whether its outpost is up, and a view that stopped holding as an outpost ended let keys typed next pass a key held there (Claude, 2026-12-18). The hook view's integrity part is derived at the end of every step from the foreground object and the record of the program serving its window (for a console, its host), against Core's own level, read once at Core's start (`Reducer::hook_view`). With no level, nothing is held. The commit's foreground steps ask their read of the program serving the window in front, which opens its outpost before the foreground object is written. The foreground object takes the place of the planned `Foreground { window, owner, kind }` and its `InFront` (`docs/porting/state.md`, "Core: records outside `Application`").
 - The ignored processes: Core's shell reads `VERBATIM_IGNORE_PIDS` at start and holds each (`IgnoredProcesses::hold`), gives the ids to every listener on `--ignore-pids`, and steps `Unopened` for one at `Open`. The listener drops their events and `Process` messages, and any event whose `AcceptanceFacts.root.process` is ignored (`verbatim-core/src/focus/execute.rs` 393 to 396). Core's reducer never holds the list.
-- The program's key: `Assignment.program`, checked by `Open`. Children and `Serving` are keyed by the `ProcessRun` (change 19).
+- The program's key: `Assignment.program`, checked by `Open`. Children and a program's record in `Peers` are keyed by the `ProcessRun` (change 19).
 
 ### Change 6: exit codes as the one end report
 
@@ -483,7 +483,7 @@ enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: 
 | `Assign` written | Core's reducer (`AssignedOutpost`) | `UnassignedOutpost::assign` | the reducer |
 | `Assign` taken | the outpost's reducer | its decoder | the outpost |
 | Why a child ended | the child, as its exit code | the child; `TerminateJobObject` | Core's shell thread, parsed once into `ChildEnd` |
-| The unassigned outposts | Core's reducer: children of peer `UnassignedOutpost`, and `Peers.unassigned: Serving` | the reducer | the reducer; readiness |
+| The unassigned outposts | Core's reducer: children of peer `UnassignedOutpost`, and `Peers.pool: Serving` | the reducer | the reducer; readiness |
 | The ignored processes | Core's shell | its start | `Open`; the listener, from its launch line |
 | A program's start, exit and its windows' destruction | the listener | its thread-pool waits and hooks | Core, in order on one pipe |
 | Which programs Core's shell watches | Core: the `Run` records it holds | the `Started` job, by `Effect::Watch` | Core's shell |
