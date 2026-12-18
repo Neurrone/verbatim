@@ -414,25 +414,12 @@ fn a_pass_compares_with_the_held_selections_ends() {
         baseline: start.held.clone(),
         end,
     };
-    reader.script().set_end(
-        el("rdocument_8_8"),
-        Endpoint::End,
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("caret_start")),
-    );
-    reader.script().set_end(
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        el("rdocument_8_8"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("caret_end")),
-    );
-    // The selection held is empty, so its ends lie at one place.
+    // The selection held is empty, so its ends are the caret, held as it
+    // was read: the comparison is the one call.
     reader.script().compare(
-        el("caret_start"),
+        el("rdocument_8_8"),
         Endpoint::Start,
-        el("caret_end"),
+        el("rdocument_8_8"),
         Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
@@ -448,4 +435,103 @@ fn a_pass_compares_with_the_held_selections_ends() {
     };
     let outcomes = reader.ask(vec![compared(gone, end(SelectionEdge::End))]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
+}
+
+/// A caret pass after a key, its caret read and the selection's two ends
+/// compared with the baseline the read before the key held, is one call
+/// into the application, its remote program: the baseline's ends were
+/// held as that read found them, so no call makes them again
+/// (`docs/design/jobs-and-pump.md`, the costing).
+#[test]
+fn a_caret_pass_is_one_call_into_the_application() {
+    use verbatim_protocol::peer::Time;
+    use verbatim_protocol::peer::batch::Order;
+    use verbatim_windows_calls::api::program::{
+        CaretAnswer, Of, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepAnswer, StepRead,
+    };
+    use verbatim_windows_calls::utf16::Utf16;
+    // A caret read's step and its registers: an empty selection, its caret
+    // three characters in.
+    let caret_step = || StepAnswer {
+        ran: None,
+        read: StepRead::Caret(CaretAnswer {
+            has: Ok(true),
+            range: Ok(Some(el("selection"))),
+            caret: Ok(Some(el("caret"))),
+            empty: Ok(true),
+            end: Ok(None),
+            from_top: Err(ProgramFailure::MissingResult(9)),
+            before: Some(Ok(Some(Utf16::from("one")))),
+        }),
+    };
+    let mut shapes = Shapes::new();
+    let read = Shape::Caret { char_offset: true };
+    shapes.push(read).expect("a step with no point");
+    let mut reader = Reader::running_programs();
+    let script = reader.script();
+    focuses_document(script, true, &[]);
+    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
+    script.now(Time(5));
+    let answer = ProgramAnswer {
+        text: Ok(true),
+        steps: vec![caret_step()],
+    };
+    script.ran((el("document"), Vec::new()), &shapes, &Ok(answer));
+    let first = Subject::earlier(Earlier::fixture(StepPlace(0), None));
+    let outcomes = reader.ask(vec![focus(), caret(first)]);
+    let [
+        StepOutcome::Done(Done::Read(focused)),
+        StepOutcome::Done(Done::Caret(start)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    let compare = |of, end| {
+        Op::ComparePoints(BatchStep::boxed(ComparePoints {
+            subject: element(&focused.node),
+            point: Point::Of(StepPlace(0), of),
+            than: Point::Baseline {
+                baseline: start.held.clone(),
+                end,
+            },
+        }))
+    };
+    let pass = vec![
+        caret(element(&focused.node)),
+        compare(PointOf::SelectionStart, SelectionEdge::Start),
+        compare(PointOf::SelectionEnd, SelectionEdge::End),
+    ];
+    for (index, of) in [(0, Of::SelectionStart), (1, Of::SelectionEnd)] {
+        let compared = Shape::ComparePoints {
+            point: Spot::Step(0, of),
+            than: Spot::Imported(index),
+        };
+        shapes.push(compared).expect("a step of points read and imported");
+    }
+    let compared = || StepAnswer {
+        ran: None,
+        read: StepRead::ComparePoints(Ok(0)),
+    };
+    let answer = ProgramAnswer {
+        text: Ok(true),
+        steps: vec![caret_step(), compared(), compared()],
+    };
+    let script = reader.script();
+    script.now(Time(6));
+    // The baseline's two ends, each the caret of its empty selection.
+    let imported = vec![el("caret"), el("caret")];
+    script.ran((el("document"), imported), &shapes, &Ok(answer));
+    let outcomes = reader.ask(pass);
+    assert!(reader.script().done(), "{:?}", reader.worker.platform);
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [
+                StepOutcome::Done(Done::Caret(_)),
+                StepOutcome::Done(Done::ComparePoints(Order::Same)),
+                StepOutcome::Done(Done::ComparePoints(Order::Same)),
+            ]
+        ),
+        "{outcomes:?}"
+    );
 }

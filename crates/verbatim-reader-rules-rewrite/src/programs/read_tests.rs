@@ -55,8 +55,8 @@ fn a_caret_is_read_with_its_selections_end_only_when_not_empty() {
         panic!("an empty selection is a caret");
     };
     assert_eq!(
-        (empty.range, empty.caret, empty.char_offset, empty.ends),
-        (el("selection"), el("caret"), Some(3), None)
+        (empty.caret, empty.char_offset, empty.ends),
+        (el("caret"), Some(3), None)
     );
     let Ok(Raw::Caret(Some(selected))) = read(StepRead::Caret(caret(false))) else {
         panic!("a selection is a caret");

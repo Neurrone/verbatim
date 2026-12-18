@@ -9,7 +9,7 @@ use verbatim_windows_calls::api::uia::Endpoint;
 use verbatim_model::{TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{
     Done, Missing, Op, Order, Point, PointOf, RangeText, ReaderCaretAt, ReaderChunk, ReaderChunks,
-    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, SelectionEdge, StepOutcome, StepRefusal,
+    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepRefusal,
     Through,
 };
 use verbatim_protocol::peer::{Id, ReaderRef, Time};
@@ -77,8 +77,6 @@ pub enum Raw<R> {
 /// What a `Caret` read of a selection.
 #[derive(Debug)]
 pub struct CaretRead<R> {
-    /// The selection.
-    pub range: R,
     /// The caret, its start.
     pub caret: R,
     /// How many characters lie before the caret, when asked.
@@ -384,7 +382,6 @@ impl<P: Apis> Segment<'_, P> {
             ends = Some((text.at(&selected.range, Endpoint::End)?, at_text_start));
         }
         Ok(Some(CaretRead {
-            range: selected.range,
             caret: selected.caret,
             char_offset,
             ends,
@@ -401,7 +398,10 @@ impl<P: Apis> Segment<'_, P> {
         let (caret, caret_ref) = self.anchor(window.clone(), place(read.caret.clone()));
         let mut ids = (caret, caret);
         let mut selection = None;
+        // The selection's ends, the caret alone when it is empty.
+        let mut ends = (read.caret.clone(), read.caret.clone());
         if let Some((end, at_text_start)) = read.ends {
+            ends.1 = end.clone();
             let (start_id, start) = self.anchor(window.clone(), place(read.caret));
             let (end_id, end) = self.anchor(window.clone(), place(end));
             ids = (start_id, end_id);
@@ -417,7 +417,8 @@ impl<P: Apis> Segment<'_, P> {
             (PointOf::SelectionStart, ids.0),
             (PointOf::SelectionEnd, ids.1),
         ];
-        let (_, held) = self.anchor(window, Held::Selection(read.range));
+        let (start, end) = ends;
+        let (_, held) = self.anchor(window, Held::Selection { start, end });
         ReaderCaretAt {
             caret: caret_ref,
             selection,
@@ -491,13 +492,10 @@ impl<P: Apis> Segment<'_, P> {
             Point::Held { anchor, offset } => {
                 (anchor.id(), usize::try_from(*offset).unwrap_or(usize::MAX))
             }
+            // The baseline's ends were made as its caret was read, so a
+            // later read takes them by no call.
             Point::Baseline { baseline, end } => {
-                let range = self.arena.selection(baseline.id()).map_err(missed)?;
-                let end = match end {
-                    SelectionEdge::Start => Endpoint::Start,
-                    SelectionEdge::End => Endpoint::End,
-                };
-                return Ok(text_of(platform, node)?.at(&range, end)?);
+                return self.arena.selection(baseline.id(), *end).map_err(missed);
             }
             Point::Of(step, of) => {
                 let mut points = self.earlier(*step)?.points.iter();

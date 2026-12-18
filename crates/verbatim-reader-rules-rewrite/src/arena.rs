@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
+use verbatim_protocol::peer::batch::SelectionEdge;
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
 
 use crate::crew::WorkerId;
@@ -179,8 +180,10 @@ pub(crate) enum Held<P: Apis> {
     Object(HeldObject<P>),
     /// The start of a text that was read.
     Point { at: P::Range, text: String },
-    /// A selection.
-    Selection(P::Range),
+    /// A selection, as its two ends, each a collapsed range made as the
+    /// caret was read, so that a later read compares with them by no call
+    /// of the application's (`docs/design/jobs-and-pump.md`, the costing).
+    Selection { start: P::Range, end: P::Range },
     /// A paused walk of a subtree.
     Walk(Box<SubtreeWalk<P>>),
 }
@@ -275,7 +278,7 @@ impl<P: Apis> Arena<P> {
     ) -> Result<HeldObject<P>, NotHeld> {
         match self.held.get(&id) {
             Some(Held::Object(object)) => Ok(object.clone()),
-            Some(Held::Point { .. } | Held::Selection(_) | Held::Walk(_)) => {
+            Some(Held::Point { .. } | Held::Selection { .. } | Held::Walk(_)) => {
                 Err(wrong_kind(id, "an object"))
             }
             None => {
@@ -301,10 +304,13 @@ impl<P: Apis> Arena<P> {
         }
     }
 
-    /// The selection an id names.
-    pub(crate) fn selection(&self, id: Id) -> Result<P::Range, NotHeld> {
+    /// An end of the selection an id names.
+    pub(crate) fn selection(&self, id: Id, edge: SelectionEdge) -> Result<P::Range, NotHeld> {
         match self.held.get(&id) {
-            Some(Held::Selection(range)) => Ok(range.clone()),
+            Some(Held::Selection { start, end }) => Ok(match edge {
+                SelectionEdge::Start => start.clone(),
+                SelectionEdge::End => end.clone(),
+            }),
             Some(Held::Object(_) | Held::Point { .. } | Held::Walk(_)) => {
                 Err(wrong_kind(id, "a selection"))
             }
@@ -316,7 +322,7 @@ impl<P: Apis> Arena<P> {
     pub(crate) fn point(&self, id: Id) -> Result<(P::Range, String), NotHeld> {
         match self.held.get(&id) {
             Some(Held::Point { at, text }) => Ok((at.clone(), text.clone())),
-            Some(Held::Object(_) | Held::Selection(_) | Held::Walk(_)) => {
+            Some(Held::Object(_) | Held::Selection { .. } | Held::Walk(_)) => {
                 Err(wrong_kind(id, "a text point"))
             }
             None => Err(NotHeld::Released),
@@ -327,7 +333,7 @@ impl<P: Apis> Arena<P> {
     pub(crate) fn take_walk(&mut self, id: Id) -> Result<Box<SubtreeWalk<P>>, NotHeld> {
         match self.held.remove(&id) {
             Some(Held::Walk(walk)) => Ok(walk),
-            Some(held @ (Held::Object(_) | Held::Point { .. } | Held::Selection(_))) => {
+            Some(held @ (Held::Object(_) | Held::Point { .. } | Held::Selection { .. })) => {
                 self.held.insert(id, held);
                 Err(wrong_kind(id, "a paused walk"))
             }

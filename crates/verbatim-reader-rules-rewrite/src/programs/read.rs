@@ -112,7 +112,8 @@ pub fn raw<A: Apis>(
 fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
     let CaretAnswer {
         has,
-        range: selection,
+        // The selection is kept by its ends, the caret and `end`.
+        range: _,
         caret,
         empty,
         end,
@@ -129,7 +130,6 @@ fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
         Some((range(end)?, at_start))
     };
     Ok(Some(CaretRead {
-        range: range(selection)?,
         caret: range(caret)?,
         char_offset: counted(before)?,
         ends,
