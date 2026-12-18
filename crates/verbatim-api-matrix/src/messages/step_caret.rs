@@ -51,6 +51,8 @@ fn gone() {
 fn hang() {
     let (held, outcome) = held(caret);
     assert_eq!(held, "EM_GETSEL");
+    // The step's character offset reads the text after `EM_GETSEL`, and
+    // that read is refused, which stops the run there.
     assert!(
         outcome.is_none(),
         "the run stops at the held step: {outcome:?}"
