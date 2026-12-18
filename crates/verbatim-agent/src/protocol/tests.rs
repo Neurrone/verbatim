@@ -29,19 +29,46 @@ fn requests_and_frames_round_trip() {
         },
     };
 
+    let launch_verbatim = RequestEnvelope {
+        id: 8,
+        request: Request::LaunchVerbatim {
+            command: r"C:\Verbatim\verbatim.exe".to_owned(),
+            args: vec!["--record".to_owned(), r"C:\Verbatim\recording".to_owned()],
+            working_dir: Some(r"C:\Verbatim".to_owned()),
+            env: vec![("RUST_LOG".to_owned(), "info".to_owned())],
+            stderr_to: Some(r"C:\Verbatim\stderr-e2e.log".to_owned()),
+        },
+    };
+    let nvda_running = RequestEnvelope {
+        id: 9,
+        request: Request::NvdaRunning,
+    };
+    let nvda_answer = Frame::Reply {
+        to: 9,
+        payload: ReplyPayload::NvdaRunning { running: true },
+    };
+
     let mut buffer = Vec::new();
-    write_message(&mut buffer, &request).expect("writes");
-    write_message(&mut buffer, &frame).expect("writes");
+    for request in [&request, &launch_verbatim, &nvda_running] {
+        write_message(&mut buffer, request).expect("writes");
+    }
+    for frame in [&frame, &nvda_answer] {
+        write_message(&mut buffer, frame).expect("writes");
+    }
 
     let mut reader = buffer.as_slice();
-    let read_request: RequestEnvelope = read_message(&mut reader)
-        .expect("reads")
-        .expect("not end of stream");
-    let read_frame: Frame = read_message(&mut reader)
-        .expect("reads")
-        .expect("not end of stream");
-    assert_eq!(read_request, request);
-    assert_eq!(read_frame, frame);
+    for request in [&request, &launch_verbatim, &nvda_running] {
+        let read_request: RequestEnvelope = read_message(&mut reader)
+            .expect("reads")
+            .expect("not end of stream");
+        assert_eq!(&read_request, request);
+    }
+    for frame in [&frame, &nvda_answer] {
+        let read_frame: Frame = read_message(&mut reader)
+            .expect("reads")
+            .expect("not end of stream");
+        assert_eq!(&read_frame, frame);
+    }
 }
 
 /// A `LaunchProcess` request written by an older client that predates

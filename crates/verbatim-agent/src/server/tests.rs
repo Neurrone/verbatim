@@ -227,6 +227,76 @@ fn launch_kill_wait_lifecycle_over_the_wire() {
     );
 }
 
+/// A Verbatim launch is refused on a connection that recorded no windows,
+/// and once it has, launches the program, telling it the pids it answers
+/// as ignored.
+#[test]
+fn launch_verbatim_over_the_wire() {
+    let _launching = crate::process::LAUNCHING
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let folder = verbatim_test_temp::TempFolder::new("agent-launch-verbatim");
+    let stderr = folder.path().join("stderr.log");
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-v");
+    let mut client = TestClient::connect(addr);
+    client.hello();
+    // The child writes the pids it was told to ignore and exits.
+    let launch = || Request::LaunchVerbatim {
+        command: "powershell".to_owned(),
+        args: vec![
+            "-NoProfile".to_owned(),
+            "-Command".to_owned(),
+            format!("[Console]::Error.Write($env:{IGNORE_PIDS_ENV})"),
+        ],
+        working_dir: None,
+        env: vec![],
+        stderr_to: Some(stderr.to_string_lossy().into_owned()),
+    };
+
+    let refused = client.request(launch());
+    let Frame::Error { to: 2, message } = &refused else {
+        panic!("expected the launch refused, got {refused:?}");
+    };
+    assert!(
+        message.starts_with("Verbatim was not launched:"),
+        "{message}"
+    );
+
+    let recorded = client.request(Request::RecordWindows);
+    assert!(
+        matches!(
+            recorded,
+            Frame::Reply {
+                payload: ReplyPayload::WindowsRecorded { .. },
+                ..
+            }
+        ),
+        "{recorded:?}"
+    );
+    let launched = client.request(launch());
+    let Frame::Reply {
+        to: 4,
+        payload: ReplyPayload::Launched { pid, ignored, .. },
+    } = launched
+    else {
+        panic!("expected a Launched reply, got {launched:?}");
+    };
+    let exited = client.request(Request::WaitForExit {
+        pid,
+        timeout_us: 30_000_000,
+    });
+    assert_eq!(
+        exited,
+        Frame::Reply {
+            to: 5,
+            payload: ReplyPayload::ProcessStatus(ProcessState::Exited { exit_code: Some(0) }),
+        }
+    );
+    let named = std::fs::read_to_string(&stderr).expect("the child wrote its ignored pids");
+    let ignored: Vec<String> = ignored.iter().map(u32::to_string).collect();
+    assert_eq!(named, ignored.join(","));
+}
+
 #[test]
 fn session_info_over_the_wire() {
     let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-d");
