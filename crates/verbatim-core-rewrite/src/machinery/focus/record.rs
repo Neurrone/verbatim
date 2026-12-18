@@ -518,19 +518,19 @@ impl Focus {
     }
 
     /// The API a dump walks the committed focus's top-level window through:
-    /// that of the ancestry's outermost entry read in the top-level window,
-    /// else the focus's own, each one a walk reads, as Core read them.
-    /// `None` with no focus, or an ancestry of plain windows alone.
+    /// that of the outermost ancestor in the top-level window, else the
+    /// focus's, or its nearest ancestor's when the focus is a plain window.
+    /// Only entries a walk reads count, each by the API Core read it
+    /// through. `None` with no focus, or an ancestry of plain windows alone.
     pub(in crate::machinery) fn top_level_api(&self) -> Option<TopLevelApi> {
         let ancestry = self.ancestry()?;
         let top = ancestry.focus().window.top_level;
         let walked =
             |entry: &AncestryEntry| Some((TopLevelApi::of(entry.api)?, entry.window.handle));
         let mut entries = ancestry.entries().filter_map(walked);
-        let focus = entries.next();
+        let first = entries.next();
         let outermost = entries.filter(|(_, handle)| *handle == top).last();
-        let in_top = focus.filter(|(_, handle)| *handle == top);
-        outermost.or(in_top).or(focus).map(|(api, _)| api)
+        outermost.or(first).map(|(api, _)| api)
     }
 
     /// The committed focus, as the control plane's focus report shows it,
@@ -626,7 +626,7 @@ impl<N> Ancestry<N> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::peer::fixtures;
+    use verbatim_protocol::peer::{NodeApi, fixtures};
 
     use super::{Focus, Reach};
     use crate::machinery::focus::fixture_commit;
@@ -636,13 +636,15 @@ mod tests {
     /// "Kept facts").
     #[test]
     fn a_commit_refuses_an_ancestry_held_before_the_last_commit() {
+        let one =
+            |focus: &Focus| fixture_commit(focus, (NodeApi::Uia, fixtures::window(1)), Vec::new());
         let mut focus = Focus::default();
-        let stale = fixture_commit(&focus, fixtures::window(1));
-        let first = fixture_commit(&focus, fixtures::window(1));
+        let stale = one(&focus);
+        let first = one(&focus);
         let next = focus.next(&first).expect("its ancestry is the one held");
         let _lent = focus.commit(next, first, Reach::Unfound);
         assert!(focus.next(&stale).is_none());
-        let fresh = fixture_commit(&focus, fixtures::window(1));
+        let fresh = one(&focus);
         assert!(focus.next(&fresh).is_some());
     }
 }

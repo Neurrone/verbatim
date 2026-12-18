@@ -42,14 +42,44 @@ fn focus_in(rig: &mut Rig, window: NodeWindow) {
     rig.change(commit).nothing();
 }
 
+/// The application's window 3, under its top-level window 2.
+fn child_window() -> NodeWindow {
+    let mut window = fixtures::window(3);
+    window.top_level = WindowHandle::of::<2>();
+    window
+}
+
 /// A rig whose focus is in the application's window 3, under its top-level
 /// window 2.
 fn focused() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
-    let mut window = fixtures::window(3);
-    window.top_level = WindowHandle::of::<2>();
-    focus_in(&mut rig, window);
+    focus_in(&mut rig, child_window());
     rig
+}
+
+/// A rig whose committed focus is `focus` and its ancestors `ancestors`,
+/// nearest first, each read through its API in its window.
+fn focused_under(focus: (NodeApi, NodeWindow), ancestors: Vec<(NodeApi, NodeWindow)>) -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    let commit = move |core: &mut crate::Core| core.commit_ancestry_fixture(focus, ancestors);
+    rig.change(commit).nothing();
+    rig
+}
+
+/// The desktop's window 1, a plain window.
+fn desktop() -> NodeWindow {
+    let mut window = fixtures::window(1);
+    window.process = ServedBy::Plain;
+    window
+}
+
+/// Where a tree dump's walk starts: the API and the window.
+fn walk_start(rig: &mut Rig) -> String {
+    let (input, _replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let descended = rig.descended.as_deref().expect("a walk");
+    let start = descended.strip_prefix("Raw { start: ").expect("a start");
+    start.split(", ").next().expect("a start").to_owned()
 }
 
 /// The application's dump node `number`, named after it, a button.
@@ -336,6 +366,43 @@ fn a_tree_dump_walks_an_msaa_focus_window_through_msaa() {
         outline(answered(&replies, &did)),
         Ok(("Msaa n1".to_owned(), DumpEnd::Whole))
     );
+}
+
+/// The dump walks the top-level window through the API of the outermost
+/// ancestor in it, not the focus's: here a UI Automation focus in a child
+/// window, under a UI Automation ancestor and then an MSAA one in the
+/// top-level window, under the desktop's plain window.
+#[test]
+fn a_tree_dump_walks_through_the_outermost_ancestor_in_the_top_level_window() {
+    let top = fixtures::window(2);
+    let ancestors = vec![
+        (NodeApi::Uia, top.clone()),
+        (NodeApi::Msaa, top),
+        (NodeApi::Window, desktop()),
+    ];
+    let mut rig = focused_under((NodeApi::Uia, child_window()), ancestors);
+    assert_eq!(walk_start(&mut rig), "MsaaWindow(WindowHandle(2))");
+}
+
+/// A focus in the top-level window with no ancestor there is walked
+/// through its own API, not that of an ancestor outside the window: here
+/// an MSAA focus under the desktop's UI Automation root.
+#[test]
+fn a_tree_dump_walks_a_focus_in_the_top_level_window_through_its_own_api() {
+    let root = (NodeApi::Uia, fixtures::window(1));
+    let mut rig = focused_under((NodeApi::Msaa, fixtures::window(2)), vec![root]);
+    assert_eq!(walk_start(&mut rig), "MsaaWindow(WindowHandle(2))");
+}
+
+/// An ancestry of plain windows alone has no tree a walk reads: the dump
+/// answers at once that it has no program to ask.
+#[test]
+fn a_tree_dump_of_plain_windows_alone_has_no_program() {
+    let ancestors = vec![(NodeApi::Window, fixtures::window(2))];
+    let mut rig = focused_under((NodeApi::Window, child_window()), ancestors);
+    let (input, replies) = dump_tree(false);
+    let did = rig.step(input);
+    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoProgram));
 }
 
 /// A walk that stopped whole before the tree's end says why: at a node it

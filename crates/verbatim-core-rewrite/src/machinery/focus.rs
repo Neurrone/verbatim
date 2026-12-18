@@ -356,7 +356,7 @@ impl crate::Core {
     #[cfg(any(test, feature = "sim"))]
     #[expect(clippy::expect_used, reason = "every property is answered")]
     pub fn commit_focus_fixture(&mut self, reach: Option<(NodeRef, Ticket)>, window: NodeWindow) {
-        let commit = fixture_commit(&self.focus, window);
+        let commit = fixture_commit(&self.focus, (NodeApi::Uia, window), Vec::new());
         let reach = match reach {
             Some((node, watch)) => Reach::Watched {
                 node,
@@ -370,34 +370,66 @@ impl crate::Core {
         // A fixture's commit drops no stale speech: no job's speech awaits it.
         let _expired = self.commit(next, commit, reach);
     }
+
+    /// Commits, for a test, a focus no reader read and its ancestors, nearest
+    /// first, each read through the API and in the window given, with no
+    /// identity and nothing read; the focus is not found.
+    ///
+    /// # Panics
+    ///
+    /// Never: every property is answered.
+    #[cfg(any(test, feature = "sim"))]
+    #[expect(clippy::expect_used, reason = "every property is answered")]
+    pub fn commit_ancestry_fixture(
+        &mut self,
+        focus: (NodeApi, NodeWindow),
+        ancestors: Vec<(NodeApi, NodeWindow)>,
+    ) {
+        let commit = fixture_commit(&self.focus, focus, ancestors);
+        let next = self.focus.next(&commit);
+        let next = next.expect("the ancestry it was given is the one held, in this step");
+        // A fixture's commit drops no stale speech: no job's speech awaits it.
+        let _expired = self.commit(next, commit, Reach::Unfound);
+    }
 }
 
-/// A commit no reader read, of the ancestry `focus` holds now: one entry in
-/// `window`, with no identity and nothing read.
+/// A commit no reader read, of the ancestry `focus` holds now: the focus
+/// `focused` and its ancestors `ancestors`, nearest first, each of its API in
+/// its window, with no identity and nothing read.
 #[cfg(any(test, feature = "sim"))]
 #[expect(clippy::expect_used, reason = "every property is answered")]
-fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
-    let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyRead {
-        id: *id,
-        value: Ok(None),
-    });
-    let read = ControlRead::parse(PropertyReads(nothing.collect()));
-    let read = read.expect("every property answered");
-    let (read, placed, class) = read.split(None);
-    // Core holds no program's name, and no listener told this window's: it
-    // names none.
-    let app = AppName::NotRead;
-    let unnamed = Unnamed {
-        api: NodeApi::Uia,
-        identity: None,
-        window,
-        read,
-        placed,
-        class,
+fn fixture_commit(
+    focus: &Focus,
+    focused: (NodeApi, NodeWindow),
+    ancestors: Vec<(NodeApi, NodeWindow)>,
+) -> Commit {
+    let entry = |(api, window): (NodeApi, NodeWindow)| {
+        let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyRead {
+            id: *id,
+            value: Ok(None),
+        });
+        let read = ControlRead::parse(PropertyReads(nothing.collect()));
+        let read = read.expect("every property answered");
+        let (read, placed, class) = read.split(None);
+        // Core holds no program's name, and no listener told this window's:
+        // it names none.
+        let app = AppName::NotRead;
+        let unnamed = Unnamed {
+            api,
+            identity: None,
+            window,
+            read,
+            placed,
+            class,
+        };
+        AncestryEntry::new(unnamed, app)
     };
+    let walked = ancestors
+        .into_iter()
+        .map(|each| (entry(each), Kept::Unkept));
     Commit {
-        focus: AncestryEntry::new(unnamed, app),
-        walked: Vec::new(),
+        walked: walked.collect(),
+        focus: entry(focused),
         met: None,
         end: CrossingWalkEnd::Exhausted,
         held: focus.held().held,
