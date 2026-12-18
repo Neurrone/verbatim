@@ -133,7 +133,7 @@ Every slice of the text clamps its offsets to the text, as NVDA's `WideStringOff
 | `ComparePoints` | the two points' offsets compared, including a point against the held selection (section 3.3) | none |
 | `Move`, `Select` | refused `Unsupported`, put off to the review commands' build, the first job that asks them | none |
 | `Locate`, `Visible`, `FindText`, `ReadColours`, `MoveBySentence`, `CompareSelection` | refused `Unsupported`; the product phase's | none |
-| A focus's text, as the announcement reads it (Core's `Cx::focus_text`) | the `Caret`, `ReadRange` and `ReadText` rows above, three steps on the held client object | as those rows: `EM_GETSEL`, the range's text, and a line's sends and the text; `accState` once for each of the two steps that read text |
+| A focus's text, as the announcement reads it (Core's `Cx::focus_text`) | the `Caret`, `ReadRange` and `ReadText` rows above, three steps on the held client object | as those rows: `EM_GETSEL`, the range's text, and a line's sends and the text; `accState` and the whole text (`WM_GETTEXTLENGTH` and `WM_GETTEXT`, or the length alone when protected) once for each of the two steps that read text, the range's step reading them for an empty selection too, where NVDA reads the text once |
 
 Every step that reads text also reads the object's states once, as below.
 

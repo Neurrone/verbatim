@@ -245,7 +245,7 @@ Cost of a simple move that visits k nodes: k + 1 crossings, plus one for each st
 
 | Command | Batch, asked about the navigator (through the focus's plan when it is `Focus`) | Crossings |
 |---|---|---|
-| Current object, press 1 | `Read<Announced>` | 1 |
+| Current object, press 1 | `Read<Announced>`, then for an object whose text is read its text by the text steps on its held node | 1, a second for an object whose text is read |
 | Current object, presses 2 and 3 | `Read<Announced>`, then for an object whose text is read its text by the text steps on its held node | 1, a second for an object whose text is read, then the clipboard's write and read back on Core's shell (`Cx::blocking`) |
 | Location | for `Review::Unset`: `Caret`, then `Locate` at the caret if it found one, else at `Start`; for `Review::Text`: `Locate` at the range's start; and `Read` of `Rect` and the new `DesktopRect` | 1 |
 | To focus | through the focus's plan: `Caret`, `Read<Announced>`; the caret becomes `Review::Text` collapsed there, none leaves it `Unset` (`_getTIAtCaret(True)`, 2743 to 2761) | 1 |
