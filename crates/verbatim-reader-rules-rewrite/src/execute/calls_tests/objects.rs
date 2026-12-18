@@ -376,6 +376,46 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
     assert_eq!(platform.take_counts().msaa, 1);
 }
 
+/// `AccessibleChildren` answering fewer children than `accChildCount`
+/// reported, as Notepad's Open dialog sometimes does while it lays itself
+/// out, keeps the children it gave and logs one handled line with both
+/// counts; NVDA's `_get_children` makes the same two calls once
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1380).
+#[test]
+fn children_cut_short_are_kept_and_logged() {
+    use crate::platform::MsaaObject;
+    let held = HeldIds {
+        event: Some(
+            MsaaIds {
+                window: WindowHandle::of::<1>(),
+                object: -4,
+                child: 0,
+            }
+            .event_ids(),
+        ),
+        held_child: 0,
+    };
+    let dialog = MsaaObject::held(el("dialog"), held, Vec::new());
+    let mut platform = scripted();
+    platform
+        .world()
+        .object_children_cut(el("dialog"), 17, &[el("a"), el("b")]);
+    let (children, lines) = logged(|| platform.object_children(&dialog));
+    assert!(
+        matches!(&children, Ok(children) if children.len() == 2),
+        "{children:?}"
+    );
+    assert_eq!(
+        kinds(&lines),
+        [verbatim_log::LineKind::DebugWarning],
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines[0].fields,
+        [("reported", "17".to_owned()), ("obtained", "2".to_owned())]
+    );
+}
+
 /// A window message is one call into the application; a send that failed
 /// is the window's end only when `IsWindow`, a call to Windows alone, then
 /// says the window is gone, and the application's failure otherwise.

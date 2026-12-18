@@ -271,6 +271,35 @@ impl Script {
         self
     }
 
+    /// `object`'s children, `AccessibleChildren` answering only `children`
+    /// of the `reported` its `accChildCount` gave.
+    #[track_caller]
+    pub(crate) fn object_children_cut(
+        &mut self,
+        object: ObjectId,
+        reported: usize,
+        children: &[ObjectId],
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "object_children_cut({object:?}): {} of {reported}",
+            children.len()
+        ));
+        let count = i32::try_from(reported).unwrap_or_else(|_| panic!("{reported} children"));
+        let count_call = Call::Msaa(MsaaCall::ChildCount { object });
+        self.put(fact, &count_call, &Self::result(By::Msaa, Ok(count)));
+        let reached: Vec<_> = children
+            .iter()
+            .map(|child| self.reach(object, *child))
+            .collect();
+        let call = Call::Msaa(MsaaCall::Children {
+            object,
+            start: 0,
+            count: reported,
+        });
+        self.put(fact, &call, &Ok::<_, i32>(reached));
+        self
+    }
+
     /// How many children `object` has.
     #[track_caller]
     pub(crate) fn object_child_count(

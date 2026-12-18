@@ -477,6 +477,8 @@ impl<A: Apis> Platform<A> {
     /// in the application is none, as in NVDA's `_get_children`
     /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1380). A
     /// simple child has none, since its object's children are its parent's.
+    /// Fewer children than counted are kept as answered and logged as
+    /// handled.
     pub fn object_children(&mut self, object: &MsaaObject<A>) -> Call<Vec<MsaaObject<A>>> {
         if object.child() != ChildId::Own {
             return Ok(Vec::new());
@@ -490,6 +492,17 @@ impl<A: Apis> Platform<A> {
         };
         let read = self.api.children(object.object(), &0, &count);
         let children = Self::msaa(read)?;
+        if children.len() < count {
+            // An application laying itself out can answer fewer than it
+            // counted, as Notepad's Open dialog does; NVDA's one read has
+            // the same exposure, so the read is kept as it came.
+            log::handled!(
+                Category::Msaa,
+                reported = count,
+                obtained = children.len(),
+                "AccessibleChildren answered fewer children than accChildCount"
+            );
+        }
         let mut objects = Vec::new();
         for child in children {
             objects.extend(self.reach(object, child)?);

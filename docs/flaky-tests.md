@@ -19,10 +19,10 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 ## The Open dialog said without its text
 
-- Scenario: `dialog_in_notepad`, the rewrite's, locally, 1 of 10 runs and then 1 of 20 on 2026-12-17, and 1 of 20 on 2026-12-18, its recording again showing 17 children counted and 8 given.
+- Scenario: `dialog_in_notepad`, the rewrite's, locally, 2 of 77 kept runs in the probe of 2026-12-19, after 1 of 10, 1 of 20 and 1 of 20 on 2026-12-17 and 2026-12-18.
 - How: Control+O said "Open dialog" where the snapshot has "Open dialog File name:".
-- Cause: the dialog's text is read while Notepad is still building the dialog. In that run's recording the dialog's client answered `accChildCount` with 17 and `AccessibleChildren`, asked at once for 17, gave 8, so the "File name:" label was not among the children walked. In a run that said the text, the same call gave all 17. NVDA gathers a dialog's children by the same two calls (`_get_children`, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1417).
-- Fix: none yet.
+- Cause: Notepad cuts `AccessibleChildren` short while it lays the dialog out. In each failing run's recording the dialog's client answered `accChildCount` with 17 and `AccessibleChildren`, asked at once for 17, gave 8, so the "File name:" label was not among the children walked; in the runs that said the text, the same call gave all 17. The probe's recordings were scratch files and are not kept. NVDA makes the same two calls once (`_get_children`, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1417) and has the same exposure.
+- Fix: none; accepted as Notepad's, as NVDA's (Claude, 2026-12-19). A read cut short logs a handled line, "AccessibleChildren answered fewer children than accChildCount", with both counts, so a recurrence is matched to this entry from the log.
 
 ## A killed child's exit code missing from the agent's job
 
