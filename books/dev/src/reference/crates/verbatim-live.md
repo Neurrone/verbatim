@@ -235,7 +235,10 @@ for Core's frames, its writes' completions, the inbox's items (workers'
 outcomes, callbacks' events, exits), each written in a `send` line by its
 sender and taken by the main thread's `take` (`Posts`), and the root's due
 time; reads the clock through `Recorded<verbatim_live::System>`; and sends
-each job and end a worker stamped the same way (`Jobs`). A job, end or
+each job and end a worker stamped the same way (`Jobs`). A write to Core
+that fails, as it is made or as it completes, is written as an `unwritten`
+line where the main thread learns of it, so the replay fails the same
+write (`docs/design/recording.md`, section 3.3). A job, end or
 abandonment of a worker it has no channel for is a defect that ends the
 process at once, holding what it could not send; whether a
 worker is abandoned is the crew's alone, and a job names only a worker the

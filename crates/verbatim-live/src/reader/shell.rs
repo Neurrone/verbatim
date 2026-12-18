@@ -47,7 +47,7 @@ use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::{self, Done, Lease, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
-use verbatim_recording::line::Json;
+use verbatim_recording::line::{IoFailure, Json, Unwritten};
 use verbatim_recording::recorder::{Recorder, Stamped};
 
 /// A reader's own part of the shell, named by what it writes Core: what
@@ -343,10 +343,16 @@ impl<S: Served> Shell<S> {
     }
 
     /// Takes a completion of the port's: the writer's, the reader's, or
-    /// another's, which is a defect.
+    /// another's, which is a defect. A write that failed as it completed is
+    /// written as its `unwritten` line, a turn of the replay's.
     fn completed(&mut self, completion: &verbatim_process::overlapped::Completion) -> Io {
         if self.writer.owns(completion) {
-            return Io::Written(self.writer.complete(completion));
+            let written = self.writer.complete(completion);
+            if let Err(error) = &written {
+                let error = IoFailure::of(error);
+                self.recorder.unwritten(Unwritten::Completing { error });
+            }
+            return Io::Written(written);
         }
         if completion.key != self.reader.key() {
             return Io::Stray(completion.key);
@@ -453,13 +459,22 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         self.recorder.due();
     }
 
+    /// Writes `send` before the write and, when the write fails as it is
+    /// made, its `unwritten` line, so the replay fails the same write.
     fn send(&mut self, message: S) -> Result<(), Unsent> {
         let frame = encode(&message).map_err(Unsent::Failed)?;
-        if let Some(places) = &mut self.places {
-            self.recorder.pipe_send(places.sent.next_place());
+        let at = self.places.as_mut().map(|places| places.sent.next_place());
+        if let Some(at) = at {
+            self.recorder.pipe_send(at);
         }
         self.writer.send(frame).map_err(|unsent| match unsent {
-            verbatim_process::link::Unsent::Failed(error) => Unsent::Failed(error),
+            verbatim_process::link::Unsent::Failed(error) => {
+                if let Some(at) = at {
+                    let error = IoFailure::of(&error);
+                    self.recorder.unwritten(Unwritten::Sending { at, error });
+                }
+                Unsent::Failed(error)
+            }
             verbatim_process::link::Unsent::Ended => Unsent::AfterEnd,
         })
     }

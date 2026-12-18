@@ -42,7 +42,7 @@ use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, StopWhy};
+use verbatim_recording::line::{Kind, StopWhy, Unwritten};
 use verbatim_recording::load::Folder;
 
 use crate::core::{Core, Spoken, without_trace_ids};
@@ -117,9 +117,10 @@ struct Unread {
 
 /// The messages of `unread` that Core should have read: those on a pipe
 /// Core never closed, as `closed` says of each reader's log. Core reads a
-/// pipe until it closes it, and its close drops what it had not read, so
-/// a message sent as Core closed the pipe, which may even fail to be
-/// written, is not read, and is no departure.
+/// pipe until it closes it, and its close drops what it had not read, so a
+/// message written just before Core closed the pipe is not read, and is no
+/// departure. A write that failed is none of these: its `unwritten` line
+/// failed the replayed reader's same write, which wrote nothing.
 fn never_read(unread: Vec<Unread>, closed: impl Fn(LogId) -> bool) -> Vec<Unread> {
     unread
         .into_iter()
@@ -233,7 +234,12 @@ impl Replay {
                 };
                 match thread.role {
                     Role::Root => {
-                        let written = reader.take((turn.thread, turn.place));
+                        let written =
+                            if let Kind::Unwritten(Unwritten::Completing { error }) = &line.kind {
+                                reader.write_failed((turn.thread, turn.place), error.error())
+                            } else {
+                                reader.take((turn.thread, turn.place))
+                            };
                         self.written(turn.process, written);
                     }
                     Role::Worker(worker) => reader.work((turn.thread, turn.place), worker),

@@ -423,7 +423,9 @@ recording's answers for scenario replay (`Bench::over`, `Bench::run_on`),
 lists every effect, and makes its registrations in order with the shell's
 `Registrar` over the recording, whose handlers' sinks keep what they heard
 for the root (`Bench::heard`). It is the replay's `Link`: what the shell's
-neutral half makes through it, it writes down. Every way it
+neutral half makes through it, it writes down. Its write to Core fails
+exactly where the recording holds the live write failing as it was made
+(`Source::unwritten`), so the replayed reader stops there. Every way it
 takes effects must be used and drops none: `Bench::did` hands all of them;
 `Bench::sent` the messages, failing on any other effect; `Bench::result` a
 batch's answer, failing on any other effect or a second answer; and

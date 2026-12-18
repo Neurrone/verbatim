@@ -834,6 +834,10 @@ mod tests {
             panic!("no counted call");
         }
 
+        fn unwritten(&mut self) -> Option<std::io::Error> {
+            panic!("no write to Core");
+        }
+
         fn blob(
             &mut self,
             call: &Call,

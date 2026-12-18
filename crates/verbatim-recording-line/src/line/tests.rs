@@ -37,6 +37,29 @@ fn a_hand_off_item_keeps_an_unpaired_surrogate() {
     assert_eq!(back, item);
 }
 
+/// A failed write's error is rebuilt of the kind std gave it, on any
+/// platform, from its name; a kind this build does not name is rebuilt as
+/// `Other`, its name kept in the text.
+#[test]
+fn an_io_failure_is_rebuilt_of_its_kind() {
+    let closed = IoFailure::of(&std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+    assert_eq!(closed.kind, "BrokenPipe");
+    assert_eq!(closed.error().kind(), std::io::ErrorKind::BrokenPipe);
+    let short = IoFailure::of(&std::io::Error::new(
+        std::io::ErrorKind::WriteZero,
+        "a write took part of a frame",
+    ));
+    assert_eq!(short.error().kind(), std::io::ErrorKind::WriteZero);
+    assert_eq!(short.error().to_string(), "a write took part of a frame");
+    let unnamed = IoFailure {
+        kind: "SomeKindToCome".to_owned(),
+        code: None,
+        text: "why".to_owned(),
+    };
+    assert_eq!(unnamed.error().kind(), std::io::ErrorKind::Other);
+    assert_eq!(unnamed.error().to_string(), "SomeKindToCome: why");
+}
+
 #[test]
 fn an_exit_is_a_code_or_unknown_and_nothing_else() {
     for text in [
@@ -110,6 +133,17 @@ fn every_kind_reads_back_as_written() {
         Kind::Clock(Clock { us: 99 }),
         Kind::Due(Due {}),
         Kind::Refused(Refused {}),
+        Kind::Unwritten(Unwritten::Sending {
+            at: pipe,
+            error: IoFailure::of(&std::io::Error::from(std::io::ErrorKind::BrokenPipe)),
+        }),
+        Kind::Unwritten(Unwritten::Completing {
+            error: IoFailure {
+                kind: "BrokenPipe".to_owned(),
+                code: Some(232),
+                text: "The pipe is being closed.".to_owned(),
+            },
+        }),
         Kind::Panic(Panic {
             message: "boom".to_owned(),
             location: "a.rs:1:1".to_owned(),

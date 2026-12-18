@@ -760,6 +760,10 @@ mod hooks_tests {
             panic!("a hook's filter makes no counted call; the gate is never asked");
         }
 
+        fn unwritten(&mut self) -> Option<std::io::Error> {
+            panic!("a hook's filter writes nothing to Core");
+        }
+
         fn blob(
             &mut self,
             call: &Call,

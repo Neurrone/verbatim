@@ -676,6 +676,11 @@ impl Source for Script {
         }
         refuses
     }
+
+    /// A script's reader writes nothing to Core: its tests step workers.
+    fn unwritten(&mut self) -> Option<std::io::Error> {
+        panic!("the test scripted no write to Core");
+    }
 }
 
 /// The facts a test scripts, each at the level of a reader's call, and

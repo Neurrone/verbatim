@@ -20,7 +20,7 @@ use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
-use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Root, Stopped, Woke};
+use verbatim_reader_rules_rewrite::shell::{self, Io, Item, Left, Root, Stopped, Woke};
 use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::ids::ThreadNo;
@@ -166,14 +166,10 @@ where
                 Stopped::Ends(ending) => {
                     world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
                 }
-                // The bench's sends never fail, so this is the bench's
-                // defect, which fails the replay.
-                Stopped::PipeClosed => {
-                    world.miss(format_args!(
-                        "{} found its pipe closed, which the bench never closes",
-                        R::Sent::NAME
-                    ));
-                }
+                // The bench fails a write only where the recording holds the
+                // live write failing, so the replayed reader stopped where the
+                // live one did, which then stepped nothing more.
+                Stopped::PipeClosed => {}
             }
         }
     }
@@ -213,6 +209,24 @@ where
         self.world.borrow_mut().enter(thread, place);
         let mut left = Left::default();
         let ran = stepping(|| shell::message(&mut self.root, &mut self.bench, &body, &mut left));
+        self.ran(ran);
+        self.written()
+    }
+
+    /// Its main thread takes the failure of a write in flight, `error`, the
+    /// wake its line at `place` on `thread` records, by the shell's neutral
+    /// half, as the live one took it.
+    fn write_failed(&mut self, thread: ThreadNo, place: usize, error: std::io::Error) -> Written {
+        self.world.borrow_mut().enter(thread, place);
+        let mut left = Left::default();
+        let ran = stepping(|| {
+            shell::woken(
+                &mut self.root,
+                &mut self.bench,
+                Woke::Io(Io::Written(Err(error))),
+                &mut left,
+            )
+        });
         self.ran(ran);
         self.written()
     }
@@ -483,6 +497,19 @@ impl Reader {
         }
     }
 
+    /// Its main thread takes the failure of a write in flight, `error`, at
+    /// its line at `place` on `thread`.
+    pub fn write_failed(
+        &mut self,
+        (thread, place): (ThreadNo, usize),
+        error: std::io::Error,
+    ) -> Written {
+        match self {
+            Self::Listener(reading, _) => reading.write_failed(thread, place, error),
+            Self::Outpost(reading) => reading.write_failed(thread, place, error),
+        }
+    }
+
     /// A worker takes what the `take` at `place` on `thread` names.
     pub fn work(&mut self, (thread, place): (ThreadNo, usize), worker: u64) {
         match self {
@@ -604,3 +631,6 @@ fn set_listener_hooks(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

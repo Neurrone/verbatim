@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::{Json, Kind};
+use verbatim_recording::line::{Json, Kind, Sent, Unwritten};
 use verbatim_windows_calls::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -389,6 +389,34 @@ impl World {
         true
     }
 
+    /// How a write to Core made now ended: it takes the turn's next unused
+    /// pipe `send` line; when the thread's line after it is the `unwritten`
+    /// line of that write failing as it was made, the turn moves on to it and
+    /// its error is given. A write the turn holds no `send` for is a
+    /// message Core never received, which the replay judges at Core's end.
+    pub fn unwritten(&mut self) -> Option<std::io::Error> {
+        let ahead = self.ahead();
+        let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
+        let (at, place) = ahead.iter().copied().find(|(_, place)| {
+            !self.used.contains(place) && matches!(kind(*place), Some(Kind::Send(Sent::Pipe(_))))
+        })?;
+        let after = ahead
+            .iter()
+            .copied()
+            .find(|(each, _)| *each == at.saturating_add(1));
+        let failed = after.and_then(|(next, failed)| match kind(failed) {
+            Some(Kind::Unwritten(Unwritten::Sending { error, .. })) => {
+                Some((next, failed, error.error()))
+            }
+            Some(_) | None => None,
+        });
+        self.used.insert(place);
+        let (next, failed, error) = failed?;
+        self.used.insert(failed);
+        self.reach(next);
+        Some(error)
+    }
+
     /// A clock read made now: the turn's next `clock` line.
     pub fn now(&mut self) -> u64 {
         let ahead = self.ahead();
@@ -477,6 +505,10 @@ impl Source for Turns {
     }
     fn refused(&mut self) -> bool {
         self.0.borrow_mut().refused()
+    }
+
+    fn unwritten(&mut self) -> Option<std::io::Error> {
+        self.0.borrow_mut().unwritten()
     }
 
     fn blob(&mut self, call: &Typed, hash: Hash) -> Option<Arc<[u8]>> {

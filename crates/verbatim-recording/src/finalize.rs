@@ -240,7 +240,8 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
             | Kind::Exit(_)
             | Kind::Copy(_)
             | Kind::Delivered(_)
-            | Kind::Refused(_) => {}
+            | Kind::Refused(_)
+            | Kind::Unwritten(_) => {}
         }
     }
 }

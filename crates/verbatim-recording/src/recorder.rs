@@ -632,6 +632,13 @@ impl Recorder {
         }
     }
 
+    /// Writes that a write to a pipe failed, as `unwritten` says.
+    pub fn unwritten(&self, unwritten: crate::line::Unwritten) {
+        if let Self::On(log) = self {
+            log.write(&Kind::Unwritten(unwritten));
+        }
+    }
+
     /// Writes the message `item` read at `at`, with its content, and
     /// stamps it for its reducer by that line.
     pub fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {

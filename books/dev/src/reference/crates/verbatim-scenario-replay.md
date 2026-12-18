@@ -28,7 +28,8 @@ plane, the pipes' reading thread).
 
 `turns` (`src/lib.rs`) lists every turn of every thread the replay runs, in
 recorded time order: a reader's start at its main thread's `thread` line,
-each line that begins a turn (`take`, `receive`, `delivered`, `key`) and each
+each line that begins a turn (`take`, `receive`, `delivered`, `key`, and a
+reader's `unwritten` line of a write that failed as it completed) and each
 of Core's `due` lines. Each runs where it was recorded:
 
 - Core's turn (`src/core.rs`) takes the run of `take` and `key` lines one
@@ -80,9 +81,13 @@ before writing a message's `take`.
   one.
 - A reader's message Core never read is judged at the replay's end: it is
   a departure unless the replayed Core closed that reader's pipe, since
-  Core's close drops what it had not read, and a write can meet the close
-  (`never_read`). A reader that finds its pipe closed in the replay is a
-  miss, since the bench never closes one.
+  Core's close drops a frame written before it that it had not read
+  (`never_read`). A write that failed is no such message: the bench fails
+  the same write where the turn's `send` is followed by its `unwritten`
+  line (`World::unwritten`), and the line of a write that failed as it
+  completed is a turn of the reader's main thread (`Reader::write_failed`),
+  so the replayed reader stops where the live one did, its later effects
+  unmade.
 - The run-twice check: each recording is replayed twice, and the two must
   say and depart alike.
 

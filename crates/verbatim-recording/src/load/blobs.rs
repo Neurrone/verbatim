@@ -112,6 +112,7 @@ impl Blobs<'_> {
             | Kind::Clock(_)
             | Kind::Due(_)
             | Kind::Refused(_)
+            | Kind::Unwritten(_)
             | Kind::Panic(_)
             | Kind::Gap(_)
             | Kind::Stopped(_)

@@ -412,6 +412,10 @@ impl Source for Lines {
         refusal.is_some()
     }
 
+    fn unwritten(&mut self) -> Option<std::io::Error> {
+        panic!("the API's tests write nothing to Core");
+    }
+
     fn blob(&mut self, call: &Call, hash: Hash) -> Option<Arc<[u8]>> {
         let found = self.blobs.iter().find(|(stored, _)| *stored == hash);
         if found.is_none() {

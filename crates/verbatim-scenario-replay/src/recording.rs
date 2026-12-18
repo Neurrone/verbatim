@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, Line, Origin, Sent, Take};
+use verbatim_recording::line::{Kind, Line, Origin, Sent, Take, Unwritten};
 use verbatim_recording::load::Folder;
 
 /// What one thread of a process is to the replay: one of the threads it
@@ -116,13 +116,18 @@ impl Process {
 }
 
 /// Whether a line begins a thread's turn: a hand-off it takes, a pipe
-/// message it reads, a callback that runs on it, or a key Core's thread
-/// takes from the hook's records.
+/// message it reads, a callback that runs on it, a key Core's thread takes
+/// from the hook's records, or a reader's write in flight that failed as it
+/// completed, which woke its main thread.
 #[must_use]
 pub const fn begins_turn(kind: &Kind) -> bool {
     matches!(
         kind,
-        Kind::Take(_) | Kind::Receive(_) | Kind::Delivered(_) | Kind::Key(_)
+        Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Delivered(_)
+            | Kind::Key(_)
+            | Kind::Unwritten(Unwritten::Completing { .. })
     )
 }
 

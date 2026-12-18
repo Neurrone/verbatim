@@ -190,6 +190,101 @@ pub enum Kind {
     /// abandoned, written in place of the call (`docs/design/recording.md`,
     /// "The call gate and the call counts").
     Refused(Refused),
+    /// A reader's write to Core that failed, written by its main thread
+    /// where it learnt of the failure (section 3.3).
+    Unwritten(Unwritten),
+}
+
+/// A reader's write to Core that failed: the frames from the one that
+/// failed on were never written, though their `send` lines stand.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unwritten {
+    /// The write of the frame at `at`, whose `send` line is the thread's
+    /// line before this one, failed as it was made: the step that sent it
+    /// made none of its later effects.
+    Sending {
+        /// The frame's place.
+        at: PipePlace,
+        /// Why.
+        error: IoFailure,
+    },
+    /// A write in flight, or one queued behind it, failed as it completed,
+    /// a wake of the main thread of its own: no frame from the one in
+    /// flight on was written.
+    Completing {
+        /// Why.
+        error: IoFailure,
+    },
+}
+
+/// An I/O error as std gave it, so that a replay rebuilds the error the
+/// live code decided by on any platform.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IoFailure {
+    /// Its kind, as std's `ErrorKind` names itself, such as `BrokenPipe`.
+    pub kind: String,
+    /// The Windows error code it came from, when it came from one.
+    pub code: Option<i32>,
+    /// Its text.
+    pub text: String,
+}
+
+/// The kinds of I/O error a replay rebuilds by name: those a pipe's write
+/// gives, and std's other common ones.
+const IO_KINDS: [std::io::ErrorKind; 18] = {
+    use std::io::ErrorKind::{
+        AlreadyExists, BrokenPipe, ConnectionAborted, ConnectionRefused, ConnectionReset,
+        Interrupted, InvalidData, InvalidInput, NotConnected, NotFound, Other, OutOfMemory,
+        PermissionDenied, TimedOut, UnexpectedEof, Unsupported, WouldBlock, WriteZero,
+    };
+    [
+        AlreadyExists,
+        BrokenPipe,
+        ConnectionAborted,
+        ConnectionRefused,
+        ConnectionReset,
+        Interrupted,
+        InvalidData,
+        InvalidInput,
+        NotConnected,
+        NotFound,
+        Other,
+        OutOfMemory,
+        PermissionDenied,
+        TimedOut,
+        UnexpectedEof,
+        Unsupported,
+        WouldBlock,
+        WriteZero,
+    ]
+};
+
+impl IoFailure {
+    /// `error`, as it is written.
+    #[must_use]
+    pub fn of(error: &std::io::Error) -> Self {
+        Self {
+            kind: format!("{:?}", error.kind()),
+            code: error.raw_os_error(),
+            text: error.to_string(),
+        }
+    }
+
+    /// The error rebuilt, of its kind, from which the code that met it
+    /// decides; a kind this build does not name is rebuilt as `Other`, its
+    /// name kept in the text, which no code decides by.
+    #[must_use]
+    pub fn error(&self) -> std::io::Error {
+        let kind = IO_KINDS
+            .into_iter()
+            .find(|kind| format!("{kind:?}") == self.kind);
+        match kind {
+            Some(kind) => std::io::Error::new(kind, self.text.clone()),
+            None => std::io::Error::other(format!("{}: {}", self.kind, self.text)),
+        }
+    }
 }
 
 /// A typed API's call, before it is made.

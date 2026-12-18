@@ -69,8 +69,8 @@ fn unread(pid: u32, place: u32) -> Unread {
 }
 
 /// A reader's message that Core never read is no departure when Core
-/// closed the reader's pipe, as it does at its quit, even where the write
-/// met the close; one on a pipe Core never closed is a departure.
+/// closed the reader's pipe, as it does at its quit, dropping what it had
+/// not read; one on a pipe Core never closed is a departure.
 #[test]
 fn a_message_core_never_read_departs_only_on_a_pipe_it_never_closed() {
     let closed = unread(7, 4);

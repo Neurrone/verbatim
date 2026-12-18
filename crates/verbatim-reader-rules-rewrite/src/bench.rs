@@ -624,7 +624,12 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
     /// The replay entered the `due` line.
     fn due(&mut self) {}
 
+    /// Fails exactly where the recording holds the write failing as it was
+    /// made, so the replayed reader stops where the live one did.
     fn send(&mut self, message: M) -> Result<(), Unsent> {
+        if let Some(error) = self.answers.unwritten() {
+            return Err(Unsent::Failed(error));
+        }
         self.did.push(Did::Sent(message));
         Ok(())
     }

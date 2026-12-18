@@ -3,6 +3,7 @@
 //! good one, and a write that finds Core's pipe closed.
 
 use std::io::Write as _;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingWriter, put_frame};
@@ -17,6 +18,9 @@ use verbatim_reader_rules_rewrite::shell::{
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
+use verbatim_recording::line::{Kind, Sent, Unwritten};
+use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::unrecorded;
 
 /// A root whose due has passed until it is stepped with `Due`, which takes
@@ -186,6 +190,76 @@ fn a_write_after_cores_close_ends_the_reader_cleanly() {
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
     assert_eq!(stepped, ["due", "message"]);
     assert_eq!(exit_code(&ending), ReaderEnd::PipeClosed);
+}
+
+/// The write that found Core's pipe closed is recorded where it failed: its
+/// `send` line, then its `unwritten` line with std's `BrokenPipe`, so the
+/// replay fails the same write and stops the reader there.
+#[test]
+fn a_write_after_cores_close_is_recorded_as_failed() {
+    let (lines, at) = std::thread::spawn(|| {
+        let listener = LogId::Reader {
+            role: ReaderRole::Listener,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        };
+        let memory = Memory::start(listener).expect("a recorder");
+        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: memory.recorder,
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        let mut frame = Vec::new();
+        put_frame(&mut frame, |body| {
+            body.extend_from_slice(b"send");
+            Ok(())
+        })
+        .expect("framed");
+        drop(core_reads);
+        let mut core = BlockingWriter::new(core_writes).expect("a writer");
+        core.write_all(&frame).expect("written");
+        drop(core);
+        let mut root = Overdue {
+            stepped: vec!["due"],
+        };
+        let (ending, _) = serve(&mut root, &mut shell);
+        assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
+        let at = PipePlace {
+            pipe: PipeId {
+                child: listener,
+                dir: Dir::ToCore,
+            },
+            place: NonZeroU32::MIN,
+        };
+        let log = memory.log().expect("the log loads");
+        (
+            log.lines
+                .into_iter()
+                .map(|numbered| numbered.line.kind)
+                .collect::<Vec<_>>(),
+            at,
+        )
+    })
+    .join()
+    .expect("the shell's thread");
+    let sent = lines
+        .iter()
+        .position(|kind| *kind == Kind::Send(Sent::Pipe(at)))
+        .expect("the write's send line");
+    let Some(Kind::Unwritten(Unwritten::Sending { at: failed, error })) = lines.get(sent + 1)
+    else {
+        panic!("no unwritten line after the send: {lines:?}");
+    };
+    assert_eq!(*failed, at);
+    assert_eq!(error.kind, "BrokenPipe", "{error:?}");
+    assert_eq!(error.error().kind(), std::io::ErrorKind::BrokenPipe);
 }
 
 /// What the root says of work it dropped, such as an outpost's opening that

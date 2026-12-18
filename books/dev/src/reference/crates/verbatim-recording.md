@@ -79,7 +79,7 @@ The API traits whose calls the recorder writes, with `Recorded`, `Replayed` and 
 An item crossing between threads is a `Stamped<T>`, which only this crate makes:
 
 - `Recorder::send` writes the item's content in a `send` line, whose number is its stamp, `Stamp::Line(n)`; the receiver's `Recorder::take` writes a `take` naming it.
-- `Recorder::pipe_send` writes a pipe message's place before it is written to the pipe; the receiving end's `Recorder::receive` writes the message's content in a `receive` line, whose number stamps it for its reducer, so the content is written once in the process.
+- `Recorder::pipe_send` writes a pipe message's place before it is written to the pipe; the receiving end's `Recorder::receive` writes the message's content in a `receive` line, whose number stamps it for its reducer, so the content is written once in the process. `Recorder::unwritten` writes a reader's write to Core that failed, `line::Unwritten`, with its error as `line::IoFailure` (`docs/design/recording.md`, section 3.3).
 - The keyboard hook's and the audio thread's items, which take no lock, are stamped by their own numbering, `Stamp::Key` and `Stamp::Pass`, and the receiver writes their content in its `take`.
 - An item a channel refuses goes back to its sender with `Stamped::refused`; its `send` line stays, with no `take`.
 - With recording off the stamp is `Stamp::Off`. A recording receiver that takes an item stamped `Off` writes its content, so no item is taken unrecorded.

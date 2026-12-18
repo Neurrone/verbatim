@@ -42,6 +42,7 @@ impl Kind {
             Self::Copy(_) => "copy",
             Self::Delivered(_) => "delivered",
             Self::Refused(_) => "refused",
+            Self::Unwritten(_) => "unwritten",
         }
     }
 
@@ -78,6 +79,7 @@ impl Kind {
             Self::Copy(_) => "cp",
             Self::Delivered(_) => "cb",
             Self::Refused(_) => "rf",
+            Self::Unwritten(_) => "uw",
         }
     }
 
@@ -117,6 +119,7 @@ impl Kind {
             Self::Copy(content) => serde_json::to_string(content),
             Self::Delivered(content) => serde_json::to_string(content),
             Self::Refused(content) => serde_json::to_string(content),
+            Self::Unwritten(content) => serde_json::to_string(content),
         }
     }
 }
@@ -182,6 +185,7 @@ pub fn key_of(name: &str) -> Option<&'static str> {
         "copy" => "cp",
         "delivered" => "cb",
         "refused" => "rf",
+        "unwritten" => "uw",
         _ => return None,
     })
 }
@@ -299,6 +303,7 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "cp" => Kind::Copy(map.next_value()?),
         "cb" => Kind::Delivered(map.next_value()?),
         "rf" => Kind::Refused(map.next_value()?),
+        "uw" => Kind::Unwritten(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"

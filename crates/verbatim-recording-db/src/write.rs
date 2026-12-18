@@ -493,7 +493,8 @@ fn write_log(
             | Kind::Returned(_)
             | Kind::Copy(_)
             | Kind::Delivered(_)
-            | Kind::Refused(_)) => (Some(distinct.body(tx, other.content()?)?), None),
+            | Kind::Refused(_)
+            | Kind::Unwritten(_)) => (Some(distinct.body(tx, other.content()?)?), None),
         };
         insert_line.execute(params![
             number,
