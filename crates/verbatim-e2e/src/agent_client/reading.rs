@@ -130,6 +130,24 @@ impl AgentClient {
         }
     }
 
+    /// Whether NVDA runs in the agent's session, found as NVDA finds a
+    /// running copy of itself ([`Request::NvdaRunning`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn nvda_running(&mut self) -> io::Result<bool> {
+        match self.request(Request::NvdaRunning)? {
+            Frame::Reply {
+                payload: ReplyPayload::NvdaRunning { running },
+                ..
+            } => Ok(running),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("NvdaRunning", &other))
+            }
+        }
+    }
+
     /// The local time, without seconds, and date, in the long format, each
     /// in the user's locale formats, read once the minute has turned when
     /// the next minute is due within `turn_within`.

@@ -44,8 +44,9 @@ pub enum ReplyPayload {
         /// may (`AllowSetForegroundWindow`). It does when the agent may set
         /// the foreground itself, such as when it injected the last input.
         foreground_allowed: bool,
-        /// The pids named to the process as ones to ignore
-        /// (`ignore_foreign_terminals`), empty otherwise.
+        /// The pids named to Verbatim as ones to ignore
+        /// ([`Request::LaunchVerbatim`](super::request::Request::LaunchVerbatim)),
+        /// empty for any other launch.
         #[serde(default)]
         ignored: Vec<u32>,
     },
@@ -110,6 +111,11 @@ pub enum ReplyPayload {
     ScreenReaderFlag {
         /// Whether the flag is set.
         on: bool,
+    },
+    /// Answer to [`Request::NvdaRunning`](super::request::Request::NvdaRunning).
+    NvdaRunning {
+        /// Whether NVDA's window was found.
+        running: bool,
     },
     /// Answer to [`Request::LocalClock`](super::request::Request::LocalClock).
     LocalClock {

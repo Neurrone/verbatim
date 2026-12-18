@@ -65,21 +65,45 @@ pub enum Request {
         /// the caller, as File Explorer's folder window is.
         #[serde(default)]
         withhold_foreground: bool,
-        /// For a launch of Verbatim: whether to name, in its
-        /// `VERBATIM_IGNORE_PIDS`, every `WindowsTerminal.exe` process the
-        /// agent did not launch, and the `OpenConsole.exe` processes they
-        /// host, so the Verbatim under test never reads the owner's own
-        /// Windows Terminal. The agent holds those processes open for as
-        /// long as it keeps the launch, so their pids name no other
-        /// process meanwhile. The portable Windows Terminal a scenario
-        /// launches is in the agent's jobs, and is not named.
-        #[serde(default)]
-        ignore_foreign_terminals: bool,
         /// Whether the child's standard input is a pipe the agent holds,
         /// for [`Request::WriteStdin`] to write to; otherwise the child has
         /// no standard input.
         #[serde(default)]
         stdin_piped: bool,
+    },
+    /// Launches Verbatim, as [`Request::LaunchProcess`] launches a program
+    /// with no console title, opening normally, with its standard input
+    /// unset. Answered by [`ReplyPayload::Launched`](super::reply::ReplyPayload::Launched).
+    ///
+    /// It names, in Verbatim's `VERBATIM_IGNORE_PIDS`, every
+    /// `WindowsTerminal.exe` process the agent did not launch, and the
+    /// `OpenConsole.exe` processes they host, so the Verbatim under test
+    /// never reads the owner's own Windows Terminal. The agent holds those
+    /// processes open for as long as it keeps the launch, so their pids
+    /// name no other process meanwhile. The portable Windows Terminal a
+    /// scenario launches is in the agent's jobs, and is not named.
+    ///
+    /// On the connection's first Verbatim launch, and before it, the agent
+    /// holds a UI Automation element of each window the scenario opened
+    /// since it recorded its windows ([`Request::RecordWindows`]), for as
+    /// long as the connection lasts, so the agent's own later UI
+    /// Automation requests into those applications are not new
+    /// connections, which wait about 3 seconds while Verbatim has a remote
+    /// operation queued there (`books/dev/src/reference/uia-bugs.md`, "A
+    /// new connection fails while another process's remote operation is
+    /// queued"). Refused when the connection recorded no windows, or a
+    /// window still open cannot be held.
+    LaunchVerbatim {
+        /// Verbatim's executable.
+        command: String,
+        /// Arguments, in order.
+        args: Vec<String>,
+        /// Working directory; `None` inherits the agent's.
+        working_dir: Option<String>,
+        /// Additional environment variables, added to the agent's own.
+        env: Vec<(String, String)>,
+        /// As [`Request::LaunchProcess`]'s.
+        stderr_to: Option<String>,
     },
     /// Writes `text` to the standard input of a child launched with
     /// `stdin_piped`, such as the `q` that has ffmpeg finish its output and
@@ -238,6 +262,11 @@ pub enum Request {
     /// is set, read independently of any screen reader. Answered by
     /// [`ReplyPayload::ScreenReaderFlag`](super::reply::ReplyPayload::ScreenReaderFlag).
     ScreenReaderFlag,
+    /// Reports whether NVDA runs in the agent's session, found as NVDA
+    /// finds a running copy of itself: its window of class
+    /// `wxWindowClassNR` titled `NVDA` (`nvda/source/nvda.pyw`). Answered by
+    /// [`ReplyPayload::NvdaRunning`](super::reply::ReplyPayload::NvdaRunning).
+    NvdaRunning,
     /// Reads the local clock and formats it as a screen reader's time
     /// command does: the time without seconds and the date in the long
     /// format, each in the user's own locale formats (`GetTimeFormatEx`

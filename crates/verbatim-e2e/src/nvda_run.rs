@@ -269,7 +269,7 @@ impl Preflight {
             }
         }
         Ok(Self {
-            nvda: nvda_capture::is_running()?,
+            nvda: scenario.agent().nvda_running()?,
             verbatim: instance::is_running()?,
             locks,
         })

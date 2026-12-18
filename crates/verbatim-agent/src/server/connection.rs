@@ -10,6 +10,7 @@ use tracing::warn;
 use verbatim_control::protocol::{read_message, write_message};
 use verbatim_input::keys::KeyName;
 
+use super::holds::Holds;
 use super::{NEXT_CONNECTION, dispatch};
 use crate::protocol::{AGENT_PROTOCOL_VERSION, Frame, ReplyPayload, Request, RequestEnvelope};
 use crate::{scenario_windows, tunnel};
@@ -21,10 +22,13 @@ use crate::{scenario_windows, tunnel};
 /// ends, it releases those keys, the last pressed first, so a test or
 /// capture that failed with a modifier held never leaves it down, and ends
 /// the watch of its scenario's windows
-/// ([`scenario_windows::connection_ended`]).
+/// ([`scenario_windows::connection_ended`]). Its holds of the scenario's
+/// windows ([`Holds`]), taken at its first Verbatim launch, drop after
+/// that, on the connection's thread, which may block.
 pub(super) struct Connection {
     pub(super) id: u64,
     pub(super) held: Vec<(String, KeyName)>,
+    pub(super) holds: Option<Holds>,
 }
 
 impl Drop for Connection {
@@ -90,6 +94,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
     let mut connection = Connection {
         id: NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed),
         held: Vec::new(),
+        holds: None,
     };
     let mut writer = match stream.try_clone() {
         Ok(writer) => writer,
@@ -164,6 +169,8 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::NameByAutomationId { .. }
                 | Request::KeyToggled { .. }
                 | Request::ScreenReaderFlag
+                | Request::NvdaRunning
+                | Request::LaunchVerbatim { .. }
                 | Request::LocalClock { .. }
                 | Request::WaitForJobProcess { .. }
                 | Request::EditCharacterPosition { .. }

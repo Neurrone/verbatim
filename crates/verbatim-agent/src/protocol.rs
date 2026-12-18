@@ -127,10 +127,13 @@ pub use window::{
 /// `WindowCondition::Absent` with [`WindowCondition::NoneTitledExactly`], so
 /// a Notepad tab that gained the `*` of unsaved changes is seen to have
 /// changed; version 45 gave every length of time in microseconds, so
-/// the harness keeps one time format. A test run
+/// the harness keeps one time format; version 46 replaced
+/// `ignore_foreign_terminals` with [`Request::LaunchVerbatim`](request::Request::LaunchVerbatim), which also
+/// holds the scenario's windows, and added [`Request::NvdaRunning`](request::Request::NvdaRunning), so a
+/// Verbatim run is refused beside NVDA. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 45;
+pub const AGENT_PROTOCOL_VERSION: u32 = 46;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).
@@ -152,8 +155,7 @@ pub fn minimize_all_limit(timeout: std::time::Duration) -> std::time::Duration {
 pub const AGENT_SELF: &str = "<verbatim-agent>";
 
 /// The environment variable that names, to the Verbatim under test, the
-/// processes it ignores entirely (`ignore_foreign_terminals` in
-/// [`Request::LaunchProcess`](request::Request::LaunchProcess)): their pids, separated by commas. The same
+/// processes it ignores entirely ([`Request::LaunchVerbatim`](request::Request::LaunchVerbatim)): their pids, separated by commas. The same
 /// name as `verbatim_process::held::IGNORE_PIDS_ENV`, which this crate
 /// does not depend on.
 pub const IGNORE_PIDS_ENV: &str = "VERBATIM_IGNORE_PIDS";

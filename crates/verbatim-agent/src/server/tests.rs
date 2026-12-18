@@ -192,7 +192,6 @@ fn launch_kill_wait_lifecycle_over_the_wire() {
         console_title: None,
         minimized: false,
         withhold_foreground: false,
-        ignore_foreign_terminals: false,
         stdin_piped: false,
     });
     let Frame::Reply {

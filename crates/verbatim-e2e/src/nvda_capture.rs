@@ -7,9 +7,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::ops::Range;
-use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -288,19 +286,6 @@ pub(crate) struct Settled {
 fn installed(name: &str) -> PathBuf {
     let files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
     PathBuf::from(files).join("NVDA").join(name)
-}
-
-/// A program of the installed NVDA.
-fn program(name: &str) -> Command {
-    let mut command = Command::new(installed(name));
-    command.creation_flags(crate::CREATE_NO_WINDOW);
-    command
-}
-
-/// Whether an NVDA runs.
-pub(crate) fn is_running() -> io::Result<bool> {
-    let mut check = program("nvda_noUIAccess.exe");
-    Ok(check.arg("--check-running").status()?.success())
 }
 
 /// The installed NVDA's slave, which starts NVDA: it has UI access, so only

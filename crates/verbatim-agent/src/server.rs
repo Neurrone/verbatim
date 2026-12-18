@@ -8,6 +8,7 @@
 
 mod connection;
 mod desktop_requests;
+mod holds;
 mod input;
 mod state;
 
@@ -46,6 +47,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
             },
         },
         request @ Request::LaunchProcess { .. } => launch(id, request),
+        request @ Request::LaunchVerbatim { .. } => launch_verbatim(connection, id, request),
         Request::KillProcess { pid, reach } => match process::kill(pid, reach) {
             Ok(outcome) => Frame::Reply {
                 to: id,
@@ -53,14 +55,8 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
             },
             Err(error) => error_frame(id, &error),
         },
-        Request::WriteStdin { pid, text } => match process::write_stdin(pid, &text) {
-            Ok(()) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::StdinWritten,
-            },
-            Err(error) => error_frame(id, &error),
-        },
         request @ (Request::EndLaunched { .. }
+        | Request::WriteStdin { .. }
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }
         | Request::ChildProcesses { .. }
@@ -167,6 +163,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
         | Request::ScreenReaderFlag
+        | Request::NvdaRunning
         | Request::EditCharacterPosition { .. }
         | Request::UiaCharacterPosition { .. }
         | Request::SwitcherItems { .. }
@@ -212,9 +209,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
     })
 }
 
-/// Answers [`Request::LaunchProcess`]: launches the program, and for a
-/// launch of Verbatim names the processes it is to ignore, held open with
-/// the launch.
+/// Answers [`Request::LaunchProcess`].
 fn launch(id: u64, request: Request) -> Frame {
     let Request::LaunchProcess {
         command,
@@ -225,26 +220,11 @@ fn launch(id: u64, request: Request) -> Frame {
         console_title,
         minimized,
         withhold_foreground,
-        ignore_foreign_terminals,
         stdin_piped,
     } = request
     else {
         return error_frame(id, &io::Error::other("not a launch request"));
     };
-    let mut env = env;
-    let held = if ignore_foreign_terminals {
-        match process::foreign_terminal_processes() {
-            Ok(terminals) => {
-                let pids: Vec<String> = terminals.iter().map(|(pid, _)| pid.to_string()).collect();
-                env.push((IGNORE_PIDS_ENV.to_owned(), pids.join(",")));
-                terminals
-            }
-            Err(error) => return error_frame(id, &error),
-        }
-    } else {
-        Vec::new()
-    };
-    let ignored: Vec<u32> = held.iter().map(|(pid, _)| *pid).collect();
     let command = if command == AGENT_SELF {
         match std::env::current_exe() {
             Ok(path) => path.to_string_lossy().into_owned(),
@@ -253,7 +233,7 @@ fn launch(id: u64, request: Request) -> Frame {
     } else {
         command
     };
-    match process::launch(
+    let launched = process::launch(
         &command,
         &args,
         working_dir.as_deref(),
@@ -261,8 +241,64 @@ fn launch(id: u64, request: Request) -> Frame {
         stderr_to.as_deref(),
         console_title.as_deref(),
         (minimized, withhold_foreground, stdin_piped),
-    ) {
+    );
+    launched_reply(id, launched, Vec::new())
+}
+
+/// Answers [`Request::LaunchVerbatim`]: holds the scenario's windows on
+/// the connection's first Verbatim launch ([`holds`]), then launches
+/// Verbatim naming the processes it is to ignore, held open with the
+/// launch.
+fn launch_verbatim(connection: &mut Connection, id: u64, request: Request) -> Frame {
+    let Request::LaunchVerbatim {
+        command,
+        args,
+        working_dir,
+        mut env,
+        stderr_to,
+    } = request
+    else {
+        return error_frame(id, &io::Error::other("not a Verbatim launch request"));
+    };
+    if connection.holds.is_none() {
+        match holds::Holds::take(connection.id) {
+            Ok(holds) => connection.holds = Some(holds),
+            Err(error) => {
+                return error_frame(
+                    id,
+                    &io::Error::other(format!("Verbatim was not launched: {error}")),
+                );
+            }
+        }
+    }
+    let terminals = match process::foreign_terminal_processes() {
+        Ok(terminals) => terminals,
+        Err(error) => return error_frame(id, &error),
+    };
+    let pids: Vec<String> = terminals.iter().map(|(pid, _)| pid.to_string()).collect();
+    env.push((IGNORE_PIDS_ENV.to_owned(), pids.join(",")));
+    let launched = process::launch(
+        &command,
+        &args,
+        working_dir.as_deref(),
+        &env,
+        stderr_to.as_deref(),
+        None,
+        (false, false, false),
+    );
+    launched_reply(id, launched, terminals)
+}
+
+/// Answers a launch with the process and the pids it was told to ignore,
+/// whose `held` handles are kept with it.
+fn launched_reply(
+    id: u64,
+    launched: io::Result<(u32, bool)>,
+    held: Vec<(u32, std::os::windows::io::OwnedHandle)>,
+) -> Frame {
+    match launched {
         Ok((pid, foreground_allowed)) => {
+            let ignored: Vec<u32> = held.iter().map(|(pid, _)| *pid).collect();
             process::keep_with_launch(pid, held.into_iter().map(|(_, handle)| handle));
             Frame::Reply {
                 to: id,
@@ -277,10 +313,6 @@ fn launch(id: u64, request: Request) -> Frame {
     }
 }
 
-/// Answers the requests about processes and the evidence they leave:
-/// ending the launched children, listing a process's children or a job's
-/// exits, and waiting for a process to exit, a file to appear, or an event
-/// to be set.
 /// Answers [`Request::EndLaunch`].
 fn end_launch(id: u64, pid: u32, wait_us: u64, ended_wait_us: u64) -> Frame {
     match process::end_launch(
@@ -296,8 +328,19 @@ fn end_launch(id: u64, pid: u32, wait_us: u64, ended_wait_us: u64) -> Frame {
     }
 }
 
+/// Answers the requests about processes and the evidence they leave:
+/// writing to a launched child's standard input, ending the launched
+/// children, listing a process's children or a job's exits, and waiting
+/// for a process to exit, a file to appear, or an event to be set.
 fn process_request(id: u64, request: Request) -> Frame {
     match request {
+        Request::WriteStdin { pid, text } => match process::write_stdin(pid, &text) {
+            Ok(()) => Frame::Reply {
+                to: id,
+                payload: ReplyPayload::StdinWritten,
+            },
+            Err(error) => error_frame(id, &error),
+        },
         Request::EndLaunched { timeout_us } => {
             match process::end_launched(Duration::from_micros(timeout_us)) {
                 Ok(ended) => Frame::Reply {
@@ -394,7 +437,6 @@ fn process_request(id: u64, request: Request) -> Frame {
         },
         other @ (Request::Hello { .. }
         | Request::LaunchProcess { .. }
-        | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::SetForeground { .. }
         | Request::WaitForUiaAnswer { .. }
@@ -406,6 +448,8 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
         | Request::ScreenReaderFlag
+        | Request::NvdaRunning
+        | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
         | Request::EditCharacterPosition { .. }
         | Request::UiaCharacterPosition { .. }

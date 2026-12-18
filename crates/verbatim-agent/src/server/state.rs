@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use super::error_frame;
 use crate::protocol::{Frame, ReplyPayload, Request};
-use crate::{clock, evidence, focus, keys};
+use crate::{clock, evidence, focus, keys, session};
 
 /// Answers the requests that read state a test fixes its expectations
 /// from, independently of the screen reader under test: the focused
 /// element, an element focused by its identifier, what the focused element
-/// controls, an element's name, and a lock key's state.
+/// controls, an element's name, a lock key's state, and whether NVDA
+/// runs.
 pub(super) fn state_request(id: u64, request: Request) -> Frame {
     match request {
         Request::FocusedElement => match focus::focused_element() {
@@ -68,6 +69,12 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
             },
             Err(error) => error_frame(id, &error),
         },
+        Request::NvdaRunning => Frame::Reply {
+            to: id,
+            payload: ReplyPayload::NvdaRunning {
+                running: session::nvda_running(),
+            },
+        },
         Request::EditCharacterPosition { line, column } => {
             position_reply(id, focus::edit_character_position(line, column))
         }
@@ -105,6 +112,7 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
         }
         other @ (Request::Hello { .. }
         | Request::LaunchProcess { .. }
+        | Request::LaunchVerbatim { .. }
         | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::EndLaunched { .. }

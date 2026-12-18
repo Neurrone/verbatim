@@ -105,6 +105,8 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
         | Request::ScreenReaderFlag
+        | Request::NvdaRunning
+        | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
         | Request::WaitForJobProcess { .. }
         | Request::EditCharacterPosition { .. }
@@ -197,6 +199,8 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
         | Request::ScreenReaderFlag
+        | Request::NvdaRunning
+        | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
         | Request::WaitForJobProcess { .. }
         | Request::EditCharacterPosition { .. }

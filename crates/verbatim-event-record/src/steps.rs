@@ -155,6 +155,7 @@ impl Agent {
             | ReplyPayload::Children { .. }
             | ReplyPayload::KeyToggled { .. }
             | ReplyPayload::ScreenReaderFlag { .. }
+            | ReplyPayload::NvdaRunning { .. }
             | ReplyPayload::LocalClock { .. }
             | ReplyPayload::Joined { .. }
             | ReplyPayload::Position { .. }

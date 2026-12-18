@@ -17,7 +17,6 @@ fn requests_and_frames_round_trip() {
             console_title: Some("A console".to_owned()),
             minimized: true,
             withhold_foreground: false,
-            ignore_foreign_terminals: true,
             stdin_piped: true,
         },
     };
@@ -78,6 +77,8 @@ fn launch_process_without_stderr_to_deserializes_as_none() {
         | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
         | Request::ScreenReaderFlag
+        | Request::NvdaRunning
+        | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
         | Request::WaitForJobProcess { .. }
         | Request::EditCharacterPosition { .. }

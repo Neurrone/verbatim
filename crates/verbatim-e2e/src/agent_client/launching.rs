@@ -37,7 +37,6 @@ impl AgentClient {
             console_title: None,
             minimized: false,
             withhold_foreground: false,
-            ignore_foreign_terminals: false,
             stdin_piped: false,
         })
     }
@@ -66,7 +65,6 @@ impl AgentClient {
             console_title: None,
             minimized: false,
             withhold_foreground: false,
-            ignore_foreign_terminals: false,
             stdin_piped: true,
         })
     }
@@ -96,7 +94,6 @@ impl AgentClient {
             console_title: None,
             minimized: true,
             withhold_foreground: false,
-            ignore_foreign_terminals: false,
             stdin_piped: true,
         })
     }
@@ -128,13 +125,17 @@ impl AgentClient {
     /// program, telling it to ignore entirely every Windows Terminal the
     /// agent did not launch, with the console hosts it runs: the owner's
     /// own, which a Verbatim under test must never read
-    /// (`VERBATIM_IGNORE_PIDS`). Answers the launch and the pids of the
-    /// processes Verbatim was told to ignore.
+    /// (`VERBATIM_IGNORE_PIDS`). On the connection's first such launch the
+    /// agent first holds the windows the scenario opened
+    /// ([`Request::LaunchVerbatim`]), so the connection must have recorded
+    /// the scenario's windows ([`AgentClient::record_windows`]). Answers
+    /// the launch and the pids of the processes Verbatim was told to
+    /// ignore.
     ///
     /// # Errors
     ///
-    /// Returns an error if the request fails or the agent could not spawn
-    /// the process.
+    /// Returns an error if the request fails, the agent could not hold a
+    /// window of the scenario, or it could not spawn the process.
     pub fn launch_verbatim(
         &mut self,
         command: &str,
@@ -143,17 +144,12 @@ impl AgentClient {
         env: &[(String, String)],
         stderr_to: &str,
     ) -> io::Result<(Launched, Vec<u32>)> {
-        self.launch_answer(Request::LaunchProcess {
+        self.launch_answer(Request::LaunchVerbatim {
             command: command.to_owned(),
             args: args.to_vec(),
             working_dir: Some(working_dir.to_owned()),
             env: env.to_vec(),
             stderr_to: Some(stderr_to.to_owned()),
-            console_title: None,
-            minimized: false,
-            withhold_foreground: false,
-            ignore_foreign_terminals: true,
-            stdin_piped: false,
         })
     }
 
@@ -175,7 +171,6 @@ impl AgentClient {
             console_title: None,
             minimized: true,
             withhold_foreground: false,
-            ignore_foreign_terminals: false,
             stdin_piped: false,
         })
     }
@@ -204,7 +199,6 @@ impl AgentClient {
             console_title: None,
             minimized: false,
             withhold_foreground: true,
-            ignore_foreign_terminals: false,
             stdin_piped: false,
         })
     }
@@ -237,7 +231,6 @@ impl AgentClient {
             console_title: Some(title.to_owned()),
             minimized: true,
             withhold_foreground: true,
-            ignore_foreign_terminals: false,
             stdin_piped: false,
         })
     }
@@ -267,7 +260,7 @@ impl AgentClient {
                 ignored,
             )),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("LaunchProcess", &other))
+                Err(unexpected("a launch", &other))
             }
         }
     }

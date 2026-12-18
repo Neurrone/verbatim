@@ -263,6 +263,7 @@ impl Scenario {
         // until their tabs close.
         let unset = lines.unwrap_or(Selection::Level(images.level));
         let mut agent = AgentClient::connect(&agent_addr)?;
+        refuse_beside_nvda(other.is_none(), || agent.nvda_running())?;
         close_notepad_tabs(&mut agent)?;
         let ended = agent.end_launched(CLOSE_TIMEOUT)?;
         if ended > 0 {
@@ -661,6 +662,24 @@ pub(super) fn connect_with(
     Ok((control, speech))
 }
 
+/// Refuses a run that launches Verbatim while NVDA runs in the agent's
+/// session (Dickson's decision, 2026-12-18), before the run touches the
+/// desktop: the two would both speak and take the keys, and NVDA's UI
+/// Automation calls would run beside the run's. `nvda_running` is asked
+/// only for such a run; a run against NVDA, comparing or recording, is
+/// neither asked about nor refused, and NVDA is never stopped.
+fn refuse_beside_nvda(
+    launches_verbatim: bool,
+    nvda_running: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<()> {
+    if launches_verbatim && nvda_running()? {
+        return Err(io::Error::other(
+            "NVDA is running, and a run of Verbatim does not start beside it. Exit NVDA, then run the command again.",
+        ));
+    }
+    Ok(())
+}
+
 /// Fails unless `control`'s Verbatim says it is ready.
 pub(super) fn require_ready(control: &mut ControlClient) -> io::Result<()> {
     let status = ok_or_error(control.request(Request::Status)?)?;
@@ -683,7 +702,7 @@ pub(super) fn require_ready(control: &mut ControlClient) -> io::Result<()> {
 mod tests {
     use verbatim_log::Level;
 
-    use super::{Selection, VarError, launch_filter};
+    use super::{Selection, VarError, launch_filter, refuse_beside_nvda};
 
     /// Verbatim is launched with the lines asked for, or its reader's
     /// level's, and the judged lines.
@@ -715,5 +734,18 @@ mod tests {
             assert!(said.starts_with("VERBATIM_E2E_LOG"), "{said}");
             assert!(said.contains("debug_warning, input_output"), "{said}");
         }
+    }
+
+    /// A run of Verbatim is refused while NVDA runs, and starts when it
+    /// does not; a run against NVDA never asks.
+    #[test]
+    fn a_verbatim_run_is_refused_beside_nvda_and_a_run_against_nvda_is_not() {
+        let refused = refuse_beside_nvda(true, || Ok(true)).unwrap_err();
+        assert!(
+            refused.to_string().starts_with("NVDA is running"),
+            "{refused}"
+        );
+        refuse_beside_nvda(true, || Ok(false)).unwrap();
+        refuse_beside_nvda(false, || panic!("a run against NVDA asked whether it runs")).unwrap();
     }
 }

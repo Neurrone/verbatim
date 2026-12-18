@@ -354,6 +354,22 @@ pub(crate) fn wait_for_new_gone(connection: u64, timeout: Duration) -> io::Resul
     Ok(report(&remaining))
 }
 
+/// The shown top-level windows not in the baseline of the scenario
+/// `connection` is running: the windows it has opened, which its cleanup
+/// requires gone.
+///
+/// # Errors
+///
+/// Returns an error when `connection` recorded no baseline.
+pub(crate) fn opened(connection: u64) -> io::Result<Vec<HWND>> {
+    let watch = lock();
+    let baseline = watch.baseline(connection)?;
+    Ok(new_windows(baseline, &shown())
+        .iter()
+        .map(WindowIdentity::handle)
+        .collect())
+}
+
 /// Called as `connection` ends: when it still holds its scenario's
 /// baseline, the scenario is abandoned with the shown windows not in it.
 pub(crate) fn connection_ended(connection: u64) {
