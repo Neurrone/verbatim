@@ -3,7 +3,7 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use std::time::Duration;
-use verbatim_model::TextUnit;
+use verbatim_model::{Role, TextUnit, UtteranceId};
 use verbatim_protocol::peer::EventKind;
 
 use verbatim_protocol::peer::batch::{Done, Missing, Order, Results, StepOutcome, StepRefusal};
@@ -16,22 +16,40 @@ use super::APP;
 use super::inputs::{says, unheld};
 use super::rig::Rig;
 use super::settings::{caret, line};
-use crate::Input;
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
+use crate::{Input, SpeechProgress};
 
-/// Down pressed in the focused edit field, whose job has asked where the
-/// caret is; the listener's follow.
-fn pressed() -> Rig {
-    let mut rig = Rig::listening_with(&[APP]);
+/// A focused edit field, control 1 in window 1, committed by a focus the
+/// listener told, its speech spoken: its foreground steps wrote the
+/// foreground object, so Core's view of the window in front holds its
+/// caret keys.
+pub(super) fn edit_field() -> Rig {
+    edit_field_in(Rig::listening_with(&[APP]))
+}
+
+/// The same, in `rig`, whose listener and application are up.
+pub(super) fn edit_field_in(rig: Rig) -> Rig {
+    let read = super::behaviours::control(1, Role::Document, "RichEditD2DPT", Some(true));
+    let (mut rig, _) = super::behaviours::commits_in(rig, read, Vec::new(), "c1 Document");
     rig.goes_to(&[1]);
-    rig.focus_app();
+    let spoken = SpeechProgress::Ended {
+        utterance: UtteranceId(1),
+    };
+    rig.step(Input::SpeechProgress(spoken)).nothing();
+    rig
+}
+
+/// Down pressed in the focused edit field, held as the hook holds it,
+/// whose job has asked where the caret is.
+fn pressed() -> Rig {
+    let mut rig = edit_field();
     let job = rig.read(|core| {
         let on = core.focus().node().expect("a focus");
         let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
         editable_text::Job::of(on, TextUnit::Line, press)
     });
-    let key = super::keys::held(1, rig.now);
+    let key = super::keys::held_by_the_hook(&rig, 1);
     assert_eq!(
         rig.step(Input::Pressed(key, Resolved::Runs(job.into()))),
         ["ask 40 Caret ReadText"]

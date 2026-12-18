@@ -52,7 +52,7 @@ use verbatim_live::core_shell::door::link::{
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::TraceId;
+use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
@@ -194,10 +194,12 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
     let Reducing {
         settings,
         own,
+        own_integrity,
         announcement,
     } = recorder.take(reducing);
     let generation = shell.launcher.generation();
-    let mut reducer = Reducer::new(crate::Shell::now(&mut shell), &settings, own, generation);
+    let now = crate::Shell::now(&mut shell);
+    let mut reducer = Reducer::new(now, &settings, own, generation, own_integrity);
     if let Some(said) = announcement {
         reducer.announce_recording(said);
     }
@@ -383,6 +385,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
 
     fn due(&mut self) {
         self.recorder.due();
+    }
+
+    fn publish(&mut self, view: Option<HookForeground>) {
+        self.devices.publish(view);
     }
 
     /// Each effect of a trace's is made under it, so that every line its

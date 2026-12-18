@@ -44,11 +44,13 @@ pub mod launch {
     pub use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 }
 
-/// A process's end and the waits on it.
+/// A process's end and the waits on it, and Core's own integrity level,
+/// read once at its start and carried in its recorded start facts.
 pub mod process {
     pub use verbatim_process::child::end_without_detach;
     pub use verbatim_process::run::{ProcessRead, read_process, run_state, this_process};
     pub use verbatim_reader_rules_rewrite::answers::windows::RunState;
+    pub use verbatim_win32::integrity::own_integrity;
     pub use verbatim_win32::process::{ExitWait, Exiting};
 }
 

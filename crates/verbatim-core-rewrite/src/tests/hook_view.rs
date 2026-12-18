@@ -1,0 +1,207 @@
+//! The keyboard hook's view of the window in front, derived from Core's
+//! records after each step ([`crate::Reducer::hook_view`];
+//! `docs/design/protocol.md`, change 5): its window from the foreground
+//! object, whether keys are held there from its program's level against
+//! Core's own, its focus text from the committed focus while it is watched,
+//! and the switches away Core handled.
+
+use verbatim_model::{FocusTextKind, HookForeground, KeySeq, Role, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{ListenerTell, PropertyReads, WinEvent, fixtures};
+
+use super::caret::edit_field_in;
+use super::effects::at;
+use super::inputs::{activated, gains, plain};
+use super::rig::Rig;
+use super::{APP, INTEGRITY};
+use crate::machinery::work::FocusWindowRead;
+use crate::probe::Job;
+use crate::{Cx, Input, Integrity, KeyState, Peer, SpeechProgress};
+
+/// Core's own level, and a program's, when each is medium.
+const MEDIUM: Integrity = Integrity::Level(INTEGRITY);
+
+/// The view of the application's window 1 with its edit field focused,
+/// the hook holding keys there or not, after no switch away.
+const fn field(holds_keys: bool) -> HookForeground {
+    HookForeground {
+        window: WindowHandle::of::<1>(),
+        holds_keys,
+        focus_text: FocusTextKind::Field,
+        keyboard_thread: None,
+        desktop_switches: 0,
+    }
+}
+
+/// The view Core's shell would publish now.
+fn view(rig: &Rig) -> Option<HookForeground> {
+    rig.reducer.hook_view()
+}
+
+/// The application's edit field focused, Core's level read as `own` and
+/// the application's as `level`.
+fn edit_field_at(own: Integrity, level: Integrity) -> Rig {
+    edit_field_in(Rig::listening_at(own, APP, level))
+}
+
+/// Until the foreground steps write the foreground object, there is no
+/// view: none before the first commit, and none while that commit's read
+/// of the window in front is out; a plain window in front then holds
+/// nothing.
+#[test]
+fn no_view_until_the_foreground_steps_write_and_a_plain_window_holds_nothing() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(view(&rig), None);
+    rig.in_front = Some(FocusWindowRead::Desktop(WindowHandle::of::<5>()));
+    let did = gains(&mut rig, 3, (&[], ReaderCrossingWalkEnd::Exhausted), 3);
+    let read = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "ask Listener Read",
+    ];
+    assert_eq!(did, read);
+    assert_eq!(view(&rig), None, "the read of the window in front is out");
+    let desktop = plain(fixtures::node_read(5, 5, PropertyReads::default()));
+    let steps = vec![StepOutcome::Done(Done::Read(desktop))];
+    let did = rig.answer(Peer::Listener, super::inputs::answered(steps));
+    assert_eq!(did, ["stop all speech", "say c3"]);
+    let plain = HookForeground {
+        window: WindowHandle::of::<5>(),
+        holds_keys: false,
+        focus_text: FocusTextKind::None,
+        keyboard_thread: None,
+        desktop_switches: 0,
+    };
+    assert_eq!(view(&rig), Some(plain));
+}
+
+/// A focused edit field whose program opened at Core's level gives the
+/// whole view: its top-level window, keys held, a field, no thread of
+/// its own, and no switch.
+#[test]
+fn an_edit_field_at_cores_level_holds_its_keys() {
+    let rig = edit_field_at(MEDIUM, MEDIUM);
+    assert_eq!(view(&rig), Some(field(true)));
+}
+
+/// Keys are held only where the program's level is no higher than Core's,
+/// and neither is unreadable (`books/dev/src/explanation/design/key-holding.md`,
+/// "Elevated windows"; the old app's
+/// `keys_are_held_only_for_a_window_of_no_higher_integrity`).
+#[test]
+fn keys_are_held_only_for_a_window_of_no_higher_integrity() {
+    const LOW: Integrity = Integrity::Level(0x1000);
+    const HIGH: Integrity = Integrity::Level(0x3000);
+    const UNREADABLE: Integrity = Integrity::Unreadable;
+    let cases = [
+        (MEDIUM, MEDIUM, true),
+        (LOW, MEDIUM, true),
+        (HIGH, HIGH, true),
+        (HIGH, MEDIUM, false),
+        (UNREADABLE, MEDIUM, false),
+        (MEDIUM, UNREADABLE, false),
+    ];
+    for (program, own, holds) in cases {
+        let rig = edit_field_at(own, program);
+        assert_eq!(view(&rig), Some(field(holds)), "{program:?} under {own:?}");
+    }
+}
+
+/// A focused button has no text, so no caret key is held.
+#[test]
+fn a_focused_button_has_no_text() {
+    let read = super::behaviours::control(1, Role::Button, "Button", None);
+    let (rig, _) = super::behaviours::commits_ancestry(read, Vec::new(), "c1 Button");
+    let button = HookForeground {
+        focus_text: FocusTextKind::None,
+        ..field(true)
+    };
+    assert_eq!(view(&rig), Some(button));
+}
+
+/// As the focus's outpost ends, its program's level and the focus's
+/// watch go with it, so nothing is held; the next run's `Opened` brings the
+/// level back, and the reattach the focus's text (`docs/design/protocol.md`,
+/// sequence 23).
+#[test]
+fn the_focuss_outpost_ending_holds_nothing_until_it_runs_again_and_reattaches() {
+    let mut rig = edit_field_at(MEDIUM, MEDIUM);
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
+    let nothing = HookForeground {
+        focus_text: FocusTextKind::None,
+        ..field(false)
+    };
+    assert_eq!(view(&rig), Some(nothing), "its outpost is ending");
+    assert_eq!(
+        rig.pass(std::time::Duration::ZERO),
+        ["open 40", "launch Outpost"]
+    );
+    let detached = HookForeground {
+        focus_text: FocusTextKind::None,
+        ..field(true)
+    };
+    assert_eq!(view(&rig), Some(detached), "opened again, still detached");
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    assert_eq!(super::inputs::finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(view(&rig), Some(field(true)), "reattached");
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
+
+/// A job holding Down's key that says what became of it once the
+/// application answers.
+fn holding() -> Job {
+    Job::new("holding", |mut cx: Cx| async move {
+        let _ = cx.ask(&at(APP, 1), super::effects::plan().0).await;
+        cx.say(format!("{:?}", cx.key_state()));
+        Ok(())
+    })
+}
+
+/// A switch away from the user's desktop raises the count in the same
+/// step that drops the held key, which its job then finds dropped; a
+/// switch to the user's desktop leaves both (the old app's
+/// `input_desktop_tests` of the count).
+#[test]
+fn a_switch_away_counts_with_the_dropping_of_the_held_keys() {
+    for open in [true, false] {
+        let mut rig = edit_field_at(MEDIUM, MEDIUM);
+        let key = super::keys::held_by_the_hook(&rig, 1);
+        let job = crate::commands::Resolved::Runs(holding().into());
+        assert_eq!(rig.step(Input::Pressed(key, job)), ["ask 40 Activate"]);
+        let switch = WinEvent::DesktopSwitch {
+            input_desktop_open: open,
+        };
+        let switch = fixtures::win(switch, fixtures::client(1));
+        rig.heard(ListenerTell::WinEvent(switch)).nothing();
+        let state = rig.reducer.core().keys().state(KeySeq::new(1));
+        let switches = view(&rig).map(|view| view.desktop_switches);
+        if open {
+            assert_eq!((state, switches), (KeyState::Held, Some(0)));
+            continue;
+        }
+        assert_eq!((state, switches), (KeyState::Dropped, Some(1)));
+        assert_eq!(rig.answer(APP, activated()), ["say Some(Dropped)"]);
+        let pumped = rig.pass(crate::machinery::pump::PUMP_MAX_DELAY);
+        assert_eq!(pumped, [super::drain::reads(&[1])]);
+        let said = super::drain::accepts(&mut rig, &[1]);
+        assert_eq!(said, super::drain::SWITCHED);
+        let ended = SpeechProgress::Ended {
+            utterance: UtteranceId(2),
+        };
+        rig.step(Input::SpeechProgress(ended)).nothing();
+    }
+}

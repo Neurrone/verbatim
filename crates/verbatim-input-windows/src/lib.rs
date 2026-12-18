@@ -85,6 +85,7 @@ mod typed;
 pub use ports::{KeyPorts, LastKey, SeenKey};
 
 use std::io;
+use std::marker::PhantomData;
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
@@ -107,37 +108,61 @@ use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
 
 /// Core's view of the foreground window, as the keyboard hook needs it
-/// (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the focus listener learns which window is in
-/// front, Core decides from it whether keys may be held back for it,
+/// (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): Core decides from its
+/// records whether keys may be held back for the window in front,
 /// whether the focus has text whose caret keys are held
 /// (`books/dev/src/explanation/design/key-holding.md`), and which thread's keyboard layout
-/// translates its keys, and the reducer's thread publishes that here after
-/// each input ([`ForegroundView::set`]). The hook reads it with one
-/// lock-free load per key and applies it only while the window it names is
-/// still the foreground window, as the hook reads it locally; until Core
-/// catches up with a change, no key is held or deferred and keys are
-/// translated with the layout of the thread Windows names as the window's
-/// owner. The hook itself hooks no event.
+/// translates its keys, and Core's shell publishes that here after each
+/// step, on Core's thread, through the one [`ViewPublisher`]. The hook
+/// reads it with one lock-free load per key and applies it only while the
+/// window it names is still the foreground window, as the hook reads it
+/// locally; until Core catches up with a change, no key is held or
+/// deferred and keys are translated with the layout of the thread Windows
+/// names as the window's owner. The hook itself hooks no event.
 #[derive(Debug, Default)]
 pub struct ForegroundView(ArcSwapOption<HookForeground>);
 
 impl ForegroundView {
-    /// A view of no foreground window yet.
+    /// A view of no foreground window yet: its one publisher, which only
+    /// the thread that made it can hold, and the reader the hook is given.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new() -> (ViewPublisher, Arc<Self>) {
+        let view = Arc::new(Self::default());
+        let publisher = ViewPublisher {
+            view: Arc::clone(&view),
+            _confined: PhantomData,
+        };
+        (publisher, view)
     }
 
+    /// The view published last, as the hook reads it for each key.
+    #[must_use]
+    pub fn get(&self) -> Option<HookForeground> {
+        self.0.load().as_deref().copied()
+    }
+}
+
+/// The one writer of a [`ForegroundView`]: neither `Clone`, `Send` nor
+/// `Sync`, so it stays on the thread that made it, Core's, and no other
+/// thread can publish a view (Claude, 2026-12-18).
+///
+/// ```compile_fail
+/// let (publisher, _view) = verbatim_input_windows::ForegroundView::new();
+/// std::thread::spawn(move || publisher.set(None));
+/// ```
+#[derive(Debug)]
+pub struct ViewPublisher {
+    view: Arc<ForegroundView>,
+    /// Keeps it on its thread.
+    _confined: PhantomData<*const ()>,
+}
+
+impl ViewPublisher {
     /// Publishes Core's newest view, when it changed.
     pub fn set(&self, view: Option<HookForeground>) {
-        if self.get() != view {
-            self.0.store(view.map(Arc::new));
+        if self.view.get() != view {
+            self.view.0.store(view.map(Arc::new));
         }
-    }
-
-    /// The view published last.
-    fn get(&self) -> Option<HookForeground> {
-        self.0.load().as_deref().copied()
     }
 }
 

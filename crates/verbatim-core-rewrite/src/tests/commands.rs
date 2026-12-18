@@ -482,7 +482,7 @@ fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
 
 #[test]
 fn a_chord_is_never_sent_once_its_key_was_dropped() {
-    let mut rig = Rig::with(&[APP]);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|cx| super::inputs::ask(cx, APP, 1)),
         ["ask 40 Activate"]
@@ -497,14 +497,15 @@ fn a_chord_is_never_sent_once_its_key_was_dropped() {
         }),
     )
     .nothing();
-    rig.step(Input::KeysReset).nothing();
+    super::keys::switch_away(&mut rig).nothing();
     assert_eq!(
         rig.answer(APP, super::inputs::activated()),
-        [
-            "say Ok(None)",
-            &format!("say {:?}", Err::<(), _>(NeverSent))
-        ]
+        ["say Ok(None)", &super::drain::reads(&[9])]
     );
+    // The switch runs first, then the job finds its key dropped.
+    let never = format!("say {:?}", Err::<(), _>(NeverSent));
+    let then = [super::drain::SWITCHED.as_slice(), &[never.as_str()]].concat();
+    assert_eq!(super::drain::accepts(&mut rig, &[9]), then);
     assert!(rig.idle());
 }
 

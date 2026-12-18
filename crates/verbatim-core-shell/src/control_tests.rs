@@ -132,6 +132,7 @@ fn reducer<D: Devices>(shell: &mut CoreShell<NoWindows, D>) -> Reducer {
         &ReaderSettings::default(),
         own,
         std::num::NonZeroU32::MIN,
+        verbatim_core_rewrite::Integrity::Level(0x2000),
     )
 }
 
@@ -423,6 +424,8 @@ impl Devices for Noting {
     fn after_speech(&self, answer: verbatim_core_rewrite::IdleAnswer) {
         answer.give();
     }
+
+    fn publish(&self, _: Option<verbatim_model::HookForeground>) {}
 
     fn stop_keys(&mut self) {
         self.note("stop keys".to_owned());

@@ -183,9 +183,7 @@ A child's own lifecycle is the reducer's record, in ["Core's children"](#cores-c
 ## Core: records outside `Application`
 
 ```rust
-struct Foreground { window: WindowHandle, owner: Owner, kind: InFront }
-enum Owner { Process(ProcessKey), Unknown(QueryError) }
-enum InFront { App, Console { host: ProcessKey }, Ghost { stands_for: WindowHandle }, Plain(PlainFacts) }
+enum ForegroundObject { Unset, Object { identity: Option<Identity>, window: NodeWindow } }   // NVDA's foreground object, written by the commit's foreground steps
 enum InputDesktop { User, Other { return_check: Ticket } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 
@@ -198,7 +196,7 @@ enum Control { Local, Remote }
 
 - The unsent keys, their `Stroke`s and say-all's modifier carry-over, are the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go ([the design](../design/rewrite/design.md#core)). Built as `UnsentKeys` (`machinery/keys.rs`); its mechanism is the crate guide's ["The unsent keys"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-unsent-keys).
 - Core's own integrity level is read once at start, not per foreground. A program's level is read once per outpost, by Core's shell as it opens the program, and held in that outpost's child record (["Core's children"](#cores-children)); the hook view's integrity part is derived from the foreground and that child at the end of every step.
-- The mouse: `LastReported<ScreenPoint>`. The hook view: a publication carrying the version of Core's records it was computed from.
+- The mouse: `LastReported<ScreenPoint>`. The hook view: derived from Core's records after every step and published whole, carrying no version, since the hook reads only the last.
 
 ## Core: the queue
 

@@ -398,10 +398,16 @@ pub struct Features {
 }
 
 /// What text the focus has, by which the hook holds caret keys: an edit
-/// field's, by its behaviours, kept since its commit.
+/// field's, by its behaviours, kept since its commit, while its node is
+/// watched. The node is read by [`Focus::node`](crate::Focus::node), as
+/// the caret job's is, so a key is held exactly when a caret press can
+/// make a caret job (Claude, 2026-12-18).
 // TODO(port): a terminal's, with the terminal's behaviour.
 #[must_use]
 pub fn focus_text(core: &Core) -> FocusTextKind {
+    if core.focus().node().is_none() {
+        return FocusTextKind::None;
+    }
     match core.focus().composed() {
         Some(composed) if composed.edit().is_some() => FocusTextKind::Field,
         Some(_) | None => FocusTextKind::None,

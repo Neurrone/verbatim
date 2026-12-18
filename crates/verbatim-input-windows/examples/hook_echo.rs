@@ -52,7 +52,8 @@ fn main() {
         DecisionConfig::default(),
         tables.gesture_map(),
         KeyPorts::to_core(ring, speech, Arc::new(LastKey::new())),
-        Arc::new(ForegroundView::new()),
+        // No view is published, so no key is held.
+        ForegroundView::new().1,
     )
     .expect("install hook");
 

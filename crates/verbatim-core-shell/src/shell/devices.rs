@@ -8,10 +8,10 @@ use verbatim_control::plane::PlaneInbox;
 use verbatim_core_rewrite::IdleAnswer;
 use verbatim_gui::MenuHandle;
 use verbatim_input::FromHook;
-use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
+use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, LastKey, ViewPublisher};
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
 use verbatim_log::{self as log, Category};
-use verbatim_model::{Earcon, TraceId};
+use verbatim_model::{Earcon, HookForeground, TraceId};
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
@@ -46,6 +46,10 @@ pub trait Devices {
 
     /// Gives `answer` once speech has taken everything said before it.
     fn after_speech(&self, answer: IdleAnswer);
+
+    /// Publishes the keyboard hook's view of the window in front, after a
+    /// step and before its effects.
+    fn publish(&self, view: Option<HookForeground>);
 
     /// Stops the keyboard hook, at a quit, so that no key joins Core's
     /// unsent keys after it; the keys already in Core's ring are still taken.
@@ -122,6 +126,8 @@ pub struct Attached {
     /// by its key and its place among that key's posts.
     keys: RingTaker<Stamped<FromHook>>,
     hook: Hook,
+    /// The one writer of the hook's view, which stays on Core's thread.
+    view: ViewPublisher,
     speech: Speech,
     /// The GUI, which the main thread runs.
     menu: Menu,
@@ -180,7 +186,9 @@ impl Attached {
     /// Starts speech, telling Core's inbox `core` what it reaches and
     /// reporting it to the control plane's `plane`, then installs the
     /// keyboard hook, whose ring wakes `port`: speech first, so that the
-    /// hook's first cut has a queue. It holds `menu`, the GUI's handle.
+    /// hook's first cut has a queue. It holds `menu`, the GUI's handle,
+    /// and the hook's view's publisher, made here on Core's thread, which
+    /// it cannot leave.
     ///
     /// # Errors
     ///
@@ -201,7 +209,9 @@ impl Attached {
             ledger,
         )?;
         let (ring, taker) = port.ring(RING_KEYS)?;
-        let (hook, records) = crate::keys::start(keys, ring, cuts, last_key, core.recorder())?;
+        let (view, reader) = ForegroundView::new();
+        let (hook, records) =
+            crate::keys::start(keys, (ring, cuts), (last_key, reader), core.recorder())?;
         // Taken at Core's first wait, after its first `Time`.
         core.send(Item::Hooked).map_err(|unposted| {
             std::io::Error::other(format!(
@@ -214,6 +224,7 @@ impl Attached {
                 held: hook,
                 records,
             },
+            view,
             speech,
             menu: Menu::new(menu, core.recorder()),
             recorder: core.recorder(),
@@ -248,6 +259,10 @@ impl Devices for Attached {
 
     fn after_speech(&self, answer: IdleAnswer) {
         self.speech.after_queued(answer);
+    }
+
+    fn publish(&self, view: Option<HookForeground>) {
+        self.view.set(view);
     }
 
     fn stop_keys(&mut self) {
@@ -321,6 +336,9 @@ impl Devices for Detached {
     fn after_speech(&self, answer: IdleAnswer) {
         answer.give();
     }
+
+    /// With no hook, nothing reads it.
+    fn publish(&self, _: Option<HookForeground>) {}
 
     fn stop_keys(&mut self) {}
 

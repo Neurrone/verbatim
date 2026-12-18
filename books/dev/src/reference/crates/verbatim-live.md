@@ -38,8 +38,9 @@ without Windows.
 `core_shell::door` names, item by item, everything else of
 `verbatim-process` and `verbatim-win32` Core's shell uses: its link's
 ports, pipes and inboxes, its launches, its process waits and ends, the
-guardian's page and crash handshake, its log, its clock and its threads'
-priorities. None is a recorded call: what the link reads and launches
+guardian's page and crash handshake, its log, its clock, its threads'
+priorities and its own integrity level, read once at its start. None is a
+recorded call: what the link reads and launches
 reaches Core's thread as stamped hand-off lines, what Core writes, launches
 and ends is the reducer's effects, which the replay steps again, and the
 guardian's page is only written, so a call line would write a fact twice

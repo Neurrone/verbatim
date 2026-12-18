@@ -8,7 +8,7 @@ use verbatim_model::{FocusTextKind, GestureId, HookForeground, WindowHandle};
 
 use super::*;
 use crate::ports::Outlet;
-use crate::{PASSED_ON_TAG, passed_on_info};
+use crate::{PASSED_ON_TAG, ViewPublisher, passed_on_info};
 
 /// Ports that collect each report, in order, and carry out no effect
 /// on speech, and whether they take typing.
@@ -69,7 +69,7 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
-        (Recorded::untyped(&reports), Arc::new(ForegroundView::new())),
+        (Recorded::untyped(&reports), ForegroundView::new().1),
         typed::Typing::default(),
     );
     state.front = counted_front;
@@ -82,7 +82,7 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
 
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
-        (Recorded::ports(&reports), Arc::new(ForegroundView::new())),
+        (Recorded::ports(&reports), ForegroundView::new().1),
         typed::Typing::default(),
     );
     state.front = counted_front;
@@ -105,14 +105,14 @@ fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
     const V: u16 = 0x56;
     let key = |vk| KeyEvent::new(vk, false, true);
     let map = GestureMap::new([GestureId::parse("kb:v+verbatim").expect("valid id")]);
-    let view = Arc::new(ForegroundView::new());
+    let (publisher, view) = ForegroundView::new();
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), map),
-        (Recorded::ports(&Arc::default()), Arc::clone(&view)),
+        (Recorded::ports(&Arc::default()), view),
         typed::Typing::default(),
     );
     assert_eq!(decide(&mut state, key(CAPS), 0, 0), KeyDecision::Swallow);
-    view.set(Some(HookForeground {
+    publisher.set(Some(HookForeground {
         window: WindowHandle::of::<1>(),
         holds_keys: false,
         focus_text: FocusTextKind::None,
@@ -125,7 +125,7 @@ fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
 /// A hook state observing Escape, holding Right Arrow, whose reports
 /// are collected in `reports`, with Core's view of the window in front
 /// letting keys be held and the focus having text.
-fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> HookState {
+fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState, ViewPublisher) {
     let right = GestureId::parse("kb:rightarrow").expect("valid id");
     let escape = GestureId::parse("kb:escape").expect("valid id");
     let map = GestureMap::new([]).with_observed([escape]).with_held([(
@@ -136,15 +136,15 @@ fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> HookState {
         },
     )]);
     let sink = Arc::clone(reports);
-    let foreground = Arc::new(ForegroundView::new());
-    foreground.set(Some(in_front()));
+    let (publisher, foreground) = ForegroundView::new();
+    publisher.set(Some(in_front()));
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), map),
         (Recorded::ports(&sink), foreground),
         typed::Typing::default(),
     );
     state.front = window_in_front;
-    state
+    (state, publisher)
 }
 
 /// The window the hook's tests have in front: not a real window, so
@@ -233,8 +233,8 @@ fn a_keys_record_is_pushed_before_its_posts() {
         memory,
         seen: Arc::clone(&seen),
     });
-    let foreground = Arc::new(ForegroundView::new());
-    foreground.set(Some(in_front()));
+    let (publisher, foreground) = ForegroundView::new();
+    publisher.set(Some(in_front()));
     let escape_id = GestureId::parse("kb:escape").expect("valid id");
     let map = GestureMap::new([]).with_observed([escape_id]);
     let mut state = HookState::new(
@@ -301,7 +301,7 @@ fn alt_is_reported_as_it_goes_down_and_up_and_only_then() {
     const VK_LMENU: u16 = 0xA4;
     const VK_RMENU: u16 = 0xA5;
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut state = holding_state(&reports);
+    let (mut state, _publisher) = holding_state(&reports);
     let key = KeyEvent::new;
     for (vk, extended, pressed) in [
         (VK_LMENU, false, true),
@@ -326,7 +326,7 @@ fn alt_is_reported_as_it_goes_down_and_up_and_only_then() {
 #[test]
 fn an_editing_chord_is_reported_with_its_gesture() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut state = holding_state(&reports);
+    let (mut state, _publisher) = holding_state(&reports);
     let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
     assert_eq!(decide(&mut state, escape, 0x01, 0), KeyDecision::Pass);
     // Escape's U+001B ends no word.
@@ -341,8 +341,8 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let id = |raw| GestureId::parse(raw).expect("valid id");
     let sink = Arc::clone(&reports);
-    let foreground = Arc::new(ForegroundView::new());
-    foreground.set(Some(in_front()));
+    let (publisher, foreground) = ForegroundView::new();
+    publisher.set(Some(in_front()));
     let mut state = HookState::new(
         DecisionMachine::new(
             DecisionConfig::default(),
@@ -376,7 +376,7 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     assert_eq!(decide(&mut state, key(0xA0, false, false), 0, 0), pass);
     // In a terminal, or with no text, Enter passes as typed text.
     for focus_text in [FocusTextKind::Terminal, FocusTextKind::None] {
-        state.foreground.set(Some(HookForeground {
+        publisher.set(Some(HookForeground {
             focus_text,
             ..in_front()
         }));
@@ -395,7 +395,7 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     // Control+Enter in the field passes, never held; what it types is
     // read from the keyboard's own modifiers, which the test does not
     // press (`typed`'s tests state its line feed ends the word).
-    state.foreground.set(Some(in_front()));
+    publisher.set(Some(in_front()));
     let before = reports.lock().unwrap().len();
     assert_eq!(decide(&mut state, key(0xA2, false, true), 0, 0), pass);
     assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
@@ -443,12 +443,12 @@ fn enter_is_not_held_while_an_input_method_composes() {
 #[test]
 fn no_key_is_held_where_core_says_none_may_be() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut state = holding_state(&reports);
+    let (mut state, publisher) = holding_state(&reports);
     assert_eq!(
         decide(&mut state, right_arrow(true), 0x4D, 0),
         KeyDecision::Swallow
     );
-    state.foreground.set(Some(HookForeground {
+    publisher.set(Some(HookForeground {
         holds_keys: false,
         ..in_front()
     }));
@@ -469,7 +469,7 @@ fn no_key_is_held_where_core_says_none_may_be() {
         ["held kb:rightarrow #1", "typed x", "observed kb:rightarrow"]
     );
     // Back at a window where keys may be held, they are held again.
-    state.foreground.set(Some(in_front()));
+    publisher.set(Some(in_front()));
     assert_eq!(
         decide(&mut state, right_arrow(true), 0x4D, 0),
         KeyDecision::Swallow
@@ -483,8 +483,8 @@ fn no_key_is_held_where_core_says_none_may_be() {
 #[test]
 fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut state = holding_state(&reports);
-    state.foreground.set(Some(HookForeground {
+    let (mut state, publisher) = holding_state(&reports);
+    publisher.set(Some(HookForeground {
         window: WindowHandle::of::<8>(),
         ..in_front()
     }));
@@ -492,12 +492,12 @@ fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
         decide(&mut state, right_arrow(true), 0x4D, 0),
         KeyDecision::Pass
     );
-    state.foreground.set(None);
+    publisher.set(None);
     assert_eq!(
         decide(&mut state, right_arrow(true), 0x4D, 0),
         KeyDecision::Pass
     );
-    state.foreground.set(Some(HookForeground {
+    publisher.set(Some(HookForeground {
         focus_text: FocusTextKind::None,
         ..in_front()
     }));
@@ -513,7 +513,7 @@ fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
             "observed kb:rightarrow"
         ]
     );
-    state.foreground.set(Some(in_front()));
+    publisher.set(Some(in_front()));
     assert_eq!(
         decide(&mut state, right_arrow(true), 0x4D, 0),
         KeyDecision::Swallow
@@ -532,7 +532,7 @@ fn right_arrow(pressed: bool) -> KeyEvent {
 #[test]
 fn a_key_passed_on_passes_untouched_and_a_harness_key_is_held() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut state = holding_state(&reports);
+    let (mut state, _publisher) = holding_state(&reports);
     assert_eq!(
         decide(&mut state, right_arrow(true), 0x4D, PASSED_ON_TAG),
         KeyDecision::Pass
@@ -570,8 +570,8 @@ fn a_key_passed_on_passes_untouched_and_a_harness_key_is_held() {
 fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&reports);
-    let foreground = Arc::new(ForegroundView::new());
-    foreground.set(Some(HookForeground {
+    let (publisher, foreground) = ForegroundView::new();
+    publisher.set(Some(HookForeground {
         focus_text: FocusTextKind::None,
         ..in_front()
     }));
@@ -657,7 +657,7 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
 #[test]
 fn each_verdict_is_carried_out() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut state = holding_state(&reports);
+    let (mut state, _publisher) = holding_state(&reports);
     let key = |vk, scan_code, extended| KeyEvent::new(vk, extended, true).scanned(scan_code);
     let mut decided = Vec::new();
     for (event, extra_info) in [

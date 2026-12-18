@@ -109,7 +109,13 @@ before any thread runs.
   port, then puts each key Core takes something from in Core's ring
   (`RootPort::ring`, `keys::RING_KEYS` keys), whose push wakes Core's
   port under the ring's own key; Core's wait drains the ring, each key a
-  thing taken in turn.
+  thing taken in turn. For each key it reads the view Core's thread
+  published last: after every step and before its effects, Core's loop
+  hands the reducer's `hook_view` to `Shell::publish`, which stores it
+  through the hook's `ViewPublisher`, kept in `shell::Attached`, so it is
+  written by Core's thread alone. Core's start reads its own integrity
+  level (`door::process::own_integrity`) for the view's integrity part;
+  an unreadable level is logged once, and holds no key.
 - Today's speech pipeline's threads, in this process: its queue thread,
   taking the speech queue's port, its synth thread, which drives a
   synthesizer host (`verbatim-synth-host.exe`, beside the executable,
@@ -266,6 +272,8 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   it started with.
 - `SendKeys`: sent with one `SendInput` through the recorded `ShellApi`
   act (`shell/sending.rs`); keys Windows did not take are logged and lost.
+  A key reaches the unsent keys only while the published view holds
+  keys, so none are sent before Core's first view.
 - `ReleaseAtExit`: each key Windows still has down released, through its
   own act.
 - `Press`: logged as a defect; no command presses a chord yet.
@@ -470,9 +478,9 @@ tested without processes.
 - The hook's gesture table is today's (`verbatim_input::Tables`), as the
   replay's is: it swallows the review keys, the menu's and the time keys,
   for which the rewrite's Core has no command yet, so they do nothing.
-- No hook view is published: no key is held or deferred, and a switch
-  away from the user's input desktop does not reset the machine's
-  modifiers.
+- The view's keyboard thread is not published, so a console window's
+  typed text is read with the layout of the thread Windows names; the
+  console's own thread comes with the terminals' re-add.
 - Speech settings are read once and never saved, and no profile applies.
   The interface language is not loaded, so the synthesizers' names are
   the built-in English ones.
@@ -481,8 +489,7 @@ tested without processes.
   item gives these their own codes.
 
 - Core's end sends its unsent keys, in order, with one `SendInput` through
-  the `SendKeys` act, before it ends the process; none while no hook view
-  is published, since no key is held until then.
+  the `SendKeys` act, before it ends the process.
 - No child gets a trace ring section yet: the trace's item adds it to the
   launch.
 

@@ -16,6 +16,7 @@ mod focus;
 mod foreground;
 mod front;
 mod gives_up;
+mod hook_view;
 mod inputs;
 mod keys;
 mod kinds;

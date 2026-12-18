@@ -39,6 +39,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
@@ -53,8 +54,8 @@ use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::launch::{CoreRecording, Refused};
 use verbatim_live::core_shell::door::launch::{GENERATION, OutpostOptions};
-use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
+use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_log::Category;
@@ -157,6 +158,16 @@ fn main() -> ExitCode {
         pid: this_process(),
         created,
     };
+    let own_integrity = own_integrity().map_or_else(
+        || {
+            verbatim_log::warning!(
+                Category::Processes,
+                "Core's own integrity level cannot be read, so no key is held"
+            );
+            Integrity::Unreadable
+        },
+        Integrity::Level,
+    );
     let ignored = ignored(&read, recorder);
     let options = OutpostOptions {
         remote_operations: settings.uia.remote_operations,
@@ -208,7 +219,7 @@ fn main() -> ExitCode {
         settings.reader,
         launcher,
         ignored,
-        own,
+        (own, own_integrity),
         (keys, speech, ready, menu),
         (link, pipe.clone(), fault),
     );

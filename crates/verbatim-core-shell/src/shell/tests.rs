@@ -265,6 +265,10 @@ impl crate::Steps for NoSteps {
         None
     }
 
+    fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
+        None
+    }
+
     fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
         panic!("a detached shell takes no key: {hooked:?}")
     }

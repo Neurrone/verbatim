@@ -5,6 +5,7 @@ use crate::Drain;
 use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use std::time::Duration;
 
+use verbatim_input::HoldPermit;
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::peer::EventKind;
@@ -49,6 +50,35 @@ pub(super) fn deferred(vk: u16, pressed: bool) -> Input {
         stroke: stroke(vk),
         pressed,
     }
+}
+
+/// Down's virtual-key code.
+const VK_DOWN: u16 = 0x28;
+
+/// The press of caret key `key` now, held as the keyboard hook holds it:
+/// decided against the view Core's shell publishes after the last step,
+/// through the hook's own permit, with the view's window in front. It
+/// fails where the hook would hold nothing, so a test of a held caret key
+/// cannot hold one the hook never would.
+#[track_caller]
+pub(super) fn held_by_the_hook(rig: &Rig, key: u16) -> Press {
+    let view = HoldPermit::gate(rig.reducer.hook_view(), false);
+    let view = view.unwrap_or_else(|| panic!("Core's view holds no key: {view:?}"));
+    let permit = HoldPermit::for_window(view, view.window, VK_DOWN, || false);
+    assert_eq!(
+        permit,
+        HoldPermit::HoldAndDefer,
+        "Core's view holds no caret key: {view:?}"
+    );
+    held(key, rig.now)
+}
+
+/// The listener tells of a switch away from the user's input desktop,
+/// which drops every key not yet sent: the one way Core's unsent keys are
+/// dropped while it runs.
+#[track_caller]
+pub(super) fn switch_away(rig: &mut Rig) -> Did {
+    rig.heard(super::drain::switch())
 }
 
 /// Key `key` is pressed now, which the hook holds for `job`.
@@ -432,20 +462,25 @@ fn a_held_key_taken_late_is_released_150_ms_after_its_press() {
     assert_eq!(rig.pass(Duration::from_millis(1)), ["keys held 1"]);
 }
 
-/// Its job then finds it dropped, and the keys after it are not held up.
+/// A switch away drops the held keys and those behind them: its job then
+/// finds it dropped, and the keys after it are not held up.
 #[test]
-fn a_reset_drops_the_held_keys_and_those_behind_them() {
-    let mut rig = busy();
+fn a_switch_away_drops_the_held_keys_and_those_behind_them() {
+    let mut rig = Rig::listening_with(&[APP, OTHER]);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     press(&mut rig, 1, caret()).nothing();
     rig.step(deferred(65, true)).nothing();
-    rig.step(Input::KeysReset).nothing();
+    switch_away(&mut rig).nothing();
     assert_eq!(rig.step(deferred(66, true)), ["keys down 66"]);
     press(&mut rig, 2, says("second")).nothing();
     assert_eq!(rig.pass(Duration::from_millis(150)), ["keys held 2"]);
     assert_eq!(
         rig.answer(APP, activated()),
-        ["say Ok(None)", "ask 40 Activate"]
+        ["say Ok(None)", &super::drain::reads(&[9])]
     );
+    let switched = super::drain::accepts(&mut rig, &[9]);
+    let then = [super::drain::SWITCHED.as_slice(), &["ask 40 Activate"]].concat();
+    assert_eq!(switched, then);
     assert_eq!(state(&rig, 1), KeyState::Dropped);
     assert_eq!(
         rig.answer(APP, activated()),

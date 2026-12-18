@@ -21,10 +21,12 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::{Earcon, Pid, ReaderSettings, TraceId};
+use verbatim_model::{Earcon, HookForeground, Pid, ReaderSettings, TraceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
-use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessKey, ProcessRun, Time, Unanswered};
+use verbatim_protocol::peer::{
+    NonEmpty, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
+};
 
 use super::applications;
 use super::harness::Harness;
@@ -95,6 +97,12 @@ pub(super) struct Shared {
     /// The recording's announcement, owed until the first focus Core
     /// speaks.
     pub(super) recording: Announcement,
+    /// Core's own integrity level, read by its shell once at its start: no
+    /// key is held for a window whose program's level is higher
+    /// (`books/dev/src/explanation/design/key-holding.md`, "Elevated
+    /// windows"). The reducer's, beside Core's records, as only its view
+    /// reads it (Claude, 2026-12-18).
+    own_integrity: Integrity,
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
@@ -244,9 +252,10 @@ impl std::fmt::Debug for Reducer {
 
 impl Reducer {
     /// Core as it starts, its own process `own`, the Core its guardian ran
-    /// as `generation`: it plays the start sound, before anything else it
-    /// plays or says, launches the listener, and opens its own program's
-    /// outpost, which is recorded as any other
+    /// as `generation`, its own integrity level as its shell read it at its
+    /// start `own_integrity`: it plays the start sound, before anything
+    /// else it plays or says, launches the listener, and opens its own
+    /// program's outpost, which is recorded as any other
     /// (`docs/design/protocol.md`, changes 2 and 4).
     #[must_use]
     pub fn new(
@@ -254,6 +263,7 @@ impl Reducer {
         settings: &ReaderSettings,
         own: ProcessRun,
         generation: NonZeroU32,
+        own_integrity: Integrity,
     ) -> Self {
         let (notice, notices) = channel();
         let core = Core::new(now, Timers::new(notice), settings, (own, generation));
@@ -272,6 +282,7 @@ impl Reducer {
             harness: Harness::default(),
             lifetime: Lifetime::Running,
             recording: Announcement::None,
+            own_integrity,
             #[cfg(feature = "sim")]
             calls: 0,
         };
@@ -314,6 +325,40 @@ impl Reducer {
             ChildFacts::Assigned(outpost) => Some(outpost.integrity()),
             ChildFacts::Listener | ChildFacts::Unassigned(_) => None,
         }
+    }
+
+    /// The keyboard hook's view of the window in front, derived from Core's
+    /// records as they are now, which Core's shell publishes after every
+    /// step (`docs/design/protocol.md`, change 5): `None` until the first
+    /// foreground steps wrote the foreground object. Its window is that
+    /// object's top-level window; keys are held there only while the
+    /// program serving it opened at a level no higher than Core's own;
+    /// its focus text is the committed focus's, while its node is watched
+    /// ([`crate::features::focus_text`]); its count is the switches away
+    /// Core handled. NVDA reads its focus at the key instead
+    /// (`keyboardHandler.py` 311 to 315, `inputCore.py` 564 to 569).
+    #[must_use]
+    pub fn hook_view(&self) -> Option<HookForeground> {
+        let own = self.shared.borrow().own_integrity;
+        let core = self.core();
+        let (window, served) = core.foreground.in_front()?;
+        let holds_keys = match served {
+            ServedBy::Process(ProcessKey::Run(run)) => matches!(
+                (self.integrity(run), own),
+                (Some(Integrity::Level(level)), Integrity::Level(own)) if level <= own
+            ),
+            ServedBy::Process(ProcessKey::Unopenable(_))
+            | ServedBy::Unreadable
+            | ServedBy::Plain => false,
+        };
+        Some(HookForeground {
+            window,
+            holds_keys,
+            focus_text: crate::features::focus_text(&core),
+            // A console's own thread comes with the terminals' re-add.
+            keyboard_thread: None,
+            desktop_switches: core.keys.switches_away(),
+        })
     }
 
     /// Whether the child of `generation` is an outpost with no program.
@@ -466,7 +511,6 @@ impl Shared {
                 let sent = self.core.keys.defer(stroke, pressed);
                 self.send_keys(sent);
             }
-            Input::KeysReset => self.core.keys.reset(),
             // It was never sent, so there is nothing to cancel.
             Input::RefusedHung(number) => {
                 let why = Unanswered::NotResponding.into();

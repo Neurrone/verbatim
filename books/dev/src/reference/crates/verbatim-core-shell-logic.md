@@ -17,8 +17,13 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   then for each wait (`Waits::wait`) a `turn`, which steps `Input::Time`
   when the reducer's due has passed, telling the shell (`Shell::due`, the
   recording's `due` line), then what the wait brought, taken just before it
-  is stepped (`Shell::take`), and `steps`, which applies each step's effects
-  in order and steps an effect's inline result after its whole list. The
+  is stepped (`Shell::take`), and `steps`, which after each step hands the
+  reducer's view for the keyboard hook (`Steps::hook_view`) to the shell
+  (`Shell::publish`), then applies the step's effects in order, so a key
+  sent or released by an effect is decided by the view of the step that
+  made it, and steps an effect's inline result after its whole list. The
+  replay's `publish` does nothing, since its key records carry the view
+  each key was decided by. The
   time is read through the shell's clock (`Shell::now`). An exit ends the
   loop through `Shell::Exited`: never in the live shell, whose exit ends the
   process, and at the end of Core's run in the replay, which steps a turn at

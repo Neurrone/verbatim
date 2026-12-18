@@ -109,8 +109,8 @@ impl From<AppOutpost> for Peer {
 }
 
 /// A program's integrity level, as Core's shell read it from its token as
-/// it opened the program.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// it opened the program, or as Core's shell read Core's own at its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Integrity {
     /// The level, a mandatory label's relative identifier.
     Level(u32),

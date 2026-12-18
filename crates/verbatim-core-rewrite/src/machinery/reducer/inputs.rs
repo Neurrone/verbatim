@@ -68,8 +68,6 @@ pub enum Input {
         /// Whether it was pressed, or else released.
         pressed: bool,
     },
-    /// The hook dropped its unsent keys.
-    KeysReset,
     /// The shell did not send this request, since its window is hung.
     RefusedHung(RequestNumber),
     /// The answer of the last [`Effect::Check`], read as it is given: the

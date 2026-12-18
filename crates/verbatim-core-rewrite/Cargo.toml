@@ -7,8 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# The simulator's checks, which compare what jobs read.
-sim = []
+# The simulator's checks, which compare what jobs read, and `sim`, the
+# Core rig's builders of inputs, for other crates' tests.
+sim = ["verbatim-protocol/fixtures"]
 
 [dependencies]
 serde.workspace = true

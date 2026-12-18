@@ -155,9 +155,7 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
 /// A caret key moves the caret in the focus, which holds a range as its
 /// review position: what that is once the key's job has ended.
 fn after_a_caret_key(follows: bool) -> &'static str {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.goes_to(&[1]);
-    rig.focus_app();
+    let mut rig = super::caret::edit_field();
     rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture()))
         .nothing();
     let focus = focus_node(&mut rig);
@@ -166,7 +164,7 @@ fn after_a_caret_key(follows: bool) -> &'static str {
     let job = editable_text::Job::of(focus, TextUnit::Line, press);
     assert_eq!(
         rig.step(Input::Pressed(
-            super::keys::held(1, rig.now),
+            super::keys::held_by_the_hook(&rig, 1),
             Resolved::Runs(job.into()),
         )),
         ["ask 40 Caret ReadText"]

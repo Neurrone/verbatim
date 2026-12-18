@@ -60,6 +60,7 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
         created,
     };
     let recorder = memory.recorder;
+    let own = (own, verbatim_core_rewrite::Integrity::Level(0x2000));
     let sent = Reducing::send(recorder, settings.reader, own, None);
     std::thread::spawn(move || {
         let _reducing = recorder.take(sent);

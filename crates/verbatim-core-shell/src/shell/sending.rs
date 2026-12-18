@@ -135,6 +135,7 @@ mod tests {
             &ReaderSettings::default(),
             own,
             NonZeroU32::MIN,
+            verbatim_core_rewrite::Integrity::Level(0x2000),
         )
     }
 

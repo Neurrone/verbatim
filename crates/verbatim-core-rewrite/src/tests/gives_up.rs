@@ -209,13 +209,20 @@ const NEVER_ASKED: [(KeyEffect, End, Said); 3] = [
         |rig| rig.pass(RELEASE_AFTER).and(rig.answer(APP, caret_read())),
         &["keys held 1", "say next"],
     ),
+    // The switch away that dropped the key runs at the next pump.
     (
         KeyEffect::NeverSent,
         |rig| {
-            rig.step(Input::KeysReset)
-                .and(rig.answer(APP, caret_read()))
+            let dropped = super::keys::switch_away(rig).and(rig.answer(APP, caret_read()));
+            let pumped = dropped.and(rig.pass(crate::machinery::pump::PUMP_MAX_DELAY));
+            pumped.and(super::drain::accepts(rig, &[9]))
         },
-        NEXT,
+        &[
+            "work Acceptance([WindowHandle(9)])",
+            "stop all speech",
+            "say SecureDesktop",
+            "say next",
+        ],
     ),
 ];
 
@@ -386,7 +393,7 @@ fn becomes(rig: &mut Rig, key: Key) -> Did {
         // Nothing is done to it.
         Key::Held | Key::NeverHeld => rig.done(),
         Key::Late => rig.pass(RELEASE_AFTER),
-        Key::Dropped => rig.step(Input::KeysReset),
+        Key::Dropped => super::keys::switch_away(rig),
     }
 }
 
@@ -400,7 +407,7 @@ async fn sends(mut cx: Cx) -> Result<(), GaveUp> {
 #[test]
 fn sending_a_key_fails_only_when_it_will_never_be_sent() {
     for key in KEYS {
-        let mut rig = Rig::with(&[APP, OTHER]);
+        let mut rig = Rig::listening_with(&[APP, OTHER]);
         assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
         pressed(&mut rig, key, sends).nothing();
         let late: &[&str] = match key {
@@ -411,10 +418,13 @@ fn sending_a_key_fails_only_when_it_will_never_be_sent() {
         let did: &[&str] = match key {
             Key::Held => &["say Ok(None)", "keys held 1", "ask 40 Activate"],
             Key::Late | Key::NeverHeld => &["say Ok(None)", "ask 40 Activate"],
-            Key::Dropped => &["say Ok(None)"],
+            Key::Dropped => &["say Ok(None)", "work Acceptance([WindowHandle(9)])"],
         };
         assert_eq!(rig.answer(OTHER, activated()), did, "{key:?}");
         if key == Key::Dropped {
+            // The switch away that dropped it runs first.
+            let switched = super::drain::accepts(&mut rig, &[9]);
+            assert_eq!(switched, super::drain::SWITCHED);
             let why = GaveUp::from(crate::NeverSent);
             assert_eq!(
                 rig.decided(),
@@ -459,6 +469,13 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             };
             if (key, command, focus) == (Key::Held, false, true) {
                 took.push(rig.answer(APP, caret_read()));
+            }
+            // The switch away that dropped the key joined the front, so it
+            // runs before what waits.
+            if key == Key::Dropped && (command || focus) {
+                did.push("work Acceptance([WindowHandle(9)])");
+                did.extend(super::drain::SWITCHED);
+                took.push(super::drain::accepts(&mut rig, &[9]));
             }
             if focus {
                 // The focus job, which came first, reads the focus's element,

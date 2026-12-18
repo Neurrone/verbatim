@@ -22,29 +22,26 @@ use verbatim_speech::QueueItem;
 pub const RING_KEYS: usize = 1024;
 
 /// Installs the keyboard hook on its own thread, which runs at `Highest`
-/// priority, telling Core through `core` and speech through `speech`, and
-/// noting each key in `last_key`, which the latency ledger reads. No
-/// hook view is published yet, so no key is held or deferred: Core's
-/// foreground record comes with live focus.
+/// priority, telling Core through `core` and speech through `speech`,
+/// noting each key in `last_key`, which the latency ledger reads, and
+/// reading `view`, the view of the window in front that Core's shell
+/// publishes after each step, to decide which keys it holds or defers
+/// ([`crate::Steps::hook_view`]).
 ///
 /// # Errors
 ///
 /// The error of a hook that could not be installed.
 pub fn start(
     start: KeysStart,
-    core: RingPoster<Stamped<FromHook>>,
-    speech: Poster<QueueItem>,
-    last_key: Arc<LastKey>,
+    (core, speech): (RingPoster<Stamped<FromHook>>, Poster<QueueItem>),
+    (last_key, view): (Arc<LastKey>, Arc<ForegroundView>),
     recorder: &'static Recorder,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
     let (config, tables) = start.into_parts();
     InputHook::start_recorded(
         config,
         tables.gesture_map(),
-        (
-            KeyPorts::to_core(core, speech, last_key),
-            Arc::new(ForegroundView::new()),
-        ),
+        (KeyPorts::to_core(core, speech, last_key), view),
         recorder,
     )
 }

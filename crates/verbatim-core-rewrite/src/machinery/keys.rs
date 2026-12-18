@@ -178,12 +178,18 @@ impl Default for Unsent {
     }
 }
 
-/// The keys yet to be sent, in order, and say-all's state carried from a
-/// modifier.
+/// The keys yet to be sent, in order, say-all's state carried from a
+/// modifier, and how many switches away from the user's input desktop
+/// dropped them.
 #[derive(Debug, Default)]
 pub struct UnsentKeys {
     unsent: Unsent,
     carry: Carry,
+    /// How many times Core handled a switch away, wrapping: the hook's
+    /// view carries it, and the hook forgets its keys down when it changes
+    /// (`HookForeground::desktop_switches`). Written only with the dropping
+    /// of the keys ([`UnsentKeys::switched_away`]).
+    switches_away: u32,
     _not_send: NotSend,
 }
 
@@ -197,6 +203,11 @@ impl UnsentKeys {
             (true, carry, _) => carry,
             (false, _, _) => Carry::None,
         };
+    }
+
+    /// How many switches away from the user's input desktop Core handled.
+    pub(crate) const fn switches_away(&self) -> u32 {
+        self.switches_away
     }
 
     /// The mode say-all read in as a modifier still carried was pressed.
@@ -308,8 +319,12 @@ impl UnsentKeys {
         state
     }
 
-    /// Drops every key not yet sent.
-    pub(super) fn reset(&mut self) {
+    /// A switch away from the user's input desktop: every key not yet sent
+    /// is dropped, since none was for the desktop in front, and the switch
+    /// is counted, in one call, so that the count and the dropping cannot
+    /// be made apart (Claude, 2026-12-18).
+    pub(super) fn switched_away(&mut self) {
+        self.switches_away = self.switches_away.wrapping_add(1);
         self.change(|places| {
             places.retain_mut(|place| {
                 if let Place::Held { key, .. } = place {
@@ -646,6 +661,7 @@ mod tests {
                     &ReaderSettings::default(),
                     own,
                     NonZeroU32::MIN,
+                    crate::Integrity::Level(0x2000),
                 ),
                 last: KeySeq::NONE_YET,
             }

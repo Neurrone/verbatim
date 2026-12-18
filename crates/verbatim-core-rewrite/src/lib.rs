@@ -753,6 +753,8 @@ pub mod features;
 mod handlers;
 mod machinery;
 pub mod objects;
+#[cfg(any(test, feature = "sim"))]
+pub mod sim;
 #[cfg(test)]
 mod tests;
 

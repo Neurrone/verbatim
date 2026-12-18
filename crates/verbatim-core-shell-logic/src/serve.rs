@@ -12,6 +12,7 @@ use std::panic::AssertUnwindSafe;
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{Committed, Effect, Input, QueueReport, Reducer, Status, Wake};
 use verbatim_input::HookedKey;
+use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
 
 /// What steps Core: its reducer.
@@ -23,6 +24,11 @@ pub trait Steps {
     /// job's sleep: the one record of its wake, read after each step, never
     /// copied.
     fn next_due(&self) -> Option<Wake>;
+
+    /// The keyboard hook's view of the window in front, derived from its
+    /// records as they are now: read after each step, never copied, as
+    /// [`Steps::next_due`] is (`docs/design/protocol.md`, change 5).
+    fn hook_view(&self) -> Option<HookForeground>;
 
     /// What a key the keyboard hook decided comes to in inputs, its gesture
     /// resolved against the records as they are now, when the key is taken
@@ -47,6 +53,10 @@ impl Steps for Reducer {
 
     fn next_due(&self) -> Option<Wake> {
         Self::next_due(self)
+    }
+
+    fn hook_view(&self) -> Option<HookForeground> {
+        Self::hook_view(self)
     }
 
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
@@ -84,6 +94,12 @@ pub trait Shell {
     /// found it due: the recording's `due` line (`docs/design/recording.md`,
     /// section 3.5).
     fn due(&mut self);
+
+    /// Publishes the keyboard hook's view after a step, before that
+    /// step's effects are applied: the live shell stores it for the hook,
+    /// and the replay, whose key records carry the view each key was
+    /// decided by, does nothing.
+    fn publish(&mut self, view: Option<HookForeground>);
 
     /// Applies one effect. An effect whose result is known at once puts its
     /// input on `inline`, to be stepped after the rest of its list.
@@ -286,7 +302,9 @@ pub fn serve_to_end<D: Steps, S: Waits, R>(
     end(ended, reducer)
 }
 
-/// Steps `inputs` in order, applying each step's effects in order. The
+/// Steps `inputs` in order, publishing the hook's view after each step and
+/// before its effects, as the old app did, then applying each step's
+/// effects in order. The
 /// inputs an effect gives at once are stepped only after the whole list
 /// that made them, in the order made, each one's own effects applied the
 /// same way, so that no job's effects come between two of an earlier
@@ -305,6 +323,7 @@ pub fn steps<D: Steps, S: Shell>(
     while let Some(input) = queue.pop_front() {
         let now = shell.now();
         let effects = reducer.step(input, now);
+        shell.publish(reducer.hook_view());
         let mut inline = Vec::new();
         for effect in effects {
             shell.apply(effect, &mut inline)?;

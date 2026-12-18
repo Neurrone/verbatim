@@ -2,9 +2,12 @@
 //! 175), written by the commit's foreground steps as NVDA's `doPreGainFocus`
 //! writes it (`eventHandler.py` 395 to 413; `docs/design/live-focus.md`,
 //! section 6.4). This is the one module that reaches its fields: it is
-//! judged by [`Foreground::is`] and hands out no value, so no job keeps it.
+//! judged by [`Foreground::is`], and hands out only the copies of its
+//! window's handle and server that the hook's view is derived from
+//! ([`Foreground::in_front`]), so no job keeps it.
 
-use verbatim_protocol::peer::{Identity, NodeWindow};
+use verbatim_model::WindowHandle;
+use verbatim_protocol::peer::{Identity, NodeWindow, ServedBy};
 
 use crate::core::NotSend;
 
@@ -25,10 +28,6 @@ enum ForegroundObject {
     /// as for an ancestry entry.
     Object {
         identity: Option<Identity>,
-        // Read by change 5's hook view, whose design chooses between it and
-        // a tell's window in front (`docs/design/live-focus.md`, section
-        // 6.4).
-        #[expect(dead_code, reason = "the hook view's integrity part reads it")]
         window: NodeWindow,
     },
 }
@@ -48,6 +47,17 @@ impl Foreground {
                 ..
             } => own.is(identity),
             ForegroundObject::Object { identity: None, .. } | ForegroundObject::Unset => false,
+        }
+    }
+
+    /// The window the hook's view names and the process serving it: the
+    /// object's top-level window, the one `GetForegroundWindow` gives for the
+    /// window in front, also when the object is a fallback whose own window
+    /// is a child; `None` before the first foreground steps wrote one.
+    pub(crate) const fn in_front(&self) -> Option<(WindowHandle, ServedBy)> {
+        match &self.object {
+            ForegroundObject::Object { window, .. } => Some((window.top_level, window.process)),
+            ForegroundObject::Unset => None,
         }
     }
 

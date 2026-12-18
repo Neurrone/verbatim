@@ -295,7 +295,13 @@ fn a_marks_job_names_the_trace_its_utterance_was_said_on() {
 
 /// A new Core, which has stepped nothing.
 fn started() -> Reducer {
-    Reducer::new(Time(0), &ReaderSettings::default(), OWN, NonZeroU32::MIN)
+    Reducer::new(
+        Time(0),
+        &ReaderSettings::default(),
+        OWN,
+        NonZeroU32::MIN,
+        crate::Integrity::Level(super::INTEGRITY),
+    )
 }
 
 /// Core plays the start sound before anything else it does.

@@ -13,10 +13,9 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::walk::Ancestors;
 use verbatim_protocol::peer::{
-    Answer, Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds,
-    NodeRef, NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey,
-    ProcessRun, ProgramOf, RequestNumber, ServedBy, Spent, ToAssignedOutpost, ToListener,
-    ToUnassignedOutpost,
+    Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds, NodeRef,
+    NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey, ProcessRun,
+    ProgramOf, RequestNumber, ServedBy, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
 };
 
 use super::inputs::{reasons, vitals, watched};
@@ -337,7 +336,9 @@ impl Rig {
                 let opened = if self.unopenable.contains(&run.pid.get()) {
                     Input::Unopened(generation, crate::Unopened::Gone)
                 } else {
-                    Input::Opened(generation, run, Integrity::Level(INTEGRITY))
+                    let level = self.levels.get(&run.pid.get());
+                    let level = level.copied().unwrap_or(Integrity::Level(INTEGRITY));
+                    Input::Opened(generation, run, level)
                 };
                 self.shell.push_back(opened);
                 format!("open {}", run.pid.get())
@@ -602,38 +603,14 @@ pub(super) fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, repl
             fixtures::outpost(fixtures::ended(number, outcome)).into()
         }
         (true, Reply::Pong(vitals)) => {
-            listened(number, Outcome::Result(ListenerResult::Pong(vitals)))
+            crate::sim::listener_answer(number, ListenerResult::Pong(vitals)).into()
         }
         (false, Reply::Pong(vitals)) => {
-            let outcome = Outcome::Result(OutpostResult::Pong(vitals));
-            FromOutpost::Answer(Answer {
-                number,
-                outcome,
-                spent: Spent::NoWorker,
-            })
-            .into()
+            crate::sim::outpost_answer(number, OutpostResult::Pong(vitals)).into()
         }
-        (true, Reply::Idle) => listened(number, Outcome::Result(ListenerResult::Idle)),
-        (false, Reply::Idle) => {
-            let outcome = Outcome::Result(OutpostResult::Idle);
-            FromOutpost::Answer(Answer {
-                number,
-                outcome,
-                spent: Spent::NoWorker,
-            })
-            .into()
-        }
+        (true, Reply::Idle) => crate::sim::listener_answer(number, ListenerResult::Idle).into(),
+        (false, Reply::Idle) => crate::sim::outpost_answer(number, OutpostResult::Idle).into(),
     }
-}
-
-/// The listener's answer `outcome` to the request `number`.
-pub(super) fn listened(number: RequestNumber, outcome: Outcome<ListenerResult>) -> Said {
-    FromListener::Answer(Answer {
-        number,
-        outcome,
-        spent: Spent::NoWorker,
-    })
-    .into()
 }
 
 /// What a listener's ask names.

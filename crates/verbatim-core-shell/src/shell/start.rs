@@ -1,5 +1,6 @@
 //! What Core's shell starts with, and why a start fails.
 
+use verbatim_core_rewrite::Integrity;
 use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_model::ReaderSettings;
@@ -13,7 +14,7 @@ use crate::speech::SpeechStart;
 use crate::windows::IgnoredProcesses;
 
 /// What Core's reducer starts from: the `[reader]` settings, Core's own
-/// process and the recording's announcement. It is a hand-off like any
+/// process and integrity level, and the recording's announcement. It is a hand-off like any
 /// other, written in a `send` line by the thread that builds Core's start
 /// and named by Core's thread's `take` before the reducer's first step
 /// (`docs/design/recording.md`, section 3.5).
@@ -23,24 +24,29 @@ pub struct Reducing {
     pub(super) settings: ReaderSettings,
     /// Core's own process, whose outpost the reducer opens.
     pub(super) own: ProcessRun,
+    /// Core's own integrity level, read once at its start, against which
+    /// the hook's view holds keys (`docs/porting/state.md`).
+    pub(super) own_integrity: Integrity,
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.
     pub(super) announcement: Option<verbatim_model::Message>,
 }
 
 impl Reducing {
-    /// What the reducer starts from, `settings`, `own` and
-    /// `announcement`, given to Core's thread through a `send` line.
+    /// What the reducer starts from, `settings`, `own` with its integrity
+    /// level and `announcement`, given to Core's thread through a `send`
+    /// line.
     #[must_use]
     pub fn send(
         recorder: &Recorder,
         settings: ReaderSettings,
-        own: ProcessRun,
+        (own, own_integrity): (ProcessRun, Integrity),
         announcement: Option<verbatim_model::Message>,
     ) -> Stamped<Self> {
         recorder.send(Self {
             settings,
             own,
+            own_integrity,
             announcement,
         })
     }
@@ -75,7 +81,8 @@ pub struct Start {
 
 impl Start {
     /// What Core's run takes: the `[reader]` settings, what each launch is
-    /// given, the processes Verbatim ignores, Core's own process, what the
+    /// given, the processes Verbatim ignores, Core's own process and its
+    /// integrity level, what the
     /// keyboard hook and speech start with, the event set at readiness, the
     /// handle on the GUI, Core's side of its guardian's link, the control
     /// pipe it serves, a test's fault and the process's recorder. The
@@ -87,7 +94,7 @@ impl Start {
         settings: ReaderSettings,
         launcher: Launcher,
         ignored: IgnoredProcesses,
-        own: ProcessRun,
+        own: (ProcessRun, Integrity),
         (keys, speech, ready, menu): (KeysStart, SpeechStart, ReadyEvent, MenuHandle),
         (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {

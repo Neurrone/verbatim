@@ -355,7 +355,7 @@ impl Shared {
                 input_desktop_open: false,
             } => {
                 // The keys held were not for the desktop in front.
-                self.core.keys.reset();
+                self.core.keys.switched_away();
                 Urgency::Delayed
             }
             WinEvent::Destroy => return self.log_of(trace, Decision::Refused(Refusal::Destroy)),

@@ -29,28 +29,7 @@ use crate::machinery::what::chosen_told;
 use crate::objects::behaviours::{Behaviours, Is, Judged, Rules};
 use crate::{Decision, Peer, Verdict};
 
-/// Control `number` in window 1, a `role` in a window of class `class`, as
-/// a reader sends its read of the focus.
-pub(super) fn control(
-    number: u64,
-    role: Role,
-    class: &str,
-    text_pattern: Option<bool>,
-) -> NodeRead {
-    let given = [
-        has(PropertyId::Role, PropertyValue::Role(role)),
-        has(
-            PropertyId::WindowClass,
-            PropertyValue::Text(class.to_owned()),
-        ),
-    ];
-    let pattern = text_pattern.map(|it| has(PropertyId::HasTextPattern, PropertyValue::Flag(it)));
-    identified(
-        number,
-        1,
-        control_of(number, given.into_iter().chain(pattern)),
-    )
-}
+pub(super) use crate::sim::classed as control;
 
 /// The listener tells of a focus on `read`, control 1, with no ancestor,
 /// and the application finds it: the commit is made, and its watch is the
@@ -66,7 +45,17 @@ pub(super) fn commits_ancestry(
     ancestors: Vec<NodeRead>,
     said: &str,
 ) -> (Rig, RequestNumber) {
-    let mut rig = Rig::listening_with(&[APP]);
+    commits_in(Rig::listening_with(&[APP]), read, ancestors, said)
+}
+
+/// As [`commits_ancestry`], in `rig`, whose listener and application are
+/// up.
+pub(super) fn commits_in(
+    mut rig: Rig,
+    read: NodeRead,
+    ancestors: Vec<NodeRead>,
+    said: &str,
+) -> (Rig, RequestNumber) {
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),

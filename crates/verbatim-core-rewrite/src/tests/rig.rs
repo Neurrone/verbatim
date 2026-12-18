@@ -76,6 +76,9 @@ pub(super) struct Rig {
     pub(super) shell: VecDeque<Input>,
     /// The programs whose opening the shell finds gone.
     pub(super) unopenable: BTreeSet<u32>,
+    /// The integrity level the shell reads of a program as it opens it, by
+    /// its id, where it is not [`INTEGRITY`](super::INTEGRITY).
+    pub(super) levels: BTreeMap<u32, crate::Integrity>,
     /// The children whose exit the shell does not step by itself once their
     /// pipe is closed.
     pub(super) lingering: BTreeSet<PeerGeneration>,
@@ -150,7 +153,13 @@ impl Rig {
     /// with no program: the tests of anything but the pool and readiness
     /// see only the children they run.
     pub(super) fn new() -> Self {
-        let mut rig = Self::starting();
+        Self::at_level(crate::Integrity::Level(super::INTEGRITY))
+    }
+
+    /// The same, Core's shell having read Core's own integrity level as
+    /// `own` at its start.
+    pub(super) fn at_level(own: crate::Integrity) -> Self {
+        let mut rig = Self::starting(own);
         rig.unopenable.insert(OWN.pid.get());
         let did = ["play Start", "launch Listener", "open 7", WATCHES_OWN];
         assert_eq!(rig.step(Input::Time), did);
@@ -185,6 +194,22 @@ impl Rig {
         rig
     }
 
+    /// The same, with Core's own level read as `own`, and `app`'s outpost
+    /// up with its program's level read as `level`.
+    #[track_caller]
+    pub(super) fn listening_at(
+        own: crate::Integrity,
+        app: AppOutpost,
+        level: crate::Integrity,
+    ) -> Self {
+        let mut rig = Self::at_level(own);
+        rig.levels.insert(app.run().pid.get(), level);
+        rig.listening();
+        rig.up(app);
+        rig.records(app);
+        rig
+    }
+
     /// Core records `app`'s program, as the listener's `Process` or the
     /// drain's read of one of its windows records it, and has its exit
     /// watched.
@@ -202,7 +227,7 @@ impl Rig {
     /// Core as it starts, its own outpost and its two outposts with no
     /// program up, each ready as it is launched.
     pub(super) fn pooled() -> Self {
-        let mut rig = Self::starting();
+        let mut rig = Self::starting(crate::Integrity::Level(super::INTEGRITY));
         let did = [
             "play Start",
             "launch Listener",
@@ -218,9 +243,15 @@ impl Rig {
         rig
     }
 
-    fn starting() -> Self {
+    fn starting(own: crate::Integrity) -> Self {
         Self {
-            reducer: Reducer::new(Time(0), &ReaderSettings::default(), OWN, NonZeroU32::MIN),
+            reducer: Reducer::new(
+                Time(0),
+                &ReaderSettings::default(),
+                OWN,
+                NonZeroU32::MIN,
+                own,
+            ),
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),
@@ -237,6 +268,7 @@ impl Rig {
             owed: Vec::new(),
             shell: VecDeque::new(),
             unopenable: BTreeSet::new(),
+            levels: BTreeMap::new(),
             lingering: BTreeSet::new(),
             pooled: BTreeSet::new(),
             launches: BTreeMap::new(),

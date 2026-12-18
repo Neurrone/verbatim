@@ -3,26 +3,22 @@
 
 use std::sync::mpsc::channel;
 
-use verbatim_model::objects::{HeldIds, MsaaIds, Probe, ProviderAnswer, RuntimeId};
+use verbatim_model::objects::{HeldIds, MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{KeySeq, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, Results, StepOutcome, Subject, Vitals};
-use verbatim_protocol::peer::walk_answers::{
-    ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer,
-};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeRef, NodeWindow, NonEmpty,
-    Outcome, PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, PropertySet,
-    ReaderChecked, ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTold,
-    ReaderUiaFocusTell, RequestNumber, fixtures, step,
+    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, NonEmpty, Outcome,
+    PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, ReaderChecked,
+    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, RequestNumber, fixtures, step,
 };
 
 use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
 use super::{APP, CHILD, keys};
 use crate::commands::Resolved;
-use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
 use crate::{AppOutpost, Cx, GaveUp, InUse, Input, KeySpeech, Peer, Press};
@@ -273,103 +269,17 @@ impl Rig {
     }
 }
 
+pub(crate) use crate::sim::entered;
+pub(super) use crate::sim::{
+    NodeRead, answered, answers, control_of, element, focus_of, has, identified, runtime, walk,
+};
+
 /// This file, where the rig's jobs, such as [`ask`], wait.
 pub(super) const RIG_FILE: &str = file!();
 
 /// A failed call's failure, as a reader answers a timed-out call.
 pub(super) const TIMED_OUT: verbatim_protocol::peer::Failure =
     verbatim_protocol::peer::Failure::Call(verbatim_protocol::peer::AppFailure::TimedOut);
-
-/// A reader's answer of `steps`, in order.
-pub(super) fn answered(steps: impl IntoIterator<Item = StepOutcome>) -> Outcome<Results> {
-    let steps = steps.into_iter().collect();
-    Outcome::Result(Results { steps })
-}
-
-/// What a reader read of a node.
-pub(super) type NodeRead = ReaderNodeAnswer<NodeRef>;
-
-/// A walk's answer: `ancestors`, nearest first, ending at `end`, with no
-/// window probed on the way. A focus's ancestry is walked with [`EnteredRead`],
-/// so an ancestor given as a reader answers [`ControlRead`] is answered with
-/// that set's values ([`entered`]).
-pub(super) fn walk(ancestors: Vec<NodeRead>, end: ReaderCrossingWalkEnd) -> Done {
-    let probes = Vec::new();
-    Done::Ancestors(ReaderCrossingWalkAnswer {
-        nodes: ancestors.into_iter().map(entered).collect(),
-        end,
-        probes,
-    })
-}
-
-/// `read`, when it answers [`ControlRead`], as the reader answers
-/// [`EnteredRead`] of the same control: its values of that set, a list's
-/// shortcut none since no test's ancestor is a list with one. A value the
-/// smaller set does not read must be none, so that no test gives an
-/// ancestor a fact its read no longer reads.
-pub(crate) fn entered(mut read: NodeRead) -> NodeRead {
-    let set = ControlRead::PROPERTIES.len();
-    let ids: Vec<_> = read.values.0.iter().map(|answer| answer.id).collect();
-    if ids.get(..set) != Some(ControlRead::PROPERTIES) {
-        return read;
-    }
-    let mut given = std::mem::take(&mut read.values.0);
-    let identity = given.split_off(set);
-    let dropped = given
-        .iter()
-        .filter(|answer| !EnteredRead::PROPERTIES.contains(&answer.id));
-    let valued: Vec<_> = dropped.filter(|answer| answer.value != Ok(None)).collect();
-    assert_eq!(
-        valued,
-        Vec::<&PropertyRead>::new(),
-        "a value the ancestry's read does not read"
-    );
-    given.retain(|answer| EnteredRead::PROPERTIES.contains(&answer.id));
-    read.values = answers::<EnteredRead>(given);
-    read.values.0.extend(identity);
-    read
-}
-
-/// What a reader answers a read of the set `S` with: each of `given`, and
-/// no value for every other property of the set, in the set's order, so
-/// that a test's read is always one the set parses.
-pub(super) fn answers<S: PropertySet>(
-    given: impl IntoIterator<Item = PropertyRead>,
-) -> PropertyReads {
-    let mut given: Vec<_> = given.into_iter().collect();
-    let values = S::PROPERTIES.iter().map(|id| {
-        let place = given.iter().position(|answer| answer.id == *id);
-        place.map_or(
-            PropertyRead {
-                id: *id,
-                value: Ok(None),
-            },
-            |place| given.remove(place),
-        )
-    });
-    let values = PropertyReads(values.collect());
-    assert_eq!(given, [], "values the set does not read");
-    values
-}
-
-/// A property's answer with a value.
-pub(super) fn has(id: PropertyId, value: PropertyValue) -> PropertyRead {
-    let value = Some(value);
-    PropertyRead {
-        id,
-        value: Ok(value),
-    }
-}
-
-/// The application's control `number`, named after it, as a reader answers
-/// its read of [`ControlRead`]: with `given`, and no value for the rest.
-pub(super) fn control_of(
-    number: u64,
-    given: impl IntoIterator<Item = PropertyRead>,
-) -> PropertyReads {
-    let name = has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
-    answers::<ControlRead>(std::iter::once(name).chain(given))
-}
 
 /// The same in window `window`, with the runtime id `[42, number]` and no
 /// other value.
@@ -395,32 +305,6 @@ pub(super) fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
         value: Ok(Some(PropertyValue::MsaaAddress(held))),
     });
     read
-}
-
-/// The read of control `number`, its `values` then its identity.
-pub(super) fn identified(number: u64, window: u64, values: PropertyReads) -> NodeRead {
-    let mut read = fixtures::node_read(number, window, values);
-    let runtime_id = RuntimeId(vec![42, runtime(number)]);
-    for answer in &mut read.values.0 {
-        if answer.id == PropertyId::RuntimeId {
-            answer.value = Ok(Some(PropertyValue::RuntimeId(runtime_id.clone())));
-        }
-    }
-    read
-}
-
-/// The second part of control `number`'s runtime id.
-pub(super) fn runtime(number: u64) -> i32 {
-    i32::try_from(number).expect("a small number")
-}
-
-/// Control `number` in window `window` as a tell names it: by its token and
-/// the runtime id `[42, number]`.
-pub(super) fn element(number: u64, window: u64) -> ReaderTold {
-    ReaderTold::Element {
-        token: fixtures::sent(number, window),
-        runtime_id: fixtures::element_key(&[42, runtime(number)]),
-    }
 }
 
 /// The listener's probe of window `window`'s provider, which answered
@@ -487,19 +371,6 @@ pub(super) fn change_named(item: &crate::probe::Watched) -> EventKind {
         .map_or_else(|| item.kind(), |(_, named)| named)
 }
 
-/// [`focus_tell`]'s focus.
-pub(super) fn focus_of(
-    number: u64,
-    window: u64,
-    checked: Option<ReaderChecked>,
-) -> ReaderUiaFocusTell {
-    ReaderUiaFocusTell {
-        element: element(number, window),
-        checked: checked.unwrap_or_else(fixtures::checked),
-        ..fixtures::focus(number)
-    }
-}
-
 /// The listener tells of a focus on control `number` in window `window`.
 #[track_caller]
 pub(super) fn focuses(rig: &mut Rig, number: u64, window: u64) -> Did {
@@ -538,9 +409,9 @@ pub(super) fn hears(
 /// its node numbered 100 more.
 #[track_caller]
 pub(super) fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
-    let mut read = identified(number, window, PropertyReads::default());
-    read.node = fixtures::node(number + 100, window);
-    let steps = vec![StepOutcome::Done(Done::Read(read))];
+    let steps = vec![StepOutcome::Done(Done::Read(crate::sim::found(
+        number, window,
+    )))];
     rig.answer(APP, answered(steps))
 }
 

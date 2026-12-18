@@ -11,14 +11,14 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{
-    ChildKind, ControlInput, Decision, Effect, HarnessNumber, Input, LaunchTicket, Leaving,
-    Reducer, Reply, ToChild,
+    ChildKind, ControlInput, Decision, Effect, HarnessNumber, Input, Integrity, LaunchTicket,
+    Leaving, Reducer, Reply, ToChild,
 };
 use verbatim_core_shell_logic::inbox::{self, LaunchedChild, Parts, Stop};
 use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
 use verbatim_core_shell_logic::start::{self, Ignored};
 use verbatim_core_shell_logic::{Composing, Windows as _};
-use verbatim_model::{Message, Pid, ReaderSettings};
+use verbatim_model::{HookForeground, Message, Pid, ReaderSettings};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
@@ -37,6 +37,7 @@ use crate::world::{Turns, World};
 struct Reducing {
     settings: ReaderSettings,
     own: ProcessRun,
+    own_integrity: Integrity,
     announcement: Option<Message>,
 }
 
@@ -321,6 +322,7 @@ impl Core {
         let Some(Ok(Reducing {
             settings,
             own,
+            own_integrity,
             announcement,
         })) = reducing.map(|text| serde_json::from_str::<Reducing>(&text))
         else {
@@ -333,7 +335,7 @@ impl Core {
             return;
         };
         let now = self.shell.world.borrow_mut().now();
-        let mut reducer = Reducer::new(Time(now), &settings, own, generation);
+        let mut reducer = Reducer::new(Time(now), &settings, own, generation, own_integrity);
         if let Some(said) = announcement {
             reducer.announce_recording(said);
         }
@@ -693,6 +695,10 @@ impl Shell for Replaying {
     fn due(&mut self) {
         self.dues = self.dues.wrapping_add(1);
     }
+
+    /// The hook's key records carry the view each key was decided by, so
+    /// the replay publishes none.
+    fn publish(&mut self, _: Option<HookForeground>) {}
 
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), ()> {
         match effect {

@@ -197,6 +197,10 @@ impl verbatim_core_shell::Steps for NoKeys {
         None
     }
 
+    fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
+        None
+    }
+
     fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
         panic!("a detached shell takes no key: {hooked:?}")
     }
@@ -276,7 +280,6 @@ fn launch(
         | Input::Hooked
         | Input::Pressed(..)
         | Input::Deferred { .. }
-        | Input::KeysReset
         | Input::RefusedHung(_)
         | Input::Checked(..)
         | Input::Worked(..)
@@ -341,7 +344,6 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
         | Input::Hooked
         | Input::Pressed(..)
         | Input::Deferred { .. }
-        | Input::KeysReset
         | Input::RefusedHung(_)
         | Input::Checked(..)
         | Input::Worked(..)
@@ -408,7 +410,6 @@ fn a_launch_of_a_missing_executable_fails() {
         | Input::Hooked
         | Input::Pressed(..)
         | Input::Deferred { .. }
-        | Input::KeysReset
         | Input::RefusedHung(_)
         | Input::Checked(..)
         | Input::Worked(..)

@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_core_rewrite::{
-    ChildKind, Committed, Decision, Effect, Input, LaunchTicket, QueueReport, Reducer, Status,
-    ToChild, Wake,
+    ChildKind, Committed, Decision, Effect, Input, Integrity, LaunchTicket, QueueReport, Reducer,
+    Status, ToChild, Wake,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::Pid;
-use verbatim_model::{ReaderSettings, WindowHandle};
+use verbatim_model::{FocusTextKind, HookForeground, ReaderSettings, WindowHandle};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -25,6 +25,8 @@ use super::{Ended, Lost, Shell, Steps, Taken, ThreadName, Waits, serve, serve_to
 #[derive(Debug, PartialEq, Eq)]
 enum Seen {
     Applied(String),
+    /// The hook's view published, by its count of switches.
+    Published(Option<u32>),
     Waited,
 }
 
@@ -36,6 +38,8 @@ struct Recording {
     seen: Vec<Seen>,
     /// What each wait brings, the last first.
     wakes: Vec<Vec<Input>>,
+    /// Whether what it saw includes each view published.
+    publishes: bool,
 }
 
 impl Shell for Recording {
@@ -47,6 +51,13 @@ impl Shell for Recording {
     }
 
     fn due(&mut self) {}
+
+    fn publish(&mut self, view: Option<HookForeground>) {
+        let published = Seen::Published(view.map(|view| view.desktop_switches));
+        if self.publishes {
+            self.seen.push(published);
+        }
+    }
 
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
         let name = match &effect {
@@ -126,6 +137,19 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
         self.due
     }
 
+    /// A view whose count of switches is the number of steps taken, so
+    /// that each step's is told apart.
+    fn hook_view(&self) -> Option<HookForeground> {
+        let taken = u32::try_from(self.taken.len()).expect("a few steps");
+        Some(HookForeground {
+            window: WindowHandle::of::<1>(),
+            holds_keys: true,
+            focus_text: FocusTextKind::Field,
+            keyboard_thread: None,
+            desktop_switches: taken,
+        })
+    }
+
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
         panic!("a scripted reducer is given no key: {hooked:?}")
     }
@@ -169,6 +193,7 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
             created: 1,
         },
         NonZeroU32::MIN,
+        Integrity::Level(0x2000),
     );
     let mut shell = Recording::default();
     assert!(matches!(
@@ -185,51 +210,56 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
     );
 }
 
+/// A script whose first step sends a request with a window, which the
+/// shell refuses at once as hung, then cuts speech; the refusal is logged.
+fn refuses_a_send(input: &Input) -> Vec<Effect> {
+    let generation = PeerGeneration(request(1));
+    match input {
+        Input::Time => {
+            let open = LaunchTicket::fixture(generation).launched(|_| {});
+            let mut effects = Vec::new();
+            open.send(
+                &mut effects,
+                ping(request(5)),
+                Some(WindowHandle::of::<7>()),
+            );
+            let _ = open.close();
+            effects.push(Effect::StopAllSpeech);
+            effects
+        }
+        Input::RefusedHung(refused) => {
+            vec![Effect::Log(None, Decision::Late(*refused))]
+        }
+        Input::Listener(..)
+        | Input::Outpost(..)
+        | Input::Undecoded(_)
+        | Input::PipeEnded(_)
+        | Input::Launched(..)
+        | Input::LaunchFailed(_)
+        | Input::Opened(..)
+        | Input::Unopened(..)
+        | Input::Exited(..)
+        | Input::ProgramExited(_)
+        | Input::Hooked
+        | Input::Pressed(..)
+        | Input::Deferred { .. }
+        | Input::Checked(..)
+        | Input::Worked(..)
+        | Input::SpeechProgress(_)
+        | Input::ErrorLogged(_)
+        | Input::HarnessKey(_)
+        | Input::Control(_)
+        | Input::Quit(_)
+        | Input::Probe(_) => Vec::new(),
+    }
+}
+
 /// A refusal known at once is stepped after the rest of its list: the `StopAllSpeech`
 /// after the refused `Send` is applied before the refusal's own effect.
 #[test]
 fn an_inline_result_is_stepped_after_its_list() {
-    let generation = PeerGeneration(request(1));
     let mut reducer = Scripted {
-        script: |input: &Input| match input {
-            Input::Time => {
-                let open = LaunchTicket::fixture(generation).launched(|_| {});
-                let mut effects = Vec::new();
-                open.send(
-                    &mut effects,
-                    ping(request(5)),
-                    Some(WindowHandle::of::<7>()),
-                );
-                let _ = open.close();
-                effects.push(Effect::StopAllSpeech);
-                effects
-            }
-            Input::RefusedHung(refused) => {
-                vec![Effect::Log(None, Decision::Late(*refused))]
-            }
-            Input::Listener(..)
-            | Input::Outpost(..)
-            | Input::Undecoded(_)
-            | Input::PipeEnded(_)
-            | Input::Launched(..)
-            | Input::LaunchFailed(_)
-            | Input::Opened(..)
-            | Input::Unopened(..)
-            | Input::Exited(..)
-            | Input::ProgramExited(_)
-            | Input::Hooked
-            | Input::Pressed(..)
-            | Input::Deferred { .. }
-            | Input::KeysReset
-            | Input::Checked(..)
-            | Input::Worked(..)
-            | Input::SpeechProgress(_)
-            | Input::ErrorLogged(_)
-            | Input::HarnessKey(_)
-            | Input::Control(_)
-            | Input::Quit(_)
-            | Input::Probe(_) => Vec::new(),
-        },
+        script: refuses_a_send,
         taken: Vec::new(),
         due: None,
     };
@@ -239,6 +269,32 @@ fn an_inline_result_is_stepped_after_its_list() {
     let applied: Vec<Seen> = applied.map(|name| Seen::Applied(name.to_owned())).into();
     assert_eq!(shell.seen, applied);
     assert_eq!(reducer.taken, ["Time", "RefusedHung(RequestNumber(5))"]);
+}
+
+/// Each step's view is published after the step and before its effects,
+/// an inline step's too, so the hook holds no key by a view older than
+/// the effects it sees applied (`docs/design/protocol.md`, change 5).
+#[test]
+fn each_steps_view_is_published_before_its_effects() {
+    let mut reducer = Scripted {
+        script: refuses_a_send,
+        taken: Vec::new(),
+        due: None,
+    };
+    let mut shell = Recording {
+        publishes: true,
+        ..Recording::default()
+    };
+    let Ok(()) = steps(&mut reducer, &mut shell, vec![Input::Time]);
+    let applied = |name: &str| Seen::Applied(name.to_owned());
+    let seen = [
+        Seen::Published(Some(1)),
+        applied("Send"),
+        applied("StopAllSpeech"),
+        Seen::Published(Some(2)),
+        applied("Log(Late(RequestNumber(5)))"),
+    ];
+    assert_eq!(shell.seen, seen);
 }
 
 /// When the wake asked for is due as a wait brings something else, `Time`
@@ -279,6 +335,8 @@ impl Shell for Launching {
 
     fn due(&mut self) {}
 
+    fn publish(&mut self, _: Option<HookForeground>) {}
+
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
         if let Effect::Launch(ticket, _) = effect {
             let strays = Arc::clone(&self.strays);
@@ -318,6 +376,7 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
             created: 1,
         },
         NonZeroU32::MIN,
+        Integrity::Level(0x2000),
     );
     let ended = serve_to_end(reducer, &mut shell, |_, reducer| {
         (strays.load(Ordering::Relaxed), reducer)
@@ -341,6 +400,8 @@ impl Shell for Releasing {
 
     fn due(&mut self) {}
 
+    fn publish(&mut self, _: Option<HookForeground>) {}
+
     fn apply(&mut self, effect: Effect, _: &mut Vec<Input>) -> Result<(), &'static str> {
         if let Effect::Exit(..) = effect {
             return Err("exited");
@@ -358,7 +419,7 @@ impl Shell for Releasing {
 
 impl Waits for Releasing {
     fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
-        Ok(vec![Input::KeysReset])
+        Ok(vec![Input::Hooked])
     }
 }
 
@@ -390,7 +451,7 @@ fn a_lost_threads_release_stops_the_loop() {
 fn cores_exit_stops_the_loop() {
     let mut reducer = Scripted {
         script: |input: &Input| {
-            if let Input::KeysReset = input {
+            if let Input::Hooked = input {
                 vec![Effect::Exit(verbatim_core_rewrite::Leaving::Quit, TRACE)]
             } else {
                 Vec::new()
@@ -402,7 +463,7 @@ fn cores_exit_stops_the_loop() {
     let mut shell = Releasing { lost: None };
     let ended = serve(&mut reducer, &mut shell);
     assert!(matches!(ended, Ended::Exited("exited")), "{ended:?}");
-    assert_eq!(reducer.taken, ["Time", "KeysReset"]);
+    assert_eq!(reducer.taken, ["Time", "Hooked"]);
 }
 
 /// A thread is shown by its name, or as unnamed with its id, as a
@@ -437,6 +498,8 @@ impl Shell for PanicsAtTheErrorSound {
     }
 
     fn due(&mut self) {}
+
+    fn publish(&mut self, _: Option<HookForeground>) {}
 
     #[expect(
         clippy::panic_in_result_fn,
@@ -516,6 +579,7 @@ fn a_panic_with_controls_release_deferred_sends_it() {
             created: 1,
         },
         NonZeroU32::MIN,
+        Integrity::Level(0x2000),
     );
     let (panicked, unsent) = serve_to_end(reducer, &mut shell, |ended, reducer| {
         (

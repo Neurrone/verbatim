@@ -258,8 +258,11 @@ by nothing and reported to nobody, as NVDA ignores the keys its scripts
 send; a key the end-to-end harness injects carries its stroke number
 instead and is held like a typed one.
 
-The permit: the app publishes Core's view after every input in
-`foreground`, a `ForegroundView` (a lock-free `ArcSwapOption` of
+The permit: Core's shell publishes Core's view after every step, through
+the one `ViewPublisher` that `ForegroundView::new` returns beside the view,
+a value that cannot leave the thread that made it, so Core's thread alone
+writes it. The hook reads it in `foreground`, a `ForegroundView` (a
+lock-free `ArcSwapOption` of
 `verbatim_model::HookForeground`), which says whether keys may be held
 for the window in front (`holds_keys`) and what text the focus has
 (`focus_text`, a `FocusTextKind`: `None`,
@@ -313,14 +316,13 @@ does):
   Windows answers which thread owns it with the first process attached to
   the console (a shell), not the console host's own thread, whose layout
   the console translates keys with. A `WinEvent` always names the real
-  thread, as NVDA uses for its issue 10113: the focus listener reports
-  the thread a console window's foreground event names, Core publishes
-  it as the window's keyboard thread in the hook's `ForegroundView`, and
-  the translation uses it while that window is in front. When a
-  console is in front, the focus listener reports the thread its
-  foreground event names. A console window
-  whose thread is not known yet, or a view Core has not brought up to
-  date, falls back to the answer Windows gives. With no thread to read a
+  thread, as NVDA uses for its issue 10113. The view's
+  `keyboard_thread` is where Core would publish it, and the translation
+  uses it while that window is in front; Core publishes none yet, so a
+  console window falls back to the answer Windows gives, as one whose
+  thread is not known or a view Core has not brought up to date does.
+  The console's own thread comes with
+  [the terminals' re-add item](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/terminals.md). With no thread to read a
   layout from (no window in front, or Windows naming none), the key types
   nothing and no input method is taken to compose, rather than reading
   the hook thread's own layout. The hook's unit tests name their own

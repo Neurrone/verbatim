@@ -572,7 +572,7 @@ no window, so that no behaviour's entry runs.
 `Presented::of` applies, after the read, each behaviour's override in
 `PRESENT`, top to bottom so a later entry wins (a tree view item's role and
 value), and then the node rules, so a program's rule wins over a behaviour.
-`features::focus_text` answers `Field` when the focus has `EditFacts`.
+`features::focus_text` answers `Field` when the focus has `EditFacts` and a watched node, so a focus whose outpost ended holds no key until it is attached again.
 
 ## Speech
 
@@ -902,7 +902,8 @@ transition in order when `Whole`, nothing when `Taken`, and the records as
 Passing a key also passes those ahead of it, which are paused jobs'; a job's end
 does not. A job learns what became of its key from the call that sends it.
 `Cx::send_key` fails only for a key that will never be sent, dropped by a desktop
-switch or a reset of the hook's unsent keys. `Cx::send_key_then_ask` asks
+switch (`UnsentKeys::switched_away`, which also counts the switch for the
+hook's view). `Cx::send_key_then_ask` asks
 what the key did, so it also fails for one already sent or never held.
 
 Each `Press` carries what the hook did to speech, a `KeySpeech`
@@ -918,8 +919,15 @@ takes it, NVDA's `lastModifierWasInSayAll`, so Control's own cut does not
 leave Control and Down stamped outside say-all.
 
 The keyboard hook asks Core two things as a key is pressed.
-`features::focus_text` says what text the focus has, by which the hook holds
-caret keys. `commands::resolve` says what the press comes to, which
+`Reducer::hook_view`, derived after every step and published by the shell
+before the step's effects, says what the hook may hold
+(`docs/design/protocol.md` change 5): the foreground object's top-level
+window; whether keys are held there, when the outpost serving its program
+opened at an integrity level no higher than Core's own, read at Core's
+start and passed to `Reducer::new`; the focus's text, by
+`features::focus_text`; no keyboard thread yet; and the desktop switches
+counted by `UnsentKeys`. `None` until the foreground steps first write the
+foreground object. `commands::resolve` says what the press comes to, which
 `Input::Pressed` carries (section "Commands").
 
 `hooked(core, key, command)` is what a key the hook decided comes to in
