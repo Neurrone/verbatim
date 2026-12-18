@@ -575,17 +575,26 @@ The caret wait is measured on the rewrite alone and judged against the costing a
 5. **Processor time per key** of Core and the outpost, from the same traces.
 6. **Core's wake latency on its 10 ms sleeps:** each sleep's due against the step that took it, from the caret waits' own sleeps, the passes from the fourth.
 
-Measured so far (2026-12-18, main at 79b7784cc): no caret wait runs live yet. The hook holds a caret key only under a view Core publishes, and the rewrite's Core publishes none (the hook view of the protocol's change 5, [the skeleton](../roadmap/skeleton.md)): every key the hook saw in the runs read no view and passed, so each caret key reached Notepad before its starting read was answered, and the caret job ended at `send_caret_key` with `GaveUp(Key(KeySent))`, before its first pass. Figure 1 taken from passes, and figures 2 to 6, wait for the hook view.
+Measured in Notepad (2026-12-18, release build, NVDA not running): `measure_caret_keys_notepad`, 39 presses a run of Left, Right, Up, Down, Home, End, Control+Home, Control+End, Delete and Backspace, each also where it moves nothing, 18 runs recorded at the `detailed` level and one traced. Every caret press of every run, 702 in all, was held by the hook under a view naming the window in front. Delete and Backspace are held but have no caret job yet (`features/editable_text.rs`, the deleting scripts' TODO), so Core sends them at once and they say nothing; the figures below are of the other keys.
 
-Until then the round trip is measured on the same path, from each caret key's starting read: a real request to Notepad's outpost whose worker makes one UI Automation remote program call, reading the caret and its line. Over 20 runs, 1,147 requests:
+1. The pipe's round trip, from Core's `send` of a request to the step that `take`s its answer, with the outpost worker's job within it and the rest, the transport:
 
-| Part | Min | P50 | P95 | P99 | Max |
-|---|---|---|---|---|---|
-| Round trip | 0.9 | 1.5 | 5.2 | 9.3 | 16.8 |
-| The program's call into Notepad | 0.6 | 1.1 | 4.8 | 7.9 | 15.2 |
-| Transport: the round trip less the worker's job | 0.2 | 0.3 | 0.5 | 1.6 | 3.2 |
+| Request | Part | Min | P50 | P95 | P99 | Max |
+|---|---|---|---|---|---|---|
+| A pass (2,506) | Round trip | 1.1 | 1.7 | 5.0 | 6.2 | 14.6 |
+| | The worker's job | 1.0 | 1.4 | 4.6 | 5.9 | 13.9 |
+| | Transport | 0.1 | 0.2 | 0.4 | 0.8 | 2.5 |
+| A starting read (558) | Round trip | 0.6 | 1.4 | 3.4 | 9.5 | 14.9 |
+| | The worker's job | 0.4 | 0.9 | 1.9 | 8.6 | 13.2 |
+| | Transport | 0.1 | 0.3 | 2.4 | 2.6 | 4.7 |
 
-The transport is inside the bound to its 99th percentile, and the round trip's median is inside it; the tail is Notepad's answer, which NVDA pays on every pass too. A pass's request adds two `ComparePoints` to the same program, which lengthen the call and leave the transport as it is. At a 1.5 ms round trip a key that moves nothing makes four passes back to back and then one about every 11.5 ms, about 12 passes within the 100 ms bound, as the costing above assumes.
+The transport is inside the bound of about 1 to 2 ms to its 99th percentile, and a pass's round trip is inside it at its median; past it, the pass's tail is the worker's one remote program into Notepad, which answers only once it has handled the key just sent. NVDA makes the same reads of Notepad from its own process on every pass, so it pays that tail without the transport; its own figure was not taken.
+
+2. Passes per key, and the press to the take of the key's last answer: a key that moves the caret is found at its first pass, 5.2 to 16.6 ms after its press, P50 7.1 to 7.7 by key, most of it the first pass's call waiting for Notepad to handle the key. A key that moves nothing makes 11 to 13 passes, P50 12, and is answered at the bound, P50 105.7 to 111.5 ms, at most 125.6. Up on the first line is the exception: Notepad raises a caret event for it, which ends the wait at the first pass as NVDA's event test does (`editableText.py` 104 to 120), 5.1 to 9.0 ms.
+3. Thread wake-ups, over a 7.9 s trace at the `info` level holding 21 held caret presses (12 that moved, 9 that moved nothing), per held key: Core's thread 24.4, its I/O thread 12.9, the hook thread 8.9; the outpost's root thread 35.8 and its worker 41.7. These are totals over the window, Notepad's events and the key's speech included, not the cost of holding alone.
+4. Key to first sound, 522 keys: 7.0, 30.5, 126.2, 140.6, 141.6. The figures mix keys that move the caret, answered by 16.6 ms, with the keys that move nothing, a third of them, answered at the 100 ms bound, from which the P95 and above come.
+5. Processor time per held key, from the same trace: Core 7.5 ms (its own thread 2.3, the rest mostly speech and audio), the outpost 9.1 ms (its worker 5.0).
+6. Core's lateness on its 10 ms caret sleeps, the step that took the sleep's due against the due, 1,274 sleeps: 0.0, 0.1, 0.4, 0.8, 3.6.
 
 ### The caret cases
 
