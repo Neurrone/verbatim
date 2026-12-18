@@ -30,19 +30,5 @@ const MARGIN: Duration = Duration::from_secs(1);
 /// request is promised to end by its own timeout.
 pub const HANDLING_DEADLINE: Duration = READER_CALL_LIMIT.saturating_add(MARGIN);
 
-/// The time a focus read's checks around its walk may add to its one
-/// request: NVDA's checks before the walk and the read's local calls.
-const CHECKS: Duration = Duration::from_secs(2);
-
-/// The deadline of a focus read: the focus listener's read from its start,
-/// an outpost's focus read (`Query::ReadFocus`) and its report of a
-/// listener read. [`HANDLING_DEADLINE`] and two seconds for the checks
-/// around the walk, 13 seconds. Past it the read's thread is abandoned and
-/// the focus is lost; nothing else ends a read early but UIA's own
-/// timeout and the moved-on rule.
-pub const FOCUS_READ_DEADLINE: Duration = HANDLING_DEADLINE.saturating_add(CHECKS);
-
 // A task holds one request and the margin.
 const _: () = assert!(HANDLING_DEADLINE.as_micros() > READER_CALL_LIMIT.as_micros());
-// A focus read's deadline holds a task's and the checks around its walk.
-const _: () = assert!(FOCUS_READ_DEADLINE.as_micros() > HANDLING_DEADLINE.as_micros());

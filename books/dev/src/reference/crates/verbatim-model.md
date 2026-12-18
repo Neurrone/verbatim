@@ -187,9 +187,8 @@ margin of a second, and a compile-time assertion states each nesting.
   told of and waited for, never abandoned for its hang, so the deadline is
   their only bound. A task of several slow calls can still pass it; only
   one request is promised to end by its own timeout.
-- `FOCUS_READ_DEADLINE`, 13 seconds: `HANDLING_DEADLINE` and two seconds,
-  which nothing uses. Core's focus job gives its whole chain of requests
-  `HANDLING_DEADLINE` ([parity](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backends.md),
+  Core's focus job gives its whole chain of requests this deadline
+  ([parity](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backends.md),
   "A focus whose ancestors take longer than 11 seconds"), and the readers
   keep no deadline of their own.
 

@@ -59,7 +59,7 @@ pub use event::{
 };
 pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
-pub use limits::{FOCUS_READ_DEADLINE, HANDLING_DEADLINE, READER_CALL_LIMIT};
+pub use limits::{HANDLING_DEADLINE, READER_CALL_LIMIT};
 pub use settings::{
     DEFAULT_TERMINAL_LINES, KeyboardLayout, MAX_TERMINAL_LINES, ReaderSettings, SayAllUnit,
     TerminalLines, TypingEcho, VerbatimKeys,
