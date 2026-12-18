@@ -6,8 +6,6 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::{Deserialize, Serialize};
 
-use crate::shell::ShellItemKind;
-
 /// A Windows process identifier, used to name the application an outpost
 /// watches and to key supervisor state. Never 0, which Windows and UI
 /// Automation give for none, so what can have no process says so with an
@@ -278,11 +276,6 @@ impl FocusTextKind {
     }
 }
 
-/// A toast's identity: its UIA runtime id, which Core compares with the
-/// last toast's to drop a repeat, as NVDA compares the runtime id itself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ToastId(pub crate::property::RuntimeId);
-
 /// What kind of change a UI Automation notification reports: UIA's
 /// `NotificationKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -314,20 +307,6 @@ pub enum NotificationProcessing {
     /// Process the current notification, then only the most recent of any
     /// further ones that arrive while it is being processed.
     CurrentThenMostRecent,
-}
-
-/// What to fetch: one object-navigation step from a node to a neighbor
-/// (roadmap M3). Later milestones add text ranges and subtree queries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum QueryKind {
-    /// The node's parent.
-    Parent,
-    /// The node's next sibling in tree order.
-    NextSibling,
-    /// The node's previous sibling in tree order.
-    PreviousSibling,
-    /// The node's first child.
-    FirstChild,
 }
 
 /// A progress bar's percentage, 0 to 100, kept in hundredths of a percent
@@ -440,15 +419,6 @@ pub enum Script {
     ShellList,
 }
 
-/// A window the reducer asks the GUI to show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum GuiRequest {
-    /// The Verbatim menu.
-    Menu,
-    /// The list of the shell surface's items.
-    ShellList(ShellItemKind),
-}
-
 /// A lock key whose state Verbatim announces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LockKey {
@@ -469,103 +439,6 @@ pub enum ActionName {
     /// The application's own name for an object's default action (MSAA's
     /// default action, such as "Press"), spoken as it is.
     Named(String),
-}
-
-/// A review-cursor or object-navigation command (roadmap M3), the
-/// model-level vocabulary the keyboard layer's scripts map onto so the
-/// reducer never depends on input-crate types.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ReviewCommand {
-    /// Report the current navigator object (spell on the second press in a
-    /// streak, copy its name and value on the third).
-    ReportObject,
-    /// Move the navigator object to its parent.
-    Parent,
-    /// Move the navigator object to its next sibling.
-    NextSibling,
-    /// Move the navigator object to its previous sibling.
-    PreviousSibling,
-    /// Move the navigator object to its first child.
-    FirstChild,
-    /// Move the navigator object (and review cursor) back to the focus.
-    ToFocus,
-    /// Activate the current navigator object (invoke, toggle, or default
-    /// action).
-    Activate,
-    /// Move the review cursor to the first line of the navigator object.
-    ReviewTop,
-    /// Move the review cursor to the previous line.
-    ReviewPreviousLine,
-    /// Report the review cursor's current line: spelled on a second press,
-    /// spelled with character descriptions on a third.
-    ReviewCurrentLine,
-    /// Move the review cursor to the next line.
-    ReviewNextLine,
-    /// Move the review cursor to the previous word.
-    ReviewPreviousWord,
-    /// Report the review cursor's current word.
-    ReviewCurrentWord,
-    /// Move the review cursor to the next word.
-    ReviewNextWord,
-    /// Move the review cursor to the start of the current line.
-    ReviewStartOfLine,
-    /// Move the review cursor to the previous character.
-    ReviewPreviousCharacter,
-    /// Report the review cursor's current character.
-    ReviewCurrentCharacter,
-    /// Move the review cursor to the next character.
-    ReviewNextCharacter,
-    /// Move the review cursor to the end of the current line.
-    ReviewEndOfLine,
-    /// Move the review cursor to the last line of the navigator object.
-    ReviewBottom,
-    /// Move the review cursor to the previous page, where the text has
-    /// pages.
-    ReviewPreviousPage,
-    /// Move the review cursor to the next page.
-    ReviewNextPage,
-    /// Move the review cursor to the first character of the selection.
-    ReviewSelectionStart,
-    /// Move the review cursor to the last character of the selection.
-    ReviewSelectionEnd,
-    /// Read from the review cursor to the end, moving it as speech goes.
-    SayAllFromReview,
-    /// Read from the caret to the end, moving the caret as speech goes.
-    SayAllFromCaret,
-    /// Mark the review cursor's position as the start of a select then copy.
-    SetStartMarker,
-    /// Move the review cursor to the start marker.
-    MoveToStartMarker,
-    /// Select from the start marker to the review cursor; on a second press,
-    /// copy that text to the clipboard.
-    SelectThenCopy,
-    /// Toggle whether the review cursor follows the caret.
-    ToggleFollowCaret,
-    /// Cycle the "Speak typed characters" setting.
-    ToggleTypedCharacters,
-    /// Cycle the "Speak typed words" setting.
-    ToggleTypedWords,
-    /// Toggle "Report new output" in terminals.
-    ToggleReportNewOutput,
-    /// Report where the caret is on the screen.
-    ReportCaretLocation,
-    /// Report where the review cursor is on the screen.
-    ReportReviewLocation,
-    /// Report the focus object, wherever the navigator is: spell its name
-    /// on the second press in a streak, with character descriptions on the
-    /// third and later.
-    ReportFocus,
-    /// Report the status bar: in a terminal, its footer
-    /// (`books/dev/src/explanation/design/terminal-model.md`, "Features and settings"); spelled
-    /// on the second press in a streak, copied to the clipboard on the
-    /// third.
-    ReportStatusBar,
-    /// Move the review cursor to the previous command mark in a terminal
-    /// and speak its line (`books/dev/src/explanation/design/terminal-model.md`, "Features and
-    /// settings").
-    PreviousCommandMark,
-    /// Move the review cursor to the next command mark in a terminal.
-    NextCommandMark,
 }
 
 /// An event Verbatim indicates at once, outside the speech queue, named

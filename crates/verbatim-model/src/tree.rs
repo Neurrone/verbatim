@@ -585,7 +585,7 @@ pub struct NodeDetails {
     /// serves it (`books/dev/src/explanation/design/listener-without-connections.md`,
     /// section 4.3): a stand-in for whatever object that application's own
     /// API gives the window, so it is the same object as any node of its
-    /// window ([`WindowIdentity::is_same_window`]). Set only by the
+    /// window. Set only by the
     /// outpost's description of such a window; `false` on every other node,
     /// a plain window below the boundary included. Left out of the message
     /// when `false`.
@@ -645,98 +645,6 @@ pub struct NodeSnapshot {
     pub details: NodeDetails,
 }
 
-/// The window an object is, as identity compares it
-/// ([`WindowIdentity::is_same_window`]): its handle, the backend of the
-/// object, and whether the object is a stand-in described from Windows'
-/// state above the process boundary ([`NodeDetails::above_boundary`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct WindowIdentity {
-    /// The window.
-    pub handle: crate::WindowHandle,
-    /// The backend of the object that is the window.
-    pub backend: Backend,
-    /// Whether the object is a stand-in above the process boundary. Left
-    /// out of the message when `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stand_in: bool,
-}
-
-impl WindowIdentity {
-    /// The window `node` is, when it is one ([`NodeDetails::window`]).
-    #[must_use]
-    pub fn of(node: &NodeSnapshot) -> Option<Self> {
-        node.details.window.map(|handle| Self {
-            handle,
-            backend: node.backend,
-            stand_in: node.details.above_boundary,
-        })
-    }
-
-    /// Whether `self` and `other` are the same window's object: the same
-    /// handle and the same backend, as NVDA never equals two objects of
-    /// different types (`NVDAObject.__eq__`), or the same handle where
-    /// either is a stand-in, which is whatever object its own application's
-    /// API gives the window.
-    #[must_use]
-    pub fn is_same_window(&self, other: &Self) -> bool {
-        self.handle == other.handle
-            && (self.backend == other.backend || self.stand_in || other.stand_in)
-    }
-}
-
-/// What identifies an object across reports, as Core and the speech
-/// manager compare objects (`docs/nvda/events.md`, "What a focus event actually does (doPreGainFocus)"): its node, and the window it is when it is
-/// one ([`WindowIdentity`]). Two reports name the same object exactly when
-/// they have the same node, or are the same window's object
-/// ([`WindowIdentity::is_same_window`]), whichever outposts read them
-/// ([`is_same_object`](Self::is_same_object)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ObjectKey {
-    /// The node.
-    pub id: NodeId,
-    /// The window the node is, when it is one. Left out of the message when
-    /// `None`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window: Option<WindowIdentity>,
-}
-
-impl ObjectKey {
-    /// The key of `node`.
-    #[must_use]
-    pub fn of(node: &NodeSnapshot) -> Self {
-        Self {
-            id: node.id,
-            window: WindowIdentity::of(node),
-        }
-    }
-
-    /// The key of a node that is no window, or whose window is not known.
-    #[must_use]
-    pub fn of_id(id: NodeId) -> Self {
-        Self { id, window: None }
-    }
-
-    /// Whether `self` and `other` are the same object: the same node, or
-    /// both windows and the same window's object
-    /// ([`WindowIdentity::is_same_window`]). The one rule, so that every
-    /// place that compares objects compares them alike.
-    #[must_use]
-    pub fn is_same_object(&self, other: &Self) -> bool {
-        self.id == other.id
-            || matches!((self.window, other.window), (Some(one), Some(other)) if one.is_same_window(&other))
-    }
-}
-
-/// One node of a walked accessibility tree: a snapshot plus its children in
-/// tree order.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TreeNode {
-    /// This node's snapshot.
-    pub snapshot: NodeSnapshot,
-    /// Children, in tree order.
-    pub children: Vec<TreeNode>,
-}
-
 use crate::NodeId;
 
 #[cfg(test)]
@@ -777,38 +685,6 @@ mod tests {
         assert!(!states.contains(State::Disabled));
         states.remove(State::Focused);
         assert!(!states.contains(State::Focused));
-    }
-
-    #[test]
-    fn tree_node_round_trips_through_json() {
-        let leaf = TreeNode {
-            snapshot: NodeSnapshot {
-                id: NodeId::new(2),
-                backend: Backend::Uia,
-                role: Role::Button,
-                name: Some("OK".into()),
-                value: None,
-                states: StateSet::new(),
-                details: NodeDetails::default(),
-            },
-            children: Vec::new(),
-        };
-        let root = TreeNode {
-            snapshot: NodeSnapshot {
-                id: NodeId::new(1),
-                backend: Backend::Uia,
-                role: Role::Dialog,
-                name: Some("Settings".into()),
-                value: None,
-                states: StateSet::new(),
-                details: NodeDetails::default(),
-            },
-            children: vec![leaf],
-        };
-        let json = serde_json::to_string(&root).expect("serializes");
-        let back: TreeNode = serde_json::from_str(&json).expect("deserializes");
-        assert_eq!(back, root);
-        assert_eq!(back.children.len(), 1);
     }
 
     #[test]

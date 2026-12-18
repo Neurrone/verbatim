@@ -5,9 +5,8 @@
 //! `value` strings, `states` (an array of [`State`] names in snake case,
 //! e.g. `read_only`), optional detail properties — `description` and
 //! `keyboard_shortcut` strings, and one-based `position_in_set`,
-//! `set_size`, and `level` integers (the M3
-//! [`NodeDetails`](verbatim_model::NodeDetails) vocabulary; each backend
-//! serves the subset its API can express), an optional `default_action`
+//! `set_size`, and `level` integers (each backend serves the subset its
+//! API can express), an optional `default_action`
 //! string (MSAA's `accDefaultAction`, which `accDoDefaultAction` then
 //! performs), an optional `controller_for`
 //! (the `id` of the node this one controls, served as UIA's

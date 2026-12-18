@@ -54,9 +54,8 @@ pub mod window;
 
 pub use calls::{CallCounts, CallKind};
 pub use event::{
-    ActionName, Earcon, FocusTextKind, GuiRequest, HookForeground, LockKey, NotificationKind,
-    NotificationProcessing, Percent, Pid, QueryKind, ReviewCommand, Script, ThreadId, ToastId,
-    WindowHandle,
+    ActionName, Earcon, FocusTextKind, HookForeground, LockKey, NotificationKind,
+    NotificationProcessing, Percent, Pid, Script, ThreadId, WindowHandle,
 };
 pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
@@ -67,24 +66,21 @@ pub use settings::{
 };
 pub use shell::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
 pub use speech::{
-    CallerUtteranceId, Message, Phrase, SegmentContent, SelectionText,
-    SpeechMark, SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId,
-    UtteranceSegment, UtteranceSource,
+    CallerUtteranceId, Message, Phrase, SegmentContent, SelectionText, SpeechMark, SpeechPriority,
+    TextFormat, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment, UtteranceSource,
 };
 pub use tenths::Tenths;
 pub use terminal::{TerminalColourRun, TerminalText, screen_rows};
 pub use text::{
     BulletStyle, CaretKey, CaretMotion, Compared, EditSelection, FormatAttribute, FormatRun,
-    FormatSet, LanguageRun, LineStyle, MAX_CHUNK_BYTES, MAX_RANGE_BYTES,
-    MAX_READ_AHEAD_TEXT, MAX_SELECTION_TEXT_BYTES, MAX_SUMMARY_JSON_BYTES,
-    SelectionChange, SelectionDifference, TextAttributes,
-    TextDetails, TextMovement, TextUnit,
-    had_effect,
+    FormatSet, LanguageRun, LineStyle, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT,
+    MAX_SELECTION_TEXT_BYTES, MAX_SUMMARY_JSON_BYTES, SelectionChange, SelectionDifference,
+    TextAttributes, TextDetails, TextMovement, TextUnit, had_effect,
 };
 pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};
 pub use tree::{
-    Backend, CellPosition, NodeDetails, NodeSnapshot, ObjectKey, Rect, Role, State, StateSet,
-    TableCounts, TableId, TreeNode, WindowIdentity,
+    Backend, CellPosition, NodeDetails, NodeSnapshot, Rect, Role, State, StateSet, TableCounts,
+    TableId,
 };
 
 use std::fmt;

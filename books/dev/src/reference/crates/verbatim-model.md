@@ -113,17 +113,6 @@ carry.
   utterance optionally carries an `UtteranceSource`, the described node's
   role and screen rectangle, for presentation themes; `say_all` marks an
   utterance say-all reads.
-- `ObjectKey`: an object's identity as Core and the speech manager compare
-  it, a node id and the window the node is when it is one, a
-  `WindowIdentity` (`ObjectKey::of` a snapshot): the window's handle, the
-  backend of the object, and whether it is a stand-in, a window above the
-  process boundary described from Windows' state
-  (`NodeDetails::above_boundary`). `is_same_object` is the one identity
-  rule (NVDA's `NVDAObject.__eq__`, `NVDAObjects/__init__.py` 388 to 406): the
-  same node, or both windows with one handle and either one backend, as
-  NVDA never equals objects of two types (`NVDAObject.__eq__`), or one a
-  stand-in, which is whatever object its own application's API gives
-  (`WindowIdentity::is_same_window`).
 - `ReaderSettings`, `TypingEcho`, `SayAllUnit`, `DEFAULT_TERMINAL_LINES`,
   `MAX_TERMINAL_LINES`: the settings the reducer reads, with NVDA's
   defaults: typed character echo (only in edit controls) and word echo
