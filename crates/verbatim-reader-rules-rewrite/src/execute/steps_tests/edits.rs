@@ -374,10 +374,11 @@ fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {
 
 /// A focus's text, read as its announcement reads it (the caret, the
 /// selection's text and the caret's line, Core's `Cx::focus_text`), reads
-/// the control's `accState` once for each step that reads its text: the
-/// range's and the line's, the caret's reading `EM_GETSEL` alone.
+/// the control's `accState` and its whole text once, as NVDA's property
+/// cache reads them once per core pass: the range's step reads them and the
+/// line's reuses them, the caret's reading `EM_GETSEL` alone.
 #[test]
-fn a_focus_texts_read_reads_the_states_once_per_step_of_its_text() {
+fn a_focus_texts_read_reads_the_states_and_the_text_once() {
     let msaa_calls = |steps: Vec<Op>, text: bool| {
         let mut reader = Reader::new();
         let script = reader.script();
@@ -386,7 +387,7 @@ fn a_focus_texts_read_reads_the_states_once_per_step_of_its_text() {
             script.edit(EDIT, &three());
         }
         let outcomes = reader.ask(steps);
-        (outcomes, reader.worker.platform.take_counts().msaa)
+        (outcomes, reader.worker.platform.take_counts())
     };
     let (_, object_alone) = msaa_calls(vec![object(CLIENT)], false);
     let of = |point| Point::Of(StepPlace(1), point);
@@ -428,5 +429,14 @@ fn a_focus_texts_read_reads_the_states_once_per_step_of_its_text() {
         (range.text.as_str(), line.chunks.first().text.as_str()),
         ("", "two\r\n")
     );
-    assert_eq!(with_text - object_alone, 2);
+    // `EM_GETSEL`; the range's `WM_GETTEXTLENGTH` and `WM_GETTEXT`; the
+    // line's `EM_LINEFROMCHAR`, `EM_LINEINDEX`, `EM_LINELENGTH`, its
+    // walk's `WM_GETTEXTLENGTH` and three `EM_LINEFROMCHAR`.
+    assert_eq!(
+        (
+            with_text.msaa - object_alone.msaa,
+            with_text.window_messages - object_alone.window_messages,
+        ),
+        (1, 10)
+    );
 }

@@ -54,7 +54,13 @@ impl<P: Apis> Segment<'_, P> {
         let Object::Msaa(object) = node.object() else {
             return Err(Unanswered::Failed(Failure::Defect));
         };
-        let mut text = EditText::new(platform, object, node.window.handle);
+        let mut text = EditText::after(platform, object, node.window.handle, self.edit.take());
+        let raw = self.edit_raw(&mut text, op);
+        self.edit = Some(text.into_read());
+        raw
+    }
+
+    fn edit_raw(&mut self, text: &mut EditText<'_, P>, op: &Op) -> Answered<Raw<u32>> {
         Ok(match op {
             Op::Caret(step) => {
                 // `POSITION_CARET` is the selection's start
@@ -79,8 +85,8 @@ impl<P: Apis> Segment<'_, P> {
                 if step.movement.is_some() || step.whole || step.count > 1 {
                     return Err(UNSUPPORTED);
                 }
-                let at = self.edit_point(&mut text, &step.at)?;
-                let (start, end) = unit_offsets(&mut text, step.unit, at)?;
+                let at = self.edit_point(text, &step.at)?;
+                let (start, end) = unit_offsets(text, step.unit, at)?;
                 let units = text.range(start, end)?;
                 let before = text.range(start, at)?;
                 let unit = Unit::read(start, start, &units, None).at_offset(&before);
@@ -96,12 +102,12 @@ impl<P: Apis> Segment<'_, P> {
             }
             Op::ReadRange(step) => {
                 let ends = (&step.start, &step.end, step.through.as_ref());
-                let (from, to) = self.edit_range(&mut text, ends)?;
+                let (from, to) = self.edit_range(text, ends)?;
                 let (text, truncated) = range_text(&text.range(from, to)?);
                 Raw::ReadRange { text, truncated }
             }
             Op::ComparePoints(step) => {
-                Raw::ComparePoints(self.edit_order(&mut text, (&step.point, &step.than))?)
+                Raw::ComparePoints(self.edit_order(text, (&step.point, &step.than))?)
             }
             // TODO(port): moving a point and selecting, the review commands'
             // build; the rest are the product phase's, or steps `text_node`
@@ -138,8 +144,10 @@ impl<P: Apis> Segment<'_, P> {
         let Object::Msaa(object) = node.object() else {
             return Err(Unanswered::Failed(Failure::Defect));
         };
-        let mut text = EditText::new(platform, object, node.window.handle);
-        self.edit_order(&mut text, points)
+        let mut text = EditText::after(platform, object, node.window.handle, self.edit.take());
+        let order = self.edit_order(&mut text, points);
+        self.edit = Some(text.into_read());
+        order
     }
 
     fn edit_order(

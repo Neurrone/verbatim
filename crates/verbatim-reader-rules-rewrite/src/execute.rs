@@ -47,6 +47,7 @@ use crate::platform::{
 };
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 
+use crate::edit::EditRead;
 use crate::text::Miss;
 use crate::values::{self, Object, Source, WindowSet, cache_for};
 
@@ -145,6 +146,8 @@ pub struct Segment<'a, P: Apis> {
     pub(crate) arena: &'a mut Arena<P>,
     /// What its batch is lent.
     pub(crate) names: &'a Names<P::Element>,
+    /// What its steps have read of an edit control, read once for them all.
+    pub(crate) edit: Option<EditRead>,
 }
 
 /// A node a run names outside the steps a remote program runs, found by

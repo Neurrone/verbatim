@@ -13,8 +13,9 @@
 //! Two reshapes, each for one answer per step:
 //!
 //! - NVDA's property cache reads `states` and `windowText` once per core
-//!   pass (`NVDAObjects/__init__.py` 235); a step reads each once
-//!   ([`EditText::story`]).
+//!   pass (`NVDAObjects/__init__.py` 235); the steps of one segment, which
+//!   ends before any step that acts, read each once ([`EditText::story`],
+//!   [`EditRead`]).
 //! - A send NVDA reads as 0 when it fails (`watchdog.py` 435 to 445) fails
 //!   the step here, and an `EM_LINEINDEX` answer that names no line
 //!   (`LineStart::NoSuchLine`) fails it as no unit, the differences
@@ -62,14 +63,23 @@ pub(crate) fn is_edit<P: Apis>(
         && is_client_object(platform, object)
 }
 
-/// An edit control's text, for one step.
+/// An edit control's text, for one step, over what its segment read ([`EditRead`]).
 pub(crate) struct EditText<'a, P: Apis> {
     platform: &'a mut Platform<P>,
     object: &'a MsaaObject<P>,
+    read: EditRead,
+}
+
+/// What a segment's steps have read of one edit control, once: its
+/// `accState` and its whole text. It lives only while the segment runs
+/// (`execute::Segment`), whose steps end before one that acts, so no read
+/// outlives what could change the text.
+#[derive(Debug)]
+pub(crate) struct EditRead {
     window: WindowHandle,
-    /// `accState` as this step read it, once.
+    /// `accState` as read, once.
     states: States,
-    /// The whole text as this step read it, once.
+    /// The whole text as read, once.
     story: Option<Vec<u16>>,
 }
 
@@ -83,23 +93,48 @@ impl<'a, P: Apis> EditText<'a, P> {
         Self {
             platform,
             object,
-            window,
-            states: States::Unread,
-            story: None,
+            read: EditRead {
+                window,
+                states: States::Unread,
+                story: None,
+            },
         }
+    }
+
+    /// The text of `object`, the client object of `window`, keeping what
+    /// `earlier` read of the same window in the same segment.
+    pub(crate) fn after(
+        platform: &'a mut Platform<P>,
+        object: &'a MsaaObject<P>,
+        window: WindowHandle,
+        earlier: Option<EditRead>,
+    ) -> Self {
+        match earlier {
+            Some(read) if read.window == window => Self {
+                platform,
+                object,
+                read,
+            },
+            Some(_) | None => Self::new(platform, object, window),
+        }
+    }
+
+    /// What it read, for the segment's next step.
+    pub(crate) fn into_read(self) -> EditRead {
+        self.read
     }
 
     /// The selection, `_getSelectionOffsets` of a version 0 control
     /// (`edit.py` 422 to 432): `EM_GETSEL`.
     pub(crate) fn selection(&mut self) -> Call<EditSelection> {
-        self.platform.edit_selection(self.window)
+        self.platform.edit_selection(self.read.window)
     }
 
     /// The text's length, `_getStoryLength` of a version 0 control
     /// (`edit.py` 507 to 511): `WM_GETTEXTLENGTH`, sent each time, as NVDA
     /// caches no offsets.
     pub(crate) fn length(&mut self) -> Call<u32> {
-        self.platform.text_length(self.window)
+        self.platform.text_length(self.read.window)
     }
 
     /// Whether the control is protected, a password field, by MSAA's
@@ -107,7 +142,7 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// where NVDA reads states of 0 (`docs/parity/text.md`, "A classic
     /// edit's failed reads").
     fn protected(&mut self) -> Call<bool> {
-        if let States::Unread = self.states {
+        if let States::Unread = self.read.states {
             let states = match self.platform.field(self.object, Field::State)? {
                 Value::I4(bits) => Some(bits),
                 Value::Absent
@@ -118,9 +153,9 @@ impl<'a, P: Apis> EditText<'a, P> {
                 | Value::R8s(_)
                 | Value::Mixed => None,
             };
-            self.states = States::Read(states);
+            self.read.states = States::Read(states);
         }
-        let States::Read(Some(bits)) = self.states else {
+        let States::Read(Some(bits)) = self.read.states else {
             return Err(CallError::Failed(AppFailure::Unreadable));
         };
         Ok(states_of_msaa(bits).contains(State::Protected))
@@ -129,9 +164,9 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// The whole text, `_getStoryText` (`edit.py` 469 to 472): stars of the
     /// length when protected, so that `WM_GETTEXT` is never sent, else
     /// `windowText` (`NVDAObjects/window/__init__.py` 234 to 238). Read once
-    /// per step, the states first.
+    /// per segment, the states first.
     pub(crate) fn story(&mut self) -> Call<&[u16]> {
-        let story = match self.story.take() {
+        let story = match self.read.story.take() {
             Some(story) => story,
             None if self.protected()? => {
                 let length = usize::try_from(self.length()?)
@@ -140,11 +175,11 @@ impl<'a, P: Apis> EditText<'a, P> {
             }
             None => {
                 let length = self.length()?;
-                let text = self.platform.window_text(self.window, length)?;
+                let text = self.platform.window_text(self.read.window, length)?;
                 text.units().to_vec()
             }
         };
-        Ok(self.story.insert(story))
+        Ok(self.read.story.insert(story))
     }
 
     /// The text from `start` to `end`, `_getTextRange` of version 0
@@ -171,7 +206,7 @@ impl<'a, P: Apis> EditText<'a, P> {
     ///
     /// [`Miss::NoLine`] when the control names no start for the line.
     pub(crate) fn line_offsets(&mut self, offset: u32) -> Result<(u32, u32), Miss> {
-        let window = self.window;
+        let window = self.read.window;
         let line = self.platform.edit_line_of(window, offset)?;
         let LineStart::At(start) = self.platform.edit_line_start(window, line)? else {
             return Err(Miss::NoLine);
@@ -286,9 +321,9 @@ impl<'a, P: Apis> EditText<'a, P> {
     }
 }
 
-/// A step's read of `accState`: none yet, or its number, `None` when the
+/// A segment's read of `accState`: none yet, or its number, `None` when the
 /// answer was not one.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum States {
     Unread,
     Read(Option<i32>),

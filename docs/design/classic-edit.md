@@ -133,13 +133,13 @@ Every slice of the text clamps its offsets to the text, as NVDA's `WideStringOff
 | `ComparePoints` | the two points' offsets compared, including a point against the held selection (section 3.3) | none |
 | `Move`, `Select` | refused `Unsupported`, put off to the review commands' build, the first job that asks them | none |
 | `Locate`, `Visible`, `FindText`, `ReadColours`, `MoveBySentence`, `CompareSelection` | refused `Unsupported`; the product phase's | none |
-| A focus's text, as the announcement reads it (Core's `Cx::focus_text`) | the `Caret`, `ReadRange` and `ReadText` rows above, three steps on the held client object | as those rows: `EM_GETSEL`, the range's text, and a line's sends and the text; `accState` and the whole text (`WM_GETTEXTLENGTH` and `WM_GETTEXT`, or the length alone when protected) once for each of the two steps that read text, the range's step reading them for an empty selection too, where NVDA reads the text once |
+| A focus's text, as the announcement reads it (Core's `Cx::focus_text`) | the `Caret`, `ReadRange` and `ReadText` rows above, three steps on the held client object | as those rows: `EM_GETSEL`, the range's text, and a line's sends and the text; `accState` and the whole text (`WM_GETTEXTLENGTH` and `WM_GETTEXT`, or the length alone when protected) once, by the range's step, the line's reusing them, as NVDA reads them once per core pass: the steps of one segment share one read (Claude, 2026-12-19) |
 
 Every step that reads text also reads the object's states once, as below.
 
-**Protected text.** NVDA's `_getStoryText` reads `*` times `_getStoryLength` when the object has `State.PROTECTED`, read from MSAA's states (`edit.py` 469 to 472). The source reads the states with the existing `Platform::field(object, Field::State)` (`platform.rs` 365) and the focus read's parse, `states_of_msaa` (`values/roles.rs`), once per step that reads text. When the set holds `State::Protected`, the text is stars of the length, and `WM_GETTEXT` is never sent. A state answer that is not a number fails the step `Failure::Call(AppFailure::Unreadable)`.
+**Protected text.** NVDA's `_getStoryText` reads `*` times `_getStoryLength` when the object has `State.PROTECTED`, read from MSAA's states (`edit.py` 469 to 472). The source reads the states with the existing `Platform::field(object, Field::State)` (`platform.rs` 365) and the focus read's parse, `states_of_msaa` (`values/roles.rs`), once per segment of steps, which ends before any step that acts. When the set holds `State::Protected`, the text is stars of the length, and `WM_GETTEXT` is never sent. A state answer that is not a number fails the step `Failure::Call(AppFailure::Unreadable)`.
 
-**The text is read once per step.** NVDA reads `windowText` once per core pass, by its property cache. The step reads it once, at the first point NVDA's code reads it, and every later slice in the step uses that read. This is the same read count for a step that stands for one NVDA script or speech call; across the caret wait's passes, each pass reads again, as NVDA's polls read only the caret.
+**The text is read once per segment.** NVDA reads `windowText` once per core pass, by its property cache. A segment's steps, which end before any step that acts, read it once, at the first point NVDA's code reads it, and every later slice in them uses that read (Claude, 2026-12-19). This is the same read count for a step that stands for one NVDA script or speech call; across the caret wait's passes, each pass reads again, as NVDA's polls read only the caret.
 
 ### 3.3 Anchors: an edit point and an edit's held selection
 
@@ -326,7 +326,7 @@ None of these judges a fact Core owns.
 
 ### 7.3 Mechanisms added for speed
 
-None. Reading the text once per step is the step's one answer, as NVDA's property cache reads it once per pass.
+None. Reading the text once per segment is its steps' one answer, as NVDA's property cache reads it once per pass.
 
 ### 7.4 States
 
@@ -393,7 +393,7 @@ None. Reading the text once per step is the step's one answer, as NVDA's propert
 | NVDA's exact line walk (`edit.py` 623 to 644), not the old one-message shortcut (Claude, 2026-12-10) | This is behaviour, not mechanism. The shortcut is equivalent only while the text does not change between sends, which nothing tests. The cost is at most 2 sends more per line (section 4). |
 | One anchor for each read, holding its absolute offset in the reader; the caret baseline held as the selection pair (Claude, 2026-12-10) | Comparisons stay local, in Core or in the reader with no send, and there is no second copy of offsets in Core (section 3.3). |
 | Sends keep the call gate and Verbatim's deadlines. A failed send is `Gone` or `Failed(AppFailure)` by `failed-calls.md`'s one decode, never 0; a refused one ends the worker's run (Claude, 2026-12-10). | The time-limits ruling; `failed-calls.md`; CLAUDE.md's no-default rule |
-| The whole text is read once per step (Claude, 2026-12-10) | One answer per step, as NVDA's cache gives one read per pass. |
+| The whole text is read once per segment of steps (Claude, 2026-12-19) | One answer per step, as NVDA's cache gives one read per pass. |
 | Protected text is read from MSAA states each step through `Platform::field`, sends only `WM_GETTEXTLENGTH`, and a failed state read fails the step (Claude, 2026-12-10) | NVDA's source of the fact and its sends. No default stands for the miss. |
 | `EM_LINEINDEX`'s -1 fails the read `NoUnit`; a length past a `u32` fails it `Call(Unreadable)` (Claude, 2026-12-10) | Each is a miss from the application, parsed at the boundary. |
 | Rich edit classes stay `NoText` (Claude, 2026-12-10) | The roadmap item |
@@ -403,8 +403,8 @@ None. Reading the text once per step is the step's one answer, as NVDA's propert
 
 - **AsOf** (`docs/roadmap/skeleton.md` 76). The design keeps no fact of an owner in another record. The anchors' offsets and the baseline are the reader's own facts in its arena, named by a reference to an `Anchor` or a `Baseline`; Core holds only references. Nothing here adds a kept fact that needs `AsOf`.
 - **Reshapes in doc comments** (`docs/porting/map.md` 64; `docs/porting/dont-translate.md` 3). Each reshape's doc comment cites NVDA's lines and says what differs and why:
-  - the whole text read once per step, where NVDA's property cache reads it once per core pass (`EditText::text`);
-  - the states read once per step through `accState`, where NVDA caches `states` per core pass (`EditText::protected`);
+  - the whole text read once per segment of steps, where NVDA's property cache reads it once per core pass (`EditText::text`);
+  - the states read once per segment of steps through `accState`, where NVDA caches `states` per core pass (`EditText::protected`);
   - `NoSuchLine` failing the read (`EditText::line`);
   - the failed send not read as 0 (`window.rs` sends, and the source's doc comment);
   - the protected read failing the step.

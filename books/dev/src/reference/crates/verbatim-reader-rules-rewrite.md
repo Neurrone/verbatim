@@ -345,8 +345,9 @@ child 0, by the class the node was read with and no call, as NVDA's
 a paragraph as the line, a word and a character by Uniscribe over the line
 with `OffsetsTextInfo`'s fallbacks (`edit::offsets`, its helpers over code
 points), the caret as `EM_GETSEL`'s start, and the document as 0 to
-`WM_GETTEXTLENGTH`. Each step reads the object's states and the whole text
-at most once (`EditText`), a protected object's text being stars of its
+`WM_GETTEXTLENGTH`. A segment's steps, which end before any step that
+acts, read the object's states and the whole text at most once
+(`EditRead`, held by the `Segment`), a protected object's text being stars of its
 length with no `WM_GETTEXT`. Its points are UTF-16 offsets the reader holds,
 so `ComparePoints`, a condition's comparison and a baseline's end send
 nothing. It answers `Move`, `Select`, sentences and the product phase's

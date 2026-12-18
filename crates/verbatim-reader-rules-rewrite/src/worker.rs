@@ -249,6 +249,7 @@ impl<P: Apis> Worker<P> {
                 run: &mut run,
                 arena,
                 names,
+                edit: None,
             };
             if let Err(Abandoned) = drive(&mut self.platform, segment) {
                 // No step runs after a refusal, so what no answer names is
