@@ -186,7 +186,7 @@ impl SpeechCollector {
     pub(super) fn await_idle(&mut self, after_input: Option<u64>, bound: Duration) {
         let id = match self.sink.send(Request::AwaitIdle {
             after_input,
-            timeout_ms: u64::try_from(bound.as_millis()).unwrap_or(u64::MAX),
+            timeout_us: u64::try_from(bound.as_micros()).unwrap_or(u64::MAX),
         }) {
             Ok(id) => id,
             Err(error) => self.fail(&format!(

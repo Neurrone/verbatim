@@ -476,7 +476,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
         } else {
             None
         };
-        let frame = Broadcast::speech(utterance, trace_id, text.to_owned(), observed, queued);
+        let frame = Broadcast::speech_queued(utterance, trace_id, text.to_owned(), observed, queued);
         self.report(frame);
     }
 

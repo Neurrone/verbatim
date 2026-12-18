@@ -498,10 +498,13 @@ impl Plane {
         };
         if connection.session == Session::Greeting {
             if let Request::Hello { protocol_version } = envelope.request {
+                if let Err(refused) = hello(protocol_version) {
+                    connection.send(&error(&refused));
+                    connection.close();
+                    return;
+                }
                 connection.session = Session::Serving;
-                connection.send(&reply(ReplyPayload::Hello {
-                    protocol_version: negotiate_protocol_version(protocol_version),
-                }));
+                connection.send(&reply(ReplyPayload::Hello { protocol_version }));
             } else {
                 connection.send(&error("first request on a connection must be Hello"));
                 connection.close();
@@ -519,9 +522,13 @@ impl Plane {
         };
         let forwarded = match envelope.request {
             Request::Hello { protocol_version } => {
-                connection.send(&reply(ReplyPayload::Hello {
-                    protocol_version: negotiate_protocol_version(protocol_version),
-                }));
+                match hello(protocol_version) {
+                    Ok(()) => connection.send(&reply(ReplyPayload::Hello { protocol_version })),
+                    Err(refused) => {
+                        connection.send(&error(&refused));
+                        connection.close();
+                    }
+                }
                 return;
             }
             Request::SubscribeEvents => {
@@ -577,6 +584,10 @@ impl Plane {
                 connection.session = Session::Answering { to };
                 Forwarded::DumpFocus(responder())
             }
+            Request::DumpQueue => {
+                connection.session = Session::Answering { to };
+                Forwarded::DumpQueue(responder())
+            }
             Request::Quit => {
                 connection.session = Session::Quitting;
                 Forwarded::Quit
@@ -587,12 +598,12 @@ impl Plane {
             }
             Request::AwaitIdle {
                 after_input,
-                timeout_ms,
+                timeout_us,
             } => {
                 connection.session = Session::Answering { to };
                 Forwarded::AwaitIdle {
                     after: after_input,
-                    within: Duration::from_millis(timeout_ms),
+                    within: Duration::from_micros(timeout_us),
                     reply: responder(),
                 }
             }
@@ -699,15 +710,17 @@ impl Connection {
     }
 }
 
-/// Negotiates the protocol version for a connection: the lower of what the
-/// client offers and what this build speaks. The number is all that
-/// changes: the plane speaks its own version's vocabulary whatever the
-/// client offers, so a client of an earlier version cannot decode a frame a
-/// later one changed ([`PROTOCOL_VERSION`]). A client that sends a request a
-/// later version removed has its connection closed, as for any malformed
-/// request.
-fn negotiate_protocol_version(client_version: u32) -> u32 {
-    client_version.min(PROTOCOL_VERSION)
+/// Whether the plane speaks the version a client's `Hello` names: only its
+/// own, [`PROTOCOL_VERSION`], since it writes no other version's
+/// vocabulary; any other is refused, with why.
+fn hello(client_version: u32) -> Result<(), String> {
+    if client_version == PROTOCOL_VERSION {
+        Ok(())
+    } else {
+        Err(format!(
+            "this plane speaks control protocol version {PROTOCOL_VERSION}, not {client_version}"
+        ))
+    }
 }
 
 /// Logs a read that ended with `error`: as routine when the client left, or
@@ -727,7 +740,7 @@ pub(super) static EVENTS_ENCODED: std::sync::Mutex<Vec<String>> = std::sync::Mut
 /// `frame` as one JSON line.
 fn line_of(frame: &Frame) -> io::Result<Vec<u8>> {
     #[cfg(test)]
-    if let Frame::Event { job, .. } = frame {
+    if let Frame::JobStarted { job, .. } = frame {
         EVENTS_ENCODED.lock().expect("held").push(job.clone());
     }
     let mut line = serde_json::to_vec(frame).map_err(io::Error::other)?;

@@ -93,6 +93,14 @@ pub(super) fn win(kind: EventKind, ids: MsaaIds) -> ListenerTell {
     ListenerTell::WinEvent(fixtures::win(event, ids))
 }
 
+/// The focus committed from the application's client object, by an MSAA
+/// focus drained.
+pub(super) fn msaa_focus_committed(rig: &mut Rig) {
+    assert_eq!(told(rig, EventKind::MsaaFocus, client(0)), [reads(&[9])]);
+    assert_eq!(accepts(rig, &[9]), [CANDIDATE]);
+    assert_eq!(reads_object(rig, 20, client(0)), object_committed("c20"));
+}
+
 /// The listener tells an MSAA event of `kind` on `ids`: what Core did.
 #[track_caller]
 fn told(rig: &mut Rig, kind: EventKind, ids: MsaaIds) -> Did {

@@ -554,8 +554,8 @@ fn finish(
 ) -> Result<(String, LatencyRecord), Backwards> {
     let cause = heard.path.cause();
     let waited_us = match speech {
-        Some(speech) => speech.began.since(heard.queued)?,
-        None => 0,
+        Some(speech) => Some(speech.began.since(heard.queued)?),
+        None => None,
     };
     let mut stages = event_stages(heard)?;
     stages.extend(speech_stages(speech, played, heard_at)?);
@@ -575,11 +575,16 @@ fn finish(
 /// record does not hold, or the two of its moments out of order.
 fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String, Backwards> {
     let queued = record.speech_queued_at;
-    let waited = record.waited_us;
     let to_speech = queued.since(record.began_at)?;
-    let to_sound = record
-        .audio_started_at
-        .since(Time(queued.0.saturating_add(waited)))?;
+    let to_sound = record.audio_started_at.since(Time(
+        queued.0.saturating_add(record.waited_us.unwrap_or(0)),
+    ))?;
+    let waited = match record.waited_us {
+        Some(waited) => format!("not counting {} ms waiting behind earlier speech", Tenths(waited)),
+        // Its synthesis never started: its wait is not known, and is in
+        // the time to sound.
+        None => "counting a wait behind earlier speech of unknown length".to_owned(),
+    };
     // The event side's stages end at the speech queue.
     let mut sides = record
         .stages
@@ -595,11 +600,10 @@ fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String,
         SeenKey::Pressed { .. } | SeenKey::NoneYet => String::new(),
     };
     Ok(format!(
-        "{} ms for {text:?}: {} ms to speech and {} ms to sound, not counting {} ms waiting behind earlier speech. Event: {}. Speech: {}.{last_key}",
+        "{} ms for {text:?}: {} ms to speech and {} ms to sound, {waited}. Event: {}. Speech: {}.{last_key}",
         Tenths(to_speech.saturating_add(to_sound)),
         Tenths(to_speech),
         Tenths(to_sound),
-        Tenths(waited),
         listed(event),
         listed(speech),
     ))

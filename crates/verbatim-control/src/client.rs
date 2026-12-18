@@ -214,15 +214,21 @@ impl Client {
             protocol_version: PROTOCOL_VERSION,
         })? {
             Frame::Reply {
-                payload: ReplyPayload::Hello { .. },
+                payload: ReplyPayload::Hello { protocol_version },
                 ..
-            } => Ok(client),
+            } if protocol_version == PROTOCOL_VERSION => Ok(client),
+            Frame::Reply {
+                payload: ReplyPayload::Hello { protocol_version },
+                ..
+            } => Err(io::Error::other(format!(
+                "Hello was answered for control protocol version {protocol_version}, not {PROTOCOL_VERSION}"
+            ))),
             Frame::Error { message, .. } => {
                 Err(io::Error::other(format!("Hello was refused: {message}")))
             }
             other @ (Frame::Reply { .. }
-            | Frame::Event { .. }
-            | Frame::Speech { .. }
+            | Frame::JobStarted { .. }
+            | Frame::SpeechQueued { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
             | Frame::OutpostEnded { .. }
@@ -250,8 +256,8 @@ impl Client {
                 }
                 Frame::Reply { .. }
                 | Frame::Error { .. }
-                | Frame::Event { .. }
-                | Frame::Speech { .. }
+                | Frame::JobStarted { .. }
+                | Frame::SpeechQueued { .. }
                 | Frame::SpeechStarted { .. }
                 | Frame::SpeechEnded { .. }
                 | Frame::OutpostEnded { .. }
@@ -339,8 +345,8 @@ pub fn ok_or_error(frame: Frame) -> io::Result<Frame> {
     match frame {
         Frame::Error { message, .. } => Err(io::Error::other(message)),
         reply @ (Frame::Reply { .. }
-        | Frame::Event { .. }
-        | Frame::Speech { .. }
+        | Frame::JobStarted { .. }
+        | Frame::SpeechQueued { .. }
         | Frame::SpeechStarted { .. }
         | Frame::SpeechEnded { .. }
         | Frame::OutpostEnded { .. }
@@ -537,6 +543,43 @@ mod tests {
         server.join().expect("server thread does not panic");
     }
 
+    /// A `Hello` answered for another version is refused by the client,
+    /// which speaks only its own.
+    #[test]
+    fn a_hello_answered_for_another_version_is_refused() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
+        let addr = listener.local_addr().expect("has a local address");
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accepts one connection");
+            let mut reader = BufReader::new(stream.try_clone().expect("clones the stream"));
+            let mut writer = stream;
+            let hello: RequestEnvelope = read_message(&mut reader)
+                .expect("reads")
+                .expect("not end of stream");
+            write_message(
+                &mut writer,
+                &Frame::Reply {
+                    to: hello.id,
+                    payload: ReplyPayload::Hello {
+                        protocol_version: PROTOCOL_VERSION - 1,
+                    },
+                },
+            )
+            .expect("writes Hello reply");
+        });
+        let Err(refused) = Client::connect_tcp(addr) else {
+            panic!("a client of another version connected");
+        };
+        assert_eq!(
+            refused.to_string(),
+            format!(
+                "Hello was answered for control protocol version {}, not {PROTOCOL_VERSION}",
+                PROTOCOL_VERSION - 1
+            )
+        );
+        server.join().expect("server thread does not panic");
+    }
+
     /// A split client's halves work from two threads: the receiver reads,
     /// on a thread of its own, the reply to a request the sender sends,
     /// and a read left pending, which the server never answers, ends with
@@ -568,7 +611,8 @@ mod tests {
                     | Request::DumpTree { .. }
                     | Request::DumpRecorder
                     | Request::AwaitIdle { .. }
-                    | Request::DumpFocus => ReplyPayload::Ok,
+                    | Request::DumpFocus
+                    | Request::DumpQueue => ReplyPayload::Ok,
                     Request::Quit => panic!("the test sends no Quit, which has no reply"),
                 };
                 write_message(

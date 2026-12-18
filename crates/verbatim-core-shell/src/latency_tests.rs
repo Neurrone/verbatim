@@ -389,13 +389,13 @@ fn a_wait_behind_earlier_speech_is_the_records_and_the_lines() {
         record.audio_started_at,
     ];
     assert_eq!(moments, [Time(1_000), Time(9_900), Time(17_000)]);
-    assert_eq!(record.waited_us, 5_100);
+    assert_eq!(record.waited_us, Some(5_100));
 }
 
-/// With no synthesis started there is no wait to tell, in the line or the
+/// With no synthesis started its wait is not known, in the line or the
 /// record: all the time from the queue is to sound.
 #[test]
-fn an_utterance_whose_synthesis_never_started_has_no_wait() {
+fn an_utterance_whose_synthesis_never_started_has_no_known_wait() {
     let (ledger, _) = ledger();
     let utterance = UtteranceId(1);
     ledger.said(utterance, key_path(17));
@@ -406,12 +406,12 @@ fn an_utterance_whose_synthesis_never_started_has_no_wait() {
     };
     assert!(
         line.starts_with(
-            "16.0 ms for \"x\": 8.9 ms to speech and 7.1 ms to sound, not counting 0.0 ms waiting behind earlier speech. "
+            "16.0 ms for \"x\": 8.9 ms to speech and 7.1 ms to sound, counting a wait behind earlier speech of unknown length. "
         ),
         "{line}"
     );
     assert!(line.ends_with(" Speech: ."), "{line}");
-    assert_eq!(ledger.latest(1)[0].waited_us, 0);
+    assert_eq!(ledger.latest(1)[0].waited_us, None);
 }
 
 /// A synthesis started before the queue, or a first frame before the

@@ -574,6 +574,36 @@ impl Links {
         None
     }
 
+    /// The request `number`, out or waiting to be sent, with the peer it is
+    /// asked of; `None` when it is neither.
+    pub(super) fn asked_of(&self, number: RequestNumber) -> Option<(Peer, &Out)> {
+        let children = self.children.iter().map(|(address, child)| {
+            let peer = match address {
+                Address::Listener => Peer::Listener,
+                Address::Outpost(run) => Peer::Outpost(*run),
+            };
+            (peer, child)
+        });
+        let pool = self.pool.values().map(|child| (Peer::UnassignedOutpost, child));
+        children.chain(pool).find_map(|(peer, child)| {
+            let out = match &child.state {
+                ChildState::Up { link, .. } => link.out.get(&number),
+                ChildState::Starting {
+                    requests, launch, ..
+                } => {
+                    let launched = match launch {
+                        Launch::Launched(launched) => launched.link.out.get(&number),
+                        Launch::Opening | Launch::Pending(_) => None,
+                    };
+                    let unsent = requests.iter().find(|unsent| unsent.number == number);
+                    launched.or(unsent.map(|unsent| &unsent.out))
+                }
+                ChildState::Ending(_) => None,
+            };
+            out.map(|out| (peer, out))
+        })
+    }
+
     /// Every request out or waiting to be sent.
     pub(super) fn requests(&self) -> Vec<(RequestNumber, &Out)> {
         let mut requests = Vec::new();

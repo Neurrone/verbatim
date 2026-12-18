@@ -49,7 +49,7 @@ pub use decisions::{
 };
 pub use inputs::{Effect, Input, SpeechProgress, Unopened};
 use launches::EndedBy;
-pub use reports::{AskedRequest, Dump, FocusReport};
+pub use reports::{AskedRequest, Dump, QueueReport};
 
 /// How long a peer may be silent before it is probed.
 pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);

@@ -273,7 +273,11 @@ impl crate::Steps for NoSteps {
         panic!("this test forwards no request")
     }
 
-    fn focus_report(&self) -> verbatim_core_rewrite::FocusReport {
+    fn focus_report(&self) -> verbatim_core_rewrite::Committed {
+        panic!("this test forwards no request")
+    }
+
+    fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
         panic!("this test forwards no request")
     }
 }

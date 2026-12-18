@@ -367,7 +367,7 @@ impl Poller {
                 let queued_at = Time(entry.ms.saturating_mul(1_000));
                 // NVDA's speech carries no trace of Verbatim's: each
                 // utterance is one of its own.
-                let queued = Frame::Speech {
+                let queued = Frame::SpeechQueued {
                     utterance,
                     trace_id: self.traces.next(),
                     text,
@@ -454,8 +454,8 @@ impl RequestSink for NvdaRequests {
                 to,
                 payload: ReplyPayload::Ok,
             })?,
-            Request::AwaitIdle { timeout_ms, .. } => {
-                let timeout = Duration::from_millis(timeout_ms);
+            Request::AwaitIdle { timeout_us, .. } => {
+                let timeout = Duration::from_micros(timeout_us);
                 let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(pending) = &shared.idle {
                     return Err(io::Error::other(format!(
@@ -479,7 +479,8 @@ impl RequestSink for NvdaRequests {
             | Request::DumpTree { .. }
             | Request::DumpRecorder
             | Request::Quit
-            | Request::DumpFocus) => self.answer(Frame::Error {
+            | Request::DumpFocus
+            | Request::DumpQueue) => self.answer(Frame::Error {
                 to,
                 message: format!("NVDA's transcript has no equivalent of {other:?}"),
             })?,
@@ -701,7 +702,7 @@ mod tests {
         assert_eq!(poller.last_seq, 3);
 
         let first = frames.next_frame().expect("a frame");
-        let Frame::Speech {
+        let Frame::SpeechQueued {
             utterance,
             text,
             event_observed_at,
@@ -726,7 +727,7 @@ mod tests {
         // The cancel is put on the timeline as the next frame is read.
         let third = frames.next_frame().expect("a frame");
         assert!(
-            matches!(&third, Frame::Speech { utterance: UtteranceId(2), text, queued_at: Time(400_000), .. } if text.is_empty()),
+            matches!(&third, Frame::SpeechQueued { utterance: UtteranceId(2), text, queued_at: Time(400_000), .. } if text.is_empty()),
             "{third:?}"
         );
         assert!(timeline.render().ends_with("nvda cancel"));
@@ -743,7 +744,7 @@ mod tests {
         let id = requests
             .send(Request::AwaitIdle {
                 after_input: None,
-                timeout_ms: 10_000,
+                timeout_us: 10_000_000,
             })
             .expect("sends");
         // Quiet since the request, but not yet for the quiet period.
@@ -772,7 +773,7 @@ mod tests {
         let id = requests
             .send(Request::AwaitIdle {
                 after_input: None,
-                timeout_ms: 1_500,
+                timeout_us: 1_500_000,
             })
             .expect("sends");
         assert!(poller.poll_once(start + Duration::from_millis(800)));
@@ -793,7 +794,7 @@ mod tests {
         let (_poller, _frames, mut requests) = scripted(Vec::new(), false, Timeline::new());
         let await_idle = Request::AwaitIdle {
             after_input: None,
-            timeout_ms: 15_000,
+            timeout_us: 15_000_000,
         };
         let first = requests.send(await_idle.clone()).expect("sends");
         let error = requests

@@ -13,7 +13,7 @@ use verbatim_protocol::peer::{ProcessKey, ProcessRun, Time};
 
 use super::serving::EVENTS_ENCODED;
 use super::*;
-use crate::protocol::EventPlace;
+use crate::protocol::JobPlace;
 use crate::protocol::Frame;
 use crate::protocol::ReplyPayload;
 use crate::protocol::Request;
@@ -169,18 +169,18 @@ fn event(job: &str) -> Broadcast {
         pid: Pid::of::<40>(),
         created: 2,
     };
-    Broadcast::event(
+    Broadcast::job_started(
         "listener-1.1:7".parse().expect("a trace id"),
         Time(5),
         job.to_owned(),
         None,
-        EventPlace::Program(ProcessKey::Run(program)),
+        JobPlace::Program(ProcessKey::Run(program)),
     )
 }
 
 /// A speech frame of `text` for utterance `index`.
 fn speech(index: u64, text: &str) -> Broadcast {
-    Broadcast::speech(
+    Broadcast::speech_queued(
         UtteranceId(index),
         "core-1:1".parse().expect("a trace id"),
         text.to_owned(),
@@ -206,12 +206,19 @@ fn a_first_request_not_hello_is_answered_with_an_error_and_the_end() {
     rig.nothing_forwarded_before(&mut next, 2);
 }
 
-/// `Hello` is answered with the lower of the client's version and the
-/// plane's.
+/// `Hello` is answered with the plane's version when the client names it,
+/// and any other is refused with the connection's end, first or later on
+/// the connection, so that no client reads a vocabulary it does not speak.
 #[test]
-fn a_hello_is_answered_with_the_lower_version() {
+fn a_hello_of_another_version_is_refused_and_ends_the_connection() {
     let rig = Rig::new();
-    for (offered, agreed) in [(0, 0), (PROTOCOL_VERSION + 1, PROTOCOL_VERSION)] {
+    let refusal = |offered| Frame::Error {
+        to: 1,
+        message: format!(
+            "this plane speaks control protocol version {PROTOCOL_VERSION}, not {offered}"
+        ),
+    };
+    for offered in [0, PROTOCOL_VERSION - 1, PROTOCOL_VERSION + 1] {
         let mut client = Client::open(&rig.name);
         client.send(
             1,
@@ -219,16 +226,35 @@ fn a_hello_is_answered_with_the_lower_version() {
                 protocol_version: offered,
             },
         );
-        assert_eq!(
-            client.frame(),
-            Frame::Reply {
-                to: 1,
-                payload: ReplyPayload::Hello {
-                    protocol_version: agreed
-                }
-            }
-        );
+        assert_eq!(client.frame(), refusal(offered));
+        client.end();
     }
+    let mut client = Client::open(&rig.name);
+    client.send(
+        1,
+        Request::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 1,
+            payload: ReplyPayload::Hello {
+                protocol_version: PROTOCOL_VERSION
+            }
+        }
+    );
+    client.send(
+        1,
+        Request::Hello {
+            protocol_version: PROTOCOL_VERSION - 1,
+        },
+    );
+    assert_eq!(client.frame(), refusal(PROTOCOL_VERSION - 1));
+    client.end();
+    let mut next = rig.client();
+    rig.nothing_forwarded_before(&mut next, 2);
 }
 
 #[test]
@@ -290,6 +316,46 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
     );
 }
 
+/// `DumpQueue` is forwarded to Core and its report reaches the client, and
+/// a tree dump with no tree is answered with why, as a reply.
+#[test]
+fn a_queue_dump_and_a_failed_tree_dump_are_answered_as_replies() {
+    use crate::protocol::{QueueReport, TreeNotDumped};
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::DumpQueue);
+    let Forwarded::DumpQueue(reply) = rig.forwarded() else {
+        panic!("the queue dump is forwarded");
+    };
+    let queue = QueueReport {
+        pending: Vec::new(),
+        asked: None,
+        held: Vec::new(),
+    };
+    reply.answer(Answer::Reply(ReplyPayload::Queue(queue.clone())));
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Queue(queue)
+        }
+    );
+    client.send(3, Request::DumpTree { locations: false });
+    let Forwarded::DumpTree { locations, reply } = rig.forwarded() else {
+        panic!("the tree dump is forwarded");
+    };
+    assert!(!locations);
+    let failed = TreeNotDumped::NoFocus;
+    reply.answer(Answer::Reply(ReplyPayload::TreeNotDumped(failed)));
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 3,
+            payload: ReplyPayload::TreeNotDumped(failed)
+        }
+    );
+}
+
 /// Two connections' requests are out to Core at once, and each answer
 /// goes to its own connection.
 #[test]
@@ -300,7 +366,7 @@ fn requests_of_two_connections_are_out_at_once() {
         2,
         Request::AwaitIdle {
             after_input: Some(3),
-            timeout_ms: 1500,
+            timeout_us: 1_500_000,
         },
     );
     let Forwarded::AwaitIdle {
@@ -426,15 +492,14 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
     }
 }
 
-/// What the plane answers a dump of the input recorder, until it is
-/// rebuilt: an error that says so, so it does not read as a fault.
+/// What the plane answers a dump of the trace of inputs, until the trace
+/// is rebuilt: an error that says so, so it does not read as a fault.
 #[test]
 fn a_request_not_built_is_answered_with_its_error() {
     let rig = Rig::new();
     let mut client = rig.client();
     client.send(2, Request::DumpRecorder);
-    let message =
-        "the input recorder dump is not yet rebuilt; it returns with the logging and latency work";
+    let message = "the trace of inputs is not yet rebuilt; it returns with the trace";
     assert_eq!(
         client.frame(),
         Frame::Error {
@@ -457,7 +522,7 @@ fn latency_is_answered_on_the_planes_thread() {
         began_at: Time(1),
         speech_queued_at: Time(5),
         audio_started_at: Time(9),
-        waited_us: 2,
+        waited_us: Some(2),
         stages: vec![LatencyStage {
             kind: LatencyStageKind::Reads { calls: 3 },
             duration_us: 4,
@@ -649,7 +714,7 @@ fn frames_and_answers_are_written_in_the_order_posted() {
         3,
         Request::AwaitIdle {
             after_input: None,
-            timeout_ms: 10,
+            timeout_us: 10_000,
         },
     );
     let Forwarded::AwaitIdle { reply, .. } = rig.forwarded() else {
@@ -681,8 +746,8 @@ fn frames_and_answers_are_written_in_the_order_posted() {
             } => break,
             other @ (Frame::Reply { .. }
             | Frame::Error { .. }
-            | Frame::Event { .. }
-            | Frame::Speech { .. }
+            | Frame::JobStarted { .. }
+            | Frame::SpeechQueued { .. }
             | Frame::SpeechStarted { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
@@ -761,7 +826,7 @@ fn a_subscriber_that_reads_nothing_is_dropped_and_the_others_go_on() {
     );
     let utterances: Vec<u64> = lines
         .map(|frame| {
-            let Frame::Speech { utterance, .. } = frame else {
+            let Frame::SpeechQueued { utterance, .. } = frame else {
                 panic!("speech, not {frame:?}");
             };
             utterance.0
@@ -778,7 +843,7 @@ fn a_subscriber_that_reads_nothing_is_dropped_and_the_others_go_on() {
 
 /// Reads speech frame `index` from `client`.
 fn read_speech(client: &mut Client, index: usize) {
-    let Frame::Speech { utterance, .. } = client.frame() else {
+    let Frame::SpeechQueued { utterance, .. } = client.frame() else {
         panic!("speech");
     };
     assert_eq!(utterance.0, index as u64);

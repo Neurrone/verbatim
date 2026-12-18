@@ -21,6 +21,7 @@ use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, FocusSlot, Placed};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation};
 use crate::machinery::commands::AncestryNode;
+use crate::machinery::dump::TopLevelApi;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
 use crate::machinery::settings::AppName;
@@ -514,6 +515,21 @@ impl Focus {
     pub(in crate::machinery) fn committed_window(&self) -> Option<NodeWindow> {
         self.ancestry()
             .map(|ancestry| ancestry.focus().window.clone())
+    }
+
+    /// The API a dump walks the committed focus's top-level window through:
+    /// that of the ancestry's outermost entry read in the top-level window,
+    /// else the focus's own, each one a walk reads, as Core read them.
+    /// `None` with no focus, or an ancestry of plain windows alone.
+    pub(in crate::machinery) fn top_level_api(&self) -> Option<TopLevelApi> {
+        let ancestry = self.ancestry()?;
+        let top = ancestry.focus().window.top_level;
+        let walked = |entry: &AncestryEntry| Some((TopLevelApi::of(entry.api)?, entry.window.handle));
+        let mut entries = ancestry.entries().filter_map(walked);
+        let focus = entries.next();
+        let outermost = entries.filter(|(_, handle)| *handle == top).last();
+        let in_top = focus.filter(|(_, handle)| *handle == top);
+        outermost.or(in_top).or(focus).map(|(api, _)| api)
     }
 
     /// The committed focus, as the control plane's focus report shows it,

@@ -1,18 +1,17 @@
 //! What the control plane and a dump are told of Core's state.
 
-use verbatim_model::Pid;
-use verbatim_protocol::peer::{Id, PeerGeneration, ProcessKey, RequestNumber, Time};
+use verbatim_protocol::peer::{Id, PeerGeneration, RequestNumber, Time};
 
 use super::{Readiness, Reducer};
 use crate::machinery::focus::Committed;
+use crate::machinery::links::Peer;
 use crate::machinery::queue::{Front, WaitPoint, Waits};
 use crate::machinery::status::Status;
 
-/// Core's focus and what it is doing, for the control plane's `DumpFocus`.
+/// Core's queue, the request its front awaits and the ids it holds, for
+/// the control plane's `DumpQueue`.
 #[derive(Clone, Debug)]
-pub struct FocusReport {
-    /// The committed focus.
-    focus: Committed,
+pub struct QueueReport {
     /// The queue's entries, the front first, then the paused jobs, the
     /// first to resume first, then those waiting: each one's job, and
     /// where a job started waits.
@@ -25,44 +24,40 @@ pub struct FocusReport {
 
 /// The request the front entry awaits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AskedRequest {
-    /// Its number.
-    number: RequestNumber,
-    /// The process it is about, if known.
-    program: Option<Pid>,
-    /// When Core stops waiting for it; `None` for one that lasts.
-    due: Option<Time>,
+pub enum AskedRequest {
+    /// It is out, or waits to be sent.
+    Out {
+        /// Its number.
+        number: RequestNumber,
+        /// The peer it is asked of.
+        of: Peer,
+        /// When Core stops waiting for it; `None` for one that lasts. A
+        /// request's timer waits while it is out: the step its timer fires
+        /// in withdraws it.
+        due: Option<Time>,
+    },
+    /// No request of this number is out or waits to be sent.
+    NotFound {
+        /// Its number.
+        number: RequestNumber,
+    },
 }
 
-impl FocusReport {
-    /// One of `focus` and `held`, whose ids are the test's since Core mints
-    /// none, with each other field set, each to a value no other field nor
-    /// [`ReportedAncestry::fixture`](crate::ReportedAncestry::fixture) has,
-    /// for a test of where each field goes.
+impl QueueReport {
+    /// One of `asked` and `held`, whose ids are the test's since Core mints
+    /// none, with the queue's entries set, for a test of where each field
+    /// goes.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub fn fixture(focus: Committed, held: Vec<(PeerGeneration, Vec<Id>)>) -> Self {
-        use std::num::NonZeroU64;
-
+    pub fn fixture(asked: Option<AskedRequest>, held: Vec<(PeerGeneration, Vec<Id>)>) -> Self {
         Self {
-            focus,
             pending: vec![
                 ("the front", Some(WaitPoint::fixture("the front"))),
                 ("the next", None),
             ],
-            asked: Some(AskedRequest {
-                number: RequestNumber(NonZeroU64::MIN.saturating_add(30)),
-                program: Some(Pid::of::<32>()),
-                due: Some(Time(33)),
-            }),
+            asked,
             held,
         }
-    }
-
-    /// The committed focus.
-    #[must_use]
-    pub const fn focus(&self) -> &Committed {
-        &self.focus
     }
 
     /// The queue's entries, the front first, then the paused jobs, then
@@ -82,26 +77,6 @@ impl FocusReport {
     #[must_use]
     pub fn held(&self) -> &[(PeerGeneration, Vec<Id>)] {
         &self.held
-    }
-}
-
-impl AskedRequest {
-    /// Its number.
-    #[must_use]
-    pub const fn number(&self) -> RequestNumber {
-        self.number
-    }
-
-    /// The process it is about, if known.
-    #[must_use]
-    pub const fn program(&self) -> Option<Pid> {
-        self.program
-    }
-
-    /// When Core stops waiting for it; `None` for one that lasts.
-    #[must_use]
-    pub const fn due(&self) -> Option<Time> {
-        self.due
     }
 }
 
@@ -239,10 +214,17 @@ impl Reducer {
         }
     }
 
-    /// Core's focus and what it is doing, for the control plane's
-    /// `DumpFocus`, read between two steps.
+    /// Core's committed focus, for the control plane's `DumpFocus`, read
+    /// between two steps.
     #[must_use]
-    pub fn focus_report(&self) -> FocusReport {
+    pub fn focus_report(&self) -> Committed {
+        self.core().focus.control_report()
+    }
+
+    /// Core's queue, its front's request and the ids it holds, for the
+    /// control plane's `DumpQueue`, read between two steps.
+    #[must_use]
+    pub fn queue_report(&self) -> QueueReport {
         let core = self.core();
         let asked = core
             .queue
@@ -254,23 +236,15 @@ impl Reducer {
                 | Waits::Sleep { .. }
                 | Waits::Paused { .. } => None,
             });
-        let requests = core.links.requests();
-        let asked = asked.map(|number| {
-            let out = requests
-                .iter()
-                .find(|(out_number, _)| *out_number == number);
-            let out = out.map(|(_, out)| out);
-            AskedRequest {
+        let asked = asked.map(|number| match core.links.asked_of(number) {
+            Some((of, out)) => AskedRequest::Out {
                 number,
-                program: out.and_then(|out| out.program()).map(|key| match key {
-                    ProcessKey::Run(run) => run.pid,
-                    ProcessKey::Unopenable(pid) => pid,
-                }),
-                due: out.and_then(|out| core.timers.time_of(out.due()?)),
-            }
+                of,
+                due: out.due().and_then(|due| core.timers.time_of(due)),
+            },
+            None => AskedRequest::NotFound { number },
         });
-        FocusReport {
-            focus: core.focus.control_report(),
+        QueueReport {
             pending: core.queue.entries(),
             asked,
             held: core.links.held(),

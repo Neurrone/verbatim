@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 
 use verbatim_core_rewrite::commands;
-use verbatim_core_rewrite::{Effect, FocusReport, Input, Reducer, Status, Wake};
+use verbatim_core_rewrite::{Committed, Effect, Input, QueueReport, Reducer, Status, Wake};
 use verbatim_input::HookedKey;
 use verbatim_protocol::peer::Time;
 
@@ -33,8 +33,11 @@ pub trait Steps {
     /// steps, for the control plane.
     fn status(&self) -> Status;
 
-    /// Its focus, read the same way, for the control plane.
-    fn focus_report(&self) -> FocusReport;
+    /// Its committed focus, read the same way, for the control plane.
+    fn focus_report(&self) -> Committed;
+
+    /// Its queue, read the same way, for the control plane.
+    fn queue_report(&self) -> QueueReport;
 }
 
 impl Steps for Reducer {
@@ -54,8 +57,12 @@ impl Steps for Reducer {
         Self::status(self)
     }
 
-    fn focus_report(&self) -> FocusReport {
+    fn focus_report(&self) -> Committed {
         Self::focus_report(self)
+    }
+
+    fn queue_report(&self) -> QueueReport {
+        Self::queue_report(self)
     }
 }
 

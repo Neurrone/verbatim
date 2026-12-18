@@ -131,7 +131,7 @@ fn scripted(timeline: Timeline, end: Duration) -> (SpeechCollector, Script) {
 }
 
 fn queued(id: u64, text: &str) -> Frame {
-    Frame::Speech {
+    Frame::SpeechQueued {
         utterance: UtteranceId(id),
         trace_id: "core-1:1".parse().expect("a trace id"),
         text: text.to_owned(),
@@ -174,7 +174,7 @@ fn collector_on(timeline: Timeline, frames: Vec<Frame>) -> SpeechCollector {
 }
 
 fn traced(id: u64, text: &str, trace: TraceId) -> Frame {
-    Frame::Speech {
+    Frame::SpeechQueued {
         utterance: UtteranceId(id),
         trace_id: trace,
         text: text.to_owned(),
@@ -521,7 +521,7 @@ fn an_utterance_is_filed_under_its_step_whatever_the_runs_clock_reads() {
         let timeline = Timeline::new();
         let (mut speech, mut script) = scripted(timeline.clone(), HANG);
         timeline.push_keys(&["downarrow"]);
-        let frame = |id, text: &str, observed| Frame::Speech {
+        let frame = |id, text: &str, observed| Frame::SpeechQueued {
             utterance: UtteranceId(id),
             trace_id: "core-1:1".parse().expect("a trace id"),
             text: text.to_owned(),
@@ -548,7 +548,7 @@ fn an_utterance_is_filed_under_its_step_whatever_the_runs_clock_reads() {
 #[test]
 fn a_latency_row_tells_stamps_out_of_order() {
     let mut speech = collector(vec![
-        Frame::Speech {
+        Frame::SpeechQueued {
             utterance: UtteranceId(1),
             trace_id: "core-1:1".parse().expect("a trace id"),
             text: "first".to_owned(),

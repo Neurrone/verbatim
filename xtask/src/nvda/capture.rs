@@ -370,8 +370,8 @@ fn open_menu() -> io::Result<()> {
             "Verbatim did not open its menu: {message}"
         ))),
         Frame::Reply { .. }
-        | Frame::Event { .. }
-        | Frame::Speech { .. }
+        | Frame::JobStarted { .. }
+        | Frame::SpeechQueued { .. }
         | Frame::SpeechStarted { .. }
         | Frame::SpeechEnded { .. }
         | Frame::OutpostEnded { .. }

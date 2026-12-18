@@ -3,21 +3,23 @@
 //! ending arrives (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
 //! "The harness"). It holds no queue entry and no key, and no record of
 //! Core's keeps what it read: the walk's ids go with the answer at the end
-//! of that step.
+//! of that step. Its top-level window is walked through the API Core read
+//! the ancestry's outermost entry in that window with, as Core's own reads
+//! do, and the windows below it through theirs.
 
 use std::marker::PhantomData;
 
-use verbatim_model::{HANDLING_DEADLINE, NodeDetails, Role, StateSet};
-use verbatim_protocol::peer::batch::Subject;
+use verbatim_model::{CellPosition, HANDLING_DEADLINE, Rect, Role, StateSet, TableCounts};
+use verbatim_protocol::peer::batch::{Malformed, Subject};
 use verbatim_protocol::peer::props::Cell as TableCell;
-use verbatim_protocol::peer::step::{NodePlace, Read, TreeEnd, UiaSubtree, UiaTreeAnswer};
-use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, UiaWalker};
+use verbatim_protocol::peer::step::{Found, NodePlace, Read, Subtree, TreeAnswer, TreeEnd};
+use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause};
+use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
 use verbatim_protocol::peer::{
-    AppFailure, Asks, CoreRef, NodeWindow, NotRead, Plan, StepFailed, UiaNode, Unanswered,
-    property_set, props,
+    AppFailure, Asks, CoreRef, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, NotRead, Plan,
+    StepFailed, UiaNode, Unanswered, property_set, props,
 };
 
-use super::failure::OrEmpty as _;
 use super::harness::{Answer, Reply};
 use super::links::{Owner, Posed};
 use super::reducer::Shared;
@@ -32,7 +34,8 @@ pub type DumpAnswer = Result<Dumped, DumpFailed>;
 pub enum DumpFailed {
     /// No focus is committed.
     NoFocus,
-    /// The focus's window has no program Core could read.
+    /// The focus's window has no program Core could read, or no entry of
+    /// its ancestry was read through an API whose tree a walk reads.
     NoProgram,
     /// The walk was not answered, or did not run: its outpost refused it,
     /// was not there, did not answer in time or ended, or the window had
@@ -40,90 +43,129 @@ pub enum DumpFailed {
     NotRead(NotRead),
 }
 
-/// A dumped tree: its root, whether the walk stopped before it visited
-/// every node, and whether each node's location was read.
+/// A dumped tree: its root, and how its walk ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dumped {
-    root: DumpedNode,
-    truncated: bool,
-    locations: bool,
+    /// The root: the top-level window's own node.
+    pub root: DumpedNode,
+    /// How the walk ended.
+    pub end: DumpEnd,
 }
 
-impl Dumped {
-    /// The root: the window's own node.
-    #[must_use]
-    pub const fn root(&self) -> &DumpedNode {
-        &self.root
-    }
-
-    /// Whether the walk stopped before it visited every node.
-    #[must_use]
-    pub const fn truncated(&self) -> bool {
-        self.truncated
-    }
-
-    /// Whether each node's location was read.
-    #[must_use]
-    pub const fn locations(&self) -> bool {
-        self.locations
-    }
+/// How a dump's walk ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DumpEnd {
+    /// At the tree's end.
+    Whole,
+    /// Paused, and let go there.
+    Paused(PauseWhy),
+    /// Whole before the tree's end.
+    Stopped(StopWhy),
 }
 
-/// One node of a dumped tree: what was read of it, and its children. Its
-/// role, name, value and states each keep their read: a value, none, or
-/// why the application's call failed, so that a report shows a failed
+/// One node of a dumped tree, by the API it was read through, with that
+/// API's reads and its children. Each read is kept as read: a value, none,
+/// or why the application's call failed, so that a report shows a failed
 /// read apart from an empty one; speech empties a failure by NVDA's rule
 /// ([`crate::machinery::failure::OrEmpty`]), a report does not.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DumpedNode {
-    role: Result<Option<Role>, AppFailure>,
-    name: Result<Option<String>, AppFailure>,
-    value: Result<Option<String>, AppFailure>,
-    states: Result<Option<StateSet>, AppFailure>,
-    details: NodeDetails,
-    children: Vec<DumpedNode>,
+pub enum DumpedNode {
+    /// A UI Automation element.
+    Uia {
+        /// What every API reads of it.
+        properties: DumpedProperties,
+        /// Its cell's read.
+        cell: Result<Option<CellPosition>, AppFailure>,
+        /// Its table's counts' read.
+        table_counts: Result<Option<TableCounts>, AppFailure>,
+        /// Its children, in order.
+        children: Vec<DumpedNode>,
+    },
+    /// A plain MSAA object.
+    Msaa {
+        /// What every API reads of it.
+        properties: DumpedProperties,
+        /// Its children, in order.
+        children: Vec<DumpedNode>,
+    },
+    /// An `IAccessible2` object, read as MSAA reads it.
+    Ia2 {
+        /// What every API reads of it.
+        properties: DumpedProperties,
+        /// Its children, in order.
+        children: Vec<DumpedNode>,
+    },
 }
 
 impl DumpedNode {
-    /// Its role's read.
-    #[must_use]
-    pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {
-        &self.role
-    }
-
-    /// Its name's read.
-    #[must_use]
-    pub const fn name(&self) -> &Result<Option<String>, AppFailure> {
-        &self.name
-    }
-
-    /// Its value's read.
-    #[must_use]
-    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
-        &self.value
-    }
-
-    /// Its states' read.
-    #[must_use]
-    pub const fn states(&self) -> &Result<Option<StateSet>, AppFailure> {
-        &self.states
-    }
-
-    /// Its other facts.
-    #[must_use]
-    pub const fn details(&self) -> &NodeDetails {
-        &self.details
-    }
-
     /// Its children, in order.
     #[must_use]
     pub fn children(&self) -> &[Self] {
-        &self.children
+        match self {
+            Self::Uia { children, .. } | Self::Msaa { children, .. } | Self::Ia2 { children, .. } => {
+                children
+            }
+        }
+    }
+
+    /// What every API reads of it.
+    #[must_use]
+    pub const fn properties(&self) -> &DumpedProperties {
+        match self {
+            Self::Uia { properties, .. }
+            | Self::Msaa { properties, .. }
+            | Self::Ia2 { properties, .. } => properties,
+        }
+    }
+
+    fn children_mut(&mut self) -> &mut Vec<Self> {
+        match self {
+            Self::Uia { children, .. } | Self::Msaa { children, .. } | Self::Ia2 { children, .. } => {
+                children
+            }
+        }
     }
 }
 
+/// What a dump reads of a node of any API.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DumpedProperties {
+    /// Its role's read.
+    pub role: Result<Option<Role>, AppFailure>,
+    /// Its name's read.
+    pub name: Result<Option<String>, AppFailure>,
+    /// Its value's read.
+    pub value: Result<Option<String>, AppFailure>,
+    /// Its states' read.
+    pub states: Result<Option<StateSet>, AppFailure>,
+    /// Its description's read.
+    pub description: Result<Option<String>, AppFailure>,
+    /// Its keyboard shortcut's read.
+    pub keyboard_shortcut: Result<Option<String>, AppFailure>,
+    /// Its position in its set's read.
+    pub position_in_set: Result<Option<u32>, AppFailure>,
+    /// Its set's size's read.
+    pub set_size: Result<Option<u32>, AppFailure>,
+    /// Its level's read.
+    pub level: Result<Option<u32>, AppFailure>,
+    /// Its class name's read.
+    pub class_name: Result<Option<String>, AppFailure>,
+    /// Its location, when the dump asked for it.
+    pub location: Location,
+}
+
+/// A node's location, read only when the dump asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Location {
+    /// The dump did not ask for it.
+    NotAsked,
+    /// Its read.
+    Read(Result<Option<Rect>, AppFailure>),
+}
+
 property_set! {
-    /// What a tree dump reads of each node, as the old dump read it.
+    /// What a tree dump reads of each node: of a node of each API, those of
+    /// these its API reads.
     pub struct DumpRead, DumpReadFields {
         name: props::Name,
         role: props::Role,
@@ -161,60 +203,83 @@ property_set! {
 
 /// What a dump reads of a node, with its location or without.
 trait AsDumped: verbatim_protocol::peer::PropertySet + Send + 'static {
-    fn node(self) -> DumpedNode;
+    /// The node of the API `api` this read is of; `None` for a plain
+    /// window, whose tree no walk reads.
+    fn node(self, api: NodeApi) -> Option<DumpedNode>;
 }
 
-/// The node `read` gives, its location `rect`.
+/// The node of the API `api` that `read` gives, its location `location`.
 macro_rules! dumped_node {
-    ($read:expr, $rect:expr) => {
-        DumpedNode {
+    ($read:expr, $api:expr, $location:expr) => {{
+        let properties = DumpedProperties {
             role: $read.role().map(Option::<&_>::copied),
             name: $read.name().map(Option::<&_>::cloned),
             value: $read.value().map(Option::<&_>::cloned),
             states: $read.states().map(Option::<&_>::copied),
-            details: NodeDetails {
-                description: $read.description().or_empty().cloned(),
-                keyboard_shortcut: $read.keyboard_shortcut().or_empty().cloned(),
-                position_in_set: $read.position_in_set().or_empty().copied(),
-                set_size: $read.set_size().or_empty().copied(),
-                level: $read.level().or_empty().copied(),
-                rect: $rect,
-                class_name: $read.class_name().or_empty().cloned(),
-                cell: $read.cell().or_empty().copied(),
-                table_counts: $read.table_counts().or_empty().copied(),
-                ..NodeDetails::default()
-            },
-            children: Vec::new(),
+            description: $read.description().map(Option::<&_>::cloned),
+            keyboard_shortcut: $read.keyboard_shortcut().map(Option::<&_>::cloned),
+            position_in_set: $read.position_in_set().map(Option::<&_>::copied),
+            set_size: $read.set_size().map(Option::<&_>::copied),
+            level: $read.level().map(Option::<&_>::copied),
+            class_name: $read.class_name().map(Option::<&_>::cloned),
+            location: $location,
+        };
+        let children = Vec::new();
+        match $api {
+            NodeApi::Uia => Some(DumpedNode::Uia {
+                properties,
+                cell: $read.cell().map(Option::<&_>::copied),
+                table_counts: $read.table_counts().map(Option::<&_>::copied),
+                children,
+            }),
+            NodeApi::Msaa => Some(DumpedNode::Msaa {
+                properties,
+                children,
+            }),
+            NodeApi::Ia2 => Some(DumpedNode::Ia2 {
+                properties,
+                children,
+            }),
+            NodeApi::Window => None,
         }
-    };
+    }};
 }
 
 impl AsDumped for DumpRead {
-    fn node(self) -> DumpedNode {
-        dumped_node!(self, None)
+    fn node(self, api: NodeApi) -> Option<DumpedNode> {
+        dumped_node!(self, api, Location::NotAsked)
     }
 }
 
 impl AsDumped for DumpReadAt {
-    fn node(self) -> DumpedNode {
-        dumped_node!(self, self.rect().or_empty().copied())
+    fn node(self, api: NodeApi) -> Option<DumpedNode> {
+        let location = Location::Read(self.rect().map(Option::<&_>::copied));
+        dumped_node!(self, api, location)
     }
+}
+
+/// The node `found` read.
+fn node_of<S: AsDumped>(found: Found<S>) -> Result<DumpedNode, Malformed> {
+    let api = NodeApi::of_held(&found.node);
+    // The node's id is dropped here, with the answer's other ids.
+    found.read.node(api).ok_or(Malformed::Kind)
 }
 
 /// The dumped tree of the window `root` and `tree`, the nodes below it, each
 /// under its parent, which the tree's parse found earlier. A walk that
-/// paused is cut there and let go.
-fn dumped<S: AsDumped>(root: S, tree: UiaTreeAnswer<S>, locations: bool) -> Dumped {
-    let truncated = match tree.end {
-        TreeEnd::Done => false,
-        TreeEnd::Paused { .. } | TreeEnd::Stopped(_) => true,
+/// paused is cut there and let go. A plain window in the walk, which no walk
+/// answers, is malformed.
+fn dumped<S: AsDumped>(root: Found<S>, tree: TreeAnswer<S>) -> Result<Dumped, Malformed> {
+    let end = match tree.end {
+        TreeEnd::Done => DumpEnd::Whole,
+        TreeEnd::Paused { why, walk: _ } => DumpEnd::Paused(why),
+        TreeEnd::Stopped(why) => DumpEnd::Stopped(why),
     };
-    let mut root = root.node();
+    let mut root = node_of(root)?;
     let mut nodes: Vec<(DumpedNode, Option<usize>)> = Vec::with_capacity(tree.nodes.len());
     for branch in tree.nodes {
         let parent = branch.parent.map(NodePlace::get);
-        // The node's id is dropped here, with the answer's other ids.
-        nodes.push((branch.node.read.node(), parent));
+        nodes.push((node_of(branch.node)?, parent));
     }
     // The last node joins its parent first, so that each parent takes its
     // children whole and in order; a parent comes before its children, so
@@ -222,13 +287,9 @@ fn dumped<S: AsDumped>(root: S, tree: UiaTreeAnswer<S>, locations: bool) -> Dump
     while let Some((node, parent)) = nodes.pop() {
         let parent = parent.and_then(|parent| nodes.get_mut(parent));
         let under = parent.map_or(&mut root, |(parent, _)| parent);
-        under.children.insert(0, node);
+        under.children_mut().insert(0, node);
     }
-    Dumped {
-        root,
-        truncated,
-        locations,
-    }
+    Ok(Dumped { root, end })
 }
 
 impl Shared {
@@ -240,14 +301,16 @@ impl Shared {
             return;
         };
         let about = Thing::from(&window);
-        if matches!(about.reader, Reader::None | Reader::Plain) {
+        let api = self.core.focus.top_level_api();
+        let api = api.filter(|_| !matches!(about.reader, Reader::None | Reader::Plain));
+        let Some(api) = api else {
             self.answer_dump(reply, Err(DumpFailed::NoProgram));
             return;
-        }
+        };
         if locations {
-            self.dump_with::<DumpReadAt>(about, &window, reply, true);
+            self.dump_with::<DumpReadAt>(about, &window, api, reply);
         } else {
-            self.dump_with::<DumpRead>(about, &window, reply, false);
+            self.dump_with::<DumpRead>(about, &window, api, reply);
         }
     }
 
@@ -256,19 +319,27 @@ impl Shared {
             .push(super::reducer::Effect::Answer(Answer::dump(reply, dump)));
     }
 
+    /// Walks the top-level window of `window` from its node of `api`, as
+    /// Core's navigation walks: NVDA's children, each window's through the
+    /// API Core reads it with.
     fn dump_with<S: AsDumped>(
         &mut self,
         about: Thing,
         window: &NodeWindow,
+        api: TopLevelApi,
         reply: Reply<DumpAnswer>,
-        locations: bool,
     ) {
-        let top = || Subject::<CoreRef<UiaNode>>::window(window.top_level);
+        let handle = window.top_level;
+        let top = || -> Subject<NodeRef> {
+            match api {
+                TopLevelApi::Uia => Subject::<CoreRef<UiaNode>>::window(handle).into(),
+                TopLevelApi::Msaa => Subject::<MsaaNodeRef>::window(handle).into(),
+            }
+        };
         let mut plan = Plan::new();
-        let root = plan.add(Read::<S>::of(top()));
-        let tree = plan.add(UiaSubtree::<S> {
+        let root = plan.add(Read::<S>::of(top()).with_node());
+        let tree = plan.add(Subtree::<S> {
             start: top(),
-            walker: UiaWalker::Raw,
             enter: None,
             levels: DepthAndPause::down_to(Depth::of::<64>()),
             budget: Budget::MAX,
@@ -276,7 +347,10 @@ impl Shared {
         });
         let walk = plan.prepare().parsed(move |mut got| {
             let read = got.get(root).and_then(|root| Ok((root, got.get(tree)?)));
-            Ok(read.map(|(root, tree)| dumped(root, tree, locations)))
+            match read {
+                Ok((root, tree)) => dumped(root, tree).map(Ok),
+                Err(failed) => Ok(Err(failed)),
+            }
         });
         let deliver = move |walked: Result<Result<Dumped, StepFailed>, Unanswered>| {
             let walked = match walked {
@@ -291,5 +365,27 @@ impl Shared {
         let due = after(self.core.now, HANDLING_DEADLINE);
         let trace = self.own_cause().trace();
         self.ask((about.reader, trace), posed, Some(due), Owner::Control);
+    }
+}
+
+/// The API a dump walks a top-level window's tree through: one whose tree a
+/// walk reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::machinery) enum TopLevelApi {
+    /// UI Automation.
+    Uia,
+    /// MSAA, whose reader reads an `IAccessible2` object as one.
+    Msaa,
+}
+
+impl TopLevelApi {
+    /// The API a walk reads a node of `api` through, `None` for a plain
+    /// window, whose tree no walk reads.
+    pub(in crate::machinery) const fn of(api: NodeApi) -> Option<Self> {
+        match api {
+            NodeApi::Uia => Some(Self::Uia),
+            NodeApi::Msaa | NodeApi::Ia2 => Some(Self::Msaa),
+            NodeApi::Window => None,
+        }
     }
 }

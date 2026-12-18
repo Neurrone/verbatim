@@ -495,8 +495,8 @@ impl Scenario {
             } => Ok(status),
             other @ (Frame::Reply { .. }
             | Frame::Error { .. }
-            | Frame::Event { .. }
-            | Frame::Speech { .. }
+            | Frame::JobStarted { .. }
+            | Frame::SpeechQueued { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
             | Frame::OutpostEnded { .. }

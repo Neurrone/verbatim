@@ -47,10 +47,8 @@ const OUTBOUND_QUEUE_DEPTH: usize = 256;
 const STARTUP_HISTORY_LIMIT: usize = 1024;
 
 /// What the plane answers a request for the trace of inputs, until the
-/// logging and latency work rebuilds it: a feature not yet there, not a
-/// fault.
-pub const NO_RECORDER: &str =
-    "the input recorder dump is not yet rebuilt; it returns with the logging and latency work";
+/// roadmap's "The trace" rebuilds it: a feature not yet there, not a fault.
+pub const NO_RECORDER: &str = "the trace of inputs is not yet rebuilt; it returns with the trace";
 
 /// What a client reads when Core drops its request unanswered.
 pub const ABANDONED: &str = "Core dropped the request unanswered";
@@ -64,6 +62,8 @@ pub enum Forwarded {
     Status(Responder),
     /// [`Request::DumpFocus`]: answered with [`ReplyPayload::Focus`](crate::protocol::ReplyPayload::Focus).
     DumpFocus(Responder),
+    /// [`Request::DumpQueue`]: answered with [`ReplyPayload::Queue`](crate::protocol::ReplyPayload::Queue).
+    DumpQueue(Responder),
     /// [`Request::AwaitIdle`](crate::protocol::Request::AwaitIdle).
     AwaitIdle {
         /// The numbered input to wait for, if any.

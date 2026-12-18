@@ -18,7 +18,9 @@ use verbatim_protocol::peer::OutpostTell;
 use verbatim_protocol::peer::plan::{Prepared, of_event, of_token};
 use verbatim_protocol::peer::step::{Found, Heard};
 use verbatim_protocol::peer::walk::WalkStop;
-use verbatim_protocol::peer::{Answers, Asks, NodeRef, NotRead, PropertySet, Time, Unanswered};
+use verbatim_protocol::peer::{
+    Answers, Asks, NodeApi, NodeRef, NotRead, PropertySet, Time, Unanswered,
+};
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
@@ -714,7 +716,7 @@ impl Cx {
     pub fn read_event<S: PropertySet>(
         &mut self,
         element: &EventElement,
-    ) -> impl Future<Output = Result<Found<S, ()>, NotRead>> {
+    ) -> impl Future<Output = Result<Found<S, NodeApi>, NotRead>> {
         let token = element.token();
         self.pose(Location::caller(), Thing::element(token), of_token(token))
     }

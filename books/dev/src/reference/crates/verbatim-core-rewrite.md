@@ -833,19 +833,27 @@ section 7).
 
 `Reducer::focus_report` reads, between two steps, what the control
 plane's `DumpFocus` reports: the committed focus with its ancestry
-(`Focus::control_report`), the focus's value but no ancestor's, the
-queue's entries front first with where each waits, the front's request
-with its program and due time, and the ids Core holds of each reader
-(`Links::held`).
+(`Focus::control_report`), the focus's value but no ancestor's, each entry
+with the API it was read through (`NodeApi`, from the node Core holds).
+`Reducer::queue_report` reads what `DumpQueue` reports: the queue's entries
+front first with where each waits, the front's request as `AskedRequest`,
+`Out` with the peer it is asked of and its due time (`Links::asked_of`) or
+`NotFound`, and the ids Core holds of each reader (`Links::held`).
 
 `ControlInput::DumpTree { locations, reply }` reads the committed focus's
 window. With no focus it is answered `DumpFailed::NoFocus`, and with a
-window whose program Core could not read, `DumpFailed::NoProgram`;
+window whose program Core could not read, or a plain one, `DumpFailed::NoProgram`;
 otherwise it asks that program's outpost, as a job's request is asked,
-a `Read` of the window's top-level window's element and a `UiaSubtree` of
-its raw view from there, 64 levels deep and `Budget::MAX` nodes at most,
-past which the dump says it is cut, reading `DumpRead`
-or, with `locations`, `DumpReadAt`, with `HANDLING_DEADLINE`. Its owner
+a `Read` of the top-level window's node and a `Subtree` from it, NVDA's
+children with each window in the API Core reads it with, as navigation
+walks. The top-level window is read through the API of the outermost
+ancestry entry in it, else the focus's own (`Record::top_level_api`), UI
+Automation or MSAA. The walk goes 64 levels deep and `Budget::MAX` nodes at
+most, reading `DumpRead` or, with `locations`, `DumpReadAt`, with
+`HANDLING_DEADLINE`; `Dumped::end` says whether it reached the tree's end,
+paused and was let go, or stopped (`DumpEnd`). Each `DumpedNode` is
+`Uia`, `Msaa` or `Ia2` by the node it was read as, with only that API's
+reads; a plain window in the walk is malformed. Its owner
 is `Owner::Control`, which holds the answer to give, so it is no work for
 idle, holds no queue entry and no key, and is processed on the outpost
 in order behind its other requests. The answer's parse turns the walk

@@ -764,7 +764,9 @@ pub use machinery::caret::{CaretAt, CaretStart, Silent, Waited, has_caret_moved,
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::drain::{Drain, MayFlush};
-pub use machinery::dump::{DumpAnswer, DumpFailed, Dumped, DumpedNode};
+pub use machinery::dump::{
+    DumpAnswer, DumpEnd, DumpFailed, DumpedNode, DumpedProperties, Dumped, Location,
+};
 pub use machinery::event::{Event, EventElement, EventObject};
 pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
@@ -787,7 +789,7 @@ pub use machinery::links::{
 };
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
-    AskedRequest, Decision, Defect, Dump, Effect, FocusReport, InUse, Input, Leaving, NotKept,
+    AskedRequest, Decision, Defect, Dump, Effect, InUse, Input, Leaving, NotKept, QueueReport,
     PlanFault, Reducer, Severity, SpeechProgress, Unopened, WatchEnd,
 };
 pub use machinery::settings;

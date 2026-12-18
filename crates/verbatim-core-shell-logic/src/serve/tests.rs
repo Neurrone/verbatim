@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_core_rewrite::{
-    ChildKind, Decision, Effect, FocusReport, Input, LaunchTicket, Reducer, Status, ToChild, Wake,
+    ChildKind, Committed, Decision, Effect, Input, LaunchTicket, QueueReport, Reducer, Status,
+    ToChild, Wake,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::Pid;
@@ -132,8 +133,12 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
         panic!("a scripted reducer is asked no status")
     }
 
-    fn focus_report(&self) -> FocusReport {
+    fn focus_report(&self) -> Committed {
         panic!("a scripted reducer is asked no focus")
+    }
+
+    fn queue_report(&self) -> QueueReport {
+        panic!("a scripted reducer is asked no queue")
     }
 }
 

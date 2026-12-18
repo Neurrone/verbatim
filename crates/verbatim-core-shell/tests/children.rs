@@ -205,7 +205,11 @@ impl verbatim_core_shell::Steps for NoKeys {
         panic!("these tests forward no request")
     }
 
-    fn focus_report(&self) -> verbatim_core_rewrite::FocusReport {
+    fn focus_report(&self) -> verbatim_core_rewrite::Committed {
+        panic!("these tests forward no request")
+    }
+
+    fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
         panic!("these tests forward no request")
     }
 }

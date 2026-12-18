@@ -40,7 +40,7 @@ pub enum Failure {
 }
 
 /// Why a request has no result.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Unanswered {
     /// What it names is gone.
     NotThere,
@@ -57,7 +57,7 @@ pub enum Unanswered {
 }
 
 /// Why one step has no answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StepFailed {
     /// What it names is gone, or it names the answer of a step that was not
     /// run.
@@ -70,7 +70,7 @@ pub enum StepFailed {
 
 /// Why a lone step, or an event's element, could not be read: its request
 /// had no result, or its one step no answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NotRead {
     /// The request had no result.
     Unanswered(Unanswered),

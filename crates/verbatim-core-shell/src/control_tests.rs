@@ -209,7 +209,7 @@ fn an_idle_wait_is_stepped_and_its_token_answers_the_client() {
             &pipe,
             Request::AwaitIdle {
                 after_input: Some(4),
-                timeout_ms: 250,
+                timeout_us: 250_000,
             },
         );
         let mut inputs = taken(&mut shell, &reducer);
@@ -253,10 +253,13 @@ fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
     assert!(inputs.is_empty(), "{inputs:?}");
     assert!(locations);
     reply.answer(Err(verbatim_core_rewrite::DumpFailed::NoFocus));
-    let Frame::Error { message, .. } = client.join().expect("the client") else {
-        panic!("an error");
+    let Frame::Reply { payload, .. } = client.join().expect("the client") else {
+        panic!("a reply");
     };
-    assert_eq!(message, "no focus is committed");
+    assert_eq!(
+        payload,
+        ReplyPayload::TreeNotDumped(verbatim_control::protocol::TreeNotDumped::NoFocus)
+    );
 }
 
 /// Each of the four quit sources stops the keyboard hook and steps its
@@ -332,7 +335,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
 /// subscriber with every field.
 #[test]
 fn an_entrys_start_reaches_an_event_subscriber() {
-    use verbatim_control::protocol::EventPlace;
+    use verbatim_control::protocol::JobPlace;
     use verbatim_core_rewrite::{Started, StartedPlace};
     use verbatim_model::WindowHandle;
     use verbatim_protocol::peer::{EventKind, NoAnswer, ProcessKey, ServedBy, Time};
@@ -355,22 +358,22 @@ fn an_entrys_start_reaches_an_event_subscriber() {
                 program: served,
                 window,
             },
-            EventPlace::Window {
-                program: served,
+            JobPlace::Window {
+                served_by: served,
                 window,
             },
         ),
         (
             None,
             StartedPlace::Program(program),
-            EventPlace::Program(program),
+            JobPlace::Program(program),
         ),
         (
             Some(kind),
             StartedPlace::WindowUnread { program, why },
-            EventPlace::WindowUnread { program, why },
+            JobPlace::WindowUnread { program, why },
         ),
-        (None, StartedPlace::Nowhere, EventPlace::Nowhere),
+        (None, StartedPlace::Nowhere, JobPlace::Nowhere),
     ];
     for (event, place, written) in rows {
         let started = Started::fixture((trace, Time(5)), "a job", event, place);
@@ -381,7 +384,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
         assert!(inline.is_empty());
         assert_eq!(
             client.next_frame().expect("a frame"),
-            Frame::Event {
+            Frame::JobStarted {
                 trace_id: trace,
                 at: Time(5),
                 job: "a job".to_owned(),

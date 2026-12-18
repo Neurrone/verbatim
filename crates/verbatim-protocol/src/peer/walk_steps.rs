@@ -10,6 +10,7 @@ use verbatim_model::objects::Probe;
 use super::batch::{BatchStep, Conditioned, Done, Malformed, Op, Subject};
 use super::failure::StepFailed;
 use super::matcher::Matcher;
+use super::properties::NodeApi;
 use super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderRef, UiaNode};
 use super::set::PropertySet;
 use super::step::sealed::Sealed;
@@ -335,14 +336,14 @@ impl<S: PropertySet> CrossingWalkAnswer<S> {
 }
 
 /// What the listener read of an event's element, of set `S`, and of its
-/// ancestors, of set `A`. It has no node, since the listener can't watch
-/// one.
+/// ancestors, of set `A`. Each has its API in place of its node, since the
+/// listener can't watch one.
 #[derive(Debug)]
 pub struct Heard<S, A> {
     /// The element.
-    pub element: Found<S, ()>,
+    pub element: Found<S, NodeApi>,
     /// Its ancestors, or why they could not be read.
-    pub ancestors: Result<CrossingWalkAnswer<A, ()>, StepFailed>,
+    pub ancestors: Result<CrossingWalkAnswer<A, NodeApi>, StepFailed>,
 }
 
 impl<S, A> Heard<S, A> {

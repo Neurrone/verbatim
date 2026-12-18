@@ -3,7 +3,7 @@
 use std::iter;
 
 use verbatim_model::Role;
-use verbatim_protocol::peer::{AppFailure, Identity, NodeWindow};
+use verbatim_protocol::peer::{AppFailure, Identity, NodeApi, NodeWindow};
 
 use super::{Ancestry, Kept};
 use crate::features::announcement::{Presented, Reported, Shape};
@@ -25,6 +25,8 @@ pub(super) enum HeldAncestry<'a> {
 /// it.
 #[derive(Debug)]
 pub(in crate::machinery::focus) struct AncestryEntry {
+    /// The API it was read through.
+    pub(super) api: NodeApi,
     pub(super) identity: Option<Identity>,
     pub(super) window: NodeWindow,
     /// The name of the program serving its window, as of the commit.
@@ -61,6 +63,8 @@ pub struct ReportedFocus {
 /// without its value.
 #[derive(Clone, Debug)]
 pub struct ReportedEntry {
+    /// The API it was read through.
+    api: NodeApi,
     /// Its role's read.
     role: Result<Option<Role>, AppFailure>,
     /// Its name's read.
@@ -102,6 +106,7 @@ impl ReportedAncestry {
         Self {
             focus: ReportedFocus {
                 entry: ReportedEntry {
+                    api: NodeApi::Uia,
                     role: Ok(Some(Role::Button)),
                     name: Ok(Some("the focus's name".to_owned())),
                     states: Ok(Some(StateSet::new().with(State::Focused))),
@@ -115,6 +120,7 @@ impl ReportedAncestry {
             },
             ancestors: vec![
                 ReportedEntry {
+                    api: NodeApi::Msaa,
                     role: Ok(Some(Role::Pane)),
                     name: Ok(Some("the parent's name".to_owned())),
                     states: Ok(Some(StateSet::new().with(State::Focusable))),
@@ -125,6 +131,7 @@ impl ReportedAncestry {
                     app: AppName::of("the parent's app"),
                 },
                 ReportedEntry {
+                    api: NodeApi::Window,
                     role: Err(AppFailure::TimedOut),
                     name: Err(AppFailure::Unreadable),
                     states: Ok(None),
@@ -170,6 +177,12 @@ impl ReportedFocus {
 }
 
 impl ReportedEntry {
+    /// The API it was read through.
+    #[must_use]
+    pub const fn api(&self) -> NodeApi {
+        self.api
+    }
+
     /// Its role's read.
     #[must_use]
     pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {
@@ -202,6 +215,7 @@ impl ReportedEntry {
 
     pub(super) fn of(entry: &AncestryEntry) -> Self {
         Self {
+            api: entry.api,
             role: entry.read.role().map(Option::<&_>::copied),
             name: entry.read.name().map(Option::<&_>::cloned),
             states: entry.read.states().map(Option::<&_>::copied),
@@ -261,6 +275,7 @@ impl AncestryEntry {
     /// which nothing was said yet.
     pub(in crate::machinery::focus) fn new(unnamed: Unnamed, app: AppName) -> Self {
         let Unnamed {
+            api,
             identity,
             window,
             read,
@@ -269,6 +284,7 @@ impl AncestryEntry {
         } = unnamed;
         let chosen = behaviours::of(&class, &Rules::loaded());
         Self {
+            api,
             identity,
             window,
             app,

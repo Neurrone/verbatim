@@ -1,31 +1,16 @@
-//! What Core's state is told as: its focus, its requests, its programs and
-//! their outposts, and a dumped node.
+//! What Core's state is told as: its focus, its queue and requests, and its
+//! programs and their outposts.
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::{NodeDetails, Pid, Role, StateSet, WindowHandle};
+use verbatim_model::{Pid, Role, StateSet, WindowHandle};
 use verbatim_protocol::peer::{
-    AppName, Id, PeerGeneration, ProcessRun, RequestNumber, ServedBy, Time,
+    AppName, Id, NodeApi, PeerGeneration, ProcessRun, RequestNumber, ServedBy, Time,
 };
 
 use super::FieldRead;
 
-/// Core's focus and what it is doing, for [`Request::DumpFocus`](super::Request::DumpFocus). The
-/// navigator is the committed focus until object navigation is built.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FocusReport {
-    /// The committed focus.
-    pub focus: CommittedFocus,
-    /// The queue's entries, the front first, then its paused jobs, the
-    /// first to resume first, then those waiting.
-    pub pending: Vec<PendingEntry>,
-    /// The request the front entry awaits, if any.
-    #[serde(deserialize_with = "verbatim_model::required::present")]
-    pub asked: Option<AskedRequest>,
-    /// How many ids Core holds of each reader's objects.
-    pub held: Vec<HeldIds>,
-}
-
-/// The committed focus.
+/// The committed focus, for [`Request::DumpFocus`](super::Request::DumpFocus).
+/// The navigator is the committed focus until object navigation is built.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CommittedFocus {
     /// None is committed yet.
@@ -71,6 +56,9 @@ pub struct FocusEntry {
 /// [`Request::DumpTree`](super::Request::DumpTree) reads.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AncestryEntry {
+    /// The API Core read it through: UI Automation, MSAA, `IAccessible2`,
+    /// or Windows alone for a plain window.
+    pub api: NodeApi,
     /// Its role's read.
     pub role: FieldRead<Role>,
     /// Its name's read.
@@ -90,6 +78,7 @@ pub struct AncestryEntry {
 impl PartialEq for AncestryEntry {
     fn eq(&self, other: &Self) -> bool {
         let Self {
+            api,
             role,
             name,
             states,
@@ -97,7 +86,8 @@ impl PartialEq for AncestryEntry {
             served_by,
             app,
         } = self;
-        *role == other.role
+        *api == other.api
+            && *role == other.role
             && *name == other.name
             && *states == other.states
             && *window == other.window
@@ -115,6 +105,21 @@ pub(super) fn says_the_same(one: ServedBy, other: ServedBy) -> bool {
         (ServedBy::Unreadable, ServedBy::Unreadable) | (ServedBy::Plain, ServedBy::Plain) => true,
         (ServedBy::Process(_) | ServedBy::Unreadable | ServedBy::Plain, _) => false,
     }
+}
+
+/// Core's queue, its front's request and the ids it holds, for
+/// [`Request::DumpQueue`](super::Request::DumpQueue).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueReport {
+    /// The queue's entries, the front first, then its paused jobs, the
+    /// first to resume first, then those waiting.
+    pub pending: Vec<PendingEntry>,
+    /// The request the front entry awaits; `None` when it awaits none, or
+    /// the queue is empty.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
+    pub asked: Option<AskedRequest>,
+    /// The ids Core holds of each reader's objects.
+    pub held: Vec<HeldIds>,
 }
 
 /// One entry of Core's queue.
@@ -139,16 +144,34 @@ pub struct WaitsAt {
 }
 
 /// The request the front entry awaits.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AskedRequest {
-    /// Its number.
-    pub number: RequestNumber,
-    /// The process it is about, if known.
-    #[serde(deserialize_with = "verbatim_model::required::present")]
-    pub program: Option<Pid>,
-    /// When Core stops waiting for it; `None` for one that lasts.
-    #[serde(deserialize_with = "verbatim_model::required::present")]
-    pub due: Option<Time>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AskedRequest {
+    /// It is out to a reader, or waits to be sent.
+    Out {
+        /// Its number.
+        number: RequestNumber,
+        /// The reader it is asked of.
+        of: AskedOf,
+        /// When Core stops waiting for it; `None` for one that lasts.
+        #[serde(deserialize_with = "verbatim_model::required::present")]
+        due: Option<Time>,
+    },
+    /// The front awaits a number not found among Core's requests.
+    NotFound {
+        /// Its number.
+        number: RequestNumber,
+    },
+}
+
+/// The reader a request is asked of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AskedOf {
+    /// The focus listener.
+    Listener,
+    /// The outpost of this program's run.
+    Outpost(ProcessRun),
+    /// An outpost not yet given a program.
+    UnassignedOutpost,
 }
 
 /// The ids Core holds of one reader's objects.
@@ -237,24 +260,6 @@ pub struct Outstanding {
     pub dues: usize,
 }
 
-/// One node of a tree dump: a node's facts, with no reader's id, since a
-/// dump's ids name nothing once it is answered.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DumpedNode {
-    /// Its role's read.
-    pub role: FieldRead<Role>,
-    /// Its name's read.
-    pub name: FieldRead<String>,
-    /// Its value's read.
-    pub value: FieldRead<String>,
-    /// Its states' read.
-    pub states: FieldRead<StateSet>,
-    /// Its other facts.
-    pub details: NodeDetails,
-    /// Its children, in order.
-    pub children: Vec<DumpedNode>,
-}
-
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::ProcessKey;
@@ -266,6 +271,7 @@ mod tests {
     #[test]
     fn two_reports_of_a_control_are_equal_when_every_field_is() {
         let entry = |served_by| AncestryEntry {
+            api: NodeApi::Uia,
             role: Ok(Some(Role::Button)),
             name: Ok(Some("OK".into())),
             states: Ok(None),
@@ -290,6 +296,10 @@ mod tests {
         }
         let whole = entry(ServedBy::Plain);
         for differs in [
+            AncestryEntry {
+                api: NodeApi::Msaa,
+                ..whole.clone()
+            },
             AncestryEntry {
                 role: Ok(None),
                 ..whole.clone()

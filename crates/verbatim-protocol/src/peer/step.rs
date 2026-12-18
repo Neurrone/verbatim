@@ -285,7 +285,8 @@ pub(super) fn asked_of_uia<S: PropertySet>() -> ReadSet<CoreRef<UiaNode>> {
 /// A node a step found, with the set it read.
 #[derive(Debug)]
 pub struct Found<S, N = NodeRef> {
-    /// The node, `()` in what the listener read of an event's element.
+    /// The node, its API alone in what the listener read of an event's
+    /// element.
     pub node: N,
     /// Its nearest window.
     pub window: NodeWindow,
@@ -337,10 +338,10 @@ impl<S: PropertySet, N: Slot> Found<S, N> {
 }
 
 impl<S> Found<S> {
-    /// What was read, without the node.
-    pub(super) fn without_node(self) -> Found<S, ()> {
+    /// What was read, with its node's API in place of the node.
+    pub(super) fn without_node(self) -> Found<S, NodeApi> {
         Found {
-            node: (),
+            node: NodeApi::of_held(&self.node),
             window: self.window,
             identity: self.identity,
             read: self.read,

@@ -19,9 +19,10 @@ pub struct LatencyRecord {
     /// When the audio device took its first frame.
     pub audio_started_at: Time,
     /// How long it waited behind earlier speech, in microseconds: from
-    /// `speech_queued_at` to its synthesis starting. 0 for one whose
-    /// synthesis never started, whatever it waited.
-    pub waited_us: u64,
+    /// `speech_queued_at` to its synthesis starting; `None` for one whose
+    /// synthesis never started, whose wait is not known.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
+    pub waited_us: Option<u64>,
     /// How long each stage it passed took, in pipeline order. A stage it
     /// did not pass is left out. Those up to
     /// [`ToSpeech`](LatencyStageKind::ToSpeech) add up to the time from

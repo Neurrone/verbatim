@@ -10,10 +10,10 @@ plane, which serves it over a named pipe, and the client every tool shares.
 id, `Frame`, and `ReplyPayload`, each variant and field documented there, one
 JSON message a line. `PROTOCOL_VERSION` gives the version and what each one
 changed. Its serialized form is pinned, each variant, in
-`protocol/pinned.rs`. `Hello` is answered with the lower of the client's version and the
-plane's, but the number is all that changes: every client is served the
-current version's shapes, so an older one cannot decode a frame a later
-version changed.
+`protocol/pinned.rs`. `Hello` must name `PROTOCOL_VERSION`: any other version
+is answered `Frame::Error` and the connection closed, since every client is
+served the current version's shapes, and the client refuses a `Hello` reply
+for any other version.
 
 - **Shared types.** A moment is the protocol crate's `Time`, microseconds on
   the run's one clock, and never another unit; a program is a `ProcessRun`,
@@ -24,46 +24,58 @@ version changed.
   a read that fails partway through a line loses the part already read.
   `MessageReader` keeps a partly received message across a timeout, as the
   end-to-end suite's tunnels need, so each message is decoded exactly once.
-- **Speech.** An utterance is announced by one `Speech` frame as it is
+- **Speech.** An utterance is announced by one `SpeechQueued` frame as it is
   queued, then a `SpeechStarted` if it plays, then exactly one `SpeechEnded`
-  (decision D17). Only `Speech` carries text, so no other frame competes with
+  (decision D17). Only `SpeechQueued` carries text, so no other frame competes with
   it as a matchable utterance. `Sound` reports a sound played at once for an
   event, outside any utterance; a sound in the speech stream is named in its
   utterance's text instead (`sound: spelling-error`). `SpeechPaused` is sent
   once per change, as it is applied.
-- **Entries.** An `Event` goes to event subscribers for each entry of Core's
+- **Entries.** A `JobStarted` goes to event subscribers for each entry of Core's
   queue, once, as its job starts ([verbatim-core-rewrite](verbatim-core-rewrite.md),
   "The event stream"), ahead of the speech of its trace's job. It holds no text
-  of an application. Its `EventPlace` tells a window that could not be read
+  of an application. Its `JobPlace` tells a window that could not be read
   apart from none. A first speech subscriber is given the startup history and
   an event subscriber none, so a client that subscribes late to both can hear
   speech whose entry it has no frame for.
 - **Reads that fail.** A dumped node's and a focus entry's properties are each
   a `FieldRead`: a value, none, or why the application's call failed, so that
   a failed read shows apart from an empty one, which speech's emptying rule
-  does not keep.
-- **`DumpTree`.** The reply says whether the tree is incomplete and whether
-  locations were read, as asked. Without them no node has a rectangle or the
-  `Offscreen` state, which then say nothing: for some elements, a window's
-  title bar among them, the application's UI thread is asked for them. Nodes
-  carry no reader's id, which would name nothing a client can use. A walk
-  that could not be made at all is answered by `Frame::Error`.
+  does not keep. `Frame::Error` answers only a fault of the protocol or of
+  the plane; a request that ran and found nothing has a reply of its own.
+- **`DumpTree`.** The reply, `TreeDump`, holds the root node and how the walk
+  ended (`DumpEnd`): whole, paused at its budget and let go, or stopped at a
+  node it had read or one too deep. Each `DumpedNode` is `Uia`, `Msaa` or
+  `Ia2`, the API Core read it through, with only that API's reads: an
+  `IAccessible2` object has MSAA's until one of its own is read. A node's
+  `Location` is `NotAsked` unless the request asked for locations, since for
+  some elements, a window's title bar among them, the application's UI thread
+  is asked for them; without them no node has the `Offscreen` state either.
+  Nodes carry no reader's id, which would name nothing a client can use. A
+  dump with no tree is answered `TreeNotDumped`: no focus, no program to
+  ask, or the walk not read (`NotRead`).
 - **`AwaitIdle`.** Idle is the reducer's
   ([verbatim-core-rewrite](verbatim-core-rewrite.md), "The harness"). The
   answer follows every utterance Core queued before it, so on a speech
   connection those arrive first. `NotIdle` says what was outstanding, read
   from Core's records. The [verbatim-input guide](verbatim-input.md) describes
   the numbered input it can wait for.
-- **`DumpFocus`.** The committed focus with its ancestors, nearest first, the
-  queue, the front's request and the ids Core holds of each reader. The focus
-  alone has its value, in the same JSON object as the fields every entry has;
-  a client reads an ancestor's with `DumpTree`.
+- **`DumpFocus`.** The committed focus with its ancestors, nearest first, each
+  with the API Core read it through (`NodeApi`: UIA, MSAA, `IAccessible2`, or
+  Windows alone for a plain window). The focus alone has its value, in the
+  same JSON object as the fields every entry has; a client reads an
+  ancestor's with `DumpTree`.
+- **`DumpQueue`.** Core's queue, its front first, the request the front
+  awaits and the ids Core holds of each reader. The request is `Out`, with
+  whom it is asked of (`AskedOf`: the listener, the outpost of a program, or
+  an outpost not yet given one) and its due, or `NotFound` when Core has no
+  request of that number; `asked` is null only when the front awaits none.
 - **`Latency`.** The last records, newest first, at most as many as asked
   for and at most 100, each of the first utterance of a trace, kept once its
   first frame has played, even if it is cut later; [the inspect
   guide](../../how-to/inspect.md) lists what has none. A record holds its
-  trace, three moments, its wait behind earlier speech and its stages, and
-  nothing of what was said. A
+  trace, three moments, its wait behind earlier speech, null when its
+  synthesis never started, and its stages, and nothing of what was said. A
   `LatencyStageKind` with a count of asks or calls carries it, and gives the
   label and count that Core's log line shows too; both show a length of
   time with `verbatim-model`'s `Tenths`.
@@ -159,8 +171,9 @@ port brings.
 
 A connection must say `Hello` first, or is answered an error and closed. It
 answers `Hello`, the subscriptions, `SendKeys` (injected on its own thread
-with `SendInput`), `Latency` and `DumpRecorder` itself, and hands `Status`,
-`DumpFocus`, `AwaitIdle`, `DumpTree`, `OpenMenu` and `Quit` to Core through
+with `SendInput`), `Latency` and `DumpRecorder` itself, refusing the last
+until the trace of inputs is rebuilt, and hands `Status`, `DumpFocus`,
+`DumpQueue`, `AwaitIdle`, `DumpTree`, `OpenMenu` and `Quit` to Core through
 its `CoreSink`, each with a `Responder` whose answer, or whose drop
 unanswered, posts the one reply back, `ABANDONED` for a drop. A connection's
 requests are taken one at a time: while one is out to Core, its next line

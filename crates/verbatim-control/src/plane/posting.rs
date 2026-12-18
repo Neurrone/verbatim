@@ -7,7 +7,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
 use super::{CoreStatus, LatencyReader, SynthName};
-use crate::protocol::{EventPlace, Frame, ReplyPayload};
+use crate::protocol::{JobPlace, Frame, ReplyPayload};
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]
@@ -102,16 +102,16 @@ impl Broadcast {
         }
     }
 
-    /// [`Frame::Speech`]: an utterance queued.
+    /// [`Frame::SpeechQueued`]: an utterance queued.
     #[must_use]
-    pub const fn speech(
+    pub const fn speech_queued(
         utterance: UtteranceId,
         trace_id: TraceId,
         text: String,
         event_observed_at: Option<Time>,
         queued_at: Time,
     ) -> Self {
-        Self::speech_frame(Frame::Speech {
+        Self::speech_frame(Frame::SpeechQueued {
             utterance,
             trace_id,
             text,
@@ -144,17 +144,17 @@ impl Broadcast {
         Self::speech_frame(Frame::SpeechPaused { paused, at })
     }
 
-    /// [`Frame::Event`], to event subscribers.
+    /// [`Frame::JobStarted`], to event subscribers.
     #[must_use]
-    pub const fn event(
+    pub const fn job_started(
         trace_id: TraceId,
         at: Time,
         job: String,
         event: Option<String>,
-        place: EventPlace,
+        place: JobPlace,
     ) -> Self {
         Self {
-            frame: Frame::Event {
+            frame: Frame::JobStarted {
                 trace_id,
                 at,
                 job,

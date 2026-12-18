@@ -304,7 +304,7 @@ shorter (`compare::QuietPeriod`).
   collector reads a speech connection through, so the collector and the
   scenarios need nothing of NVDA's own. A reader thread polls the
   transcript every `POLL_INTERVAL` (50 ms). Each speech entry becomes
-  `Frame::Speech` with an utterance id of its own, the flattened text, a
+  `Frame::SpeechQueued` with an utterance id of its own, the flattened text, a
   trace ID of NVDA's own, such as `nvda:12`, and its time from the transcript's `Hello`, followed
   at once by `Frame::SpeechEnded`, completed, since the add-on reports
   only what NVDA queued. A cancel, or any other event, goes on the
@@ -453,7 +453,7 @@ input methods above:
   every other launch; `open_settings_page` opens a page of the Settings
   app.
 - `subscribe_events` opens a connection subscribed to the entries of Core's
-  queue as their jobs start (`Frame::Event`) and to the ends of outposts
+  queue as their jobs start (`Frame::JobStarted`) and to the ends of outposts
   (`Frame::OutpostEnded`), for evidence no speech shows.
 - `wait_for_agent_file` waits, on folder change notifications, for a file
   a script writes; `wait_for_window_in_front` waits on window events;

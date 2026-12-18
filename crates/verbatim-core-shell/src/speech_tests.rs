@@ -106,7 +106,7 @@ fn speech_is_reported_to_the_plane() {
         reported,
         [
             format!(
-                "frame Speech {{ utterance: {own:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: None, queued_at: Time(_) }}"
+                "frame SpeechQueued {{ utterance: {own:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: None, queued_at: Time(_) }}"
             ),
             format!("frame SpeechStarted {{ utterance: {own:?}, at: Time(_) }}"),
         ]
@@ -140,7 +140,7 @@ fn cores_speech_frame_carries_its_keys_time() {
     assert_eq!(
         reported,
         [format!(
-            "frame Speech {{ utterance: {CORES:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: Some(Time(5000000)), queued_at: Time(_) }}"
+            "frame SpeechQueued {{ utterance: {CORES:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: Some(Time(5000000)), queued_at: Time(_) }}"
         )]
     );
 }

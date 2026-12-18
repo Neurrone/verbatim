@@ -11,6 +11,7 @@ use super::batch::{
     Batch, Guard, Malformed, Op, Point, PointOf, Redirect, Results, StepOutcome, StepPlace, Verdict,
 };
 use super::failure::{Failure, NotRead, StepFailed, Unanswered};
+use super::properties::NodeApi;
 use super::reference::{CoreRef, Holding, MsaaNodeRef, PlainWindow, Token, UiaNode};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
@@ -379,9 +380,10 @@ impl Asks for Plan {
 }
 
 /// The read of an event's element, of set `S`, which the reader that told
-/// the event keeps as `token`, with no node, as [`Heard`] has none.
+/// the event keeps as `token`, with its API in place of its node, as
+/// [`Heard`] has.
 #[must_use]
-pub fn of_token<S: PropertySet>(token: &CoreRef<Token>) -> Prepared<Found<S, ()>, NotRead> {
+pub fn of_token<S: PropertySet>(token: &CoreRef<Token>) -> Prepared<Found<S, NodeApi>, NotRead> {
     Read::<S>::of(Subject::<CoreRef<UiaNode>>::token(
         token,
         SubjectSeal::new(),

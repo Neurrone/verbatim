@@ -199,11 +199,6 @@ impl Out {
         self.due.as_ref()
     }
 
-    /// The program it is about, if known.
-    pub(in crate::machinery) const fn program(&self) -> Option<ProcessKey> {
-        self.program
-    }
-
     /// What its call is about.
     pub(in crate::machinery) fn about(&self) -> Option<About> {
         Some(About {

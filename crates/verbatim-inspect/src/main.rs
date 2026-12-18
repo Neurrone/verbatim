@@ -35,6 +35,7 @@
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 
+mod report;
 mod timestamp;
 
 use std::io;
@@ -42,12 +43,12 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use verbatim_control::client::{Client, ok_or_error};
-use verbatim_control::protocol::{DumpedNode, EventPlace, FieldRead};
+use verbatim_control::protocol::JobPlace;
 use verbatim_control::protocol::{
     Frame, LatencyRecord, LatencyStage, OutpostState, OutpostStatus, ReplyPayload, Request,
     StatusInfo,
 };
-use verbatim_model::{Role, Tenths};
+use verbatim_model::Tenths;
 use verbatim_protocol::peer::{Backwards, ProcessKey, ServedBy, Time};
 
 /// Developer inspection CLI over Verbatim's control plane.
@@ -97,9 +98,15 @@ enum Command {
         #[arg(long, default_value_t = 10)]
         last: u32,
     },
-    /// Dump the foreground application's accessibility tree from its
-    /// top-level window, one node per line, indented two spaces per depth
-    /// level.
+    /// Print Core's committed focus and its ancestors, nearest first, each
+    /// with the API Core read it through.
+    Focus,
+    /// Print Core's queue: each pending job, the request the front awaits
+    /// and of whom, and the ids Core holds of each reader.
+    Queue,
+    /// Dump the focus's top-level window's accessibility tree as Core's
+    /// navigation walks it, one node per line with the API Core read it
+    /// through, indented two spaces per depth level.
     DumpTree {
         /// Also read and print each node's location and whether it is off
         /// the screen, which costs the application a request to its UI
@@ -107,8 +114,8 @@ enum Command {
         #[arg(long)]
         locations: bool,
     },
-    /// Ask Verbatim to write its flight recorder's current contents to
-    /// disk and print the path it wrote to.
+    /// Ask Verbatim to write its trace of inputs to disk and print the path
+    /// it wrote to; refused until the trace is rebuilt.
     DumpRecorder,
     /// Ask Verbatim to exit cleanly.
     Quit,
@@ -148,6 +155,8 @@ fn run(command: Command, connect: Option<&str>) -> io::Result<()> {
         Command::SendGesture { identifier } => send_gesture(&mut client, &identifier),
         Command::SendKeys { keys } => send_keys(&mut client, keys),
         Command::Latency { last } => latency(&mut client, last),
+        Command::Focus => focus(&mut client),
+        Command::Queue => queue(&mut client),
         Command::DumpTree { locations } => dump_tree(&mut client, locations),
         Command::DumpRecorder => dump_recorder(&mut client),
         Command::Quit => quit(&mut client),
@@ -227,7 +236,7 @@ fn watch_both(client: &mut Client) -> io::Result<()> {
 
 /// Formats an event frame as one line, or `None` for other frame kinds.
 fn event_line(frame: &Frame) -> Option<String> {
-    let Frame::Event {
+    let Frame::JobStarted {
         trace_id,
         at,
         job,
@@ -248,47 +257,31 @@ fn event_line(frame: &Frame) -> Option<String> {
 }
 
 /// What an entry is about, in words: an unread window apart from none.
-fn place_text(place: &EventPlace) -> String {
+fn place_text(place: &JobPlace) -> String {
     match place {
-        EventPlace::Window { program, window } => {
-            let served = match program {
+        JobPlace::Window { served_by, window } => {
+            let served = match served_by {
                 ServedBy::Process(key) => program_text(*key),
                 ServedBy::Unreadable => "a program that could not be read".to_owned(),
                 ServedBy::Plain => "no program".to_owned(),
             };
             format!("window {} of {served}", window.get())
         }
-        EventPlace::Program(key) => format!("{}, no window", program_text(*key)),
-        EventPlace::WindowUnread { program, why } => {
+        JobPlace::Program(key) => format!("{}, no window", program_text(*key)),
+        JobPlace::WindowUnread { program, why } => {
             format!("{}, window unread: {why:?}", program_text(*program))
         }
-        EventPlace::Nowhere => "no program or window".to_owned(),
+        JobPlace::Nowhere => "no program or window".to_owned(),
     }
 }
 
 /// A program, its creation time as Windows counts it, the number the
 /// protocol carries.
-fn program_text(key: ProcessKey) -> String {
+pub(crate) fn program_text(key: ProcessKey) -> String {
     match key {
         ProcessKey::Run(run) => format!("program pid {} created at {}", run.pid, run.created),
         ProcessKey::Unopenable(pid) => format!("program pid {pid}, which Windows lets no one open"),
     }
-}
-
-/// A node's role and name, each as read: none, or a failed read with why,
-/// shown apart from each other.
-fn summary(role: FieldRead<Role>, name: &FieldRead<String>) -> String {
-    let role = match role {
-        Ok(Some(role)) => format!("{role:?}"),
-        Ok(None) => "(no role)".to_owned(),
-        Err(why) => format!("(role unread: {why:?})"),
-    };
-    let name = match name {
-        Ok(Some(name)) => name.clone(),
-        Ok(None) => "(no name)".to_owned(),
-        Err(why) => format!("(name unread: {why:?})"),
-    };
-    format!("{role} {name}")
 }
 
 fn watch_speech(client: &mut Client) -> io::Result<()> {
@@ -303,7 +296,7 @@ fn watch_speech(client: &mut Client) -> io::Result<()> {
 /// Formats a speech frame as one line, or `None` for other frame kinds.
 fn speech_line(frame: &Frame) -> Option<String> {
     match frame {
-        Frame::Speech {
+        Frame::SpeechQueued {
             utterance,
             trace_id,
             text,
@@ -336,7 +329,7 @@ fn speech_line(frame: &Frame) -> Option<String> {
         )),
         Frame::Reply { .. }
         | Frame::Error { .. }
-        | Frame::Event { .. }
+        | Frame::JobStarted { .. }
         | Frame::OutpostEnded { .. } => None,
     }
 }
@@ -378,13 +371,16 @@ fn latency(client: &mut Client, last: u32) -> io::Result<()> {
 /// A latency timeline's lines: its moments, then each stage, indented.
 fn latency_lines(record: &LatencyRecord) -> Vec<String> {
     let began = record.began_at;
+    let waited = record.waited_us.map_or_else(
+        || "its wait behind earlier speech unknown".to_owned(),
+        |waited| format!("{} ms of it waiting behind earlier speech", Tenths(waited)),
+    );
     let moments = format!(
-        "trace {}: began {}, speech queued {} ms, audio started {} ms, {} ms of it waiting behind earlier speech",
+        "trace {}: began {}, speech queued {} ms, audio started {} ms, {waited}",
         record.trace_id,
         timestamp::local(began),
         delta_tenths(record.speech_queued_at, began),
         delta_tenths(record.audio_started_at, began),
-        Tenths(record.waited_us),
     );
     let stages = record
         .stages
@@ -420,15 +416,51 @@ fn stage_line(stage: &LatencyStage) -> String {
     }
 }
 
+fn focus(client: &mut Client) -> io::Result<()> {
+    let frame = ok_or_error(client.request(Request::DumpFocus)?)?;
+    let Frame::Reply {
+        payload: ReplyPayload::Focus(focus),
+        ..
+    } = frame
+    else {
+        return Err(io::Error::other(format!(
+            "unexpected reply to DumpFocus: {frame:?}"
+        )));
+    };
+    for line in report::focus_lines(&focus) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn queue(client: &mut Client) -> io::Result<()> {
+    let frame = ok_or_error(client.request(Request::DumpQueue)?)?;
+    let Frame::Reply {
+        payload: ReplyPayload::Queue(queue),
+        ..
+    } = frame
+    else {
+        return Err(io::Error::other(format!(
+            "unexpected reply to DumpQueue: {frame:?}"
+        )));
+    };
+    for line in report::queue_lines(&queue) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 fn dump_tree(client: &mut Client, locations: bool) -> io::Result<()> {
     let frame = ok_or_error(client.request(Request::DumpTree { locations })?)?;
+    if let Frame::Reply {
+        payload: ReplyPayload::TreeNotDumped(why),
+        ..
+    } = &frame
+    {
+        return Err(io::Error::other(report::not_dumped_text(*why)));
+    }
     let Frame::Reply {
-        payload:
-            ReplyPayload::DumpTree {
-                root,
-                truncated,
-                locations,
-            },
+        payload: ReplyPayload::DumpTree(dump),
         ..
     } = frame
     else {
@@ -439,51 +471,10 @@ fn dump_tree(client: &mut Client, locations: bool) -> io::Result<()> {
     if !locations {
         println!("(locations and off-screen states not read; --locations reads them)");
     }
-    print_tree_node(&root, 0, locations);
-    if truncated {
-        println!("(tree incomplete: a cap was reached, or an element went away during the walk)");
+    for line in report::tree_lines(&dump) {
+        println!("{line}");
     }
     Ok(())
-}
-
-/// Prints one tree node per line, indented two spaces per depth level,
-/// in [`summary`]'s role-and-name form, and, when
-/// `locations` were read, where the node is: its rectangle, or that it
-/// reports none, and whether it is off the screen.
-fn print_tree_node(node: &DumpedNode, depth: usize, locations: bool) {
-    let place = if locations {
-        location_of(node)
-    } else {
-        String::new()
-    };
-    println!(
-        "{}{}{place}",
-        "  ".repeat(depth),
-        summary(node.role, &node.name)
-    );
-    for child in &node.children {
-        print_tree_node(child, depth.saturating_add(1), locations);
-    }
-}
-
-/// Where a node read with its location is, as a dump line's ending: `, at
-/// LEFT,TOP WIDTHxHEIGHT` or `, no location`, then `, off screen` when it
-/// is.
-fn location_of(node: &DumpedNode) -> String {
-    let mut place = node.details.rect.map_or_else(
-        || ", no location".to_owned(),
-        |rect| {
-            format!(
-                ", at {},{} {}x{}",
-                rect.left, rect.top, rect.width, rect.height
-            )
-        },
-    );
-    if matches!(node.states, Ok(Some(states)) if states.contains(verbatim_model::State::Offscreen))
-    {
-        place.push_str(", off screen");
-    }
-    place
 }
 
 fn dump_recorder(client: &mut Client) -> io::Result<()> {
@@ -536,7 +527,7 @@ mod tests {
             began_at: began,
             speech_queued_at: Time(1_008_900),
             audio_started_at: Time(1_011_750),
-            waited_us: 1_250,
+            waited_us: Some(1_250),
             stages: vec![
                 stage(LatencyStageKind::ListenerQueue, 150),
                 stage(LatencyStageKind::Reads { calls: 36 }, 8_000),
@@ -555,6 +546,26 @@ mod tests {
                 "  reads: 8.0 ms, 36 calls",
                 "  reducer: 0.5 ms",
             ]
+        );
+    }
+
+    /// A timeline whose synthesis never started says its wait is unknown,
+    /// not that it waited none.
+    #[test]
+    fn a_timeline_with_no_known_wait_says_so() {
+        let began = Time(1_000_000);
+        let lines = latency_lines(&LatencyRecord {
+            trace_id: "listener-1.1:17".parse().expect("a trace id"),
+            began_at: began,
+            speech_queued_at: Time(1_008_900),
+            audio_started_at: Time(1_011_750),
+            waited_us: None,
+            stages: Vec::new(),
+        });
+        assert!(
+            lines[0].ends_with("audio started +11.8 ms, its wait behind earlier speech unknown"),
+            "{}",
+            lines[0]
         );
     }
 
@@ -585,7 +596,7 @@ mod tests {
             created: 133_000_000_000_000_001,
         });
         let line = |event: Option<&str>, place| {
-            let line = event_line(&Frame::Event {
+            let line = event_line(&Frame::JobStarted {
                 trace_id: "core-1:1".parse().expect("a trace id"),
                 at: Time(1_000_000),
                 job: "focus".to_owned(),
@@ -599,8 +610,8 @@ mod tests {
             );
             line.strip_prefix(&start).expect(&line).to_owned()
         };
-        let window = |program| EventPlace::Window {
-            program,
+        let window = |served_by| JobPlace::Window {
+            served_by,
             window: verbatim_model::WindowHandle::of::<9>(),
         };
         assert_eq!(
@@ -612,16 +623,16 @@ mod tests {
             "no event, window 9 of no program"
         );
         assert_eq!(
-            line(None, EventPlace::Program(program)),
+            line(None, JobPlace::Program(program)),
             "no event, program pid 40 created at 133000000000000001, no window"
         );
         let why = NoAnswer::Gone;
         assert_eq!(
-            line(None, EventPlace::WindowUnread { program, why }),
+            line(None, JobPlace::WindowUnread { program, why }),
             "no event, program pid 40 created at 133000000000000001, window unread: Gone"
         );
         assert_eq!(
-            line(None, EventPlace::Nowhere),
+            line(None, JobPlace::Nowhere),
             "no event, no program or window"
         );
     }
@@ -630,7 +641,7 @@ mod tests {
     /// a tenth, though the frame's times are in microseconds.
     #[test]
     fn a_queued_utterance_prints_its_milliseconds_after_its_event() {
-        let line = speech_line(&Frame::Speech {
+        let line = speech_line(&Frame::SpeechQueued {
             utterance: verbatim_model::UtteranceId(3),
             trace_id: "core-1:1".parse().expect("a trace id"),
             text: "OK".to_owned(),
@@ -640,20 +651,5 @@ mod tests {
         .expect("a speech line");
         assert!(line.ends_with(" (+5.9 ms after event): OK"), "{line}");
         assert_eq!(delta_tenths(Time(1_000), Time(4_000)), "-3.0");
-    }
-
-    /// A failed read prints apart from an empty one.
-    #[test]
-    fn a_failed_read_prints_apart_from_an_empty_one() {
-        use verbatim_protocol::peer::AppFailure;
-        assert_eq!(summary(Ok(None), &Ok(None)), "(no role) (no name)");
-        assert_eq!(
-            summary(Err(AppFailure::TimedOut), &Err(AppFailure::Unreadable)),
-            "(role unread: TimedOut) (name unread: Unreadable)"
-        );
-        assert_eq!(
-            summary(Ok(Some(Role::Button)), &Ok(Some("OK".into()))),
-            "Button OK"
-        );
     }
 }

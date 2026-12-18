@@ -175,7 +175,7 @@ pub struct Heard {
 #[derive(Clone, Debug)]
 struct Timing {
     text: String,
-    /// When its [`Frame::Speech`] arrived, on the harness's clock; the
+    /// When its [`Frame::SpeechQueued`] arrived, on the harness's clock; the
     /// other times are on the run's.
     arrived: Instant,
     event_observed_at: Option<Time>,
@@ -395,7 +395,7 @@ impl SpeechCollector {
     /// in the collector's state.
     fn absorb(&mut self, arrived: Arrived) -> Absorbed {
         match arrived.frame {
-            Frame::Speech {
+            Frame::SpeechQueued {
                 utterance,
                 trace_id,
                 text,
@@ -468,7 +468,7 @@ impl SpeechCollector {
                 to,
                 error: Some(message),
             },
-            Frame::Event { .. } | Frame::OutpostEnded { .. } => Absorbed::Other,
+            Frame::JobStarted { .. } | Frame::OutpostEnded { .. } => Absorbed::Other,
         }
     }
 
@@ -776,7 +776,7 @@ fn record(timeline: &Timeline, texts: &mut HashMap<UtteranceId, String>, frame: 
             .to_owned()
     };
     match frame {
-        Frame::Speech {
+        Frame::SpeechQueued {
             utterance,
             trace_id,
             text,
@@ -797,7 +797,7 @@ fn record(timeline: &Timeline, texts: &mut HashMap<UtteranceId, String>, frame: 
         Frame::SpeechPaused { paused, .. } => timeline.push_paused(*paused),
         Frame::Reply { .. }
         | Frame::Error { .. }
-        | Frame::Event { .. }
+        | Frame::JobStarted { .. }
         | Frame::OutpostEnded { .. } => {}
     }
 }

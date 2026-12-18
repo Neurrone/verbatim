@@ -9,6 +9,7 @@ mod control;
 mod cx;
 mod dialogs;
 mod drain;
+mod dump;
 mod effects;
 mod events;
 mod focus;

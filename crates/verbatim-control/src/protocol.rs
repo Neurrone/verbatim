@@ -4,12 +4,13 @@
 //! Newline-delimited compact JSON over the named pipe
 //! `\\.\pipe\verbatim-control`. Clients send [`RequestEnvelope`]s; the
 //! server answers every request with a [`Frame::Reply`] or [`Frame::Error`]
-//! carrying the request's id, and pushes [`Frame::Event`] frames, and
-//! [`Frame::Speech`], [`Frame::SpeechStarted`], [`Frame::SpeechEnded`],
+//! carrying the request's id, and pushes [`Frame::JobStarted`] frames, and
+//! [`Frame::SpeechQueued`], [`Frame::SpeechStarted`], [`Frame::SpeechEnded`],
 //! [`Frame::Sound`], and [`Frame::SpeechPaused`] frames, to connections
 //! that subscribed.
 
-mod event;
+mod dump;
+mod job;
 mod latency;
 mod message;
 mod state;
@@ -19,13 +20,13 @@ use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
-pub use event::EventPlace;
+pub use dump::{DumpEnd, DumpedNode, DumpedProperties, Location, TreeDump, TreeNotDumped};
+pub use job::JobPlace;
 pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
-    AncestryEntry, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry,
-    FocusReport, HeldIds, OutpostState, OutpostStatus, Outstanding, PendingEntry, StatusInfo,
-    WaitsAt,
+    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
+    OutpostState, OutpostStatus, Outstanding, PendingEntry, QueueReport, StatusInfo, WaitsAt,
 };
 
 /// The protocol version this vocabulary defines. Version 1 added
@@ -54,14 +55,21 @@ pub use state::{
 /// Windows' own count; and the process serving a window and a program's name as
 /// the protocol between Verbatim's processes has them. It removes the old app's
 /// answer to [`Request::DumpFocus`]. It refuses every message that leaves out a
-/// none, where version 7 read most as none, except in
-/// [`NodeDetails`](verbatim_model::NodeDetails), which leaves an empty field
-/// out by design. Its [`Frame::Event`] says which entry of Core's queue
-/// started running, where it carried an application's event. Its latency
-/// record is of the first utterance of a trace, once its first frame has
-/// played, so it gives every moment, the first as `began_at`, and the wait
-/// behind earlier speech as `waited_us`; its [`LatencyStageKind`] has fourteen more stages, where the
-/// time before the reducer went, four of them with a count of asks or calls.
+/// none, where version 7 read most as none. Its [`Frame::JobStarted`] says
+/// which entry of Core's queue started running, where its `Event` frame
+/// carried an application's event, and the frame of an utterance queued is
+/// [`Frame::SpeechQueued`]. Its latency record is of the first utterance of a
+/// trace, once its first frame has played, so it gives every moment, the
+/// first as `began_at`, and the wait behind earlier speech as `waited_us`,
+/// `null` when not known; its [`LatencyStageKind`] has fourteen more stages,
+/// where the time before the reducer went, four of them with a count of asks
+/// or calls. Its [`Request::Hello`] is refused for any other version. Its
+/// [`Request::AwaitIdle`] gives its time in microseconds. Its
+/// [`Request::DumpFocus`] reports the focus alone, each entry with its API,
+/// and [`Request::DumpQueue`] the queue, its front's request and the ids
+/// Core holds. Its tree dump gives each node by its API with that API's
+/// reads, a failed read apart from none, says how its walk ended, and is
+/// answered [`ReplyPayload::TreeNotDumped`] when it has no tree.
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the
@@ -85,17 +93,19 @@ pub struct RequestEnvelope {
 /// A client request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
-    /// Must be the first request on a connection; agrees on a protocol
-    /// version.
+    /// Must be the first request on a connection: names the protocol
+    /// version the client speaks, which must be [`PROTOCOL_VERSION`]. Any
+    /// other is answered [`Frame::Error`], and the connection closed.
     Hello {
-        /// The highest protocol version the client speaks.
+        /// The protocol version the client speaks.
         protocol_version: u32,
     },
     /// Asks for a status snapshot.
     Status,
-    /// Starts streaming [`Frame::Event`] frames on this connection.
+    /// Starts streaming [`Frame::JobStarted`] and [`Frame::OutpostEnded`]
+    /// frames on this connection.
     SubscribeEvents,
-    /// Starts streaming [`Frame::Speech`], [`Frame::SpeechStarted`],
+    /// Starts streaming [`Frame::SpeechQueued`], [`Frame::SpeechStarted`],
     /// [`Frame::SpeechEnded`], [`Frame::Sound`], and [`Frame::SpeechPaused`]
     /// frames on this connection.
     SubscribeSpeech,
@@ -121,19 +131,22 @@ pub enum Request {
         /// At most this many, the newest; 0 asks for none.
         last_n: u32,
     },
-    /// Asks for a dump of the target application's accessibility tree from
-    /// its top-level window.
+    /// Asks for a dump of the committed focus's top-level window's tree, its
+    /// nodes walked as Core's navigation walks them, each window through the
+    /// API Core reads it with. Answered by [`ReplyPayload::DumpTree`], or
+    /// [`ReplyPayload::TreeNotDumped`] when there is no tree.
     DumpTree {
-        /// Whether each element's location and whether it is off the
-        /// screen are read too. They are left out otherwise, since for
-        /// some elements, a window's title bar among them, the
-        /// application's UI thread is asked for them; the reply then shows
-        /// them as not read.
+        /// Whether each node's location and whether it is off the screen
+        /// are read too. They are not otherwise, since for some elements, a
+        /// window's title bar among them, the application's UI thread is
+        /// asked for them; each node's location is then
+        /// [`Location::NotAsked`].
         locations: bool,
     },
-    /// Asks Verbatim to write its flight recorder's current contents to
-    /// disk (legacy:books/dev/src/reference/crates/verbatim-core.md, "The flight recorder"): the same snapshot a panic writes
-    /// automatically, taken on demand.
+    /// Asks Verbatim to write its trace of inputs to disk. Refused with
+    /// [`Frame::Error`] until the roadmap's "The trace" rebuilds it
+    /// (`docs/roadmap/logging-tools.md`); its reply is then
+    /// [`ReplyPayload::DumpRecorder`].
     DumpRecorder,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is
     /// the end of every connection as the process exits, after every frame
@@ -149,21 +162,24 @@ pub enum Request {
     /// gave it. Every utterance queued before the reply is announced on
     /// this connection before it, when the connection is subscribed to
     /// speech. Answered by [`ReplyPayload::NotIdle`] when Core is not idle
-    /// within `timeout_ms` on its own clock, or a reader did not answer
+    /// within `timeout_us` on its own clock, or a reader did not answer
     /// whether it is idle in time, naming what was outstanding.
     AwaitIdle {
         /// The number of the last injected input to wait for, if any.
         #[serde(deserialize_with = "verbatim_model::required::present")]
         after_input: Option<u64>,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
-    /// Asks for Core's committed focus with its ancestors, the queue's
-    /// entries, the front's request and the ids Core holds of each reader,
-    /// read between two steps: what a failed test saves beside its
-    /// timeline, and what a developer reads of a running Verbatim.
-    /// Answered by [`ReplyPayload::Focus`].
+    /// Asks for Core's committed focus with its ancestors, read between two
+    /// steps: what a failed test saves beside its timeline, and what a
+    /// developer reads of a running Verbatim. Answered by
+    /// [`ReplyPayload::Focus`].
     DumpFocus,
+    /// Asks for Core's queue, the request its front awaits and the ids Core
+    /// holds of each reader, read between two steps. Answered by
+    /// [`ReplyPayload::Queue`].
+    DumpQueue,
 }
 
 /// One server-to-client frame.
@@ -189,7 +205,7 @@ pub enum Frame {
     /// the job goes on after a wait. An event that was replaced, refused or
     /// dropped before its turn has none; the log says what became of it. It
     /// comes before every speech frame of its entry's.
-    Event {
+    JobStarted {
         /// The entry's trace id.
         trace_id: TraceId,
         /// The step its job started in, so entries of one step share it.
@@ -201,12 +217,12 @@ pub enum Frame {
         #[serde(deserialize_with = "verbatim_model::required::present")]
         event: Option<String>,
         /// What it is about.
-        place: EventPlace,
+        place: JobPlace,
     },
     /// One utterance queued to be spoken (subscription frame). Every
     /// utterance announced this way is followed, later, by exactly one
     /// [`Frame::SpeechEnded`] (decision D17).
-    Speech {
+    SpeechQueued {
         /// The utterance.
         utterance: UtteranceId,
         /// Trace ID of the event behind it.
@@ -230,7 +246,7 @@ pub enum Frame {
     },
     /// An utterance has ended (subscription frame): completed when the
     /// device played its last frame, or cancelled, or failed. Carries no
-    /// text, so it never competes with [`Frame::Speech`] as a matchable
+    /// text, so it never competes with [`Frame::SpeechQueued`] as a matchable
     /// utterance.
     SpeechEnded {
         /// The utterance.
@@ -251,7 +267,7 @@ pub enum Frame {
     /// A sound played at once for an event, outside any utterance
     /// (subscription frame, sent to speech subscribers): the exit sound,
     /// for instance. A sound in the speech stream is named in its
-    /// utterance's [`Frame::Speech`] text instead.
+    /// utterance's [`Frame::SpeechQueued`] text instead.
     Sound {
         /// The id of the indication the sound reports, such as `exit`; it
         /// reads as `sound: exit`, as a sound in an utterance's text does.
@@ -274,9 +290,10 @@ pub enum Frame {
 /// Payload of a [`Frame::Reply`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ReplyPayload {
-    /// Answer to [`Request::Hello`]: the version the server will speak.
+    /// Answer to [`Request::Hello`]: the version the server speaks, the one
+    /// the client named.
     Hello {
-        /// Agreed protocol version.
+        /// The protocol version.
         protocol_version: u32,
     },
     /// Plain acknowledgement.
@@ -286,21 +303,11 @@ pub enum ReplyPayload {
     /// Answer to [`Request::Latency`], newest first; empty when no trace's
     /// first utterance has played.
     Latency(Vec<LatencyRecord>),
-    /// Answer to [`Request::DumpTree`]: the walked tree, and whether it is
-    /// incomplete.
-    DumpTree {
-        /// The root of the walked tree.
-        root: DumpedNode,
-        /// Whether the tree is incomplete: the walk stopped early against
-        /// the outpost's depth or node-count cap, or an element gone during
-        /// the walk left the part of the tree under it unread.
-        truncated: bool,
-        /// Whether each node's location and whether it is off the screen
-        /// were read, as the request asked. When not, every node's
-        /// rectangle is absent and its states never hold `Offscreen`,
-        /// which then say nothing of where it is.
-        locations: bool,
-    },
+    /// Answer to [`Request::DumpTree`]: the walked tree, and how its walk
+    /// ended.
+    DumpTree(TreeDump),
+    /// Answer to [`Request::DumpTree`] that has no tree, and why.
+    TreeNotDumped(TreeNotDumped),
     /// Answer to [`Request::DumpRecorder`]: the path the dump was written
     /// to, in the `dumps` folder next to the executable.
     DumpRecorder {
@@ -313,7 +320,9 @@ pub enum ReplyPayload {
     /// or a reader did not answer whether it is idle in time.
     NotIdle(Outstanding),
     /// Answer to [`Request::DumpFocus`].
-    Focus(FocusReport),
+    Focus(CommittedFocus),
+    /// Answer to [`Request::DumpQueue`].
+    Queue(QueueReport),
 }
 
 #[cfg(test)]
@@ -355,7 +364,7 @@ mod tests {
     /// refused for that field, never read as speech with no event.
     #[test]
     fn a_frame_missing_a_required_none_is_refused() {
-        let frame = Frame::Speech {
+        let frame = Frame::SpeechQueued {
             utterance: verbatim_model::UtteranceId(3),
             trace_id: "core-1:1".parse().expect("a trace id"),
             text: "OK".to_owned(),

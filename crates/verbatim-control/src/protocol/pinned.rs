@@ -8,9 +8,7 @@
 //!
 //! [`pinned!`] matches each enum by its rows' patterns, so a variant without
 //! a row does not compile. Each struct and variant is built with every field
-//! named, so neither does a field added. Only a [`NodeDetails`] that is all
-//! empty is not, beside one that gives every field a value and so shows in
-//! the JSON those an empty one leaves out.
+//! named, so neither does a field added.
 //!
 //! [`pin`] also takes each `null` out in turn, which must be refused.
 
@@ -19,13 +17,13 @@ use std::num::NonZeroU64;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use verbatim_model::{
-    CellPosition, NodeDetails, Pid, Rect, Role, StateSet, TableCounts, TableId, WindowHandle,
-};
+use verbatim_model::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, TableId, WindowHandle};
+use verbatim_protocol::peer::batch::StepRefusal;
 use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
 use verbatim_protocol::peer::{
-    AppFailure, AppName, Id, Keeper, NoAnswer, PeerGeneration, ProcessKey, RequestNumber, ServedBy,
-    WorkerId,
+    AppFailure, AppName, Failure, Id, Keeper, NoAnswer, NodeApi, NotRead, PeerGeneration,
+    ProcessKey, RequestNumber, ServedBy, StepFailed, Unanswered, WorkerId,
 };
 
 use super::*;
@@ -56,14 +54,11 @@ fn pin<T: Serialize + DeserializeOwned>(value: &T, json: &str) {
     }
 }
 
-/// The pointer to each field of `json` that is `null`, but for those of a
-/// [`NodeDetails`], a dumped node's `details`, which leaves an empty field
-/// out by design.
+/// The pointer to each field of `json` that is `null`.
 fn nones(json: &Value) -> Vec<String> {
     let fields: Vec<(String, &Value)> = match json {
         Value::Object(fields) => fields
             .iter()
-            .filter(|(key, value)| !(value.is_object() && key.as_str() == "details"))
             .map(|(key, value)| (key.clone(), value))
             .collect(),
         Value::Array(items) => items
@@ -145,12 +140,13 @@ fn every_request_is_pinned() {
         Request::DumpRecorder => [Request::DumpRecorder => r#""DumpRecorder""#],
         Request::Quit => [Request::Quit => r#""Quit""#],
         Request::AwaitIdle { .. } => [
-            Request::AwaitIdle { after_input: Some(3), timeout_ms: 1_500 }
-                => r#"{"AwaitIdle":{"after_input":3,"timeout_ms":1500}}"#,
-            Request::AwaitIdle { after_input: None, timeout_ms: 0 }
-                => r#"{"AwaitIdle":{"after_input":null,"timeout_ms":0}}"#,
+            Request::AwaitIdle { after_input: Some(3), timeout_us: 1_500_000 }
+                => r#"{"AwaitIdle":{"after_input":3,"timeout_us":1500000}}"#,
+            Request::AwaitIdle { after_input: None, timeout_us: 0 }
+                => r#"{"AwaitIdle":{"after_input":null,"timeout_us":0}}"#,
         ],
         Request::DumpFocus => [Request::DumpFocus => r#""DumpFocus""#],
+        Request::DumpQueue => [Request::DumpQueue => r#""DumpQueue""#],
     );
 }
 
@@ -166,40 +162,40 @@ fn every_frame_is_pinned() {
             Frame::Error { to: 7, message: "why".into() }
                 => r#"{"Error":{"to":7,"message":"why"}}"#,
         ],
-        Frame::Event { .. } => [
-            Frame::Event {
+        Frame::JobStarted { .. } => [
+            Frame::JobStarted {
                 trace_id: trace(),
                 at: Time(1_700_000_000_000_001),
                 job: "focus".into(),
                 event: Some("focus".into()),
-                place: EventPlace::Window {
-                    program: ServedBy::Process(ProcessKey::Run(run())),
+                place: JobPlace::Window {
+                    served_by: ServedBy::Process(ProcessKey::Run(run())),
                     window: WindowHandle::of::<9>(),
                 },
-            } => r#"{"Event":{"trace_id":"listener-1.2:481","at":1700000000000001,"job":"focus","event":"focus","place":{"Window":{"program":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"window":9}}}}"#,
-            Frame::Event {
+            } => r#"{"JobStarted":{"trace_id":"listener-1.2:481","at":1700000000000001,"job":"focus","event":"focus","place":{"Window":{"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"window":9}}}}"#,
+            Frame::JobStarted {
                 trace_id: trace(),
                 at: Time(5),
                 job: "pump".into(),
                 event: None,
-                place: EventPlace::Nowhere,
-            } => r#"{"Event":{"trace_id":"listener-1.2:481","at":5,"job":"pump","event":null,"place":"Nowhere"}}"#,
+                place: JobPlace::Nowhere,
+            } => r#"{"JobStarted":{"trace_id":"listener-1.2:481","at":5,"job":"pump","event":null,"place":"Nowhere"}}"#,
         ],
-        Frame::Speech { .. } => [
-            Frame::Speech {
+        Frame::SpeechQueued { .. } => [
+            Frame::SpeechQueued {
                 utterance,
                 trace_id: trace(),
                 text: "OK".into(),
                 event_observed_at: Some(Time(1_700_000_000_000_001)),
                 queued_at: Time(1_700_000_000_005_002),
-            } => r#"{"Speech":{"utterance":3,"trace_id":"listener-1.2:481","text":"OK","event_observed_at":1700000000000001,"queued_at":1700000000005002}}"#,
-            Frame::Speech {
+            } => r#"{"SpeechQueued":{"utterance":3,"trace_id":"listener-1.2:481","text":"OK","event_observed_at":1700000000000001,"queued_at":1700000000005002}}"#,
+            Frame::SpeechQueued {
                 utterance,
                 trace_id: trace(),
                 text: String::new(),
                 event_observed_at: None,
                 queued_at: Time(5),
-            } => r#"{"Speech":{"utterance":3,"trace_id":"listener-1.2:481","text":"","event_observed_at":null,"queued_at":5}}"#,
+            } => r#"{"SpeechQueued":{"utterance":3,"trace_id":"listener-1.2:481","text":"","event_observed_at":null,"queued_at":5}}"#,
         ],
         Frame::SpeechStarted { .. } => [
             Frame::SpeechStarted { utterance, at: Time(5) }
@@ -228,50 +224,66 @@ fn every_frame_is_pinned() {
     );
 }
 
-#[test]
-fn every_reply_is_pinned() {
-    let node = DumpedNode {
+/// What every API reads of a dumped node, each read in a way no other
+/// field is, its location `location`.
+fn properties(location: Location) -> DumpedProperties {
+    DumpedProperties {
         role: Err(AppFailure::TimedOut),
         name: Ok(None),
         value: Ok(Some("on".into())),
         states: Ok(Some(StateSet::default())),
-        details: NodeDetails {
-            description: Some("about".into()),
-            keyboard_shortcut: Some("Alt+O".into()),
-            position_in_set: Some(5),
-            set_size: Some(6),
-            level: Some(7),
-            rect: Some(Rect {
-                left: -1,
-                top: 2,
-                width: 3,
-                height: 4,
-            }),
-            top_level_client: true,
-            class_name: Some("Button".into()),
-            cell: Some(CellPosition {
-                row: 8,
-                column: 9,
-                table: Some(TableId(10)),
-            }),
-            table_counts: Some(TableCounts {
-                rows: 11,
-                columns: 12,
-            }),
-            parent_automation_id: Some("parent".into()),
-            window: Some(WindowHandle::of::<13>()),
-            above_boundary: true,
-            desktop_window: true,
-            uia_layout: true,
-            described: true,
-        },
-        children: Vec::new(),
+        description: Ok(Some("about".into())),
+        keyboard_shortcut: Err(AppFailure::Unreadable),
+        position_in_set: Ok(Some(5)),
+        set_size: Ok(Some(6)),
+        level: Ok(None),
+        class_name: Ok(Some("Button".into())),
+        location,
+    }
+}
+
+/// [`properties`]' JSON, its location's `location`.
+fn properties_json(location: &str) -> String {
+    format!(
+        r#"{{"role":{{"Err":"TimedOut"}},"name":{{"Ok":null}},"value":{{"Ok":"on"}},"states":{{"Ok":0}},"description":{{"Ok":"about"}},"keyboard_shortcut":{{"Err":"Unreadable"}},"position_in_set":{{"Ok":5}},"set_size":{{"Ok":6}},"level":{{"Ok":null}},"class_name":{{"Ok":"Button"}},"location":{location}}}"#
+    )
+}
+
+#[test]
+fn every_reply_is_pinned() {
+    let rect = Rect {
+        left: -1,
+        top: 2,
+        width: 3,
+        height: 4,
     };
-    let root = DumpedNode {
-        role: Ok(Some(Role::Button)),
-        details: NodeDetails::default(),
-        children: vec![node.clone()],
-        ..node
+    let root = DumpedNode::Uia {
+        properties: properties(Location::Read(Ok(Some(rect)))),
+        cell: Ok(Some(CellPosition {
+            row: 8,
+            column: 9,
+            table: Some(TableId(10)),
+        })),
+        table_counts: Ok(Some(TableCounts {
+            rows: 11,
+            columns: 12,
+        })),
+        children: vec![DumpedNode::Msaa {
+            properties: properties(Location::Read(Err(AppFailure::TimedOut))),
+            children: Vec::new(),
+        }],
+    };
+    let root_json = format!(
+        r#"{{"Uia":{{"properties":{},"cell":{{"Ok":{{"row":8,"column":9,"table":10}}}},"table_counts":{{"Ok":{{"rows":11,"columns":12}}}},"children":[{{"Msaa":{{"properties":{},"children":[]}}}}]}}}}"#,
+        properties_json(r#"{"Read":{"Ok":{"left":-1,"top":2,"width":3,"height":4}}}"#),
+        properties_json(r#"{"Read":{"Err":"TimedOut"}}"#),
+    );
+    let asked = |asked| {
+        ReplyPayload::Queue(QueueReport {
+            pending: Vec::new(),
+            asked,
+            held: Vec::new(),
+        })
     };
     pinned!(ReplyPayload:
         ReplyPayload::Hello { .. } => [
@@ -304,7 +316,7 @@ fn every_reply_is_pinned() {
                     began_at: Time(1),
                     speech_queued_at: Time(2),
                     audio_started_at: Time(10),
-                    waited_us: 7,
+                    waited_us: Some(7),
                     stages: vec![
                         LatencyStage {
                             kind: LatencyStageKind::Reads { calls: 5 },
@@ -316,10 +328,23 @@ fn every_reply_is_pinned() {
                         },
                     ],
                 },
-            ]) => r#"{"Latency":[{"trace_id":"listener-1.2:481","began_at":1,"speech_queued_at":2,"audio_started_at":10,"waited_us":7,"stages":[{"kind":{"Reads":{"calls":5}},"duration_us":6},{"kind":"Reducer","duration_us":4}]}]}"#,
+                LatencyRecord {
+                    trace_id: trace(),
+                    began_at: Time(1),
+                    speech_queued_at: Time(2),
+                    audio_started_at: Time(10),
+                    waited_us: None,
+                    stages: Vec::new(),
+                },
+            ]) => r#"{"Latency":[{"trace_id":"listener-1.2:481","began_at":1,"speech_queued_at":2,"audio_started_at":10,"waited_us":7,"stages":[{"kind":{"Reads":{"calls":5}},"duration_us":6},{"kind":"Reducer","duration_us":4}]},{"trace_id":"listener-1.2:481","began_at":1,"speech_queued_at":2,"audio_started_at":10,"waited_us":null,"stages":[]}]}"#,
         ],
-        ReplyPayload::DumpTree { .. } => [
-            ReplyPayload::DumpTree { root, truncated: true, locations: false } => r#"{"DumpTree":{"root":{"role":{"Ok":"Button"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":null,"keyboard_shortcut":null,"position_in_set":null,"set_size":null,"level":null,"rect":null,"top_level_client":false},"children":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Ok":"on"},"states":{"Ok":0},"details":{"description":"about","keyboard_shortcut":"Alt+O","position_in_set":5,"set_size":6,"level":7,"rect":{"left":-1,"top":2,"width":3,"height":4},"top_level_client":true,"class_name":"Button","cell":{"row":8,"column":9,"table":10},"table_counts":{"rows":11,"columns":12},"parent_automation_id":"parent","window":13,"above_boundary":true,"desktop_window":true,"uia_layout":true,"described":true},"children":[]}]},"truncated":true,"locations":false}}"#,
+        ReplyPayload::DumpTree(_) => [
+            ReplyPayload::DumpTree(TreeDump { root, end: DumpEnd::Whole })
+                => &format!(r#"{{"DumpTree":{{"root":{root_json},"end":"Whole"}}}}"#),
+        ],
+        ReplyPayload::TreeNotDumped(_) => [
+            ReplyPayload::TreeNotDumped(TreeNotDumped::NoFocus)
+                => r#"{"TreeNotDumped":"NoFocus"}"#,
         ],
         ReplyPayload::DumpRecorder { .. } => [
             ReplyPayload::DumpRecorder { path: r"C:\dumps\1.jsonl".into() }
@@ -351,8 +376,10 @@ fn every_reply_is_pinned() {
             }) => r#"{"NotIdle":{"awaited_input":null,"handled_input":null,"unanswered":[],"queue":0,"front":null,"requests":0,"unsettled":0,"utterances":0,"dues":0}}"#,
         ],
         ReplyPayload::Focus(_) => [
-            ReplyPayload::Focus(FocusReport {
-                focus: CommittedFocus::None,
+            ReplyPayload::Focus(CommittedFocus::None) => r#"{"Focus":"None"}"#,
+        ],
+        ReplyPayload::Queue(_) => [
+            ReplyPayload::Queue(QueueReport {
                 pending: vec![
                     PendingEntry {
                         job: "focus".into(),
@@ -360,29 +387,126 @@ fn every_reply_is_pinned() {
                     },
                     PendingEntry { job: "tell".into(), waits: None },
                 ],
-                asked: Some(AskedRequest {
+                asked: Some(AskedRequest::Out {
                     number: number(12),
-                    program: Some(Pid::of::<40>()),
+                    of: AskedOf::Outpost(run()),
                     due: Some(Time(13)),
                 }),
                 held: vec![HeldIds {
                     reader: PeerGeneration(number(14)),
                     ids: vec![Id::mint(Keeper::Root, 15)],
                 }],
-            }) => r#"{"Focus":{"focus":"None","pending":[{"job":"focus","waits":{"file":"a.rs","line":10,"column":11}},{"job":"tell","waits":null}],"asked":{"number":12,"program":40,"due":13},"held":[{"reader":14,"ids":[{"keeper":"Root","number":15}]}]}}"#,
-            ReplyPayload::Focus(FocusReport {
-                focus: CommittedFocus::None,
-                pending: Vec::new(),
-                asked: Some(AskedRequest { number: number(12), program: None, due: None }),
-                held: Vec::new(),
-            }) => r#"{"Focus":{"focus":"None","pending":[],"asked":{"number":12,"program":null,"due":null},"held":[]}}"#,
-            ReplyPayload::Focus(FocusReport {
-                focus: CommittedFocus::None,
-                pending: Vec::new(),
-                asked: None,
-                held: Vec::new(),
-            }) => r#"{"Focus":{"focus":"None","pending":[],"asked":null,"held":[]}}"#,
+            }) => r#"{"Queue":{"pending":[{"job":"focus","waits":{"file":"a.rs","line":10,"column":11}},{"job":"tell","waits":null}],"asked":{"Out":{"number":12,"of":{"Outpost":{"pid":40,"created":133000000000000001}},"due":13}},"held":[{"reader":14,"ids":[{"keeper":"Root","number":15}]}]}}"#,
+            asked(None) => r#"{"Queue":{"pending":[],"asked":null,"held":[]}}"#,
         ],
+    );
+    pinned!(AskedRequest:
+        AskedRequest::Out { .. } => [
+            AskedRequest::Out { number: number(12), of: AskedOf::Listener, due: None }
+                => r#"{"Out":{"number":12,"of":"Listener","due":null}}"#,
+        ],
+        AskedRequest::NotFound { .. } => [
+            AskedRequest::NotFound { number: number(12) } => r#"{"NotFound":{"number":12}}"#,
+        ],
+    );
+    pinned!(AskedOf:
+        AskedOf::Listener => [AskedOf::Listener => r#""Listener""#],
+        AskedOf::Outpost(_) => [
+            AskedOf::Outpost(run())
+                => r#"{"Outpost":{"pid":40,"created":133000000000000001}}"#,
+        ],
+        AskedOf::UnassignedOutpost => [AskedOf::UnassignedOutpost => r#""UnassignedOutpost""#],
+    );
+}
+
+/// Each node of a dump is of one API, with only that API's reads, and its
+/// location not asked apart from one read as none; the walk's every end and
+/// every failure of the dump are typed.
+#[test]
+fn every_dumped_node_end_and_failure_is_pinned() {
+    let leaf = |location| properties(location);
+    let not_asked = properties_json(r#""NotAsked""#);
+    pinned!(DumpedNode:
+        DumpedNode::Uia { .. } => [
+            DumpedNode::Uia {
+                properties: leaf(Location::NotAsked),
+                cell: Err(AppFailure::TimedOut),
+                table_counts: Ok(None),
+                children: Vec::new(),
+            } => &format!(r#"{{"Uia":{{"properties":{not_asked},"cell":{{"Err":"TimedOut"}},"table_counts":{{"Ok":null}},"children":[]}}}}"#),
+        ],
+        DumpedNode::Msaa { .. } => [
+            DumpedNode::Msaa { properties: leaf(Location::NotAsked), children: Vec::new() }
+                => &format!(r#"{{"Msaa":{{"properties":{not_asked},"children":[]}}}}"#),
+        ],
+        DumpedNode::Ia2 { .. } => [
+            DumpedNode::Ia2 { properties: leaf(Location::NotAsked), children: Vec::new() }
+                => &format!(r#"{{"Ia2":{{"properties":{not_asked},"children":[]}}}}"#),
+        ],
+    );
+    pinned!(Location:
+        Location::NotAsked => [Location::NotAsked => r#""NotAsked""#],
+        Location::Read(_) => [
+            Location::Read(Ok(None)) => r#"{"Read":{"Ok":null}}"#,
+            Location::Read(Err(AppFailure::Unreadable)) => r#"{"Read":{"Err":"Unreadable"}}"#,
+        ],
+    );
+    pinned!(DumpEnd:
+        DumpEnd::Whole => [DumpEnd::Whole => r#""Whole""#],
+        DumpEnd::Paused(_) => [
+            DumpEnd::Paused(PauseWhy::Matched) => r#"{"Paused":"Matched"}"#,
+            DumpEnd::Paused(PauseWhy::Budget) => r#"{"Paused":"Budget"}"#,
+        ],
+        DumpEnd::Stopped(_) => [
+            DumpEnd::Stopped(StopWhy::Repeated) => r#"{"Stopped":"Repeated"}"#,
+            DumpEnd::Stopped(StopWhy::TooDeep) => r#"{"Stopped":"TooDeep"}"#,
+        ],
+    );
+    pinned!(TreeNotDumped:
+        TreeNotDumped::NoFocus => [TreeNotDumped::NoFocus => r#""NoFocus""#],
+        TreeNotDumped::NoProgram => [TreeNotDumped::NoProgram => r#""NoProgram""#],
+        TreeNotDumped::NotRead(_) => [
+            TreeNotDumped::NotRead(NotRead::Unanswered(Unanswered::Left))
+                => r#"{"NotRead":{"Unanswered":"Left"}}"#,
+        ],
+    );
+    pinned!(NotRead:
+        NotRead::Unanswered(_) => [
+            NotRead::Unanswered(Unanswered::NotThere) => r#"{"Unanswered":"NotThere"}"#,
+        ],
+        NotRead::Step(_) => [
+            NotRead::Step(StepFailed::NotThere) => r#"{"Step":"NotThere"}"#,
+        ],
+    );
+    pinned!(Unanswered:
+        Unanswered::NotThere => [Unanswered::NotThere => r#""NotThere""#],
+        Unanswered::NotResponding => [Unanswered::NotResponding => r#""NotResponding""#],
+        Unanswered::Left => [Unanswered::Left => r#""Left""#],
+        Unanswered::ReaderEnded => [Unanswered::ReaderEnded => r#""ReaderEnded""#],
+        Unanswered::Malformed => [Unanswered::Malformed => r#""Malformed""#],
+    );
+    pinned!(StepFailed:
+        StepFailed::NotThere => [StepFailed::NotThere => r#""NotThere""#],
+        StepFailed::Failed(_) => [
+            StepFailed::Failed(Failure::PastDue) => r#"{"Failed":"PastDue"}"#,
+        ],
+        StepFailed::Refused(_) => [
+            StepFailed::Refused(StepRefusal::Unsupported) => r#"{"Refused":"Unsupported"}"#,
+        ],
+    );
+    pinned!(Failure:
+        Failure::Call(_) => [
+            Failure::Call(AppFailure::TimedOut) => r#"{"Call":"TimedOut"}"#,
+        ],
+        Failure::PastDue => [Failure::PastDue => r#""PastDue""#],
+        Failure::NoUnit => [Failure::NoUnit => r#""NoUnit""#],
+        Failure::Defect => [Failure::Defect => r#""Defect""#],
+    );
+    pinned!(StepRefusal:
+        StepRefusal::NoText => [StepRefusal::NoText => r#""NoText""#],
+        StepRefusal::NoSuchUnit => [StepRefusal::NoSuchUnit => r#""NoSuchUnit""#],
+        StepRefusal::Unsupported => [StepRefusal::Unsupported => r#""Unsupported""#],
+        StepRefusal::OutsideText => [StepRefusal::OutsideText => r#""OutsideText""#],
     );
 }
 
@@ -393,6 +517,7 @@ fn every_committed_focus_is_pinned() {
     let ancestry = || FocusAncestry {
         focus: FocusEntry {
             entry: AncestryEntry {
+                api: NodeApi::Uia,
                 role: Ok(Some(Role::Button)),
                 name: Ok(Some("OK".into())),
                 states: Ok(Some(StateSet::default())),
@@ -403,6 +528,7 @@ fn every_committed_focus_is_pinned() {
             value: Ok(Some("on".into())),
         },
         ancestors: vec![AncestryEntry {
+            api: NodeApi::Window,
             role: Err(AppFailure::TimedOut),
             name: Ok(None),
             states: Ok(None),
@@ -411,7 +537,7 @@ fn every_committed_focus_is_pinned() {
             app: AppName::NotRead,
         }],
     };
-    let pinned_ancestry = r#"{"focus":{"role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"value":{"Ok":"on"}},"ancestors":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"window":2,"served_by":"Plain","app":"NotRead"}]}"#;
+    let pinned_ancestry = r#"{"focus":{"api":"Uia","role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"value":{"Ok":"on"}},"ancestors":[{"api":"Window","role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"window":2,"served_by":"Plain","app":"NotRead"}]}"#;
     pinned!(CommittedFocus:
         CommittedFocus::None => [CommittedFocus::None => r#""None""#],
         CommittedFocus::Live { .. } => [
@@ -423,26 +549,32 @@ fn every_committed_focus_is_pinned() {
                 => &format!(r#"{{"Detached":{{"commit":1,"ancestry":{pinned_ancestry}}}}}"#),
         ],
     );
+    pinned!(NodeApi:
+        NodeApi::Uia => [NodeApi::Uia => r#""Uia""#],
+        NodeApi::Msaa => [NodeApi::Msaa => r#""Msaa""#],
+        NodeApi::Ia2 => [NodeApi::Ia2 => r#""Ia2""#],
+        NodeApi::Window => [NodeApi::Window => r#""Window""#],
+    );
 }
 
 #[test]
 fn every_program_and_its_outposts_state_is_pinned() {
-    pinned!(EventPlace:
-        EventPlace::Window { .. } => [
-            EventPlace::Window { program: ServedBy::Plain, window: WindowHandle::of::<9>() }
-                => r#"{"Window":{"program":"Plain","window":9}}"#,
+    pinned!(JobPlace:
+        JobPlace::Window { .. } => [
+            JobPlace::Window { served_by: ServedBy::Plain, window: WindowHandle::of::<9>() }
+                => r#"{"Window":{"served_by":"Plain","window":9}}"#,
         ],
-        EventPlace::Program(_) => [
-            EventPlace::Program(ProcessKey::Unopenable(Pid::of::<4>()))
+        JobPlace::Program(_) => [
+            JobPlace::Program(ProcessKey::Unopenable(Pid::of::<4>()))
                 => r#"{"Program":{"Unopenable":4}}"#,
         ],
-        EventPlace::WindowUnread { .. } => [
-            EventPlace::WindowUnread {
+        JobPlace::WindowUnread { .. } => [
+            JobPlace::WindowUnread {
                 program: ProcessKey::Run(run()),
                 why: NoAnswer::Gone,
             } => r#"{"WindowUnread":{"program":{"Run":{"pid":40,"created":133000000000000001}},"why":"Gone"}}"#,
         ],
-        EventPlace::Nowhere => [EventPlace::Nowhere => r#""Nowhere""#],
+        JobPlace::Nowhere => [JobPlace::Nowhere => r#""Nowhere""#],
     );
     pinned!(NoAnswer:
         NoAnswer::Gone => [NoAnswer::Gone => r#""Gone""#],

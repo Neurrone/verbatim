@@ -237,8 +237,8 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   speech's token.
 - `Ready`: logged as information, and the harness's ready event set, when it
   named one.
-- `Started`: posted once to the control plane as an `Event` frame
-  (`control::event_frame`), whether or not a client is subscribed: only the
+- `Started`: posted once to the control plane as a `JobStarted` frame
+  (`control::job_frame`), whether or not a client is subscribed: only the
   plane knows.
 - `OutpostEnded`: posted once to the control plane, which writes it to
   its event subscribers; `Decision::Exited` logs the exit. The shell
@@ -353,17 +353,20 @@ Core's inbox as `Item::Control`, turned once into the shell's `Control`
 (`control::control_of`; `Item` and `Control` are `verbatim-core-shell-logic`'s
 `inbox` types over the shell's live parts); its failure is posted as `ToCore::PlaneFailed`,
 which fails Core's wait as the I/O thread's does. Core's thread takes
-each in turn: `Status` and `DumpFocus` are read between two steps from
-the reducer's records (`Steps::status` and `Steps::focus_report`, turned into the protocol's shapes by
-`control::status_reply` and `control::focus_reply`) and answered at once,
-the focus report in D5's shape: each reader's held ids listed, a pending
-entry's wait as the place in Verbatim's source it waits at
-(`WaitsAt`), and a program Core could not open as `ServedBy::Unopenable`;
+each in turn: `Status`, `DumpFocus` and `DumpQueue` are read between two steps from
+the reducer's records (`Steps::status`, `Steps::focus_report` and
+`Steps::queue_report`, turned into the protocol's shapes by
+`control::status_reply`, `control::focus_reply` and `control::queue_reply`)
+and answered at once, in D5's shape: each focus entry with its API, each
+reader's held ids listed, a pending entry's wait as the place in Verbatim's
+source it waits at (`WaitsAt`), and the front's request with the peer it is
+asked of;
 `AwaitIdle` and `DumpTree` are stepped as `ControlInput::AwaitIdle` and
 `ControlInput::DumpTree` with a `Reply` whose answer, or drop, answers
 the plane's `Responder` once (`control::idle_reply` and
 `control::dump_reply`, which turns the reducer's `Dumped` into the
-protocol's nodes and its `DumpFailed` into an error); `Quit` stops the
+protocol's `TreeDump` and its `DumpFailed` into `TreeNotDumped`, each field
+by name); `Quit` stops the
 keyboard hook, so no key joins the unsent keys after it, and is stepped as
 `Input::Quit(Leaving::Quit)`; `OpenMenu` steps nothing: the GUI is asked
 to pop the menu at the pointer, as a click on the tray icon does, and the

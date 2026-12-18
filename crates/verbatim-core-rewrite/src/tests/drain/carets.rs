@@ -7,8 +7,8 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, fixtures};
 
 use super::{
-    CANDIDATE, READ, TOP, accepts, candidate_of, ids, last_focus, reads, reads_node, reads_object,
-    told, under_top, win,
+    CANDIDATE, READ, TOP, accepts, candidate_of, ids, last_focus, msaa_focus_committed, reads,
+    reads_node, told, under_top, win,
 };
 use crate::features::{CaretRead, CaretReadFields};
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -17,14 +17,6 @@ use crate::tests::APP;
 use crate::tests::msaa::{answers, client, committed, object_committed};
 use crate::tests::rig::{Did, Rig};
 use crate::{Cx, Input};
-
-/// The focus committed from the application's client object, by an MSAA
-/// focus drained.
-fn msaa_focus_committed(rig: &mut Rig) {
-    assert_eq!(told(rig, EventKind::MsaaFocus, client(0)), [reads(&[9])]);
-    assert_eq!(accepts(rig, &[9]), [CANDIDATE]);
-    assert_eq!(reads_object(rig, 20, client(0)), object_committed("c20"));
-}
 
 /// The MSAA caret's location change, drained: what Core did at the drain.
 fn caret_drained(rig: &mut Rig) -> Did {

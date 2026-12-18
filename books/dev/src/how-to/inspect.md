@@ -94,7 +94,8 @@ The subcommands:
 - `latency --last N` prints the N newest latency records (default 10, at
   most the last 100), newest first: the trace, when it began, and the
   milliseconds from then to the speech queued and to the audio started, with
-  how much of the latter was the wait behind earlier speech, then one
+  how much of the latter was the wait behind earlier speech, or that the wait
+  is unknown when no start of its synthesis was stamped, then one
   indented line per stage it passed, such as `reads: 8.0 ms, 36 calls`. The
   stages are those of the log line below, and are kept whatever level the log
   is at. The text spoken is not kept: the trace finds it in the log's line,
@@ -128,11 +129,14 @@ sits beside the speech it measures; and when playback stopped first, or
 the clock could not be read, when the utterance ends.
 For example:
 
-`12.3 ms for "Voice combo box English (Great Britain) collapsed Alt+v": 9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0.`
+`12.3 ms for "Voice combo box English (Great Britain) collapsed Alt+v": 9.5 ms to speech and 2.8 ms to sound, not counting 0.4 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0.`
 
 The total is everything from the key or the reader's observing the event
 to the audio engine taking the first sample, except time spent waiting
-behind earlier speech, which is reported separately. The stages, in
+behind earlier speech, which is reported separately. When no start of the
+utterance's synthesis was stamped, its wait is not known and stays in the
+time to sound, and the line says "counting a wait behind earlier speech of
+unknown length". The stages, in
 milliseconds:
 
 - Hook to Core: for a key, from the keyboard hook seeing it to Core taking
@@ -188,15 +192,27 @@ focus is part of the focus's own trace. For the synthesizer host's own split bet
 synthesis, set
 `RUST_LOG=warn,verbatim=debug,verbatim::synthesizers=trace`: the host then
 logs `host request` and `host audio` with each trace id.
+- `focus` prints Core's committed focus: its commit number and whether its
+  reader still runs, then the focus and each ancestor, nearest first, one a
+  line, each with the API Core read it through (`UIA`, `MSAA`, `IA2`, or
+  `window` for a plain window), its role and name, its window and the program
+  serving it; the focus also with its value.
+- `queue` prints Core's queue: one `pending:` line per entry, the front
+  first, with where its job waits; an `asked:` line with the request the
+  front awaits, whom it is asked of (the listener, an outpost by its
+  program, or an outpost not yet given one) and when Core stops waiting, or
+  that Core has no request of that number; and one `held:` line per reader
+  with the count of ids Core holds of it.
 - `dump-tree` asks for the accessibility tree of the window holding the
-  focus, walked from its top-level window, and prints one node per line
-  indented two spaces per depth level, with its role and name: "(no role)" or "(no name)" for one the
+  focus, walked from its top-level window as Core's navigation walks it,
+  each window through the API Core reads it with, and prints one node per
+  line indented two spaces per depth level, with that API (`UIA`, `MSAA` or
+  `IA2`), its role and name: "(no role)" or "(no name)" for one the
   application gave none of, and "(role unread: why)" or "(name unread:
-  why)" for one whose read failed, with the failure. The rewrite's Core asks the outpost of the
-  focus's program, in order behind that outpost's other requests, and
-  answers an error with no focus, or when the focus's program could not
-  be read; the old app dumped the main window of the application holding
-  attention. Each element's children are read in one call. Where each node is and whether it is off the
+  why)" for one whose read failed, with the failure. Core asks the outpost
+  of the focus's program, in order behind that outpost's other requests,
+  and with no focus, or when the focus's program could not be read, prints
+  why there is no tree and fails. Where each node is and whether it is off the
   screen are not read unless asked for with `--locations`, since for some
   elements, a top-level window's title bar and its buttons among them, UIA
   asks the application's UI thread for them (`WM_GETTITLEBARINFOEX`),
@@ -204,16 +220,14 @@ logs `host request` and `host audio` with each trace id.
   about 6 ms alone and seconds under load, while the application waits.
   Without the option a first line says they were not read, and no line
   shows a location; with it each line ends with `, at LEFT,TOP
-  WIDTHxHEIGHT`, or `, no location` for a node that reports none, and
-  `, off screen` for one that is. A trailing line notes when
-  the tree is incomplete: the outpost's depth or node-count cap cut the
-  walk short, or an element went away during it, leaving the part of the
-  tree under it unread.
-- `dump-recorder` asks Core to write its flight recorder's current contents
-  to disk (next to `verbatim.exe`, under a `dumps` folder, named
-  `flight-<UTC timestamp>.jsonl`) and prints the path it wrote to. Useful
-  for capturing a live session as a `verbatim-core` replay fixture without
-  waiting for a crash.
+  WIDTHxHEIGHT`, `, no location` for a node that reports none, or
+  `, location unread: why`, and `, off screen` for one that is. A trailing
+  line notes when the tree is incomplete: the walk reached its budget of
+  nodes, a node it had read already, or its depth limit of 64 levels.
+- `dump-recorder` asks Core to write its trace of inputs to disk and print
+  the path; it is refused until the roadmap's "The trace"
+  ([logging and tools](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/logging-tools.md))
+  rebuilds it.
 - `quit` asks Verbatim to exit cleanly through the control plane, prints
   "quitting", and waits for the connection's end, which comes once
   Verbatim has written everything it sent before the quit.

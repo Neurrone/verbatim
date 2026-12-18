@@ -5,16 +5,19 @@
 
 use verbatim_control::plane::{Answer, Broadcast, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
-    self, AncestryEntry, AskedRequest, CommittedFocus, EventPlace, FocusAncestry, FocusEntry,
-    HeldIds, OutpostState, PendingEntry, ReplyPayload, WaitsAt,
+    self, AncestryEntry, AskedOf, AskedRequest, CommittedFocus, DumpEnd, DumpedProperties,
+    FocusAncestry, FocusEntry, HeldIds, JobPlace, Location, OutpostState, PendingEntry,
+    QueueReport, ReplyPayload, TreeDump, TreeNotDumped, WaitsAt,
 };
 use verbatim_core_rewrite::{
-    Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
-    Outstanding, Reply, ReportedAncestry, ReportedEntry, Started, StartedPlace, Status,
+    Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, HarnessNumber, Idleness,
+    Outstanding, Peer, Reply, ReportedAncestry, ReportedEntry, Started, StartedPlace, Status,
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_windows_calls::api::MenuPosted;
+
+use crate::Steps;
 
 /// A request the plane forwarded, as Core's thread takes it; its reply
 /// token is no content of its hand-off ([`inbox::Control`]).
@@ -32,6 +35,7 @@ pub fn control_of(forwarded: Forwarded) -> std::io::Result<Control> {
     Ok(match forwarded {
         Forwarded::Status(reply) => Control::Read(Read::Status(reply)),
         Forwarded::DumpFocus(reply) => Control::Read(Read::Focus(reply)),
+        Forwarded::DumpQueue(reply) => Control::Read(Read::Queue(reply)),
         Forwarded::AwaitIdle {
             after,
             within,
@@ -48,17 +52,18 @@ pub fn control_of(forwarded: Forwarded) -> std::io::Result<Control> {
     })
 }
 
-/// Answers `read` from `status` and `focus`, which are read only for the
-/// request that names them.
-pub fn answer_read(
-    read: Read,
-    status: impl FnOnce() -> Status,
-    focus: impl FnOnce() -> FocusReport,
-) {
+/// Answers `read` from `reducer`'s records, read only for the request that
+/// names them.
+pub fn answer_read<S: Steps>(read: Read, reducer: &S) {
     match read {
-        Read::Status(reply) => reply.answer(Answer::Status(status_reply(&status()))),
+        Read::Status(reply) => reply.answer(Answer::Status(status_reply(&reducer.status()))),
         Read::Focus(reply) => {
-            reply.answer(Answer::Reply(ReplyPayload::Focus(focus_reply(&focus()))));
+            let focus = focus_reply(&reducer.focus_report());
+            reply.answer(Answer::Reply(ReplyPayload::Focus(focus)));
+        }
+        Read::Queue(reply) => {
+            let queue = queue_reply(&reducer.queue_report());
+            reply.answer(Answer::Reply(ReplyPayload::Queue(queue)));
         }
     }
 }
@@ -93,34 +98,97 @@ pub fn idle_reply(responder: Responder) -> Reply<Idleness> {
 #[must_use]
 pub fn dump_reply(responder: Responder) -> Reply<DumpAnswer> {
     Reply::new(move |answered: Answered<DumpAnswer>| match answered {
-        Answered::Given(Ok(dumped)) => responder.answer(Answer::Reply(ReplyPayload::DumpTree {
-            root: node_reply(dumped.root()),
-            truncated: dumped.truncated(),
-            locations: dumped.locations(),
-        })),
-        Answered::Given(Err(failed)) => responder.answer(Answer::Error(dump_failure(&failed))),
+        Answered::Given(given) => {
+            responder.answer(Answer::Reply(dump_payload(given)));
+        }
         // The responder's drop answers it abandoned.
         Answered::Abandoned => drop(responder),
     })
 }
 
-/// Why a tree dump failed, as its error says it.
-fn dump_failure(failed: &DumpFailed) -> String {
-    match failed {
-        DumpFailed::NoFocus => "no focus is committed".to_owned(),
-        DumpFailed::NoProgram => "the focus's window has no program Verbatim could read".to_owned(),
-        DumpFailed::NotRead(why) => format!("the focus's window was not walked: {why:?}"),
+/// A tree dump's answer, as the protocol says it.
+fn dump_payload(given: DumpAnswer) -> ReplyPayload {
+    match given {
+        Ok(dumped) => {
+            let verbatim_core_rewrite::Dumped { root, end } = dumped;
+            let end = match end {
+                verbatim_core_rewrite::DumpEnd::Whole => DumpEnd::Whole,
+                verbatim_core_rewrite::DumpEnd::Paused(why) => DumpEnd::Paused(why),
+                verbatim_core_rewrite::DumpEnd::Stopped(why) => DumpEnd::Stopped(why),
+            };
+            ReplyPayload::DumpTree(TreeDump {
+                root: node_reply(root),
+                end,
+            })
+        }
+        Err(failed) => ReplyPayload::TreeNotDumped(match failed {
+            DumpFailed::NoFocus => TreeNotDumped::NoFocus,
+            DumpFailed::NoProgram => TreeNotDumped::NoProgram,
+            DumpFailed::NotRead(why) => TreeNotDumped::NotRead(why),
+        }),
     }
 }
 
-fn node_reply(node: &DumpedNode) -> protocol::DumpedNode {
-    protocol::DumpedNode {
-        role: *node.role(),
-        name: node.name().clone(),
-        value: node.value().clone(),
-        states: *node.states(),
-        details: node.details().clone(),
-        children: node.children().iter().map(node_reply).collect(),
+fn node_reply(node: DumpedNode) -> protocol::DumpedNode {
+    let children = |children: Vec<DumpedNode>| children.into_iter().map(node_reply).collect();
+    match node {
+        DumpedNode::Uia {
+            properties,
+            cell,
+            table_counts,
+            children: under,
+        } => protocol::DumpedNode::Uia {
+            properties: properties_reply(properties),
+            cell,
+            table_counts,
+            children: children(under),
+        },
+        DumpedNode::Msaa {
+            properties,
+            children: under,
+        } => protocol::DumpedNode::Msaa {
+            properties: properties_reply(properties),
+            children: children(under),
+        },
+        DumpedNode::Ia2 {
+            properties,
+            children: under,
+        } => protocol::DumpedNode::Ia2 {
+            properties: properties_reply(properties),
+            children: children(under),
+        },
+    }
+}
+
+fn properties_reply(properties: verbatim_core_rewrite::DumpedProperties) -> DumpedProperties {
+    let verbatim_core_rewrite::DumpedProperties {
+        role,
+        name,
+        value,
+        states,
+        description,
+        keyboard_shortcut,
+        position_in_set,
+        set_size,
+        level,
+        class_name,
+        location,
+    } = properties;
+    DumpedProperties {
+        role,
+        name,
+        value,
+        states,
+        description,
+        keyboard_shortcut,
+        position_in_set,
+        set_size,
+        level,
+        class_name,
+        location: match location {
+            verbatim_core_rewrite::Location::NotAsked => Location::NotAsked,
+            verbatim_core_rewrite::Location::Read(read) => Location::Read(read),
+        },
     }
 }
 
@@ -165,22 +233,25 @@ fn outstanding_reply(outstanding: &Outstanding) -> protocol::Outstanding {
 
 /// The frame that tells event subscribers an entry started.
 #[must_use]
-pub fn event_frame(started: &Started) -> Broadcast {
+pub fn job_frame(started: &Started) -> Broadcast {
     let place = match started.place() {
-        StartedPlace::Window { program, window } => EventPlace::Window { program, window },
-        StartedPlace::Program(program) => EventPlace::Program(program),
-        StartedPlace::WindowUnread { program, why } => EventPlace::WindowUnread { program, why },
-        StartedPlace::Nowhere => EventPlace::Nowhere,
+        StartedPlace::Window { program, window } => JobPlace::Window {
+            served_by: program,
+            window,
+        },
+        StartedPlace::Program(program) => JobPlace::Program(program),
+        StartedPlace::WindowUnread { program, why } => JobPlace::WindowUnread { program, why },
+        StartedPlace::Nowhere => JobPlace::Nowhere,
     };
     let event = started.event().map(|kind| kind.entry().name.to_owned());
     let job = started.job().to_owned();
-    Broadcast::event(started.trace(), started.at(), job, event, place)
+    Broadcast::job_started(started.trace(), started.at(), job, event, place)
 }
 
 /// `DumpFocus`'s reply, in the protocol's shape.
 #[must_use]
-pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
-    let focus = match report.focus() {
+pub fn focus_reply(focus: &Committed) -> CommittedFocus {
+    match focus {
         Committed::None => CommittedFocus::None,
         Committed::Live(commit, ancestry) => CommittedFocus::Live {
             commit: *commit,
@@ -190,7 +261,12 @@ pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
             commit: *commit,
             ancestry: ancestry_reply(ancestry),
         },
-    };
+    }
+}
+
+/// `DumpQueue`'s reply, in the protocol's shape.
+#[must_use]
+pub fn queue_reply(report: &verbatim_core_rewrite::QueueReport) -> QueueReport {
     let pending = report.pending().iter().map(|(job, waits)| PendingEntry {
         job: (*job).to_owned(),
         waits: waits.as_ref().map(|point| WaitsAt {
@@ -199,17 +275,25 @@ pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
             column: point.at().column(),
         }),
     });
-    let asked = report.asked().map(|asked| AskedRequest {
-        number: asked.number(),
-        program: asked.program(),
-        due: asked.due(),
+    let asked = report.asked().map(|asked| match asked {
+        verbatim_core_rewrite::AskedRequest::Out { number, of, due } => AskedRequest::Out {
+            number,
+            of: match of {
+                Peer::Listener => AskedOf::Listener,
+                Peer::Outpost(run) => AskedOf::Outpost(run),
+                Peer::UnassignedOutpost => AskedOf::UnassignedOutpost,
+            },
+            due,
+        },
+        verbatim_core_rewrite::AskedRequest::NotFound { number } => {
+            AskedRequest::NotFound { number }
+        }
     });
     let held = report.held().iter().map(|(reader, ids)| HeldIds {
         reader: *reader,
         ids: ids.clone(),
     });
-    protocol::FocusReport {
-        focus,
+    QueueReport {
         pending: pending.collect(),
         asked,
         held: held.collect(),
@@ -229,6 +313,7 @@ fn ancestry_reply(ancestry: &ReportedAncestry) -> FocusAncestry {
 fn entry_reply(entry: &ReportedEntry) -> AncestryEntry {
     let window = entry.window();
     AncestryEntry {
+        api: entry.api(),
         role: *entry.role(),
         name: entry.name().clone(),
         states: *entry.states(),
@@ -243,17 +328,21 @@ mod tests {
     use verbatim_control::plane::Forwarded;
     use verbatim_control::protocol;
     use verbatim_control::protocol::{
-        AncestryEntry, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
-        PendingEntry, WaitsAt,
+        AncestryEntry, AskedOf, AskedRequest, CommittedFocus, DumpEnd, DumpedProperties,
+        FocusAncestry, FocusEntry, HeldIds, Location, PendingEntry, ReplyPayload, TreeDump,
+        TreeNotDumped, WaitsAt,
     };
-    use verbatim_core_rewrite::{Committed, FocusReport, Outstanding, ReportedAncestry};
-    use verbatim_model::{Pid, Role, State, StateSet, WindowHandle};
+    use verbatim_core_rewrite::{
+        Committed, DumpFailed, Dumped, Outstanding, Peer, QueueReport, ReportedAncestry,
+    };
+    use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+    use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
     use verbatim_protocol::peer::{
-        AppFailure, AppName, Id, Keeper, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
-        ServedBy, Time,
+        AppFailure, AppName, Id, Keeper, NodeApi, NotRead, PeerGeneration, ProcessKey, ProcessRun,
+        RequestNumber, ServedBy, StepFailed, Time, Unanswered,
     };
 
-    use super::{Control, focus_reply, outstanding_reply};
+    use super::{Control, dump_payload, focus_reply, outstanding_reply, queue_reply};
 
     /// The plane's failure is the one forwarded item that ends Core; each
     /// request keeps what it carries.
@@ -284,11 +373,13 @@ mod tests {
             }
         );
     }
+
     /// [`ReportedAncestry::fixture`] in the protocol's shape.
     fn ancestry() -> FocusAncestry {
         FocusAncestry {
             focus: FocusEntry {
                 entry: AncestryEntry {
+                    api: NodeApi::Uia,
                     role: Ok(Some(Role::Button)),
                     name: Ok(Some("the focus's name".to_owned())),
                     states: Ok(Some(StateSet::new().with(State::Focused))),
@@ -303,6 +394,7 @@ mod tests {
             },
             ancestors: vec![
                 AncestryEntry {
+                    api: NodeApi::Msaa,
                     role: Ok(Some(Role::Pane)),
                     name: Ok(Some("the parent's name".to_owned())),
                     states: Ok(Some(StateSet::new().with(State::Focusable))),
@@ -311,6 +403,7 @@ mod tests {
                     app: AppName::of("the parent's app"),
                 },
                 AncestryEntry {
+                    api: NodeApi::Window,
                     role: Err(AppFailure::TimedOut),
                     name: Err(AppFailure::Unreadable),
                     states: Ok(None),
@@ -322,13 +415,11 @@ mod tests {
         }
     }
 
-    /// Every field of Core's focus report reaches its own field of the
-    /// reply, whichever way the focus is committed: each is set, and each to
-    /// a value no other has.
+    /// Every field of Core's committed focus reaches its own field of the
+    /// reply, its API among them, whichever way the focus is committed: each
+    /// is set, and each to a value no other has.
     #[test]
     fn the_focus_report_is_written_field_for_field() {
-        let number = |number| RequestNumber(std::num::NonZeroU64::new(number).expect("not 0"));
-        let id = |number| Id::mint(Keeper::Root, number);
         for (committed, focus) in [
             (Committed::None, CommittedFocus::None),
             (
@@ -346,17 +437,66 @@ mod tests {
                 },
             ),
         ] {
+            assert_eq!(focus_reply(&committed), focus);
+        }
+    }
+
+    /// Every field of Core's queue report reaches its own field of the
+    /// reply, whichever reader its front's request is asked of, or none:
+    /// each is set, and each to a value no other has.
+    #[test]
+    fn the_queue_report_is_written_field_for_field() {
+        let number = |number| RequestNumber(std::num::NonZeroU64::new(number).expect("not 0"));
+        let id = |number| Id::mint(Keeper::Root, number);
+        let run = ProcessRun {
+            pid: Pid::of::<32>(),
+            created: 34,
+        };
+        let out = |of| verbatim_core_rewrite::AskedRequest::Out {
+            number: number(31),
+            of,
+            due: Some(Time(33)),
+        };
+        let asked_out = |of| AskedRequest::Out {
+            number: number(31),
+            of,
+            due: Some(Time(33)),
+        };
+        for (asked, reply) in [
+            (Some(out(Peer::Listener)), Some(asked_out(AskedOf::Listener))),
+            (Some(out(Peer::Outpost(run))), Some(asked_out(AskedOf::Outpost(run)))),
+            (
+                Some(out(Peer::UnassignedOutpost)),
+                Some(asked_out(AskedOf::UnassignedOutpost)),
+            ),
+            (
+                Some(verbatim_core_rewrite::AskedRequest::Out {
+                    number: number(31),
+                    of: Peer::Listener,
+                    due: None,
+                }),
+                Some(AskedRequest::Out {
+                    number: number(31),
+                    of: AskedOf::Listener,
+                    due: None,
+                }),
+            ),
+            (
+                Some(verbatim_core_rewrite::AskedRequest::NotFound { number: number(31) }),
+                Some(AskedRequest::NotFound { number: number(31) }),
+            ),
+            (None, None),
+        ] {
             let held = vec![
                 (PeerGeneration(number(35)), vec![id(36), id(37)]),
                 (PeerGeneration(number(39)), vec![id(40)]),
             ];
-            let report = FocusReport::fixture(committed, held);
+            let report = QueueReport::fixture(asked, held);
             let waits = report.pending()[0].1.expect("the front waits").at();
             assert_ne!(waits.line(), waits.column(), "a swap would show");
             assert_eq!(
-                focus_reply(&report),
-                protocol::FocusReport {
-                    focus,
+                queue_reply(&report),
+                protocol::QueueReport {
                     pending: vec![
                         PendingEntry {
                             job: "the front".to_owned(),
@@ -371,11 +511,7 @@ mod tests {
                             waits: None,
                         },
                     ],
-                    asked: Some(AskedRequest {
-                        number: number(31),
-                        program: Some(Pid::of::<32>()),
-                        due: Some(Time(33)),
-                    }),
+                    asked: reply,
                     held: vec![
                         HeldIds {
                             reader: PeerGeneration(number(35)),
@@ -388,6 +524,150 @@ mod tests {
                     ],
                 }
             );
+        }
+    }
+
+    /// Core's dumped properties, each set to a value no other has, its
+    /// location `location`.
+    fn read_properties(
+        location: verbatim_core_rewrite::Location,
+    ) -> verbatim_core_rewrite::DumpedProperties {
+        verbatim_core_rewrite::DumpedProperties {
+            role: Ok(Some(Role::Button)),
+            name: Err(AppFailure::TimedOut),
+            value: Ok(Some("value".to_owned())),
+            states: Ok(Some(StateSet::new().with(State::Focused))),
+            description: Ok(Some("description".to_owned())),
+            keyboard_shortcut: Ok(Some("shortcut".to_owned())),
+            position_in_set: Ok(Some(1)),
+            set_size: Ok(Some(2)),
+            level: Ok(Some(3)),
+            class_name: Err(AppFailure::Unreadable),
+            location,
+        }
+    }
+
+    /// The same, in the protocol's shape.
+    fn sent_properties(location: Location) -> DumpedProperties {
+        DumpedProperties {
+            role: Ok(Some(Role::Button)),
+            name: Err(AppFailure::TimedOut),
+            value: Ok(Some("value".to_owned())),
+            states: Ok(Some(StateSet::new().with(State::Focused))),
+            description: Ok(Some("description".to_owned())),
+            keyboard_shortcut: Ok(Some("shortcut".to_owned())),
+            position_in_set: Ok(Some(1)),
+            set_size: Ok(Some(2)),
+            level: Ok(Some(3)),
+            class_name: Err(AppFailure::Unreadable),
+            location,
+        }
+    }
+
+    /// Every field of a dumped tree reaches its own field of the reply: each
+    /// node by its API with its children, each location as read or not
+    /// asked, and each end of the walk; each failure is a typed reply.
+    #[test]
+    fn a_tree_dump_is_written_field_for_field() {
+        use verbatim_core_rewrite::DumpedNode as Core;
+        let rect = Rect {
+            left: 4,
+            top: 5,
+            width: 6,
+            height: 7,
+        };
+        let core_tree = Core::Uia {
+            properties: read_properties(verbatim_core_rewrite::Location::Read(Ok(Some(rect)))),
+            cell: Ok(Some(CellPosition {
+                row: 8,
+                column: 9,
+                table: None,
+            })),
+            table_counts: Err(AppFailure::TimedOut),
+            children: vec![
+                Core::Msaa {
+                    properties: read_properties(verbatim_core_rewrite::Location::NotAsked),
+                    children: vec![Core::Ia2 {
+                        properties: read_properties(verbatim_core_rewrite::Location::Read(Ok(
+                            None,
+                        ))),
+                        children: Vec::new(),
+                    }],
+                },
+                Core::Uia {
+                    properties: read_properties(verbatim_core_rewrite::Location::Read(Err(
+                        AppFailure::Unreadable,
+                    ))),
+                    cell: Ok(None),
+                    table_counts: Ok(Some(TableCounts {
+                        rows: 10,
+                        columns: 11,
+                    })),
+                    children: Vec::new(),
+                },
+            ],
+        };
+        let sent_tree = protocol::DumpedNode::Uia {
+            properties: sent_properties(Location::Read(Ok(Some(rect)))),
+            cell: Ok(Some(CellPosition {
+                row: 8,
+                column: 9,
+                table: None,
+            })),
+            table_counts: Err(AppFailure::TimedOut),
+            children: vec![
+                protocol::DumpedNode::Msaa {
+                    properties: sent_properties(Location::NotAsked),
+                    children: vec![protocol::DumpedNode::Ia2 {
+                        properties: sent_properties(Location::Read(Ok(None))),
+                        children: Vec::new(),
+                    }],
+                },
+                protocol::DumpedNode::Uia {
+                    properties: sent_properties(Location::Read(Err(AppFailure::Unreadable))),
+                    cell: Ok(None),
+                    table_counts: Ok(Some(TableCounts {
+                        rows: 10,
+                        columns: 11,
+                    })),
+                    children: Vec::new(),
+                },
+            ],
+        };
+        for (core_end, end) in [
+            (verbatim_core_rewrite::DumpEnd::Whole, DumpEnd::Whole),
+            (
+                verbatim_core_rewrite::DumpEnd::Paused(PauseWhy::Budget),
+                DumpEnd::Paused(PauseWhy::Budget),
+            ),
+            (
+                verbatim_core_rewrite::DumpEnd::Stopped(StopWhy::Repeated),
+                DumpEnd::Stopped(StopWhy::Repeated),
+            ),
+        ] {
+            let dumped = Dumped {
+                root: core_tree.clone(),
+                end: core_end,
+            };
+            assert_eq!(
+                dump_payload(Ok(dumped)),
+                ReplyPayload::DumpTree(TreeDump {
+                    root: sent_tree.clone(),
+                    end,
+                })
+            );
+        }
+        let not_read = NotRead::Step(StepFailed::NotThere);
+        for (failed, sent) in [
+            (DumpFailed::NoFocus, TreeNotDumped::NoFocus),
+            (DumpFailed::NoProgram, TreeNotDumped::NoProgram),
+            (DumpFailed::NotRead(not_read), TreeNotDumped::NotRead(not_read)),
+            (
+                DumpFailed::NotRead(NotRead::Unanswered(Unanswered::NotResponding)),
+                TreeNotDumped::NotRead(NotRead::Unanswered(Unanswered::NotResponding)),
+            ),
+        ] {
+            assert_eq!(dump_payload(Err(failed)), ReplyPayload::TreeNotDumped(sent));
         }
     }
 }

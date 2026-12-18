@@ -266,7 +266,7 @@ The table holds seventeen event-side stages, three of them version 6's (hook to 
 
 One line per trace, for its first utterance, written by `latency!` at `input_output`, since it holds the text spoken, when the device's clock passes the first frame, or, with no clock, when the device takes it, or when the utterance ends first, as today (inspect.md). Its grammar is the old builds':
 
-`12.3 ms for "Voice combo box": 9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0. From the last key to speech 9.5, a key that typed nothing.` with `[listener-1.1:17]`, its trace, before it.
+`12.3 ms for "Voice combo box": 9.5 ms to speech and 2.8 ms to sound, not counting 0.4 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0. From the last key to speech 9.5, a key that typed nothing.` with `[listener-1.1:17]`, its trace, before it.
 
 - A count is in parentheses with no comma, "(n calls)" or "(n asks)", so a stage list splits at ", ".
 - The rules kept: time waiting behind earlier speech is reported and not counted; a stage the announcement did not pass is left out; one line per trace, for its first utterance said; the last-key sentence, measured whatever trace the speech came on.

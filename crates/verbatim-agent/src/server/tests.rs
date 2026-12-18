@@ -376,8 +376,8 @@ fn tunnel_reaches_a_real_control_plane() {
         } => assert_eq!(status.pid, Pid::of::<4242>()),
         other @ (ControlFrame::Reply { .. }
         | ControlFrame::Error { .. }
-        | ControlFrame::Event { .. }
-        | ControlFrame::Speech { .. }
+        | ControlFrame::JobStarted { .. }
+        | ControlFrame::SpeechQueued { .. }
         | ControlFrame::SpeechStarted { .. }
         | ControlFrame::SpeechEnded { .. }
         | ControlFrame::OutpostEnded { .. }

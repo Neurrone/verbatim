@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use serde::{Deserialize, Serialize};
 
 use super::ids::{NamesIds, SeenRef};
-use super::reference::{CoreRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, UiaNode};
+use super::reference::{CoreRef, MsaaNodeRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, UiaNode};
 use super::subject::{Ability as _, Can, Slot};
 use verbatim_model::property::{PropertyApis, PropertyId};
 
@@ -198,8 +198,8 @@ impl fmt::Display for NotOfApi {
 impl std::error::Error for NotOfApi {}
 
 /// Which API reads a node, by its reference's variant: what a read set asks
-/// of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// of it, and what a report of the node says it was read through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NodeApi {
     /// A UI Automation element.
     Uia,
@@ -220,6 +220,17 @@ impl NodeApi {
             ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(_)) => Self::Msaa,
             ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(_)) => Self::Ia2,
             ReaderNodeRef::Window(_) => Self::Window,
+        }
+    }
+
+    /// The API of the node Core holds as `node`.
+    #[must_use]
+    pub const fn of_held(node: &NodeRef) -> Self {
+        match node {
+            NodeRef::Uia(_) => Self::Uia,
+            NodeRef::Msaa(MsaaNodeRef::Plain(_)) => Self::Msaa,
+            NodeRef::Msaa(MsaaNodeRef::Ia2(_)) => Self::Ia2,
+            NodeRef::Window(_) => Self::Window,
         }
     }
 }

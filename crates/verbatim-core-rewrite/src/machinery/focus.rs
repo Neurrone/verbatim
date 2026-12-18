@@ -33,7 +33,7 @@ use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
     CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token,
 };
-use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
+use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, NotRead, Unanswered};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
 
@@ -89,12 +89,31 @@ enum NodeFound {
     ReaderEnded,
 }
 
+/// A node as a step answered it, or its API alone, as the listener's
+/// answers have it: what tells the API a control was read through.
+trait OfApi {
+    fn api(&self) -> NodeApi;
+}
+
+impl OfApi for NodeRef {
+    fn api(&self) -> NodeApi {
+        NodeApi::of_held(self)
+    }
+}
+
+impl OfApi for NodeApi {
+    fn api(&self) -> NodeApi {
+        *self
+    }
+}
+
 impl Unnamed {
     /// What is kept of `found`, by its place, and what its behaviours are
     /// chosen from.
-    fn of<S: AncestryRead, N>(found: Found<S, N>) -> Self {
+    fn of<S: AncestryRead, N: OfApi>(found: Found<S, N>) -> Self {
         let (read, placed, class) = found.read.split(found.identity.as_ref());
         Self {
+            api: found.node.api(),
             identity: found.identity,
             window: found.window,
             read,
@@ -106,6 +125,8 @@ impl Unnamed {
 
 /// A control of the ancestry as read, before the commit names its program.
 struct Unnamed {
+    /// The API it was read through.
+    api: NodeApi,
     identity: Option<Identity>,
     window: NodeWindow,
     read: FocusRead,
@@ -367,6 +388,7 @@ fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
     // names none.
     let app = AppName::NotRead;
     let unnamed = Unnamed {
+        api: NodeApi::Uia,
         identity: None,
         window,
         read,

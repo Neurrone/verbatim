@@ -1,0 +1,480 @@
+//! The control plane's tree dump: the committed focus's top-level window,
+//! walked as Core's navigation walks, each node by the API it was read
+//! through (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The
+//! harness").
+
+use std::sync::mpsc::{Receiver, channel};
+
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{HANDLING_DEADLINE, Rect, Role, WindowHandle};
+use verbatim_protocol::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::walk_answers::{
+    PauseWhy, PausedTree, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode,
+};
+use verbatim_protocol::peer::{
+    AppFailure, NodeApi, NodeWindow, NotRead, Outcome, PropertyRead, PropertyReads, ReaderMsaaNodeRef,
+    ReaderNodeRef, ServedBy, StepFailed, Unanswered, fixtures,
+};
+
+use super::inputs::{NodeRead, answers, has, identified};
+use super::rig::{Did, Rig};
+use super::APP;
+use crate::machinery::dump::{DumpRead, DumpReadAt};
+use crate::{
+    Answered, ControlInput, DumpAnswer, DumpEnd, DumpFailed, DumpedNode, DumpedProperties, Dumped,
+    Input, Location, Reply,
+};
+
+/// A tree dump, and where its answer arrives.
+fn dump_tree(locations: bool) -> (Input, Receiver<Answered<DumpAnswer>>) {
+    let (answers, answered) = channel();
+    let reply = Reply::new(move |answer| {
+        let _ = answers.send(answer);
+    });
+    let input = Input::Control(ControlInput::DumpTree { locations, reply });
+    (input, answered)
+}
+
+/// Commits a focus in `window`, read through UI Automation, with no node
+/// held.
+fn focus_in(rig: &mut Rig, window: NodeWindow) {
+    let commit = move |core: &mut crate::Core| core.commit_focus_fixture(None, window);
+    rig.change(commit).nothing();
+}
+
+/// A rig whose focus is in the application's window 3, under its top-level
+/// window 2.
+fn focused() -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    let mut window = fixtures::window(3);
+    window.top_level = WindowHandle::of::<2>();
+    focus_in(&mut rig, window);
+    rig
+}
+
+/// The application's dump node `number`, named after it, a button.
+fn named(number: u64) -> PropertyReads {
+    answers::<DumpRead>([
+        has(PropertyId::Name, PropertyValue::Text(format!("n{number}"))),
+        has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+    ])
+}
+
+/// UI Automation element `number` of window 1, read as `values`.
+fn element(number: u64, values: PropertyReads) -> NodeRead {
+    identified(number, 1, values)
+}
+
+/// MSAA object `number` of window 1, plain or an `IAccessible2` one, read
+/// as `values`: those of them MSAA reads.
+fn object(number: u64, ia2: bool, values: PropertyReads) -> NodeRead {
+    let mut read = fixtures::msaa_read(number, 1, values);
+    if ia2 {
+        read.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(fixtures::sent(number, 1)));
+    }
+    fixtures::as_answered(read)
+}
+
+/// A dump's answer: the window's node, read as `root`, and the walk of
+/// `nodes`, each under the node at its parent's place, which ended at
+/// `end`.
+fn descended(
+    root: NodeRead,
+    nodes: Vec<(NodeRead, Option<u32>)>,
+    end: ReaderTreeEnd<PausedTree>,
+) -> Outcome<Results> {
+    let nodes = nodes
+        .into_iter()
+        .map(|(node, parent)| TreeNode { node, parent })
+        .collect();
+    super::inputs::answered([
+        StepOutcome::Done(Done::Read(root)),
+        StepOutcome::Done(Done::Subtree(SubtreeAnswer::Tree(ReaderTreeAnswer {
+            nodes,
+            probes: Vec::new(),
+            end,
+        }))),
+    ])
+}
+
+/// The one answer given so far to a dump.
+#[track_caller]
+fn given(replies: &Receiver<Answered<DumpAnswer>>) -> DumpAnswer {
+    let Ok(Answered::Given(given)) = replies.try_recv() else {
+        panic!("answered");
+    };
+    assert!(replies.try_recv().is_err(), "answered once");
+    given
+}
+
+/// The one answer given so far to a dump, which the step `did` gives alone.
+#[track_caller]
+fn answered(replies: &Receiver<Answered<DumpAnswer>>, did: &Did) -> DumpAnswer {
+    let given = given(replies);
+    assert_eq!(*did, [format!("answer {given:?}")]);
+    given
+}
+
+/// The properties [`named`] reads, `number`'s, at `location`.
+fn properties(number: u64, location: Location) -> DumpedProperties {
+    DumpedProperties {
+        role: Ok(Some(Role::Button)),
+        name: Ok(Some(format!("n{number}"))),
+        value: Ok(None),
+        states: Ok(None),
+        description: Ok(None),
+        keyboard_shortcut: Ok(None),
+        position_in_set: Ok(None),
+        set_size: Ok(None),
+        level: Ok(None),
+        class_name: Ok(None),
+        location,
+    }
+}
+
+/// The UI Automation element [`named`] `number` gives, with `children`, its
+/// location not asked.
+fn uia(number: u64, children: Vec<DumpedNode>) -> DumpedNode {
+    DumpedNode::Uia {
+        properties: properties(number, Location::NotAsked),
+        cell: Ok(None),
+        table_counts: Ok(None),
+        children,
+    }
+}
+
+/// A tree dump asks the outpost of the focus's program for the focus's
+/// top-level window, through the API Core read the focus with, here UI
+/// Automation, and one part of a walk down from it by NVDA's children to the
+/// dump's depth; its tree is answered at once, children under their
+/// parents, each location not asked, the walk whole, and its ids are in no
+/// later held view.
+#[test]
+fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
+    let mut rig = focused();
+    let (input, replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    assert_eq!(
+        rig.descended.as_deref(),
+        Some(
+            "Raw { start: UiaWindow(WindowHandle(2)), enter: None, levels: DepthAndPause { depth: Some(Depth(64)), pause: None }, order: Depth, reads: NodeReads { always: ReadSet { common: [Name, Role, Value, States, Description, KeyboardShortcut, PositionInSet, SetSize, Level, ClassName], uia: [Cell, TableCounts, RuntimeId], msaa: [MsaaAddress], ia2: [] }, when: [] }, budget: Budget(4096) }"
+        )
+    );
+    let tree = descended(
+        element(1, named(1)),
+        vec![
+            (element(2, named(2)), None),
+            (element(3, named(3)), Some(0)),
+            (element(4, named(4)), Some(0)),
+            (element(5, named(5)), None),
+        ],
+        ReaderTreeEnd::Done,
+    );
+    let did = rig.answer(APP, tree);
+    let root = uia(
+        1,
+        vec![
+            uia(2, vec![uia(3, Vec::new()), uia(4, Vec::new())]),
+            uia(5, Vec::new()),
+        ],
+    );
+    assert_eq!(
+        answered(&replies, &did),
+        Ok(Dumped {
+            root,
+            end: DumpEnd::Whole
+        })
+    );
+    assert_eq!(rig.kept(APP), []);
+}
+
+/// A dump with locations reads each node's location with its other
+/// values: here a root with one child, the walk paused at its budget and
+/// let go.
+#[test]
+fn a_tree_dump_with_locations_gives_each_nodes_location() {
+    let mut rig = focused();
+    let (input, replies) = dump_tree(true);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let rect = |left| Rect {
+        left,
+        top: 20,
+        width: 30,
+        height: 40,
+    };
+    let node = |number: u64, left| {
+        answers::<DumpReadAt>([
+            has(PropertyId::Name, PropertyValue::Text(format!("n{number}"))),
+            has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+            has(PropertyId::Rect, PropertyValue::Rect(rect(left))),
+        ])
+    };
+    let cut = ReaderTreeEnd::Paused {
+        why: PauseWhy::Budget,
+        walk: fixtures::sent(900, 1),
+    };
+    let tree = descended(element(1, node(1, 10)), vec![(element(2, node(2, 11)), None)], cut);
+    let did = rig.answer(APP, tree);
+    let at = |number, left| DumpedNode::Uia {
+        properties: properties(number, Location::Read(Ok(Some(rect(left))))),
+        cell: Ok(None),
+        table_counts: Ok(None),
+        children: Vec::new(),
+    };
+    let DumpedNode::Uia { properties, cell, table_counts, .. } = at(1, 10) else {
+        unreachable!("an element");
+    };
+    let root = DumpedNode::Uia {
+        properties,
+        cell,
+        table_counts,
+        children: vec![at(2, 11)],
+    };
+    assert_eq!(
+        answered(&replies, &did),
+        Ok(Dumped {
+            root,
+            end: DumpEnd::Paused(PauseWhy::Budget)
+        })
+    );
+}
+
+/// A dumped node keeps each failed read apart from an empty one, its
+/// details' as its name's: its name's read and its position's timed out,
+/// its level's failed, where speech would empty them all.
+#[test]
+fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
+    let mut rig = focused();
+    let (input, replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let failed = |id, why| PropertyRead {
+        id,
+        value: Err(why),
+    };
+    let values = answers::<DumpRead>([
+        failed(PropertyId::Name, AppFailure::TimedOut),
+        failed(PropertyId::PositionInSet, AppFailure::TimedOut),
+        failed(PropertyId::Level, AppFailure::Unreadable),
+        failed(PropertyId::TableCounts, AppFailure::TimedOut),
+        has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+    ]);
+    let did = rig.answer(APP, descended(element(1, values), Vec::new(), ReaderTreeEnd::Done));
+    let root = DumpedNode::Uia {
+        properties: DumpedProperties {
+            name: Err(AppFailure::TimedOut),
+            position_in_set: Err(AppFailure::TimedOut),
+            level: Err(AppFailure::Unreadable),
+            ..properties(1, Location::NotAsked)
+        },
+        cell: Ok(None),
+        table_counts: Err(AppFailure::TimedOut),
+        children: Vec::new(),
+    };
+    assert_eq!(
+        answered(&replies, &did),
+        Ok(Dumped {
+            root,
+            end: DumpEnd::Whole
+        })
+    );
+}
+
+/// A node of a window Core reads through MSAA is dumped as an MSAA object,
+/// plain or `IAccessible2`, with only MSAA's reads, under a UI Automation
+/// element: the dump shows which API read each part.
+#[test]
+fn a_tree_dump_gives_each_node_by_its_api() {
+    let mut rig = focused();
+    let (input, replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let tree = descended(
+        element(1, named(1)),
+        vec![
+            (object(2, false, named(2)), None),
+            (object(3, true, named(3)), Some(0)),
+        ],
+        ReaderTreeEnd::Done,
+    );
+    let did = rig.answer(APP, tree);
+    let ia2 = DumpedNode::Ia2 {
+        properties: properties(3, Location::NotAsked),
+        children: Vec::new(),
+    };
+    let msaa = DumpedNode::Msaa {
+        properties: properties(2, Location::NotAsked),
+        children: vec![ia2],
+    };
+    assert_eq!(
+        answered(&replies, &did),
+        Ok(Dumped {
+            root: uia(1, vec![msaa]),
+            end: DumpEnd::Whole
+        })
+    );
+}
+
+/// A focus Core read through MSAA is reported so, and its top-level window
+/// is walked from its MSAA object.
+#[test]
+fn a_tree_dump_walks_an_msaa_focus_window_through_msaa() {
+    let mut rig = Rig::listening_with(&[APP]);
+    super::drain::msaa_focus_committed(&mut rig);
+    let crate::Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
+        panic!("a live focus");
+    };
+    assert_eq!(ancestry.focus().entry().api(), NodeApi::Msaa);
+    let (input, replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let descended_from = rig.descended.as_deref().expect("a walk");
+    assert!(
+        descended_from.starts_with("Raw { start: MsaaWindow(WindowHandle(9)), "),
+        "{descended_from}"
+    );
+    let did = rig.answer(
+        APP,
+        descended(object(1, false, named(1)), Vec::new(), ReaderTreeEnd::Done),
+    );
+    assert_eq!(
+        answered(&replies, &did),
+        Ok(Dumped {
+            root: DumpedNode::Msaa {
+                properties: properties(1, Location::NotAsked),
+                children: Vec::new(),
+            },
+            end: DumpEnd::Whole
+        })
+    );
+}
+
+/// A walk that stopped whole before the tree's end says why: at a node it
+/// had reached, or one too deep.
+#[test]
+fn a_walk_stopped_before_the_trees_end_says_why() {
+    let mut rig = focused();
+    for why in [StopWhy::Repeated, StopWhy::TooDeep] {
+        let (input, replies) = dump_tree(false);
+        assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+        let tree = descended(element(1, named(1)), Vec::new(), ReaderTreeEnd::Stopped(why));
+        let did = rig.answer(APP, tree);
+        assert_eq!(
+            answered(&replies, &did),
+            Ok(Dumped {
+                root: uia(1, Vec::new()),
+                end: DumpEnd::Stopped(why)
+            })
+        );
+    }
+}
+
+/// Each failed ending of a tree dump gives its exact answer: no focus; a
+/// focus whose program Core could not read; a step refused; the whole
+/// request refused, a broken protocol; gone; not responding; a tree whose
+/// parent is not in it; a plain window in a walk; no answer by its due; and
+/// its outpost's end.
+#[test]
+fn each_failed_ending_of_a_tree_dump_gives_its_answer() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let (input, replies) = dump_tree(false);
+    let did = rig.step(input);
+    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoFocus));
+    let mut unread = fixtures::window(1);
+    unread.process = ServedBy::Unreadable;
+    focus_in(&mut rig, unread);
+    let (input, replies) = dump_tree(false);
+    let did = rig.step(input);
+    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoProgram));
+    // A plain focus, the desktop's or a ghost's, has no program to ask
+    // (`docs/design/live-focus.md`, section 8.5).
+    let mut plain = fixtures::window(1);
+    plain.process = ServedBy::Plain;
+    focus_in(&mut rig, plain);
+    let (input, replies) = dump_tree(false);
+    let did = rig.step(input);
+    assert_eq!(answered(&replies, &did), Err(DumpFailed::NoProgram));
+    focus_in(&mut rig, fixtures::window(1));
+    let refused = StepOutcome::Refused(StepRefusal::Unsupported);
+    let not_read = |why| Err(DumpFailed::NotRead(why));
+    let malformed = not_read(NotRead::Unanswered(Unanswered::Malformed));
+    let mut plain_window = element(2, named(2));
+    plain_window.node = ReaderNodeRef::Window(fixtures::sent(2, 1));
+    let endings = [
+        (
+            super::inputs::answered([refused, StepOutcome::NotThere(Missing::Object)]),
+            not_read(NotRead::Step(StepFailed::Refused(StepRefusal::Unsupported))),
+        ),
+        // A whole request refused broke the protocol, a defect.
+        (Outcome::Refused, malformed.clone()),
+        (
+            Outcome::NotThere,
+            not_read(NotRead::Unanswered(Unanswered::NotThere)),
+        ),
+        (
+            Outcome::NotResponding,
+            not_read(NotRead::Unanswered(Unanswered::NotResponding)),
+        ),
+        (
+            descended(
+                element(1, named(1)),
+                vec![(element(2, named(2)), Some(5))],
+                ReaderTreeEnd::Done,
+            ),
+            malformed.clone(),
+        ),
+        (
+            super::inputs::answered([
+                StepOutcome::Done(Done::Read(element(1, named(1)))),
+                StepOutcome::NotThere(Missing::Object),
+            ]),
+            not_read(NotRead::Step(StepFailed::NotThere)),
+        ),
+        // No walk answers a plain window: one is malformed.
+        (
+            descended(
+                element(1, named(1)),
+                vec![(fixtures::as_answered(plain_window), None)],
+                ReaderTreeEnd::Done,
+            ),
+            malformed,
+        ),
+    ];
+    for (outcome, answer) in endings {
+        let (input, replies) = dump_tree(false);
+        assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+        let did = rig.answer(APP, outcome);
+        assert_eq!(answered(&replies, &did), answer);
+    }
+    // Unanswered by its due, it is withdrawn.
+    let (input, replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let did = rig.pass(HANDLING_DEADLINE);
+    let withdrawn = given(&replies);
+    assert_eq!(
+        did,
+        [format!("answer {withdrawn:?}"), "cancel 40 Withdrawn".to_owned()]
+    );
+    assert_eq!(withdrawn, not_read(NotRead::Unanswered(Unanswered::NotResponding)));
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    let (input, replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let did = rig.step(Input::PipeEnded(outpost));
+    let ended = given(&replies);
+    assert_eq!(did, ["close gone".to_owned(), format!("answer {ended:?}")]);
+    assert_eq!(ended, not_read(NotRead::Unanswered(Unanswered::ReaderEnded)));
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(outpost, closed)).nothing();
+    // The whole request refused, the tree with no parent and the plain
+    // window broke the protocol.
+    assert_eq!(
+        rig.decided(),
+        [
+            "malformed 6 Some(Kind)",
+            "malformed 6 Some(Walk)",
+            "malformed 6 Some(Kind)",
+            "ended 40 6",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}

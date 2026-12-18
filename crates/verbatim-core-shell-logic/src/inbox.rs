@@ -143,4 +143,6 @@ pub enum Read<R> {
     Status(#[serde(skip)] R),
     /// `DumpFocus`.
     Focus(#[serde(skip)] R),
+    /// `DumpQueue`.
+    Queue(#[serde(skip)] R),
 }
