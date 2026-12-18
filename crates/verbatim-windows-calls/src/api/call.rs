@@ -70,13 +70,17 @@ impl Call {
     /// Whether it is a deed: an act on an application, on the input or on
     /// the harness, which what the recording holds after it reacted to, so
     /// that a replay must make it where the run made it
-    /// (`docs/design/recording.md`, sections 5.2 and 5.3). Every other call
-    /// is a read, answered when the replay asks it: the menu's end and its
-    /// wait come after Core's last step, and a test's fault acts on Core's
-    /// own process, whose end its log holds.
+    /// (`docs/design/recording.md`, sections 5.2 and 5.3). A remote program
+    /// is a deed when one of its steps selects, since its run selects in the
+    /// application. Every other call is a read, answered when the replay
+    /// asks it: the menu's end and its wait come after Core's last step, and
+    /// a test's fault acts on Core's own process, whose end its log holds.
     #[must_use]
-    pub const fn deed(&self) -> bool {
+    pub fn deed(&self) -> bool {
         match self {
+            Self::Uia(UiaCall::Run { shapes, .. }) => shapes
+                .iter()
+                .any(|shape| matches!(shape, super::program::Shape::Select(_))),
             Self::Uia(call) => matches!(call, UiaCall::SetFocus { .. } | UiaCall::Select { .. }),
             Self::Msaa(call) => matches!(call, MsaaCall::TakeFocus { .. }),
             Self::Shell(call) => match call {

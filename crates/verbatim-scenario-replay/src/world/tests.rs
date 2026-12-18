@@ -14,6 +14,7 @@ use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_recording::ids::LogId;
+use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{
@@ -21,6 +22,9 @@ use verbatim_windows_calls::api::{
     ProcessApi, Recorded, Replayed, ShellApi, Signalled, TestFault, ThreadWindows, WindowOwner,
     WindowsApi,
 };
+use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
+use verbatim_windows_calls::api::{Call, UiaCall};
+use verbatim_windows_calls::object::ObjectId;
 
 use super::{Turns, World};
 use crate::judge::Judge;
@@ -544,6 +548,63 @@ fn the_replay_holds_the_ignored_processes_live_held() {
     let replayed = Ignored::hold(&mut Replayed::new(turns), &named).unwrap();
     assert_eq!(Some(replayed.pids()), live);
     assert!(!replayed.contains(REFUSED));
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+}
+
+/// The world of a log whose one typed call is `call`: a recorded open with
+/// its call changed to `call`, so its line is as the recorder writes one.
+fn world_of_call(call: Call) -> (World, Rc<RefCell<Judge>>) {
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    let mut api = Recorded::new(Fake::default(), memory.recorder);
+    api.open(&Pid::of::<7>()).unwrap().unwrap();
+    let mut process = Process::of(memory.log().unwrap());
+    let typed = process
+        .lines
+        .iter_mut()
+        .find(|line| matches!(line.kind, Kind::Typed(_)))
+        .unwrap();
+    typed.kind = Kind::Typed(verbatim_recording::line::Typed(call));
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    (World::new(Rc::new(process), Rc::clone(&judge)), judge)
+}
+
+/// A remote program run over the whole text with `step` as its one step.
+fn program_of(step: Step) -> Call {
+    let mut shapes = Shapes::new();
+    shapes.push(step).unwrap();
+    Call::Uia(UiaCall::Run {
+        element: "o1.1".parse::<ObjectId>().unwrap(),
+        ranges: Vec::new(),
+        shapes,
+    })
+}
+
+/// A remote program that selects in the application is a deed, so one the
+/// replay never runs is a miss; one that only reads is no miss.
+#[test]
+fn a_program_that_selects_is_a_deed_and_one_that_reads_is_not() {
+    let ends = Ends {
+        start: Spot::Start,
+        end: Spot::End,
+        through: None,
+    };
+    let (world, judge) = world_of_call(program_of(Step::Select(ends)));
+    world.unmade_deeds();
+    let misses = judge.borrow().misses.clone();
+    assert_eq!(misses.len(), 1, "{misses:?}");
+    assert!(
+        misses[0].contains("a recorded deed the replay never made")
+            && misses[0].contains("uia run")
+            && misses[0].contains("Select"),
+        "{misses:?}"
+    );
+    let (world, judge) = world_of_call(program_of(Step::ReadRange(ends)));
+    world.unmade_deeds();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
