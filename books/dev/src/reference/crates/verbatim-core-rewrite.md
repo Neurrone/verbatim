@@ -847,7 +847,7 @@ otherwise it asks that program's outpost, as a job's request is asked,
 a `Read` of the top-level window's node and a `Subtree` from it, NVDA's
 children with each window in the API Core reads it with, as navigation
 walks. The top-level window is read through the API of the outermost
-ancestry entry in it, else the focus's own (`Record::top_level_api`), UI
+ancestry entry in it, else the focus's own (`Focus::top_level_api`), UI
 Automation or MSAA. The walk goes 64 levels deep and `Budget::MAX` nodes at
 most, reading `DumpRead` or, with `locations`, `DumpReadAt`, with
 `HANDLING_DEADLINE`; `Dumped::end` says whether it reached the tree's end,

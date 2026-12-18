@@ -729,12 +729,6 @@ impl ObjectKey {
 
 /// One node of a walked accessibility tree: a snapshot plus its children in
 /// tree order.
-///
-/// Carried unchanged by both the outpost protocol (the outpost's answer to
-/// `DumpTree`) and the control protocol (`verbatim-inspect dump-tree`), so a
-/// tree dump travels from the outpost through Core to the CLI without
-/// translation — this is the shared vocabulary crate, so the shape is
-/// defined once here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreeNode {
     /// This node's snapshot.

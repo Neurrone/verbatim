@@ -18,19 +18,20 @@ Build and start a Verbatim to inspect first:
 
 ```
 cargo verbatim-build
-target\debug\verbatim.exe
+target\debug\verbatim-guardian.exe
 ```
 
 `cargo verbatim-build` is an alias, defined in `.cargo/config.toml`, for
-`cargo build -p verbatim-app -p verbatim-outpost -p verbatim-listener -p verbatim-synth-host`.
+`cargo build -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-synth-host`.
 
-Verbatim finds `verbatim-outpost.exe`, `verbatim-listener.exe` and
-`verbatim-synth-host.exe` next
+The guardian starts Core, `verbatim-core-rewrite.exe`, from its own folder,
+and Core finds `verbatim-outpost-rewrite.exe`, `verbatim-listener-rewrite.exe`
+and `verbatim-synth-host.exe` next
 to its own executable; without the synthesizer host, no synthesizer can
 start. Building `verbatim-synth-host` also puts eSpeak NG's compiled
 data, the `espeak-ng-data` directory, in `target\debug`, where the host
 looks for it; a copy of Verbatim run from another folder needs that
-directory beside the host. Building `verbatim-app` likewise copies the
+directory beside the host. Building `verbatim-core-shell` likewise copies the
 top-level `sounds` folder, the default theme's sounds, into
 `target\debug`; a copy run without it speaks each sound's indication
 instead.
@@ -114,7 +115,7 @@ The subcommands:
   To compare a UIA application's
   focus reads with and without remote operations, set
   `remote_operations = false` under `[uia]` in `settings.toml` next to
-  `verbatim.exe` and restart Verbatim: its outposts then read every UIA
+  `verbatim-core-rewrite.exe` and restart Verbatim: its outposts then read every UIA
   focus's ancestors with the classic walk, one call per ancestor. The
   default is on.
 

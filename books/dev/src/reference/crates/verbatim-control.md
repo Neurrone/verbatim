@@ -41,8 +41,10 @@ for any other version.
 - **Reads that fail.** A dumped node's and a focus entry's properties are each
   a `FieldRead`: a value, none, or why the application's call failed, so that
   a failed read shows apart from an empty one, which speech's emptying rule
-  does not keep. `Frame::Error` answers only a fault of the protocol or of
-  the plane; a request that ran and found nothing has a reply of its own.
+  does not keep. A tree dump that has no tree has a reply of its own.
+  `Frame::Error` answers a fault of the protocol or of the plane, a request
+  Core dropped unanswered (`ABANDONED`), `OpenMenu` once Verbatim's menu has
+  ended, and `DumpRecorder` until it is rebuilt.
 - **`DumpTree`.** The reply, `TreeDump`, holds the root node and how the walk
   ended (`DumpEnd`): whole, paused at its budget and let go, or stopped at a
   node it had read or one too deep. Each `DumpedNode` is `Uia`, `Msaa` or

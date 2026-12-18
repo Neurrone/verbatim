@@ -36,7 +36,8 @@ pub enum DumpEnd {
 pub enum TreeNotDumped {
     /// No focus is committed.
     NoFocus,
-    /// The focus's window has no program Verbatim could read.
+    /// The focus's window has no program Verbatim could read, or no entry
+    /// of its ancestry was read through an API whose tree a walk reads.
     NoProgram,
     /// The walk was not answered, or did not run.
     NotRead(NotRead),
