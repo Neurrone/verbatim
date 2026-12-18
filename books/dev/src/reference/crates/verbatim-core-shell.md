@@ -416,8 +416,8 @@ Core runs only under [verbatim-guardian](verbatim-guardian.md)
   parks Core's thread before it sets `started`; or `crash-at-exit`, an
   access violation, and `fast-fail-at-exit`, a fast fail, once it set
   `exiting`). A release build ignores the
-  variable, so one left set cannot stop Verbatim starting. It reads
-  `VERBATIM_TEST_HOOK` too (`harness::Keyboard`): `none` installs no
+  variable, so one left set cannot stop Verbatim starting. Every build
+  reads `VERBATIM_TEST_HOOK` (`harness::Keyboard`): `none` installs no
   keyboard hook, which every test that starts a real Core sets, since a
   test's suspended or dumped Core would stall each key on the desktop for
   the Verbatim under test ([containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md),

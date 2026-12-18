@@ -242,6 +242,11 @@ to:
   hosts they run, that Verbatim must ignore ("The Verbatim under test
   never reads your Windows Terminal" below).
 
+The harness never sets `VERBATIM_TEST_HOOK=none`, which leaves out Core's
+keyboard hook: the guardian's integration tests set it, so that their
+Cores, some suspended or dumped, do not stall the keys a run sends
+([troubleshooting](troubleshooting.md)).
+
 ## Running one scenario
 
 The end-to-end test binary (`crates/verbatim-e2e/tests/e2e.rs`) has its
