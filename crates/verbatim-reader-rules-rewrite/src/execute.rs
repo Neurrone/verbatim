@@ -46,6 +46,7 @@ use crate::platform::{
     Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
 };
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
+use verbatim_windows_calls::api::Missed;
 
 use crate::edit::EditRead;
 use crate::text::Miss;
@@ -110,9 +111,10 @@ fn reach<P: Apis>(
 ) -> Answered<Reached<P>> {
     let kept = |error| match error {
         CallError::Gone(_) => GONE,
-        error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect) => {
-            Unanswered::from(error)
-        }
+        error @ (CallError::Failed(_)
+        | CallError::Refused
+        | CallError::Defect
+        | CallError::Missed(_)) => Unanswered::from(error),
     };
     Ok(match held.map_err(missed)? {
         HeldObject::Node(node) => {
@@ -222,8 +224,16 @@ impl From<CallError> for Unanswered {
             CallError::Gone(_) => Self::NotThere(Missing::Object),
             CallError::Failed(why) => Self::Failed(Failure::Call(why)),
             CallError::Refused => Self::Abandoned,
-            CallError::Defect => Self::Failed(Failure::Defect),
+            // Only a replay misses, and its judge fails it for the miss; no
+            // outcome carries a miss, so the step's answer departs.
+            CallError::Defect | CallError::Missed(_) => Self::Failed(Failure::Defect),
         }
+    }
+}
+
+impl From<Missed> for Unanswered {
+    fn from(miss: Missed) -> Self {
+        CallError::Missed(miss).into()
     }
 }
 
@@ -735,7 +745,7 @@ impl<P: Apis> Segment<'_, P> {
             Reached::Plain(window, now) => {
                 let facts = match now {
                     PlainNow::Read(facts) => facts,
-                    PlainNow::Held => match platform.plain(window.handle) {
+                    PlainNow::Held => match platform.plain(window.handle)? {
                         PlainRead::Found(facts) => facts,
                         // NVDA's answer for a dead handle.
                         PlainRead::Gone => PlainFacts::GONE,

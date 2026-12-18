@@ -155,7 +155,9 @@ pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
     let verdict = raw_probe_verdict(raw_probe_parts(hwnd));
     match &verdict {
         Ok(RawProbe::TimedOut | RawProbe::Failed(_))
-        | Err(CallError::Failed(_) | CallError::Refused | CallError::Defect) => {
+        | Err(
+            CallError::Failed(_) | CallError::Refused | CallError::Defect | CallError::Missed(_),
+        ) => {
             log::handled!(Category::Uia, hwnd, ?verdict, "raw probe");
         }
         Ok(RawProbe::Provider | RawProbe::Answered(_)) | Err(CallError::Gone(_)) => {

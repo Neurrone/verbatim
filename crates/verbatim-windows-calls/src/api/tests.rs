@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::callback::{ReplayedSink, WinEventSink};
 use super::others::LinkApi;
 use super::{
-    Call, Callback, Copies, Count, Counted, El, Gate, Gated, Missed, ObjectRef, Objects, Only, P,
-    Recorded, Replayed, Source, Unmade, Writes,
+    Call, Callback, Copies, Count, Counted, El, Gate, Gated, ObjectRef, Objects, Only, P, Recorded,
+    Replayed, Source, Unmade, Writes,
 };
 use crate::blob::{BlobRef, Hash};
 use crate::json::Json;
@@ -484,7 +484,7 @@ fn a_blob_is_stored_once_and_replayed_from_the_store() {
     };
     assert_eq!(&*bytes, b"file 7");
     replayed.source_mut().blobs.clear();
-    assert_eq!(replayed.file_of(&7), Err(Missed));
+    assert!(replayed.file_of(&7).is_err());
     assert_eq!(replayed.source_mut().misses.len(), 1);
 }
 
@@ -615,7 +615,7 @@ fn a_call_the_recording_lacks_is_a_miss() {
     let mut recorded = Recorded::new(Fake, written);
     recorded.element_of(&1).unwrap().unwrap();
     let mut replayed = Replayed::new(Lines::of(written));
-    assert_eq!(replayed.element_of(&7), Err(Missed));
+    assert!(replayed.element_of(&7).is_err());
     assert_eq!(replayed.source().misses.len(), 1);
 }
 

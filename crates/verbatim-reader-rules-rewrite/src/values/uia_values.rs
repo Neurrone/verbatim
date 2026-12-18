@@ -451,7 +451,7 @@ impl<P: Apis> Uia<'_, P> {
     fn runtime_id(&mut self) -> Call<Option<RuntimeId>> {
         match self.platform.runtime_id(self.element) {
             Ok(id) => Ok(Some(id.into())),
-            Err(CallError::Refused) => Err(CallError::Refused),
+            Err(error @ (CallError::Refused | CallError::Missed(_))) => Err(error),
             Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Defect)) => {
                 error.log_taken("a runtime id read, taken as no identity");
                 Ok(None)

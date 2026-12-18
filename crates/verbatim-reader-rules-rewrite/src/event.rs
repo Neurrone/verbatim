@@ -27,7 +27,7 @@ use crate::node::top;
 use crate::platform::{Access, Ancestor, UnopenedElement, Value, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
-use verbatim_windows_calls::api::{ClockApi, ProcessApi, WindowsApi};
+use verbatim_windows_calls::api::{ClockApi, Missed, ProcessApi, WindowsApi};
 
 use check::facet;
 pub use check::{CheckedElement, CheckedEvent, EventCheck};
@@ -216,21 +216,29 @@ pub struct Foreground {
 
 impl Front {
     /// What is in front now.
-    pub fn read<P: Windows>(platform: &mut P) -> Self {
-        let foreground = platform.foreground().and_then(|handle| {
-            let facts = platform.window(handle)?;
-            Some(Foreground {
-                handle,
-                class: Class::of(facts.class),
-                process: facts.process,
-                root_owner: platform.ancestor(handle, Ancestor::RootOwner),
-            })
-        });
-        let thread = platform.foreground_thread();
-        Self {
-            foreground,
+    ///
+    /// # Errors
+    ///
+    /// `P`'s miss, a replay's alone.
+    pub fn read<P: Windows>(platform: &mut P) -> Result<Self, P::Miss> {
+        let foreground = match platform.foreground()? {
+            Some(handle) => platform
+                .window(handle)?
+                .map(|facts| -> Result<Foreground, P::Miss> {
+                    Ok(Foreground {
+                        handle,
+                        class: Class::of(facts.class),
+                        process: facts.process,
+                        root_owner: platform.ancestor(handle, Ancestor::RootOwner)?,
+                    })
+                }),
+            None => None,
+        };
+        let thread = platform.foreground_thread()?;
+        Ok(Self {
+            foreground: foreground.transpose()?,
             active: thread.and_then(|thread| thread.active),
-        }
+        })
     }
 
     /// The foreground window.
@@ -323,8 +331,9 @@ pub fn uia_heard<P: CallbackApis>(
         Err(CallError::Failed(_) | CallError::Defect) => return Err(NotHeard::Defect),
         Err(CallError::Gone(_)) => return Err(NotHeard::Gone),
         Err(CallError::Refused) => return Err(NotHeard::Refused),
+        Err(CallError::Missed(miss)) => return Err(NotHeard::Missed(miss)),
     };
-    let window = values::own_window(api, &sender);
+    let window = values::own_window(api, &sender).map_err(NotHeard::Missed)?;
     let nearest = Nearest::of(nearest, window);
     // A process that cannot be read is none: the event is not heard.
     let process = match cached(api, &sender, uia::PROCESS_ID, Access::Plain) {
@@ -365,6 +374,7 @@ pub fn uia_heard<P: CallbackApis>(
         cached,
         trace,
     )
+    .map_err(|miss| NotHeard::Missed(miss.into()))?
     .ok_or(NotHeard::NoProcess)?;
     // Put on its way only once it is heard, so that no path drops it in
     // transit.
@@ -393,6 +403,9 @@ pub enum NotHeard {
     /// A read of its cache broke the reader's own rule, logged as
     /// a defect where it was found.
     Defect,
+    /// A read the replay's recording does not answer, which its source
+    /// listed; never live.
+    Missed(Missed),
 }
 
 /// The values an event was cached with, as its tell carries them.
@@ -418,6 +431,7 @@ const fn not_heard(unread: Unread) -> NotHeard {
         Unread::Gone(_) => NotHeard::Gone,
         Unread::Refused => NotHeard::Refused,
         Unread::Defect => NotHeard::Defect,
+        Unread::Missed(miss) => NotHeard::Missed(miss),
     }
 }
 
@@ -501,20 +515,23 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi>(
     (process, window): (Option<Pid>, Option<WindowHandle>),
     cached: Cached,
     trace: TraceId,
-) -> Option<About> {
+) -> Result<Option<About>, A::Miss> {
     // UI Automation's own process for the element first, and with none the
     // window's serving process; a console whose host is unread names none.
-    let process = match process {
-        Some(pid) => pid,
-        None => match platform.window(window?)?.process {
-            ServingProcess::Process(pid) => pid,
-            ServingProcess::UnreadConsole => return None,
+    let process = match (process, window) {
+        (Some(pid), _) => pid,
+        (None, None) => return Ok(None),
+        (None, Some(window)) => match platform.window(window)?.map(|facts| facts.process) {
+            Some(ServingProcess::Process(pid)) => pid,
+            Some(ServingProcess::UnreadConsole) | None => return Ok(None),
         },
     };
-    let program = platform.program(process);
-    let hung = window.filter(|window| platform.hung(*window));
-    let hung = hung.and_then(|window| acceptance(platform, window));
-    Some(About {
+    let program = platform.program(process)?;
+    let hung = match window {
+        Some(window) if platform.hung(window)? => acceptance(platform, window)?,
+        Some(_) | None => None,
+    };
+    Ok(Some(About {
         said,
         process,
         program,
@@ -522,35 +539,68 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi>(
         hung,
         cached,
         trace,
-    })
+    }))
 }
 
 /// The facts Core's acceptance test judges a window by, from calls to
 /// Windows alone. A window that does not exist is none.
-pub fn acceptance<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<Box<WindowFacts>> {
-    facts(platform, window).map(Box::new)
+///
+/// # Errors
+///
+/// `P`'s miss, a replay's alone.
+pub fn acceptance<P: Windows>(
+    platform: &mut P,
+    window: WindowHandle,
+) -> Result<Option<Box<WindowFacts>>, P::Miss> {
+    Ok(facts(platform, window)?.map(Box::new))
 }
 
-fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<WindowFacts> {
-    let own = platform.window(window)?;
-    let root = top(platform, window, Ancestor::Root)?;
-    let root_owner = top(platform, window, Ancestor::RootOwner)?;
-    let parent = platform.ancestor(window, Ancestor::Parent);
-    let front = Front::read(platform);
-    let mut facts = WindowFacts {
-        parent_class: parent
-            .and_then(|parent| platform.window(parent))
+fn facts<P: Windows>(
+    platform: &mut P,
+    window: WindowHandle,
+) -> Result<Option<WindowFacts>, P::Miss> {
+    let Some(own) = platform.window(window)? else {
+        return Ok(None);
+    };
+    let Some(root) = top(platform, window, Ancestor::Root)? else {
+        return Ok(None);
+    };
+    let Some(root_owner) = top(platform, window, Ancestor::RootOwner)? else {
+        return Ok(None);
+    };
+    let parent = platform.ancestor(window, Ancestor::Parent)?;
+    let front = Front::read(platform)?;
+    let parent_class = match parent {
+        Some(parent) => platform
+            .window(parent)?
             .map(|parent| Class::of(parent.class)),
-        topmost: Topmost::of(own.topmost, platform.window(root)?.topmost),
+        None => None,
+    };
+    let Some(root_facts) = platform.window(root)? else {
+        return Ok(None);
+    };
+    let desktop = platform.desktop()? == Some(window);
+    let Some(own_facet) = facet(platform, window)? else {
+        return Ok(None);
+    };
+    let Some(root_facet) = facet(platform, root)? else {
+        return Ok(None);
+    };
+    let Some(root_owner_facet) = facet(platform, root_owner)? else {
+        return Ok(None);
+    };
+    let mut facts = WindowFacts {
+        parent_class,
+        topmost: Topmost::of(own.topmost, root_facts.topmost),
         foreground: None,
         active: None,
-        desktop: platform.desktop() == Some(window),
-        window: facet(platform, window)?,
-        root: facet(platform, root)?,
-        root_owner: facet(platform, root_owner)?,
+        desktop,
+        window: own_facet,
+        root: root_facet,
+        root_owner: root_owner_facet,
     };
     front.judge(&mut facts);
-    Some(facts)
+    Ok(Some(facts))
 }
 
 /// The properties an outpost follows on the focus, and only there, each by

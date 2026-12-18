@@ -478,6 +478,7 @@ impl Script {
                 "a refused call is never made, so it has no answer: script the gate with refuse_from"
             ),
             (CallError::Defect, _) => panic!("no call into an application answers a defect"),
+            (CallError::Missed(_), _) => panic!("a miss is no answer: script no answer instead"),
         }
     }
 
@@ -736,9 +737,9 @@ mod tests {
         let mut platform = scripted();
         platform.world().hung(WindowHandle::of::<31>(), true);
         platform.world().hung(WindowHandle::of::<31>(), false);
-        assert!(platform.hung(WindowHandle::of::<31>()));
-        assert!(!platform.hung(WindowHandle::of::<31>()));
-        assert!(!platform.hung(WindowHandle::of::<31>()));
+        assert_eq!(platform.hung(WindowHandle::of::<31>()), Ok(true));
+        assert_eq!(platform.hung(WindowHandle::of::<31>()), Ok(false));
+        assert_eq!(platform.hung(WindowHandle::of::<31>()), Ok(false));
     }
 
     /// An answer no call reached fails the test at its end.
@@ -748,6 +749,6 @@ mod tests {
         let mut platform = scripted();
         platform.world().hung(WindowHandle::of::<31>(), true);
         platform.world().hung(WindowHandle::of::<31>(), false);
-        assert!(platform.hung(WindowHandle::of::<31>()));
+        assert_eq!(platform.hung(WindowHandle::of::<31>()), Ok(true));
     }
 }

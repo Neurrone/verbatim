@@ -75,7 +75,9 @@ before writing a message's `take`.
   a reader never started, a turn entered at a place its thread lacks, a
   `gap`, or a log that stopped short. At the replay's end, each recorded
   deed (`Call::deed`, such as Core's keys sent) no replayed call took is a
-  miss naming its line and call (`World::unmade_deeds`).
+  miss naming its line and call (`World::unmade_deeds`). A miss in a read
+  of Core's shell stops the replayed Core there (`State::Missed`), so no
+  step is taken on a read the recording lacks.
 - A departure is listed and fails nothing, since a changed build may order
   its hand-offs otherwise; `--exact`, the completeness check's mode, fails on
   one.

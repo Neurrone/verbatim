@@ -11,6 +11,7 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NoAnswer};
+use verbatim_windows_calls::api::Missed;
 
 pub use verbatim_windows_calls::failure::{Abandoned, Call, CallError, GoneBy};
 
@@ -44,7 +45,9 @@ impl CallErrorExt for CallError {
         match self {
             Self::Gone(_) => Ok(NoAnswer::Gone),
             Self::Failed(why) => Ok(NoAnswer::Failed(why)),
-            Self::Defect => Ok(NoAnswer::Defect),
+            // Only a replay misses, and its judge fails it for the miss; no
+            // message carries a miss, so its reader's answer departs.
+            Self::Defect | Self::Missed(_) => Ok(NoAnswer::Defect),
             Self::Refused => Err(Abandoned),
         }
     }
@@ -323,20 +326,59 @@ pub enum Field {
 /// The reads of windows alone: calls to Windows on window handles, which
 /// never wait on an application, so a process that may not block on one
 /// can make them (Core's shell, for acceptance).
+///
+/// Each read's error is its miss ([`Self::Miss`]).
 pub trait Windows {
+    /// What a read the recording does not answer gives: nothing a live
+    /// read can ([`std::convert::Infallible`]), and the replay's
+    /// [`Missed`].
+    type Miss: Into<Missed> + Debug;
     /// A window's facts, `None` for one that does not exist.
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts>;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowFacts>, Self::Miss>;
     /// A window's ancestor.
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle>;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn ancestor(
+        &mut self,
+        window: WindowHandle,
+        which: Ancestor,
+    ) -> Result<Option<WindowHandle>, Self::Miss>;
     /// The desktop window.
-    fn desktop(&mut self) -> Option<WindowHandle>;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn desktop(&mut self) -> Result<Option<WindowHandle>, Self::Miss>;
     /// The foreground window.
-    fn foreground(&mut self) -> Option<WindowHandle>;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn foreground(&mut self) -> Result<Option<WindowHandle>, Self::Miss>;
     /// The windows of the foreground's thread.
-    fn foreground_thread(&mut self) -> Option<ThreadWindows>;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn foreground_thread(&mut self) -> Result<Option<ThreadWindows>, Self::Miss>;
     /// A window's plain facts.
-    fn plain(&mut self, window: WindowHandle) -> PlainRead;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn plain(&mut self, window: WindowHandle) -> Result<PlainRead, Self::Miss>;
 }
+
+/// A read of Windows with no failure of its own: its answer, or the
+/// replay's [`Missed`], which no live read gives, passed on to a variant
+/// its caller's caller handles.
+pub type Read<T> = Result<T, Missed>;
 
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};

@@ -9,6 +9,7 @@ use std::num::NonZeroI32;
 
 use serde::{Deserialize, Serialize};
 
+use crate::api::Missed;
 use crate::gone::{msaa_gone, uia_gone};
 
 /// A call's answer.
@@ -34,6 +35,17 @@ pub enum CallError {
     /// Verbatim broke its own rule, logged as a defect where it
     /// was found.
     Defect,
+    /// The replay's recording does not answer the call, which its source
+    /// listed, so the replay fails. No fact about the application, so no
+    /// step takes it for one. Never live: it holds a [`Missed`], which only
+    /// the replay makes.
+    Missed(#[serde(skip)] Missed),
+}
+
+impl From<Missed> for CallError {
+    fn from(miss: Missed) -> Self {
+        Self::Missed(miss)
+    }
 }
 
 /// What told that a call's subject is gone.
@@ -65,7 +77,7 @@ impl CallError {
         match self {
             Self::Gone(GoneBy::Answer(code)) => Some(code.get()),
             Self::Failed(failure) => Some(failure.code()),
-            Self::Gone(GoneBy::Check) | Self::Refused | Self::Defect => None,
+            Self::Gone(GoneBy::Check) | Self::Refused | Self::Defect | Self::Missed(_) => None,
         }
     }
 }
@@ -82,6 +94,7 @@ impl fmt::Display for CallError {
             Self::Failed(AppFailure::Code(code)) => write!(formatter, "failed: {code:?}"),
             Self::Refused => write!(formatter, "refused: {Abandoned}"),
             Self::Defect => formatter.write_str("a defect of Verbatim's own, logged where found"),
+            Self::Missed(_) => formatter.write_str("missed: the recording does not answer it"),
         }
     }
 }

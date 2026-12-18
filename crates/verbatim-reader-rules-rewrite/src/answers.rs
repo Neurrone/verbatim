@@ -136,7 +136,7 @@ pub enum Unheld {
     Failed(i32),
     /// A read the recording does not answer, which only the replay gives
     /// and it lists.
-    Missed,
+    Missed(verbatim_windows_calls::api::Missed),
 }
 
 impl Unheld {
@@ -149,7 +149,7 @@ impl Unheld {
     pub const fn end(self) -> verbatim_protocol::peer::end::ReaderEnd {
         match self {
             Self::Gone => verbatim_protocol::peer::end::ReaderEnd::ProgramGone,
-            Self::Refused | Self::Failed(_) | Self::Missed => {
+            Self::Refused | Self::Failed(_) | Self::Missed(_) => {
                 verbatim_protocol::peer::end::ReaderEnd::StartFailed
             }
         }
@@ -166,10 +166,7 @@ pub fn held_exe<A: verbatim_windows_calls::api::ProcessApi>(
     api: &mut A,
     held: &A::Process,
 ) -> Result<windows::ExeName, Unheld> {
-    windows::exe_name(api, held).map_err(|miss| {
-        let verbatim_windows_calls::api::Missed = miss.into();
-        Unheld::Missed
-    })
+    windows::exe_name(api, held).map_err(|miss| Unheld::Missed(miss.into()))
 }
 
 /// Holds the program's run an outpost was assigned, `run`, by the one rule
@@ -188,9 +185,6 @@ pub fn hold_run<A: verbatim_windows_calls::api::ProcessApi>(
         Ok(windows::RunState::Ended) => Err(Unheld::Gone),
         Ok(windows::RunState::Refused) => Err(Unheld::Refused),
         Ok(windows::RunState::Failed(code)) => Err(Unheld::Failed(code)),
-        Err(miss) => {
-            let verbatim_windows_calls::api::Missed = miss.into();
-            Err(Unheld::Missed)
-        }
+        Err(miss) => Err(Unheld::Missed(miss.into())),
     }
 }

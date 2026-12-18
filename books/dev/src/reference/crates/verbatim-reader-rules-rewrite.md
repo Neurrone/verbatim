@@ -311,8 +311,14 @@ A call answers `Call<T>`, whose error is
 [verbatim-windows-calls](verbatim-windows-calls.md)' `CallError`, the same
 one the wrapper crates answer, decoded once by the platform from the code
 the API gave:
-`Gone`, `Failed(AppFailure)`, `Refused` (its gate refused it) or
-`Defect`. An `E_ABORT` a call answers is the application's own failure,
+`Gone`, `Failed(AppFailure)`, `Refused` (its gate refused it), `Defect`,
+or `Missed`, a replay's call the recording does not answer, which no live
+call can give since only `Replayed` makes a `Missed`. A composed read with
+no `CallError` returns `platform::Read<T>`, whose error is that `Missed`,
+and the code taking it passes it on into its own miss variant
+(`NotHeard::Missed`, `Unread::Missed`, `Stopped::Missed` and the like); where
+a failure becomes a message it is sent as a defect, since a replay's judge
+has already failed it. An `E_ABORT` a call answers is the application's own failure,
 since the gate refuses before a call. No code here reads an `HRESULT`. The maker logs nothing but a
 defect; the code that takes the failure logs it once: `CallError::log_taken`
 where a step or a read takes it, and `CallError::into_message` where a
@@ -530,3 +536,6 @@ compares the program's `Raw` with the calls'.
   source reads one unit from a point, never moved first. Each is marked
   `TODO(port)`.
 - A character is the provider's own, not a grapheme cluster.
+- A handler that takes every failure alike (`or_none`, `.ok()`) takes a
+  replay's `CallError::Missed` as a failure too, so a replay runs on past it
+  as past a failed call; its judge still lists the miss and fails it.

@@ -24,7 +24,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::start::{CoreStart, Start};
-use verbatim_windows_calls::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
+use verbatim_windows_calls::api::{MenuApi, MenuAt, Missed, Replayed, ShellApi as _};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -84,6 +84,19 @@ enum State {
     Running(Box<Reducer>),
     /// It asked its shell to exit.
     Exited,
+    /// A read of its shell's that the recording does not answer stopped
+    /// it: the replay listed the miss, which fails it, and steps nothing
+    /// after it on a read it does not have.
+    Missed(Missed),
+}
+
+/// How the replayed Core's loop stopped ([`Shell::Exited`]).
+#[derive(Debug)]
+enum Stopped {
+    /// Core asked its shell to exit.
+    Exit,
+    /// A read of its shell's missed ([`State::Missed`]).
+    Missed(Missed),
 }
 
 /// Something Core's speech effects did, in order, as the run-twice check
@@ -182,12 +195,17 @@ impl Core {
         world: Rc<RefCell<World>>,
         started: Started,
     ) -> Result<Self, verbatim_model::GestureParseError> {
-        let ignored = hold_ignored(&world, &started.ignored);
+        // A Core whose ignored processes the recording does not hold never
+        // starts: its replay listed the miss, which fails it.
+        let (ignored, state) = match hold_ignored(&world, &started.ignored) {
+            Ok(ignored) => (ignored, State::Unstarted),
+            Err(miss) => (Ignored::none(), State::Missed(miss)),
+        };
         world.borrow_mut().on_from_last(thread);
         let (replies, answered) = channel();
         Ok(Self {
             thread,
-            state: State::Unstarted,
+            state,
             shell: Replaying {
                 log,
                 windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
@@ -227,7 +245,7 @@ impl Core {
     pub fn reducer(&self) -> Option<&Reducer> {
         match &self.state {
             State::Running(reducer) => Some(reducer),
-            State::Unstarted | State::Exited => None,
+            State::Unstarted | State::Exited | State::Missed(_) => None,
         }
     }
 
@@ -350,22 +368,31 @@ impl Core {
         let State::Running(reducer) = &mut self.state else {
             return;
         };
-        if let Err(()) = serve::begin(reducer.as_mut(), &mut self.shell) {
-            self.state = State::Exited;
+        match serve::begin(reducer.as_mut(), &mut self.shell) {
+            Ok(()) => {}
+            Err(Stopped::Exit) => self.state = State::Exited,
+            Err(Stopped::Missed(miss)) => self.state = State::Missed(miss),
         }
     }
 
     /// One turn of Core's loop, as its shell's neutral half makes it.
     fn turn(&mut self, woken: Vec<Woke>) {
-        let State::Running(reducer) = &mut self.state else {
-            self.shell
-                .departure("Core's thread woke after Core's run ended");
-            return;
+        let reducer = match &mut self.state {
+            State::Running(reducer) => reducer,
+            // Stopped at a miss its replay listed, which fails it: what
+            // follows was never read by this Core.
+            State::Missed(_) => return,
+            State::Unstarted | State::Exited => {
+                self.shell
+                    .departure("Core's thread woke after Core's run ended");
+                return;
+            }
         };
         let strayed = STRAYED.get();
         match serve::turn(reducer.as_mut(), &mut self.shell, woken) {
             Ok(()) => {}
-            Err(serve::Stop::Exited(())) => self.state = State::Exited,
+            Err(serve::Stop::Exited(Stopped::Exit)) => self.state = State::Exited,
+            Err(serve::Stop::Exited(Stopped::Missed(miss))) => self.state = State::Missed(miss),
             Err(serve::Stop::Released(lost)) => self
                 .shell
                 .miss(format_args!("Core released its keys for {lost:?}")),
@@ -607,8 +634,12 @@ impl Replaying {
             ));
             return Vec::new();
         };
-        let read = self.windows.exit_code(Pid::from(pid));
-        vec![Input::Exited(generation, read.end())]
+        match self.windows.exit_code(Pid::from(pid)) {
+            Ok(read) => vec![Input::Exited(generation, read.end())],
+            // Listed, which fails the replay: no end is told on a read
+            // the recording does not have.
+            Err(Missed { .. }) => Vec::new(),
+        }
     }
 
     /// The inputs of a control request, with a reply whose answer the
@@ -693,7 +724,7 @@ impl Replaying {
 impl Shell for Replaying {
     type Woken = Woke;
     /// The replay's end of Core's run.
-    type Exited = ();
+    type Exited = Stopped;
 
     fn now(&mut self) -> Time {
         Time(self.world.borrow_mut().now())
@@ -707,12 +738,12 @@ impl Shell for Replaying {
     /// the replay publishes none.
     fn publish(&mut self, _: Option<HookForeground>) {}
 
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), ()> {
+    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Stopped> {
         match effect {
             Effect::Send(sending) => {
                 let (generation, message, window) = sending.into_parts();
                 if let (Some(number), Some(window)) = (message.asks(), window)
-                    && self.windows.hung(window)
+                    && self.windows.hung(window).map_err(Stopped::Missed)?
                 {
                     inline.push(Input::RefusedHung(number));
                     return Ok(());
@@ -731,16 +762,17 @@ impl Shell for Replaying {
             }
             Effect::Open(generation, run) => {
                 let opened = self.ignored.open_run(&mut self.windows, run);
-                inline.push(opened.input(generation, run));
+                inline.push(opened.map_err(Stopped::Missed)?.input(generation, run));
             }
             Effect::Check(windows) => {
-                inline.push(verbatim_core_shell_logic::check(&mut self.windows, windows));
+                let checked = verbatim_core_shell_logic::check(&mut self.windows, windows);
+                inline.push(checked.map_err(Stopped::Missed)?);
             }
             Effect::Work(work) => {
                 let ignored = |pid| self.ignored.contains(pid);
                 let worked =
                     verbatim_core_shell_logic::work(&mut self.windows, &ignored, work, |_| {});
-                inline.push(Input::Worked(worked));
+                inline.push(Input::Worked(worked.map_err(Stopped::Missed)?));
             }
             Effect::Say(utterance, key, speech, unsaid) => {
                 let now = self.world.borrow_mut().now();
@@ -755,7 +787,7 @@ impl Shell for Replaying {
             )),
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => answer.give(),
-            Effect::Exit(..) => return Err(()),
+            Effect::Exit(..) => return Err(Stopped::Exit),
             Effect::Log(_, decision) => self.decisions.push(decision),
             // As the shell sends them; a miss is the world's to list.
             Effect::SendKeys(keys) => {
@@ -826,9 +858,12 @@ pub fn without_trace_ids(value: serde_json::Value) -> serde_json::Value {
 
 /// The processes `pids` names, held through Core's recorded process calls
 /// in a turn of its main thread from its start, where Core's start held
-/// them, so that exactly those live held are held; after a miss, which the
-/// replay lists, none.
-fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Ignored<ObjectId> {
+/// them, so that exactly those live held are held.
+///
+/// # Errors
+///
+/// A miss, which the replay lists.
+fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Result<Ignored<ObjectId>, Missed> {
     let main = world
         .borrow()
         .process()
@@ -839,11 +874,7 @@ fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Ignored<ObjectId> {
     if let Some(main) = main {
         world.borrow_mut().from_start(main);
     }
-    match Ignored::hold(&mut Replayed::new(Turns(Rc::clone(world))), pids) {
-        Ok(held) => held,
-        // The replay listed the miss, which fails the scenario.
-        Err(verbatim_windows_calls::api::Missed) => Ignored::none(),
-    }
+    Ignored::hold(&mut Replayed::new(Turns(Rc::clone(world))), pids)
 }
 
 /// What Core started with, from its log's `Start`, parsed as Core parsed

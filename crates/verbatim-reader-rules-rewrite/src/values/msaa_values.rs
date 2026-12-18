@@ -10,7 +10,8 @@ use super::roles::{role_of_msaa, states_of_msaa, transform_role_states};
 use super::{facts, read_window, rect};
 use crate::api_reads::{MsaaRead, PlacePart, msaa_read};
 use crate::platform::{
-    Apis, Call, CallError, CallErrorExt as _, Field, GoneBy, MsaaObject, Platform, Value, Windows,
+    Apis, Call, CallError, CallErrorExt as _, Field, GoneBy, MsaaObject, Platform, Read, Value,
+    Windows,
 };
 
 pub(super) struct Msaa<'a, P: Apis> {
@@ -213,7 +214,7 @@ impl<P: Apis> Msaa<'_, P> {
             "REComboBox20W",
             "RICHEDIT50W",
         ];
-        if !self.is_client() {
+        if !self.is_client()? {
             return Ok(false);
         }
         let facts = facts(self.platform, self.window)?;
@@ -223,8 +224,8 @@ impl<P: Apis> Msaa<'_, P> {
 
     /// Whether this is its window's client object at child 0 that is not
     /// `IAccessible2` ([`is_client_object`]). No call.
-    fn is_client(&mut self) -> bool {
-        !self.object.is_ia2() && is_client_object(self.platform, self.object)
+    fn is_client(&mut self) -> Read<bool> {
+        Ok(!self.object.is_ia2() && is_client_object(self.platform, self.object)?)
     }
 
     /// The child count of a generic client, which NVDA classes as content
@@ -240,7 +241,7 @@ impl<P: Apis> Msaa<'_, P> {
         /// `ROLE_SYSTEM_CLIENT`.
         const ROLE_CLIENT: i32 = 10;
         // The role first: a read of the focus has read it already.
-        if self.role_field()? != Some(ROLE_CLIENT) || !self.is_client() {
+        if self.role_field()? != Some(ROLE_CLIENT) || !self.is_client()? {
             return Ok(None);
         }
         let count = self.platform.object_child_count(self.object)?;
@@ -293,7 +294,7 @@ impl<P: Apis> Msaa<'_, P> {
             MsaaRead::TreeViewChildCount => self.tree_children()?.map(PropertyValue::Count),
             MsaaRead::ClientChildCount => self.client_children()?.map(PropertyValue::Count),
             MsaaRead::Address => {
-                let ids = self.platform.object_ids(self.object);
+                let ids = self.platform.object_ids(self.object)?;
                 Some(PropertyValue::MsaaAddress(ids))
             }
             MsaaRead::Place(part) => {
@@ -345,7 +346,7 @@ impl<P: Apis> Msaa<'_, P> {
         if list_item {
             return self.list_view_place();
         }
-        if self.tree_view_item()? && self.child_id() > 0 {
+        if self.tree_view_item()? && self.child_id()? > 0 {
             return self.tree_view_place();
         }
         Ok(Place::default())
@@ -353,16 +354,16 @@ impl<P: Apis> Msaa<'_, P> {
 
     /// The child id NVDA's object has: the event's, else the one it is
     /// held by.
-    fn child_id(&mut self) -> i32 {
-        let ids = self.platform.object_ids(self.object);
-        ids.event.map_or(ids.held_child, |event| event.child)
+    fn child_id(&mut self) -> Read<i32> {
+        let ids = self.platform.object_ids(self.object)?;
+        Ok(ids.event.map_or(ids.held_child, |event| event.child))
     }
 
     /// `ListItemWithoutColumnSupport._get_positionInfo`
     /// (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466): the child id
     /// and the list's `LVM_GETITEMCOUNT`.
     fn list_view_place(&mut self) -> Call<Place> {
-        let index = u32::try_from(self.child_id()).ok();
+        let index = u32::try_from(self.child_id()?).ok();
         let total = self
             .platform
             .message(self.window, IntegerMessage::ListViewItemCount, 0, 0)?;
@@ -390,7 +391,7 @@ impl<P: Apis> Msaa<'_, P> {
             | Value::R8s(_)
             | Value::Mixed => None,
         };
-        let child = self.child_id();
+        let child = self.child_id()?;
         let mapped = self.platform.message(
             self.window,
             IntegerMessage::TreeViewItemOfChild,
@@ -433,11 +434,11 @@ impl<P: Apis> Msaa<'_, P> {
     fn tree_children(&mut self) -> Call<Option<u32>> {
         const NEXT: u64 = 1;
         const CHILD: u64 = 4;
-        let Some(facts) = self.platform.window(self.window) else {
+        let Some(facts) = self.platform.window(self.window)? else {
             return Err(CallError::Gone(GoneBy::Check));
         };
         // NVDA asks by the child id of the event.
-        let ids = self.platform.object_ids(self.object);
+        let ids = self.platform.object_ids(self.object)?;
         let child = ids.event.map_or(ids.held_child, |event| event.child);
         if !verbatim_window_classes::is_tree_view(&facts.class) || child <= 0 {
             return Ok(None);
@@ -475,12 +476,12 @@ fn msaa_parent<P: Apis>(
     object: &MsaaObject<P>,
     window: WindowHandle,
 ) -> Call<Option<(MsaaObject<P>, WindowHandle)>> {
-    if platform.object_ids(object).held_child > 0 {
-        return Ok(Some((platform.object_child(object, 0), window)));
+    if platform.object_ids(object)?.held_child > 0 {
+        return Ok(Some((platform.object_child(object, 0)?, window)));
     }
     // A window's own object, NVDA's `WindowRoot`, as the walk judges it.
     let at_window = platform
-        .object_address(object)
+        .object_address(object)?
         .is_some_and(|ids| ids.object == objid::WINDOW && ids.child == 0);
     let window_object = at_window
         && crate::platform::or_none(
@@ -496,10 +497,10 @@ fn msaa_parent<P: Apis>(
         let window = platform.object_window(&above)?;
         return Ok(Some((above, window)));
     }
-    let Some(parent) = platform.ancestor(window, crate::platform::Ancestor::Parent) else {
+    let Some(parent) = platform.ancestor(window, crate::platform::Ancestor::Parent)? else {
         return Ok(None);
     };
-    if platform.desktop() == Some(parent) {
+    if platform.desktop()? == Some(parent) {
         return Ok(None);
     }
     let client = platform.object(crate::node::client_ids(parent))?;
@@ -513,7 +514,7 @@ fn msaa_parent<P: Apis>(
 fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
     match read {
         Ok(number) => Ok(number),
-        Err(error @ (CallError::Refused | CallError::Defect)) => Err(error),
+        Err(error @ (CallError::Refused | CallError::Defect | CallError::Missed(_))) => Err(error),
         Err(error @ (CallError::Gone(_) | CallError::Failed(_))) => {
             error.log_taken("read as 0 beside another MSAA field");
             Ok(None)
@@ -527,10 +528,10 @@ fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
 pub(crate) fn is_client_object<P: Apis>(
     platform: &mut Platform<P>,
     object: &MsaaObject<P>,
-) -> bool {
-    let ids = platform.object_ids(object);
-    ids.held_child == 0
+) -> Read<bool> {
+    let ids = platform.object_ids(object)?;
+    Ok(ids.held_child == 0
         && ids
             .event
-            .is_some_and(|event| event.object == objid::CLIENT && event.child == 0)
+            .is_some_and(|event| event.object == objid::CLIENT && event.child == 0))
 }

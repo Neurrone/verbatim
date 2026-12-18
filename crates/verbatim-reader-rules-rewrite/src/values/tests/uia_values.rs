@@ -704,10 +704,10 @@ fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
     let mut script = element(&[(uia::NATIVE_WINDOW, Value::I4(0x300))]);
     assert_eq!(
         own_window(script.api(), &el("e")),
-        Some(WindowHandle::of::<0x300>())
+        Ok(Some(WindowHandle::of::<0x300>()))
     );
     let mut script = element(&[(uia::NATIVE_WINDOW, text("0x300"))]);
-    assert_eq!(own_window(script.api(), &el("e")), None);
+    assert_eq!(own_window(script.api(), &el("e")), Ok(None));
 }
 
 /// NVDA's `ComboBoxWithoutValuePattern` (`NVDAObjects/UIA/__init__.py`

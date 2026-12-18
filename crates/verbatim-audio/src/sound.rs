@@ -127,8 +127,8 @@ impl Sound {
     /// # Errors
     ///
     /// Returns [`AudioError::Stream`] when the path is not text on this
-    /// host, the file cannot be read, a replay's recording lacks the read, or
-    /// the bytes cannot be decoded.
+    /// host, the file cannot be read, or the bytes cannot be decoded, and
+    /// [`AudioError::Missed`] when a replay's recording lacks the read.
     pub fn from_wav_file<F: FilesApi<Blob: AsRef<[u8]>>>(
         files: &mut F,
         path: &Path,
@@ -138,7 +138,7 @@ impl Sound {
         let units = Utf16::of_path(path).ok_or_else(|| unread(&"the path is not text"))?;
         let read = files
             .read(&units)
-            .map_err(|_missed: F::Miss| unread(&"the recording does not answer the read"))?;
+            .map_err(|miss| AudioError::Missed(path.to_path_buf(), miss.into()))?;
         let bytes = read.read().map_err(|error| unread(&error))?;
         Self::from_wav(std::io::Cursor::new(bytes))
     }
@@ -348,12 +348,21 @@ mod tests {
         fn read(&mut self, path: &Utf16) -> Result<FileRead<Vec<u8>>, Self::Miss> {
             (*path == self.0)
                 .then(|| self.1.clone())
-                .ok_or(verbatim_windows_calls::api::Missed)
+                .ok_or_else(|| missed(path))
         }
 
-        fn list(&mut self, _: &Utf16) -> Result<FolderRead, Self::Miss> {
-            Err(verbatim_windows_calls::api::Missed)
+        fn list(&mut self, folder: &Utf16) -> Result<FolderRead, Self::Miss> {
+            Err(missed(folder))
         }
+    }
+
+    /// A miss, as a replay of no recording gives it: only a replay makes one.
+    fn missed(path: &Utf16) -> verbatim_windows_calls::api::Missed {
+        let mut replayed =
+            verbatim_windows_calls::api::Replayed::new(verbatim_windows_calls::api::Unrecorded);
+        replayed
+            .list(path)
+            .expect_err("a replay of no recording answers no read")
     }
 
     #[test]
@@ -384,7 +393,7 @@ mod tests {
             Sound::from_wav_file(&mut absent, Path::new("other.wav")).expect_err("not recorded");
         assert_eq!(
             error.to_string(),
-            "audio stream error: other.wav: the recording does not answer the read"
+            "the recording does not answer the read of other.wav"
         );
     }
 

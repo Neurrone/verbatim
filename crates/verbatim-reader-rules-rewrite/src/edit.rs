@@ -34,7 +34,7 @@ use self::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_o
 use self::offsets::{find_start_of_word, slice};
 use crate::arena::{Node, Still};
 use crate::platform::{Apis, Call, CallError, Field, LineCount, LineStart, MsaaObject};
-use crate::platform::{Platform, Value};
+use crate::platform::{Platform, Read, Value};
 use crate::text::Miss;
 use crate::values::{Object, is_client_object, states_of_msaa};
 
@@ -44,9 +44,9 @@ use crate::values::{Object, is_client_object, states_of_msaa};
 /// (`NVDAObjects/IAccessible/__init__.py` 760 to 768,
 /// `NVDAObjects/window/__init__.py` 128 to 129). No call into the
 /// application: the class is the one the node was read with.
-pub(crate) fn answers<P: Apis>(platform: &mut Platform<P>, node: &Node<P>) -> bool {
+pub(crate) fn answers<P: Apis>(platform: &mut Platform<P>, node: &Node<P>) -> Read<bool> {
     let (Object::Msaa(object), Still::Class(class)) = (node.object(), node.still()) else {
-        return false;
+        return Ok(false);
     };
     is_edit(platform, object, class)
 }
@@ -57,10 +57,10 @@ pub(crate) fn is_edit<P: Apis>(
     platform: &mut Platform<P>,
     object: &MsaaObject<P>,
     class: &str,
-) -> bool {
-    !object.is_ia2()
+) -> Read<bool> {
+    Ok(!object.is_ia2()
         && verbatim_window_classes::normalize(class) == "Edit"
-        && is_client_object(platform, object)
+        && is_client_object(platform, object)?)
 }
 
 /// An edit control's text, for one step, over what its segment read ([`EditRead`]).

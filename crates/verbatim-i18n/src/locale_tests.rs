@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use unic_langid::LanguageIdentifier;
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderEntry, FolderRead, Missed, Objects};
+use verbatim_windows_calls::api::{
+    EntryKind, FilesApi, FolderEntry, FolderRead, Missed, Objects, Replayed, Unrecorded,
+};
 
 use crate::{LocaleError, load_locale_dir_into, new_loader};
 
@@ -72,17 +74,24 @@ impl Objects for Folders {
 impl FilesApi for Folders {
     fn read(&mut self, path: &Utf16) -> Result<FileRead<Vec<u8>>, Missed> {
         self.reads
-            .get(&path.path().ok_or(Missed)?)
+            .get(&path.path().ok_or_else(|| missed(path))?)
             .cloned()
-            .ok_or(Missed)
+            .ok_or_else(|| missed(path))
     }
 
     fn list(&mut self, folder: &Utf16) -> Result<FolderRead, Missed> {
         self.lists
-            .get(&folder.path().ok_or(Missed)?)
+            .get(&folder.path().ok_or_else(|| missed(folder))?)
             .cloned()
-            .ok_or(Missed)
+            .ok_or_else(|| missed(folder))
     }
+}
+
+/// A miss, as a replay of no recording gives it: only a replay makes one.
+fn missed(path: &Utf16) -> Missed {
+    Replayed::new(Unrecorded)
+        .list(path)
+        .expect_err("a replay of no recording answers no read")
 }
 
 fn tag(tag: &str) -> LanguageIdentifier {
@@ -140,7 +149,7 @@ fn a_read_the_recording_lacks_fails_the_load_naming_it() {
     let loader = new_loader();
     let error = load_locale_dir_into(&loader, &mut files, base, &[tag("de")]).expect_err("missed");
     assert!(
-        matches!(&error, LocaleError::Missed(path) if *path == file),
+        matches!(&error, LocaleError::Missed(path, _) if *path == file),
         "{error:?}"
     );
     assert_eq!(loader.get("message-no-caret"), "No caret");

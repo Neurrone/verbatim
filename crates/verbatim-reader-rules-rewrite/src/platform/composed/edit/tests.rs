@@ -167,14 +167,16 @@ fn uniscribes_failure_is_no_span() {
 }
 
 /// A replay with no answer for Uniscribe's segmentation misses the call
-/// (`docs/design/recording.md`, 3.7): the read fails, and NVDA's own
-/// segmentation never stands in for the recording's gap.
+/// (`docs/design/recording.md`, 3.7): the read is that miss, never an
+/// application's failure, and NVDA's own segmentation never stands in for
+/// the recording's gap.
 #[test]
 fn a_replays_missing_segmentation_is_a_miss() {
     use crate::platform::{Platform, ReadsBy, Runs};
     let mut platform = Platform::new(Replayed::new(Silent), Runs::Outpost(ReadsBy::Calls));
     let line = Utf16::from("one two");
-    assert_eq!(platform.breaks(&line, BreakUnit::Word, 5), Err(UNREADABLE));
+    let read = platform.breaks(&line, BreakUnit::Word, 5);
+    assert!(matches!(read, Err(CallError::Missed(_))), "{read:?}");
 }
 
 /// A recording with no answers: every call is a miss.

@@ -13,6 +13,7 @@ use verbatim_windows_calls::api::program::{
 use crate::execute::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 use crate::platform::{Apis, Platform};
 use crate::text::{Unit, char_count, range_text, reads_ahead};
+use verbatim_windows_calls::api::Missed;
 
 /// Why a step's registers are no read of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +25,9 @@ pub enum Unread {
     /// A unit after the first was not found, though the one before it had
     /// a next.
     UnitMissing,
+    /// A read the replay's recording does not answer, a miss its source
+    /// listed; never live.
+    Missed(Missed),
 }
 
 impl fmt::Display for Unread {
@@ -32,6 +36,7 @@ impl fmt::Display for Unread {
             Self::Failed(failure) => failure.fmt(f),
             Self::NullRange => f.write_str("a range result is null"),
             Self::UnitMissing => f.write_str("a unit after one with a next was not found"),
+            Self::Missed(_) => f.write_str("the recording does not answer a read"),
         }
     }
 }
@@ -198,7 +203,7 @@ fn unit<A: Apis>(
         culture,
     } = registers;
     let language = match culture? {
-        AnyValue::Int(id) => platform.locale(id),
+        AnyValue::Int(id) => platform.locale(id).map_err(Unread::Missed)?,
         AnyValue::Other => None,
     };
     let text = utf16(text)?;

@@ -56,43 +56,48 @@ const BOUND_US: u64 = 20_000_000;
 struct Hung(bool);
 
 impl Windows for Hung {
-    fn hung(&mut self, _: WindowHandle) -> bool {
-        self.0
+    type Miss = std::convert::Infallible;
+
+    fn hung(&mut self, _: WindowHandle) -> Result<bool, Self::Miss> {
+        Ok(self.0)
     }
 
-    fn in_use(&mut self) -> Option<InUse> {
-        None
+    fn in_use(&mut self) -> Result<Option<InUse>, Self::Miss> {
+        Ok(None)
     }
 
     fn event_window(
         &mut self,
         _: WindowHandle,
         _: &dyn Fn(verbatim_model::Pid) -> bool,
-    ) -> verbatim_core_rewrite::WindowRead {
-        verbatim_core_rewrite::WindowRead::Gone
+    ) -> Result<verbatim_core_rewrite::WindowRead, Self::Miss> {
+        Ok(verbatim_core_rewrite::WindowRead::Gone)
     }
 
     fn focus_window(
         &mut self,
         _: verbatim_core_rewrite::StartWindow,
-    ) -> verbatim_core_rewrite::FocusWindowRead {
-        verbatim_core_rewrite::FocusWindowRead::Gone
+    ) -> Result<verbatim_core_rewrite::FocusWindowRead, Self::Miss> {
+        Ok(verbatim_core_rewrite::FocusWindowRead::Gone)
     }
-    fn foreground_window(&mut self) -> Option<WindowHandle> {
-        None
+    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Self::Miss> {
+        Ok(None)
     }
 
     /// The test's opening is Windows' own, unrecorded.
     fn open_run(
         &mut self,
         run: verbatim_protocol::peer::ProcessRun,
-    ) -> verbatim_core_shell_logic::RunOpened {
+    ) -> Result<verbatim_core_shell_logic::RunOpened, Self::Miss> {
         verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
             .open_run(run)
     }
 
     /// The test's read of an exit is Windows' own, unrecorded.
-    fn exit_code(&mut self, pid: verbatim_model::Pid) -> verbatim_core_shell_logic::ExitRead {
+    fn exit_code(
+        &mut self,
+        pid: verbatim_model::Pid,
+    ) -> Result<verbatim_core_shell_logic::ExitRead, Self::Miss> {
         verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
             .exit_code(pid)
     }

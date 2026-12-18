@@ -18,8 +18,8 @@ use super::{About, Programs, Said, acceptance, named_programs, uia_property};
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe};
 use crate::platform::{
-    Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, UnopenedElement,
-    Value, Windows,
+    Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, Read,
+    UnopenedElement, Value, Windows,
 };
 use crate::values::{self, uia};
 
@@ -135,7 +135,13 @@ impl<E: Clone> EventCheck<E> {
             }
         };
         if !notification {
-            found.probe = standing_probe(&probes, platform, window);
+            match standing_probe(&probes, platform, window) {
+                Ok(probe) => found.probe = probe,
+                Err(miss) => {
+                    found.window = Err(CallError::from(miss).into_message("the event's probe"));
+                    return found;
+                }
+            }
         }
         if focus {
             let kept = kept.iter();
@@ -145,7 +151,8 @@ impl<E: Clone> EventCheck<E> {
             });
             found.kept = kept.collect();
         }
-        found.window = Ok(acceptance(platform, window));
+        found.window = acceptance(platform, window)
+            .map_err(|miss| CallError::from(miss).into_message("an event's window facts"));
         // The event's process was read as it was stamped.
         let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         let placed = place(platform, &mut reads, window).ok();
@@ -225,23 +232,24 @@ fn standing_probe<P: Apis>(
     probes: &BTreeMap<WindowHandle, Probe>,
     platform: &mut Platform<P>,
     window: WindowHandle,
-) -> Option<Probe> {
-    if backend_by_class(platform, window).is_some() {
-        return None;
+) -> Read<Option<Probe>> {
+    if backend_by_class(platform, window)?.is_some() {
+        return Ok(None);
     }
     let began_us = platform.now().0;
     let standing = probes.get(&window);
     let standing = standing.filter(|probe| probe_stands(probe.began_us, began_us));
     if let Some(standing) = standing {
-        return Some(*standing);
+        return Ok(Some(*standing));
     }
     match probe(platform, window) {
-        Ok(probe) => Some(probe),
+        Ok(probe) => Ok(Some(probe)),
         // A window gone has no probe: its facts, read next, say it is gone.
-        Err(CallError::Gone(_)) => None,
+        Err(CallError::Gone(_)) => Ok(None),
+        Err(CallError::Missed(miss)) => Err(miss),
         Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
             let _ = error.into_message("a checked event's probe");
-            None
+            Ok(None)
         }
     }
 }
@@ -282,12 +290,14 @@ pub(super) fn has_focus<P: Apis>(
     }
 }
 
-pub(super) fn facet<P: Windows>(platform: &mut P, handle: WindowHandle) -> Option<Facet> {
-    let facts = platform.window(handle)?;
-    Some(Facet {
+pub(super) fn facet<P: Windows>(
+    platform: &mut P,
+    handle: WindowHandle,
+) -> Result<Option<Facet>, P::Miss> {
+    Ok(platform.window(handle)?.map(|facts| Facet {
         handle,
         class: Class::of(facts.class),
         process: facts.process,
         thread: facts.thread,
-    })
+    }))
 }

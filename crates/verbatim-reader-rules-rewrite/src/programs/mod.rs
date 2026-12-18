@@ -96,8 +96,8 @@ pub enum Stopped {
     /// The program failed, or a step's registers are no read of it.
     Failed(Unread),
     /// The replay's recording does not answer the program, a miss its
-    /// source listed: the steps run by calls.
-    Missed,
+    /// source listed, which fails the replay: the steps run by calls.
+    Missed(Missed),
     /// The gate refused the program, since its worker was abandoned: the
     /// steps' calls are refused too, and the run stops.
     Refused,
@@ -120,8 +120,11 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
         return Some(Next::Calls(first));
     };
     let element = element.clone();
-    if platform.is_classic(of.window().handle) {
-        return Some(Next::Calls(first));
+    match platform.is_classic(of.window().handle) {
+        Ok(false) => {}
+        // A replay's miss is listed by its source, which fails the replay:
+        // the steps run by calls, as for a program's miss.
+        Ok(true) | Err(Missed { .. }) => return Some(Next::Calls(first)),
     }
     let mut plan = Plan::new(first);
     // The place of the last step the program takes.
@@ -189,7 +192,7 @@ pub fn answer<A: Apis>(
         Some(Stopped::Failed(unread)) => fell_back(of.window().handle, unread),
         // No step runs after a refusal.
         Some(Stopped::Refused) => return Err(Abandoned),
-        Some(Stopped::NotFound | Stopped::Missed) | None => {}
+        Some(Stopped::NotFound | Stopped::Missed(_)) | None => {}
     }
     // A `Select` the failed program ran is made again, accepted as rare
     // (the crate guide's "Remote programs") (Claude, 2026-12-07).
@@ -505,8 +508,10 @@ impl<A: Apis> Plan<A> {
                     ProgramFailure::Import(_)
                         | ProgramFailure::Unsupported(_)
                         | ProgramFailure::Unavailable(_)
-                ) {
-                    platform.keep_classic(ran.of.window().handle);
+                ) && let Err(miss) = platform.keep_classic(ran.of.window().handle)
+                {
+                    ran.stopped = Some(Stopped::Missed(miss));
+                    return ran;
                 }
                 ran.stopped = Some(Stopped::Failed(Unread::Failed(failure)));
                 return ran;
@@ -516,8 +521,7 @@ impl<A: Apis> Plan<A> {
                 return ran;
             }
             Err(Unmade::Missed(miss)) => {
-                let Missed = miss.into();
-                ran.stopped = Some(Stopped::Missed);
+                ran.stopped = Some(Stopped::Missed(miss.into()));
                 return ran;
             }
         };

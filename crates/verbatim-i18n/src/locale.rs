@@ -11,7 +11,7 @@ use i18n_embed::{AssetsMultiplexor, I18nAssets, I18nEmbedError, LanguageLoader};
 use rust_embed::RustEmbed;
 use unic_langid::LanguageIdentifier;
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead};
+use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead, Missed};
 
 /// English Fluent resources compiled into the binary.
 #[derive(RustEmbed)]
@@ -111,8 +111,9 @@ pub enum LocaleError {
     /// The locale folder could not be listed: it does not exist, is not a
     /// folder, or its list failed, with the system's error.
     NotListed(PathBuf, String),
-    /// A replay's recording does not answer the read of this path.
-    Missed(PathBuf),
+    /// A replay's recording does not answer the read of this path; never
+    /// live, since it holds a [`Missed`].
+    Missed(PathBuf, Missed),
     /// Loading or parsing localization resources failed.
     Load(I18nEmbedError),
 }
@@ -134,7 +135,7 @@ impl fmt::Display for LocaleError {
                     path.display()
                 )
             }
-            Self::Missed(path) => {
+            Self::Missed(path, _) => {
                 write!(
                     f,
                     "the recording does not answer the read of {}",
@@ -149,7 +150,7 @@ impl fmt::Display for LocaleError {
 impl std::error::Error for LocaleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::NotText(_) | Self::NotListed(..) | Self::Missed(_) => None,
+            Self::NotText(_) | Self::NotListed(..) | Self::Missed(..) => None,
             Self::Load(error) => Some(error),
         }
     }
@@ -182,10 +183,11 @@ impl LocaleDirAssets {
         files: &mut F,
         base_dir: &Path,
     ) -> Result<Self, LocaleError> {
-        let missed = |path: &Path| LocaleError::Missed(path.to_path_buf());
+        let missed =
+            |path: &Path, miss: F::Miss| LocaleError::Missed(path.to_path_buf(), miss.into());
         let units =
             Utf16::of_path(base_dir).ok_or_else(|| LocaleError::NotText(base_dir.to_path_buf()))?;
-        let languages = match files.list(&units).map_err(|_missed| missed(base_dir))? {
+        let languages = match files.list(&units).map_err(|miss| missed(base_dir, miss))? {
             FolderRead::Entries(entries) => entries,
             FolderRead::Code(code) => {
                 let error = std::io::Error::from_raw_os_error(code).to_string();
@@ -208,7 +210,7 @@ impl LocaleDirAssets {
                 continue;
             };
             let FolderRead::Entries(entries) =
-                files.list(&units).map_err(|_missed| missed(&folder))?
+                files.list(&units).map_err(|miss| missed(&folder, miss))?
             else {
                 continue;
             };
@@ -220,7 +222,11 @@ impl LocaleDirAssets {
                 let Some(units) = Utf16::of_path(&path) else {
                     continue;
                 };
-                if let Ok(bytes) = files.read(&units).map_err(|_missed| missed(&path))?.read() {
+                if let Ok(bytes) = files
+                    .read(&units)
+                    .map_err(|miss| missed(&path, miss))?
+                    .read()
+                {
                     read.push((format!("{language}/{name}"), bytes));
                 }
             }

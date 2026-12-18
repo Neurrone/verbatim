@@ -223,14 +223,17 @@ pub(crate) fn walk_step<N>(
 /// when an object's parent cannot be read; with no parent window, it has
 /// none to go on from. Either end carries `why` the read had no answer.
 /// `parent` is read only for a walk that goes on.
-pub(crate) fn after_failed_parent(
+pub(crate) fn after_failed_parent<E>(
     taken: usize,
     (window, top): (WindowHandle, WindowHandle),
     why: NoAnswer,
-    parent: impl FnOnce() -> Option<WindowHandle>,
-) -> Option<ReaderCrossingWalkEnd> {
-    (taken > 0 || window != top).then(|| ReaderCrossingWalkEnd::ParentFailed {
-        why,
-        from: parent(),
-    })
+    parent: impl FnOnce() -> Result<Option<WindowHandle>, E>,
+) -> Result<Option<ReaderCrossingWalkEnd>, E> {
+    if taken > 0 || window != top {
+        return Ok(Some(ReaderCrossingWalkEnd::ParentFailed {
+            why,
+            from: parent()?,
+        }));
+    }
+    Ok(None)
 }

@@ -129,6 +129,9 @@ pub enum AudioError {
     Device(String),
     /// Converting or writing a stream failed.
     Stream(String),
+    /// A replay's recording does not answer the read of this file; never
+    /// live, since it holds a [`verbatim_windows_calls::api::Missed`].
+    Missed(std::path::PathBuf, verbatim_windows_calls::api::Missed),
 }
 
 impl fmt::Display for AudioError {
@@ -136,6 +139,11 @@ impl fmt::Display for AudioError {
         match self {
             Self::Device(detail) => write!(f, "audio device error: {detail}"),
             Self::Stream(detail) => write!(f, "audio stream error: {detail}"),
+            Self::Missed(path, _) => write!(
+                f,
+                "the recording does not answer the read of {}",
+                path.display()
+            ),
         }
     }
 }

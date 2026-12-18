@@ -28,6 +28,9 @@ pub mod inbox;
 pub mod serve;
 pub mod start;
 
+use std::convert::Infallible;
+use std::fmt::Debug;
+
 use verbatim_core_rewrite::{
     Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
     Work, WorkAnswer, WorkAnswered,
@@ -40,17 +43,30 @@ use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readabili
 use verbatim_reader_rules_rewrite::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};
 use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi};
 
-/// The reads.
+/// The reads, each failing only with its miss ([`Self::Miss`]).
 pub trait Windows {
+    /// What a read the recording does not answer gives: nothing a live
+    /// read can ([`std::convert::Infallible`]), so live code proves by its
+    /// type that it never meets one, and the replay's [`Missed`].
+    type Miss: Into<Missed> + Debug;
+
     /// Whether Windows reports `window` hung, a ghost taken as the window it
     /// stands for; a window that is gone is never hung.
-    fn hung(&mut self, window: WindowHandle) -> bool;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn hung(&mut self, window: WindowHandle) -> Result<bool, Self::Miss>;
 
     /// What is in use: the root owner of the window in front, a ghost taken
     /// as the hung window it stands for, and the thread with the keyboard
     /// focus, or that window's own when no window has it; `None` with no
     /// window in front.
-    fn in_use(&mut self) -> Option<InUse>;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn in_use(&mut self) -> Result<Option<InUse>, Self::Miss>;
 
     /// A `WinEvent`'s window for the drain: the facts acceptance judges it
     /// by, with how it stands to the window in front and the active window,
@@ -58,26 +74,50 @@ pub trait Windows {
     /// (`IAccessibleHandler/__init__.py` 545 to 575); or that it has gone,
     /// is served by, or under a top-level window of, a process `ignored`
     /// holds, or is served by no program that can be named.
-    fn event_window(&mut self, window: WindowHandle, ignored: &dyn Fn(Pid) -> bool) -> WindowRead;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn event_window(
+        &mut self,
+        window: WindowHandle,
+        ignored: &dyn Fn(Pid) -> bool,
+    ) -> Result<WindowRead, Self::Miss>;
 
     /// The window NVDA's `objectWithFocus` starts from, and what it is.
-    fn focus_window(&mut self, relation: StartWindow) -> FocusWindowRead;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn focus_window(&mut self, relation: StartWindow) -> Result<FocusWindowRead, Self::Miss>;
 
     /// The foreground window, `GetForegroundWindow`'s, or none when no
     /// window is in front.
-    fn foreground_window(&mut self) -> Option<WindowHandle>;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Self::Miss>;
 
     /// Opens a program's run for its outpost (`docs/design/protocol.md`,
     /// change 1, `Open`): by the one rule for "ended", then its integrity
     /// level read on the same process.
-    fn open_run(&mut self, run: ProcessRun) -> RunOpened;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn open_run(&mut self, run: ProcessRun) -> Result<RunOpened, Self::Miss>;
 
     /// Reads the exit code of Core's child `pid`, whose exit Core's wait
     /// saw and whose handle Core still holds, so that its id names no
     /// other process: opened by its id, its creation time read, which
     /// with the id keys the code in the recording, then its code read
     /// (`docs/design/recording.md`, "The replay build's amendment").
-    fn exit_code(&mut self, pid: Pid) -> ExitRead;
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn exit_code(&mut self, pid: Pid) -> Result<ExitRead, Self::Miss>;
 }
 
 /// The reads composed over Windows' raw answers, each made by `A`:
@@ -96,235 +136,188 @@ impl<A> Composing<A> {
 
 impl<A: WindowsApi> Composing<A> {
     /// `window`, or the hung window it stands for when it is a ghost.
-    fn judged(&mut self, window: WindowHandle) -> WindowHandle {
-        found(compose::hung_of_ghost(&mut self.0, window)).unwrap_or(window)
+    fn judged(&mut self, window: WindowHandle) -> Result<WindowHandle, A::Miss> {
+        Ok(compose::hung_of_ghost(&mut self.0, window)?.unwrap_or(window))
     }
 }
 
-/// A miss, which only the replay gives and it lists, is answered as
-/// `Platform` answers one (`docs/design/recording.md`, "The replay build's
-/// amendment"): as no window, a window gone, or one not hung.
+/// Each miss, which only the replay gives and it lists, is passed on as
+/// `A`'s ([`Windows::Miss`]).
 impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
-    fn hung(&mut self, window: WindowHandle) -> bool {
-        let judged = self.judged(window);
-        compose::readability(&mut self.0, judged).is_ok_and(Readability::is_hung)
+    type Miss = A::Miss;
+
+    fn hung(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
+        let judged = self.judged(window)?;
+        Ok(compose::readability(&mut self.0, judged)?.is_hung())
     }
 
-    fn in_use(&mut self) -> Option<InUse> {
-        let front = self.foreground_window()?;
-        let front = self.judged(front);
+    fn in_use(&mut self) -> Result<Option<InUse>, A::Miss> {
+        let Some(front) = self.foreground_window()? else {
+            return Ok(None);
+        };
+        let front = self.judged(front)?;
         // A window gone between the reads leaves nothing in front.
-        let root_owner = found(compose::ancestor(&mut self.0, front, Ancestor::RootOwner))?;
-        let own = found(compose::window_thread(&mut self.0, front))?;
+        let Some(root_owner) = compose::ancestor(&mut self.0, front, Ancestor::RootOwner)? else {
+            return Ok(None);
+        };
+        let Some(own) = compose::window_thread(&mut self.0, front)? else {
+            return Ok(None);
+        };
         // The thread of the window with the keyboard focus, else, with no
         // focus window or one gone, the window in front's own.
-        let focus = found(compose::thread_focus(&mut self.0, Some(own)))
-            .and_then(|focus| found(compose::window_thread(&mut self.0, focus)));
-        Some(InUse::new(root_owner, focus.unwrap_or(own)))
+        let focus = match compose::thread_focus(&mut self.0, Some(own))? {
+            Some(focus) => compose::window_thread(&mut self.0, focus)?,
+            None => None,
+        };
+        Ok(Some(InUse::new(root_owner, focus.unwrap_or(own))))
     }
 
-    fn event_window(&mut self, window: WindowHandle, ignored: &dyn Fn(Pid) -> bool) -> WindowRead {
-        let Some(facts) = verbatim_reader_rules_rewrite::event::acceptance(self, window) else {
-            return WindowRead::Gone;
+    fn event_window(
+        &mut self,
+        window: WindowHandle,
+        ignored: &dyn Fn(Pid) -> bool,
+    ) -> Result<WindowRead, A::Miss> {
+        let Some(facts) = verbatim_reader_rules_rewrite::event::acceptance(self, window)? else {
+            return Ok(WindowRead::Gone);
         };
         let served = |process| match process {
             ServingProcess::Process(pid) => Some(pid),
             ServingProcess::UnreadConsole => None,
         };
         let (Some(pid), root) = (served(facts.window.process), served(facts.root.process)) else {
-            return WindowRead::Unserved;
+            return Ok(WindowRead::Unserved);
         };
         if ignored(pid) || root.is_some_and(ignored) {
-            return WindowRead::Ignored;
+            return Ok(WindowRead::Ignored);
         }
-        let hung = match compose::hang_state(&mut self.0, window) {
-            Ok(readability) => readability.is_hung(),
-            Err(miss) => {
-                let Missed = miss.into();
-                return WindowRead::Gone;
-            }
-        };
-        let Some(program) = found(compose::program(&mut self.0, pid)) else {
-            return WindowRead::Unserved;
+        let hung = compose::hang_state(&mut self.0, window)?.is_hung();
+        let Some(program) = compose::program(&mut self.0, pid)? else {
+            return Ok(WindowRead::Unserved);
         };
         let program = program.key;
-        if hung {
+        Ok(if hung {
             WindowRead::Hung { facts, program }
         } else {
             WindowRead::Found { facts, program }
-        }
+        })
     }
 
-    fn foreground_window(&mut self) -> Option<WindowHandle> {
-        self.0.foreground().unwrap_or_else(none)
+    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, A::Miss> {
+        self.0.foreground()
     }
 
-    fn open_run(&mut self, run: ProcessRun) -> RunOpened {
-        let state = match compose::run_state(&mut self.0, run) {
-            Ok(state) => state,
-            Err(miss) => {
-                let Missed = miss.into();
-                return RunOpened::Missed;
-            }
-        };
-        match state {
-            RunState::Runs(process) => match self.0.integrity(&process) {
-                Ok(level) => RunOpened::Running(level),
-                Err(miss) => {
-                    let Missed = miss.into();
-                    RunOpened::Missed
-                }
-            },
+    fn open_run(&mut self, run: ProcessRun) -> Result<RunOpened, A::Miss> {
+        Ok(match compose::run_state(&mut self.0, run)? {
+            RunState::Runs(process) => RunOpened::Running(self.0.integrity(&process)?),
             RunState::Ended => RunOpened::Gone,
             RunState::Refused => RunOpened::Refused,
             RunState::Failed(code) => RunOpened::Failed(code),
-        }
+        })
     }
 
-    fn exit_code(&mut self, pid: Pid) -> ExitRead {
-        let process = match self.0.open(&pid) {
-            Ok(Ok(process)) => process,
-            Ok(Err(code)) => return ExitRead::Unopened(code),
-            Err(miss) => {
-                let Missed = miss.into();
-                return ExitRead::Missed;
-            }
+    fn exit_code(&mut self, pid: Pid) -> Result<ExitRead, A::Miss> {
+        let process = match self.0.open(&pid)? {
+            Ok(process) => process,
+            Err(code) => return Ok(ExitRead::Unopened(code)),
         };
         // Read for the recording alone: the finalizer keys this child's
         // code by its id and this creation time, from these calls' lines,
         // to the child's own log (`docs/design/recording.md`, section 7.3).
         // Core needs no check of it, since its held handle keeps the id
         // from reuse; a failed read leaves the child's end unknown there.
-        if let Err(miss) = self.0.created(&process) {
-            let Missed = miss.into();
-            return ExitRead::Missed;
-        }
-        match self.0.exit_code(&process) {
-            Ok(Ok(code)) => ExitRead::Code(code),
-            Ok(Err(code)) => ExitRead::Unread(code),
-            Err(miss) => {
-                let Missed = miss.into();
-                ExitRead::Missed
-            }
-        }
+        let _created = self.0.created(&process)?;
+        Ok(match self.0.exit_code(&process)? {
+            Ok(code) => ExitRead::Code(code),
+            Err(code) => ExitRead::Unread(code),
+        })
     }
 
     /// NVDA's `kwargsFromSuper` for the focus (`NVDAObjects/window/__init__.py`
     /// 165 to 173), then its plain arms (84 to 98): the desktop window, a
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
-    fn focus_window(&mut self, relation: StartWindow) -> FocusWindowRead {
+    fn focus_window(&mut self, relation: StartWindow) -> Result<FocusWindowRead, A::Miss> {
         // Windows always has a desktop window; one it does not name is
-        // read as a miss is.
-        let desktop = match self.0.desktop() {
-            Ok(Some(desktop)) => desktop,
-            Ok(None) => return FocusWindowRead::Gone,
-            Err(miss) => {
-                let Missed = miss.into();
-                return FocusWindowRead::Gone;
-            }
+        // read as gone.
+        let Some(desktop) = self.0.desktop()? else {
+            return Ok(FocusWindowRead::Gone);
         };
-        let front = self.foreground_window().unwrap_or(desktop);
+        let front = self.foreground_window()?.unwrap_or(desktop);
         let focus = match relation {
             // NVDA reads the focus of the front window's thread, whose id is
             // 0 for a window gone since, which Windows reads as the
             // foreground thread's.
             StartWindow::Focus => {
-                let thread = match compose::window_thread(&mut self.0, front) {
-                    Ok(thread) => thread,
-                    Err(miss) => {
-                        let Missed = miss.into();
-                        return FocusWindowRead::Gone;
-                    }
-                };
-                found(compose::thread_focus(&mut self.0, thread)).unwrap_or(front)
+                let thread = compose::window_thread(&mut self.0, front)?;
+                compose::thread_focus(&mut self.0, thread)?.unwrap_or(front)
             }
             StartWindow::Foreground => front,
         };
         if focus == desktop {
-            return FocusWindowRead::Desktop(focus);
+            return Ok(FocusWindowRead::Desktop(focus));
         }
-        if let Some(hung) = found(compose::hung_of_ghost(&mut self.0, focus)) {
-            return FocusWindowRead::Ghost {
+        if let Some(hung) = compose::hung_of_ghost(&mut self.0, focus)? {
+            return Ok(FocusWindowRead::Ghost {
                 window: focus,
                 stands_for: hung,
-            };
+            });
         }
-        match compose::readability(&mut self.0, focus) {
-            Err(miss) => {
-                let Missed = miss.into();
-                return FocusWindowRead::Gone;
-            }
-            Ok(Readability::Gone) => return FocusWindowRead::Gone,
-            Ok(Readability::Ghosted | Readability::Hung) => return FocusWindowRead::Hung(focus),
-            Ok(Readability::Readable) => {}
+        match compose::readability(&mut self.0, focus)? {
+            Readability::Gone => return Ok(FocusWindowRead::Gone),
+            Readability::Ghosted | Readability::Hung => return Ok(FocusWindowRead::Hung(focus)),
+            Readability::Readable => {}
         }
-        let Some(facts) = verbatim_reader_rules_rewrite::event::acceptance(self, focus) else {
-            return FocusWindowRead::Gone;
+        let Some(facts) = verbatim_reader_rules_rewrite::event::acceptance(self, focus)? else {
+            return Ok(FocusWindowRead::Gone);
         };
         let pid = match facts.window.process {
             ServingProcess::Process(pid) => pid,
-            ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(focus),
+            ServingProcess::UnreadConsole => {
+                return Ok(FocusWindowRead::ConsoleHostUnread(focus));
+            }
         };
-        let Some(program) = found(compose::program(&mut self.0, pid)) else {
-            return FocusWindowRead::Gone;
+        let Some(program) = compose::program(&mut self.0, pid)? else {
+            return Ok(FocusWindowRead::Gone);
         };
-        FocusWindowRead::Program {
+        Ok(FocusWindowRead::Program {
             facts,
             program: program.key,
-        }
-    }
-}
-
-/// The readers' window facts over the same reads, for acceptance's rule.
-impl<A: WindowsApi> verbatim_reader_rules_rewrite::platform::Windows for Composing<A> {
-    /// A miss answers no window.
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        compose::window_facts(&mut self.0, window).unwrap_or_else(none)
-    }
-
-    /// A miss answers a window gone.
-    fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        compose::plain(&mut self.0, window).unwrap_or_else(|miss| {
-            let Missed = miss.into();
-            PlainRead::Gone
         })
     }
-
-    /// A miss answers no ancestor.
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        found(compose::ancestor(&mut self.0, window, which))
-    }
-
-    /// A miss answers none.
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        self.0.desktop().unwrap_or_else(none)
-    }
-
-    /// A miss answers none.
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        self.0.foreground().unwrap_or_else(none)
-    }
-
-    /// A miss answers none.
-    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        found(compose::foreground_thread(&mut self.0))
-    }
 }
 
-/// A read with no failure answers none on a miss.
-fn none<T>(miss: impl Into<Missed>) -> Option<T> {
-    let Missed = miss.into();
-    None
-}
+/// The readers' window facts over the same reads, for acceptance's rule,
+/// each miss passed on as `A`'s.
+impl<A: WindowsApi> verbatim_reader_rules_rewrite::platform::Windows for Composing<A> {
+    type Miss = A::Miss;
 
-/// What a read found; none for a miss, which only the replay gives and it
-/// lists.
-fn found<T>(read: Result<Option<T>, impl Into<Missed>>) -> Option<T> {
-    read.unwrap_or_else(|miss| {
-        let Missed = miss.into();
-        None
-    })
+    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowFacts>, A::Miss> {
+        compose::window_facts(&mut self.0, window)
+    }
+
+    fn plain(&mut self, window: WindowHandle) -> Result<PlainRead, A::Miss> {
+        compose::plain(&mut self.0, window)
+    }
+
+    fn ancestor(
+        &mut self,
+        window: WindowHandle,
+        which: Ancestor,
+    ) -> Result<Option<WindowHandle>, A::Miss> {
+        compose::ancestor(&mut self.0, window, which)
+    }
+
+    fn desktop(&mut self) -> Result<Option<WindowHandle>, A::Miss> {
+        self.0.desktop()
+    }
+
+    fn foreground(&mut self) -> Result<Option<WindowHandle>, A::Miss> {
+        self.0.foreground()
+    }
+
+    fn foreground_thread(&mut self) -> Result<Option<ThreadWindows>, A::Miss> {
+        compose::foreground_thread(&mut self.0)
+    }
 }
 
 /// What Core's shell found of a program's run it was asked to open for an
@@ -342,9 +335,6 @@ pub enum RunOpened {
     Refused,
     /// A call failed, with its `HRESULT`.
     Failed(i32),
-    /// A read the recording does not answer, which only the replay gives
-    /// and it lists: a failed opening.
-    Missed,
 }
 
 impl RunOpened {
@@ -364,7 +354,7 @@ impl RunOpened {
             ),
             Self::Gone => Input::Unopened(generation, Unopened::Gone),
             Self::Refused => Input::Unopened(generation, Unopened::Refused),
-            Self::Failed(_) | Self::Missed => Input::Unopened(generation, Unopened::Failed),
+            Self::Failed(_) => Input::Unopened(generation, Unopened::Failed),
         }
     }
 }
@@ -378,9 +368,6 @@ pub enum ExitRead {
     Unopened(i32),
     /// Its code could not be read, with the Win32 error code.
     Unread(i32),
-    /// A read the recording does not answer, which only the replay gives
-    /// and it lists: a code not read.
-    Missed,
 }
 
 impl ExitRead {
@@ -390,7 +377,7 @@ impl ExitRead {
     pub const fn end(self) -> ChildEnd {
         match self {
             Self::Code(code) => ChildEnd::parse(code),
-            Self::Unopened(_) | Self::Unread(_) | Self::Missed => ChildEnd::Unread,
+            Self::Unopened(_) | Self::Unread(_) => ChildEnd::Unread,
         }
     }
 }
@@ -400,26 +387,33 @@ impl ExitRead {
 /// window of a process `ignored` holds is read as ignored. Each kind is named,
 /// so that a new kind fails to compile until the shell answers it; a kind
 /// the shell does not do yet is answered so, after `unbuilt` is told it.
+///
+/// # Errors
+///
+/// A read's miss, a replay's alone, which leaves the work unanswered.
 pub fn work<W: Windows>(
     windows: &mut W,
     ignored: &dyn Fn(Pid) -> bool,
     work: Work,
     unbuilt: impl FnOnce(&'static str),
-) -> WorkAnswered {
-    match work.ask() {
+) -> Result<WorkAnswered, W::Miss> {
+    Ok(match work.ask() {
         Asked::Acceptance(asked, answer) => {
-            let read = |window| (window, windows.event_window(window, ignored));
-            answer.done(asked.into_iter().map(read).collect())
+            let mut reads = Vec::new();
+            for window in asked {
+                reads.push((window, windows.event_window(window, ignored)?));
+            }
+            answer.done(reads)
         }
-        Asked::ForegroundWindow(answer) => answer.done(windows.foreground_window()),
-        Asked::FocusWindow(relation, answer) => answer.done(windows.focus_window(relation)),
+        Asked::ForegroundWindow(answer) => answer.done(windows.foreground_window()?),
+        Asked::FocusWindow(relation, answer) => answer.done(windows.focus_window(relation)?),
         Asked::ReadClipboard(answer) => not_built("read the clipboard", answer, unbuilt),
         Asked::WriteClipboard(_, answer) => not_built("write the clipboard", answer, unbuilt),
         Asked::Open(_, answer) => not_built("open", answer, unbuilt),
         Asked::KeyState(_, answer) => not_built("read a key's state", answer, unbuilt),
         Asked::Hung(_, answer) => not_built("find hung windows", answer, unbuilt),
         Asked::MovePointer(_, answer) => not_built("move the pointer", answer, unbuilt),
-    }
+    })
 }
 
 /// Answers a kind of work the shell does not do yet.
@@ -432,13 +426,32 @@ fn not_built<B: Blocking>(
     answer.not_built()
 }
 
+/// A live read's answer: a live read's miss is [`Infallible`], so it has
+/// none, which this proves by its type.
+pub fn live<T>(read: Result<T, Infallible>) -> T {
+    match read {
+        Ok(answer) => answer,
+        Err(never) => match never {},
+    }
+}
+
 /// A check's answer: which of `asked`'s windows are hung, and what is in
 /// use.
-pub fn check<W: Windows>(windows: &mut W, asked: Vec<(RequestNumber, WindowHandle)>) -> Input {
-    let hung = asked.into_iter();
-    let hung = hung.filter(|(_, window)| windows.hung(*window));
-    let hung = hung.map(|(number, _)| number).collect();
-    Input::Checked(hung, windows.in_use())
+///
+/// # Errors
+///
+/// A read's miss, a replay's alone.
+pub fn check<W: Windows>(
+    windows: &mut W,
+    asked: Vec<(RequestNumber, WindowHandle)>,
+) -> Result<Input, W::Miss> {
+    let mut hung = Vec::new();
+    for (number, window) in asked {
+        if windows.hung(window)? {
+            hung.push(number);
+        }
+    }
+    Ok(Input::Checked(hung, windows.in_use()?))
 }
 
 #[cfg(test)]

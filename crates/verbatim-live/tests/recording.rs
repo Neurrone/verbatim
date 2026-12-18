@@ -34,7 +34,10 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform =
             worker(mta, Runs::Outpost(ReadsBy::Programs), leased, recorder).expect("a client");
-        let desktop = platform.desktop().expect("the desktop's window");
+        let desktop = platform
+            .desktop()
+            .expect("a live read misses nothing")
+            .expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
             .expect("the desktop's element");

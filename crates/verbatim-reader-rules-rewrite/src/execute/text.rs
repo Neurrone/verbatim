@@ -192,7 +192,7 @@ impl<P: Apis> Segment<'_, P> {
         found: &mut Found,
     ) -> Answered<Done> {
         let node = self.text_node(platform, op)?;
-        if crate::edit::answers(platform, &node) {
+        if crate::edit::answers(platform, &node)? {
             let raw = self.gather_edit(platform, &node, op)?;
             return Ok(self.assemble::<EditPlaces>(op, node.window, raw, found)?);
         }
@@ -617,7 +617,7 @@ impl<P: Apis> Segment<'_, P> {
         node: &Node<P>,
         points: (&Point, &Point),
     ) -> Answered<Order> {
-        if crate::edit::answers(platform, node) {
+        if crate::edit::answers(platform, node)? {
             return Ok(order_of(self.edit_compare(platform, node, points)?));
         }
         Ok(order_of(self.compare(platform, node, points)?))

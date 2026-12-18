@@ -1,5 +1,7 @@
 //! The decisions a walk and a focus event's read make, fed their facts.
 
+use std::convert::Infallible;
+
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
@@ -352,18 +354,18 @@ fn a_walk_ends_at_a_hung_window_and_the_listeners_at_an_msaa_one() {
 #[test]
 fn a_failed_parent_read_goes_on_from_the_window_above() {
     let why = NoAnswer::Failed(AppFailure::TimedOut);
-    let above = || Some(TOP);
-    let on = Some(WalkEnd::ParentFailed {
+    let above = || Ok::<_, Infallible>(Some(TOP));
+    let on = Ok(Some(WalkEnd::ParentFailed {
         why,
         from: Some(TOP),
-    });
+    }));
     assert_eq!(after_failed_parent(0, (CHILD, TOP), why, above), on);
     assert_eq!(after_failed_parent(1, (TOP, TOP), why, above), on);
     assert_eq!(
-        after_failed_parent(1, (CHILD, TOP), why, || None),
-        Some(WalkEnd::ParentFailed { why, from: None })
+        after_failed_parent(1, (CHILD, TOP), why, || Ok::<_, Infallible>(None)),
+        Ok(Some(WalkEnd::ParentFailed { why, from: None }))
     );
     // A walk that fails with the read asks for no parent window.
-    let unread = || panic!("the parent window is read");
-    assert_eq!(after_failed_parent(0, (TOP, TOP), why, unread), None);
+    let unread = || -> Result<_, Infallible> { panic!("the parent window is read") };
+    assert_eq!(after_failed_parent(0, (TOP, TOP), why, unread), Ok(None));
 }

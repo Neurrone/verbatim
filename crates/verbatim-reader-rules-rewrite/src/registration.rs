@@ -139,7 +139,9 @@ impl Of for Follow {
         trace: TraceId,
     ) -> Result<FollowHeard<P::Element>, NotHeard> {
         let Self(number, window) = self;
-        let facts = Ok(acceptance(&mut WindowReads(api), window));
+        let facts = acceptance(&mut WindowReads(api), window).map_err(|miss| {
+            CallError::Missed(miss.into()).into_message("a followed event's window facts")
+        });
         let heard = uia_heard(api, kind, (sender, Some(window)), change, trace)?;
         Ok(FollowHeard {
             number,
@@ -220,6 +222,14 @@ fn log_not_heard(kind: EventKind, not: NotHeard) {
                 Category::Uia,
                 ?kind,
                 "a read of an event's cache was refused; the event is dropped"
+            );
+        }
+        // Only a replay misses, and its source listed the miss.
+        NotHeard::Missed(_) => {
+            log::debug!(
+                Category::Uia,
+                ?kind,
+                "an event whose read the recording does not answer is dropped"
             );
         }
         // Logged as a defect where it was found.
@@ -378,10 +388,9 @@ fn failed(code: i32) -> CallError {
 }
 
 /// A call the replay's recording does not answer, which its source listed,
-/// answered as a failed call, so the replay runs on.
+/// passed on as [`CallError::Missed`].
 fn missed(miss: impl Into<Missed>) -> CallError {
-    let Missed = miss.into();
-    CallError::Failed(AppFailure::Unreadable)
+    CallError::Missed(miss.into())
 }
 
 /// A registration call's answer as a step's.

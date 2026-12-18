@@ -50,6 +50,40 @@ pub trait Source {
     fn blob(&mut self, call: &Call, hash: Hash) -> Option<Arc<[u8]>>;
 }
 
+/// A recording with no lines: every call a miss, the clock at 0, no write
+/// failed and no refusal. What a test of a miss's handling replays, since
+/// only a replay makes a [`Missed`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Unrecorded;
+
+impl Source for Unrecorded {
+    fn answer(&mut self, _: &Call) -> Option<Json> {
+        None
+    }
+
+    fn unparsed(&mut self, _: &Call, _: &serde_json::Error) {}
+
+    fn now(&mut self) -> u64 {
+        0
+    }
+
+    fn hooked(&mut self, _: ObjectId, _: callback::WinEventSink) {}
+
+    fn handled(&mut self, _: ObjectId, _: callback::ReplayedSink) {}
+
+    fn refused(&mut self) -> bool {
+        false
+    }
+
+    fn unwritten(&mut self) -> Option<std::io::Error> {
+        None
+    }
+
+    fn blob(&mut self, _: &Call, _: Hash) -> Option<Arc<[u8]>> {
+        None
+    }
+}
+
 /// An API answered from a recording.
 #[derive(Debug)]
 pub struct Replayed<S> {
@@ -113,11 +147,41 @@ impl Copies {
 }
 
 /// A replayed call that the recording does not answer, which its source
-/// lists. The deciding layer answers it as a failed call, so the replay
-/// runs on, never as a default value (`docs/design/recording.md`, "The
-/// replay build's amendment", Failures).
+/// lists, so that the replay fails. Its field is private, so only
+/// [`Replayed`] makes one, and a live API's miss is
+/// [`std::convert::Infallible`]: no live code holds one, and a variant that
+/// holds one is never reached live. Code passes it on, by `?` or `From`,
+/// into a miss variant of its own result that its caller handles, never a
+/// default that looks valid.
+///
+/// The acknowledgement that dropped it for a default does not compile: by
+/// the workspace's denied warnings, since the name now binds a variable,
+///
+/// ```compile_fail
+/// use verbatim_windows_calls::api::Missed;
+/// #[deny(non_snake_case, unused_variables)]
+/// fn swallow(miss: impl Into<Missed>) -> Option<u32> {
+///     let Missed = miss.into();
+///     None
+/// }
+/// ```
+///
+/// by its type, at its full path,
+///
+/// ```compile_fail,E0532
+/// fn swallow(miss: verbatim_windows_calls::api::Missed) -> Option<u32> {
+///     let verbatim_windows_calls::api::Missed = miss;
+///     None
+/// }
+/// ```
+///
+/// and no code outside the replay makes one:
+///
+/// ```compile_fail,E0423
+/// let _made = verbatim_windows_calls::api::Missed(());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Missed;
+pub struct Missed(());
 
 impl From<std::convert::Infallible> for Missed {
     fn from(never: std::convert::Infallible) -> Self {
@@ -132,10 +196,10 @@ impl<S: Source> Replayed<S> {
     ///
     /// [`Missed`] when the source has no answer, or one `T` does not read.
     pub fn answer<T: for<'de> Deserialize<'de>>(&mut self, call: &Call) -> Result<T, Missed> {
-        let answer = self.source.answer(call).ok_or(Missed)?;
+        let answer = self.source.answer(call).ok_or(Missed(()))?;
         serde_json::from_str(answer.text()).map_err(|error| {
             self.source.unparsed(call, &error);
-            Missed
+            Missed(())
         })
     }
 
@@ -152,6 +216,6 @@ impl<S: Source> Replayed<S> {
     {
         let at: T::At<Ids> = self.answer(call)?;
         let source = &mut self.source;
-        T::resolved::<S>(at, &mut |hash| source.blob(call, hash)).ok_or(Missed)
+        T::resolved::<S>(at, &mut |hash| source.blob(call, hash)).ok_or(Missed(()))
     }
 }

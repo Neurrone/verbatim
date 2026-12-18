@@ -4,15 +4,15 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::AppFailure;
+use verbatim_windows_calls::api::UiaCacheApi;
 use verbatim_windows_calls::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
-use verbatim_windows_calls::api::{Missed, UiaCacheApi};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Apis, NATIVE_WINDOW, Platform, Runs, missed};
 use crate::answers::{self, Api};
-use crate::platform::{Access, Call, CallError, Condition, TextLength, Value, element_key};
+use crate::platform::{Access, Call, CallError, Condition, Read, TextLength, Value, element_key};
 
 /// A property's value from an element's cache, its failure decoded once.
 ///
@@ -328,17 +328,13 @@ impl<A: Apis> Platform<A> {
         answers::value(&Self::uia(read)?)
     }
 
-    /// The name of locale `id`, `None` for one with none. A miss answers
-    /// none.
-    pub fn locale(&mut self, id: i32) -> Option<String> {
-        let id = u32::try_from(id).ok()?;
-        match self.api.locale_name(&id) {
-            Ok(name) => name.as_ref().map(Utf16::lossy),
-            Err(miss) => {
-                let Missed = miss.into();
-                None
-            }
-        }
+    /// The name of locale `id`, `None` for one with none.
+    pub fn locale(&mut self, id: i32) -> Read<Option<String>> {
+        let Ok(id) = u32::try_from(id) else {
+            return Ok(None);
+        };
+        let name = self.api.locale_name(&id).map_err(Into::into)?;
+        Ok(name.as_ref().map(Utf16::lossy))
     }
 
     /// Selects `range`.

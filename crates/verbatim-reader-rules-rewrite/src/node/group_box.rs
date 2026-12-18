@@ -56,12 +56,12 @@ impl Rect {
 ///
 /// # Errors
 ///
-/// A refused call, which ends the step, and a defect, which ends the walk with
-/// what it read.
+/// A refused call, which ends the step, a defect, which ends the walk with
+/// what it read, and a replay's miss.
 fn given<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
     match call {
         Ok(answer) => Ok(Some(answer)),
-        Err(error @ (CallError::Refused | CallError::Defect)) => Err(error),
+        Err(error @ (CallError::Refused | CallError::Defect | CallError::Missed(_))) => Err(error),
         Err(error @ (CallError::Gone(_) | CallError::Failed(_))) => {
             error.log_taken(taken);
             Ok(None)
@@ -96,18 +96,18 @@ impl<P: Apis> Finder<'_, P> {
     ) -> Call<Option<Node<P>>> {
         let mut held = None;
         let mut at = window;
-        while let Some(before) = self.platform.previous_window(at) {
+        while let Some(before) = self.platform.previous_window(at)? {
             if before == at {
                 break;
             }
             at = before;
-            if !self.platform.may_be_group_box(before) {
+            if !self.platform.may_be_group_box(before)? {
                 continue;
             }
             // Its object is asked of its program, which can be another than
             // the walk's, so its hung state is checked first, as for a
             // window stepped into.
-            if self.platform.hung(before) {
+            if self.platform.hung(before)? {
                 return Ok(None);
             }
             let made = self.platform.object(client_ids(before));

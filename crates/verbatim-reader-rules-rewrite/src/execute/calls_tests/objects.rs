@@ -252,10 +252,13 @@ fn an_identity_read_counts_its_query_and_its_string() {
         .world()
         .object_identity(el("named"), Some(b"named".to_vec()));
     let named = crate::platform::MsaaObject::held(el("named"), held, Vec::new());
-    assert_eq!(platform.object_identity(&named), Some(b"named".to_vec()));
+    assert_eq!(
+        platform.object_identity(&named),
+        Ok(Some(b"named".to_vec()))
+    );
     assert_eq!(platform.take_counts().msaa, 2);
     let none = crate::platform::MsaaObject::held(el("none"), held, Vec::new());
-    assert_eq!(platform.object_identity(&none), None);
+    assert_eq!(platform.object_identity(&none), Ok(None));
     assert_eq!(platform.take_counts().msaa, 1);
 }
 
@@ -435,8 +438,8 @@ fn an_identity_in_window_0_keeps_its_object_and_child_ids() {
         let object = platform.object(ids).expect("the object is there");
         platform.object_address(&object)
     };
-    assert_eq!(address(), Some(ids.event_ids()));
-    assert_eq!(address(), Some(windowless));
+    assert_eq!(address(), Ok(Some(ids.event_ids())));
+    assert_eq!(address(), Ok(Some(windowless)));
     // Two such objects hold equal ids, which is what puts them at one address.
     let reached = HeldIds {
         event: Some(windowless),
@@ -447,6 +450,6 @@ fn an_identity_in_window_0_keeps_its_object_and_child_ids() {
         .object_ids(el("one"), reached)
         .object_ids(el("other"), reached);
     let (one, other) = (script.object_of(el("one")), script.object_of(el("other")));
-    assert_eq!(platform.object_ids(&one), reached);
-    assert_eq!(platform.object_ids(&other), reached);
+    assert_eq!(platform.object_ids(&one), Ok(reached));
+    assert_eq!(platform.object_ids(&other), Ok(reached));
 }

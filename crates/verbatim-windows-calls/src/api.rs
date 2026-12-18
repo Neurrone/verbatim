@@ -58,7 +58,7 @@ pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind}
 
 pub use call::Call;
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
-pub use replay::{Copies, Missed, Replayed, Source};
+pub use replay::{Copies, Missed, Replayed, Source, Unrecorded};
 pub use shape::{Arg, Bl, Cd, El, En, I2, Lent, Named, Ob, P, Pr, Pt, Reach, Rn, Rq, Shape, Wk};
 
 /// What writes a recorded API's input lines: the recording crate's

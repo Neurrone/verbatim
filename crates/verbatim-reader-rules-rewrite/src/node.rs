@@ -35,8 +35,8 @@ use verbatim_window_classes::UiaLists;
 use crate::answers::windows::CONSOLE_WINDOW_CLASS;
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, GoneBy, PlainRead, Platform, Runs, Value, Windows,
-    or_none,
+    Ancestor, Call, CallError, Condition, Field, GoneBy, PlainRead, Platform, Read, Runs, Value,
+    Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
@@ -127,9 +127,11 @@ pub(crate) fn top<P: Windows>(
     platform: &mut P,
     window: WindowHandle,
     which: Ancestor,
-) -> Option<WindowHandle> {
-    let above = platform.ancestor(window, which);
-    above.or_else(|| platform.desktop().filter(|desktop| *desktop == window))
+) -> Result<Option<WindowHandle>, P::Miss> {
+    if let Some(above) = platform.ancestor(window, which)? {
+        return Ok(Some(above));
+    }
+    Ok(platform.desktop()?.filter(|desktop| *desktop == window))
 }
 
 /// The programs one answer has read, by process id, so that it reads each
@@ -153,9 +155,17 @@ impl AnswerPrograms {
 
     /// Process `process`'s program, read from `platform` unless this answer
     /// has read it.
-    fn program<P: Apis>(&mut self, platform: &mut Platform<P>, process: Pid) -> Option<Program> {
-        let read = self.0.entry(process);
-        read.or_insert_with(|| platform.program(process)).clone()
+    fn program<P: Apis>(
+        &mut self,
+        platform: &mut Platform<P>,
+        process: Pid,
+    ) -> Read<Option<Program>> {
+        if let Some(read) = self.0.get(&process) {
+            return Ok(read.clone());
+        }
+        let read = platform.program(process)?;
+        self.0.insert(process, read.clone());
+        Ok(read)
     }
 }
 
@@ -172,16 +182,18 @@ pub fn place<P: Apis>(
     handle: WindowHandle,
 ) -> Call<(NodeWindow, String)> {
     let facts = platform
-        .window(handle)
+        .window(handle)?
         .ok_or(CallError::Gone(GoneBy::Check))?;
-    let mut above = |which| top(platform, handle, which).ok_or(CallError::Gone(GoneBy::Check));
+    let mut above = |which| -> Call<WindowHandle> {
+        top(platform, handle, which)?.ok_or(CallError::Gone(GoneBy::Check))
+    };
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
-    let program = reads.program(platform, facts.program);
+    let program = reads.program(platform, facts.program)?;
     // The desktop window is always NVDA's plain `Window`
     // (`NVDAObjects/window/__init__.py` 409 to 413).
-    let process = served(platform, reads, facts.process);
-    let process = if platform.desktop() == Some(handle) {
+    let process = served(platform, reads, facts.process)?;
+    let process = if platform.desktop()? == Some(handle) {
         ServedBy::Plain
     } else {
         process
@@ -203,14 +215,14 @@ pub(crate) fn served<P: Apis>(
     platform: &mut Platform<P>,
     reads: &mut AnswerPrograms,
     process: ServingProcess,
-) -> ServedBy {
+) -> Read<ServedBy> {
     let program = match process {
-        ServingProcess::Process(pid) => reads.program(platform, pid),
+        ServingProcess::Process(pid) => reads.program(platform, pid)?,
         ServingProcess::UnreadConsole => None,
     };
-    program.map_or(ServedBy::Unreadable, |program| {
+    Ok(program.map_or(ServedBy::Unreadable, |program| {
         ServedBy::Process(program.key)
-    })
+    }))
 }
 
 /// An element's nearest window, `None` when it is in none
@@ -223,12 +235,15 @@ pub fn nearest_window<P: Apis>(
     platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<WindowHandle>> {
-    if let Some(own) = own_window(platform.api(), element) {
+    if let Some(own) = own_window(platform.api(), element)? {
         return Ok(Some(own));
     }
     let cache = [uia::NATIVE_WINDOW];
     let above = platform.walk(element, TreeStep::Normalize, &windows(), &cache)?;
-    Ok(above.and_then(|above| own_window(platform.api(), &above)))
+    match above {
+        Some(above) => Ok(own_window(platform.api(), &above)?),
+        None => Ok(None),
+    }
 }
 
 /// Which interface a window is read through, `None` when its class does not
@@ -236,31 +251,41 @@ pub fn nearest_window<P: Apis>(
 pub fn backend_by_class<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
-) -> Option<Backend> {
-    let class = platform.window(window)?.class;
-    let root = platform.ancestor(window, Ancestor::Root)?;
-    let root = platform.window(root)?.class;
-    verbatim_window_classes::by_class(&class, &root, &UiaLists::DEFAULT)
+) -> Read<Option<Backend>> {
+    let Some(class) = platform.window(window)?.map(|facts| facts.class) else {
+        return Ok(None);
+    };
+    let Some(root) = platform.ancestor(window, Ancestor::Root)? else {
+        return Ok(None);
+    };
+    let Some(root) = platform.window(root)?.map(|facts| facts.class) else {
+        return Ok(None);
+    };
+    Ok(verbatim_window_classes::by_class(
+        &class,
+        &root,
+        &UiaLists::DEFAULT,
+    ))
 }
 
 /// Whether a window's provider is one NVDA uses: by the window's class
 /// ([`provider_used`]), and for a console by its provider's text
 /// ([`console_formatted`]).
-fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> bool {
-    let Some(facts) = platform.window(window) else {
-        return false;
+fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Read<bool> {
+    let Some(facts) = platform.window(window)? else {
+        return Ok(false);
     };
     if verbatim_window_classes::normalize(&facts.class) != CONSOLE_WINDOW_CLASS {
-        return provider_used(&facts.class);
+        return Ok(provider_used(&facts.class));
     }
-    match platform.runs() {
-        Runs::Outpost(_) => console_formatted(platform, window),
+    Ok(match platform.runs() {
+        Runs::Outpost(_) => console_formatted(platform, window)?,
         // The listener makes no connection to an application
         // (`books/dev/src/explanation/design/focus.md`), which the check
         // needs, so it counts a console's provider unchecked: every console
         // of Windows 11 reports its formatting, so the two agree there.
         Runs::Listener => true,
-    }
+    })
 }
 
 /// The automation id of a console's text area.
@@ -273,8 +298,9 @@ const FONT_NAME: UiaAttributeId = UiaAttributeId(40005);
 /// by, NVDA's default `winConsoleImplementation` (`UIAHandler/utils.py`
 /// 337 to 396): its text area shows one visible range, whose font name is a
 /// string, a console that reports its formatting. Any miss is an older
-/// console, read through MSAA, as NVDA's exception handler answers.
-fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> bool {
+/// console, read through MSAA, as NVDA's exception handler answers; a
+/// replay's miss is passed on.
+fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Read<bool> {
     let formatted = |platform: &mut Platform<P>| -> Call<bool> {
         let console = platform.window_element(window, &[])?;
         let text_area = Condition::Property(
@@ -297,7 +323,8 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
         ))
     };
     match formatted(platform) {
-        Ok(formatted) => formatted,
+        Ok(formatted) => Ok(formatted),
+        Err(CallError::Missed(miss)) => Err(miss),
         Err(error) => {
             log::handled!(
                 Category::Uia,
@@ -305,7 +332,7 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
                 ?error,
                 "a console's text could not be read, so it is read through MSAA, as NVDA does"
             );
-            false
+            Ok(false)
         }
     }
 }
@@ -320,7 +347,7 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
 pub fn probe<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<Probe> {
     let began_us = platform.now().0;
     let answer = match platform.provider(window)? {
-        ProviderAnswer::Provider if !usable(platform, window) => ProviderAnswer::NoProvider,
+        ProviderAnswer::Provider if !usable(platform, window)? => ProviderAnswer::NoProvider,
         answer @ (ProviderAnswer::Provider
         | ProviderAnswer::NoProvider
         | ProviderAnswer::TimedOut
@@ -329,7 +356,7 @@ pub fn probe<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<
     Ok(Probe {
         window,
         thread: platform
-            .window(window)
+            .window(window)?
             .ok_or(CallError::Gone(GoneBy::Check))?
             .thread,
         answer,
@@ -413,11 +440,11 @@ impl<P: Apis> Finder<'_, P> {
             // makes its `realObj` (`IAccessibleHandler/__init__.py` 749 to
             // 757), so nothing here fails the read.
             Redirect::ListChild => {
-                if let Some(child) = self.list_child(ids, &object) {
-                    object = self.platform.object_child(&object, child);
+                if let Some(child) = self.list_child(ids, &object)? {
+                    object = self.platform.object_child(&object, child)?;
                 }
             }
-            Redirect::FocusChain => object = self.focus_chain(object),
+            Redirect::FocusChain => object = self.focus_chain(object)?,
         }
         self.node(Object::Msaa(object))
     }
@@ -429,15 +456,22 @@ impl<P: Apis> Finder<'_, P> {
     /// object with the same child id. One already taken earlier also ends
     /// it, where NVDA's loop, comparing only with the last, would not end.
     /// A failed read ends the chain, as NVDA's `accFocus` answers nothing.
-    fn focus_chain(&mut self, mut object: MsaaObject<P>) -> MsaaObject<P> {
+    fn focus_chain(&mut self, mut object: MsaaObject<P>) -> Read<MsaaObject<P>> {
         let mut taken = vec![object.clone()];
         loop {
             let focus = or_none(self.platform.object_focus(&object), "an accFocus read").flatten();
             let Some(focus) = focus else {
-                return object;
+                return Ok(object);
             };
-            if taken.iter().any(|was| self.is_pair(was, &focus)) {
-                return object;
+            let mut paired = false;
+            for was in &taken {
+                if self.is_pair(was, &focus)? {
+                    paired = true;
+                    break;
+                }
+            }
+            if paired {
+                return Ok(object);
             }
             taken.push(focus.clone());
             object = focus;
@@ -447,7 +481,7 @@ impl<P: Apis> Finder<'_, P> {
     /// The focused child a focus event on a list is taken to be about
     /// ([`names_a_list`], [`redirected`]). A failed read is no role, and a
     /// failed focus read redirects nothing.
-    fn list_child(&mut self, ids: MsaaIds, object: &MsaaObject<P>) -> Option<i32> {
+    fn list_child(&mut self, ids: MsaaIds, object: &MsaaObject<P>) -> Read<Option<i32>> {
         let role = list_role_read(ids)
             .then(|| {
                 or_none(
@@ -456,21 +490,24 @@ impl<P: Apis> Finder<'_, P> {
                 )
             })
             .flatten();
-        let class = self.platform.window(ids.window).map(|facts| facts.class);
+        let class = self.platform.window(ids.window)?.map(|facts| facts.class);
         if !names_a_list(ids, role.as_ref(), class.as_deref()) {
-            return None;
+            return Ok(None);
         }
         let focus = or_none(self.platform.object_focus(object), "a list's focus read").flatten();
-        let focused = focus.map(|focus| Focused {
-            // A child by its id is held by the list's own object; an
-            // object of its own is held at child 0.
-            child: self.platform.object_ids(&focus).held_child,
-            window: or_none(
-                self.platform.object_window(&focus),
-                "a list child's window read",
-            ),
-        });
-        redirected(ids, focused)
+        let focused = match focus {
+            Some(focus) => Some(Focused {
+                // A child by its id is held by the list's own object; an
+                // object of its own is held at child 0.
+                child: self.platform.object_ids(&focus)?.held_child,
+                window: or_none(
+                    self.platform.object_window(&focus),
+                    "a list child's window read",
+                ),
+            }),
+            None => None,
+        };
+        Ok(redirected(ids, focused))
     }
 
     /// The program's focused element, by UI Automation. Only a UI
@@ -486,7 +523,7 @@ impl<P: Apis> Finder<'_, P> {
     /// A window's own element; not there when no window has its handle.
     pub(crate) fn uia_window(&mut self, window: WindowHandle) -> Call<Node<P>> {
         self.platform
-            .window(window)
+            .window(window)?
             .ok_or(CallError::Gone(GoneBy::Check))?;
         let element = self
             .platform
@@ -498,7 +535,7 @@ impl<P: Apis> Finder<'_, P> {
     /// there when no window has its handle.
     pub(crate) fn msaa_window(&mut self, window: WindowHandle) -> Call<WindowNode> {
         self.platform
-            .window(window)
+            .window(window)?
             .ok_or(CallError::Gone(GoneBy::Check))?;
         let (window, class) = place(self.platform, self.reads, window)?;
         Ok(WindowNode { window, class })
@@ -507,7 +544,7 @@ impl<P: Apis> Finder<'_, P> {
     /// `window` as NVDA's plain `Window`: its place, served by no program;
     /// not there when no window has its handle.
     pub(crate) fn plain(&mut self, window: WindowHandle) -> Call<(NodeWindow, PlainNow)> {
-        match self.platform.plain(window) {
+        match self.platform.plain(window)? {
             PlainRead::Gone => Err(CallError::Gone(GoneBy::Check)),
             PlainRead::Found(facts) => {
                 let (window, _class) = place(self.platform, self.reads, window)?;
@@ -524,14 +561,14 @@ impl<P: Apis> Finder<'_, P> {
     /// `Window._get_parent` (`NVDAObjects/window/__init__.py` 287 to 293),
     /// with no probe. None or the desktop above ends the walk at the top;
     /// any other window goes on from it by plain windows.
-    pub(crate) fn plain_end(&mut self, window: WindowHandle) -> ReaderCrossingWalkEnd {
-        match self.platform.ancestor(window, Ancestor::Parent) {
+    pub(crate) fn plain_end(&mut self, window: WindowHandle) -> Read<ReaderCrossingWalkEnd> {
+        Ok(match self.platform.ancestor(window, Ancestor::Parent)? {
             None => ReaderCrossingWalkEnd::Exhausted,
-            Some(parent) if self.platform.desktop() == Some(parent) => {
+            Some(parent) if self.platform.desktop()? == Some(parent) => {
                 ReaderCrossingWalkEnd::Exhausted
             }
             Some(parent) => ReaderCrossingWalkEnd::PlainFrom(parent),
-        }
+        })
     }
 
     /// An element's runtime id, `None` for one with none.
@@ -543,11 +580,11 @@ impl<P: Apis> Finder<'_, P> {
     }
 
     /// The process that serves a window, as a message names it.
-    fn served_at(&mut self, window: WindowHandle) -> ServedBy {
-        match self.platform.window(window) {
+    fn served_at(&mut self, window: WindowHandle) -> Read<ServedBy> {
+        match self.platform.window(window)? {
             Some(facts) => served(self.platform, self.reads, facts.process),
             // A window gone names no process.
-            None => ServedBy::Unreadable,
+            None => Ok(ServedBy::Unreadable),
         }
     }
 

@@ -20,8 +20,9 @@ Public API:
 - `DeviceFormat` — what a device renders: sample rate and channel count
   of interleaved 32-bit float samples, plus `buffer_frames`, how many
   frames the device can hold queued.
-- `AudioError` — `Device` (missing, failed, or must be reopened) and
-  `Stream` (converting or writing failed).
+- `AudioError` — `Device` (missing, failed, or must be reopened),
+  `Stream` (converting or writing failed) and `Missed` (a replay's
+  recording lacks a file's read; never live).
 - `DeviceEvents` — what the mixer's other threads need of a device
   before the device exists, made on the thread that builds the mixer:
   `waker` (a `Waker` handle that ends the device's `wait` early from any

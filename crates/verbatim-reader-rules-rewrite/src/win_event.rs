@@ -611,7 +611,7 @@ pub enum HooksFailed {
         event: u32,
     },
     /// A replayed registration the recording lacks, listed.
-    Missed,
+    Missed(Missed),
 }
 
 /// Sets the listener's hooks through `api`, one per raw event of
@@ -630,10 +630,7 @@ pub fn set_hooks<A: WinEventApi>(
     let mut hooks = Vec::new();
     for (event, _) in LISTENER_EVENTS {
         let set = api.set_win_event_hook(event, HookScope::AllProcesses, sink());
-        let hook = set.map_err(|miss| {
-            let Missed = miss.into();
-            HooksFailed::Missed
-        })?;
+        let hook = set.map_err(|miss| HooksFailed::Missed(miss.into()))?;
         hooks.push(hook.ok_or(HooksFailed::Refused { event })?);
     }
     Ok(hooks)
@@ -820,7 +817,7 @@ mod hooks_tests {
         let made = set_hooks(&mut Replayed::new(Script::default()), || {
             WinEventSink::new(|_| {})
         });
-        assert_eq!(made.unwrap_err(), HooksFailed::Missed);
+        assert!(matches!(made.unwrap_err(), HooksFailed::Missed(_)));
     }
 
     /// The hook's reads go through the API: a foreground of a window that

@@ -20,10 +20,11 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
 use crate::platform::{
-    Access, Call, CallError, CallErrorExt as _, GoneBy, PlainFacts, Platform, Value, WindowFacts,
-    Windows,
+    Access, Call, CallError, CallErrorExt as _, GoneBy, PlainFacts, Platform, Read, Value,
+    WindowFacts, Windows,
 };
 use crate::platform::{Apis, CallbackApis, MsaaObject};
+use verbatim_windows_calls::api::Missed;
 
 use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
@@ -404,6 +405,9 @@ pub enum Unread {
     /// The reader broke its own rule ([`CallError::Defect`]), logged where
     /// it was found.
     Defect,
+    /// The replay's recording does not answer a call
+    /// ([`CallError::Missed`]); never live.
+    Missed(Missed),
 }
 
 impl From<Unread> for CallError {
@@ -412,6 +416,7 @@ impl From<Unread> for CallError {
             Unread::Gone(by) => Self::Gone(by),
             Unread::Refused => Self::Refused,
             Unread::Defect => Self::Defect,
+            Unread::Missed(miss) => Self::Missed(miss),
         }
     }
 }
@@ -440,6 +445,7 @@ fn answers<T>(
             Err(CallError::Gone(by)) => return Err(Unread::Gone(by)),
             Err(CallError::Refused) => return Err(Unread::Refused),
             Err(CallError::Defect) => return Err(Unread::Defect),
+            Err(CallError::Missed(miss)) => return Err(Unread::Missed(miss)),
         };
         values.push(PropertyRead { id, value });
     }
@@ -507,14 +513,19 @@ fn window_of(handle: i32) -> Option<WindowHandle> {
 
 /// The window an element is, from its cache, as an event's callback reads
 /// its sender: `None` when it is none, or its read failed, which is logged.
-pub fn own_window<A: UiaCacheApi>(api: &mut A, element: &A::Element) -> Option<WindowHandle> {
+///
+/// # Errors
+///
+/// [`Missed`], a replay's alone.
+pub fn own_window<A: UiaCacheApi>(api: &mut A, element: &A::Element) -> Read<Option<WindowHandle>> {
     match own_window_read(api, element) {
-        Ok(window) => window,
+        Ok(window) => Ok(window),
         // Logged as a defect where it was read.
-        Err(CallError::Defect) => None,
+        Err(CallError::Defect) => Ok(None),
+        Err(CallError::Missed(miss)) => Err(miss),
         Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Refused)) => {
             error.log_taken("an element's own window read is none");
-            None
+            Ok(None)
         }
     }
 }
@@ -552,6 +563,10 @@ fn cached<A: UiaCacheApi>(
 /// A failed read of a property an element's cache request held, which only
 /// a defect can cause: logged as a defect.
 pub(crate) fn cache_failed(property: UiaPropertyId, error: CallError) -> CallError {
+    // A replay's miss is no defect of the request: it is passed on.
+    if let CallError::Missed(_) = error {
+        return error;
+    }
     log::defect!(
         Category::Uia,
         property = property.0,
@@ -599,6 +614,7 @@ pub fn parent_automation_id<P: Apis>(
 fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts> {
     platform
         .window(window)
+        .map_err(|miss| CallError::Missed(miss.into()))?
         .ok_or(CallError::Gone(GoneBy::Check))
 }
 

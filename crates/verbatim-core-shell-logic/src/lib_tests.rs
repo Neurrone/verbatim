@@ -19,7 +19,7 @@ use verbatim_windows_calls::api::{
 };
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{Composing, ExitRead, RunOpened, Windows, check};
+use super::{Composing, ExitRead, RunOpened, Windows, check, live};
 
 /// `E_ACCESSDENIED`.
 const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
@@ -307,7 +307,7 @@ fn a_ghost_is_judged_hung_as_the_window_it_stands_for() {
         .with(DIALOG, top("#32770", 6, 8, DIALOG));
     let mut windows = Composing::new(desk);
     assert_eq!(
-        [EDITOR, GHOST, DIALOG, GONE].map(|window| windows.hung(window)),
+        [EDITOR, GHOST, DIALOG, GONE].map(|window| live(windows.hung(window))),
         [true, true, false, false]
     );
 }
@@ -322,7 +322,7 @@ fn in_use_is_the_front_windows_root_owner_and_the_focus_thread() {
         .with(EDIT, top("Edit", 9, 7, EDIT))
         .focused(thread(5), EDIT);
     assert_eq!(
-        Composing::new(desk).in_use(),
+        live(Composing::new(desk).in_use()),
         Some(InUse::new(EDITOR, thread(9)))
     );
 }
@@ -334,12 +334,12 @@ fn in_use_with_no_focus_window_is_the_front_windows_thread() {
     let mut desk = editor_with_dialog();
     desk.focus.clear();
     assert_eq!(
-        Composing::new(desk).in_use(),
+        live(Composing::new(desk).in_use()),
         Some(InUse::new(EDITOR, thread(5)))
     );
     let mut desk = editor_with_dialog();
     desk.foreground = None;
-    assert_eq!(Composing::new(desk).in_use(), None);
+    assert_eq!(live(Composing::new(desk).in_use()), None);
 }
 
 /// A ghost in front is in use as the hung window it stands for.
@@ -351,7 +351,7 @@ fn a_ghost_in_front_is_in_use_as_its_hung_window() {
         .ghosted(GHOST, EDITOR)
         .in_front(GHOST);
     assert_eq!(
-        Composing::new(desk).in_use(),
+        live(Composing::new(desk).in_use()),
         Some(InUse::new(EDITOR, thread(5)))
     );
 }
@@ -373,7 +373,7 @@ fn a_check_names_the_requests_whose_windows_are_hung() {
         (request(3), GONE),
         (request(4), DIALOG),
     ];
-    let checked = check(&mut Composing::new(desk), asked);
+    let checked = live(check(&mut Composing::new(desk), asked));
     assert_eq!(
         format!("{checked:?}"),
         format!(
@@ -403,7 +403,7 @@ fn an_opening_tells_each_way_a_run_stands() {
         if let Some(process) = process {
             desk = desk.running(Pid::of::<7>(), process);
         }
-        Composing::new(desk).open_run(run(created))
+        live(Composing::new(desk).open_run(run(created)))
     };
     assert_eq!(open(Some(runs(70)), 70), RunOpened::Running(Some(0x2000)));
     let unreadable = Process {
@@ -431,8 +431,7 @@ fn an_opening_tells_each_way_a_run_stands() {
     assert_eq!(open(Some(failed), 70), RunOpened::Failed(GEN_FAILURE));
 }
 
-/// Each opening is the reducer's input for it, a failure and a miss alike
-/// a failed opening.
+/// Each opening is the reducer's input for it.
 #[test]
 fn an_opening_is_the_reducers_input() {
     let generation = PeerGeneration(request(3));
@@ -446,7 +445,6 @@ fn an_opening_is_the_reducers_input() {
             RunOpened::Gone,
             RunOpened::Refused,
             RunOpened::Failed(GEN_FAILURE),
-            RunOpened::Missed,
         ]
         .map(input),
         [
@@ -455,7 +453,6 @@ fn an_opening_is_the_reducers_input() {
             Input::Opened(generation, run(70), Integrity::Unreadable),
             Input::Unopened(generation, Unopened::Gone),
             Input::Unopened(generation, Unopened::Refused),
-            Input::Unopened(generation, Unopened::Failed),
             Input::Unopened(generation, Unopened::Failed),
         ]
         .map(expected)
@@ -471,7 +468,7 @@ fn a_childs_exit_code_is_read_or_its_failure_told() {
         if let Some(process) = process {
             desk = desk.running(Pid::of::<7>(), process);
         }
-        Composing::new(desk).exit_code(Pid::of::<7>())
+        live(Composing::new(desk).exit_code(Pid::of::<7>()))
     };
     let exited = Process {
         exited: true,
@@ -494,11 +491,10 @@ fn an_exit_read_is_the_childs_end() {
     assert_eq!(
         [
             ExitRead::Unopened(NO_PROCESS),
-            ExitRead::Unread(ACCESS_DENIED),
-            ExitRead::Missed
+            ExitRead::Unread(ACCESS_DENIED)
         ]
         .map(ExitRead::end),
-        [ChildEnd::Unread, ChildEnd::Unread, ChildEnd::Unread]
+        [ChildEnd::Unread, ChildEnd::Unread]
     );
 }
 
@@ -506,7 +502,7 @@ fn an_exit_read_is_the_childs_end() {
 /// thread's focus, read with its facts and the program serving it.
 #[test]
 fn the_focus_window_is_the_front_threads_focus_with_its_program() {
-    let read = Composing::new(editor_with_dialog()).focus_window(StartWindow::Focus);
+    let read = live(Composing::new(editor_with_dialog()).focus_window(StartWindow::Focus));
     let FocusWindowRead::Program { facts, program } = read else {
         panic!("{read:?}");
     };
@@ -533,7 +529,7 @@ fn the_foreground_start_is_the_front_window() {
     let desk = editor_with_dialog()
         .in_front(EDITOR)
         .focused(thread(5), DIALOG);
-    let read = Composing::new(desk).focus_window(StartWindow::Foreground);
+    let read = live(Composing::new(desk).focus_window(StartWindow::Foreground));
     let FocusWindowRead::Program { facts, .. } = read else {
         panic!("{read:?}");
     };
@@ -544,7 +540,7 @@ fn the_foreground_start_is_the_front_window() {
 /// hung window, each told without its facts.
 #[test]
 fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
-    let read = |desk: Desk| Composing::new(desk).focus_window(StartWindow::Focus);
+    let read = |desk: Desk| live(Composing::new(desk).focus_window(StartWindow::Focus));
     let desktop = read(Desk::new());
     assert!(
         matches!(desktop, FocusWindowRead::Desktop(DESKTOP)),
@@ -576,7 +572,7 @@ fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
 /// host cannot be read is told so.
 #[test]
 fn the_focus_window_of_an_ended_program_or_unread_console_host() {
-    let read = |desk: Desk| Composing::new(desk).focus_window(StartWindow::Focus);
+    let read = |desk: Desk| live(Composing::new(desk).focus_window(StartWindow::Focus));
     let mut ended = editor_with_dialog();
     ended.processes.clear();
     let gone = read(ended);
@@ -598,7 +594,7 @@ fn the_focus_window_of_an_ended_program_or_unread_console_host() {
 fn an_event_window_reads_its_facts_and_program_or_its_end() {
     let mut windows = Composing::new(editor_with_dialog());
     let none = |_| false;
-    let found = windows.event_window(DIALOG, &none);
+    let found = live(windows.event_window(DIALOG, &none));
     let WindowRead::Found { facts, program } = found else {
         panic!("{found:?}");
     };
@@ -607,10 +603,10 @@ fn an_event_window_reads_its_facts_and_program_or_its_end() {
         (DIALOG, DIALOG, false)
     );
     assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
-    let gone = windows.event_window(GONE, &none);
+    let gone = live(windows.event_window(GONE, &none));
     assert!(matches!(gone, WindowRead::Gone), "{gone:?}");
     let all = |_| true;
-    let ignored = windows.event_window(DIALOG, &all);
+    let ignored = live(windows.event_window(DIALOG, &all));
     assert!(matches!(ignored, WindowRead::Ignored), "{ignored:?}");
 }
 
@@ -622,7 +618,7 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
     let none = |_| false;
     let mut hung = editor_with_dialog();
     hung.windows.get_mut(&DIALOG).unwrap().hung = true;
-    let read = Composing::new(hung).event_window(DIALOG, &none);
+    let read = live(Composing::new(hung).event_window(DIALOG, &none));
     let WindowRead::Hung { facts, program } = read else {
         panic!("{read:?}");
     };
@@ -630,12 +626,12 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
     assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
     let mut ended = editor_with_dialog();
     ended.processes.clear();
-    let unserved = Composing::new(ended).event_window(DIALOG, &none);
+    let unserved = live(Composing::new(ended).event_window(DIALOG, &none));
     assert!(matches!(unserved, WindowRead::Unserved), "{unserved:?}");
     let console = Desk::new()
         .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
         .running(Pid::of::<7>(), runs(70));
-    let unread = Composing::new(console).event_window(EDITOR, &none);
+    let unread = live(Composing::new(console).event_window(EDITOR, &none));
     assert!(matches!(unread, WindowRead::Unserved), "{unread:?}");
 }
 
@@ -679,12 +675,15 @@ fn the_ignored_processes_held_are_those_that_run() {
     );
     // An ignored program is never opened; another is.
     let mut windows = Composing::new(desk);
-    assert_eq!(ignored.open_run(&mut windows, run(70)), RunOpened::Ignored);
+    assert_eq!(
+        live(ignored.open_run(&mut windows, run(70))),
+        RunOpened::Ignored
+    );
     let other = ProcessRun {
         pid: Pid::of::<8>(),
         created: 80,
     };
-    assert_eq!(ignored.open_run(&mut windows, other), RunOpened::Gone);
+    assert_eq!(live(ignored.open_run(&mut windows, other)), RunOpened::Gone);
     assert_eq!(Ignored::<Pid>::none().pids(), []);
 }
 

@@ -16,8 +16,8 @@ use super::choice::{
 use super::{Crossing, Finder, Parent, ROLE_WINDOW, backend_by_class, client_ids, probe};
 use crate::arena::Node;
 use crate::platform::{
-    Ancestor, Apis, Call, CallErrorExt as _, Condition, Field, MsaaObject, Step, Stepped, Value,
-    Windows as _, or_none,
+    Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, MsaaObject, Read, Step,
+    Stepped, Value, Windows as _, or_none,
 };
 use crate::values::{Object, own_window, uia};
 
@@ -57,7 +57,7 @@ impl<P: Apis> Finder<'_, P> {
         // A sibling or child that is its own window's root changes API as
         // the parent does: NVDA's `correctAPIForRelation`
         // (`NVDAObjects/UIA/__init__.py` 2130 to 2134, on 2156 to 2233).
-        match own_window(self.platform.api(), &to) {
+        match own_window(self.platform.api(), &to)? {
             Some(window) if window != node.window.handle => {
                 let reached = Some(Object::Uia(to));
                 Ok(match self.in_window(window, reached, crossing, cache)? {
@@ -108,7 +108,7 @@ impl<P: Apis> Finder<'_, P> {
         crossing: &mut Crossing<'_>,
         cache: &[UiaPropertyId],
     ) -> Call<Option<Node<P>>> {
-        let child = self.platform.object_ids(object).held_child;
+        let child = self.platform.object_ids(object)?.held_child;
         let mut stepped = self
             .platform
             .object_step(object, Step::Navigate(direction))?;
@@ -132,7 +132,7 @@ impl<P: Apis> Finder<'_, P> {
                 if !kept {
                     return Ok(None);
                 }
-                let to = self.platform.object_child(object, to);
+                let to = self.platform.object_child(object, to)?;
                 let to = self.node_in(Object::Msaa(to), node.window.handle)?;
                 return Ok(Some(to));
             }
@@ -142,8 +142,8 @@ impl<P: Apis> Finder<'_, P> {
         // A child is kept only in a window at or below the object's, or
         // when the object is the desktop window's (1329 to 1333).
         if matches!(direction, NavDir::FirstChild | NavDir::LastChild)
-            && self.platform.desktop() != Some(node.window.handle)
-            && !self.descends(window, node.window.handle)
+            && self.platform.desktop()? != Some(node.window.handle)
+            && !self.descends(window, node.window.handle)?
         {
             return Ok(None);
         }
@@ -162,15 +162,15 @@ impl<P: Apis> Finder<'_, P> {
 
     /// Whether `window` is `above` or a window below it: NVDA's
     /// `isDescendantWindow`, by `GA_PARENT` up from `window`.
-    pub(crate) fn descends(&mut self, window: WindowHandle, above: WindowHandle) -> bool {
+    pub(crate) fn descends(&mut self, window: WindowHandle, above: WindowHandle) -> Read<bool> {
         let mut at = Some(window);
         while let Some(current) = at {
             if current == above {
-                return true;
+                return Ok(true);
             }
-            at = self.platform.ancestor(current, Ancestor::Parent);
+            at = self.platform.ancestor(current, Ancestor::Parent)?;
         }
-        false
+        Ok(false)
     }
 
     /// The object above `node` by `up`, in the API of its window: NVDA's
@@ -204,7 +204,7 @@ impl<P: Apis> Finder<'_, P> {
                 let Some(above) = above else {
                     return Ok(Parent::Top);
                 };
-                match own_window(self.platform.api(), &above) {
+                match own_window(self.platform.api(), &above)? {
                     Some(window) if window != node.window.handle => {
                         self.in_window(window, Some(Object::Uia(above)), crossing, cache)
                     }
@@ -215,8 +215,8 @@ impl<P: Apis> Finder<'_, P> {
                 // A simple child's parent is its object at child 0, made
                 // with no call (`NVDAObjects/IAccessible/__init__.py` 1230
                 // to 1240).
-                if self.platform.object_ids(object).held_child > 0 {
-                    let whole = self.platform.object_child(object, 0);
+                if self.platform.object_ids(object)?.held_child > 0 {
+                    let whole = self.platform.object_child(object, 0)?;
                     return Ok(Parent::Node(
                         self.node_in(Object::Msaa(whole), node.window.handle)?,
                     ));
@@ -224,7 +224,7 @@ impl<P: Apis> Finder<'_, P> {
                 // A window's object, and an object whose `accParent` gives
                 // none, go up by window: NVDA's `super().parent` (1260 and
                 // 1261, `NVDAObjects/window/__init__.py` 287 to 293).
-                let above = if self.is_window_object(object) {
+                let above = if self.is_window_object(object)? {
                     let group = match up {
                         UpBy::Parent => None,
                         UpBy::Container => self.group_box(object, node.window.handle)?,
@@ -237,7 +237,9 @@ impl<P: Apis> Finder<'_, P> {
                     self.platform.object_parent(object)?
                 };
                 let Some(above) = above else {
-                    let parent = self.platform.ancestor(node.window.handle, Ancestor::Parent);
+                    let parent = self
+                        .platform
+                        .ancestor(node.window.handle, Ancestor::Parent)?;
                     let Some(parent) = parent else {
                         return Ok(Parent::Top);
                     };
@@ -278,12 +280,12 @@ impl<P: Apis> Finder<'_, P> {
             // One that names window 0 stays the child it is (1407).
             Object::Msaa(child) => self
                 .platform
-                .object_address(child)
+                .object_address(child)?
                 .filter(|ids| ids.object == objid::WINDOW && ids.child == 0)
                 .and_then(|ids| ids.window)
                 .filter(|window| *window != subject)
                 .map(|window| (window, None)),
-            Object::Uia(element) => match own_window(self.platform.api(), element) {
+            Object::Uia(element) => match own_window(self.platform.api(), element)? {
                 Some(window) if window != subject => Some((window, Some(object.clone()))),
                 Some(_) | None => None,
             },
@@ -316,16 +318,16 @@ impl<P: Apis> Finder<'_, P> {
     /// Whether an MSAA object is a window's own object, NVDA's `WindowRoot`:
     /// the window role at the window's object id and child 0
     /// (`NVDAObjects/IAccessible/__init__.py` 752 to 754).
-    fn is_window_object(&mut self, object: &MsaaObject<P>) -> bool {
+    fn is_window_object(&mut self, object: &MsaaObject<P>) -> Read<bool> {
         let at_window = self
             .platform
-            .object_address(object)
+            .object_address(object)?
             .is_some_and(|ids| ids.object == objid::WINDOW && ids.child == 0);
-        at_window
+        Ok(at_window
             && or_none(
                 self.platform.field(object, Field::Role),
                 "a window object's role read",
-            ) == Some(Value::I4(ROLE_WINDOW))
+            ) == Some(Value::I4(ROLE_WINDOW)))
     }
 
     /// The object of `window` that a step into it reaches, `reached` when
@@ -340,7 +342,7 @@ impl<P: Apis> Finder<'_, P> {
         cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
         // The desktop stays a plain window, and ends a walk.
-        if self.platform.desktop() == Some(window) {
+        if self.platform.desktop()? == Some(window) {
             return Ok(Parent::Top);
         }
         let api = self.api(window, crossing)?;
@@ -367,13 +369,13 @@ impl<P: Apis> Finder<'_, P> {
     /// A probe's refusal or defect, and [`CallError::Gone`] for a window
     /// gone as it was probed.
     fn api(&mut self, window: WindowHandle, crossing: &mut Crossing<'_>) -> Call<Api> {
-        let hung = self.platform.hung(window);
+        let hung = self.platform.hung(window)?;
         // A hung window's API is plain whatever its class, so its class is
         // not read.
         let by_class = if hung {
             None
         } else {
-            backend_by_class(self.platform, window)
+            backend_by_class(self.platform, window)?
         };
         Ok(match api_of(window, hung, by_class, crossing.verdicts) {
             ApiChoice::Plain => Api::Plain,
@@ -410,11 +412,15 @@ impl<P: Apis> Finder<'_, P> {
                 // which then takes it, so logs it; with nothing walked and no
                 // window above, the walk fails with it, and its step's
                 // outcome logs it.
+                // A replay's miss is passed on, never taken as a walk's end.
+                if let CallError::Missed(_) = error {
+                    return Err(error);
+                }
                 let Ok(why) = error.sendable() else {
                     return Err(error);
                 };
                 let parent = || self.platform.ancestor(last.window.handle, Ancestor::Parent);
-                let Some(end) = after_failed_parent(taken, place, why, parent) else {
+                let Some(end) = after_failed_parent(taken, place, why, parent)? else {
                     return Err(error);
                 };
                 error.log_taken("a walk's parent read ends the walk");
@@ -429,11 +435,11 @@ impl<P: Apis> Finder<'_, P> {
             Parent::Top => Above::Top,
             Parent::Msaa(at) => Above::Msaa {
                 at,
-                process: self.served_at(at),
+                process: self.served_at(at)?,
             },
             Parent::Plain(at) => Above::Plain {
                 at,
-                process: self.served_at(at),
+                process: self.served_at(at)?,
             },
         };
         Ok(walk_step(from, place, next))

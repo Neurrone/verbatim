@@ -33,7 +33,10 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   the reducer asks: whether a request's window is hung, what is in use, the
   facts acceptance judges a window by, the window NVDA's `objectWithFocus`
   starts from, and the foreground window. Every read is a local call that
-  sends no application a message.
+  sends no application a message. Each read's error is the trait's `Miss`:
+  `Infallible` for the live shell, which `CoreShell` requires
+  (`Windows<Miss = Infallible>`) and `live` unwraps, and the replay's
+  `Missed`, which stops the replayed Core there.
 - `Composing<A>`, those reads composed, by `verbatim-reader-rules-rewrite`'s
   `answers::windows`, over the raw calls of the `WindowsApi` and
   `ProcessApi` traits: Core's shell gives it `Recorded<verbatim_live::System>`,
@@ -58,12 +61,14 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   `Windows::open_run` gives over the recorded process calls by the one rule
   for "ended" (`run_state`, in `verbatim-reader-rules-rewrite`'s
   `answers::windows`), live and in the replay alike, and the input it gives
-  the reducer (`input`).
+  the reducer (`input`); a replay's miss is the read's error, never a
+  `RunOpened`.
 - `ExitRead`, what reading a closing child's exit code came to, which
   `Windows::exit_code` gives over the same recorded process calls, the
   child opened by its id, its creation time read, which with the id keys
   the code in the recording, and its code read, live and in the replay alike,
-  and the child's end it says (`end`).
+  and the child's end it says (`end`); a replay's miss is the read's error,
+  never an `ExitRead`.
 
 ## Tests
 

@@ -8,7 +8,7 @@ use crate::api::callback::{
     WinEventApi, WinEventSink,
 };
 use crate::api::uia::UiaPropertyId;
-use crate::api::{Missed, Recorded, Replayed};
+use crate::api::{Recorded, Replayed};
 
 thread_local! {
     /// The sinks [`Fake`]'s hooks were given, in order.
@@ -116,7 +116,7 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
         crate::api::HookScope::AllProcesses,
         WinEventSink::new(|_| {}),
     );
-    assert_eq!(missed, Err(Missed));
+    assert!(missed.is_err());
     assert_eq!(replayed.source().hooks.len(), 1);
 }
 
@@ -232,7 +232,7 @@ fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
         other,
         ReplayedSink::new(|_| {}),
     );
-    assert_eq!(missed, Err(Missed));
+    assert!(missed.is_err());
     let handlers = &replayed.source().handlers;
     assert_eq!(handlers.len(), 1);
     assert_eq!(handlers[0].0, handler_id);

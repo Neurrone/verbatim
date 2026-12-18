@@ -280,7 +280,7 @@ impl<P: Apis> Text<'_, P> {
         // read as unsupported; a range gone, a refusal or a defect fails the
         // unit.
         let culture = match self.platform.attribute(&range, uia::CULTURE) {
-            Ok(Value::I4(id)) => self.platform.locale(id),
+            Ok(Value::I4(id)) => self.platform.locale(id)?,
             Ok(
                 Value::Absent
                 | Value::Bool(_)
@@ -294,7 +294,12 @@ impl<P: Apis> Text<'_, P> {
                 error.log_taken("a text unit's failed language read is no language");
                 None
             }
-            Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Defect)) => {
+            Err(
+                error @ (CallError::Gone(_)
+                | CallError::Refused
+                | CallError::Defect
+                | CallError::Missed(_)),
+            ) => {
                 return Err(error);
             }
         };

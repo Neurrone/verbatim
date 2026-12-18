@@ -4,14 +4,14 @@ use verbatim_model::objects::HeldIds;
 
 use super::Finder;
 use crate::arena::Node;
-use crate::platform::{Apis, Call, Field, MsaaObject, or_none};
+use crate::platform::{Apis, Call, Field, MsaaObject, Read, or_none};
 use crate::values::Object;
 
 impl<P: Apis> Finder<'_, P> {
     /// Whether two objects are one `(IAccessible, childID)` pair, as
     /// comtypes compares NVDA's: one COM object, held by one child id.
-    pub(crate) fn is_pair(&mut self, one: &MsaaObject<P>, other: &MsaaObject<P>) -> bool {
-        one.child() == other.child() && self.platform.same_object(one, other)
+    pub(crate) fn is_pair(&mut self, one: &MsaaObject<P>, other: &MsaaObject<P>) -> Read<bool> {
+        Ok(one.child() == other.child() && self.platform.same_object(one, other)?)
     }
 
     /// Whether two nodes are the same object, by NVDA's equality.
@@ -27,8 +27,8 @@ impl<P: Apis> Finder<'_, P> {
     pub(crate) fn at_address(&mut self, one: &Node<P>, other: &Node<P>) -> Call<bool> {
         match (one.object(), other.object()) {
             (Object::Msaa(one), Object::Msaa(other)) => {
-                let event = self.platform.object_ids(one).event;
-                Ok(event.is_some() && event == self.platform.object_ids(other).event)
+                let event = self.platform.object_ids(one)?.event;
+                Ok(event.is_some() && event == self.platform.object_ids(other)?.event)
             }
             _ => self.same(one, other),
         }
@@ -44,13 +44,13 @@ impl<P: Apis> Finder<'_, P> {
     /// and never fails, so two failed reads are never one window.
     fn equal(&mut self, one: &MsaaObject<P>, other: &MsaaObject<P>) -> Call<bool> {
         let (ids, others) = (
-            self.platform.object_ids(one),
-            self.platform.object_ids(other),
+            self.platform.object_ids(one)?,
+            self.platform.object_ids(other)?,
         );
         if ids.held_child != others.held_child {
             return Ok(false);
         }
-        if self.platform.same_object(one, other) {
+        if self.platform.same_object(one, other)? {
             return Ok(true);
         }
         if !events_agree(ids, others) {
@@ -58,7 +58,7 @@ impl<P: Apis> Finder<'_, P> {
         }
         let window = self.platform.object_window(one)?;
         Ok(window == self.platform.object_window(other)?
-            && self.platform.object_identity(one) == self.platform.object_identity(other)
+            && self.platform.object_identity(one)? == self.platform.object_identity(other)?
             // A field that cannot be read is one NVDA's object lacks.
             && [Field::Location, Field::Role, Field::Name]
                 .into_iter()

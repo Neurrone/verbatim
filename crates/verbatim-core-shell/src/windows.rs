@@ -38,6 +38,7 @@ mod tests {
     use verbatim_test_console::Console;
 
     use super::{Windows, system};
+    use verbatim_core_shell_logic::live;
 
     /// The facts acceptance judges a window by are read from Windows alone:
     /// a console's window is read with its class, the console host that
@@ -52,7 +53,9 @@ mod tests {
             (
                 window,
                 console.host,
-                system(verbatim_recording::recorder::unrecorded()).event_window(window, &none),
+                live(
+                    system(verbatim_recording::recorder::unrecorded()).event_window(window, &none),
+                ),
             )
         });
         let WindowRead::Found { facts, .. } = read else {
@@ -70,8 +73,10 @@ mod tests {
         assert_eq!(facts.topmost, Topmost::Neither);
         assert!(!facts.desktop);
         assert!(matches!(
-            system(verbatim_recording::recorder::unrecorded())
-                .event_window(WindowHandle::of::<0x7FFF_FFF1>(), &none),
+            live(
+                system(verbatim_recording::recorder::unrecorded())
+                    .event_window(WindowHandle::of::<0x7FFF_FFF1>(), &none)
+            ),
             WindowRead::Gone
         ));
 
@@ -79,7 +84,7 @@ mod tests {
             .and_then(WindowHandle::new)
             .expect("the desktop");
         let WindowRead::Found { facts, .. } =
-            system(verbatim_recording::recorder::unrecorded()).event_window(desktop, &none)
+            live(system(verbatim_recording::recorder::unrecorded()).event_window(desktop, &none))
         else {
             panic!("the desktop is gone");
         };

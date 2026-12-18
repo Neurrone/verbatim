@@ -29,7 +29,7 @@ mod to_core;
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
-use verbatim_core_shell_logic::inbox;
+use verbatim_core_shell_logic::{inbox, live};
 use verbatim_log::{Category, SpanKind};
 use verbatim_windows_calls::api::{ClockApi, Recorded};
 
@@ -156,7 +156,10 @@ impl<W, D> std::fmt::Debug for CoreShell<W, D> {
 /// thread that could not be made, of an audio device or a synthesizer that
 /// could not start, or of a hook that could not be installed, before Core
 /// runs.
-pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unstarted> {
+pub fn run_core(
+    start: Start,
+    windows: impl Windows<Miss = Infallible>,
+) -> Result<Infallible, Unstarted> {
     prioritize_role(crate::core_exit::CORE_THREAD, PRIORITY);
     let Start {
         reducing,
@@ -282,7 +285,7 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
     }
 }
 
-impl<W: Windows, D: Devices> CoreShell<W, D> {
+impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// The shell, with its I/O thread started, the control plane serving
     /// the pipe `control`'s name, setting its event at readiness, and its
     /// devices made by `attach` on its port, its inbox and the plane's:
@@ -376,7 +379,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     }
 }
 
-impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
+impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D> {
     type Woken = Woken;
     type Exited = Infallible;
 
@@ -472,7 +475,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     }
 }
 
-impl<W: Windows, D: Devices> crate::Waits for CoreShell<W, D> {
+impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D> {
     fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
         let left = |at: Time| {
             let now = verbatim_live::core_shell::door::run::now_us();
@@ -524,7 +527,7 @@ impl<W: Windows, D: Devices> crate::Waits for CoreShell<W, D> {
     }
 }
 
-impl<W: Windows, D: Devices> CoreShell<W, D> {
+impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Makes `effect`, pushing the inputs its making gives at once.
     fn make(&mut self, effect: Effect, inline: &mut Vec<Input>) {
         match effect {
@@ -544,7 +547,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
             Effect::EndChild(generation) => self.end_child(generation),
             Effect::Check(windows) => {
-                inline.push(verbatim_core_shell_logic::check(&mut self.windows, windows));
+                inline.push(live(verbatim_core_shell_logic::check(
+                    &mut self.windows,
+                    windows,
+                )));
             }
             Effect::Log(_, decision) => crate::log::decision(&decision),
             Effect::Gesture(_, raised) => crate::log::gesture(&raised),
@@ -609,13 +615,18 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     fn work(&mut self, work: Work) -> WorkAnswered {
         let ignored = &self.ignored;
         let ignored = |pid| ignored.contains(pid);
-        verbatim_core_shell_logic::work(&mut self.windows, &ignored, work, |work| {
-            verbatim_log::defect!(
-                Category::Processes,
-                work,
-                "Core's shell does no such blocking work yet"
-            );
-        })
+        live(verbatim_core_shell_logic::work(
+            &mut self.windows,
+            &ignored,
+            work,
+            |work| {
+                verbatim_log::defect!(
+                    Category::Processes,
+                    work,
+                    "Core's shell does no such blocking work yet"
+                );
+            },
+        ))
     }
 
     /// Takes a request of the control plane's: a read answered at once

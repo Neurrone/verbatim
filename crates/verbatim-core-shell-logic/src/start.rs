@@ -122,9 +122,17 @@ impl<P> Ignored<P> {
 
     /// Opens the program `run` for its outpost over `windows`, unless it is
     /// ignored, which is never opened.
-    pub fn open_run(&self, windows: &mut impl Windows, run: ProcessRun) -> RunOpened {
+    ///
+    /// # Errors
+    ///
+    /// A read's miss, a replay's alone.
+    pub fn open_run<W: Windows>(
+        &self,
+        windows: &mut W,
+        run: ProcessRun,
+    ) -> Result<RunOpened, W::Miss> {
         if self.contains(run.pid) {
-            RunOpened::Ignored
+            Ok(RunOpened::Ignored)
         } else {
             windows.open_run(run)
         }

@@ -1,12 +1,13 @@
 //! The children of Core: each one's pipe, its writes, its launch, its exit and
 //! its end.
 
+use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Instant;
 
 use verbatim_control::plane::Finished;
 use verbatim_core_rewrite::{Input, LaunchTicket, Leaving, ToChild};
-use verbatim_core_shell_logic::{ExitRead, RunOpened};
+use verbatim_core_shell_logic::{ExitRead, RunOpened, live};
 use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
 use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encode};
 use verbatim_live::core_shell::door::process::{
@@ -76,7 +77,7 @@ pub(super) enum ProgramWatch {
     Told,
 }
 
-impl<W: Windows, D: Devices> CoreShell<W, D> {
+impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
     /// exiting, so that it judges only its exiting limit; the GUI is asked
     /// to end; the exit sound is played and waited for, unless Core is
@@ -195,7 +196,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         inline: &mut Vec<Input>,
     ) {
         if let (Some(number), Some(window)) = (message.asks(), window)
-            && self.windows.hung(window)
+            && live(self.windows.hung(window))
         {
             inline.push(Input::RefusedHung(number));
             return;
@@ -307,7 +308,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// to be ignored: by the one rule for "ended" over Core's recorded
     /// process calls, then its integrity level read on the same process.
     pub(super) fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> Input {
-        let opened = self.ignored.open_run(&mut self.windows, run);
+        let opened = live(self.ignored.open_run(&mut self.windows, run));
         match opened {
             RunOpened::Ignored => {
                 log::debug!(
@@ -334,7 +335,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                     "a program could not be opened"
                 );
             }
-            RunOpened::Running(_) | RunOpened::Gone | RunOpened::Missed => {}
+            RunOpened::Running(_) | RunOpened::Gone => {}
         }
         opened.input(generation, run)
     }
@@ -470,7 +471,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// The input of the exit of `generation`'s child, logged.
     fn take_exit(&mut self, generation: PeerGeneration) -> Vec<Input> {
         let read = self.table.exited(generation, |child| {
-            let read = self.windows.exit_code(child.pid);
+            let read = live(self.windows.exit_code(child.pid));
             crate::log::exit_read(&child.log_name, &read);
             read
         });
@@ -487,7 +488,7 @@ pub(super) fn exit_input(generation: PeerGeneration, read: Option<ExitRead>) -> 
             crate::log::child_end(generation, end);
             vec![Input::Exited(generation, end)]
         }
-        Some(read @ (ExitRead::Unopened(_) | ExitRead::Unread(_) | ExitRead::Missed)) => {
+        Some(read @ (ExitRead::Unopened(_) | ExitRead::Unread(_))) => {
             log::defect!(
                 Category::Processes,
                 ?generation,

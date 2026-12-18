@@ -36,9 +36,10 @@ fn given<T>(call: Call<T>, taken: &'static str) -> Answered<Option<T>> {
     match call {
         Ok(found) => Ok(Some(found)),
         Err(error) => match error {
-            CallError::Refused | CallError::Defect | CallError::Failed(AppFailure::TimedOut) => {
-                Err(error.into())
-            }
+            CallError::Refused
+            | CallError::Defect
+            | CallError::Missed(_)
+            | CallError::Failed(AppFailure::TimedOut) => Err(error.into()),
             CallError::Gone(_)
             | CallError::Failed(AppFailure::Unreadable | AppFailure::Code(_)) => {
                 error.log_taken(taken);
@@ -137,7 +138,7 @@ impl<P: Apis> Segment<'_, P> {
         let mut start = match self.one_reached(platform, walk.start())? {
             // A plain window's parents are windows, which Core reads.
             Reached::Plain(window, _) => {
-                let end = self.finder(platform).plain_end(window.handle);
+                let end = self.finder(platform).plain_end(window.handle)?;
                 return Ok(Done::Ancestors(ReaderCrossingWalkAnswer {
                     nodes: Vec::new(),
                     end,
@@ -614,7 +615,7 @@ impl<P: Apis> SubtreeWalk<P> {
             return Ok(None);
         };
         let window = child.window.handle;
-        if matches!(self.tree, Tree::Children) && !finder.descends(window, parent) {
+        if matches!(self.tree, Tree::Children) && !finder.descends(window, parent)? {
             log::debug!(
                 Category::Uia,
                 ?window,

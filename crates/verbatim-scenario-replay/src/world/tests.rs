@@ -9,10 +9,9 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
 use verbatim_core_shell_logic::start::Ignored;
-use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
+use verbatim_core_shell_logic::{Composing, ExitRead, Windows, live};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
-use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
@@ -286,17 +285,17 @@ fn a_call_past_the_recorded_ones_is_a_miss() {
 /// miss and no departure.
 #[test]
 fn cores_window_reads_replay_as_they_ran() {
-    let read = |windows: &mut dyn FnMut() -> FocusWindowRead| format!("{:?}", windows());
+    let read = |read: FocusWindowRead| format!("{read:?}");
     let mut recorded = None;
     let (turns, judge) = replaying(|api| {
         let mut windows = Composing::new(api);
-        recorded = Some(read(&mut || windows.focus_window(StartWindow::Focus)));
+        recorded = Some(read(live(windows.focus_window(StartWindow::Focus))));
     });
     let recorded = recorded.unwrap();
     assert!(recorded.starts_with("Program"), "{recorded}");
     let mut windows = Composing::new(Replayed::new(turns));
     assert_eq!(
-        read(&mut || windows.focus_window(StartWindow::Focus)),
+        read(windows.focus_window(StartWindow::Focus).unwrap()),
         recorded
     );
     let judge = judge.borrow();
@@ -361,20 +360,20 @@ fn cores_menu_calls_replay_as_they_ran() {
 /// and the failed open of a process that cannot be opened, with no miss.
 #[test]
 fn an_exit_code_replays_as_the_shell_read_it() {
-    let read = |windows: &mut dyn Windows| {
+    fn read<W: Windows>(windows: &mut W) -> [Result<ExitRead, W::Miss>; 2] {
         [
             windows.exit_code(Pid::of::<7>()),
             windows.exit_code(REFUSED),
         ]
-    };
+    }
     let mut recorded = None;
-    let (turns, judge) = replaying(|api| recorded = Some(read(&mut Composing::new(api))));
+    let (turns, judge) = replaying(|api| recorded = Some(read(&mut Composing::new(api)).map(live)));
     assert_eq!(
         recorded,
         Some([ExitRead::Code(259), ExitRead::Unopened(-1)])
     );
     assert_eq!(
-        Some(read(&mut Composing::new(Replayed::new(turns)))),
+        Some(read(&mut Composing::new(Replayed::new(turns))).map(Result::unwrap)),
         recorded
     );
     let judge = judge.borrow();
@@ -383,15 +382,14 @@ fn an_exit_code_replays_as_the_shell_read_it() {
 }
 
 /// An exit read the log lacks, of a child the shell never read, is a miss,
-/// listed, and the child's end is unread, never a code.
+/// listed, and the read is that miss, never a code or an end.
 #[test]
 fn an_exit_code_the_log_lacks_is_a_miss() {
     let (turns, judge) = replaying(|api| {
-        Composing::new(api).exit_code(Pid::of::<7>());
+        live(Composing::new(api).exit_code(Pid::of::<7>()));
     });
     let read = Composing::new(Replayed::new(turns)).exit_code(Pid::of::<8>());
-    assert_eq!(read, ExitRead::Missed);
-    assert_eq!(read.end(), ChildEnd::Unread);
+    assert!(read.is_err(), "{read:?}");
     assert_eq!(
         judge.borrow().misses.len(),
         1,

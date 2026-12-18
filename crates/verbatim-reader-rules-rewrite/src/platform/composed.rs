@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
 
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::{AppFailure, Program};
+use verbatim_protocol::peer::Program;
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::{MsaaIds, ProviderAnswer};
@@ -34,7 +34,8 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{
-    Ancestor, Call, CallError, Opens, PlainRead, ThreadWindows, WindowFacts, WindowReads, Windows,
+    Ancestor, Call, CallError, Opens, PlainRead, Read, ThreadWindows, WindowFacts, WindowReads,
+    Windows,
 };
 use crate::answers::windows as facts;
 use crate::answers::{self, Api};
@@ -238,14 +239,12 @@ enum Acquired {
     Reached(Option<Vec<u8>>),
 }
 
-/// A miss, which the source listed, answered as a failed call.
+/// A miss, which the source listed, passed on as [`CallError::Missed`].
 fn missed(miss: impl Into<Missed>) -> CallError {
-    let Missed = miss.into();
-    CallError::Failed(AppFailure::Unreadable)
+    CallError::Missed(miss.into())
 }
 
-/// A gated call not made: the gate's refusal, or a miss answered as a
-/// failed call.
+/// A gated call not made: the gate's refusal, or a miss.
 fn unmade_error<M: Into<Missed>>(unmade: Unmade<M>) -> CallError {
     match unmade {
         Unmade::Refused => CallError::Refused,
@@ -351,26 +350,26 @@ impl<A: Apis> Platform<A> {
 
     /// Whether `window`'s provider was found to run no remote program, and
     /// the window is still the one it was then: its owning thread the same.
-    pub(crate) fn is_classic(&mut self, window: WindowHandle) -> bool {
+    pub(crate) fn is_classic(&mut self, window: WindowHandle) -> Read<bool> {
         let Some(kept) = self.classic.get(&window).copied() else {
-            return false;
+            return Ok(false);
         };
-        self.window_thread(window) == Some(kept)
+        Ok(self.window_thread(window)? == Some(kept))
     }
 
     /// Keeps `window` as one whose provider runs no remote program. A
     /// window gone already is not kept: its handle names no thread to tell
     /// a reuse by.
-    pub(crate) fn keep_classic(&mut self, window: WindowHandle) {
-        if let Some(thread) = self.window_thread(window) {
+    pub(crate) fn keep_classic(&mut self, window: WindowHandle) -> Read<()> {
+        if let Some(thread) = self.window_thread(window)? {
             self.classic.insert(window, thread);
         }
+        Ok(())
     }
 
-    /// The thread that owns `window`, none for no window. A miss answers
-    /// none.
-    fn window_thread(&mut self, window: WindowHandle) -> Option<ThreadId> {
-        facts::window_thread(&mut self.api, window).unwrap_or_else(none)
+    /// The thread that owns `window`, none for no window.
+    fn window_thread(&mut self, window: WindowHandle) -> Read<Option<ThreadId>> {
+        facts::window_thread(&mut self.api, window).map_err(Into::into)
     }
 
     /// The cache request of `ids`, made once.
@@ -391,10 +390,8 @@ impl<A: Apis> Platform<A> {
     }
 
     /// The program process `process` runs, `None` for one that has ended.
-    /// A miss answers one whose facts are not read, as a process that
-    /// cannot be opened is told.
-    pub fn program(&mut self, process: Pid) -> Option<Program> {
-        self.reads().program(process)
+    pub fn program(&mut self, process: Pid) -> Read<Option<Program>> {
+        self.reads().program(process).map_err(Into::into)
     }
 
     /// What a window's provider is, by the raw probe.
@@ -405,50 +402,46 @@ impl<A: Apis> Platform<A> {
         }
     }
 
-    /// Whether a window counts as hung. A miss answers that it does not.
-    pub fn hung(&mut self, window: WindowHandle) -> bool {
-        self.reads().hung(window)
+    /// Whether a window counts as hung.
+    pub fn hung(&mut self, window: WindowHandle) -> Read<bool> {
+        self.reads().hung(window).map_err(Into::into)
     }
 
     /// The window before `window` among its siblings.
-    pub fn previous_window(&mut self, window: WindowHandle) -> Option<WindowHandle> {
-        self.reads().previous_window(window)
+    pub fn previous_window(&mut self, window: WindowHandle) -> Read<Option<WindowHandle>> {
+        self.reads().previous_window(window).map_err(Into::into)
     }
 
     /// Whether `window` may be a group box, by calls to Windows alone.
-    pub fn may_be_group_box(&mut self, window: WindowHandle) -> bool {
-        self.reads().may_be_group_box(window)
+    pub fn may_be_group_box(&mut self, window: WindowHandle) -> Read<bool> {
+        self.reads().may_be_group_box(window).map_err(Into::into)
     }
 }
 
 impl<A: Apis> Windows for Platform<A> {
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        self.reads().window(window)
+    type Miss = Missed;
+
+    fn window(&mut self, window: WindowHandle) -> Read<Option<WindowFacts>> {
+        self.reads().window(window).map_err(Into::into)
     }
 
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        self.reads().ancestor(window, which)
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Read<Option<WindowHandle>> {
+        self.reads().ancestor(window, which).map_err(Into::into)
     }
 
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        self.reads().desktop()
+    fn desktop(&mut self) -> Read<Option<WindowHandle>> {
+        self.reads().desktop().map_err(Into::into)
     }
 
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        self.reads().foreground()
+    fn foreground(&mut self) -> Read<Option<WindowHandle>> {
+        self.reads().foreground().map_err(Into::into)
     }
 
-    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        self.reads().foreground_thread()
+    fn foreground_thread(&mut self) -> Read<Option<ThreadWindows>> {
+        self.reads().foreground_thread().map_err(Into::into)
     }
 
-    fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        self.reads().plain(window)
+    fn plain(&mut self, window: WindowHandle) -> Read<PlainRead> {
+        self.reads().plain(window).map_err(Into::into)
     }
-}
-
-/// A read with no failure answers none on a miss.
-fn none<T>(miss: impl Into<Missed>) -> Option<T> {
-    let Missed = miss.into();
-    None
 }

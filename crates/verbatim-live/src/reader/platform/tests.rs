@@ -70,13 +70,13 @@ fn a_variant_is_the_platforms_value_or_a_failed_read() {
 fn a_miss_of_windows_is_none() {
     on_a_platform(|platform| {
         let none = WindowHandle::of::<0x7FFF_FFF1>();
-        assert!(platform.window(none).is_none());
+        assert!(matches!(platform.window(none), Ok(None)));
         for which in [Ancestor::Parent, Ancestor::Root, Ancestor::RootOwner] {
-            assert_eq!(platform.ancestor(none, which), None);
+            assert_eq!(platform.ancestor(none, which), Ok(None));
         }
         // Process ids are multiples of four.
-        assert_eq!(platform.program(Pid::of::<3>()), None);
-        assert!(!platform.hung(none));
+        assert_eq!(platform.program(Pid::of::<3>()), Ok(None));
+        assert_eq!(platform.hung(none), Ok(false));
     });
 }
 
@@ -85,7 +85,7 @@ fn a_miss_of_windows_is_none() {
 fn a_running_process_is_told_by_its_executable() {
     on_a_platform(|platform| {
         let pid = Pid::known(std::process::id()).expect("this process");
-        let program = platform.program(pid);
+        let program = platform.program(pid).expect("a live read misses nothing");
         let path = std::env::current_exe().expect("this executable");
         let name = path
             .file_stem()
@@ -251,7 +251,10 @@ fn measure_a_followed_events_local_calls() {
             .or_else(verbatim_win32::window::foreground_window_handle)
             .expect("a window in front");
         let window = WindowHandle::new(front).expect("a window in front");
-        let facts = reads.window(window).expect("a window in front");
+        let facts = match reads.window(window) {
+            Ok(facts) => facts.expect("a window in front"),
+            Err(never) => match never {},
+        };
         let verbatim_model::window::ServingProcess::Process(process) = facts.process else {
             panic!("its process is read: {:?}", facts.process);
         };
@@ -296,9 +299,13 @@ fn a_reached_object_is_named_by_its_identitys_address() {
         let child = children.first().expect("a top-level window");
         let address = platform
             .object_address(child)
+            .expect("a live read misses nothing")
             .expect("a window object's identity");
         assert_eq!(address.object, OBJID_WINDOW);
-        assert_eq!(platform.object_ids(child).event, Some(address));
+        assert_eq!(
+            platform.object_ids(child).map(|ids| ids.event),
+            Ok(Some(address))
+        );
     });
 }
 
@@ -325,8 +332,17 @@ fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
             4,
             "the parent read with its identity"
         );
-        assert!(platform.object_identity(&parent).is_some(), "an identity");
-        assert!(platform.object_ids(&parent).event.is_some());
+        assert!(
+            platform
+                .object_identity(&parent)
+                .is_ok_and(|identity| identity.is_some()),
+            "an identity"
+        );
+        assert!(
+            platform
+                .object_ids(&parent)
+                .is_ok_and(|ids| ids.event.is_some())
+        );
         assert_eq!(
             platform.take_counts().msaa,
             0,

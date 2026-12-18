@@ -347,7 +347,12 @@ impl TextRangeExt for IUIAutomationTextRange {
                         return Ok(values);
                     }
                 }
-                Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Defect)) => {
+                Err(
+                    error @ (CallError::Gone(_)
+                    | CallError::Refused
+                    | CallError::Defect
+                    | CallError::Missed(_)),
+                ) => {
                     return Err(error);
                 }
                 Err(error @ CallError::Failed(_)) => {
@@ -362,9 +367,12 @@ impl TextRangeExt for IUIAutomationTextRange {
             .iter()
             .map(|&attribute| match self.attribute(attribute) {
                 Ok(value) => Ok(value),
-                Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Defect)) => {
-                    Err(error)
-                }
+                Err(
+                    error @ (CallError::Gone(_)
+                    | CallError::Refused
+                    | CallError::Defect
+                    | CallError::Missed(_)),
+                ) => Err(error),
                 // An application's own `E_ABORT` among them.
                 Err(CallError::Failed(_)) => Ok(VARIANT::default()),
             })

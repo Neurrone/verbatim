@@ -79,7 +79,10 @@ fn an_element_dropped_on_its_way_is_released_off_the_dropping_thread() {
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform =
             worker(mta, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a client");
-        let desktop = platform.desktop().expect("the desktop's window");
+        let desktop = platform
+            .desktop()
+            .expect("a live read misses nothing")
+            .expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
             .expect("the desktop's element");
@@ -128,7 +131,10 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             recorder,
         )
         .expect("a client");
-        let desktop = platform.desktop().expect("the desktop's window");
+        let desktop = platform
+            .desktop()
+            .expect("a live read misses nothing")
+            .expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
             .expect("the desktop's element");
