@@ -177,7 +177,8 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 /// (`docs/design/recording.md`, section 7.6), which
 /// NVDA has none of (NVDA's `core.py` 739). The announcement of the
 /// desktop, which has the focus once every window is minimized
-/// (`Scenario::launch`), follows, asserted after it.
+/// (`Scenario::launch`), follows; no scenario asserts it
+/// ([`Scenario::desktop_speech`] gives it, unused).
 #[must_use]
 pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
     let mut speech = vec![crate::speech::heard("sound: start")];
@@ -192,8 +193,8 @@ fn hear_start(mode: Mode, scenario: &mut Scenario) {
         let expected = startup_speech(scenario);
         scenario.speech().expect_sequence(&expected);
     }
-    // The rewrite says no focus until live focus's third build, focus
-    // speech, so the desktop is only waited for in front.
+    // The desktop's announcement is not heard: the desktop is only waited
+    // for in front.
     crate::scenarios::desktop_in_front(scenario);
 }
 

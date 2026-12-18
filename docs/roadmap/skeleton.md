@@ -124,7 +124,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] Per-read types generated from the property table. Built: 8c14b1e2f.
 - [x] `AsOf<Owner, T>` for a fact one record owns and other code keeps (`machinery/as_of.rs`). Built: 79e8b9c45.
 - [x] Out-of-turn input as NVDA: a key's cut, say-all's stop, Shift's pause, a desktop switch ending a caret wait. Built: 5d5fee098, 4efc37a53 and 4aa7ddbb2.
-- [ ] Live focus spoken ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md)). Built: kept facts, NVDA's pump, waits and startup, focus speech (79e8b9c45, e128177b7, 4efc37a53, 4aa7ddbb2, 3ae575e8e).
+- [x] Live focus spoken ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md)). Built: kept facts, NVDA's pump, waits and startup, focus speech (79e8b9c45, e128177b7, 4efc37a53, 4aa7ddbb2, 3ae575e8e).
  - [x] The caret wait's measurements in Notepad, then in the text box once classic edit is built ([Core's pump, drain and waits](../../books/dev/src/explanation/design/pump.md), "The measurements"). Built: Notepad's, 2026-12-18; the text box's, 2026-12-19.
 - [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the windowless Chromium rule, which needs a design, and the Windows Forms combo box.
 - [x] The foreground record, NVDA's foreground object (`nvda/source/eventHandler.py:402`). Built: `machinery/foreground.rs`, 3ae575e8e.
