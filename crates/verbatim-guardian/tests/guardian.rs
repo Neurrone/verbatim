@@ -21,10 +21,11 @@
 )]
 
 use std::io::Read as _;
+use std::os::windows::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, Request};
@@ -34,6 +35,7 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened, instance_name};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
+use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 
 /// The launch's logs, and the ends that write them.
 #[path = "guardian/logs.rs"]
@@ -117,11 +119,11 @@ impl Drop for Names {
 /// The launch's log, read as it is written: each line of the
 /// [`VERBATIM_LOG`] of `folder` sent to `lines`, until `process`, the
 /// guardian, has exited and the file is read to its end. A file an earlier
-/// process of the same id left, which the guardian replaces, is older than
-/// `launched` and passed over.
+/// process of the same id left, which the guardian replaces, was made before
+/// `launched` and is passed over.
 fn follow(
     folder: &Path,
-    launched: SystemTime,
+    launched: u64,
     process: &ProcessHandle,
     lines: &std::sync::mpsc::Sender<String>,
 ) {
@@ -135,10 +137,9 @@ fn follow(
             .wait_exit(Duration::from_millis(5))
             .expect("the wait");
         if file.is_none() {
-            file = std::fs::File::open(&path).ok().filter(|file| {
-                let made = file.metadata().and_then(|metadata| metadata.created());
-                made.is_ok_and(|made| made >= launched)
-            });
+            file = std::fs::File::open(&path)
+                .ok()
+                .filter(|file| made_since(file, launched));
         }
         if let Some(file) = &mut file {
             file.read_to_end(&mut unread).expect("the log is read");
@@ -154,6 +155,45 @@ fn follow(
             return;
         }
     }
+}
+
+/// The time now on the clock a file's creation is stamped with: the system
+/// time as of the last clock tick, which can be a whole tick behind the
+/// precise time `SystemTime::now` reads. A file made after this reading is
+/// stamped no earlier than it; against the precise time, a file the
+/// guardian made within the same tick looked older than its launch and was
+/// passed over (run 50255315619).
+fn file_clock() -> u64 {
+    // SAFETY: no arguments; reads the system's clock.
+    let now = unsafe { GetSystemTimeAsFileTime() };
+    (u64::from(now.dwHighDateTime) << 32) | u64::from(now.dwLowDateTime)
+}
+
+/// Whether `file` was made at or after `since`, a [`file_clock`] reading.
+fn made_since(file: &std::fs::File, since: u64) -> bool {
+    file.metadata()
+        .is_ok_and(|metadata| metadata.creation_time() >= since)
+}
+
+/// A file made just after a launch's reading of the clock is taken as made
+/// since the launch, however soon in the clock's tick it is made.
+#[test]
+fn a_log_made_just_after_the_launch_is_followed() {
+    let folder = std::env::temp_dir().join(format!(
+        "verbatim-guardian-file-clock-{}",
+        std::process::id()
+    ));
+    // The folder is made anew each time, as the guardian makes its own: a
+    // file made again under a name just removed from the same folder would
+    // take the removed file's creation time.
+    for _ in 0..100 {
+        let _ = std::fs::remove_dir_all(&folder);
+        let launched = file_clock();
+        std::fs::create_dir_all(&folder).expect("the folder");
+        let file = std::fs::File::create(folder.join(VERBATIM_LOG)).expect("the file");
+        assert!(made_since(&file, launched));
+    }
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// A running guardian, its launch's log followed on a thread.
@@ -195,7 +235,7 @@ impl Guardian {
             Some(fault) => command.env("VERBATIM_TEST_FAULT", fault),
             None => command.env_remove("VERBATIM_TEST_FAULT"),
         };
-        let launched = SystemTime::now();
+        let launched = file_clock();
         let child = command.spawn().expect("the guardian starts");
         let logs = exe.with_file_name("logs").join(child.id().to_string());
         let process = ProcessHandle::open(child.id(), Access::Watch).expect("the guardian opens");
