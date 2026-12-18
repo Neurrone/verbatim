@@ -687,14 +687,12 @@ whose "Costs" gives the wake-ups and the poll's period).
 - The starting read, Backspace's and Control+Backspace's included, and
   in a Win32 edit control as NVDA's `_getLineOffsets` reads its line:
   `starting_reads_cost_exactly`.
-- Each check of the watch is one round trip through UI Automation, the
-  poll that ends the wait reading the caret, its line and the key's unit
-  with their formatting in the same program (`watch_checks_cost_exactly`,
-  `wait_polls_execute_exactly`). A key that moves nothing pays every
-  check to its bound.
-- A Win32 edit control's selection is read again before answering,
-  because read by parts the caret can be read before the control handles
-  the key and its line after; no message reads both together.
+- The wait for the key's effect is NVDA's, a pass of Core's at a time,
+  each one request to the outpost, and a key that moves nothing pays
+  every pass to its bound. Its costing and its measured figures, the
+  round trip per pass among them, are in the jobs and pump design's "The
+  measurements"
+  (https://github.com/Neurrone/verbatim/blob/main/docs/design/jobs-and-pump.md).
 - The confirmation of an MSAA focus behind a caret key, one request for
   its facts, runs inside the key's watch bound. Latency,
   `stale_focus_behind_a_caret_key`, 2026-11-18, from the focus reaching

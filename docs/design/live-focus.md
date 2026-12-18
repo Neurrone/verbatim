@@ -1146,24 +1146,7 @@ Live focus is built before the recording's writers (section 2), so nothing here 
 
 ### 8.4 The measurements
 
-All are taken in the second build, NVDA's pump, waits and startup, at most 20 runs each, release build, each needing the desktop.
-
-[The jobs and pump design](jobs-and-pump.md) names six ("The measurements"), which come before the caret steps are accepted: the pipe's round trip, checks per caret key per application, thread wake-ups per held key, key to first sound, processor time per key, and Core's wake latency on a 10 ms sleep.
-
-- The four that measure today's code (checks per key, wakes per key, key to first sound, processor time) measure the commit before this build, so they can run at any time on that commit, beside the build, and need not come before it. They must be in before step 6 is accepted, since step 6 removes the watch they count and the comparison with the caret job needs them.
-- The pipe's round trip measures the transport, which the build does not change, so it can also run beside the build; it must be in before step 5 is accepted, since Dickson's bound of about 1 to 2 ms a round trip decides whether the later sleep is tuned.
-- Core's wake latency on a 10 ms sleep needs step 1, so it runs once step 1 is built, before step 5 is accepted.
-- Then the same four per-key figures are measured on the build, for the report, against today's.
-
-Logging and latency hands these to live focus, since they need the rewrite to run live with the harness on it (`docs/design/logging-latency.md` 59 to 60 and 500 to 506). Each runs on the rewrite once step 7's startup read and harness move are in, where it can pass:
-
-- `cargo xtask measure` over the measure set's `measure_` scenarios (`crates/verbatim-e2e/src/registry.rs` 579 to 598), for Core's processor time per event and the wake-ups of `verbatim-log` per announcement. The scenarios that wait only for windows (as `measure_keys_text_box`: `ready` and `in_front`, legacy:crates/verbatim-e2e/src/scenarios/measure.rs 130 to 142, 932 to 951) run in the second build, each figure for what the build says. Four wait for a terminal's speech (`expect_prompt_read` and `take_next` in `body_focus_tabs`, `body_stale_caret_console_host`, `body_keys_console_host` and `body_keys_windows_terminal`, `measure.rs` 244 to 256, 819 to 835, 1078 and 1097), which the rewrite has no feature for (`features/terminal` holds only its scenarios): they run with the product phase's terminal work.
-- `measure_keys_text_box`, key to first sound and processor time per key, against the rewrite, in the second build.
-- `conhost_flood` at the harness's `info` and `debug` filters, the outpost's event thread's processor time at each: it asserts the console's prompt and the flood's speech (legacy:crates/verbatim-e2e/src/scenarios/terminal_flood.rs 249 to 261), so it too runs with the product phase's terminal work, and the readers' debug filter directives are removed at the second build's harness move without it.
-
-The binary for today's code is the current app, legacy:old/verbatim-app built in release, whose old Core uses the outpost watch; the harness is `cargo xtask trace scenario` (`xtask/src/trace.rs`), as `books/dev/src/explanation/design/key-holding.md`'s Costs were measured, over `notepad_caret` and the console host's held-key scenario. The figures of a key's stages on the rewrite are read from the latency line logging built (`docs/design/logging-latency.md`, section 4.3), with no recording. The rewrite's binary cannot run live until readiness works (section 6.9), so the build's own figures are taken with the rewrite's shell once step 7's startup read is in, with the same harness.
-
-None blocks steps 1 to 4. The four measurements of today's code and the round trip can run before the build starts, on the machine left free after logging and latency; that is the plan, with the timing above as the latest each may come.
+The caret wait's measurements are [the jobs and pump design](jobs-and-pump.md)'s ("The measurements"), on the rewrite alone. `cargo xtask measure` comes back with the `measure_` scenarios it runs, which return with the keys and terminals phases ([keys](../roadmap/keys.md), [terminals](../roadmap/terminals.md)).
 
 ### 8.5 Objects no application serves: the desktop window and a ghost (the third build)
 
