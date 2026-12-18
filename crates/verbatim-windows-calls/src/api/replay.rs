@@ -52,10 +52,13 @@ pub trait Source {
 
 /// A recording with no lines: every call a miss, the clock at 0, no write
 /// failed and no refusal. What a test of a miss's handling replays, since
-/// only a replay makes a [`Missed`].
+/// only a replay makes a [`Missed`]. Behind the `test-support` feature, which
+/// only a dev-dependency enables.
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Unrecorded;
 
+#[cfg(feature = "test-support")]
 impl Source for Unrecorded {
     fn answer(&mut self, _: &Call) -> Option<Json> {
         None

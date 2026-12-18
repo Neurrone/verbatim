@@ -207,25 +207,25 @@ struct Desk {
 }
 
 impl HookReads for Desk {
-    fn is_window(&mut self, window: WindowHandle) -> bool {
+    fn is_window(&mut self, window: WindowHandle) -> Read<bool> {
         self.made.push("is window");
-        self.windows.iter().any(|(each, _)| *each == window)
+        Ok(self.windows.iter().any(|(each, _)| *each == window))
     }
 
-    fn desktop(&mut self) -> Option<WindowHandle> {
+    fn desktop(&mut self) -> Read<Option<WindowHandle>> {
         self.made.push("desktop");
-        self.desktop
+        Ok(self.desktop)
     }
 
-    fn class(&mut self, window: WindowHandle) -> String {
+    fn class(&mut self, window: WindowHandle) -> Read<String> {
         self.made.push("class");
         let class = self.windows.iter().find(|(each, _)| *each == window);
-        class.map_or_else(String::new, |(_, class)| (*class).to_owned())
+        Ok(class.map_or_else(String::new, |(_, class)| (*class).to_owned()))
     }
 
-    fn input_desktop_opens(&mut self) -> bool {
+    fn input_desktop_opens(&mut self) -> Read<bool> {
         self.made.push("input desktop");
-        self.input_opens
+        Ok(self.input_opens)
     }
 }
 
@@ -255,7 +255,7 @@ fn heard(
         id_object,
         id_child,
     };
-    listened(raw, reads)
+    listened(raw, reads).expect("the scripted reads never miss")
 }
 
 const fn ids(window: WindowHandle, object: i32, child: i32) -> MsaaIds {

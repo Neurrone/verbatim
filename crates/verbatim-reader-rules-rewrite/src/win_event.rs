@@ -15,6 +15,8 @@ use verbatim_windows_calls::api::{
     ClockApi, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
 };
 
+use crate::platform::Read;
+
 /// `CHILDID_SELF`.
 pub const CHILDID_SELF: i32 = 0;
 
@@ -471,17 +473,19 @@ const _: () = {
 
 /// The reads NVDA's `WinEvent` callback makes, each one call that sends no
 /// application a message, and the desktop switch's input desktop, which
-/// NVDA's pump reads (`IAccessibleHandler/__init__.py` 786 to 813).
+/// NVDA's pump reads (`IAccessibleHandler/__init__.py` 786 to 813). Each
+/// is a [`Missed`] for a replayed read the recording lacks, which stops the
+/// filter.
 pub trait HookReads {
     /// `IsWindow`.
-    fn is_window(&mut self, window: WindowHandle) -> bool;
+    fn is_window(&mut self, window: WindowHandle) -> Read<bool>;
     /// `GetDesktopWindow`, none for none.
-    fn desktop(&mut self) -> Option<WindowHandle>;
+    fn desktop(&mut self) -> Read<Option<WindowHandle>>;
     /// The window's class, empty for none.
-    fn class(&mut self, window: WindowHandle) -> String;
+    fn class(&mut self, window: WindowHandle) -> Read<String>;
     /// Whether the input desktop can be opened: the user's, not a secure
     /// one.
-    fn input_desktop_opens(&mut self) -> bool;
+    fn input_desktop_opens(&mut self) -> Read<bool>;
 }
 
 /// What the listener's hook tells of the raw `WinEvent` `raw`, by NVDA's
@@ -497,19 +501,25 @@ pub trait HookReads {
 /// foreground, and Windows Live Messenger's hidden window. `None` for an
 /// event dropped, or of an id the listener does not hook. Every other fact
 /// of the window is Core's drain's to read.
-pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Option<(Told, MsaaIds)> {
+///
+/// # Errors
+///
+/// A read's [`Missed`], which ends the filter at that read.
+pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(Told, MsaaIds)>> {
     let RawWinEvent {
         event,
         hwnd,
         id_object,
         id_child,
     } = raw;
-    let (_, told) = LISTENER_EVENTS.iter().find(|(id, _)| *id == event)?;
+    let Some((_, told)) = LISTENER_EVENTS.iter().find(|(id, _)| *id == event) else {
+        return Ok(None);
+    };
     if id_object <= objid::ALERT {
-        return None;
+        return Ok(None);
     }
     if event == EVENT_OBJECT_LOCATIONCHANGE && id_object != objid::CARET {
-        return None;
+        return Ok(None);
     }
     let own = id_object == objid::WINDOW && id_child == CHILDID_SELF;
     let window = WindowHandle::new(hwnd);
@@ -519,21 +529,28 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Option<(Told, M
             object: objid::WINDOW,
             child: CHILDID_SELF,
         };
-        return window
+        return Ok(window
             .filter(|_| own)
-            .map(|window| (Told::Destroy, ids(window)));
+            .map(|window| (Told::Destroy, ids(window))));
     }
     let object = if own { objid::CLIENT } else { id_object };
     let ends = matches!(
         event,
         EVENT_SYSTEM_SWITCHEND | EVENT_SYSTEM_MENUEND | EVENT_SYSTEM_MENUPOPUPEND
     );
-    let window = match window {
-        Some(window) if reads.is_window(window) => window,
-        Some(_) if !ends => return None,
-        Some(_) | None => reads.desktop()?,
+    let exists = match window {
+        Some(window) => reads.is_window(window)?,
+        None => false,
     };
-    let class = reads.class(window);
+    let window = match window {
+        Some(window) if exists => window,
+        Some(_) if !ends => return Ok(None),
+        Some(_) | None => match reads.desktop()? {
+            Some(desktop) => desktop,
+            None => return Ok(None),
+        },
+    };
+    let class = reads.class(window)?;
     let menu = matches!(
         event,
         EVENT_SYSTEM_MENUSTART
@@ -546,11 +563,11 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Option<(Told, M
         || (event == EVENT_SYSTEM_FOREGROUND && is_shell_foreground_class(&class))
         || class == "MSNHiddenWindowClass";
     if dropped {
-        return None;
+        return Ok(None);
     }
     let told = if let Told::DesktopSwitch { .. } = told {
         Told::DesktopSwitch {
-            input_desktop_open: reads.input_desktop_opens(),
+            input_desktop_open: reads.input_desktop_opens()?,
         }
     } else {
         *told
@@ -560,13 +577,13 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Option<(Told, M
         object,
         child: id_child,
     };
-    Some((told, ids))
+    Ok(Some((told, ids)))
 }
 
 /// What a sink of the listener's hooks hands the root of `callback`, which
 /// began `trace`: the event [`listened`] keeps, stamped with its thread and
 /// the time; nothing
-/// for an event dropped, or one filtered over a replayed read the
+/// for an event dropped, or one whose filter stopped at a replayed read the
 /// recording lacks, which the replay listed.
 pub fn hooked_tell<A: WindowsApi + ClockApi>(
     api: &mut A,
@@ -587,12 +604,7 @@ pub fn hooked_tell<A: WindowsApi + ClockApi>(
         id_object: object,
         id_child: child,
     };
-    let mut reads = ApiReads::new(api);
-    let kept = listened(raw, &mut reads);
-    if reads.missed() {
-        return None;
-    }
-    let (told, ids) = kept?;
+    let (told, ids) = listened(raw, &mut ApiReads::new(api)).ok()??;
     Some(WinEventTell {
         event: told,
         ids,
@@ -636,48 +648,31 @@ pub fn set_hooks<A: WinEventApi>(
     Ok(hooks)
 }
 
-/// The hook's reads through `api`'s [`WindowsApi`], keeping whether one
-/// missed: the filter takes no miss of its own, so a read after a miss
-/// answers nothing found, and the event filtered over it is dropped.
+/// The hook's reads through `api`'s [`WindowsApi`], each passing a
+/// replay's miss on; a live read never misses.
 pub struct ApiReads<'a, A> {
     api: &'a mut A,
-    missed: bool,
 }
 
 impl<'a, A: WindowsApi> ApiReads<'a, A> {
     /// The reads through `api`.
     pub const fn new(api: &'a mut A) -> Self {
-        Self { api, missed: false }
-    }
-
-    /// Whether a read missed, which the replay listed.
-    #[must_use]
-    pub const fn missed(&self) -> bool {
-        self.missed
-    }
-
-    /// What `read` found, or `nothing` after keeping its miss.
-    fn or_nothing<T, E>(&mut self, read: Result<T, E>, nothing: T) -> T {
-        read.unwrap_or_else(|_| {
-            self.missed = true;
-            nothing
-        })
+        Self { api }
     }
 }
 
 impl<A: WindowsApi> HookReads for ApiReads<'_, A> {
-    fn is_window(&mut self, window: WindowHandle) -> bool {
-        let read = self.api.is_window(&window);
-        self.or_nothing(read, false)
+    fn is_window(&mut self, window: WindowHandle) -> Read<bool> {
+        self.api.is_window(&window).map_err(Into::into)
     }
 
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        let read = self.api.desktop();
-        self.or_nothing(read, None)
+    fn desktop(&mut self) -> Read<Option<WindowHandle>> {
+        self.api.desktop().map_err(Into::into)
     }
 
-    fn class(&mut self, window: WindowHandle) -> String {
-        let read = self.api.class_name(&window).map(|class| match class {
+    fn class(&mut self, window: WindowHandle) -> Read<String> {
+        let class = self.api.class_name(&window).map_err(Into::<Missed>::into)?;
+        Ok(match class {
             Ok(class) => class.lossy(),
             // A window whose class Windows does not give, one gone, has
             // none, as NVDA's `getClassName` gives an empty name.
@@ -689,13 +684,11 @@ impl<A: WindowsApi> HookReads for ApiReads<'_, A> {
                 );
                 String::new()
             }
-        });
-        self.or_nothing(read, String::new())
+        })
     }
 
-    fn input_desktop_opens(&mut self) -> bool {
-        let read = self.api.input_desktop_opens();
-        self.or_nothing(read, false)
+    fn input_desktop_opens(&mut self) -> Read<bool> {
+        self.api.input_desktop_opens().map_err(Into::into)
     }
 }
 
@@ -821,10 +814,10 @@ mod hooks_tests {
     }
 
     /// The hook's reads go through the API: a foreground of a window that
-    /// exists reads it and its class; a read the recording lacks is kept as
-    /// a miss, so the event filtered over it is dropped.
+    /// exists reads it and its class; a read the recording lacks is passed
+    /// on as a miss.
     #[test]
-    fn the_hooks_reads_go_through_the_api_and_keep_a_miss() {
+    fn the_hooks_reads_go_through_the_api_and_pass_a_miss_on() {
         let window = WindowHandle::of::<0x20>();
         let raw = RawWinEvent {
             event: EVENT_SYSTEM_FOREGROUND,
@@ -838,9 +831,7 @@ mod hooks_tests {
             .answers(Call::Windows(WindowsCall::IsWindow { window }), &true)
             .answers(Call::Windows(WindowsCall::ClassName { window }), &class);
         let mut api = Replayed::new(script);
-        let mut reads = ApiReads::new(&mut api);
-        let kept = listened(raw, &mut reads);
-        assert!(!reads.missed());
+        let kept = listened(raw, &mut ApiReads::new(&mut api)).unwrap();
         let ids = MsaaIds {
             window,
             object: objid::CLIENT,
@@ -848,9 +839,8 @@ mod hooks_tests {
         };
         assert_eq!(kept, Some((Told::Foreground, ids)));
         let mut api = Replayed::new(Script::default());
-        let mut reads = ApiReads::new(&mut api);
-        assert_eq!(listened(raw, &mut reads), None);
-        assert!(reads.missed());
+        let missed = listened(raw, &mut ApiReads::new(&mut api));
+        assert!(missed.is_err());
     }
 
     /// A desktop switch of no window is the desktop's, told with whether
@@ -906,6 +896,36 @@ mod hooks_tests {
             ),
             None
         );
+    }
+
+    /// A replayed event whose first read the recording lacks stops the
+    /// filter there: the switch's end over a window it cannot read reads no
+    /// desktop and no class after it, and is not told.
+    #[test]
+    fn a_first_read_missed_stops_the_filter() {
+        let window = WindowHandle::of::<0x20>();
+        let desktop = WindowHandle::of::<0x10>();
+        let callback = MsaaCallback::WinEvent {
+            event: EVENT_SYSTEM_SWITCHEND,
+            window: 0x20,
+            object: objid::WINDOW,
+            child: CHILDID_SELF,
+            thread: 7,
+            time: 0,
+        };
+        let class: Result<verbatim_windows_calls::utf16::Utf16, i32> =
+            Ok(verbatim_windows_calls::utf16::Utf16::from("#32769"));
+        let script = Script::default()
+            .answers(Call::Windows(WindowsCall::Desktop {}), &Some(desktop))
+            .answers(
+                Call::Windows(WindowsCall::ClassName { window: desktop }),
+                &class,
+            );
+        let mut api = Replayed::new(script);
+        let told = hooked_tell(&mut api, callback, verbatim_protocol::peer::fixtures::TRACE);
+        assert_eq!(told, None);
+        let made = vec![Call::Windows(WindowsCall::IsWindow { window })];
+        assert_eq!(api.source().made, made);
     }
 }
 

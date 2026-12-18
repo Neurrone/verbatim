@@ -934,3 +934,6 @@ pub fn core_start(process: &Process) -> Result<&CoreStart, String> {
         None => Err("Core's log holds no process line".to_owned()),
     }
 }
+
+#[cfg(test)]
+mod tests;

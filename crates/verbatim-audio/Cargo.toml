@@ -24,6 +24,7 @@ faults = []
 
 [dev-dependencies]
 serde_json.workspace = true
+verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 verbatim-test-temp.workspace = true
 
 [lints]
