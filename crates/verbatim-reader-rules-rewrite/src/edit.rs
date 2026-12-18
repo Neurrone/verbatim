@@ -161,11 +161,12 @@ impl<'a, P: Apis> EditText<'a, P> {
     }
 
     /// The code points before UTF-16 offset `offset`, the character offset
-    /// a text step answers: Core moves that many characters from the
-    /// text's start to find the point again, as NVDA's offsets move by its
-    /// string's code points (`_getCharacterOffsets`, `textInfos/offsets.py`
-    /// 480 to 500). The whole text is read, as UI Automation's source reads
-    /// the text before the point.
+    /// a text step answers, counted as UI Automation's source counts it
+    /// (`docs/design/rewrite/text-interface.md`, `Rebuild`) and as NVDA's
+    /// character offsets step over a surrogate pair whole
+    /// (`_getCharacterOffsets`, `textInfos/offsets.py` 480 to 500). The
+    /// whole text is read, as UI Automation's source reads the text before
+    /// the point.
     pub(crate) fn char_offset(&mut self, offset: u32) -> Call<u32> {
         let points = CodePoints::of(self.story()?).index_at(offset);
         Ok(crate::text::small(points))
