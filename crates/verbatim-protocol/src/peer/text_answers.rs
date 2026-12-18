@@ -60,7 +60,8 @@ pub struct CaretAt {
     pub held: CoreRef<Baseline>,
     /// The selection's character offsets, where the text counts by them.
     pub offsets: Option<EditSelection>,
-    /// The caret's character offset, when asked.
+    /// The caret's character offset, the code points before it from the
+    /// text's start, when asked.
     pub char_offset: Option<u32>,
 }
 
@@ -75,7 +76,8 @@ pub struct ReaderCaretAt {
     pub held: ReaderRef<Baseline>,
     /// The selection's character offsets, where the text counts by them.
     pub offsets: Option<EditSelection>,
-    /// The caret's character offset, when asked.
+    /// The caret's character offset, the code points before it from the
+    /// text's start, when asked.
     pub char_offset: Option<u32>,
 }
 
@@ -233,7 +235,8 @@ pub struct Chunks {
     pub chunks: NonEmpty<Chunk>,
     /// For a trimmed read, runs of lines of one padded length.
     pub padded: Option<Vec<(u32, u32)>>,
-    /// The first chunk's character offset, when asked.
+    /// The first chunk's character offset, the code points before it from
+    /// the text's start, when asked.
     pub char_offset: Option<u32>,
 }
 
@@ -246,7 +249,8 @@ pub struct ReaderChunks {
     pub chunks: NonEmpty<ReaderChunk>,
     /// For a trimmed read, runs of lines of one padded length.
     pub padded: Option<Vec<(u32, u32)>>,
-    /// The first chunk's character offset, when asked.
+    /// The first chunk's character offset, the code points before it from
+    /// the text's start, when asked.
     pub char_offset: Option<u32>,
 }
 
@@ -375,7 +379,8 @@ pub struct Moved {
     pub from: CoreRef<Anchor>,
     /// Where it landed.
     pub to: CoreRef<Anchor>,
-    /// The landing's character offset, when asked.
+    /// The landing's character offset, the code points before it from the
+    /// text's start, when asked.
     pub char_offset: Option<u32>,
 }
 
@@ -388,7 +393,8 @@ pub struct ReaderMoved {
     pub from: ReaderRef<Anchor>,
     /// Where it landed.
     pub to: ReaderRef<Anchor>,
-    /// The landing's character offset, when asked.
+    /// The landing's character offset, the code points before it from the
+    /// text's start, when asked.
     pub char_offset: Option<u32>,
 }
 

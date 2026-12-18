@@ -65,7 +65,7 @@ impl<P: Apis> Segment<'_, P> {
                     (selection.start != selection.end).then_some((selection.end, caret == 0));
                 Raw::Caret(Some(CaretRead {
                     caret,
-                    char_offset: step.char_offset.then_some(caret),
+                    char_offset: step.char_offset.then(|| text.char_offset(caret)).transpose()?,
                     ends,
                 }))
             }
@@ -85,7 +85,7 @@ impl<P: Apis> Segment<'_, P> {
                     units: vec![unit],
                     end,
                     moved: 0,
-                    char_offset: step.char_offset.then_some(start),
+                    char_offset: step.char_offset.then(|| text.char_offset(start)).transpose()?,
                 })
             }
             Op::ReadRange(step) => {

@@ -124,7 +124,7 @@ Every slice of the text clamps its offsets to the text, as NVDA's `WideStringOff
 
 | Step | What the edit source does | Sends |
 |---|---|---|
-| `Caret` | `_getSelectionOffsets`. The caret is the selection's start. The answer's `held` names the selection pair held as the next baseline (section 3.3). Its `offsets` stays `None` until the `NVDAObject.event_caret` row's check is built (section 8); Core holds only the reference. Its `char_offset`, asked by no step this build makes, is the caret's UTF-16 offset, the text interface's rule for an offset source. | `EM_GETSEL` |
+| `Caret` | `_getSelectionOffsets`. The caret is the selection's start. The answer's `held` names the selection pair held as the next baseline (section 3.3). Its `offsets` stays `None` until the `NVDAObject.event_caret` row's check is built (section 8); Core holds only the reference. Its `char_offset`, asked by no step this build makes, counts the code points before the caret, as UI Automation's source counts them, so that Core's move of that many characters from the text's start finds the caret again; it reads the whole text by `WM_GETTEXT`. | `EM_GETSEL` |
 | `ReadText` of a line or paragraph | the line rule, exactly as NVDA writes it (section 2.2), then the text | 5 or 7 for the line, plus the text: `WM_GETTEXTLENGTH` and `WM_GETTEXT`, or `WM_GETTEXTLENGTH` alone when protected; one more, `EM_GETLINECOUNT`, when the line's start, end and number are all 0, which happens only for an empty first line |
 | `ReadText` of a word or character | the line rule, the text, then Uniscribe's stops over the line as `Platform::breaks`, with NVDA's fallbacks; a lone `\r` or `\n` is a word | as a line |
 | `ReadText` of the document | 0 to the length | `WM_GETTEXTLENGTH`, then the text |

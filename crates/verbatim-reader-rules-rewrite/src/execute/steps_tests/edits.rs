@@ -123,6 +123,39 @@ fn a_classic_edits_caret_line_is_read_by_its_messages() {
     assert_eq!(line.char_offset, Some(5));
 }
 
+/// The character offsets of a caret and a line after a surrogate pair count
+/// it once, as UI Automation's source counts code points, though the
+/// control's offsets count it as two UTF-16 units.
+#[test]
+fn a_classic_edits_character_offsets_count_a_surrogate_pair_once() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    fetches(script, CLIENT, "Edit");
+    let edit = Edit {
+        text: "\u{1F600}\r\nab",
+        lines: &[0, 4],
+        selection: (5, 5),
+        object: el("edit"),
+        protected: false,
+    };
+    script.edit(EDIT, &edit);
+    let at_caret = Point::Of(StepPlace(1), PointOf::Caret);
+    let outcomes = reader.ask(vec![
+        object(CLIENT),
+        caret(first()),
+        read_unit(at_caret, TextUnit::Line),
+    ]);
+    let [
+        StepOutcome::Done(Done::Read(_)),
+        StepOutcome::Done(Done::Caret(caret)),
+        StepOutcome::Done(Done::ReadText(line)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!((caret.char_offset, line.char_offset), (Some(4), Some(3)));
+}
+
 /// The document and a word at the text's end: the whole text, and an
 /// empty word, as NVDA's `expand` leaves a word there
 /// (`textInfos/offsets.py` 714 to 722).
@@ -160,7 +193,13 @@ fn a_classic_edits_points_are_compared_with_no_message() {
     let mut reader = Reader::new();
     let script = reader.script();
     fetches(script, CLIENT, "Edit");
-    script.edit_selection(EDIT, Ok((2, 5)));
+    script.edit(
+        EDIT,
+        &Edit {
+            selection: (2, 5),
+            ..three()
+        },
+    );
     let outcomes = reader.ask(vec![object(CLIENT), caret(first())]);
     let [_, StepOutcome::Done(Done::Caret(kept))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
