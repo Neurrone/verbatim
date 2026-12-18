@@ -3,6 +3,7 @@
 //! never interleaves with other input.
 
 use verbatim_windows_calls::api::Injected;
+use windows::Win32::Foundation::{GetLastError, SetLastError, WIN32_ERROR};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY,
@@ -43,16 +44,21 @@ pub fn send(inputs: &[KeyInput]) -> Injected {
     }
     let inputs: Vec<INPUT> = inputs.iter().map(|input| input_of(*input)).collect();
     let size = i32::try_from(size_of::<INPUT>()).unwrap_or(i32::MAX);
+    // SAFETY: clears this thread's last error, so that the one read after
+    // a short send is the send's, not an older call's.
+    unsafe { SetLastError(WIN32_ERROR(0)) };
     // SAFETY: `inputs` is a slice of initialized INPUT values whose size is
     // passed as the API requires.
     let taken = unsafe { SendInput(&inputs, size) };
+    // SAFETY: GetLastError reads this thread's last error.
+    let code = unsafe { GetLastError() };
     if taken == of {
         return Injected::All(of);
     }
     Injected::Short {
         taken,
         of,
-        code: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+        code: i32::from_ne_bytes(code.0.to_ne_bytes()),
     }
 }
 
