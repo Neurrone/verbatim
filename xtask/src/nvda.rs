@@ -18,9 +18,7 @@
 //! step through the agent (a key pressed through real OS input, a program
 //! launched, or a window brought to the foreground), waits for NVDA's
 //! speech to settle, and prints what NVDA queued for speech after it. With
-//! `--verbatim`, it prints what the Verbatim running on this machine queued
-//! instead, read from its control pipe, so the same steps give two
-//! transcripts that can be compared line by line. With `--json`, every
+//! `--json`, every
 //! step and entry is printed as one JSON object per line instead, for a
 //! script comparing transcripts, since spoken text can hold a line break.
 //!
@@ -37,24 +35,18 @@ mod capture;
 mod package;
 mod steps;
 
-use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::sync::mpsc::{self, Receiver};
-use std::thread;
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
 use crate::agent::{self, Agent};
-use verbatim_control::client::{Client as ControlClient, ok_or_error};
-use verbatim_control::protocol::{Frame, PIPE_NAME, Request};
 use verbatim_e2e::agent_client::AgentClient;
 use verbatim_e2e::nvda::{Transcript, TranscriptEvent, session_port};
 use verbatim_e2e::{artifacts, compare as compare_mode};
-use verbatim_model::UtteranceEnding;
 
 use capture::capture;
 use package::PACKAGE;
@@ -76,10 +68,9 @@ pub fn run(args: &[String]) -> ExitCode {
             eprintln!("verbs:");
             eprintln!("  build    write {PACKAGE} from {SOURCE_DIR}");
             eprintln!(
-                "  capture  [--agent <address>, or one it starts] [--quiet-ms <ms>] [--timeout-ms <ms>] [--verbatim] \
-                 [--json] <step>...: run each step through the agent and print what NVDA (or, \
-                 with --verbatim, the local Verbatim) speaks after it, as JSON lines with \
-                 --json; a step is a key, --launch <program> [--arg <arg>]... (or \
+                "  capture  [--agent <address>, or one it starts] [--quiet-ms <ms>] [--timeout-ms <ms>] \
+                 [--json] <step>...: run each step through the agent and print what NVDA \
+                 speaks after it, as JSON lines with --json; a step is a key, --launch <program> [--arg <arg>]... (or \
                  --launch-minimized, as the end-to-end harness launches a terminal, or \
                  --launch-without-foreground, as it opens a File Explorer folder), \
                  --wait-file <path>, --front \
@@ -119,24 +110,12 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Where `capture` reads speech from.
-enum Source {
-    /// NVDA's transcript add-on: the connection, the last sequence number
-    /// read, and the moment the add-on's clock started.
-    Nvda {
-        transcript: Transcript,
-        last_seq: u64,
-        started: Instant,
-    },
-    /// The local Verbatim's speech subscription, read on a thread of its
-    /// own, each frame with the moment it was read, each queued utterance's
-    /// text, to name one cut off, and the moment the entries' times count
-    /// from.
-    Verbatim {
-        frames: Receiver<(Instant, io::Result<Frame>)>,
-        texts: HashMap<u64, String>,
-        started: Instant,
-    },
+/// Where `capture` reads speech from: NVDA's transcript add-on, the last
+/// sequence number read, and the moment the add-on's clock started.
+struct Source {
+    transcript: Transcript,
+    last_seq: u64,
+    started: Instant,
 }
 
 impl Source {
@@ -151,126 +130,30 @@ impl Source {
             .unwrap_or("(unknown version)");
         println!("NVDA {version} in session {}", hello["session_id"]);
         require_pinned_nvda(version)?;
-        Ok(Self::Nvda {
+        Ok(Self {
             transcript,
             last_seq: 0,
             started,
         })
     }
 
-    /// The speech of the Verbatim on this machine.
-    fn verbatim() -> io::Result<Self> {
-        Self::verbatim_on(PIPE_NAME)
-    }
-
-    /// The speech queued from now on by the Verbatim whose control pipe is
-    /// `pipe`.
-    fn verbatim_on(pipe: &str) -> io::Result<Self> {
-        let mut control = ControlClient::connect_pipe_named(pipe)?;
-        let started = Instant::now();
-        ok_or_error(control.request(Request::SubscribeSpeech)?)?;
-        // The first speech subscriber is sent the startup speech kept so
-        // far, ahead of this reply; `request` discards it, so that speech
-        // from before the capture is not timed as the first step's.
-        ok_or_error(control.request(Request::Status)?)?;
-        let (sender, frames) = mpsc::channel();
-        thread::spawn(move || {
-            loop {
-                let frame = control.next_frame();
-                let failed = frame.is_err();
-                if sender.send((Instant::now(), frame)).is_err() || failed {
-                    return;
-                }
-            }
-        });
-        println!("Verbatim on its control pipe");
-        Ok(Self::Verbatim {
-            frames,
-            texts: HashMap::new(),
-            started,
-        })
-    }
-
     /// Milliseconds on the clock this source stamps its entries with.
     fn now_ms(&self) -> i64 {
-        match self {
-            Self::Nvda { started, .. } | Self::Verbatim { started, .. } => {
-                millis_between(*started, Instant::now())
-            }
-        }
+        millis_between(self.started, Instant::now())
     }
 
     /// The entries recorded since the last call, each with its time on
-    /// this source's clock: for Verbatim's, when its frame was read, so that
-    /// no time of its run's clock is compared with the one here.
+    /// the add-on's clock.
     fn poll(&mut self) -> io::Result<Vec<(i64, Entry)>> {
-        match self {
-            Self::Nvda {
-                transcript,
-                last_seq,
-                ..
-            } => {
-                let entries = transcript.entries_after(*last_seq)?;
-                entries
-                    .into_iter()
-                    .map(|entry| {
-                        *last_seq = entry.seq;
-                        let ms = i64::try_from(entry.ms).map_err(io::Error::other)?;
-                        Ok((ms, describe(&entry.event)))
-                    })
-                    .collect()
-            }
-            Self::Verbatim {
-                frames,
-                texts,
-                started,
-            } => {
-                let mut lines = Vec::new();
-                while let Ok((read, frame)) = frames.try_recv() {
-                    let ms = millis_between(*started, read);
-                    match frame? {
-                        Frame::Speech {
-                            utterance, text, ..
-                        } => {
-                            texts.insert(utterance.0, text.clone());
-                            lines.push((
-                                ms,
-                                Entry::Speech {
-                                    tag: utterance.to_string(),
-                                    text,
-                                },
-                            ));
-                        }
-                        Frame::SpeechEnded { utterance, ending } => {
-                            let text = texts.remove(&utterance.0).unwrap_or_default();
-                            let how = match ending {
-                                UtteranceEnding::Completed => continue,
-                                UtteranceEnding::Cancelled => "cancelled".to_owned(),
-                                UtteranceEnding::Failed(why) => format!("failed ({why})"),
-                            };
-                            lines.push((
-                                ms,
-                                Entry::Ended {
-                                    how,
-                                    tag: utterance.to_string(),
-                                    text,
-                                },
-                            ));
-                        }
-                        Frame::Sound { indication, .. } => {
-                            lines.push((ms, Entry::Sound(indication)));
-                        }
-                        Frame::Reply { .. }
-                        | Frame::Error { .. }
-                        | Frame::Event { .. }
-                        | Frame::SpeechStarted { .. }
-                        | Frame::OutpostEnded { .. }
-                        | Frame::SpeechPaused { .. } => {}
-                    }
-                }
-                Ok(lines)
-            }
-        }
+        let entries = self.transcript.entries_after(self.last_seq)?;
+        entries
+            .into_iter()
+            .map(|entry| {
+                self.last_seq = entry.seq;
+                let ms = i64::try_from(entry.ms).map_err(io::Error::other)?;
+                Ok((ms, describe(&entry.event)))
+            })
+            .collect()
     }
 }
 
@@ -426,20 +309,10 @@ fn remove_earlier_report(report: &Path) -> io::Result<()> {
 /// One thing a transcript records after a step.
 #[derive(Debug, PartialEq, Eq)]
 enum Entry {
-    /// Text queued for speech, tagged with NVDA's priority or Verbatim's
-    /// utterance id.
+    /// Text queued for speech, tagged with NVDA's priority.
     Speech { tag: String, text: String },
     /// Any other event NVDA records, such as a cancellation, by its name.
     Event(String),
-    /// A Verbatim utterance that ended without being heard in full: how it
-    /// ended, its id, and its text.
-    Ended {
-        how: String,
-        tag: String,
-        text: String,
-    },
-    /// A sound Verbatim played, by its indication.
-    Sound(String),
     /// Something the capture itself has to say about the step.
     Note(String),
 }
@@ -450,8 +323,6 @@ impl Entry {
         match self {
             Self::Speech { tag, text } => format!("[{tag}] {text}"),
             Self::Event(name) | Self::Note(name) => name.clone(),
-            Self::Ended { how, tag, text } => format!("{how} [{tag}] {text}"),
-            Self::Sound(indication) => format!("sound: {indication}"),
         }
     }
 
@@ -461,10 +332,6 @@ impl Entry {
         let mut value = match self {
             Self::Speech { tag, text } => json!({"kind": "speech", "tag": tag, "text": text}),
             Self::Event(name) => json!({"kind": "event", "text": name}),
-            Self::Ended { how, tag, text } => {
-                json!({"kind": "ended", "how": how, "tag": tag, "text": text})
-            }
-            Self::Sound(indication) => json!({"kind": "sound", "text": indication}),
             Self::Note(note) => json!({"kind": "note", "text": note}),
         };
         value["step"] = json!(step);
@@ -489,55 +356,7 @@ fn describe(event: &TranscriptEvent) -> Entry {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
-    use verbatim_model::{Pid, UtteranceId};
-    use verbatim_protocol::peer::Time;
-
     use super::*;
-
-    /// The first speech subscriber is sent the startup speech, which a
-    /// capture leaves out.
-    #[test]
-    fn speech_from_before_a_capture_is_left_out() {
-        let pipe = format!(r"\\.\pipe\verbatim-xtask-nvda-{}", std::process::id());
-        let core = |forwarded| {
-            if let Forwarded::Status(reply) = forwarded {
-                reply.answer(Answer::Status(CoreStatus {
-                    pid: Pid::of::<5>(),
-                    version: String::new(),
-                    outposts: Vec::new(),
-                    ready: true,
-                }));
-            }
-        };
-        let plane = ControlPlane::start_on(&pipe, Box::new(core)).expect("the plane starts");
-        let says = |utterance, text: &str| {
-            let trace = "core-1:1".parse().expect("a trace id");
-            let speech = Broadcast::speech(
-                UtteranceId(utterance),
-                trace,
-                text.to_owned(),
-                None,
-                Time(0),
-            );
-            plane.inbox().post(speech).expect("posted");
-        };
-        says(1, "before");
-        let source = Source::verbatim_on(&pipe).expect("subscribes");
-        says(2, "after");
-        let Source::Verbatim { frames, .. } = source else {
-            panic!("it reads Verbatim");
-        };
-        let (_, frame) = frames
-            .recv_timeout(Duration::from_secs(10))
-            .expect("a frame is read");
-        let Ok(Frame::Speech { text, .. }) = frame else {
-            panic!("speech, not {frame:?}");
-        };
-        assert_eq!(text, "after");
-    }
 
     #[test]
     fn an_earlier_report_is_deleted_and_none_is_no_error() {

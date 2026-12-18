@@ -197,22 +197,12 @@ The options are:
   settled, by default 1000.
 - `--timeout-ms <ms>`, the longest wait after any one key, by default
   10000.
-- `--verbatim`, to record the Verbatim running on this machine instead,
-  through its control pipe, with NVDA closed. The same steps then give
-  Verbatim's transcript in the same form: each utterance as it is queued,
-  and a line for each one cut off before it was heard in full. Speech
-  queued before the capture began is left out. Run
-  Verbatim with test audio and eSpeak NG, as the end-to-end suite does,
-  and NVDA with eSpeak NG too, so that the two are compared under the same
-  settings.
-- `--json`, to print one JSON object per line, for a script comparing
-  the two transcripts, since spoken text can itself hold a line break.
+- `--json`, to print one JSON object per line, for a script reading the
+  transcript, since spoken text can itself hold a line break.
   Each step gives an object with its index (`step`) and its `label`, and
   each entry after it an object with the same `step`, its time since the
   step was sent (`ms`), its `kind`, and its `text`: `speech`, with the
-  priority or utterance id as its `tag`; `event`, such as NVDA's cancel;
-  `ended`, a Verbatim utterance cut off or failed, with `how` and `tag`;
-  `sound`; and `note`, the capture's own remark, such as speech that did
+  priority as its `tag`; `event`, such as NVDA's cancel; and `note`, the capture's own remark, such as speech that did
   not settle, which has no `ms`.
 
 To record NVDA reading Verbatim's own GUI, run Verbatim with test audio so

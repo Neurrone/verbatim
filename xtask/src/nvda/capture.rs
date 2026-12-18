@@ -17,11 +17,7 @@ pub(super) fn capture(args: &[String]) -> io::Result<()> {
     let options = parse_capture_args(args)?;
     let (address, _agent) = agent_for(options.agent.as_deref())?;
     let mut agent = AgentClient::connect(address.as_str())?;
-    let mut source = if options.verbatim {
-        Source::verbatim()?
-    } else {
-        Source::nvda(&mut agent)?
-    };
+    let mut source = Source::nvda(&mut agent)?;
     let print = |step: usize, ms: Option<i64>, entry: &Entry| {
         if options.json {
             println!("{}", entry.to_json(step, ms));

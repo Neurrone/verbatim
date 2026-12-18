@@ -99,8 +99,6 @@ impl Step {
 pub(super) struct CaptureOptions {
     /// The agent to run through, or none for one the command starts.
     pub(super) agent: Option<String>,
-    /// Record the local Verbatim's speech rather than NVDA's.
-    pub(super) verbatim: bool,
     /// Print one JSON object per step and per entry, rather than lines for
     /// reading.
     pub(super) json: bool,
@@ -123,7 +121,6 @@ fn image_and_title(target: &str) -> (String, Option<String>) {
 pub(super) fn parse_capture_args(args: &[String]) -> io::Result<CaptureOptions> {
     let mut options = CaptureOptions {
         agent: None,
-        verbatim: false,
         json: false,
         quiet: Duration::from_secs(1),
         timeout: Duration::from_secs(10),
@@ -146,7 +143,6 @@ pub(super) fn parse_capture_args(args: &[String]) -> io::Result<CaptureOptions> 
         };
         match arg.as_str() {
             "--agent" => options.agent = Some(value()?.clone()),
-            "--verbatim" => options.verbatim = true,
             "--json" => options.json = true,
             "--quiet-ms" => options.quiet = millis(value()?)?,
             "--timeout-ms" => options.timeout = millis(value()?)?,
