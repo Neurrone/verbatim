@@ -22,7 +22,7 @@ that runs on the hook thread (`HookState`, the hook procedure, `decide`,
 `permit`, `report_passed` and the message loop), `ports` what the hook
 hands each key to, also on the hook thread, and `lib.rs` what other
 threads call: `InputHook` and its drop, the thread's start-up, and
-`ForegroundView`. `cargo xtask ci` checks `hook`,
+`ForegroundView` with its one writer, `ViewPublisher`. `cargo xtask ci` checks `hook`,
 `typed` and `ports` by the hook rule
 (`xtask/src/ownership.rs`): they may name no lock, wait, log, I/O,
 `SendMessageW`, private message (`WM_APP`, `WM_USER`), message loop

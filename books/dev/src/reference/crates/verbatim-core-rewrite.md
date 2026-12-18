@@ -7,6 +7,9 @@ features built so far: the announcement, behaviours, the default event
 handlers, edit fields and tree views. `features/probe.rs`, compiled only for the tests and the replay
 (the `sim` feature), holds the job and the record that stand in for a
 feature there.
+`sim`, under the same feature, holds the Core rig's builders of the
+readers' tells and answers, which Core's shell's tests also use to drive
+the real reducer.
 The rules and their reasons are in
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "Core's state" and "Core's queue and its async rules"; this guide says where
