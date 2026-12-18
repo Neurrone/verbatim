@@ -184,7 +184,7 @@ The backends' presentation classes, which NVDA chooses before `presentationType`
 |---|---|---|---|
 | `WindowRoot` | `IAccessible/__init__.py` 752 to 754, 2306 to 2323 | MSAA object at `OBJID_WINDOW`, child 0, MSAA role window | unavailable when invisible; layout when its window has no `WS_SYSMENU`; else content |
 | `Desktop` | `window/__init__.py` 126 to 127, 409 to 413 | window class `#32769` | the name "Desktop"; the presentation of its MSAA object |
-| `GenericClient` | `IAccessible/__init__.py` 760 to 777, 2288 to 2291 (`ContentGenericClient`) | MSAA client object (`is_client`, `behaviours.rs` 287) whose MSAA role is client, with no children and no other class chosen; an IAccessible2 object never, which joins with that backend | content; its role becomes `Unknown`. Built as `Is::GenericClient`, with its count read for the focus (Claude, 2026-12-11; `docs/design/live-focus.md`, section 13.7) |
+| `GenericClient` | `IAccessible/__init__.py` 760 to 777, 2288 to 2291 (`ContentGenericClient`) | MSAA client object (`is_client`, `behaviours.rs` 287) whose MSAA role is client, with no children and no other class chosen; an IAccessible2 object never, which joins with that backend | content; its role becomes `Unknown`. Built as `Is::GenericClient`, with its count read for the focus (Claude, 2026-12-11; `books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own program") |
 | `ListviewPane` | `IAccessible/__init__.py` 2800 to 2805, map 2913 | window class `listview`, MSAA role client | content; its role becomes `List` |
 | `Titlebar` | `IAccessible/__init__.py` 756 to 757, 2778 to 2785 | MSAA object at `OBJID_TITLEBAR`, child 0 | layout; its description becomes empty |
 

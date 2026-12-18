@@ -15,7 +15,7 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 
 ## Design experiments
 
-- [A caret key in a classic control raises no repeated focus](a-caret-key-in-a-classic-control-raises-no-repeated-focus/readme.md): `verbatim-event-record` captures of caret keys in Character Map's plain edit control and arrow keys in the Sound control panel's list view, which the jobs and pump design's caret key rows cite (2026-12-10).
+- [A caret key in a classic control raises no repeated focus](a-caret-key-in-a-classic-control-raises-no-repeated-focus/readme.md): `verbatim-event-record` captures of caret keys in Character Map's plain edit control and arrow keys in the Sound control panel's list view, which Core's pump, drain and waits cites (2026-12-10).
 - [A list view raises its focus, then its item's](a-list-view-raises-its-focus-then-its-items/readme.md): a `verbatim-event-record` capture of the focus moving into a `SysListView32` list, its window's MSAA focus at child 0 and its item's microseconds later (2026-12-10).
 - [The Start menu opens with its search box focused](the-start-menu-opens-with-its-search-box-focused/readme.md): three `verbatim-event-record` captures of the Windows key opening the Start menu, whose one MSAA focus is on the search host's window, with none from the taskbar (2026-12-10).
 

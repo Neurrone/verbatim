@@ -2,7 +2,7 @@
 
 The committed focus's announcements, dialogs, menus, toasts and progress bars, the navigator record and the had-focus mark, and the small parity items.
 
-Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](../../books/dev/src/reference/adr/0004-focus-validity.md) and [live focus](../design/live-focus.md); NVDA's behaviour in [focus and the navigator](../nvda/focus-and-navigator.md).
+Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](../../books/dev/src/reference/adr/0004-focus-validity.md) and [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md); NVDA's behaviour in [focus and the navigator](../nvda/focus-and-navigator.md).
 
 ## The work
 

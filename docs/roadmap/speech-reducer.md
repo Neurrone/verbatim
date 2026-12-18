@@ -4,7 +4,7 @@ Speech in Core's process on its own thread with its own audio thread: one record
 
 Rules: [the speech reducer's design](../design/speech-reducer.md); [the settings design](../design/settings-owner.md), "The apply step"; NVDA's behaviour in [speech](../nvda/speech.md) and [audio](../nvda/audio.md).
 
-Designs: the speech reducer, built as the protocol's change 11 ([the protocol](../design/protocol.md)). Before its build the design is redone against the code as it stands, since it predates the guardian's quit rule, the recording's writers and the jobs and pump redesign. With it, the settings' apply step: Core asks the reducer to apply a speech value and takes it in effect at its `SpeechApplied` answer.
+Designs: the speech reducer, built as the protocol's change 11 ([the protocol](../design/protocol.md)). Before its build the design is redone against the code as it stands, since it predates the guardian's quit rule, the recording's writers and Core's pump. With it, the settings' apply step: Core asks the reducer to apply a speech value and takes it in effect at its `SpeechApplied` answer.
 
 Waiting for Dickson:
 

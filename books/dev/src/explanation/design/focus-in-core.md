@@ -1,0 +1,59 @@
+# Focus in Core: NVDA's focus rules ported
+
+Core judges and speaks every focus as NVDA does, from NVDA's own functions: which events are accepted, which focus is queued, what the foreground object is, and what is said. This page gives the shape and the reasons; the mechanism is in [the Core crate guide](../../reference/crates/verbatim-core-rewrite.md), "The focus" and "Speech", the pump that drains MSAA events in [Core's pump, drain and waits](pump.md), and the differences from NVDA in the parity entries for [focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) and [focus announcement](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-announcement.md).
+
+NVDA's citations here are to the pinned source under `nvda/source/`.
+
+## Acceptance
+
+`should_accept` (`machinery/acceptance.rs`) ports `shouldAcceptEvent` (`eventHandler.py` 481 to 599) rule for rule, as a pure function over the event's name and its window's facts. It is judged where NVDA judges it: a UI Automation event's as it arrives, from the facts the listener read at delivery; an MSAA event's at the drain, from window facts Core's shell reads then. A window the reader could not read is mapped to NVDA's behaviour before the rule runs, and a reader's broken rule is logged and the event dropped, never taken as an answer.
+
+## The last queued focus
+
+`LastQueuedFocus` (`machinery/queue/last_focus.rs`) is NVDA's `lastQueuedFocusObject`, written as a focus joins the queue, as `queueEvent` writes it (`eventHandler.py` 177 to 183). Every focus joins through one call, `Shared::join_focus`, so the judgement and the write are one step. A UI Automation focus is judged in NVDA's order, the repeat test included, as it arrives; MSAA focus and foreground events are judged by the drain. A foreground never empties it, so a return to a window whose focus did not change is silent, as in NVDA. It hands out no value: its readers judge through its methods at the moment they decide.
+
+## The foreground
+
+`Foreground` (`machinery/foreground.rs`) holds NVDA's foreground object, `api.getForegroundObject()`, not the window Windows has in front. Only the commit's foreground steps write it, when the new focus's difference level is at most 1 (`eventHandler.py` 402 to 413): read the object in front, store it, then cut speech as `event_foreground` does. The commit's stale-speech judge keeps the foreground object's speech, as `isForegroundObject` does.
+
+A foreground the drain chooses joins as a focus on its window's object, as NVDA queues `gainFocus` on it, and is dropped as it joins when a UI Automation focus inside the window was told while its object was read: that focus says the window's title itself (Dickson, 2026-12-17). Every object NVDA builds and queues as `gainFocus` reads, before the join, only what its judgements need, and reads its ancestry at its job's turn, so a focus queued while it waited is never judged against an ancestry read before.
+
+## Focus speech
+
+Focus speech ports `getObjectPropertiesSpeech`, `_objectSpeech_calculateAllowedProps`, `getPropertiesSpeech` and `processAndLabelStates` in their order and names (`features/announcement/speech.rs`), with the keyboard shortcut spelled key by key as `getKeyboardShortcutsSpeech` does. Each presentable ancestor the focus enters is spoken outermost first, as `event_focusEntered` speaks each for which `isPresentableFocusAncestor` holds (`NVDAObjects/__init__.py` 1358 to 1363). An entered ancestor is read with `EnteredRead`, which holds only what its speech, presentation and behaviours need, since an entered ancestor says no value, level or shortcut but a list's.
+
+## The desktop switch
+
+A desktop switch is drained in its place among the MSAA events and runs at the front of the queue. Its job (`machinery/desktop.rs`) ports `processDesktopSwitchWinEvent` (`IAccessibleHandler/__init__.py` 791 to 813): the switch away cuts speech and says "Secure Desktop"; the return reads the object with the focus 200 ms later, as NVDA's `callLater(200, ...)`, a second return within that time replacing the first. One drained during a caret key's wait ends the wait with no unit said, by Dickson's ruling.
+
+## The startup focus
+
+At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup read is skipped when a focus has already joined, as `_setInitialFocus` does (`core.py` 422 to 435).
+
+## Objects no application serves
+
+The desktop window and a ghost are read as NVDA's plain `Window`, with calls to Windows alone, by the focus listener in a slot of its own whose one thread runs only plain reads. Core decides when one is read. So every object NVDA makes is a reader's node, Core holds no copy of facts Windows owns, and no hung application can hold the read. As in NVDA, the read that finds a ghost keeps no watch of the hung window behind it.
+
+## Kept facts
+
+A fact one record owns, kept by other code across a wait or in another record, is an `AsOf<Owner, T>` (`machinery/as_of.rs`): the value stamped with its owner's generation, made and opened only by the owner's record module, with no equality. A job judges one only through `Cx::is`, NVDA's `obj == api.getFocusObject()`, which holds again once the same object is committed again, or `Cx::still`, unchanged since; each is a recorded read. So a stale focus cannot be compared as the current one, the bug class of a copied fact judged later. The committed focus is the one owner so far; the last queued focus and the foreground object hand out no value at all. `xtask`'s sealing check keeps what privacy cannot.
+
+## Verbatim's own program
+
+Verbatim's own program gets NVDA's own app module's two focus rules (`appModules/nvda.py` 198 to 210), judged against Core's own process: a focus on an invisible object of unknown role there says nothing, and its tray menu is named "Verbatim", as NVDA names its own "NVDA". Verbatim's hidden frame is silenced by that rule because its client object, of role client with no children, is NVDA's `ContentGenericClient`, of unknown role, so pressing the Verbatim menu's key says "Verbatim menu" alone, as NVDA says "NVDA menu".
+
+## The reader rules
+
+The rules NVDA writes as class methods, a simple child's parent at child 0 with no call, an MSAA list or tree item's place and level, the relations, are ported in the reader rules (`node.rs` and `values/` in `crates/verbatim-reader-rules-rewrite/src`), run by the reader that reads the object's facts in the same read, so the focus ancestry and every later read get them. An item's place is chosen by the classes NVDA's `_staticMap` chooses, by the window class and the MSAA role, never by the child id alone, so a list view's scroll bar is no item.
+
+## A dialog's text
+
+An entered dialog says its text, NVDA's `Dialog._get_description`: its own description, else `getDialogText`, which Core runs over the nodes the reader's walk down answers (`features/announcement/dialog.rs`). The walk crosses into a child window by that window's API, as NVDA's children do, so a static text's next child is the control's window, as NVDA sees it. On Notepad's Open dialog that says "Open dialog File name:", as NVDA does; the walk took 382 ms and 1,949 calls for 46 nodes in one live run (2026-12-16, debug build), most of it in UI Automation's own walker.
+
+## Limits
+
+- The moment an event reaches Core is the listener's pipe's, not NVDA's message loop's.
+- `requestEvents`, Excel's duplicate allowance, the Chromium rule, acceptance's UI Automation rule 13, and the web and app-module overrides of `isPresentableFocusAncestor` and `presentationType` wait for their phases, each a `TODO(port)`.
+- Of NVDA's object properties, only those Verbatim reads are spoken.
+- The sleeping focus behind a secure desktop waits for the secure desktop and lock item.
+- A reader that ends between a focus's drain and its turn: nothing is said until a focus that is not a repeat, where NVDA says the focus; pending in the parity entry.

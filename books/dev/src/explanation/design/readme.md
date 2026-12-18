@@ -8,6 +8,8 @@ Records of work still being designed or built are kept in the repository and are
 
 - [Ownership](ownership.md) — one owner for every fact: who owns what and how each rule is held, with its decisions in [ADR 0006](../../reference/adr/0006-one-owner-per-fact.md).
 - [How focus works](focus.md) — how a focus change travels from an application to speech, with its decisions in [ADR 0001](../../reference/adr/0001-focus.md).
+- [Focus in Core](focus-in-core.md) — NVDA's focus rules ported into Core: acceptance, the last queued focus, the foreground and focus speech.
+- [Core's pump, drain and waits](pump.md) — NVDA's event pump, its nested drains, timed waits and the caret wait, with their measurements.
 - [Focus validity](focus-validity.md) — how every focus candidate, MSAA and UI Automation, is judged by one definition in Core, at its turn and while a caret key waits, with its decisions in [ADR 0004](../../reference/adr/0004-focus-validity.md).
 - [The listener without connections](listener-without-connections.md) — why only an application's own outpost connects to it.
 - [UIA shapes](uia-shapes.md) — every cached UIA read declared with its request.

@@ -1,6 +1,6 @@
 # A caret key in a classic control raises no repeated focus
 
-What a classic MSAA control raises while a caret key is handled, for the rig tests of the caret job's drain ([the jobs and pump design](../../docs/design/jobs-and-pump.md), "Tests", the two caret key rows; [the live focus design](../../docs/design/live-focus.md), section 8.3).
+What a classic MSAA control raises while a caret key is handled, for the rig tests of the caret job's drain ([Core\'s pump, drain and waits](../../books/dev/src/explanation/design/pump.md), "The drain").
 
 Made with `verbatim-event-record` on 2026-12-10, Windows 11 26H2 (10.0.26300.9974), with no screen reader running, each run through the end-to-end agent with `--window` and the steps file beside its recording. Print either with `verbatim-event-record print <file>`.
 
@@ -29,4 +29,4 @@ Each arrow key raises exactly one MSAA focus, on the item it moves to; none re-f
 
 ## What this shows against the designs
 
-The jobs and pump design's rows "The caret key while the application re-fires its focus" and "The caret key while an MSAA focus without the focused state arrives" assume the edit control raises an MSAA focus during the key; this edit control raises none, so neither sequence is shown here. In the list, an arrow key's focus is a move to another item, not a repeat of the last focus.
+The caret wait's cases of an application re-firing its focus, and of an MSAA focus without the focused state arriving, during a caret key assume the edit control raises an MSAA focus during the key; this edit control raises none, so neither sequence is shown here. In the list, an arrow key's focus is a move to another item, not a repeat of the last focus.

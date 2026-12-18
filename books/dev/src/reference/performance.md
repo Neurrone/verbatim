@@ -689,22 +689,14 @@ whose "Costs" gives the wake-ups and the poll's period).
   `starting_reads_cost_exactly`.
 - The wait for the key's effect is NVDA's, a pass of Core's at a time,
   each one request to the outpost, and a key that moves nothing pays
-  every pass to its bound. Its costing and its measured figures, the
-  pipe's round trip among them, are in the jobs and pump design's "The
-  measurements"
-  (https://github.com/Neurrone/verbatim/blob/main/docs/design/jobs-and-pump.md).
+  every pass to its bound. Its measured figures, the pipe's round trip
+  among them, are in "The measurements" of
+  [Core's pump, drain and waits](../explanation/design/pump.md).
 - In a classic edit control each starting read and pass reads the
   caret's line through the whole text, so its time grows with the text;
   the same section gives it measured in the Windows Forms text box at
   32,000 and 1,000,000 UTF-16 units, NVDA's reads beside it
-  (`books/dev/src/explanation/design/classic-edit.md`).
-- The confirmation of an MSAA focus behind a caret key, one request for
-  its facts, runs inside the key's bound. Latency,
-  `stale_focus_behind_a_caret_key`, 2026-11-18, from the focus reaching
-  Core to its answer: release P50 2.0, max 2.5 (10 runs); debug P50 2.2,
-  P99 6.9, max 7.8 (20 runs). The arrow's "blank" in the empty field is
-  spoken at the bound: release P50 101.5 ms, max 102.2, against about
-  105 in NVDA's capture of the same steps.
+  ([classic edit text](../explanation/design/classic-edit.md)).
 
 ### A caret report
 

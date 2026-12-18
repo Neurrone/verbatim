@@ -104,14 +104,14 @@ whose probe failed is malformed, since a reader never sends one.
 `Queue` holds the waiting jobs, the front entry and the jobs paused under
 it. An entry carries the number of the newest key when it arrived, its
 `latest_key`, which every `Say` of its job carries: an utterance whose
-`latest_key` is older than the newest key is dropped, and its press's key if the hook held it. "Run what's pending"
-moves the front onto the paused jobs and begins a round, and resumes it once
+`latest_key` is older than the newest key is dropped, and its press's key if the hook held it. A drain that runs the queue,
+`Cx::drain(Drain::Flush(..))`, moves the front onto the paused jobs and begins a round, and resumes it once
 none of the round waits. Each paused job keeps what it runs, a `Runs`:
 `Round`, every entry of the round, or `Of`, the round's entries of one watch,
 which only the focus job's watch pump uses (`Cx::run_watch_pending`, given
 a `WatchPump` that only the focus module makes). The pump
 widens the round to reach the watch's items and its resume sets it back, so an
-outer "run what's pending" waits for no more than it began with.
+outer flush waits for no more than it began with.
 `Core::focus_waits` counts the focus job paused in its pump as a focus
 waiting.
 
@@ -559,13 +559,13 @@ MSAA role is client, `ClientChildCount`, which the reader reads of no other
 object: with none, and no other behaviour chosen, the control is
 `Is::GenericClient`, NVDA's `ContentGenericClient`, whose role is unknown, so
 that Verbatim's hidden frame, invisible, is silenced by the own program's rule
-as NVDA's is (`docs/design/live-focus.md`, section 13.7).
+as NVDA's is ([Focus in Core](../../explanation/design/focus-in-core.md), "Verbatim's own program").
 `Rules::apply` then applies
 each layer's `behaviours` rule, lowest first, removing then adding; and `needs`
 brings back what each remaining behaviour needs. The commit reads the focus
 as a `ControlRead` and each ancestor its walk reads as an `EnteredRead`, which
 reads a list's shortcut alone of the shortcuts and no level, since an entered
-ancestor's speech says no other (`docs/design/live-focus.md`, section 13.6).
+ancestor's speech says no other ([Focus in Core](../../explanation/design/focus-in-core.md), "Focus speech").
 It keeps the `FocusRead` part of either, with a `Placed` that holds the
 focus's shortcut and level or the ancestor's list shortcut, and chooses the
 entry's behaviours once from the rest, so they end when it leaves the
@@ -1010,8 +1010,9 @@ if the hook held it; or `Refused`, whose `Unbound` queues the machinery's
 `clearLastScript`, while `Passes` and `Described` queue nothing.
 
 `Pressed` is the press bound to its command, held by the command's job. Only
-the machinery makes one, and `Cx::run_pending` takes it, so only a command's
-job pumps. It carries say-all's state at the press, a stamp: the carry the
+the machinery makes one, and only it gives the `MayFlush` that
+`Drain::Flush` takes (`Pressed::may_flush`), so only a command's job runs
+the queue. It carries say-all's state at the press, a stamp: the carry the
 unsent keys hold, else whether say-all's record reads at the press. From it
 `Pressed::will_say_all_resume` says whether say-all goes on after the
 command, so the command leaves it to speak.
@@ -1172,7 +1173,7 @@ commit is logged.
 first turn, such as the MSAA focus job's judgement of its window's API, which
 rule 4 of the design's "Core's queue and its async rules" governs.
 
-`Reducer::disturbing` has each "run what's pending" also run a job that
+`Reducer::disturbing` has each flush also run a job that
 changes the records a paused job may have read
 (`features::disturbances`), so a value carried across it is found in every
 run. A feature whose record a job may read adds its own job there.

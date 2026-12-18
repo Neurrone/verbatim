@@ -731,7 +731,7 @@ Beside sections 3, 4 and 7: `Walk.limit <= nodes` (one `Budget`); `Walk.view` wi
 | Site 34's previous item (when built) | the deepest last child in the walker (`UIAHandler/browseMode.py` 365 to 372) | not built | as NVDA |
 | Every other sequence | | | unchanged |
 
-The parity entry `docs/parity/backends.md` (approved 2026-10-20), which states "A, B" against "B" for the old outpost path, is rewritten by the build as matching NVDA; `docs/design/live-focus.md` section 6.8 is then true.
+The parity entry `docs/parity/backends.md` (approved 2026-10-20), which states "A, B" against "B" for the old outpost path, is rewritten by the build as matching NVDA; the drain then judges it as NVDA's pump does (`books/dev/src/explanation/design/pump.md`).
 
 ## 11. Cost
 

@@ -7,19 +7,17 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Last queued focus against the focus executed
 
 - NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
-- Verbatim: three named facts, and each rule says which it judges.
+- Verbatim: two named facts, and each rule says which it judges.
   - The committed focus is `core.focus`, written by the machinery's focus job's commit in turn. A feature reads it through `core.focus()`, and reacts to it with entries in the `FocusEntered` and `GainFocus` lists of `features/events.rs`, which the focus job runs after the commit, outermost ancestor first, as NVDA's `event_focusEntered` and `event_gainFocus`; the items of its watch are events about `On::Focus`. A late result about the focus is asked with `cx.call_focus` and kept with `keep_for(slot)`, so the commit of another control drops it. uTorrent's acceptance judges it (`appModules/utorrent.py:26`).
-  - The last queued focus is the queue's arrival bookkeeping, written by the reducer as each focus tell arrives. The event limit's exemption judges it (`IAccessibleHandler/__init__.py:1025`).
-  - The last focus accepted is what both tests for a repeated focus judge. It is held beside the committed focus in `core.focus`, as `LastAccepted` (Claude, 2026-12-05): the listener's token for a UI Automation focus. The focus job's commit writes it whole, with no `run_pending` between the test and the write, so a focus refused at any stage, or whose read failed, never becomes it. A change of the foreground to a window unrelated to the committed focus empties it, so a return to a program is always spoken; that change is not built yet.
-- Why the last two are apart: NVDA queues a focus only once it is accepted (`IAccessibleHandler/__init__.py` 772 to 782), so its `lastQueuedFocusObject` is both. Core queues a focus before judging it.
-- Trap: remembering the last focus read, or queued, for the test. A control whose event comes before it has the focus is refused, and its next event is then taken for a repeat, so nothing is said.
-- Trap: a reader holding any of the three is guessing.
+  - The last queued focus is `LastQueuedFocus` (`machinery/queue/last_focus.rs`), NVDA's `lastQueuedFocusObject`, written by the reducer as a focus joins the queue, through `Shared::join_focus` alone, so the judgement and the write are one step. Both tests for a repeated focus judge it, as NVDA's do, and so does the event limit's exemption (`IAccessibleHandler/__init__.py:1025`). A foreground never empties it, so a return to a window whose focus did not change is silent, as NVDA's.
+- Trap: remembering the last focus read for the test. A control whose event comes before it has the focus is refused, and its next event is then taken for a repeat, so nothing is said.
+- Trap: a reader holding either is guessing.
 
 ```rust
-/// `last` is the last focus accepted. IAccessibleHandler/__init__.py 773, an MSAA focus:
-let repeated = identity.repeats(last_identity);
+/// IAccessibleHandler/__init__.py 773, an MSAA focus, judged against the last queued focus:
+let repeated = last_focus.repeated_by(identity.as_ref());
 /// UIAHandler/__init__.py 911, a UI Automation focus: the last one's element still has the focus
-let repeated = checked.kept.of(last_token) == Some(Read::Answered(true));
+let repeated = kept.of(token) == Some(Ok(true));
 ```
 
 ### Focus redirect property before the commit
@@ -100,7 +98,7 @@ let (walked, check) = (got.get(walked)?, got.get(check));
 
 ```rust
 /// eventHandler.py 229 to 232: the object announced is still the focus.
-cx.run_pending(&press).await;
+cx.drain(Drain::Flush(press.may_flush())).await;
 if cx.is(&kept) {
     cx.say_about(&kept, speech);
 }
@@ -302,7 +300,7 @@ kind = "speech-text-stage"   # module.toml
 ### Fake object committed as the focus
 
 - NVDA: creates an NVDA-side object (an OCR result, maths interaction, an input composition, a candidate list) and executes a gain focus on it. `contentRecog/recogUi.py:95`; `mathPres/__init__.py:130`; `NVDAHelper/__init__.py:425` and 465; `NVDAObjects/inputComposition.py:154`.
-- Verbatim: a node a reader makes, committed as the focus, while the feature's own mode record keeps the real focus to return to. An object whose facts are NVDA's own, as the recognition result and the maths interaction, is the plain node of the focus's window, which the focus listener makes, with a Core behaviour holding Core's facts; an object NVDA shapes over an application's data is a node kind of the outpost that reads that application (`docs/design/live-focus.md`, section 8.5, the survey of objects) (Claude, 2026-12-10).
+- Verbatim: a node a reader makes, committed as the focus, while the feature's own mode record keeps the real focus to return to. An object whose facts are NVDA's own, as the recognition result and the maths interaction, is the plain node of the focus's window, which the focus listener makes, with a Core behaviour holding Core's facts; an object NVDA shapes over an application's data is a node kind of the outpost that reads that application (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no application serves") (Claude, 2026-12-10).
 - Trap: a fake focus that replaces the real one loses the real focus for the return.
 - Example: recognition's record. Entering `Showing` commits the result's node, and leaving it restores the focus the record kept.
 

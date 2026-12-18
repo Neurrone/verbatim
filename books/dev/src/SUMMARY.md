@@ -98,6 +98,8 @@
 - [Design records](explanation/design/readme.md)
   - [Ownership: one owner for every fact](explanation/design/ownership.md)
   - [How focus works](explanation/design/focus.md)
+  - [Focus in Core: NVDA's focus rules ported](explanation/design/focus-in-core.md)
+  - [Core's pump, drain and waits](explanation/design/pump.md)
   - [Focus validity: one definition, decided in Core](explanation/design/focus-validity.md)
   - [The focus listener without connections](explanation/design/listener-without-connections.md)
   - [UIA shapes: every cached read declared with the request that fills it](explanation/design/uia-shapes.md)

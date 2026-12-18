@@ -15,7 +15,7 @@ NVDA reads a window above the process boundary through its own API, and speaks t
 Verbatim:
 
 - A window above the process boundary is described from Windows' state, as [Windows and processes](windows-and-processes.md), "Content hosted in another process's window", records.
-- The foreground object, the window in front read through its own API, is said when the focus ancestry changes just below the desktop, as NVDA says it, with or without a system menu (`docs/design/live-focus.md`, section 6.4).
+- The foreground object, the window in front read through its own API, is said when the focus ancestry changes just below the desktop, as NVDA says it, with or without a system menu (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
 
 **Approved** (Dickson, 2026-12-16): in two rare cases of 99 ancestors or more, Verbatim cuts speech and says the foreground object where NVDA does not, because Core's record does not show that NVDA would have met a window the two ancestries share:
 
@@ -26,10 +26,10 @@ Verbatim:
 
 NVDA keeps its last queued focus across a foreground change, so when no other focus was queued while the user was away it judges the return's focus against the focus it left. It speaks the window in front only when its focus difference level is at most 1, and drops a later foreground change as a repeat (`eventHandler.doPreGainFocus`, `eventHandler.py` 402 to 413).
 
-Verbatim, in the rewrite's Core, does the same: its last queued focus is NVDA's record, kept across a foreground change, so a return to a window whose focus did not change is silent, and the window in front is said only through the foreground steps at a focus difference level of 1 or less, pump timing deciding as it does for NVDA (`docs/design/live-focus.md`, section 6.4).
+Verbatim, in the rewrite's Core, does the same: its last queued focus is NVDA's record, kept across a foreground change, so a return to a window whose focus did not change is silent, and the window in front is said only through the foreground steps at a focus difference level of 1 or less, pump timing deciding as it does for NVDA (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
 
 ### A File Explorer folder window opening
 
 NVDA, opening a folder window as `explorer_folder_window` opens it, says the window's title, "Items View list" and the first item in most openings (27 of 29 captures with alpha-58022), and "pane" before "Items View list" in the rest, from MSAA focus events File Explorer raises on the items view's window while the window is still behind, which NVDA's delayed pump lets through its acceptance test.
 
-Verbatim, in the rewrite's Core, does the same: its drain judges an MSAA focus as NVDA's pump does, so the "pane" is said where NVDA says it (`docs/design/live-focus.md`, section 6.8).
+Verbatim, in the rewrite's Core, does the same: its drain judges an MSAA focus as NVDA's pump does, so the "pane" is said where NVDA says it (`books/dev/src/explanation/design/pump.md`, "The drain").

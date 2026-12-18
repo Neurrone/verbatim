@@ -2,7 +2,7 @@
 
 Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the objects pack: roles and states generated from NVDA's list, one read set approved as a whole list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
 
-Rules: [live focus](../design/live-focus.md), [the typed protocol](../design/typed-protocol.md) and [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md); NVDA's behaviour in [events](../nvda/events.md), [the object model](../nvda/object-model.md), [MSAA](../nvda/msaa.md) and [UI Automation](../nvda/uia.md).
+Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), [the typed protocol](../design/typed-protocol.md) and [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md); NVDA's behaviour in [events](../nvda/events.md), [the object model](../nvda/object-model.md), [MSAA](../nvda/msaa.md) and [UI Automation](../nvda/uia.md).
 
 Waiting for Dickson: the objects' read set, approved as one list (a new kind of request).
 
@@ -60,7 +60,7 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 
 - [ ] Class `IA2TextTextInfo`: text read through IAccessible2's text interface. `nvda/source/NVDAObjects/IAccessible/__init__.py:233`.
 - [ ] Class `IAccessible`: the MSAA and IAccessible2 object: its properties, events and position. `nvda/source/NVDAObjects/IAccessible/__init__.py:513`. Legacy: "Focus announcement".
-- [ ] Class `ContentGenericClient`: a generic client area with content. `nvda/source/NVDAObjects/IAccessible/__init__.py:2288`. Verbatim has its choice and its unknown role, `Is::GenericClient`, built ahead of the objects row as a part of it (Claude, 2026-12-11; `docs/design/live-focus.md`, section 13.7); its display-model text waits for the display model.
+- [ ] Class `ContentGenericClient`: a generic client area with content. `nvda/source/NVDAObjects/IAccessible/__init__.py:2288`. Verbatim has its choice and its unknown role, `Is::GenericClient`, built ahead of the objects row as a part of it (Claude, 2026-12-11; `books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own program"); its display-model text waits for the display model.
 - [ ] Class `GenericWindow`: a generic window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2301`.
 - [ ] Class `WindowRoot`: the root of a top-level window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2306`. Traversal: typed-protocol section A7. Built: its container, the group box it is in (`crates/verbatim-reader-rules-rewrite/src/node/group_box.rs`). Remaining: the rest of the class.
 - [ ] A dialog's text reads inside option panes, panels, paragraphs, sections and text frames, once Verbatim has their roles. `nvda/source/NVDAObjects/behaviors.py:112`. Traversal: typed-protocol site 4.

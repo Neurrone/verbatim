@@ -126,13 +126,13 @@ let moved = match cx.ask(node, by_text_pattern).await {
 ### Nested pump inside a handler
 
 - NVDA: calls `api.processPendingEvents` inside a script or handler so queued events run first, then continues, often checking the focus again. `api.py:381`; `NVDAObjects/IAccessible/__init__.py:2035`; `browseMode.py:768`; `editableText.py:96`; `NVDAObjects/window/edit.py:1076`; `NVDAObjects/window/excel.py:1222`; `appModules/msimn.py:92`; `appModules/winamp.py:77`.
-- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). Only a command's job pumps, by its `Pressed` ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). Where NVDA pumps in a handler, the port judges the queue's pending facts instead ("Is anything of this kind pending"), as the Taskbar's "drop this if a focus waits" does. The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
+- Verbatim: `cx.drain(Drain::Flush(press.may_flush()))` when NVDA pumps with `processEventQueue=True`, its default, and `cx.drain(Drain::Only)` when NVDA passes `False`, which drains the MSAA events Core has heard into the queue and runs nothing ([Core's pump, drain and waits](../../books/dev/src/explanation/design/pump.md)). Only a command's job runs the queue, by the `MayFlush` its `Pressed` gives ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). Where NVDA pumps in a handler, the port judges the queue's pending facts instead ("Is anything of this kind pending"), as the Taskbar's "drop this if a focus waits" does. The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
 - Trap: re-entering Core's step from inside a job breaks the one-job-at-a-time order; a "pump" in a reader cannot run Core's queue at all, so a literal port becomes a sleep and a re-read.
 
 ```rust
 /// browseMode.py 766 to 769, script_passThrough
 focus_last_focusable(&mut cx, &document).await?;
-cx.run_pending(&press).await;   // the command's own `Pressed`
+cx.drain(Drain::Flush(press.may_flush())).await;   // the command's own `Pressed`
 cx.send_key()?;                 // what the focus became is read after the wait, not before
 ```
 
@@ -154,14 +154,14 @@ if cx.read(Core::command_waits) {
 ### One-shot delayed call
 
 - NVDA: `core.callLater` or `wx.CallLater` runs a function later on the main thread: a continuation after an act, a toggle-key report, a fake focus, a settle delay. `core.py:1206`; `browseMode.py:1806` and 2049; `IAccessibleHandler/__init__.py:988` and 796; `globalCommands.py:2561`; `keyboardHandler.py:742`; `NVDAObjects/behaviors.py:279`; `NVDAObjects/window/winConsole.py:90`; `ui.py:46`; `appModules/excel.py:100`.
-- Verbatim: `cx.due_in(delay, job)`, its ticket in the variant of the record that owns the behaviour; when it fires, the reducer queues the job, which leaving the variant removes ([the state plan](state.md)). No newer job replaces it. Putting a ticket in place of another cancels the older one, which `callLater` does not, so waits that must all happen need a place each. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
-- Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
+- Verbatim: `cx.queue_after(delay, job)` for `core.callLater`, its ticket in the variant of the record that owns the behaviour; when it fires, the reducer queues the job, which leaving the variant removes ([the state plan](state.md)). No newer job replaces it. Putting a ticket in place of another cancels the older one, which `callLater` does not, so waits that must all happen need a place each. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names. `wx.CallLater`, which runs outside NVDA's event queue, is `cx.run_ahead_after(delay, job)`: the job runs once no job runs, ahead of what waits, or inside the next drain ([Core's pump, drain and waits](../../books/dev/src/explanation/design/pump.md)).
+- Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue, so `cx.sleep` is only for a loop NVDA itself runs with `time.sleep` on its main thread, such as the caret wait.
 
 ```rust
 /// browseMode.py 1777 to 1806: report the chosen element and move to it, 100 ms after the list closes
 enum ElementsList { Closed, Open { dialog: DialogId }, Moving { item: NodeRef, due: Ticket } }
 // the dialog's answer, in turn, takes Open to Moving { item, due }
-cx.due_in(Duration::from_millis(100), || Job::Move).keep(move |core, due| core.features.elements_list.moving(item, due));
+cx.queue_after(Duration::from_millis(100), || Job::Move).keep(move |core, due| core.features.elements_list.moving(item, due));
 // Job::Move, at its turn, takes Moving to Closed, then reports the item and moves to it
 ```
 

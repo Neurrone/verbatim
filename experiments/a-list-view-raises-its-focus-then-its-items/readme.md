@@ -1,6 +1,6 @@
 # A list view raises its focus, then its item's
 
-What a `SysListView32` list raises when the focus moves into it with an item focused, for the rig test of a list's focus and its item's in one batch ([the jobs and pump design](../../docs/design/jobs-and-pump.md), "Tests", the row "A list's focus, then its item's"; [the live focus design](../../docs/design/live-focus.md), section 8.3).
+What a `SysListView32` list raises when the focus moves into it with an item focused, for the rig test of a list's focus and its item's in one batch ([Core\'s pump, drain and waits](../../books/dev/src/explanation/design/pump.md), "The drain").
 
 Made with `verbatim-event-record` on 2026-12-10, Windows 11 26H2 (10.0.26300.9974), with no screen reader running, through the end-to-end agent with `--window` and the steps file `tab-into-the-list.steps`. Print it with `verbatim-event-record print tab-into-the-list.jsonl`.
 

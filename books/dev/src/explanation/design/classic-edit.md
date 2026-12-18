@@ -14,7 +14,7 @@ How Verbatim reads the text of a classic `Edit` control, such as a Windows Forms
   - Sentence and page, `Move`, `Select`, `Locate`, `Visible`, `FindText`, `ReadColours`, `MoveBySentence` and `CompareSelection` are refused `Unsupported`.
 - **The text and the states, once per segment.** NVDA's property cache reads `windowText` and `states` once per core pass. The steps of one segment, which ends before any step that acts, read `accState` once and the whole text once (`WM_GETTEXTLENGTH` and `WM_GETTEXT` into `length + 2` units, cut at the first NUL), at the first point NVDA's code reads it, and every later slice uses that read (`EditText::story`, `EditRead`). A protected control's text is stars of the length, and `WM_GETTEXT` is never sent.
 - **A focus's text.** The text a focus says is three steps on the focus's object in its read: `Caret`, the selection's text by `ReadRange`, and the caret's line by `ReadText`. They share one read, so the text box's focus costs 10 sends and one `accState`, where NVDA's costs 18 and one.
-- **A caret key.** The caret wait ([jobs and pump](https://github.com/Neurrone/verbatim/blob/main/docs/design/jobs-and-pump.md), "The caret wait, ported") makes one request a pass: `Caret`, `ComparePoints` against the baseline, and the caret's line, which is the approved neighbouring-character evidence. So each pass reads the whole text once. NVDA's polls send only `EM_GETSEL` (`editableText.py` 70 to 163), and it reads the line and the whole text once, to say the line.
+- **A caret key.** The caret wait ([Core's pump, drain and waits](pump.md), "The caret wait") makes one request a pass: `Caret`, `ComparePoints` against the baseline, and the caret's line, which is the approved neighbouring-character evidence. So each pass reads the whole text once. NVDA's polls send only `EM_GETSEL` (`editableText.py` 70 to 163), and it reads the line and the whole text once, to say the line.
 
 ## Rules
 
@@ -31,4 +31,4 @@ How Verbatim reads the text of a classic `Edit` control, such as a Windows Forms
 
 ## Figures
 
-The sends per operation are above. The measured pass, starting read and key-to-speech times in the Windows Forms text box at 32,000 and 1,000,000 UTF-16 units are in the jobs and pump design's "The measurements" ([jobs and pump](https://github.com/Neurrone/verbatim/blob/main/docs/design/jobs-and-pump.md)), which [the performance ledger](../../reference/performance.md) names.
+The sends per operation are above. The measured pass, starting read and key-to-speech times in the Windows Forms text box at 32,000 and 1,000,000 UTF-16 units are in [Core's pump, drain and waits](pump.md), "The measurements", which [the performance ledger](../../reference/performance.md) names.

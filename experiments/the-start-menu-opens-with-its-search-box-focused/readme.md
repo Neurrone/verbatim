@@ -1,6 +1,6 @@
 # The Start menu opens with its search box focused
 
-What Windows raises when the Windows key opens the Start menu, for the rig test of the taskbar's drain ([the jobs and pump design](../../docs/design/jobs-and-pump.md), "Tests", the row "The taskbar drains, then stays silent"; [the live focus design](../../docs/design/live-focus.md), section 8.3).
+What Windows raises when the Windows key opens the Start menu, for the rig test of the taskbar's drain ([Core\'s pump, drain and waits](../../books/dev/src/explanation/design/pump.md), "The drain").
 
 Made with `verbatim-event-record` on 2026-12-10, Windows 11 26H2 (10.0.26300.9974), with no screen reader running. Three runs, each with Character Map in front and the steps file `start.steps` (the Windows key after 1.5 s, then 3 s); the recorder takes MSAA focus events and UI Automation focus events from every process, and every other event from its target's process only, so each run has another target. After each, with the Start menu checked to be in front, Escape closed it, after the recording had ended. Print one with `verbatim-event-record print <file>`.
 
