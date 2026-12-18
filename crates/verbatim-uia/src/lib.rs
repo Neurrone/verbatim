@@ -90,9 +90,7 @@ pub use com::{
     variant_element, variant_f64, variant_i32, variant_i32_array, variant_optional_bool,
     variant_string,
 };
-pub use element::{
-    ElementExt, WalkerExt, containing_grid, elements_of, elements_read, runtime_id_key, table_id,
-};
+pub use element::{ElementExt, WalkerExt, elements_of, elements_read};
 pub use focus::FocusCallback;
 pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};

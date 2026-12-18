@@ -192,8 +192,6 @@ impl<A: CallbackApis> Cached<'_, A> {
                 (Some(row), Some(column)) => Some(PropertyValue::Cell(CellPosition {
                     row: row.saturating_add(1),
                     column: column.saturating_add(1),
-                    // TODO(port): the table it is in (the tables phase).
-                    table: None,
                 })),
                 (None, _) | (_, None) => None,
             },

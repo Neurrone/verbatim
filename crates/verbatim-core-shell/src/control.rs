@@ -660,7 +660,6 @@ mod tests {
         let cell = CellPosition {
             row: 8,
             column: 9,
-            table: None,
         };
         let root = read_node(
             NodeApi::Uia,

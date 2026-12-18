@@ -52,7 +52,9 @@ pub enum DumpedNode {
     Uia {
         /// What every API reads of it.
         properties: DumpedProperties,
-        /// Its cell's read.
+        /// Its cell's read: the row and column alone, without the table
+        /// the cell is in, which comes back with the port of tables
+        /// (2026-12-19).
         cell: FieldRead<CellPosition>,
         /// Its table's counts' read.
         table_counts: FieldRead<TableCounts>,

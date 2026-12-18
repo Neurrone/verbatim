@@ -466,12 +466,6 @@ pub struct Rect {
     pub height: i32,
 }
 
-/// A table's identity: a hash of its UI Automation runtime id, computed
-/// once by the process that reads the cell, because Core needs only equality
-/// and a retained node would have to be held.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TableId(pub u64);
-
 /// Where a node is in a grid, when it is a grid's cell
 /// (`docs/parity/focus-announcement.md`, "Table cell coordinates").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -480,21 +474,6 @@ pub struct CellPosition {
     pub row: u32,
     /// The one-based column.
     pub column: u32,
-    /// The table it is in, `None` when none was read: an item selected
-    /// anywhere, heard by the focus listener, or a table that could not be
-    /// read. Left out of the message when `None`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub table: Option<TableId>,
-}
-
-impl NodeDetails {
-    /// Records the table of the cell the node is. A table is read only of
-    /// a node with a cell, so a node without one takes none.
-    pub fn set_table(&mut self, table: Option<TableId>) {
-        if let Some(cell) = &mut self.cell {
-            cell.table = table;
-        }
-    }
 }
 
 /// How many rows and columns a table reports, at least one above zero; a

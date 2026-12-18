@@ -69,7 +69,9 @@ pub use state::{
 /// and [`Request::DumpQueue`] the queue, its front's request and the ids
 /// Core holds. Its tree dump gives each node by its API with that API's
 /// reads, a failed read apart from none, says how its walk ended, and is
-/// answered [`ReplyPayload::TreeNotDumped`] when it has no tree.
+/// answered [`ReplyPayload::TreeNotDumped`] when it has no tree. A dumped
+/// cell gives its row and column, and no longer the table it is in, an
+/// optional field never filled (2026-12-19).
 pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A property's read as a report carries it: its value, none, or why the

@@ -17,7 +17,7 @@ use std::num::NonZeroU64;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use verbatim_model::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, TableId, WindowHandle};
+use verbatim_model::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 use verbatim_protocol::peer::batch::StepRefusal;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
@@ -259,11 +259,7 @@ fn every_reply_is_pinned() {
     };
     let root = DumpedNode::Uia {
         properties: properties(Location::Read(Ok(Some(rect)))),
-        cell: Ok(Some(CellPosition {
-            row: 8,
-            column: 9,
-            table: Some(TableId(10)),
-        })),
+        cell: Ok(Some(CellPosition { row: 8, column: 9 })),
         table_counts: Ok(Some(TableCounts {
             rows: 11,
             columns: 12,
@@ -274,7 +270,7 @@ fn every_reply_is_pinned() {
         }],
     };
     let root_json = format!(
-        r#"{{"Uia":{{"properties":{},"cell":{{"Ok":{{"row":8,"column":9,"table":10}}}},"table_counts":{{"Ok":{{"rows":11,"columns":12}}}},"children":[{{"Msaa":{{"properties":{},"children":[]}}}}]}}}}"#,
+        r#"{{"Uia":{{"properties":{},"cell":{{"Ok":{{"row":8,"column":9}}}},"table_counts":{{"Ok":{{"rows":11,"columns":12}}}},"children":[{{"Msaa":{{"properties":{},"children":[]}}}}]}}}}"#,
         properties_json(r#"{"Read":{"Ok":{"left":-1,"top":2,"width":3,"height":4}}}"#),
         properties_json(r#"{"Read":{"Err":"TimedOut"}}"#),
     );

@@ -80,7 +80,6 @@ pub use text::{
 pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};
 pub use tree::{
     Backend, CellPosition, NodeDetails, NodeSnapshot, Rect, Role, State, StateSet, TableCounts,
-    TableId,
 };
 
 use std::fmt;

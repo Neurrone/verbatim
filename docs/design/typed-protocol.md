@@ -1721,7 +1721,7 @@ pub enum Role { Window, Dialog, Pane, PropertyPage, Group, MenuBar, Menu, MenuIt
     DropDownButtonGrid, HelpBalloon, Caret, Cursor, BusyIndicator, Unknown }  // unchanged
 pub struct Rect { pub left: i32, pub top: i32, pub width: i32, pub height: i32 }  // unchanged
 pub struct Number(pub f64);                            // unchanged
-pub struct CellPosition { pub row: u32, pub column: u32, pub table: Option<TableId> }  // unchanged
+pub struct CellPosition { pub row: u32, pub column: u32 }  // the table removed (2026-12-19)
 pub struct TableId(pub u64);                           // unchanged
 pub struct TableCounts { pub rows: u32, pub columns: u32 }  // unchanged
 pub enum TextSummary { Selected(String), Line(String) }  // unchanged

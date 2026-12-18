@@ -374,7 +374,6 @@ fn a_cell_is_its_row_and_column_made_one_based() {
         Some(PropertyValue::Cell(CellPosition {
             row: 1,
             column: 3,
-            table: None
         }))
     );
     assert_eq!(cell(Value::I4(0), Value::Absent), None);
