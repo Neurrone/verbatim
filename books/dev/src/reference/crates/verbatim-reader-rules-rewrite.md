@@ -334,7 +334,7 @@ zero-extends it), a line count a `LineCount` (`NoLines` for 0 or less), a
 length that does not fit a `u32` is `Unreadable`, and a window's text is
 cut at its first NUL, as NVDA's buffer's `value` cuts it. Uniscribe's
 failure is no span (`Platform::breaks`), which NVDA answers by its own
-segmentation.
+segmentation; a replay's miss of it fails the read.
 
 The edit source (`edit`, with its steps in `execute::edit_text`) answers the
 text of a plain MSAA object that is its `Edit` window's client object at

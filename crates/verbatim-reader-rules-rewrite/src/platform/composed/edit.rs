@@ -15,7 +15,7 @@ use verbatim_model::EditSelection;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::{BreakUnit, IntegerMessage};
-use verbatim_windows_calls::api::{Missed, Unmade, WindowsApi as _};
+use verbatim_windows_calls::api::{Unmade, WindowsApi as _};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Apis, Platform, missed, unmade_error};
@@ -161,20 +161,17 @@ impl<A: Apis> Platform<A> {
     /// start and end relative to the line, as NVDA's
     /// `_calculateUniscribeOffsets` answers (`textInfos/offsets.py` 436 to
     /// 478); `None` when Uniscribe failed, which is logged here, its taker,
-    /// and which NVDA answers by its own segmentation. A miss answers
-    /// `None` too.
-    pub fn breaks(&mut self, text: &Utf16, unit: BreakUnit, at: u32) -> Option<(u32, u32)> {
+    /// and which NVDA answers by its own segmentation. A replay's miss is a
+    /// miss (`docs/design/recording.md`, 3.7), never Uniscribe's failure.
+    pub fn breaks(&mut self, text: &Utf16, unit: BreakUnit, at: u32) -> Call<Option<(u32, u32)>> {
         match self.api.breaks(text, &unit, &at) {
-            Ok(Ok(found)) => Some(found),
+            Ok(Ok(found)) => Ok(Some(found)),
             Ok(Err(code)) => {
                 CallError::Failed(AppFailure::of_code(code))
                     .log_taken("Uniscribe's failure takes NVDA's own segmentation");
-                None
+                Ok(None)
             }
-            Err(miss) => {
-                let Missed = miss.into();
-                None
-            }
+            Err(miss) => Err(missed(miss)),
         }
     }
 }

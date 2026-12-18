@@ -170,7 +170,7 @@ The calls added to `crates/verbatim-reader-rules-rewrite/src/platform.rs` replac
 | `message(window, IntegerMessage, w, l)`, existing, with `IntegerMessage` gaining `EM_LINEFROMCHAR`, `EM_LINEINDEX`, `EM_LINELENGTH`, `EM_GETLINECOUNT` and `WM_GETTEXTLENGTH` | `send_message` with integers (window.rs 116 to 126) | the `LRESULT`, read by each caller as below |
 | `edit_selection(window)` | `EM_GETSEL` with two `DWORD`s of the worker's stack, which Windows marshals | `EditSelection` |
 | `window_text(window, length)` | `WM_GETTEXT` into a buffer of `length + 2` UTF-16 units, as NVDA sizes it | the units up to the count answered, at most `length + 1` |
-| `breaks(text, unit, at)` | Uniscribe's `ScriptBreak` over the line, as today's legacy:crates/verbatim-ia2/src/uniscribe.rs; it makes no call into the application | `Option<(u32, u32)>`, where `None` is NVDA's failed segmentation, which takes its fallback |
+| `breaks(text, unit, at)` | Uniscribe's `ScriptBreak` over the line, as today's legacy:crates/verbatim-ia2/src/uniscribe.rs; it makes no call into the application | `Call<Option<(u32, u32)>>`, where `None` is NVDA's failed segmentation, which takes its fallback, and a replay's miss is an error |
 
 The states are read with the existing `field` call (section 3.2). `EM_SETSEL` and `EM_SCROLLCARET` join the allow-list with `Select`, in the review commands' build.
 

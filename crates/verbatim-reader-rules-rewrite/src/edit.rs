@@ -16,8 +16,8 @@
 //!   pass (`NVDAObjects/__init__.py` 235); a step reads each once
 //!   ([`EditText::story`]).
 //! - A send NVDA reads as 0 when it fails (`watchdog.py` 435 to 445) fails
-//!   the step here, and an answer that names no line (`LineOf::NoLine`,
-//!   `LineStart::NoSuchLine`) fails it as no unit, the differences
+//!   the step here, and an `EM_LINEINDEX` answer that names no line
+//!   (`LineStart::NoSuchLine`) fails it as no unit, the differences
 //!   `docs/parity/text.md` approves ("A classic edit's failed reads").
 
 mod offsets;
@@ -235,7 +235,7 @@ impl<'a, P: Apis> EditText<'a, P> {
             }
         }
         let relative = offset.saturating_sub(line_start);
-        if let Some((start, end)) = self.uniscribe_word(&line, relative) {
+        if let Some((start, end)) = self.uniscribe_word(&line, relative)? {
             return Ok((
                 start.saturating_add(line_start),
                 end.saturating_add(line_start),
@@ -259,14 +259,14 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// alphanumeric characters are put after the line, since Uniscribe
     /// does some strange things with a string of not more than two in a
     /// row, and the end is kept within the line.
-    fn uniscribe_word(&mut self, line: &[u16], relative: u32) -> Option<(u32, u32)> {
-        let line_length = u32::try_from(line.len()).ok()?;
+    fn uniscribe_word(&mut self, line: &[u16], relative: u32) -> Call<Option<(u32, u32)>> {
+        let line_length = u32::try_from(line.len()).map_err(|_past| UNREADABLE)?;
         let mut text = line.to_vec();
         text.extend("xx".encode_utf16());
-        let (start, end) = self
+        let found = self
             .platform
             .breaks(&Utf16::new(text), BreakUnit::Word, relative)?;
-        Some((start, end.min(line_length)))
+        Ok(found.map(|(start, end)| (start, end.min(line_length))))
     }
 
     /// The character at `offset`, `OffsetsTextInfo._getCharacterOffsets`
@@ -277,9 +277,9 @@ impl<'a, P: Apis> EditText<'a, P> {
         let (line_start, line_end) = self.line_offsets(offset)?;
         let line = self.range(line_start, line_end)?;
         let relative = offset.saturating_sub(line_start);
-        let found = self
-            .platform
-            .breaks(&Utf16::new(line.clone()), BreakUnit::Character, relative);
+        let found =
+            self.platform
+                .breaks(&Utf16::new(line.clone()), BreakUnit::Character, relative)?;
         let (start, end) = found.unwrap_or_else(|| {
             let text = CodePoints::of(&line);
             let start = text.index_at(relative);

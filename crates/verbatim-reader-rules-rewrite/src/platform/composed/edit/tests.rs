@@ -2,6 +2,7 @@
 //! world: every miss a variant or an error, never a 0.
 
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
 use verbatim_model::EditSelection;
 use verbatim_model::WindowHandle;
@@ -10,6 +11,9 @@ use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount as Count, LineFromChar, LineIndex, LineLength, TextLength,
 };
+use verbatim_windows_calls::api::{Call, Replayed, ReplayedSink, Source, WinEventSink};
+use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{LineCount, LineOf, LineStart};
@@ -156,9 +160,57 @@ fn uniscribes_failure_is_no_span() {
         .breaks("one two", BreakUnit::Word, 5, Some((4, 7)))
         .breaks("one two", BreakUnit::Character, 5, None);
     let line = Utf16::from("one two");
-    assert_eq!(platform.breaks(&line, BreakUnit::Word, 5), Some((4, 7)));
-    assert_eq!(platform.breaks(&line, BreakUnit::Character, 5), None);
+    assert_eq!(platform.breaks(&line, BreakUnit::Word, 5), Ok(Some((4, 7))));
+    assert_eq!(platform.breaks(&line, BreakUnit::Character, 5), Ok(None));
     assert_eq!(platform.take_counts().window_messages, 0);
+}
+
+/// A replay with no answer for Uniscribe's segmentation misses the call
+/// (`docs/design/recording.md`, 3.7): the read fails, and NVDA's own
+/// segmentation never stands in for the recording's gap.
+#[test]
+fn a_replays_missing_segmentation_is_a_miss() {
+    use crate::platform::{Platform, ReadsBy, Runs};
+    let mut platform = Platform::new(Replayed::new(Silent), Runs::Outpost(ReadsBy::Calls));
+    let line = Utf16::from("one two");
+    assert_eq!(platform.breaks(&line, BreakUnit::Word, 5), Err(UNREADABLE));
+}
+
+/// A recording with no answers: every call is a miss.
+struct Silent;
+
+impl Source for Silent {
+    fn answer(&mut self, _: &Call) -> Option<Json> {
+        None
+    }
+
+    fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
+        panic!("{call:?}: {error}");
+    }
+
+    fn now(&mut self) -> u64 {
+        panic!("no clock read");
+    }
+
+    fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
+        panic!("no hook");
+    }
+
+    fn handled(&mut self, _: ObjectId, _: ReplayedSink) {
+        panic!("no handler");
+    }
+
+    fn refused(&mut self) -> bool {
+        false
+    }
+
+    fn unwritten(&mut self) -> Option<std::io::Error> {
+        panic!("no write to Core");
+    }
+
+    fn blob(&mut self, call: &Call, _: verbatim_windows_calls::blob::Hash) -> Option<Arc<[u8]>> {
+        panic!("{call:?}: no blob");
+    }
 }
 
 /// An edit's facts answer each send the edit source makes of it.
