@@ -153,8 +153,8 @@ fn node_outline(node: &DumpedNode) -> String {
 }
 
 /// A tree dump asks the outpost of the focus's program for the focus's
-/// top-level window, through the API Core read the focus with, here UI
-/// Automation, and one part of a walk down from it by NVDA's children to the
+/// top-level window, through the API Core read the focus with when no entry
+/// of its ancestry is in that window, here UI Automation, and one part of a walk down from it by NVDA's children to the
 /// dump's depth; its tree is answered at once, children under their
 /// parents, each location not asked, the walk whole, and its ids are in no
 /// later held view.
