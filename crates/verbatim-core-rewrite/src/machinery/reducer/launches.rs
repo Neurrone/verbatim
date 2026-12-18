@@ -153,8 +153,9 @@ impl Shared {
         if !held.is_some_and(|(peer, child)| peer == Peer::Outpost(run) && opening(child)) {
             return;
         }
+        self.core.peers.opened(run, integrity);
         if let Some(taken) = self.core.links.take_unassigned() {
-            return self.assign(generation, run, integrity, taken);
+            return self.assign(generation, run, taken);
         }
         let deadline = self.start_deadline(generation);
         let Some((
@@ -172,7 +173,7 @@ impl Shared {
         else {
             return;
         };
-        *launch = Launch::Pending(ChildFacts::Assigned(AssignedOutpost::owed(integrity)));
+        *launch = Launch::Pending(ChildFacts::Assigned(AssignedOutpost::owed()));
         *due = deadline;
         self.effects.push(Effect::Launch(
             LaunchTicket::new(generation),
@@ -180,17 +181,11 @@ impl Shared {
         ));
     }
 
-    /// Gives the program `run`, opened for the child `opening` with
-    /// `integrity`, the outpost `taken` from the pool, in one transition: it
+    /// Gives the program `run`, opened for the child `opening`, the outpost
+    /// `taken` from the pool, in one transition: it
     /// becomes the program's child, is written its assignment and then what
     /// waited for `opening`, which is dropped unlaunched.
-    fn assign(
-        &mut self,
-        opening: PeerGeneration,
-        run: ProcessRun,
-        integrity: Integrity,
-        taken: Child,
-    ) {
+    fn assign(&mut self, opening: PeerGeneration, run: ProcessRun, taken: Child) {
         // What waited for the opening child moves to the outpost taken; with
         // none, the taken outpost goes back to the pool, its open pipe kept.
         let Some((
@@ -217,7 +212,7 @@ impl Shared {
                 .links
                 .start(Peer::UnassignedOutpost, Child { generation, state });
         };
-        let assigned = unassigned.assign(&open, run, integrity, &mut self.effects);
+        let assigned = unassigned.assign(&open, run, &mut self.effects);
         let state = ChildState::Up {
             link,
             child,

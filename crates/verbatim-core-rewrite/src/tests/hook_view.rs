@@ -122,45 +122,6 @@ fn a_focused_button_has_no_text() {
     assert_eq!(view(&rig), Some(button));
 }
 
-/// As the focus's outpost ends, its program's level and the focus's
-/// watch go with it, so nothing is held; the next run's `Opened` brings the
-/// level back, and the reattach the focus's text (`docs/design/protocol.md`,
-/// sequence 23).
-#[test]
-fn the_focuss_outpost_ending_holds_nothing_until_it_runs_again_and_reattaches() {
-    let mut rig = edit_field_at(MEDIUM, MEDIUM);
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    let nothing = HookForeground {
-        focus_text: FocusTextKind::None,
-        ..field(false)
-    };
-    assert_eq!(view(&rig), Some(nothing), "its outpost is ending");
-    assert_eq!(
-        rig.pass(std::time::Duration::ZERO),
-        ["open 40", "launch Outpost"]
-    );
-    let detached = HookForeground {
-        focus_text: FocusTextKind::None,
-        ..field(true)
-    };
-    assert_eq!(view(&rig), Some(detached), "opened again, still detached");
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    assert_eq!(super::inputs::finds(&mut rig, 1, 1), ["ask 40 Follow"]);
-    assert_eq!(view(&rig), Some(field(true)), "reattached");
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
 /// A job holding Down's key that says what became of it once the
 /// application answers.
 fn holding() -> Job {
@@ -204,4 +165,44 @@ fn a_switch_away_counts_with_the_dropping_of_the_held_keys() {
         };
         rig.step(Input::SpeechProgress(ended)).nothing();
     }
+}
+
+/// A key held as the focus's outpost ends keeps the view holding keys,
+/// since whether Windows drops a key Core sends depends on the program's
+/// level, not on its outpost: were the view to stop holding, keys typed
+/// next would reach the application before the held one
+/// (`books/dev/src/explanation/design/key-holding.md`, "Elevated
+/// windows"). The program's record keeps the level through the outpost's
+/// end and run again; the focus's text goes with its watch until the
+/// reattach (`docs/design/protocol.md`, sequence 23).
+#[test]
+fn a_key_held_as_the_focuss_outpost_ends_keeps_keys_held() {
+    let mut rig = edit_field_at(MEDIUM, MEDIUM);
+    let key = super::keys::held_by_the_hook(&rig, 1);
+    let job = crate::commands::Resolved::Runs(holding().into());
+    assert_eq!(rig.step(Input::Pressed(key, job)), ["ask 40 Activate"]);
+    let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(ended, ["close gone", "say Some(Held)", "keys held 1"]);
+    let detached = HookForeground {
+        focus_text: FocusTextKind::None,
+        ..field(true)
+    };
+    assert_eq!(view(&rig), Some(detached), "its outpost is ending");
+    assert_eq!(
+        rig.pass(std::time::Duration::ZERO),
+        ["open 40", "launch Outpost"]
+    );
+    assert_eq!(view(&rig), Some(detached), "opened again, still detached");
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    assert_eq!(super::inputs::finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(view(&rig), Some(field(true)), "reattached");
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

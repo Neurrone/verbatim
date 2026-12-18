@@ -195,7 +195,7 @@ enum Control { Local, Remote }
 ```
 
 - The unsent keys, their `Stroke`s and say-all's modifier carry-over, are the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go ([the design](../design/rewrite/design.md#core)). Built as `UnsentKeys` (`machinery/keys.rs`); its mechanism is the crate guide's ["The unsent keys"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-unsent-keys).
-- Core's own integrity level is read once at start, not per foreground. A program's level is read once per outpost, by Core's shell as it opens the program, and held in that outpost's child record (["Core's children"](#cores-children)); the hook view's integrity part is derived from the foreground and that child at the end of every step.
+- Core's own integrity level is read once at start, not per foreground. A program's level is read once per outpost, by Core's shell as it opens the program, and held in the program's record of whether Core serves it, which outlives the outpost's end and run again; the hook view's integrity part is derived from the foreground and that record at the end of every step.
 - The mouse: `LastReported<ScreenPoint>`. The hook view: derived from Core's records after every step and published whole, carrying no version, since the hook reads only the last.
 
 ## Core: the queue

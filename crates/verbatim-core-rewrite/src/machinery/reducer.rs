@@ -32,7 +32,7 @@ use super::applications;
 use super::harness::Harness;
 #[cfg(any(test, feature = "sim"))]
 use super::kinds::Kind;
-use super::links::{ChildFacts, Integrity, Peer};
+use super::links::{Integrity, Peer};
 #[cfg(any(test, feature = "sim"))]
 use super::pump::Urgency;
 use super::settings::Stack;
@@ -317,14 +317,13 @@ impl Reducer {
         self.core().links.pid(peer)
     }
 
-    /// The integrity level of the program `run`, as Core's shell read it for
-    /// its outpost; `None` until its outpost is opened.
+    /// The integrity level of the program `run`, as Core's shell read it as
+    /// it last opened the program for its outpost, kept while that outpost
+    /// ends and runs again; `None` until its outpost is first opened, and
+    /// once the program is gone.
     #[must_use]
     pub fn integrity(&self, run: ProcessRun) -> Option<Integrity> {
-        match self.core().links.facts(Peer::Outpost(run))? {
-            ChildFacts::Assigned(outpost) => Some(outpost.integrity()),
-            ChildFacts::Listener | ChildFacts::Unassigned(_) => None,
-        }
+        self.core().peers.level(run)
     }
 
     /// The keyboard hook's view of the window in front, derived from Core's

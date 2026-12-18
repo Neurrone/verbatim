@@ -425,7 +425,9 @@ impl Devices for Noting {
         answer.give();
     }
 
-    fn publish(&self, _: Option<verbatim_model::HookForeground>) {}
+    fn publish(&self, view: Option<verbatim_model::HookForeground>) {
+        self.note(format!("publish {view:?}"));
+    }
 
     fn stop_keys(&mut self) {
         self.note("stop keys".to_owned());
@@ -485,6 +487,33 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
         let Ok(()) = shell.apply(effect, &mut Vec::new());
     }
     assert_eq!(*noted.lock().expect("noted"), ["play Error listener-1.1:7"]);
+}
+
+/// Core's shell publishes the hook's view to its devices after each step
+/// and before the step's effects: the reducer's view as it is then, which
+/// with no foreground object yet is none. Core's first step also plays the
+/// start sound, and the open of its own program, made inline, is stepped
+/// second.
+#[test]
+fn each_steps_view_is_published_to_the_devices_before_its_effects() {
+    let (mut shell, _pipe, noted) = noted_shell();
+    let mut reducer = reducer(&mut shell);
+    let line = Some("listener-1.1:7".parse().expect("a trace id"));
+    shell
+        .inbox
+        .send(Item::ErrorLogged { line })
+        .expect("Core's inbox takes it");
+    let inputs = taken(&mut shell, &reducer);
+    let Ok(()) = crate::steps(&mut reducer, &mut shell, inputs);
+    assert_eq!(reducer.hook_view(), None);
+    let noted = noted.lock().expect("noted");
+    let noted_steps = [
+        "publish None",
+        "play Start core-1:1",
+        "play Error listener-1.1:7",
+        "publish None",
+    ];
+    assert_eq!(*noted, noted_steps);
 }
 
 /// What the shell writes as it makes an effect shows the effect's trace: a

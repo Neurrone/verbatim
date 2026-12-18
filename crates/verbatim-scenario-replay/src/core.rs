@@ -319,16 +319,23 @@ impl Core {
             Take::Line(number) => self.shell.hand(number.get()),
             Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => None,
         };
-        let Some(Ok(Reducing {
+        let Some(text) = reducing else {
+            self.shell
+                .miss(format_args!("Core took {take:?} before its start"));
+            return;
+        };
+        let Reducing {
             settings,
             own,
             own_integrity,
             announcement,
-        })) = reducing.map(|text| serde_json::from_str::<Reducing>(&text))
-        else {
-            self.shell
-                .miss(format_args!("Core took {take:?} before its start"));
-            return;
+        } = match serde_json::from_str::<Reducing>(&text) {
+            Ok(reducing) => reducing,
+            Err(error) => {
+                self.shell
+                    .miss(format_args!("a malformed `Reducing` line: {error}"));
+                return;
+            }
         };
         let Some(generation) = self.shell.log.generation() else {
             self.shell.miss("Core's log names no generation");

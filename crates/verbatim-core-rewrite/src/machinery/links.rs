@@ -441,22 +441,6 @@ impl Links {
         }
     }
 
-    /// The facts of `peer`'s child, once it has them and until it ends.
-    pub(super) fn facts(&self, peer: Peer) -> Option<&ChildFacts> {
-        match &self.children.get(&Address::of(peer)?)?.state {
-            ChildState::Up { facts, .. }
-            | ChildState::Starting {
-                launch: Launch::Pending(facts),
-                ..
-            } => Some(facts),
-            ChildState::Starting {
-                launch: Launch::Launched(launched),
-                ..
-            } => Some(&launched.facts),
-            ChildState::Starting { .. } | ChildState::Ending(_) => None,
-        }
-    }
-
     /// Which pair's messages the child `generation` is written, from its
     /// launch until its pipe's end.
     pub(super) fn pair(&mut self, generation: PeerGeneration) -> Option<Pair> {

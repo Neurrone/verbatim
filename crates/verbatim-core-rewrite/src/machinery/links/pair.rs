@@ -9,8 +9,8 @@ use verbatim_protocol::peer::{
     ToListener, ToUnassignedOutpost,
 };
 
+use super::Peer;
 use super::open::Open;
-use super::{Integrity, Peer};
 use crate::machinery::reducer::Effect;
 
 /// A child's facts, its typestate: what Core may write to it, and what it
@@ -266,8 +266,8 @@ impl From<OutpostResult> for Replied {
 pub(crate) struct UnassignedOutpost {}
 
 impl UnassignedOutpost {
-    /// Gives the outpost whose pipe is `open` the program `program`, opened
-    /// with `integrity`: the assignment is written now, before any request.
+    /// Gives the outpost whose pipe is `open` the program `program`: the
+    /// assignment is written now, before any request.
     #[expect(
         clippy::unused_self,
         reason = "taking the unassigned state is what makes the outpost assigned once"
@@ -276,31 +276,23 @@ impl UnassignedOutpost {
         self,
         open: &Open,
         program: ProcessRun,
-        integrity: Integrity,
         effects: &mut Vec<Effect>,
     ) -> AssignedOutpost {
         open.send(effects, ToChild::assignment(program), None);
-        AssignedOutpost { integrity }
+        AssignedOutpost {}
     }
 }
 
-/// An outpost with its program, whose run is its address.
+/// An outpost with its program, whose run is its address. Its program's
+/// level is the program's record's ([`super::Peers::level`]).
 #[derive(Debug)]
-pub(crate) struct AssignedOutpost {
-    /// Its program's integrity level, read as the program was opened.
-    integrity: Integrity,
-}
+pub(crate) struct AssignedOutpost {}
 
 impl AssignedOutpost {
-    /// The outpost of a program opened with `integrity`, its assignment
-    /// owed until it runs.
-    pub(in crate::machinery) const fn owed(integrity: Integrity) -> Self {
-        Self { integrity }
-    }
-
-    /// Its program's integrity level.
-    pub(in crate::machinery) const fn integrity(&self) -> Integrity {
-        self.integrity
+    /// The outpost of a program just opened, its assignment owed until it
+    /// runs.
+    pub(in crate::machinery) const fn owed() -> Self {
+        Self {}
     }
 }
 

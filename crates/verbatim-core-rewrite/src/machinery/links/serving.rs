@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use verbatim_protocol::peer::{ProcessRun, Time};
 
-use super::Peer;
+use super::{Integrity, Peer};
 use crate::core::NotSend;
 use crate::machinery::tickets::{Ticket, after};
 
@@ -19,6 +19,13 @@ pub struct Serving {
     since: Time,
     /// Its failures since the count last started again.
     failures: u32,
+    /// Its program's integrity level, as Core's shell read it as it last
+    /// opened the program for an outpost; `None` for the listener and the
+    /// pool, and for a program not yet opened. The program's record, not
+    /// its outpost's, holds it, so it outlives an outpost's end and run
+    /// again: Windows drops a key Core sends by the program's level, not
+    /// by whether its outpost is up (Claude, 2026-12-18).
+    level: Option<Integrity>,
     _not_send: NotSend,
 }
 
@@ -90,11 +97,14 @@ impl Peers {
 
     /// The peer is run.
     pub(in crate::machinery) fn served(&mut self, peer: Peer, now: Time) {
-        let failures = self.serving.get(&peer).map_or(0, |before| before.failures);
+        let before = self.serving.get(&peer);
+        let failures = before.map_or(0, |before| before.failures);
+        let level = before.and_then(|before| before.level);
         let serving = Serving {
             state: ServingState::Served,
             since: now,
             failures,
+            level,
             _not_send: NotSend::default(),
         };
         self.serving.insert(peer, serving);
@@ -106,6 +116,20 @@ impl Peers {
         if let Some(serving) = self.serving.get_mut(&peer) {
             serving.state = ServingState::Served;
         }
+    }
+
+    /// The program `program` was opened for its outpost, its level read as
+    /// `level`.
+    pub(in crate::machinery) fn opened(&mut self, program: ProcessRun, level: Integrity) {
+        if let Some(serving) = self.serving.get_mut(&Peer::Outpost(program)) {
+            serving.level = Some(level);
+        }
+    }
+
+    /// The level of the program `program` as it was last opened; `None`
+    /// until it is opened, and once it is gone.
+    pub(in crate::machinery) fn level(&self, program: ProcessRun) -> Option<Integrity> {
+        self.serving.get(&Peer::Outpost(program))?.level
     }
 
     /// This program is gone.

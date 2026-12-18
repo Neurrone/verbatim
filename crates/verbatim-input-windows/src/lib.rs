@@ -146,7 +146,7 @@ impl ForegroundView {
 /// `Sync`, so it stays on the thread that made it, Core's, and no other
 /// thread can publish a view (Claude, 2026-12-18).
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// let (publisher, _view) = verbatim_input_windows::ForegroundView::new();
 /// std::thread::spawn(move || publisher.set(None));
 /// ```
