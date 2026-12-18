@@ -575,28 +575,31 @@ The caret wait is measured on the rewrite alone and judged against the costing a
 5. **Processor time per key** of Core and the outpost, from the same traces.
 6. **Core's wake latency on its 10 ms sleeps:** each sleep's due against the step that took it, from the caret waits' own sleeps, the passes from the fourth.
 
-Measured in Notepad (2026-12-18, release build, NVDA not running): `measure_caret_keys_notepad`, 39 presses a run of Left, Right, Up, Down, Home, End, Control+Home, Control+End, Delete and Backspace, each also where it moves nothing, 18 runs recorded at the `detailed` level and one traced. Every caret press of every run, 702 in all, was held by the hook under a view naming the window in front. Delete and Backspace are held but have no caret job yet (`features/editable_text.rs`, the deleting scripts' TODO), so Core sends them at once and they say nothing; the figures below are of the other keys.
+Measured in Notepad (2026-12-19, release build, NVDA not running): `measure_caret_keys_notepad`, 39 presses a run of Left, Right, Up, Down, Home, End, Control+Home, Control+End, Delete and Backspace, each also where it moves nothing. Of 17 runs recorded at the `detailed` level, 11 are counted: five ran while another build held the processors 58 to 100 percent busy, and one failed before its first key reached Core. Every caret press of every counted run, 429 in all, was held by the hook under a view naming the window in front. Delete and Backspace are held but have no caret job yet (`features/editable_text.rs`, the deleting scripts' TODO), so Core sends them at once and they say nothing; the figures below are of the other keys. A pass makes one call into Notepad, its remote program: the starting read keeps the starting selection's two ends as it finds them, so no pass makes them again.
 
 1. The pipe's round trip, from Core's `send` of a request to the step that `take`s its answer, with the outpost worker's job within it and the rest, the transport:
 
 | Request | Part | Min | P50 | P95 | P99 | Max |
 |---|---|---|---|---|---|---|
-| A pass (2,506) | Round trip | 1.1 | 1.7 | 5.0 | 6.2 | 14.6 |
-| | The worker's job | 1.0 | 1.4 | 4.6 | 5.9 | 13.9 |
-| | Transport | 0.1 | 0.2 | 0.4 | 0.8 | 2.5 |
-| A starting read, or the caret read after a caret event (558: 522 and 36) | Round trip | 0.6 | 1.4 | 3.4 | 9.5 | 14.9 |
-| | The worker's job | 0.4 | 0.9 | 1.9 | 8.6 | 13.2 |
-| | Transport | 0.1 | 0.3 | 2.4 | 2.6 | 4.7 |
+| A key's first pass (319) | Round trip | 0.8 | 1.6 | 3.9 | 4.5 | 4.9 |
+| | The worker's job | 0.6 | 1.3 | 3.5 | 4.2 | 4.7 |
+| | Transport | 0.1 | 0.3 | 0.5 | 1.0 | 2.6 |
+| A later pass (1,306) | Round trip | 0.7 | 1.0 | 1.6 | 2.1 | 6.3 |
+| | The worker's job | 0.5 | 0.8 | 1.2 | 1.5 | 5.2 |
+| | Transport | 0.1 | 0.2 | 0.4 | 0.6 | 2.5 |
+| A starting read, or the caret read after a caret event (341) | Round trip | 0.6 | 1.6 | 3.5 | 10.4 | 18.9 |
+| | The worker's job | 0.5 | 0.9 | 1.8 | 8.9 | 17.4 |
+| | Transport | 0.1 | 0.4 | 2.5 | 2.7 | 2.9 |
 
-The transport is inside the bound of about 1 to 2 ms to its 99th percentile, and a pass's round trip is inside it at its median; past it, the tail is the worker's job in each key's first pass. In the kept run's 139 passes, a key's first pass took the worker P50 1.4, P95 9.1, at most 9.3 ms, and its later passes P50 1.3, at most 2.5. A pass makes five calls into Notepad: four classic UI Automation calls that collapse the starting read's selection into the two points the pass compares, then its one remote program. In a slow first pass the time is in the first two of those calls, which wait while Notepad handles the key just sent: 5.1 to 6.9 ms of the six slowest passes' 7.5 to 9.3. NVDA makes its own reads of Notepad from its own process on every pass (`editableText.py` 121 to 137), so it meets that wait without the transport; its own figure was not taken.
+A later pass is inside the bound of about 1 to 2 ms to its 99th percentile. The tail is each key's first pass, sent as Notepad handles the key just sent, whose one call waits for it: before this change, when a pass also made four classic calls, the first passes' worker job was P50 1.43, P95 9.07, at most 9.34 ms, and the later passes' at most 2.47.
 
-2. Passes per key, and the press to the take of the key's last answer: a key that moves the caret is found at its first pass, 5.2 to 16.6 ms after its press, P50 7.1 to 7.7 by key, most of it the first pass's call waiting for Notepad to handle the key. A key that moves nothing makes 11 to 13 passes, P50 12, and is answered at the bound, P50 105.7 to 111.5 ms, at most 125.6. Up on the first line is the exception: Notepad raises a caret event for it, which NVDA's event test finds after the first pass and ends the wait, the caret then read once (`editableText.py` 104 to 120), 5.1 to 9.0 ms.
-3. Thread wake-ups, over a 7.9 s trace at the `info` level holding 21 held caret presses (12 that moved, 9 that moved nothing), per held key: Core's thread 24.4, its I/O thread 12.9, the hook thread 8.9; the outpost's root thread 35.8 and its worker 41.7. These are totals over the window, Notepad's events and the key's speech included, not the cost of holding alone.
-4. Key to first sound, 522 keys: 7.0, 30.5, 126.2, 140.6, 141.6. The figures mix keys that move the caret, answered by 16.6 ms, with the keys that move nothing, a third of them, answered at the 100 ms bound, from which the P95 and above come.
-5. Processor time per held key, from the same trace: Core 7.5 ms (its own thread 2.3, the rest mostly speech and audio), the outpost 9.1 ms (its worker 5.0).
-6. Core's lateness on its 10 ms caret sleeps, the step that took the sleep's due against the due, 1,274 sleeps: 0.0, 0.1, 0.4, 0.8, 3.6.
+2. Passes per key, and the press to the take of the key's last answer: a key that moves the caret is found at its first pass, 3.5 to 9.1 ms after its press, P50 4.7 to 7.1 by key. A key that moves nothing makes 12 or 13 passes, and is answered at the bound, P50 108.6 to 112.2 ms, at most 129.0. Up on the first line is the exception: Notepad raises a caret event for it, which NVDA's event test finds after the first pass and ends the wait, the caret then read once (`editableText.py` 104 to 120), 4.2 to 9.1 ms.
+3. Thread wake-ups, measured before this change, when a pass made five calls, over a 7.9 s trace at the `info` level holding 21 held caret presses (12 that moved, 9 that moved nothing), per held key: Core's thread 24.4, its I/O thread 12.9, the hook thread 8.9; the outpost's root thread 35.8 and its worker 41.7. These are totals over the window, Notepad's events and the key's speech included, not the cost of holding alone.
+4. Key to first sound, from each key step's latency record, 319 keys: 6.3, 30.9, 138.1, 139.9, 152.5. The figures mix keys that move the caret, answered by 9.1 ms, with the keys that move nothing, a third of them, answered at the 100 ms bound, from which the P95 and above come.
+5. Processor time per held key, from the same trace as the wake-ups, before this change: Core 7.5 ms (its own thread 2.3, the rest mostly speech and audio), the outpost 9.1 ms (its worker 5.0).
+6. Core's lateness on its 10 ms caret sleeps, the step that took the sleep's due against the due, 884 sleeps: 0.0, 0.1, 0.4, 1.1, 8.9.
 
-Press to injection, from the hook's press to Core's shell handing the stroke to `SendInput`, over the 39 held presses of the one recorded run whose recording was kept: 0.1, 1.5, 3.7, 16.2, 16.2, the low end Delete and Backspace, sent at once, and the maximum the run's first key; against [holding caret keys](../../books/dev/src/explanation/design/key-holding.md)' "Costs" for Notepad, 1.5, 2.0, 9.0, 12.7, 44.8, taken on a debug build.
+Press to injection, from the hook's press to Core's shell handing the stroke to `SendInput`, which comes before any pass, over the 39 held presses of one run recorded before this change: 0.1, 1.5, 3.7, 16.2, 16.2, the low end Delete and Backspace, sent at once, and the maximum the run's first key; against [holding caret keys](../../books/dev/src/explanation/design/key-holding.md)' "Costs" for Notepad, 1.5, 2.0, 9.0, 12.7, 44.8, taken on a debug build.
 
 ### The caret cases
 
