@@ -276,7 +276,7 @@ Classed:
 - Omit, each because Verbatim's read carries no such property yet, written `TODO(port)` beside the allowed-props table: `roleText`, `errorMessage`, `current`, `hasDetails`, `detailsRoles`, `descriptionFrom`, the placeholder, the cell coordinates and headers, and the row and column counts.
 - Omit the "only one item selected" rule (797 to 816), which needs `selectionContainer.getSelectedItemsCount(2)`, a read the batch has no step for. It is written `TODO(port): needs a design for the selection container's count`. Its absence says nothing extra: NVDA's rule removes "selected" and "selectable", and `_processPositiveStates` already removes "selected" for a selectable list item, tree item, menu item, row or check box on a focus (`controlTypes/processAndLabelStates.py` 73 to 86). Only another role, such as a selectable cell, can differ.
 - Deferred to other items:
-  - The line of text spoken for a focus with text (905 to 923), already a `TODO(port)` in `features/announcement/default.rs` 15. It is the text build's.
+  - The line of text spoken for a focus with text (905 to 923), since built in `features/announcement/focus_text.rs`, read in the request that reads the focus.
   - The `focusEntered` speech of presentable ancestors (`TODO(port)` in `default.rs` 24 to 30), which needs `isPresentableFocusAncestor`. The allowed properties for `FOCUSENTERED` are ported here, so that it only needs the presentability rule.
 
 ### 3.5 Out-of-turn input
@@ -885,7 +885,7 @@ Each item is a UI Automation list item with a name and the states selectable, se
 |---|---|---|
 | The text box closes and File Explorer comes forward | The foreground and the item's focus wait in one batch when they come within one pump, the foreground's own request being delayed by 10 ms; the run is tried newest first, so the item's focus is taken and the foreground skipped: the window is an entered ancestor, presentable as a client with a system menu, so "Inner - File Explorer", then the item, "Inner", with its position. The foreground alone, when the focus comes after its pump: speech is cut (`event_foreground`), then the window's object as a focus, its role `PANE` silent on focus, so its name alone, then the item's focus enters only what is below the window. A UI Automation item's focus is queued as it arrives; a foreground in the same batch is then refused at the drain as the focus within it | the same, by the drain (section 6.8) |
 | Down held 3 times to gamma | each item as in `explorer_focus`. A repeated focus of one item is dropped at arrival | the same |
-| Notepad brought to the front | after a cut, the window's name, "alpha beta.txt - Notepad", by the foreground's focus or, when the editor's MSAA focus is newer in the same cycle, as the entered top-level client (a role `WINDOW` object is never presentable, so the title is said once); then each presentable ancestor below it and the text editor's focus, "Text editor" and its role, with the line read by the text build | the same, but the line, which is the text build's |
+| Notepad brought to the front | after a cut, the window's name, "alpha beta.txt - Notepad", by the foreground's focus or, when the editor's MSAA focus is newer in the same cycle, as the entered top-level client (a role `WINDOW` object is never presentable, so the title is said once); then each presentable ancestor below it and the text editor's focus, "Text editor" and its role, with the line at the caret | the same |
 
 ### `dialog_in_notepad`
 
@@ -1522,7 +1522,7 @@ One build after the three of section 8.1, on its own branch, merged whole; its s
 - [ ] Core's startup tests asserting speech (section 13.9).
 - [ ] The window-switch measurement (section 13.10).
 
-Out of scope: "blank" for an empty classic edit, the text build's; IAccessible2's group position and the encoded descriptions of Qt and two app modules, each a `TODO(port)` (section 13.4); the group box's description (`IAccessible/__init__.py` 2389 to 2398), still the `TODO(port)` in `features/announcement/presentation.rs`; the list view's columns in an item's name (`sysListView32.py` 790 to 825), the product phase's native lists.
+Out of scope: IAccessible2's group position and the encoded descriptions of Qt and two app modules, each a `TODO(port)` (section 13.4); the group box's description (`IAccessible/__init__.py` 2389 to 2398), still the `TODO(port)` in `features/announcement/presentation.rs`; the list view's columns in an item's name (`sysListView32.py` 790 to 825), the product phase's native lists.
 
 ### 13.2 The foreground's object queued as NVDA queues it
 
