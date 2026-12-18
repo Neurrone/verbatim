@@ -135,13 +135,9 @@ pub(crate) fn open(
     let mut windows = Windows::default();
     for fixture in &found.scenario.fixtures {
         let name = window_name(found, fixture);
-        open_one(
-            found,
-            fixture,
-            &name,
-            scenario,
-            &mut |scenario, text| hear(scenario, fixture, text),
-        )?;
+        open_one(found, fixture, &name, scenario, &mut |scenario, text| {
+            hear(scenario, fixture, text)
+        })?;
         windows.add(scenario, fixture.name(), harness_marker(&name))?;
     }
     Ok(windows)

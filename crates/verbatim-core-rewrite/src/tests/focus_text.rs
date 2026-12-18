@@ -14,8 +14,8 @@ use super::inputs::{NodeRead, answered, focuses, has, identified, walk};
 use super::msaa::{answers, client, drawn, msaa_focus};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line};
-use crate::{Decision, Peer};
 use crate::sim::{classed, found};
+use crate::{Decision, Peer};
 
 use super::inputs::FOCUS_TEXT as TEXT;
 

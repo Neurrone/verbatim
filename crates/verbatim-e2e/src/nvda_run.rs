@@ -330,11 +330,9 @@ fn ran(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result
         )));
     }
     run.record(&found.scenario, dir, |run| {
-        let windows = scenario_file::open(
-            found,
-            scenario,
-            &mut |_, fixture, text| run.hear(fixture, text),
-        )?;
+        let windows = scenario_file::open(found, scenario, &mut |_, fixture, text| {
+            run.hear(fixture, text)
+        })?;
         Ok(move |step: &Step, nvda: &mut Nvda| {
             let mut from = nvda.log.0.len();
             windows.step(step, scenario, &mut |_| {
