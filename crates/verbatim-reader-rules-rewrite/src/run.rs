@@ -324,7 +324,6 @@ pub(crate) struct Unreached;
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
-    use verbatim_protocol::peer::fixtures::TRACE;
     use verbatim_protocol::peer::{AppFailure, Failure};
 
     use super::{holds, lets_run};
@@ -361,7 +360,7 @@ mod tests {
         use verbatim_model::Pid;
         use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
         use verbatim_protocol::peer::fixtures::focus_subject;
-        use verbatim_protocol::peer::fixtures::request;
+        use verbatim_protocol::peer::fixtures::{TRACE, request};
         use verbatim_protocol::peer::{ProcessKey, ProcessRun};
 
         use super::{ReadsNoOwners, Run};
