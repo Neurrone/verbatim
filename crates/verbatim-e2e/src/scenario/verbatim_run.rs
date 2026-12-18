@@ -128,9 +128,13 @@ impl Scenario {
             folder.empty(&mut self.agent)?;
         }
         let waited = ready_timeout(folder.as_ref());
-        let (launched, ignored) =
-            self.agent
-                .launch_verbatim(&run.exe, folder.as_ref(), &self.run_dir, &env, &stderr_path)?;
+        let (launched, ignored) = self.agent.launch_verbatim(
+            &run.exe,
+            folder.as_ref(),
+            &self.run_dir,
+            &env,
+            &stderr_path,
+        )?;
         if let Some(folder) = folder {
             self.run_folders.push((launched.pid, folder));
         }

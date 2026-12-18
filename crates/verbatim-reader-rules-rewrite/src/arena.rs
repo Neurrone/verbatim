@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
 use verbatim_protocol::peer::batch::SelectionEdge;
+use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
 
 use crate::crew::WorkerId;

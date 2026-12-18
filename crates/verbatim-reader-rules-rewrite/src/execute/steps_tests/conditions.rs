@@ -506,7 +506,9 @@ fn a_caret_pass_is_one_call_into_the_application() {
             point: Spot::Step(0, of),
             than: Spot::Imported(index),
         };
-        shapes.push(compared).expect("a step of points read and imported");
+        shapes
+            .push(compared)
+            .expect("a step of points read and imported");
     }
     let compared = || StepAnswer {
         ran: None,

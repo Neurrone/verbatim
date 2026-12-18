@@ -9,8 +9,7 @@ use verbatim_windows_calls::api::uia::Endpoint;
 use verbatim_model::{TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{
     Done, Missing, Op, Order, Point, PointOf, RangeText, ReaderCaretAt, ReaderChunk, ReaderChunks,
-    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepRefusal,
-    Through,
+    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepRefusal, Through,
 };
 use verbatim_protocol::peer::{Id, ReaderRef, Time};
 use verbatim_protocol::peer::{NodeWindow, NonEmpty};

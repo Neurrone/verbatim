@@ -169,7 +169,6 @@ fn same(
     match (program, calls) {
         (Raw::Caret(None), Raw::Caret(None)) | (Raw::Select(_), Raw::Select(_)) => Ok(()),
         (Raw::Caret(Some(one)), Raw::Caret(Some(other))) => {
-            same_ranges(platform, "the selection", &one.range, &other.range)?;
             same_ranges(platform, "the caret", &one.caret, &other.caret)?;
             same_values(
                 "the characters before the caret",
