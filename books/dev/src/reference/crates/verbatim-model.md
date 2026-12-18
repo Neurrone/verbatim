@@ -243,34 +243,16 @@ implements. What each answer says is in `docs/parity/text.md`,
 
 ### Positions
 
-- Core never does arithmetic on provider positions. A `TextAnchor` is an
-  opaque number an outpost mints for a position in one node's text. A
-  `TextPosition` is an anchor plus `offset`, a byte offset into the UTF-8
-  text of the chunk that started at that anchor, always on a character
-  boundary; the outpost resolves it by reading forward from the anchor.
-- A `TextPoint` is where a request starts: `Caret`, `SelectionStart`,
-  `SelectionEnd` (just past the last selected character), `Start`, `End`
-  (after the last character), or `At(TextPosition)`. A node with text but
-  no caret answers `Caret` from its start; with nothing selected, both
-  selection points are the caret.
-- Anchors are kept by the outpost. `HeldAnchors` is the anchors Core
-  holds, by outpost, which the shell sends with the held nodes; the
-  outpost frees any other once Core has acknowledged the message that
-  carried it. A step naming a forgotten anchor is answered
-  `NotThere(Missing::Anchor)`. Anchors die with the outpost generation.
+- Core never does arithmetic on provider positions. Positions are the
+  request list's: an `Anchor` a reader mints in one node's text, and a
+  `Point`, such as an anchor plus a byte offset into the UTF-8 text of the
+  chunk that started at it (`verbatim_protocol::peer::batch`). The chunk a
+  read answers is the protocol's `ReaderChunk`, which decodes only when its
+  offsets are character boundaries of its text.
 
 ### Chunks
 
-- A `TextChunk` is one unit of text: `unit`, `text` (UTF-8, line breaks
-  as the provider gives them), `start` (an anchor at its start), `offset`
-  (the point the request was about), `languages` (`LanguageRun`s, byte
-  ranges with a BCP 47 tag), `first` and `last` (known to be the
-  document's first or last unit of its kind; false when not or when not
-  cheap to tell), `truncated`, and `formats`. A chunk decodes only when
-  its offset and every language and formatting range are character
-  boundaries of its text, so Core takes them with no clamp (Claude,
-  2026-11-21).
-- `formats` are `FormatRun`s, byte ranges with their `TextAttributes`:
+- A chunk's `formats` are `FormatRun`s, byte ranges with their `TextAttributes`:
   spelling and grammar errors, font name, size, color, and background
   color as spoken, bold, italic, underline, the kind of underline and of
   strikethrough (`LineStyle`), a list item's bullet (`BulletStyle`), and
@@ -319,7 +301,7 @@ operations:
   went, a unit the provider lacks refused, never approximated (for
   `Sentence`, a provider with no sentence unit, UI Automation, refuses;
   the offset-based edit controls answer the paragraph, which Core
-  splits), several units at once up to `MAX_READ_AHEAD` and
+  splits), several units at once up to the step's bounds and
   `MAX_READ_AHEAD_TEXT` for say-all; `ReadRange` the text between two
   points whichever comes first, through the character at the later when
   the points past both are given, cut to `MAX_RANGE_BYTES`; `Select`
@@ -348,12 +330,7 @@ operations:
   the rows of the screen a `Visible` step read, as wide as the line at its top, since the terminals answer
   a stretch whose last cell differs as one colour.
 A batch's text step answers its refusals and failures as its own
-outcome (`StepOutcome`). The three `TextFailure`s, `NoText` (no text
-interface), `Gone` (the node no longer exists) and `Unanswered` (no
-answer in time, or the read failed), say why a node's text could not be
-opened, which the outpost and the MSAA text arms turn into a step's
-outcome, and are what Core's terminal reader answers for a read or
-search whose steps did not all run.
+outcome (`StepOutcome`).
 
 ### Inputs from the shell
 

@@ -3,10 +3,10 @@
 //!
 //! The rules the types follow:
 //!
-//! - Positions are the provider's, not Core's. A position is a
-//!   [`TextPosition`]: an opaque [`TextAnchor`] the outpost minted, plus a
-//!   byte offset into the UTF-8 text of the [`TextChunk`] that anchor
-//!   started. Core never does arithmetic on provider positions; it only
+//! - Positions are the provider's, not Core's. A position is an opaque
+//!   anchor the reader minted, plus a byte offset into the UTF-8 text of
+//!   the chunk that anchor started (`verbatim_protocol::peer`'s `Anchor`
+//!   and `Point`). Core never does arithmetic on provider positions; it only
 //!   slices text it received, and the outpost converts between UTF-8 bytes
 //!   and its own units (UTF-16 code units, UIA text ranges) at the
 //!   boundary.
@@ -21,11 +21,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::OutpostId;
-
-/// The most UTF-8 bytes of text one [`TextChunk`] carries. A longer unit
-/// (a minified file's single line) is cut at a character boundary at or
-/// before this length and marked [`TextChunk::truncated`].
+/// The most UTF-8 bytes of text one chunk a reader reads carries. A
+/// longer unit (a minified file's single line) is cut at a character
+/// boundary at or before this length and marked truncated.
 pub const MAX_CHUNK_BYTES: usize = 64 * 1024;
 
 /// The most UTF-8 bytes of text one [`SelectionChange`] carries; its
@@ -43,69 +41,11 @@ pub const MAX_RANGE_BYTES: usize = 1024 * 1024;
 /// it fits one frame. A larger selection fails its read, logged.
 pub const MAX_SUMMARY_JSON_BYTES: usize = 16 * 1024 * 1024;
 
-/// The most units one read of text reads.
-pub const MAX_READ_AHEAD: u8 = 32;
-
 /// A read of several units stops adding units once the text it read
 /// reaches this many UTF-16 code units (as the providers count text, so at
 /// most three times as many UTF-8 bytes), so a batch of long units stays
 /// bounded; it always carries at least one.
 pub const MAX_READ_AHEAD_TEXT: usize = 32 * 1024;
-
-/// An opaque position in a node's text, minted by the outpost that owns the
-/// node: a UIA text range's start, a Win32 edit control's UTF-16 offset, or
-/// whatever the backend needs to find the position again.
-///
-/// An anchor means something only together with the node it was minted
-/// for, and only to that node's outpost generation. The outpost keeps
-/// every anchor Core holds (sent to the outpost alongside the held
-/// nodes) and may forget any other
-/// once it has minted 64 newer ones for the node; a request naming a
-/// forgotten anchor is answered not there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct TextAnchor(pub u64);
-
-/// A position in a node's text: `offset` UTF-8 bytes into the text of the
-/// chunk that starts at `anchor`, as the outpost sent that chunk. The
-/// outpost resolves it by reading forward from the anchor and converting
-/// the byte count into its own units.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct TextPosition {
-    /// The start of the chunk the offset counts into.
-    pub anchor: TextAnchor,
-    /// The byte offset into that chunk's UTF-8 text; always a character
-    /// boundary of it.
-    pub offset: u32,
-}
-
-impl TextPosition {
-    /// The position at `anchor` itself.
-    #[must_use]
-    pub const fn at(anchor: TextAnchor) -> Self {
-        Self { anchor, offset: 0 }
-    }
-}
-
-/// Where a text request starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TextPoint {
-    /// The caret. A node with text but no caret (static text, a read-only
-    /// document without one) answers from the start of its text, as NVDA's
-    /// object review falls back to the first position.
-    Caret,
-    /// The start of the selection; the caret when nothing is selected.
-    SelectionStart,
-    /// The end of the selection (just past its last character); the caret
-    /// when nothing is selected.
-    SelectionEnd,
-    /// The start of the node's text.
-    Start,
-    /// The end of the node's text: the position after its last character,
-    /// so expanding to a line there reads the last line.
-    End,
-    /// A position Core holds.
-    At(TextPosition),
-}
 
 /// A text unit, of the units NVDA's text ranges move and expand by
 /// (`docs/nvda/text-infos.md`, "The contract"), as far as M4 uses them.
@@ -144,47 +84,6 @@ pub struct LanguageRun {
     pub end: u32,
     /// BCP 47 language tag, such as `zh-CN`.
     pub language: String,
-}
-
-/// One unit of text an outpost read: its text, where it starts, the point
-/// of interest inside it, and what is known about the document's ends. A
-/// chunk whose offset, language spans or formatting stretches are not
-/// character boundaries of its text, or lie past it, does not decode,
-/// so Core takes each as a boundary with no clamp.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "ChunkFields")]
-pub struct TextChunk {
-    /// The unit the chunk is.
-    pub unit: TextUnit,
-    /// The text, as UTF-8, line breaks included as the provider gives them,
-    /// cut to [`MAX_CHUNK_BYTES`].
-    pub text: String,
-    /// An anchor at the start of the chunk, for positions inside it.
-    pub start: TextAnchor,
-    /// The byte offset in `text` of the point the request was about: the
-    /// point read at, after any movement. Always a character boundary, and at most `text.len()`.
-    pub offset: u32,
-    /// The languages of spans of the text; empty when the provider reports
-    /// none. Spans do not overlap and are in order; text outside every span
-    /// is in the node's default language.
-    #[serde(default)]
-    pub languages: Vec<LanguageRun>,
-    /// The chunk is known to be the document's first unit of its kind; false
-    /// when it is not, or when the outpost could not tell cheaply.
-    #[serde(default)]
-    pub first: bool,
-    /// The chunk is known to be the document's last unit of its kind.
-    #[serde(default)]
-    pub last: bool,
-    /// The text was cut at [`MAX_CHUNK_BYTES`].
-    #[serde(default)]
-    pub truncated: bool,
-    /// The formatting of the text, stretch by stretch, where the outpost
-    /// read it (milestone M4 item 7): in order, not overlapping, each a
-    /// byte range of `text` on character boundaries. Empty when none was
-    /// read.
-    #[serde(default)]
-    pub formats: Vec<FormatRun>,
 }
 
 /// The formatting of a stretch of text, as an outpost read it (milestone M4
@@ -303,79 +202,6 @@ pub struct FormatRun {
     pub attributes: TextAttributes,
 }
 
-/// A [`TextChunk`] as it decodes, before its offsets are checked against
-/// its text.
-#[derive(Deserialize)]
-struct ChunkFields {
-    unit: TextUnit,
-    text: String,
-    start: TextAnchor,
-    offset: u32,
-    #[serde(default)]
-    languages: Vec<LanguageRun>,
-    #[serde(default)]
-    first: bool,
-    #[serde(default)]
-    last: bool,
-    #[serde(default)]
-    truncated: bool,
-    #[serde(default)]
-    formats: Vec<FormatRun>,
-}
-
-impl TryFrom<ChunkFields> for TextChunk {
-    type Error = String;
-
-    fn try_from(fields: ChunkFields) -> Result<Self, String> {
-        let text = &fields.text;
-        let at = |offset: u32| usize::try_from(offset).is_ok_and(|at| text.is_char_boundary(at));
-        let spans = fields
-            .languages
-            .iter()
-            .map(|run| (run.start, run.end))
-            .chain(fields.formats.iter().map(|run| (run.start, run.end)));
-        if !at(fields.offset) {
-            return Err(format!(
-                "offset {} is not a character boundary of a text of {} bytes",
-                fields.offset,
-                text.len()
-            ));
-        }
-        for (start, end) in spans {
-            if start > end || !at(start) || !at(end) {
-                return Err(format!(
-                    "span {start}..{end} is not on character boundaries of a text of {} bytes",
-                    text.len()
-                ));
-            }
-        }
-        Ok(Self {
-            unit: fields.unit,
-            text: fields.text,
-            start: fields.start,
-            offset: fields.offset,
-            languages: fields.languages,
-            first: fields.first,
-            last: fields.last,
-            truncated: fields.truncated,
-            formats: fields.formats,
-        })
-    }
-}
-
-impl TextChunk {
-    /// The language of the text at byte `offset`, when a run covers it.
-    #[must_use]
-    pub fn language_at(&self, offset: usize) -> Option<&str> {
-        self.languages
-            .iter()
-            .find(|run| {
-                u32::try_from(offset).is_ok_and(|offset| (run.start..run.end).contains(&offset))
-            })
-            .map(|run| run.language.as_str())
-    }
-}
-
 /// Text that became selected or stopped being selected, which Core speaks
 /// as NVDA's "selected" and "unselected" announcements.
 ///
@@ -447,19 +273,6 @@ pub struct TextMovement {
     /// How many units, and which way.
     pub count: i32,
 }
-
-/// How the outpost reads a node's text, which Core names in each caret
-/// key's request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TextProvider {
-    /// UI Automation's text pattern.
-    Uia,
-    /// An edit control's window messages. Of the providers Verbatim reads,
-    /// only this one has a sentence unit, found by Unicode's rules.
-    EditMessages,
-}
-
-impl TextProvider {}
 
 /// A formatting attribute a text read may fetch, one per attribute the
 /// theme switches (`books/dev/src/reference/crates/verbatim-core.md`, "Formatting").
@@ -586,37 +399,6 @@ impl TextDetails {
     };
 }
 
-/// The answer to a move by sentence.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SentenceMoved {
-    /// The caret moved to this sentence, in this line.
-    Moved {
-        /// The sentence.
-        sentence: String,
-        /// The line the caret is now on, with the caret at its offset.
-        line: TextChunk,
-        /// The selection baseline the move minted.
-        baseline: TextAnchor,
-    },
-    /// The caret moved to the text's end, past its last sentence.
-    End {
-        /// The line the caret is now on, with the caret at its offset.
-        line: TextChunk,
-        /// The selection baseline the move minted.
-        baseline: TextAnchor,
-    },
-    /// The caret stayed at the text's start, whose first sentence this
-    /// is.
-    StayedAtStart {
-        /// The first sentence.
-        sentence: String,
-        /// The line the caret is on, with the caret at its offset.
-        line: TextChunk,
-        /// The selection baseline the move minted.
-        baseline: TextAnchor,
-    },
-}
-
 /// How the selection differs from the selection baseline's range as it
 /// now is, in both the terms Core may speak it in: Core chooses at the
 /// answer, by its text-changed flag and the value changes waiting.
@@ -639,20 +421,6 @@ pub struct EditSelection {
     pub start: u32,
     /// The end's offset.
     pub end: u32,
-}
-
-/// Why a text read gave no text: the three answers a reader gives in
-/// place of what was read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextFailure {
-    /// The node has no text interface at all, so no caret and no
-    /// selection. Core falls back to the node's value or name, as NVDA's
-    /// object review does.
-    NoText,
-    /// The node no longer exists.
-    Gone,
-    /// The application did not answer in time, or the read failed.
-    Unanswered,
 }
 
 /// What a caret key does, as Core's caret handling knows it: the motion
@@ -726,10 +494,6 @@ pub enum CaretMotion {
     Other,
 }
 
-/// Text anchors grouped by the outpost that minted them.
-pub type HeldAnchors =
-    std::collections::BTreeMap<OutpostId, std::collections::BTreeSet<TextAnchor>>;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -795,57 +559,5 @@ mod tests {
         };
         assert!(!had_effect(line, moves));
         assert!(had_effect(line, deletes_back));
-    }
-
-    #[test]
-    fn a_chunk_finds_the_language_at_an_offset() {
-        let chunk = TextChunk {
-            unit: TextUnit::Line,
-            text: "hello 你好".to_owned(),
-            start: TextAnchor(1),
-            offset: 0,
-            languages: vec![LanguageRun {
-                start: 6,
-                end: 12,
-                language: "zh-CN".to_owned(),
-            }],
-            first: true,
-            last: false,
-            truncated: false,
-            formats: Vec::new(),
-        };
-        assert_eq!(chunk.language_at(0), None);
-        assert_eq!(chunk.language_at(6), Some("zh-CN"));
-    }
-
-    /// A chunk's offsets are parsed once, as it decodes: one inside a
-    /// character or past the text does not decode.
-    #[test]
-    fn a_chunk_off_its_character_boundaries_does_not_decode() {
-        let chunk = |offset: u32, format: (u32, u32)| {
-            serde_json::json!({
-                "unit": "Line",
-                "text": "a\u{4E2D}b",
-                "start": 7,
-                "offset": offset,
-                "formats": [{
-                    "start": format.0,
-                    "end": format.1,
-                    "attributes": {},
-                }],
-            })
-        };
-        let decoded = |value| serde_json::from_value::<TextChunk>(value).map(|chunk| chunk.offset);
-        assert_eq!(decoded(chunk(4, (1, 5))).ok(), Some(4));
-        assert_eq!(
-            decoded(chunk(2, (0, 1))).map_err(|error| error.to_string()),
-            Err("offset 2 is not a character boundary of a text of 5 bytes".to_owned())
-        );
-        assert!(decoded(chunk(6, (0, 1))).is_err());
-        assert_eq!(
-            decoded(chunk(0, (1, 3))).map_err(|error| error.to_string()),
-            Err("span 1..3 is not on character boundaries of a text of 5 bytes".to_owned())
-        );
-        assert!(decoded(chunk(0, (4, 1))).is_err());
     }
 }
