@@ -40,7 +40,7 @@ Every standing ruling of Dickson's the work can reach, quoted. At least:
 
 ## Build and test policy
 
-Where it builds; which end-to-end scenarios it runs, if any, and whether it holds the desktop, under [the landing guide](main-session.md)'s "The desktop"; and which of these it runs when the change is complete: `cargo xtask check` and `cargo xtask selfcheck` for every build, `cargo xtask ownership --update-baseline`, with a `# reason` line for a new handle, when it adds or removes shared state. It runs `cargo xtask ci` and pushes only when the brief says so.
+Where it builds; which end-to-end scenarios it runs, if any, and whether it holds the desktop, under [the landing guide](main-session.md)'s "The desktop"; and which of these it runs when the change is complete: `cargo xtask check` and `cargo xtask selfcheck` for every build, `cargo xtask ownership --update-baseline`, with a `# reason` line for a new handle, when it adds or removes shared state. The builder answers the checklist `cargo xtask selfcheck` prints at its end (`CHECKLIST` in `xtask/src/selfcheck.rs`) in its report's evidence. It runs `cargo xtask ci` and pushes only when the brief says so.
 
 ## Commits and cleanup
 

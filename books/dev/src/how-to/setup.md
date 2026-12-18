@@ -161,7 +161,10 @@ file names, a figure no test or experiment holds, and a citation of a
 crate the roadmap's "Replaced and removed" list deletes. An exact hit is
 fixed; a prompt is fixed or answered in the builder's report. A moved
 line counts as added, so moving a file asks its mover to fix what the
-patterns find in it. It builds nothing beyond
+patterns find in it. Every run ends with the builder's checklist, the
+faults no pattern can find, which the builder answers in its report's
+evidence and which never fails the command; the list is `CHECKLIST` in
+[`xtask/src/selfcheck.rs`](https://github.com/Neurrone/verbatim/blob/main/xtask/src/selfcheck.rs). It builds nothing beyond
 xtask and takes a few seconds.
 
 ### What cargo xtask ci runs

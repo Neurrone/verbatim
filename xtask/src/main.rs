@@ -65,8 +65,9 @@
 //! `xtask/src/flaky.rs`.
 //!
 //! `selfcheck` is the builder's self-check over the same change: the
-//! patterns the rules name that no Clippy lint catches, and merge-conflict
-//! markers in every tracked file. See `xtask/src/selfcheck.rs`.
+//! patterns the rules name that no Clippy lint catches, merge-conflict
+//! markers in every tracked file, and the builder's checklist to answer.
+//! See `xtask/src/selfcheck.rs`.
 //!
 //! `faults` builds and runs the fault tests (`books/dev/src/reference/testing.md`, and
 //! `books/dev/src/reference/crates/verbatim-faults.md`, "Failure paths"): clippy
@@ -339,7 +340,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  selfcheck  the builder's self-check over the same change as check: exact hits (merge-conflict markers in any tracked file, catch-all error arms, missing backticked paths, dated amendment notes, arrows in prose) fail it; prompts are printed to fix or answer (cargo xtask selfcheck [--base <commit>]; xtask/src/selfcheck.rs)"
+        "  selfcheck  the builder's self-check over the same change as check: exact hits (merge-conflict markers in any tracked file, catch-all error arms, missing backticked paths, dated amendment notes, arrows in prose) fail it; prompts are printed to fix or answer; then the builder's checklist to answer in the report (cargo xtask selfcheck [--base <commit>]; xtask/src/selfcheck.rs)"
     );
     #[cfg(windows)]
     eprintln!(

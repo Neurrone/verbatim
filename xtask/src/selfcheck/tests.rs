@@ -382,3 +382,27 @@ fn the_roadmaps_list_names_only_crates_that_exist() {
         );
     }
 }
+
+/// The checklist is printed after the hits and the count, every item of
+/// it, whether there are hits or not.
+#[test]
+fn the_checklist_is_printed_after_the_hits() {
+    let hit = Hit {
+        file: "a.rs".to_owned(),
+        line: 1,
+        pattern: Pattern::Arrow,
+        detail: "->".to_owned(),
+    };
+    for hits in [vec![], vec![hit]] {
+        let text = output(&hits, 0.0);
+        let count = text.find("xtask selfcheck: ").expect("the count");
+        assert!(
+            hits.iter()
+                .all(|hit| text.find(&hit.to_string()).is_some_and(|at| at < count))
+        );
+        for item in CHECKLIST {
+            let at = text.find(item).expect("each item is printed");
+            assert!(at > count, "{item} after the count");
+        }
+    }
+}

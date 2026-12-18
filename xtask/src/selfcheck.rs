@@ -1,7 +1,8 @@
 //! `cargo xtask selfcheck`: the builder's self-check, run over a branch's
-//! change before it is handed back (`docs/roadmap/skeleton.md`, "The
-//! builder's self-check"). It finds the patterns the rules name that no
-//! Clippy lint catches.
+//! change before it is handed back (`books/dev/src/how-to/setup.md`). It
+//! finds the patterns the rules name that no Clippy lint catches, and ends
+//! with the builder's checklist ([`CHECKLIST`]): the faults no pattern can
+//! find, which the builder answers in its report's evidence.
 //!
 //! The change is `cargo xtask check`'s: every file that differs from the
 //! merge base with `origin/main` (or with the commit `--base` names),
@@ -16,6 +17,8 @@
 //! exact hit is a pattern matched by its definition and fails the command;
 //! a prompt is a candidate only a reader can judge, which the builder fixes
 //! or answers in the report, and which never fails it (Claude, 2026-12-07).
+//! The checklist is printed after the hits and the count on every run, and
+//! never fails the command either.
 //!
 //! The exact patterns:
 //!
@@ -115,6 +118,18 @@ use rust::{
     LineFacts, Within, comment_prose, denied_lints, lint_attributes, rust_line, snapshot_line,
     speech_calls,
 };
+
+/// The builder's checklist, printed at the end of every run: the classes of
+/// fault that reached review repeatedly on 2026-12-18 and that no pattern
+/// can find. The builder answers each in its report's evidence. This list
+/// is the one place they are written; documents link here.
+pub const CHECKLIST: &[&str] = &[
+    "Every claim a changed document or comment makes is checked against the code it describes.",
+    "Each doc comment sits on the item it describes.",
+    "Every new handoff between components (a value given to another thread, process or owner) is covered by a test that fails if its line is deleted.",
+    "Every field of a pinned or serialized type is named in its pin.",
+    "Each test named in a brief or a document can run and pass on the code as it is.",
+];
 
 /// The roadmap file holding the list of what the rewrite deletes.
 const ROADMAP: &str = "docs/roadmap/skeleton.md";
@@ -341,19 +356,36 @@ pub fn run(rest: &[String]) -> ExitCode {
         }
     };
     let exact = hits.iter().filter(|hit| hit.pattern.exact()).count();
-    for hit in &hits {
-        println!("{hit}");
-    }
-    println!(
-        "xtask selfcheck: {exact} exact hits, which fail it, and {} prompts, each a candidate to fix or answer in the report rather than a verdict; took {:.1} s",
-        hits.len() - exact,
-        started.elapsed().as_secs_f64()
-    );
+    print!("{}", output(&hits, started.elapsed().as_secs_f64()));
     if exact == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// What a run prints: each hit, the count of exact hits and prompts with
+/// the run's `seconds`, and then the builder's checklist.
+fn output(hits: &[Hit], seconds: f64) -> String {
+    use fmt::Write as _;
+    let exact = hits.iter().filter(|hit| hit.pattern.exact()).count();
+    let mut text = String::new();
+    for hit in hits {
+        let _ = writeln!(text, "{hit}");
+    }
+    let _ = writeln!(
+        text,
+        "xtask selfcheck: {exact} exact hits, which fail it, and {} prompts, each a candidate to fix or answer in the report rather than a verdict; took {seconds:.1} s",
+        hits.len() - exact,
+    );
+    let _ = writeln!(
+        text,
+        "The builder's checklist, which no pattern can find: answer each in the report's evidence."
+    );
+    for item in CHECKLIST {
+        let _ = writeln!(text, "- {item}");
+    }
+    text
 }
 
 /// Every hit of the change since HEAD's merge base with `base`, and every
