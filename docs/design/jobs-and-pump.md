@@ -575,9 +575,9 @@ The caret wait is measured on the rewrite alone and judged against the costing a
 5. **Processor time per key** of Core and the outpost, from the same traces.
 6. **Core's wake latency on its 10 ms sleeps:** each sleep's due against the step that took it, from the caret waits' own sleeps, the passes from the fourth.
 
-Measured so far (2026-12-18, main at 79b7784cc): no caret wait runs live yet. The hook holds a caret key only under a view Core publishes, and the rewrite's Core publishes none (the hook view of the protocol's change 5, [the skeleton](../roadmap/skeleton.md)): every key the hook saw in the runs read no view and passed, so each caret key reached Notepad before its starting read was answered, and the caret job ended at `send_caret_key` with `GaveUp(Key(KeySent))`, before its first pass. Figures 2 to 6 wait for the hook view.
+Measured so far (2026-12-18, main at 79b7784cc): no caret wait runs live yet. The hook holds a caret key only under a view Core publishes, and the rewrite's Core publishes none (the hook view of the protocol's change 5, [the skeleton](../roadmap/skeleton.md)): every key the hook saw in the runs read no view and passed, so each caret key reached Notepad before its starting read was answered, and the caret job ended at `send_caret_key` with `GaveUp(Key(KeySent))`, before its first pass. Figure 1 taken from passes, and figures 2 to 6, wait for the hook view.
 
-The round trip was measured on the same path instead, from each caret key's starting read: a real request to Notepad's outpost whose worker makes one UI Automation remote program call, reading the caret and its line. Over 20 runs, 1,147 requests:
+Until then the round trip is measured on the same path, from each caret key's starting read: a real request to Notepad's outpost whose worker makes one UI Automation remote program call, reading the caret and its line. Over 20 runs, 1,147 requests:
 
 | Part | Min | P50 | P95 | P99 | Max |
 |---|---|---|---|---|---|

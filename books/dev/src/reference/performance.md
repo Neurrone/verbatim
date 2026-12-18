@@ -690,7 +690,7 @@ whose "Costs" gives the wake-ups and the poll's period).
 - The wait for the key's effect is NVDA's, a pass of Core's at a time,
   each one request to the outpost, and a key that moves nothing pays
   every pass to its bound. Its costing and its measured figures, the
-  round trip per pass among them, are in the jobs and pump design's "The
+  pipe's round trip among them, are in the jobs and pump design's "The
   measurements"
   (https://github.com/Neurrone/verbatim/blob/main/docs/design/jobs-and-pump.md).
 - The confirmation of an MSAA focus behind a caret key, one request for

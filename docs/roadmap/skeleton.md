@@ -125,7 +125,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] `AsOf<Owner, T>` for a fact one record owns and other code keeps (`machinery/as_of.rs`). Built: 79e8b9c45.
 - [x] Out-of-turn input as NVDA: a key's cut, say-all's stop, Shift's pause, a desktop switch ending a caret wait. Built: 5d5fee098, 4efc37a53 and 4aa7ddbb2.
 - [ ] Live focus spoken ([its design](../design/live-focus.md)). Built: kept facts, NVDA's pump, waits and startup, focus speech (79e8b9c45, e128177b7, 4efc37a53, 4aa7ddbb2, 3ae575e8e).
- - [ ] The caret wait's measurements in Notepad, then in the text box once classic edit is built ([jobs and pump](../design/jobs-and-pump.md), "The measurements"). The pipe's round trip is measured on the starting read; the rest wait for change 5's hook view, without which no caret key is held and no pass runs.
+ - [ ] The caret wait's measurements in Notepad, then in the text box once classic edit is built ([jobs and pump](../design/jobs-and-pump.md), "The measurements"). The pipe's round trip is measured on the starting read; its figure from passes and the rest wait for change 5's hook view, without which no caret key is held and no pass runs.
 - [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the windowless Chromium rule, which needs a design, and the Windows Forms combo box.
 - [x] The foreground record, NVDA's foreground object (`nvda/source/eventHandler.py:402`). Built: `machinery/foreground.rs`, 3ae575e8e.
 - [x] The last queued focus, NVDA's `lastQueuedFocusObject` (`nvda/source/eventHandler.py:173`). Built: `machinery/queue/last_focus.rs`, e128177b7.
