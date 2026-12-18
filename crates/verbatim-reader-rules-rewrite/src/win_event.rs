@@ -473,18 +473,36 @@ const _: () = {
 
 /// The reads NVDA's `WinEvent` callback makes, each one call that sends no
 /// application a message, and the desktop switch's input desktop, which
-/// NVDA's pump reads (`IAccessibleHandler/__init__.py` 786 to 813). Each
-/// is a [`Missed`] for a replayed read the recording lacks, which stops the
-/// filter.
+/// NVDA's pump reads (`IAccessibleHandler/__init__.py` 786 to 813).
 pub trait HookReads {
     /// `IsWindow`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] for a replayed read the recording lacks, which stops the
+    /// filter.
     fn is_window(&mut self, window: WindowHandle) -> Read<bool>;
     /// `GetDesktopWindow`, none for none.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] for a replayed read the recording lacks, which stops the
+    /// filter.
     fn desktop(&mut self) -> Read<Option<WindowHandle>>;
     /// The window's class, empty for none.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] for a replayed read the recording lacks, which stops the
+    /// filter.
     fn class(&mut self, window: WindowHandle) -> Read<String>;
     /// Whether the input desktop can be opened: the user's, not a secure
     /// one.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] for a replayed read the recording lacks, which stops the
+    /// filter.
     fn input_desktop_opens(&mut self) -> Read<bool>;
 }
 
