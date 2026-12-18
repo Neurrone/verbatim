@@ -152,9 +152,12 @@ impl Copies {
 /// [`std::convert::Infallible`]: no live code holds one, and a variant that
 /// holds one is never reached live. Code passes it on, by `?` or `From`,
 /// into a miss variant of its own result that its caller handles, never a
-/// default that looks valid.
+/// default that looks valid. The type cannot stop a handler that takes
+/// every error alike (`Err(_)`, `Missed { .. }`) from dropping one: the
+/// scenario replay's source lists each miss as it is made, so the scenario
+/// fails whatever its taker does.
 ///
-/// The acknowledgement that dropped it for a default does not compile: by
+/// The old acknowledgement that dropped it for a default does not compile: by
 /// the workspace's denied warnings, since the name now binds a variable,
 ///
 /// ```compile_fail

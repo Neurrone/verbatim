@@ -6,10 +6,10 @@
 //! `Recorded<Live>`, `Replayed` and a scripted API.
 //!
 //! A replayed call the recording does not answer is a miss, which the
-//! replay's source lists and which fails the scenario. Here it answers as a
-//! failed call ([`CallError::Failed`]), so the replay runs on; a read with
-//! no failure answers the "none" its read gives, each named where it is
-//! taken.
+//! replay's source lists and which fails the scenario. Here it is passed
+//! on: a call's as [`CallError::Missed`], and a read with no failure of its
+//! own as the error of its [`Read`], never as a value the application
+//! could have given.
 
 mod edit;
 mod msaa;

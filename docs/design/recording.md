@@ -438,9 +438,9 @@ For CI, by the current code. Core, the listener and the outposts, and the extens
 - Speech: `speaker.rs` answers Core's speech effects with the recorded lengths (section 5.5); the speech side and the mixer are not re-run (above).
 - Time: a reducer's clock reads are answered by the replay's own clock, which world inputs and recorded call durations advance.
 
-It never stops early but for a panic, which stops it as today and leaves each later step `not judged`. A call the recording does not answer is a miss: it is answered as a failed read, the raw failure a gone element gives, so the replay runs on and shows what else the change does, and it is listed. A key decided otherwise, a deed done otherwise and a gap are listed the same way, and the replay goes on with what the recording holds; after a gap, a `take` of a stamp lost in it delivers nothing, and is listed.
+It never stops early but for a panic, which stops it as today and leaves each later step `not judged`, and a miss in a read of Core's shell, which stops the replayed Core there, since its next step would be taken on a read it does not have. A call the recording does not answer is a miss: it is listed as it is made and answered as `Missed`, which a reader passes on as `CallError::Missed`, never taken for an application's answer, so the readers run on and show what else the change does. A key decided otherwise, a deed done otherwise and a gap are listed the same way, and the replay goes on with what the recording holds; after a gap, a `take` of a stamp lost in it delivers nothing, and is listed.
 
-What it reports: each step's speech beside the recorded speech, and judged against the snapshot and `nvda.txt` as today; every miss; and departures from the recorded order, counted and listed. CI's verdict fails the scenario on any miss and any difference from the recorded speech, with the command that records it again; departures from the recorded order alone fail nothing. The failed-read answer exists only so that the replay can run on: a scenario with a miss never passes.
+What it reports: each step's speech beside the recorded speech, and judged against the snapshot and `nvda.txt` as today; every miss; and departures from the recorded order, counted and listed. CI's verdict fails the scenario on any miss and any difference from the recorded speech, with the command that records it again; departures from the recorded order alone fail nothing. Since each miss is listed as it is made, a scenario with a miss never passes, whatever the code that took it did next.
 
 ### 4.3 The whole-run checks over it
 
@@ -452,7 +452,7 @@ What it reports: each step's speech beside the recorded speech, and judged again
 
 ### 5.1 The rule
 
-The test replay answers a call by the recorded call of the same process, the same kind, the same arguments (objects named by recording id), the same epoch and the same maker: for a call in a job, the recorded job (the `take` its thread last wrote) that the replayed job was matched to (section 4.2); for a call outside a job, its thread's role (the hook thread's filter, a callback thread, the registration thread, a shell's thread). Of several, the k-th call so keyed in the replay takes the k-th recorded. Reason: one kind is made by several makers, `foreground window` by the hook's filter (legacy:crates/verbatim-ia2/src/hook.rs 1041) and by the workers (`crates/verbatim-live/src/reader/platform.rs` 1313), and two workers' jobs in one epoch would otherwise swap answers with no miss. A call in a job that matched no recorded job takes, by the same rule, the calls of the recorded jobs at its epoch that no matched job has used, so a regrouped batch still replays, and its job is listed as a departure. A call past the recorded count, or with none, is a miss, never a silent default: the test replay answers it as a failed read only to run on, lists it, and fails the scenario (section 4.2).
+The test replay answers a call by the recorded call of the same process, the same kind, the same arguments (objects named by recording id), the same epoch and the same maker: for a call in a job, the recorded job (the `take` its thread last wrote) that the replayed job was matched to (section 4.2); for a call outside a job, its thread's role (the hook thread's filter, a callback thread, the registration thread, a shell's thread). Of several, the k-th call so keyed in the replay takes the k-th recorded. Reason: one kind is made by several makers, `foreground window` by the hook's filter (legacy:crates/verbatim-ia2/src/hook.rs 1041) and by the workers (`crates/verbatim-live/src/reader/platform.rs` 1313), and two workers' jobs in one epoch would otherwise swap answers with no miss. A call in a job that matched no recorded job takes, by the same rule, the calls of the recorded jobs at its epoch that no matched job has used, so a regrouped batch still replays, and its job is listed as a departure. A call past the recorded count, or with none, is a miss, never a silent default: the test replay lists it, answers it as `Missed`, and fails the scenario (section 4.2).
 
 The epoch is per process: the number of world inputs that had arrived at it when the call's job was given, or when a call outside a job was made, counted in the order of the process's own log. In a reader these are its `callback` lines, each written at arrival before the hook's filter or the builders decide anything, so a change to which events they drop does not move any epoch. In Core's process they are its `key` lines, its `device` lines, and the `send` lines of the items that come from outside Verbatim's reducers: a child's exit (`Item::Exited`), a control request (`Item::Control`), a stop the guardian set (`Item::Stop`) and the menu's Exit (`Item::Quit`). Every process has one, so Core's shell's calls are matched the same way. In the replay, world inputs are released at their place in the log (section 4.2), so the same build counts the same epoch at each job and call; counted at arrival rather than from the inputs the root has taken, an epoch does not move when a change filters events otherwise. Reason: the application can have changed only by something that reached Verbatim from outside, and a call is never answered across such an arrival.
 
@@ -462,12 +462,12 @@ Keys passed to an application are not counted in a reader's epoch: a reader lear
 
 | Divergence | In the exact replay | In the test replay |
 | --- | --- | --- |
-| A call with no recorded answer at its epoch | departure | miss: answered as a failed read, listed, fails the scenario |
+| A call with no recorded answer at its epoch | departure | miss: listed, answered as `Missed`, fails the scenario |
 | A recorded call the replay never makes | departure | nothing |
 | A reducer's output differs from the recorded one | departure | judged by speech only |
 | A hand-off taken in another order | departure | listed |
 | A callback the current code registered for with no recorded registration | departure | miss: listed, fails the scenario |
-| A program built with other bytes or imports than the recorded one at its epoch | departure | miss: answered as a failed read, listed, fails the scenario |
+| A program built with other bytes or imports than the recorded one at its epoch | departure | miss: listed, answered as `Missed`, its steps run by calls, fails the scenario |
 | A line lost in a `gap`, or a `take` of a stamp lost there | the process's replay stops at the gap | listed, and the replay goes on with what the recording holds; fails the scenario |
 | A log whose `end` is `unknown` | nothing | nothing |
 | A key decided otherwise | departure | miss: listed, fails the scenario |
@@ -1476,7 +1476,7 @@ Lifecycle states added: the run's `Running` and `Ended`, or `Panicked` at a step
 
 | Type | Invalid value it can hold | Why a type cannot remove it |
 | --- | --- | --- |
-| A call's answer, `Recorded(raw)` or `Miss(kind)` | a miss answered as a gone element's failure, which the code under test takes as real | The code must run on to show what else a change does (section 4.2). The one function that answers a miss lists it, so none is answered unlisted, and a scenario with a miss never passes. |
+| A call's answer, `Recorded(raw)` or `Miss(kind)` | a miss dropped by a handler that takes every failure alike (`or_none`) | `Missed`'s private field keeps any code but `Replayed` from making one, and `CallError::Missed` keeps a rule that names its failures from taking it as the application's; a handler that names none takes it as any failure. The one function that answers a miss lists it, so none is answered unlisted, and a scenario with a miss never passes. |
 | A hand-off's delivery, `Matched { take }` or `Unmatched` | none | |
 | An epoch | a count of another process's arrivals | none: each `World` counts its own, and a call reaches only its own process's `World` |
 | A registration's recorded id | the id of a registration the replay has removed | none: the removal drops it |
@@ -1878,7 +1878,7 @@ No work moves between threads or processes: the code moves between crates, and e
 | A remote program fails | its typed kind with its code; `Platform` decides the plain-calls path and the step's `CallError` |
 | A process cannot be opened | its open's code; `run_state` gives `Refused` for access denied, ended for an id that opens no process, and `Failed(code)` otherwise |
 | `Live::start` fails | the process's start failure, as now, logged and exited before any thread |
-| The replay meets a call the log lacks | a miss, listed; the call answers `CallError::Failed`, so the replay runs on |
+| The replay meets a call the log lacks | a miss, listed; the call answers `Missed`, which a reader passes on as `CallError::Missed` and which stops a replayed Core |
 | A line does not parse into the call types | the load fails, naming the line |
 
 #### Test tools
