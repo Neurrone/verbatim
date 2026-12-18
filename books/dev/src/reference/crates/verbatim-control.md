@@ -65,8 +65,8 @@ version changed.
   trace, three moments, its wait behind earlier speech and its stages, and
   nothing of what was said. A
   `LatencyStageKind` with a count of asks or calls carries it, and gives the
-  label and count that Core's log line shows too; `Tenths` shows a length of
-  time as both do.
+  label and count that Core's log line shows too; both show a length of
+  time with `verbatim-model`'s `Tenths`.
 - **Keys.** No request injects a gesture into the keyboard hook's thread, so
   that the thread takes only keys
   (`books/dev/src/explanation/design/ownership.md`): a client presses a

@@ -16,7 +16,7 @@ A batch is the changes that land together, such as one extension's commands or a
 3. A significant bug is one a user could notice, or a fact that is out of date, held twice, or decided by a process that cannot see it. In a change that needed a design it stops the work: find in the builder's transcript what led to it, and make the change to the code, its types, its tests or this process that prevents its kind before fixing it.
 4. The other findings are fixed and the whole change is swept for each bug's class.
 5. The agent that made the last fixes runs `cargo xtask ci` once, rebases onto `origin/main` and pushes with `git push origin HEAD:main`; there are no pull requests unless asked.
-6. The main session reads GitHub's finished run before the next push. A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario with a known outside cause is fixed, deleted, or listed with the phase that removes it; local-only is the last resort.
+6. The main session reads GitHub's finished run before the next push. The next build may start while that run goes on, once local `cargo xtask ci` has passed (Dickson, 2026-12-18). A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario with a known outside cause is fixed, deleted, or listed with the phase that removes it; local-only is the last resort.
 7. The main session runs `cargo xtask clean-targets`. When a scenario was added, removed or changed length, `cargo xtask e2e-durations` is run on the finished GitHub run and its table committed.
 
 ## Local end-to-end runs

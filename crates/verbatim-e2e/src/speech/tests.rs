@@ -500,8 +500,8 @@ fn latency_rows_measure_from_the_event() {
         vec![LatencyRow {
             step: None,
             text: "first".to_owned(),
-            event_to_queue_ms: Ok(5),
-            event_to_audio_ms: Some(Ok(50)),
+            event_to_queue_us: Ok(5_000),
+            event_to_audio_us: Some(Ok(50_000)),
         }]
     );
 }
@@ -564,11 +564,11 @@ fn a_latency_row_tells_stamps_out_of_order() {
         [LatencyRow {
             step: None,
             text: "first".to_owned(),
-            event_to_queue_ms: Err(Backwards {
+            event_to_queue_us: Err(Backwards {
                 earlier: Time(1_000_000),
                 later: Time(999_990),
             }),
-            event_to_audio_ms: Some(Ok(50)),
+            event_to_audio_us: Some(Ok(50_000)),
         }]
     );
 }
@@ -592,8 +592,8 @@ fn the_speech_up_to_the_connections_end_is_taken() {
         vec![LatencyRow {
             step: None,
             text: "last".to_owned(),
-            event_to_queue_ms: Ok(5),
-            event_to_audio_ms: Some(Ok(50)),
+            event_to_queue_us: Ok(5_000),
+            event_to_audio_us: Some(Ok(50_000)),
         }]
     );
 }

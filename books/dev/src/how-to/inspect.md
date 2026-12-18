@@ -70,8 +70,8 @@ The subcommands:
   turn has no line here, and the log says why.
 - `watch-speech` subscribes to speech and prints up to three lines per
   utterance, each labelled with its utterance id: one when it is queued
-  (with its text, its trace id, and the delta since the triggering
-  event), one when its first frame plays, and one when it ends, saying
+  (with its text, its trace id, and the milliseconds, to a tenth, since
+  the triggering event), one when its first frame plays, and one when it ends, saying
   whether it completed, was cancelled, or failed. An utterance cancelled
   before it played gets no audio-started line, only its ending.
 - `watch` subscribes to both on one connection and interleaves them in

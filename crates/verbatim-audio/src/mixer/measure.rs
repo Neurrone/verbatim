@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
-use verbatim_model::{Origin, TraceId, UtteranceId};
+use verbatim_model::{Origin, Tenths, TraceId, UtteranceId};
 
 use super::builder::audio_loop;
 use super::run::Pass;
@@ -126,10 +126,15 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
     let p99 = times[times.len() * 99 / 100];
     let worst = times[times.len() - 1];
     println!(
-        "audio pass at its worst, {PASSES} passes: median {median:?}, p99 {p99:?}, maximum {worst:?}"
+        "audio pass at its worst, {PASSES} passes: median {} ms, p99 {} ms, maximum {} ms",
+        Tenths::of(median),
+        Tenths::of(p99),
+        Tenths::of(worst)
     );
     assert!(
         worst <= BUDGET,
-        "the audio pass took {worst:?} at its slowest, past the {BUDGET:?} budget"
+        "the audio pass took {} ms at its slowest, past the {} ms budget",
+        Tenths::of(worst),
+        Tenths::of(BUDGET)
     );
 }

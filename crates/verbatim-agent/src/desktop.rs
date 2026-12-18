@@ -517,7 +517,7 @@ impl SwitchSteps {
             set_foreground = ?self.set_foreground,
             accepted,
             in_front,
-            total = ?started.elapsed(),
+            total_ms = %verbatim_model::Tenths::of(started.elapsed()),
             "bring forward steps"
         );
     }

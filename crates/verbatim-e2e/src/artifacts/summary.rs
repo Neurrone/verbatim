@@ -6,6 +6,8 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use verbatim_model::Tenths;
+
 use crate::speech::{AfterEvent, LatencyRow, micros_backwards};
 
 /// File name [`ScenarioSummary::write`] writes, inside [`scenario_dir`](super::scenario_dir).
@@ -32,12 +34,13 @@ pub struct ScenarioSummary {
     /// How many of those utterances started to play, the run's last one
     /// included.
     pub latency_reached_audio: Option<usize>,
-    /// The worst event-to-queue latency (milliseconds) across those
-    /// utterances, or `None` when there were none. This is the
-    /// deterministic pipeline latency — event observed to speech queued —
-    /// independent of the synthesizer.
-    pub max_event_to_queue_ms: Option<u64>,
-    /// The worst event-to-audio latency (milliseconds) across those
+    /// The worst event-to-queue latency (microseconds, shown as
+    /// milliseconds to a tenth) across those utterances, or `None` when
+    /// there were none. This is the deterministic pipeline latency — event
+    /// observed to speech queued — independent of the synthesizer.
+    pub max_event_to_queue_us: Option<u64>,
+    /// The worst event-to-audio latency (microseconds, shown as
+    /// milliseconds to a tenth) across those
     /// utterances that played, or `None` when none did. An utterance's time
     /// to audio includes the time it waited while the speech queued before
     /// it played, so an utterance behind others in one step has a far
@@ -45,7 +48,7 @@ pub struct ScenarioSummary {
     /// this is close to the pipeline latency; under a real synth it
     /// includes synthesis and that waiting, and is the looser end-to-end
     /// smoke number.
-    pub max_event_to_audio_ms: Option<u64>,
+    pub max_event_to_audio_us: Option<u64>,
     /// How many of those utterances were stamped as queued or played before
     /// their event, a defect of Verbatim's: such a time is in neither
     /// maximum.
@@ -95,12 +98,13 @@ impl std::fmt::Display for OutpostCrash {
 }
 
 /// The latency report, `latency.csv`: one line per utterance that carries
-/// the time of the event behind it, with the step it answered.
+/// the time of the event behind it, with the step it answered, each time
+/// in milliseconds to a tenth.
 pub(crate) fn latency_csv(rows: &[LatencyRow]) -> String {
     let quote = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
     let time = |after: AfterEvent| match after {
-        Ok(ms) => ms.to_string(),
-        Err(stamps) => format!("out of order by {} us", micros_backwards(stamps)),
+        Ok(us) => Tenths(us).to_string(),
+        Err(stamps) => format!("out of order by {} ms", Tenths(micros_backwards(stamps))),
     };
     let mut csv = String::from("step,utterance,event_to_queue_ms,event_to_audio_ms\n");
     for row in rows {
@@ -109,8 +113,8 @@ pub(crate) fn latency_csv(rows: &[LatencyRow]) -> String {
             "{},{},{},{}",
             quote(row.step.as_deref().unwrap_or("")),
             quote(&row.text),
-            time(row.event_to_queue_ms),
-            row.event_to_audio_ms.map_or_else(String::new, time)
+            time(row.event_to_queue_us),
+            row.event_to_audio_us.map_or_else(String::new, time)
         );
     }
     csv
@@ -127,24 +131,24 @@ impl ScenarioSummary {
             latency_records: latency.map(<[LatencyRow]>::len),
             latency_reached_audio: latency.map(|rows| {
                 rows.iter()
-                    .filter(|row| row.event_to_audio_ms.is_some())
+                    .filter(|row| row.event_to_audio_us.is_some())
                     .count()
             }),
-            max_event_to_queue_ms: latency.and_then(|rows| {
+            max_event_to_queue_us: latency.and_then(|rows| {
                 rows.iter()
-                    .filter_map(|row| row.event_to_queue_ms.ok())
+                    .filter_map(|row| row.event_to_queue_us.ok())
                     .max()
             }),
-            max_event_to_audio_ms: latency.and_then(|rows| {
+            max_event_to_audio_us: latency.and_then(|rows| {
                 rows.iter()
-                    .filter_map(|row| row.event_to_audio_ms?.ok())
+                    .filter_map(|row| row.event_to_audio_us?.ok())
                     .max()
             }),
             latency_out_of_order: latency.map(|rows| {
                 rows.iter()
                     .filter(|row| {
-                        row.event_to_queue_ms.is_err()
-                            || row.event_to_audio_ms.is_some_and(|audio| audio.is_err())
+                        row.event_to_queue_us.is_err()
+                            || row.event_to_audio_us.is_some_and(|audio| audio.is_err())
                     })
                     .count()
             }),
@@ -182,12 +186,12 @@ impl ScenarioSummary {
         let _ = writeln!(
             text,
             "max_event_to_queue_ms: {}",
-            format_optional_u64(self.max_event_to_queue_ms)
+            format_optional_tenths(self.max_event_to_queue_us)
         );
         let _ = writeln!(
             text,
             "max_event_to_audio_ms: {}",
-            format_optional_u64(self.max_event_to_audio_ms)
+            format_optional_tenths(self.max_event_to_audio_us)
         );
         let _ = writeln!(
             text,
@@ -216,8 +220,9 @@ fn format_optional_count(value: Option<usize>) -> String {
     value.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
 }
 
-fn format_optional_u64(value: Option<u64>) -> String {
-    value.map_or_else(|| "unknown".to_owned(), |ms| ms.to_string())
+/// Microseconds as milliseconds to a tenth, or `unknown`.
+fn format_optional_tenths(value: Option<u64>) -> String {
+    value.map_or_else(|| "unknown".to_owned(), |us| Tenths(us).to_string())
 }
 
 #[cfg(test)]
@@ -280,43 +285,51 @@ mod tests {
 
     fn sample_records() -> Vec<LatencyRow> {
         vec![
-            latency_row(Some(10)),
-            latency_row(Some(20)),
+            latency_row(Some(10_000)),
+            latency_row(Some(20_000)),
             latency_row(None),
         ]
     }
 
-    fn latency_row(event_to_audio_ms: Option<u64>) -> LatencyRow {
+    fn latency_row(event_to_audio_us: Option<u64>) -> LatencyRow {
         LatencyRow {
             step: None,
             text: "OK button".to_owned(),
-            event_to_queue_ms: Ok(5),
-            event_to_audio_ms: event_to_audio_ms.map(Ok),
+            event_to_queue_us: Ok(5_040),
+            event_to_audio_us: event_to_audio_us.map(Ok),
         }
     }
 
     /// A time out of order is said in the report and counted in the
-    /// summary, and is in no maximum.
+    /// summary, and is in no maximum; every time reads as milliseconds to a
+    /// tenth, though the rows hold microseconds.
     #[test]
     fn a_time_out_of_order_is_reported_as_one() {
         let row = LatencyRow {
             step: Some("keys enter".to_owned()),
-            event_to_queue_ms: Err(Backwards {
-                earlier: Time(1_010),
+            event_to_queue_us: Err(Backwards {
+                earlier: Time(2_250),
                 later: Time(1_000),
             }),
-            ..latency_row(Some(20))
+            ..latency_row(Some(20_460))
         };
         let rows = [row, latency_row(None)];
         assert_eq!(
             latency_csv(&rows),
             "step,utterance,event_to_queue_ms,event_to_audio_ms\n\
-             \"keys enter\",\"OK button\",out of order by 10 us,20\n\
-             \"\",\"OK button\",5,\n"
+             \"keys enter\",\"OK button\",out of order by 1.3 ms,20.5\n\
+             \"\",\"OK button\",5.0,\n"
         );
         let summary = ScenarioSummary::new("scenario", true, Some(&rows));
         assert_eq!(summary.latency_out_of_order, Some(1));
-        assert_eq!(summary.max_event_to_queue_ms, Some(5));
-        assert_eq!(summary.max_event_to_audio_ms, Some(20));
+        assert_eq!(summary.max_event_to_queue_us, Some(5_040));
+        assert_eq!(summary.max_event_to_audio_us, Some(20_460));
+        let dir = TempFolder::new("e2e-artifacts-latency-maxima");
+        summary.write(&dir).expect("writes the summary");
+        let text = fs::read_to_string(dir.join(SUMMARY_FILE_NAME)).expect("reads the file");
+        assert!(
+            text.contains("max_event_to_queue_ms: 5.0\nmax_event_to_audio_ms: 20.5\n"),
+            "{text}"
+        );
     }
 }

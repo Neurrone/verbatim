@@ -461,7 +461,7 @@ losing any of them fails the run:
   event's time (the startup speech and the desktop's announcement carry
   none): `latency_records` utterances, `latency_reached_audio` of them
   played, and the worst event to queue and event to audio, in
-  milliseconds, with how many had a time out of order
+  milliseconds to a tenth, with how many had a time out of order
   (`latency_out_of_order`), which a maximum leaves out. They count
   utterances, not traces, and an utterance's
   event to audio includes the time it waited behind the speech queued
@@ -470,7 +470,7 @@ losing any of them fails the run:
   run's speech after its failing step.
 - `latency.csv`: each utterance's step, text, and event-to-queue and
   event-to-audio times, or by how much a time is out of order, when
-  Verbatim stamped it before its event.
+  Verbatim stamped it before its event, each in milliseconds to a tenth.
 - `timeline.txt`: the interleaved timeline of inputs and speech, whole.
 - `foreground.txt`: what held the foreground before setup and after
   teardown, so a failure can be read against the desktop it started from.

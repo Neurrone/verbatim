@@ -45,9 +45,9 @@ use verbatim_control::client::{Client, ok_or_error};
 use verbatim_control::protocol::{DumpedNode, EventPlace, FieldRead};
 use verbatim_control::protocol::{
     Frame, LatencyRecord, LatencyStage, OutpostState, OutpostStatus, ReplyPayload, Request,
-    StatusInfo, Tenths,
+    StatusInfo,
 };
-use verbatim_model::Role;
+use verbatim_model::{Role, Tenths};
 use verbatim_protocol::peer::{Backwards, ProcessKey, ServedBy, Time};
 
 /// Developer inspection CLI over Verbatim's control plane.
@@ -311,7 +311,7 @@ fn speech_line(frame: &Frame) -> Option<String> {
             queued_at,
         } => {
             let delta = event_observed_at.map_or_else(String::new, |observed| {
-                format!(" ({} ms after event)", delta_ms(*queued_at, observed))
+                format!(" ({} ms after event)", delta_tenths(*queued_at, observed))
             });
             Some(format!(
                 "{utterance} (trace {trace_id}) queued {}{delta}: {text}",
@@ -391,12 +391,6 @@ fn latency_lines(record: &LatencyRecord) -> Vec<String> {
         .iter()
         .map(|stage| format!("  {}", stage_line(stage)));
     std::iter::once(moments).chain(stages).collect()
-}
-
-/// The whole milliseconds from `earlier` to `later`, signed.
-fn delta_ms(later: Time, earlier: Time) -> String {
-    let (sign, us) = delta(later, earlier);
-    format!("{sign}{}", us / 1_000)
 }
 
 /// The milliseconds from `earlier` to `later`, to a tenth as the log's
@@ -632,8 +626,8 @@ mod tests {
         );
     }
 
-    /// A queued utterance prints its time from its event in milliseconds,
-    /// though the frame's times are in microseconds.
+    /// A queued utterance prints its time from its event in milliseconds to
+    /// a tenth, though the frame's times are in microseconds.
     #[test]
     fn a_queued_utterance_prints_its_milliseconds_after_its_event() {
         let line = speech_line(&Frame::Speech {
@@ -644,8 +638,8 @@ mod tests {
             queued_at: Time(1_005_900),
         })
         .expect("a speech line");
-        assert!(line.ends_with(" (+5 ms after event): OK"), "{line}");
-        assert_eq!(delta_ms(Time(1_000), Time(4_000)), "-3");
+        assert!(line.ends_with(" (+5.9 ms after event): OK"), "{line}");
+        assert_eq!(delta_tenths(Time(1_000), Time(4_000)), "-3.0");
     }
 
     /// A failed read prints apart from an empty one.

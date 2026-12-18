@@ -183,8 +183,8 @@ struct Timing {
     audio_started_at: Option<Time>,
 }
 
-/// How long after an utterance's event something came, in whole
-/// milliseconds, or the two stamps when they are out of order.
+/// How long after an utterance's event something came, in microseconds,
+/// or the two stamps when they are out of order.
 pub type AfterEvent = Result<u64, Backwards>;
 
 /// One row of the latency report: an utterance, the step it answered, and
@@ -198,9 +198,9 @@ pub struct LatencyRow {
     /// The utterance's text.
     pub text: String,
     /// From the event to the utterance being queued.
-    pub event_to_queue_ms: AfterEvent,
+    pub event_to_queue_us: AfterEvent,
     /// From the event to its audio starting; `None` when it never played.
-    pub event_to_audio_ms: Option<AfterEvent>,
+    pub event_to_audio_us: Option<AfterEvent>,
 }
 
 /// A frame, and when the reader thread read it, on the harness's clock.
@@ -684,10 +684,8 @@ impl SpeechCollector {
                     step: happened(timing.arrived, observed, timing.queued_at)
                         .and_then(|at| self.timeline.step_at(at)),
                     text: timing.text.clone(),
-                    event_to_queue_ms: millis_between(observed, timing.queued_at),
-                    event_to_audio_ms: timing
-                        .audio_started_at
-                        .map(|audio| millis_between(observed, audio)),
+                    event_to_queue_us: timing.queued_at.since(observed),
+                    event_to_audio_us: timing.audio_started_at.map(|audio| audio.since(observed)),
                 })
             })
             .collect()
@@ -707,11 +705,6 @@ impl Drop for SpeechCollector {
             let _ = reader.join();
         }
     }
-}
-
-/// The whole milliseconds from the event `observed` to `later`.
-fn millis_between(observed: Time, later: Time) -> AfterEvent {
-    later.since(observed).map(|us| us / 1_000)
 }
 
 /// When the event `observed` happened on the harness's clock, its utterance

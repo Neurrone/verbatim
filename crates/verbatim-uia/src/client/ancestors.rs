@@ -1,7 +1,7 @@
 //! An element's ancestors, read together and walked until one stops the walk.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::NodeSnapshot;
+use verbatim_model::{NodeSnapshot, Tenths};
 
 use super::Uia;
 use verbatim_windows_calls::failure::{Call, CallError};
@@ -179,7 +179,7 @@ impl Uia {
                 Category::Uia,
                 hops,
                 ending,
-                elapsed_us = started.elapsed().as_micros(),
+                elapsed_ms = %Tenths::of(started.elapsed()),
                 "UIA ancestor walk"
             );
         };
@@ -187,7 +187,7 @@ impl Uia {
             log::handled!(
                 Category::Uia,
                 hops,
-                elapsed_us = started.elapsed().as_micros(),
+                elapsed_ms = %Tenths::of(started.elapsed()),
                 "UIA ancestor walk ran out of time"
             );
         };
@@ -238,7 +238,7 @@ impl Uia {
                         Category::Uia,
                         hops,
                         ?hop,
-                        elapsed_us = started.elapsed().as_micros(),
+                        elapsed_ms = %Tenths::of(started.elapsed()),
                         "UIA ancestor walk ended at a failed step below the root"
                     );
                     let onward =

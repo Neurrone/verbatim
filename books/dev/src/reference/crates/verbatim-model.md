@@ -225,6 +225,14 @@ exit codes: `CoreEnd`, each deliberate end with its fixed code,
 Core's own end, the guardian's, a crash's `NTSTATUS`, or an unknown or
 unread code.
 
+## Lengths of time shown
+
+`Tenths` shows a length of time in microseconds, or a measured `Duration`
+through `Tenths::of`, as milliseconds to the nearest tenth: every length
+of time a person reads, from Core's latency log line and
+`verbatim-inspect` to the end-to-end reports, is shown this way, while data
+keeps its microseconds.
+
 ## One answer per request
 
 `responder`:

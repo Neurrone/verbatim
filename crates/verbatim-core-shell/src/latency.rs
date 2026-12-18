@@ -20,12 +20,12 @@ use std::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use verbatim_control::plane::LatencyReader;
-use verbatim_control::protocol::{LatencyRecord, LatencyStage, LatencyStageKind as Kind, Tenths};
+use verbatim_control::protocol::{LatencyRecord, LatencyStage, LatencyStageKind as Kind};
 use verbatim_core_rewrite::Path;
 use verbatim_input_windows::{LastKey, SeenKey};
 use verbatim_live::core_shell::door::run::Unplaced;
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{Tenths, TraceId, UtteranceId};
 use verbatim_protocol::cause::{Began, Check};
 use verbatim_protocol::peer::{Backwards, Time};
 use verbatim_speech::SynthTiming;

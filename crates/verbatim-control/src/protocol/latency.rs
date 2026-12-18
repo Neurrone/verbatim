@@ -1,7 +1,5 @@
 //! A trace's latency, stage by stage: its first utterance's.
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::Time;
@@ -189,43 +187,5 @@ impl LatencyStageKind {
             | Self::MixerAndDevice
             | Self::DeviceClock => None,
         }
-    }
-}
-
-/// Microseconds shown as milliseconds to the nearest tenth, rounded half
-/// up, exactly and with no cap, as the latency log line and
-/// `verbatim-inspect latency` both show a length of time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tenths(pub u64);
-
-impl fmt::Display for Tenths {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // At most a hundredth of the clock's range and one more, so the sum
-        // is exact.
-        let tenths = (self.0 / 100).saturating_add(u64::from(self.0 % 100 >= 50));
-        write!(formatter, "{}.{}", tenths / 10, tenths % 10)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Tenths;
-
-    /// The times shown are exact tenths, rounded half up, with no cap.
-    #[test]
-    fn milliseconds_are_shown_to_the_nearest_tenth() {
-        let shown = [0, 49, 50, 149, 150, 9_950, u64::MAX].map(|us| Tenths(us).to_string());
-        assert_eq!(
-            shown,
-            [
-                "0.0",
-                "0.0",
-                "0.1",
-                "0.1",
-                "0.2",
-                "10.0",
-                "18446744073709551.6"
-            ]
-        );
     }
 }

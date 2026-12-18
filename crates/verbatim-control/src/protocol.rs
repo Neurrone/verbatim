@@ -20,7 +20,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
 pub use event::EventPlace;
-pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind, Tenths};
+pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
     AncestryEntry, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry,

@@ -45,6 +45,7 @@ mod shell;
 mod speech;
 pub mod steps;
 pub mod stroke;
+mod tenths;
 mod terminal;
 mod text;
 mod trace;
@@ -70,6 +71,7 @@ pub use speech::{
     SpeechMark, SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId,
     UtteranceSegment, UtteranceSource,
 };
+pub use tenths::Tenths;
 pub use terminal::{TerminalColourRun, TerminalText, screen_rows};
 pub use text::{
     BulletStyle, CaretKey, CaretMotion, Compared, EditSelection, FormatAttribute, FormatRun,
