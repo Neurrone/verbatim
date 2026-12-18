@@ -173,6 +173,6 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert!(found[0].contains("builds crates/b"));
         assert!(found[1].contains("lists crates/c"));
-        assert!(mismatches(&built, &built).is_empty());
+        assert_eq!(mismatches(&built, &built), Vec::<String>::new());
     }
 }
