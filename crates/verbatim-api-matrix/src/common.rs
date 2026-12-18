@@ -6,6 +6,7 @@
 mod mock;
 mod reached;
 mod reader;
+mod text_box;
 mod walks;
 mod worker;
 
@@ -42,6 +43,7 @@ use verbatim_win32::threads::{MayBlock, Mta};
 pub use mock::MockApp;
 pub use reached::{Child, Reached};
 pub use reader::{Api, Reader};
+pub use text_box::TextBox;
 pub use walks::{
     Nodes, Way, above, ancestors, ancestry, below, controller_for, element, path, path_name,
     paused, walked,

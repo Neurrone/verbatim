@@ -382,6 +382,9 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
             return true;
         }
         Command::CloseThreadWindow(window) => close_thread_window(window),
+        Command::EditText(text) => crate::edit::find(hwnd)
+            .ok_or_else(|| "the window hosts no edit control".to_owned())
+            .map(|edit| crate::edit::set_text(edit, &text)),
         Command::Unrecognized(line) => Err(format!("unrecognized command: {line}")),
         Command::Tree(command) => match context.backend {
             Backend::Uia => uia::apply_command(&context.tree, hwnd, command),

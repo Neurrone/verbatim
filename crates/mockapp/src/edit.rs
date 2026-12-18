@@ -7,14 +7,45 @@
 //!
 //! Line breaks in the fixture's text become the control's carriage return
 //! and line feed pairs.
+//!
+//! Each edit control is subclassed ([`holding_proc`]) so that the `hold`
+//! command also holds the next message a client sends it from another
+//! thread, inside its window procedure, printing `held <message>`, as a
+//! hung application holds a reader's message.
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::Controls::EM_SETSEL;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Controls::{
+    EM_GETLINECOUNT, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, EM_LINELENGTH, EM_SETSEL,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, ES_AUTOVSCROLL, ES_MULTILINE, FindWindowExW, HMENU, SendMessageW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_GETTEXTLENGTH, WS_CHILD, WS_VISIBLE, WS_VSCROLL,
+    CallWindowProcW, CreateWindowExW, ES_AUTOVSCROLL, ES_MULTILINE, FindWindowExW, GWLP_WNDPROC,
+    HMENU, InSendMessage, SendMessageW, SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_GETOBJECT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_SETTEXT, WNDPROC, WS_CHILD, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows::core::{PCWSTR, w};
+
+/// The messages a held message is announced by, by number; any other is
+/// announced by its number.
+const NAMED: [(u32, &str); 8] = [
+    (EM_GETSEL, "EM_GETSEL"),
+    (EM_LINEFROMCHAR, "EM_LINEFROMCHAR"),
+    (EM_LINEINDEX, "EM_LINEINDEX"),
+    (EM_LINELENGTH, "EM_LINELENGTH"),
+    (EM_GETLINECOUNT, "EM_GETLINECOUNT"),
+    (WM_GETTEXT, "WM_GETTEXT"),
+    (WM_GETTEXTLENGTH, "WM_GETTEXTLENGTH"),
+    (WM_GETOBJECT, "WM_GETOBJECT"),
+];
+
+thread_local! {
+    /// Each edit control's own window procedure, by window, which
+    /// [`holding_proc`] passes every message on to.
+    static ORIGINAL: RefCell<HashMap<isize, isize>> = RefCell::new(HashMap::new());
+}
 
 /// The edit control's window class.
 const EDIT_CLASS: PCWSTR = w!("EDIT");
@@ -86,7 +117,7 @@ pub(crate) fn create(parent: HWND, text: &[u16], kind: &EditKind) -> windows::co
     // SAFETY: `EDIT` is a system class; `contents` is a live, NUL-terminated
     // buffer for the duration of the call; `parent` is the host window,
     // created on this thread.
-    unsafe {
+    let edit = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             EDIT_CLASS,
@@ -101,7 +132,47 @@ pub(crate) fn create(parent: HWND, text: &[u16], kind: &EditKind) -> windows::co
             None,
             None,
         )
+    }?;
+    // SAFETY: `edit` is this thread's own control, and `holding_proc`
+    // passes every message on to the procedure it replaces, which is
+    // stored before any message can reach it, on this thread.
+    let original =
+        unsafe { SetWindowLongPtrW(edit, GWLP_WNDPROC, holding_proc as *const () as isize) };
+    ORIGINAL.with_borrow_mut(|known| known.insert(edit.0 as isize, original));
+    Ok(edit)
+}
+
+/// An edit control's window procedure: holds the message a client sends it
+/// from another thread when the `hold` command armed a hold, inside the
+/// window procedure, as a hung application holds it, then passes every
+/// message on to the control's own procedure.
+///
+/// # Safety
+///
+/// Installed only as an edit control's window procedure by [`create`].
+unsafe extern "system" fn holding_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: reads whether this thread is answering a message another
+    // thread sent.
+    let from_another = unsafe { InSendMessage() }.as_bool();
+    if from_another && crate::hits::take_hold() {
+        let name = NAMED.iter().find(|(number, _)| *number == msg).map_or_else(
+            || format!("message {msg:#x}"),
+            |(_, name)| (*name).to_owned(),
+        );
+        crate::hits::held(&name);
     }
+    let original = ORIGINAL.with_borrow(|known| known.get(&(hwnd.0 as isize)).copied());
+    let original = original.expect("an edit control's own procedure, stored as it was replaced");
+    // SAFETY: `original` is the control's own procedure, as
+    // `SetWindowLongPtrW` gave it.
+    let procedure = unsafe { std::mem::transmute::<isize, WNDPROC>(original) };
+    // SAFETY: passes the message on to the procedure this one replaced.
+    unsafe { CallWindowProcW(procedure, hwnd, msg, wparam, lparam) }
 }
 
 /// Creates a static text control holding `label` inside `parent`, which
@@ -156,6 +227,22 @@ pub(crate) fn length(edit: HWND) -> Result<usize, String> {
     // thread's own control.
     let length = unsafe { SendMessageW(edit, WM_GETTEXTLENGTH, None, None) }.0;
     usize::try_from(length).map_err(|_| format!("the edit control answered a length of {length}"))
+}
+
+/// Replaces the edit control's text with `text`, exactly
+/// (`WM_SETTEXT`), on the thread that owns it.
+pub(crate) fn set_text(edit: HWND, text: &str) {
+    let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `units` is NUL-terminated and outlives the call; `edit` is
+    // this thread's own control.
+    unsafe {
+        SendMessageW(
+            edit,
+            WM_SETTEXT,
+            None,
+            Some(LPARAM(units.as_ptr() as isize)),
+        );
+    }
 }
 
 /// Selects from `start` to `end` in the edit control (`EM_SETSEL`), on the

@@ -11,7 +11,7 @@ The scripted provider of the real-API matrix ([verbatim-api-matrix](verbatim-api
 One JSON object per node, the root being the window itself (`fixture.rs` holds the parser and the role and state name tables). The matrix's fixtures use:
 
 - `id`, `role` (a `Role` in snake case), `name`, `value`, `states` (`State`s in snake case), `description` and `children`.
-- `text`: on UIA the node serves the text pattern over it (`uia::text`); on MSAA, which has no text interface, mockapp makes a real multi-line Win32 edit control holding the first such text (`edit`).
+- `text`: on UIA the node serves the text pattern over it (`uia::text`); on MSAA, which has no text interface, mockapp makes a real multi-line Win32 edit control holding the first such text (`edit`), the classic one, or Common Controls version 6's with `edit_version_6`. Each edit control is subclassed so that `hold` also holds the next message a client sends it from another thread (`InSendMessage`), inside its window procedure, as a hung application holds a reader's message.
 - `controller_for`: the `id` of the node its `ControllerFor` property names (UIA).
 - `control`: `false` leaves the node out of UIA's control view.
 - `nested`: how many groups stand between the node and its parent, for a tree deeper than JSON nests.
@@ -28,7 +28,7 @@ The parser accepts the provider's other fields, such as the detail properties, a
 - `tree`: the scripted tree, a flat arena shared behind a mutex by the providers and the commands; index 0 is the root.
 - `uia` and `uia::text`: the UIA provider, a COM object per node, the root alone a fragment root, with small pattern objects (toggle, expand and collapse, value, selection, invoke and text), since UIA's cache requests ask for the pattern before trusting a cached value.
 - `msaa`: the MSAA provider, every node a full `IAccessible` addressed by the client object (the root) or a positive object id (`index + 1`). It never answers UIA's root object id, so the window is read through MSAA.
-- `hits`: where every provider call starts, so `slow` delays it and `hold` holds it, printing `held <method>`; and the registrations `--count-registrations` counts, read with `WM_APP + 4` (`wParam` the event id) and waited for with `await-advised`. The tests compile this file into their own module, so the message number cannot drift.
+- `hits`: where every provider call starts, so `slow` delays it and `hold` holds it, printing `held <method>`, or, through `edit`'s window procedure, the edit control's next message from a client, printing its name; and the registrations `--count-registrations` counts, read with `WM_APP + 4` (`wParam` the event id) and waited for with `await-advised`. The tests compile this file into their own module, so the message number cannot drift.
 
 ## The tests
 

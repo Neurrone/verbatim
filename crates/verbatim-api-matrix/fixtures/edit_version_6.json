@@ -1,0 +1,15 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "notes",
+      "role": "editable_text",
+      "name": "Notes",
+      "states": ["focusable", "focused"],
+      "text": "alpha line\nbeta line\n",
+      "edit_version_6": true
+    }
+  ]
+}

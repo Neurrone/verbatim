@@ -71,6 +71,13 @@ impl MockApp {
         Self::start_as(Api::Msaa, "group_box.json", true)
     }
 
+    /// The same over an edit control of Common Controls version 6
+    /// (`fixtures/edit_version_6.json`), as a Windows Forms text box is,
+    /// holding the matrix's fixture's text.
+    pub fn start_edit_version_6() -> Self {
+        Self::start_over(Api::Msaa, "edit_version_6.json")
+    }
+
     fn start_over(api: Api, fixture: &str) -> Self {
         Self::start_as(api, fixture, false)
     }
@@ -248,14 +255,5 @@ impl Drop for Running {
 /// holds one: the profile's folder, where `cargo build -p mockapp` builds
 /// it.
 fn mockapp_exe() -> PathBuf {
-    let test = std::env::current_exe().expect("the test's own path");
-    test.ancestors()
-        .map(|folder| folder.join("mockapp.exe"))
-        .find(|exe| exe.is_file())
-        .unwrap_or_else(|| {
-            panic!(
-                "no mockapp.exe above {}: run `cargo build -p mockapp` first",
-                test.display()
-            )
-        })
+    super::text_box::beside_the_test("mockapp.exe", "cargo build -p mockapp")
 }

@@ -5,7 +5,7 @@
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`, `thread-window`,
-//! `close-thread-window <hwnd>`, `hold`, `release`,
+//! `close-thread-window <hwnd>`, `edit-text <JSON string>`, `hold`, `release`,
 //! `await-advised <event id> <count>`, and `quit`.
 //! Parsing runs on a dedicated thread (reading stdin blocks, and the window
 //! thread must keep pumping its message loop); the commands the window
@@ -80,11 +80,17 @@ pub(crate) enum Command {
     /// by its decimal handle, to close, as its close button does, which
     /// destroys it on its own thread, and acknowledges once it is gone.
     CloseThreadWindow(isize),
-    /// `hold`: the next provider call, whichever client makes it, prints
-    /// `held <method>` on stdout as it begins and then waits until
-    /// `release`, so a test knows a call is in progress and decides when it
-    /// finishes. Applied on the window thread, so the calls before it are
-    /// not held.
+    /// `edit-text <JSON string>`: replaces the edit control's text with
+    /// the string, exactly, by `WM_SETTEXT`, raising no event, so that a
+    /// bare line feed stays one; written as a JSON string so its line
+    /// breaks are escapes on the one line. MSAA-only.
+    EditText(String),
+    /// `hold`: the next provider call, whichever client makes it, or the
+    /// next message a client sends the edit control, whichever comes
+    /// first, prints `held <method>` (`held EM_GETSEL` for a message) on
+    /// stdout as it begins and then waits until `release`, so a test knows
+    /// a call is in progress and decides when it finishes. Applied on the
+    /// window thread, so the calls before it are not held.
     Hold,
     /// `quit`.
     Quit,
@@ -237,6 +243,7 @@ fn command(line: &str) -> Option<Line> {
                 "answer-acc-role" => Command::AnswerAccRole(property_answer(rest)?),
                 "thread-window" if rest.is_empty() => Command::ThreadWindow,
                 "close-thread-window" => Command::CloseThreadWindow(rest.parse().ok()?),
+                "edit-text" => Command::EditText(serde_json::from_str(rest).ok()?),
                 _ => return None,
             };
             Some(Line::Window(command))
@@ -402,6 +409,11 @@ mod tests {
             Some(Command::CloseThreadWindow(1234))
         );
         assert_eq!(window("close-thread-window"), None);
+        assert_eq!(
+            window(r#"edit-text "First\nThis""#),
+            Some(Command::EditText("First\nThis".to_owned()))
+        );
+        assert_eq!(window("edit-text First"), None);
         assert_eq!(window("hold"), Some(Command::Hold));
         assert_eq!(window("quit"), Some(Command::Quit));
     }

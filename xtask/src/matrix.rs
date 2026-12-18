@@ -15,9 +15,11 @@
 //!   parent's folder for `lib.rs` and `mod.rs`. A module written inline,
 //!   `mod <name> { ... }`, is refused, as its tests are not read.
 //! - Each test in the matrix crate is in a module a cell names, under one
-//!   of that row kind's outcomes. A test is `#[test]` alone on its line,
-//!   with any other attributes on their own lines, and then `fn <name>(`;
-//!   any other `#[test]` is refused rather than missed.
+//!   of that row kind's outcomes, but for a module named `facts`, whose
+//!   tests pin how Windows answers the single calls its column's cells
+//!   rest on, named by what they pin. A test is `#[test]` alone on its
+//!   line, with any other attributes on their own lines, and then
+//!   `fn <name>(`; any other `#[test]` is refused rather than missed.
 //! - Each `live:` line names a heading of
 //!   `books/dev/src/reference/uia-bugs.md`.
 //! - The contract suite's check: each kind of step the outposts' emitter
@@ -140,6 +142,12 @@ fn declared(line: &str) -> Option<(&str, bool)> {
     }
     rest.ends_with('{')
         .then(|| (rest.trim_end_matches('{').trim(), true))
+}
+
+/// Whether the module at `path` is a column's `facts`, whose tests no cell
+/// names.
+fn is_facts(path: &str) -> bool {
+    path == "facts" || path.ends_with("::facts")
 }
 
 /// The text of each heading line of a Markdown document.
@@ -295,7 +303,7 @@ fn scan(
             path
         };
         let (held, unread) = tests(source);
-        for test in held {
+        for test in held.iter().filter(|_| !is_facts(path)) {
             let allowed = named.get(path);
             if !allowed.is_some_and(|outcomes| outcomes.contains(&test.as_str())) {
                 problems.push(format!(
@@ -428,6 +436,34 @@ mod tests {
                 &[]
             ),
             Vec::<String>::new()
+        );
+    }
+
+    /// A column's `facts` module holds tests no cell names, each named by
+    /// what it pins; one elsewhere is refused, and a `#[test]` the scan
+    /// cannot read is refused in either.
+    #[test]
+    fn a_facts_modules_tests_need_no_cell() {
+        let rows = read_rows("Name", "uia::read_name");
+        let facts = "#[test]\nfn a_line_break_is_on_the_line_it_ends() {}\n";
+        let held =
+            |path| with_step_read(&[("", ""), ("uia::read_name", READ_TESTS), (path, facts)]);
+        assert_eq!(
+            scan(&rows, &held("messages::facts"), &[], &[]),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            scan(&rows, &held("messages::notes"), &[], &[]),
+            vec![format!(
+                "{CRATE}: test `a_line_break_is_on_the_line_it_ends` in `messages::notes` is named by no cell of {FILE}"
+            )]
+        );
+        let unread = with_step_read(&[("messages::facts", "#[test] fn inline() {}\n")]);
+        assert_eq!(
+            scan(&rows[1..], &unread, &[], &[]),
+            vec![format!(
+                "{CRATE}: `messages::facts` line 1: a `#[test]` the scan cannot read; write it alone on its line, then `fn <name>(`"
+            )]
         );
     }
 

@@ -1,7 +1,8 @@
 //! Where every provider call starts: the `slow` command's delay is
 //! applied here, each call answered that much later ([`set_delay`]); and
-//! the `hold` command's hold: the next call announces itself as
-//! `held <method>` and waits until `release` ([`hold_next`], [`release`]).
+//! the `hold` command's hold: the next call, or the next message a client
+//! sends the edit control, announces itself as `held <method>` and waits
+//! until `release` ([`hold_next`], [`release`]).
 //!
 //! The registrations UIA reports to the fragment root
 //! (`IRawElementProviderAdviseEvents`) are counted here, per event, and
@@ -195,7 +196,7 @@ static DELAY_MS: AtomicU64 = AtomicU64::new(0);
 /// `held <method>` on stdout and waits until `release`, so a test knows a
 /// client's call is in progress and decides when it ends.
 pub(crate) fn hit(method: Method) {
-    if HOLD.swap(false, Ordering::Relaxed) {
+    if take_hold() {
         held(&format!("{method:?}"));
     }
     let delay = DELAY_MS.load(Ordering::Relaxed);
@@ -204,8 +205,15 @@ pub(crate) fn hit(method: Method) {
     }
 }
 
-/// Whether the next provider call is held ([`hold_next`]).
+/// Whether the next provider call, or the next message a client sends the
+/// edit control, is held ([`hold_next`]).
 static HOLD: AtomicBool = AtomicBool::new(false);
+
+/// Whether a hold is armed, which this disarms: the call or message that
+/// asks first is the one held.
+pub(crate) fn take_hold() -> bool {
+    HOLD.swap(false, Ordering::Relaxed)
+}
 
 /// Writes `line` to stdout, where `ready` went, and flushes it at once:
 /// an acknowledgement, or `held <method>`.
@@ -218,8 +226,9 @@ pub(crate) fn print_line(line: &str) {
 /// Whether a held call may go on, and the condition it waits on.
 static RELEASED: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 
-/// Holds the next provider call, whichever it is, until [`release`]: the
-/// `hold` command.
+/// Holds the next provider call, whichever it is, or the next message a
+/// client sends the edit control (`edit`), whichever comes first, until
+/// [`release`]: the `hold` command.
 pub(crate) fn hold_next() {
     *RELEASED
         .0
