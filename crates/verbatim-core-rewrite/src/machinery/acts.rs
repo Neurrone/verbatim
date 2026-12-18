@@ -14,6 +14,7 @@ use super::work::ShellWork;
 pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
     match effect {
         Effect::SendKeys(_) => Some(Act::SendHeldStroke),
+        Effect::ReleaseAtExit(_) => Some(Act::ReleaseAtExit),
         Effect::Press(_) => Some(Act::PressChord),
         Effect::Work(work) => of_work(work.work()),
         // A message to a reader runs in the batch; whether a window is hung
@@ -82,6 +83,7 @@ mod tests {
         let work = |work| Effect::Work(Work::new((number, TRACE), work, Time(0)));
         let effects = [
             Effect::SendKeys(Vec::new()),
+            Effect::ReleaseAtExit(Vec::new()),
             Effect::Press(Chord::new(Vec::new(), 0x41, 0x1E, false)),
             work(ShellWork::WriteClipboard(String::new())),
             work(ShellWork::Open(String::new())),

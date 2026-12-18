@@ -180,8 +180,12 @@ pub enum Effect {
     /// (`speech/manager.py` 565 to 580): their subject is no longer current.
     /// An id it no longer holds is ignored.
     DropStaleSpeech(Vec<UtteranceId>),
-    /// Send the program these keys.
+    /// Send the program these keys, in order, with one `SendInput`.
     SendKeys(Vec<SentTransition>),
+    /// Release each of these keys that Windows still has down, in order,
+    /// and send nothing else: at Core's exit, the keys whose last unsent
+    /// transition is a release.
+    ReleaseAtExit(Vec<Stroke>),
     /// Send the program this chord: its modifiers not down pressed first
     /// and released after, its key's press and its release.
     Press(Chord),

@@ -790,7 +790,7 @@ pub use machinery::links::{
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
     AskedRequest, Decision, Defect, Dump, Effect, InUse, Input, Leaving, NotKept, PlanFault,
-    QueueReport, Reducer, Severity, SpeechProgress, Unopened, WatchEnd,
+    QueueReport, Reducer, Severity, SpeechProgress, Spent, Unopened, WatchEnd,
 };
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};

@@ -26,6 +26,9 @@ acts! {
     /// Core's `SendInput` of a held stroke, from its unsent keys, with every
     /// transition deferred behind it.
     SendHeldStroke,
+    /// Core's `SendInput` at its exit of the releases of the keys its unsent
+    /// keys end with released that Windows still has down.
+    ReleaseAtExit,
     /// Core's `SendInput` of a chord a command emulates: its modifiers, its
     /// key's press and its release.
     PressChord,

@@ -943,6 +943,15 @@ act SendHeldStroke
   java: not applicable, a keystroke sent by SendInput, through no accessibility API
   office: not applicable, a keystroke sent by SendInput, through no accessibility API
 
+act ReleaseAtExit
+  uia: not applicable, a keystroke sent by SendInput, through no accessibility API
+  uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
+  msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
+  messages: planned skeleton
+  ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
+  java: not applicable, a keystroke sent by SendInput, through no accessibility API
+  office: not applicable, a keystroke sent by SendInput, through no accessibility API
+
 act PressChord
   uia: not applicable, a keystroke sent by SendInput, through no accessibility API
   uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API

@@ -70,6 +70,7 @@ impl Shell for Recording {
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
+            | Effect::ReleaseAtExit(_)
             | Effect::Press(_)
             | Effect::Check(_)
             | Effect::Work(..)
@@ -418,5 +419,121 @@ fn a_thread_is_shown_by_its_name() {
     assert_eq!(
         [named.is("speech"), named.is("core"), unnamed.is("speech")],
         [true, false, false]
+    );
+}
+
+/// A shell whose waits bring `wakes`, the first first, and that panics as
+/// it applies the error sound, as a defect in an effect's apply would.
+struct PanicsAtTheErrorSound {
+    wakes: std::collections::VecDeque<Input>,
+}
+
+impl Shell for PanicsAtTheErrorSound {
+    type Woken = Input;
+    type Exited = Infallible;
+
+    fn now(&mut self) -> Time {
+        Time(1_000)
+    }
+
+    fn due(&mut self) {}
+
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "the panic in an effect's apply is what the test makes"
+    )]
+    fn apply(&mut self, effect: Effect, _: &mut Vec<Input>) -> Result<(), Infallible> {
+        if let Effect::Play(verbatim_model::Earcon::Error, _) = effect {
+            panic!("the test's panic in an effect's apply");
+        }
+        Ok(())
+    }
+
+    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+        Taken::Inputs(vec![woken])
+    }
+}
+
+impl Waits for PanicsAtTheErrorSound {
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
+        let woken = self.wakes.pop_front();
+        woken
+            .map(|woken| vec![woken])
+            .ok_or_else(|| std::io::Error::other("the test's end"))
+    }
+}
+
+/// A panic in an effect's apply, with Down held by a job that waits and
+/// Control pressed and released behind it, hands Core's end the reducer
+/// with its unsent keys whole: Down's stroke, then Control's press and
+/// release, so Control is not left down (`docs/design/guardian.md`,
+/// section 2.2).
+#[test]
+fn a_panic_with_controls_release_deferred_sends_it() {
+    use verbatim_core_rewrite::commands::Resolved;
+    use verbatim_core_rewrite::{KeySpeech, Press, probe};
+    use verbatim_model::KeySeq;
+    use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
+    let stroke = |vk, sequence| Stroke {
+        vk,
+        scan_code: 0,
+        extended: false,
+        sequence,
+    };
+    let down = HeldStroke {
+        stroke: stroke(0x28, 1),
+        modifiers: Vec::new(),
+    };
+    let waits = probe::Job::new("waits", |mut cx| async move {
+        cx.sleep(std::time::Duration::from_secs(60)).await;
+        Ok(())
+    });
+    let press = Press::new(
+        KeySeq::new(1),
+        Some(down.clone()),
+        Time(1_000),
+        KeySpeech::Untouched,
+        false,
+    );
+    let control = |pressed, sequence| Input::Deferred {
+        stroke: stroke(0x11, sequence),
+        pressed,
+    };
+    let mut shell = PanicsAtTheErrorSound {
+        wakes: [
+            Input::Pressed(press, Resolved::Runs(waits.into())),
+            control(true, 2),
+            control(false, 3),
+            Input::ErrorLogged(None),
+        ]
+        .into(),
+    };
+    let reducer = Reducer::new(
+        Time(1_000),
+        &ReaderSettings::default(),
+        ProcessRun {
+            pid: Pid::of::<4>(),
+            created: 1,
+        },
+        NonZeroU32::MIN,
+    );
+    let (panicked, unsent) = serve_to_end(reducer, &mut shell, |ended, reducer| {
+        (
+            matches!(ended, Ended::Panicked(_)),
+            reducer.into_unsent_keys().0,
+        )
+    });
+    assert!(panicked, "the loop ended by the panic");
+    let control = |pressed, sequence| SentTransition::Deferred {
+        stroke: stroke(0x11, sequence),
+        pressed,
+    };
+    assert_eq!(
+        unsent,
+        [
+            SentTransition::Held(down),
+            control(true, 2),
+            control(false, 3)
+        ]
     );
 }

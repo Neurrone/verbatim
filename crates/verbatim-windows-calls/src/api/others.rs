@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
+use verbatim_model::stroke::{SentTransition, Stroke};
 
 use std::sync::Arc;
 
@@ -218,7 +219,33 @@ api! {
         /// written before the act, which may end the process, so the log
         /// names why it ended.
         Fault => fn fault(fault: P<TestFault>) -> P<()>;
+        /// Sends `keys`, in order, with one `SendInput`: a held stroke as
+        /// NVDA's gesture send sends it, each other transition as it is,
+        /// each input carrying its place among the hook's unsent keys.
+        SendKeys => fn send_keys(keys: P<Vec<SentTransition>>) -> P<Injected>;
+        /// Releases each of `strokes` that Windows still has down, in order,
+        /// with one `SendInput`, and sends nothing else: Core's exit.
+        ReleaseAtExit => fn release_at_exit(strokes: P<Vec<Stroke>>) -> P<Injected>;
     }
+}
+
+/// How many inputs a `SendInput` was given, and how many Windows took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Injected {
+    /// Windows took all of them, this many, 0 when there was none to send.
+    All(u32),
+    /// Windows took fewer: `taken` of `of`, with the Win32 error code
+    /// `GetLastError` then gave, 0 for none, as when the User Interface
+    /// Privilege Isolation blocked them.
+    Short {
+        /// How many Windows took.
+        taken: u32,
+        /// How many it was given.
+        of: u32,
+        /// `GetLastError`'s code.
+        code: i32,
+    },
 }
 
 /// How the set of a named event ended.

@@ -8,6 +8,8 @@
 //!   for a console window is its console host, not the client Windows names
 //!   as its owner.
 //! - [`integrity`]: a process's integrity level.
+//! - [`keyboard`]: whether a key is down, and keyboard inputs sent, for
+//!   Core's stroke sender.
 //! - [`process`]: whether a process runs, when it was created and its
 //!   executable.
 //! - [`held_locks`]: the debug-build check that no call into an
@@ -48,6 +50,7 @@ pub mod calls;
 pub mod duplication;
 pub mod held_locks;
 pub mod integrity;
+pub mod keyboard;
 pub mod machine;
 pub mod process;
 pub mod provider;

@@ -414,9 +414,9 @@ fn the_queue_report_names_the_listener_the_front_awaits() {
     );
 }
 
-/// At a quit, the unsent keys are released before the exit, in
-/// the same step: here a key held behind a job that waits on the shell's
-/// work.
+/// At a quit, the keys the unsent keys end with released are named for
+/// release where Windows still has them down, before the exit, in the same
+/// step: here a key held behind a job that waits on the shell's work.
 #[test]
 fn a_quit_releases_the_keys_held_before_it_exits() {
     let (mut rig, _work) = working();
@@ -432,7 +432,7 @@ fn a_quit_releases_the_keys_held_before_it_exits() {
         [
             "close gone",
             "close gone",
-            "keys up 1",
+            "release at exit 1",
             "stop all speech",
             "exit with the exit sound"
         ]

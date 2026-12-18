@@ -22,6 +22,7 @@
 
 mod children;
 mod devices;
+mod sending;
 mod start;
 mod to_core;
 
@@ -207,7 +208,13 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         );
         end_without_detach(CoreEnd::Defect.code());
     }
-    match crate::serve_to_end(reducer, &mut shell, end_core) {}
+    match crate::serve_to_end(reducer, &mut shell, |ended, reducer| {
+        end_core(
+            ended,
+            reducer,
+            &mut Acts::new(verbatim_live::core_shell::Shell, recorder),
+        )
+    }) {}
 }
 
 /// Waits on the guardian's two stop events on Windows' pool, each wait's
@@ -226,14 +233,14 @@ fn watch_stops(stops: Stops, inbox: &CoreInbox) -> std::io::Result<[ExitWait; 2]
 }
 
 /// Core's end (`docs/design/guardian.md`, section 2.2), on Core's thread,
-/// taking the reducer by value so no step can follow it, and ending the
-/// process with the reason's code, the reducer still held, so no live
-/// child's open pipe is dropped and logged as a stray.
-///
-/// Core's unsent keys would go out first; but no key is held or
-/// deferred until Core publishes a hook view, and Core's shell sends no key
-/// yet, both with live focus, so there are none here.
-fn end_core(ended: Ended, _held: Reducer) -> Infallible {
+/// taking the reducer by value so no step can follow it: its unsent keys
+/// sent, in order, with one `SendInput` through `acts`, none when a panic
+/// tore them; then the process ended with the reason's code, its records
+/// still held, so no live child's open pipe is dropped and logged as a
+/// stray. The keys go first, before the reason's lines, one of which
+/// finishes the log.
+fn end_core(ended: Ended, reducer: Reducer, acts: &mut Acts) -> Infallible {
+    let _held = sending::send_unsent(acts, reducer);
     end_without_detach(why_ended(ended).code())
 }
 
@@ -575,12 +582,13 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                     "today's speech takes no profile stack"
                 );
             }
-            // No key is held or deferred until Core publishes a hook view
-            // with live focus, and no command presses a chord yet.
-            Effect::SendKeys(_) | Effect::Press(_) => {
+            Effect::SendKeys(keys) => sending::send_keys(&mut self.acts, &keys),
+            Effect::ReleaseAtExit(strokes) => sending::release_at_exit(&mut self.acts, &strokes),
+            // No command presses a chord yet.
+            Effect::Press(_) => {
                 verbatim_log::defect!(
                     Category::Processes,
-                    "Core sent keys, which no key held or command makes yet"
+                    "Core pressed a chord, which no command does yet"
                 );
             }
             Effect::Work(work) => inline.push(Input::Worked(self.work(work))),
@@ -667,6 +675,7 @@ const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::DropStaleSpeech(_)
         | Effect::Profiles(_)
         | Effect::SendKeys(_)
+        | Effect::ReleaseAtExit(_)
         | Effect::Press(_)
         | Effect::AbandonWork(_) => None,
     }

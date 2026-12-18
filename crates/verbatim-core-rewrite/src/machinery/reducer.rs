@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use verbatim_model::stroke::SentTransition;
 use verbatim_model::{Earcon, Pid, ReaderSettings, TraceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
@@ -60,6 +61,14 @@ pub(crate) const PROBED_FOR: Duration = Duration::from_secs(6);
 /// How often the check is made, and how long a wait lasts before it is ended
 /// or frees its reader.
 pub(crate) const CHECK: Duration = Duration::from_millis(500);
+
+/// Core's records after its end took its unsent keys
+/// ([`Reducer::into_unsent_keys`]): held, never stepped, until the process
+/// ends.
+#[derive(Debug)]
+pub struct Spent {
+    _records: Reducer,
+}
 
 /// Core's reducer.
 pub struct Reducer {
@@ -182,7 +191,8 @@ impl Shared {
     }
 
     /// The exit rule, at the end of every step: once Core quits, the keys
-    /// Windows has down are released, then, unless Core is replaced,
+    /// whose last unsent transition is a release are released where Windows
+    /// still has them down, then, unless Core is replaced,
     /// speech is cut, and Core exits, once, with its farewell, as NVDA
     /// cancels speech and then plays its exit sound (`core.py` 1138 to
     /// 1145).
@@ -193,7 +203,7 @@ impl Shared {
         self.lifetime = Lifetime::Exiting;
         let released = self.core.keys.exit();
         if !released.is_empty() {
-            self.effects.push(Effect::SendKeys(released));
+            self.effects.push(Effect::ReleaseAtExit(released));
         }
         if leaving == Leaving::Quit {
             self.effects.push(Effect::StopAllSpeech);
@@ -336,6 +346,17 @@ impl Reducer {
     #[must_use]
     pub fn next_due(&self) -> Option<Wake> {
         self.core().timers.next()
+    }
+
+    /// Core's end (`docs/design/guardian.md`, section 2.2): its unsent keys,
+    /// every held stroke and deferred transition in order, none when a panic
+    /// inside a change of them tore them; and its records, held so that no
+    /// live child's open pipe is dropped before the process ends. It takes
+    /// the reducer, so no step can follow, and no second send.
+    #[must_use]
+    pub fn into_unsent_keys(self) -> (Vec<SentTransition>, Spent) {
+        let keys = self.shared.borrow_mut().core.keys.take_at_end();
+        (keys, Spent { _records: self })
     }
 
     /// Takes `input` at `now`, and runs what it lets run.

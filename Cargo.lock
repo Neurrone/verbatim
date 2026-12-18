@@ -2347,6 +2347,7 @@ dependencies = [
  "serde",
  "serde_json",
  "verbatim-ia2",
+ "verbatim-input",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",

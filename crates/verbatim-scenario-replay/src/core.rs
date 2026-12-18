@@ -131,8 +131,8 @@ struct Replaying {
     /// recording as its main thread held them.
     ignored: Ignored<ObjectId>,
     /// The harness's ready event, which Core sets at readiness, and its
-    /// shell's acts, each checked against Core's log where the shell makes
-    /// it.
+    /// shell's acts, its keys sent among them, each checked against Core's
+    /// log where the shell makes it.
     ready: (Option<Utf16>, Replayed<Turns>),
     /// The messages Core wrote to its children, each at its place, for
     /// the scheduler to deliver.
@@ -744,9 +744,14 @@ impl Shell for Replaying {
             Effect::AnswerAfterSpeech(answer) => answer.give(),
             Effect::Exit(..) => return Err(()),
             Effect::Log(_, decision) => self.decisions.push(decision),
-            Effect::SendKeys(_) | Effect::Press(_) => {
-                self.miss("Core sent keys, which no key held or command makes yet");
+            // As the shell sends them; a miss is the world's to list.
+            Effect::SendKeys(keys) => {
+                let _ = self.ready.1.send_keys(&keys);
             }
+            Effect::ReleaseAtExit(strokes) => {
+                let _ = self.ready.1.release_at_exit(&strokes);
+            }
+            Effect::Press(_) => self.miss("Core pressed a chord, which no command does yet"),
             // A sound, a gesture's line and an entry's start are no output the
             // replay compares, and a watched program's exit comes as recorded, as a child's
             // does.

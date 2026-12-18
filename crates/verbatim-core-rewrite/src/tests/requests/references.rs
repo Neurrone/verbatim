@@ -469,6 +469,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::StopAllSpeech
         | Effect::DropStaleSpeech(_)
         | Effect::SendKeys(_)
+        | Effect::ReleaseAtExit(_)
         | Effect::Press(_)
         | Effect::Check(_)
         | Effect::Work(..)

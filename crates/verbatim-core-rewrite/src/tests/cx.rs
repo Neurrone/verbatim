@@ -209,6 +209,7 @@ mod sim {
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
+            | Effect::ReleaseAtExit(_)
             | Effect::Press(_)
             | Effect::Check(_)
             | Effect::Work(..)

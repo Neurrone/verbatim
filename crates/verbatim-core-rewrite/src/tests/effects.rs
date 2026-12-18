@@ -90,6 +90,10 @@ impl Rig {
                 });
                 format!("keys {}", keys.collect::<Vec<_>>().join(", "))
             }
+            Effect::ReleaseAtExit(strokes) => {
+                let strokes = strokes.iter().map(|stroke| stroke.vk.to_string());
+                format!("release at exit {}", strokes.collect::<Vec<_>>().join(", "))
+            }
             Effect::Check(windows) => {
                 let checked = windows.iter().map(|(number, _)| *number);
                 self.checked.push(checked.collect());
@@ -346,6 +350,7 @@ impl Rig {
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
+            | Effect::ReleaseAtExit(_)
             | Effect::Press(_)
             | Effect::Check(_)
             | Effect::Work(..)

@@ -161,11 +161,28 @@ enum Place {
     Dropped(KeySeq),
 }
 
+/// The places of the unsent keys: whole, or taken out by a change that a
+/// panic unwound through, so torn and never sent (`docs/design/guardian.md`,
+/// section 2.2).
+#[derive(Debug)]
+enum Unsent {
+    /// The places, in order.
+    Whole(VecDeque<Place>),
+    /// Out in a change, or a change panicked with them out.
+    Taken,
+}
+
+impl Default for Unsent {
+    fn default() -> Self {
+        Self::Whole(VecDeque::new())
+    }
+}
+
 /// The keys yet to be sent, in order, and say-all's state carried from a
 /// modifier.
 #[derive(Debug, Default)]
 pub struct UnsentKeys {
-    places: VecDeque<Place>,
+    unsent: Unsent,
     carry: Carry,
     _not_send: NotSend,
 }
@@ -190,10 +207,37 @@ impl UnsentKeys {
         }
     }
 
+    /// The places, none once taken.
+    fn places(&self) -> impl Iterator<Item = &Place> {
+        let places = match &self.unsent {
+            Unsent::Whole(places) => Some(places),
+            Unsent::Taken => None,
+        };
+        places.into_iter().flatten()
+    }
+
+    /// Runs `change` on the places: the one way they are written. They are
+    /// taken out for it, leaving [`Unsent::Taken`], and put back when it
+    /// returns, so a panic inside it leaves them taken and a panic anywhere
+    /// else leaves them whole (Claude, 2026-12-18).
+    fn change<R>(&mut self, change: impl FnOnce(&mut VecDeque<Place>) -> R) -> R {
+        match std::mem::replace(&mut self.unsent, Unsent::Taken) {
+            Unsent::Whole(mut places) => {
+                let changed = change(&mut places);
+                self.unsent = Unsent::Whole(places);
+                changed
+            }
+            // Only a panic inside a change leaves them taken, and Core's
+            // thread steps nothing after it, so this is never reached; were
+            // it, the change would find no key, and they would stay taken.
+            Unsent::Taken => change(&mut VecDeque::new()),
+        }
+    }
+
     /// What became of the held key `key`, whose job has not ended.
     #[must_use]
     pub fn state(&self, key: KeySeq) -> KeyState {
-        let found = self.places.iter().find_map(|place| match place {
+        let found = self.places().find_map(|place| match place {
             Place::Held { key: held, .. } if *held == key => Some(KeyState::Held),
             Place::Dropped(dropped) if *dropped == key => Some(KeyState::Dropped),
             Place::Held { .. } | Place::Follows(_) | Place::Dropped(_) => None,
@@ -204,41 +248,49 @@ impl UnsentKeys {
 
     /// The hook held `key` back, to be sent at `release` at the latest.
     pub(super) fn hold(&mut self, key: KeySeq, stroke: HeldStroke, release: Due) {
-        self.places.push_back(Place::Held {
-            key,
-            stroke,
-            _release: release,
+        self.change(|places| {
+            places.push_back(Place::Held {
+                key,
+                stroke,
+                _release: release,
+            });
         });
     }
 
     /// The hook deferred a key behind a held one; what may go now.
     pub(super) fn defer(&mut self, stroke: Stroke, pressed: bool) -> Vec<SentTransition> {
-        let key = SentTransition::Deferred { stroke, pressed };
-        self.places.push_back(Place::Follows(key));
-        self.ready()
+        self.change(|places| {
+            places.push_back(Place::Follows(SentTransition::Deferred { stroke, pressed }));
+            ready(places)
+        })
     }
 
     /// The running job passes `key`, and with it every held key ahead, each
     /// a paused job's; what may go now, up to the next held key.
     pub(super) fn pass(&mut self, key: KeySeq) -> Vec<SentTransition> {
-        self.release(|held| held <= key);
-        self.ready()
+        self.change(|places| {
+            release(places, |held| held <= key);
+            ready(places)
+        })
     }
 
     /// Every held key ahead of the running job's `key`, each a paused job's,
     /// goes, so that what the job sends in its key's place follows them; what
     /// may go now, up to `key`.
     pub(super) fn ahead_of(&mut self, key: KeySeq) -> Vec<SentTransition> {
-        self.release(|held| held < key);
-        self.ready()
+        self.change(|places| {
+            release(places, |held| held < key);
+            ready(places)
+        })
     }
 
     /// The job of `key` ended, or its time ran out; what may go now.
     pub(super) fn let_go(&mut self, key: KeySeq) -> Vec<SentTransition> {
-        self.places
-            .retain(|place| !matches!(place, Place::Dropped(dropped) if *dropped == key));
-        self.release(|held| held == key);
-        self.ready()
+        self.change(|places| {
+            places.retain(|place| !matches!(place, Place::Dropped(dropped) if *dropped == key));
+            release(places, |held| held == key);
+            ready(places)
+        })
     }
 
     /// The running job consumes its held key `key`, which is never sent;
@@ -246,83 +298,117 @@ impl UnsentKeys {
     /// [`UnsentKeys::ready`].
     pub(super) fn consume(&mut self, key: KeySeq) -> KeyState {
         let state = self.state(key);
-        for place in &mut self.places {
-            if matches!(place, Place::Held { key: held, .. } if *held == key) {
-                *place = Place::Dropped(key);
+        self.change(|places| {
+            for place in places {
+                if matches!(place, Place::Held { key: held, .. } if *held == key) {
+                    *place = Place::Dropped(key);
+                }
             }
-        }
+        });
         state
-    }
-
-    /// Lets the held keys that `which` names be sent.
-    fn release(&mut self, which: impl Fn(KeySeq) -> bool) {
-        for place in &mut self.places {
-            if let Place::Held { key, stroke, .. } = place
-                && which(*key)
-            {
-                *place = Place::Follows(SentTransition::Held(stroke.clone()));
-            }
-        }
     }
 
     /// Drops every key not yet sent.
     pub(super) fn reset(&mut self) {
-        self.places.retain_mut(|place| {
-            if let Place::Held { key, .. } = place {
-                *place = Place::Dropped(*key);
-            }
-            matches!(place, Place::Dropped(_))
+        self.change(|places| {
+            places.retain_mut(|place| {
+                if let Place::Held { key, .. } = place {
+                    *place = Place::Dropped(*key);
+                }
+                matches!(place, Place::Dropped(_))
+            });
         });
     }
 
-    /// Exit: every unsent key is dropped, and what releases the keys Windows
-    /// still has down: each key whose last transition here is a release, in
-    /// the order of those releases. A held key counts as a release, since
-    /// sending it would send its press and its release, its own release having
-    /// been swallowed; a key whose last transition is a deferred press is down
-    /// under the user's finger; a character typed as Unicode leaves no key
-    /// down.
-    pub(super) fn exit(&mut self) -> Vec<SentTransition> {
-        let mut last: Vec<(Stroke, bool)> = Vec::new();
-        for place in std::mem::take(&mut self.places) {
-            let (stroke, pressed) = match place {
-                Place::Held { stroke, .. } | Place::Follows(SentTransition::Held(stroke)) => {
-                    (stroke.stroke, false)
+    /// Exit: every unsent key is dropped, and the keys to release if
+    /// Windows still has them down: each key whose last transition here is
+    /// a release, in the order of those releases. A held key counts as a
+    /// release, since sending it would send its press and its release, its
+    /// own release having been swallowed; a key whose last transition is a
+    /// deferred press is down under the user's finger; a character typed as
+    /// Unicode leaves no key down.
+    pub(super) fn exit(&mut self) -> Vec<Stroke> {
+        self.change(|places| {
+            let mut last: Vec<(Stroke, bool)> = Vec::new();
+            for place in std::mem::take(places) {
+                let (stroke, pressed) = match place {
+                    Place::Held { stroke, .. } | Place::Follows(SentTransition::Held(stroke)) => {
+                        (stroke.stroke, false)
+                    }
+                    Place::Follows(SentTransition::Deferred { stroke, pressed }) => {
+                        (stroke, pressed)
+                    }
+                    Place::Dropped(_) => continue,
+                };
+                if stroke.is_unicode() {
+                    continue;
                 }
-                Place::Follows(SentTransition::Deferred { stroke, pressed }) => (stroke, pressed),
-                Place::Dropped(_) => continue,
-            };
-            if stroke.is_unicode() {
-                continue;
+                // Moved to the end, so the releases go in the order of the last.
+                last.retain(|(earlier, _)| earlier.vk != stroke.vk);
+                last.push((stroke, pressed));
             }
-            // Moved to the end, so the releases go in the order of the last.
-            last.retain(|(earlier, _)| earlier.vk != stroke.vk);
-            last.push((stroke, pressed));
-        }
-        last.into_iter()
-            .filter(|&(_, pressed)| !pressed)
-            .map(|(stroke, _)| SentTransition::Deferred {
-                stroke,
-                pressed: false,
-            })
-            .collect()
+            last.into_iter()
+                .filter(|&(_, pressed)| !pressed)
+                .map(|(stroke, _)| stroke)
+                .collect()
+        })
     }
 
     /// Takes what no held key is ahead of: what may go now.
     pub(super) fn ready(&mut self) -> Vec<SentTransition> {
-        let mut sent = Vec::new();
-        let mut held = false;
-        for place in std::mem::take(&mut self.places) {
-            held |= matches!(place, Place::Held { .. });
-            match place {
-                Place::Follows(key) if !held => sent.push(key),
-                place @ (Place::Held { .. } | Place::Follows(_) | Place::Dropped(_)) => {
-                    self.places.push_back(place);
-                }
+        self.change(ready)
+    }
+
+    /// Core's end: every held stroke and deferred transition still unsent,
+    /// in order, when the keys are whole, and nothing when a panic tore
+    /// them; a dropped key gives nothing. They are taken, so a second call
+    /// gives nothing.
+    pub(super) fn take_at_end(&mut self) -> Vec<SentTransition> {
+        match std::mem::replace(&mut self.unsent, Unsent::Taken) {
+            Unsent::Whole(places) => places
+                .into_iter()
+                .filter_map(|place| match place {
+                    Place::Held { stroke, .. } => Some(SentTransition::Held(stroke)),
+                    Place::Follows(sent) => Some(sent),
+                    Place::Dropped(_) => None,
+                })
+                .collect(),
+            Unsent::Taken => Vec::new(),
+        }
+    }
+
+    /// A change that panics, as a defect inside one would.
+    #[cfg(test)]
+    fn panic_in_change(&mut self) {
+        self.change(|_| panic!("a change of the unsent keys panicked"));
+    }
+}
+
+/// Lets the held keys among `places` that `which` names be sent.
+fn release(places: &mut VecDeque<Place>, which: impl Fn(KeySeq) -> bool) {
+    for place in places {
+        if let Place::Held { key, stroke, .. } = place
+            && which(*key)
+        {
+            *place = Place::Follows(SentTransition::Held(stroke.clone()));
+        }
+    }
+}
+
+/// Takes from `places` what no held key is ahead of: what may go now.
+fn ready(places: &mut VecDeque<Place>) -> Vec<SentTransition> {
+    let mut sent = Vec::new();
+    let mut held = false;
+    for place in std::mem::take(places) {
+        held |= matches!(place, Place::Held { .. });
+        match place {
+            Place::Follows(key) if !held => sent.push(key),
+            place @ (Place::Held { .. } | Place::Follows(_) | Place::Dropped(_)) => {
+                places.push_back(place);
             }
         }
-        sent
     }
+    sent
 }
 
 /// What a key the keyboard hook decided comes to in Core's inputs, as Core
@@ -420,11 +506,22 @@ mod tests {
         }
     }
 
-    fn released(vk: u16) -> SentTransition {
-        SentTransition::Deferred {
-            stroke: stroke(vk),
-            pressed: false,
+    /// Down held, then Control pressed and released behind it, then a held
+    /// key its job consumed: the unsent keys as Core's end finds them.
+    fn held_with_control_behind(timers: &mut Timers) -> UnsentKeys {
+        let mut unsent = UnsentKeys::default();
+        for (key, vk) in [(KeySeq::new(1), 0x28), (KeySeq::new(2), 0x26)] {
+            let held = HeldStroke {
+                stroke: stroke(vk),
+                modifiers: Vec::new(),
+            };
+            unsent.hold(key, held, timers.at(Time(0), Timed::Key(key)));
         }
+        for pressed in [true, false] {
+            assert_eq!(unsent.defer(stroke(0x11), pressed), []);
+        }
+        assert_eq!(unsent.consume(KeySeq::new(2)), KeyState::Held);
+        unsent
     }
 
     /// The exit releases each key whose last unsent transition is a
@@ -454,8 +551,44 @@ mod tests {
         ] {
             assert_eq!(unsent.defer(stroke, pressed), []);
         }
-        assert_eq!(unsent.exit(), [released(65), released(67), released(66)]);
+        assert_eq!(unsent.exit(), [stroke(65), stroke(67), stroke(66)]);
         assert_eq!(unsent.ready(), [], "every unsent key is dropped");
+    }
+
+    /// Core's end takes the held strokes and deferred transitions in
+    /// order, not a dropped key, and only once.
+    #[test]
+    fn the_end_takes_the_unsent_keys_in_order() {
+        let (drops, _dropped) = channel();
+        let mut timers = Timers::new(drops);
+        let mut unsent = held_with_control_behind(&mut timers);
+        let down = HeldStroke {
+            stroke: stroke(0x28),
+            modifiers: Vec::new(),
+        };
+        let control = |pressed| SentTransition::Deferred {
+            stroke: stroke(0x11),
+            pressed,
+        };
+        assert_eq!(
+            unsent.take_at_end(),
+            [SentTransition::Held(down), control(true), control(false)]
+        );
+        assert_eq!(unsent.take_at_end(), [], "they are taken once");
+    }
+
+    /// A panic inside a change leaves the unsent keys torn, and Core's end
+    /// then takes none of them.
+    #[test]
+    fn a_panic_inside_a_change_leaves_nothing_to_send() {
+        let (drops, _dropped) = channel();
+        let mut timers = Timers::new(drops);
+        let mut unsent = held_with_control_behind(&mut timers);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            unsent.panic_in_change();
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(unsent.take_at_end(), []);
     }
 
     use std::cell::RefCell;

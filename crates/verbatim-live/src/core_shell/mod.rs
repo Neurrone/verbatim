@@ -4,20 +4,24 @@
 //! Core's shell reaches Windows only through this crate and the crates the
 //! tier check names.
 //!
-//! [`Shell`] is the shell's [`ShellApi`]: its acts on its own process and
-//! its harness that no hand-off line holds, each recorded through
-//! `Recorded`. What the link reads and launches reaches Core's thread as
+//! [`Shell`] is the shell's [`ShellApi`]: its acts on its own process,
+//! its harness and the keyboard that no hand-off line holds, each recorded
+//! through `Recorded`; the keys it sends are the stroke sender's
+//! (`strokes`). What the link reads and launches reaches Core's thread as
 //! stamped hand-off lines, and what Core writes is the reducer's effects,
 //! which the replay steps again, so neither is a call line (Claude,
 //! 2026-12-11).
 
 pub mod door;
+mod strokes;
 
 use std::convert::Infallible;
 
 use verbatim_log::{self as log, Category};
+use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::{Objects, ShellApi, Signalled, TestFault};
+use verbatim_win32::keyboard;
+use verbatim_windows_calls::api::{Injected, Objects, ShellApi, Signalled, TestFault};
 
 /// Core's shell's acts on its process and its harness, as Windows makes
 /// them.
@@ -76,6 +80,20 @@ impl ShellApi for Shell {
             TestFault::FastFail => std::process::abort(),
             TestFault::Hang => verbatim_process::guardian::page::crash::park_forever(),
         }
+    }
+
+    fn send_keys(&mut self, keys: &Vec<SentTransition>) -> Result<Injected, Infallible> {
+        Ok(keyboard::send(&strokes::inputs_of(
+            keys,
+            &keyboard::is_down,
+        )))
+    }
+
+    fn release_at_exit(&mut self, strokes: &Vec<Stroke>) -> Result<Injected, Infallible> {
+        Ok(keyboard::send(&strokes::releases_at_exit(
+            strokes,
+            &keyboard::is_down,
+        )))
     }
 }
 
