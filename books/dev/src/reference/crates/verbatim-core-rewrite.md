@@ -680,7 +680,8 @@ Core's reducer starts and ends its children through its shell's effects
 its address, the listener or a program's run, so an address has at most one
 child, in one of three states. `Starting`: a program's outpost emits `Open` and
 waits for `Opened`, which carries the program's integrity level, kept in
-the program's `Serving` record until the program is gone, or
+the program's record in `Peers`, which only a program's record has, until
+the program is gone, or
 `Unopened`, the `Gone` path; then `Launch`, and at `Launched` an outpost is
 sent `Assign` and every child its first `Ping`, whose healthy answer brings it
 `Up` and sends what waited. A child not up `HANDLING_DEADLINE` after it was
@@ -925,11 +926,12 @@ leave Control and Down stamped outside say-all.
 The keyboard hook asks Core two things as a key is pressed.
 `Reducer::hook_view`, derived after every step and published by the shell
 before the step's effects, says what the hook may hold
-(`docs/design/protocol.md` change 5): the foreground object's top-level
+(`docs/design/protocol.md` change 5; [ADR 0003](../adr/0003-readers-tell-core-asks.md)): the foreground object's top-level
 window; whether keys are held there, when its program was last opened
 at an integrity level no higher than Core's own, kept while its outpost
-ends and runs again, read at Core's
-start and passed to `Reducer::new`; the focus's text, by
+ends and runs again, Core's own read at its
+start, passed to `Reducer::new` and kept in the reducer's `Shared`, not in
+Core's records, since only the view reads it; the focus's text, by
 `features::focus_text`; no keyboard thread yet; and the desktop switches
 counted by `UnsentKeys`. `None` until the foreground steps first write the
 foreground object. `commands::resolve` says what the press comes to, which

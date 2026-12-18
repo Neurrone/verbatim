@@ -20,7 +20,7 @@ Verbatim:
 
 - a move later than the watch's bound is not spoken for the key;
 - in a classic edit control or MSAA text, where the watch checks the caret's position rather than taking the caret event ("What counts as a caret key's evidence"), a control that raises a caret event for a key that moved nothing is heard at the bound, where NVDA speaks at once.
-- the rewrite's Core speaks nothing for a caret key until the text build ([the product phase](../roadmap/focus.md), `UIATextInfo`): Left Arrow in the empty file name of Notepad's Open dialog is silent, where NVDA says "blank".
+- the rewrite's outposts read no classic edit control's text until classic edit text is built ([the skeleton](../roadmap/skeleton.md), "Classic edit text"): Left Arrow in the empty file name of Notepad's Open dialog, a classic edit control, is held, but its caret read is refused for want of text and the key is sent saying nothing, where NVDA says "blank" (`dialog_in_notepad`, 2026-12-18).
 
 **Pending**: built with no recorded decision.
 

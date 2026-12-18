@@ -367,7 +367,9 @@ with its options and reasons.
   outpost mode, not an architecture change.
 - **The hook thread holds no other subscription and sends nowhere else**: what it needs to know of the foreground is
   learned by the focus listener, decided in Core and read by the hook from
-  Core's lock-free view ([verbatim-input-windows](../reference/crates/verbatim-input-windows.md)).
+  Core's lock-free view, derived from Core's records after every step
+  ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md);
+  [verbatim-input-windows](../reference/crates/verbatim-input-windows.md)).
 - **Typed text comes from the hook** (decided 2026-10-06): each key passed
   to the application is translated with `ToUnicodeEx` without changing the
   keyboard state, as [verbatim-input-windows](../reference/crates/verbatim-input-windows.md),
