@@ -53,11 +53,7 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   detach code, and the hold ends with the process.
 - `init_mta()` joins the multithreaded apartment, failing on a thread
   already in a single-threaded one; `leave_mta()` leaves it again, once,
-  for a thread done with UIA for good. `release_thread_state()` drops the
-  per-thread client and walker behind `console_reports_formatting` and
-  `nearest_window_handle`; a thread that used them calls it before it
-  exits, since a thread-local destructor runs under the loader lock, where
-  COM work must not run.
+  for a thread done with UIA for good.
 - `InMta<T>` holds only a COM interface or one of the
   crate's wrappers of one (the sealed `Apartment`), is `Send`, and is made
   and opened only with a
@@ -115,106 +111,10 @@ call waits up to `UIA_CONNECTION_TIMEOUT` to connect and
 - A `Node` read for Report Current Object includes `GridCounts`, the
   element's own Grid pattern's row and column counts
   (`NodeGates::counts`), which no other read takes.
-- `selected(container, request)`: the first element of a selection
-  container's current selection, or `None`. One `BuildUpdatedCache`
-  refreshes the container as the `SelectionContainer` shape, which holds
-  `SelectionPattern2`'s `FirstSelectedItem` and the `Selection` pattern,
-  so NVDA's preference for the newer pattern costs two calls, and three
-  for a provider without it. A missing pattern or an empty selection is
-  `Ok(None)`, as is an application's failure but two: a call that timed
-  out or found the container or item gone is an error, never "nothing
-  selected", as is a refused call.
-- `activate`: NVDA's activation ladder, `Invoke`, then `Toggle`, then
-  `SelectionItem`'s select, each pattern fetched live, since activation
-  is infrequent, and the next tried only when the element does not
-  support one. Answers an `Activation`: `Performed` with
-  `ActionName::Invoke` for an Invoke and no name otherwise, or `NoAction`
-  for an element with none of the three; a fetch or call that fails is
-  its `CallError`, nothing else tried, as NVDA's COM error ends its
-  `doAction`.
 - `compare_elements`: UIA's `CompareElements`, counted as one call, for
   the focus listener's log of whether two focus senders are one element.
 - `raw_view_walker`, `control_view_walker`, `root_element`, and
   `property_condition`: local helpers.
-- `nearest_window_handle(element)`: NVDA's `getNearestWindowHandle`, the
-  native window handle of `element` or of its nearest ancestor that has
-  one, in one round trip (`NormalizeElementBuildCache` against a walker
-  whose condition excludes every element without one). It can block on a
-  hung application, and is callable from UIA event threads because each
-  outpost watches a single application (decision D9), as NVDA runs the
-  same walk on its UIA event thread. Its client, walker and request are
-  kept per thread. `nearest_window_lookup(element)` is the same lookup
-  with a call that timed out, or that a gate refused, returned as an error
-  rather than as no window, so the focus listener can drop such a focus for the
-  application not answering.
-
-## Ancestors
-
-`Uia::ancestors((element, element_window, nearest), request, registry,
-(max_hops, parent_automation_id), stops)` gives the chain of an element's
-ancestors, each read as the `Ancestor` shape, outermost first, as
-`NodeSnapshot`s, each carrying its own class name from the role's cache
-(`Ancestor::parts`, `Cached<Ancestor>::snapshot`), with the automation id
-of the raw-view parent put in `parent_automation_id`. It is a per-hop `GetParentElementBuildCache` walk
-over the raw view, capped by the caller and stopped by `AncestorStops`:
-at a window read through the other API, at an ancestor the caller
-already knows (`AncestorWalk::MetKnown`), or at the caller's
-`out_of_time` check, a hop the transaction timeout ended, or a parent
-found past `max_hops` ancestors (`AncestorWalk::Cut`, with the window
-from which the caller completes the chain by plain windows, it included:
-`plain_windows_start(nearest, hwnds)`, the outermost element's nearest
-window, or that window's parent window when the outermost element is the
-window's own, which the walk has read). The root has no
-parent, which ends the walk as complete; any other failed hop, or one that
-finds no parent, below the root ends it as `AncestorWalk::Failed`, carrying
-a `FailedHop` (`Error` with the call's error, or `NoParent`) and the window the
-chain goes on from, the parent window of the outermost element's nearest
-window, as NVDA reads the window hierarchy when its UIA parent read fails.
-`nearest` is the element's nearest window, 0 when not known; the outermost
-element's is followed by `outermost_nearest_window(nearest, hwnds)`, local
-calls: an element that is its window's own has that window, one with none
-above one that had its own is hosted by that window's parent window, and
-one with none above one with none has the same window as it
-(`parent_window` is `GetAncestor` with `GA_PARENT`). Telling the root is
-two local calls, made only when a hop fails. `AncestorStops::visited`,
-when set, is told of each ancestor stepped to, reported or not, by its
-runtime id and its own window, unless it is the root of a window read
-through the other API: the raw view's chain, by which the outpost finds
-an element again from a window down its runtime ids. `ancestors_from`
-and `ancestor_chain_from_parts` tell it the same way: both run one loop
-over the ancestors already read, each with its own way of taking one,
-and make no call.
-
-The walk never steps across the process boundary
-(`books/dev/src/explanation/design/listener-without-connections.md`, section 3): before each
-hop from an element whose own window has a parent window, or visible
-owner, that another process serves, it stops and answers that window as
-the one to continue through the other API.
-
-Every ancestor below the desktop is reported, layout ones included, as
-NVDA's focus ancestry holds every object; the desktop's root element
-ends the walk unreported, since a focus's chain ends below the desktop
-(Claude, 2026-11-21). Each carries whether UI Automation counts it both a
-control and content (`NodeDetails::uia_layout`) and whether it has a
-description whatever the theme (`NodeDetails::described`, from the
-ungated description), both set by `Cached<Ancestor>::ancestor_snapshot`
-and by the chain from parts, and Core alone judges which are focus
-context, by NVDA's `isPresentableFocusAncestor`, over the whole chain.
-
-- `Uia::ancestors_from(parents, registry, stops)` gives the same result
-  from ancestors already fetched as `Ancestor`s, nearest first, such as
-  those `verbatim_uia_rops::focus_ancestry` returns; a fetch cut short or
-  ended by a failed step is reported as complete up to there, and the
-  caller, which knows how the fetch ended, completes the chain.
-- `Uia::ancestor_chain_from_parts(parents, registry, stops)` does the
-  same for ancestors another process read and sent as their parts
-  (`AncestorParts`: the cached parts, the own window handle, and whether
-  UIA counts the element both a control and content), minting each node
-  from its runtime id with no element kept: the outpost reports a UIA
-  focus's ancestors this way from the focus listener's read
-  ([How focus works](../../explanation/design/focus.md), "One UI Automation
-  focus, end to end").
-
 ## Mapping and the `map` module
 
 A node is read from the `Node` shape (below): name, control type, value,
@@ -236,8 +136,7 @@ supported". An ancestor adds `IsContentElement` and `IsControlElement`.
 `runtime_id(element)` reads an element's runtime id, local, and answers
 the COM error when the read fails; `Cached::runtime_id()` and
 `Live::runtime_id()` take a failed read as no runtime id and log it at
-debug, so the node registry mints such an element an identity it never
-deduplicates, as it does one without an id.
+debug.
 
 UIA returns default values for properties an element does not support,
 so every mapping treats the default as "not reported": the toggle,
@@ -366,8 +265,7 @@ round trip.
   call (NVDA's bulk fetch), falling back to one `attribute` call each, a
   failed attribute read as "not supported" as NVDA reads it.
 - `locale_name` makes a BCP 47 tag from a locale id; `Endpoint` names a
-  range's start or end; `uia_text_unit` maps a model `TextUnit` to UIA's,
-  `None` for the sentence, which UIA does not have.
+  range's start or end.
 
 ## Event registrations
 
@@ -543,47 +441,27 @@ shapes, are described in legacy:books/dev/src/reference/crates/verbatim-outpost.
 
 ## Provider checks and the process boundary
 
-- `raw_probe(hwnd) -> Call<RawProbe>`: the arbitration probe, which the
-  outposts make on their own application's windows and the focus
-  listener on the windows of the focuses it reads
+- `raw_probe_parts(hwnd)`: the arbitration probe, which the readers make
   (`books/dev/src/explanation/design/listener-without-connections.md`, decision 2): one
   `SendMessageTimeoutW` of `WM_GETOBJECT` with wParam 0 and
   `UiaRootObjectId` sign-extended, with
   `SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT` and
-  `UIA_RAW_PROBE_TIMEOUT_MS` (3,000 ms), counted as one window message, so it
-  is called only from deadline-guarded threads. It asks once, as NVDA
-  does, and its answer stands for `PROBE_LIFE_US` ([verbatim-model](verbatim-model.md), `request`) ([ADR 0001: Focus](../adr/0001-focus.md), "One judge per
+  `UIA_RAW_PROBE_TIMEOUT_MS` (3,000 ms), so it is called only from
+  deadline-guarded threads. It answers what the message gave, raw, and the
+  reader rules' `provider` judges it: exactly `0x10000` is a provider. It
+  asks once, as NVDA does, and its answer stands for `PROBE_LIFE_US`
+  ([verbatim-model](verbatim-model.md), `request`) ([ADR 0001: Focus](../adr/0001-focus.md), "One judge per
   fact"). Unlike `UiaHasServerSideProvider`, which NVDA calls, it
   sends only that one message and makes no UIA connection, so it answers
   correctly where a connection would meet another process's queued remote
   operation, and where `UiaHasServerSideProvider` gives a new console
   window a false "no" (`books/dev/src/reference/uia-bugs.md`). It runs UIA's first-time
-  setup first. `raw_probe_verdict(sent)` reads the
-  outcome, a pure function: exactly `0x10000` is `RawProbe::Provider`;
-  any other answer is `Answered` (no provider); a failure is `TimedOut`
-  (or judged hung) or `Failed` with its error, a window of higher
-  integrity's denial among them. A window gone told nothing, and is the
-  call's error. `RawProbe::answer` parses it into the
-  model's `ProviderAnswer` (a provider, none, a timeout, or a failed
-  message). The probe's memory cost in the application is
+  setup first. The probe's memory cost in the application is
   risk 7 of `books/dev/src/explanation/design/listener-without-connections.md`.
 - The process-boundary and provider-process functions
   (`serving`, `served_by`, `is_top_level_window`,
   `parent_across_process_boundary`, `raw_view_parent_window`) are
   `verbatim_win32::provider`'s ([verbatim-win32](verbatim-win32.md)).
-- `console_reports_formatting(hwnd)`: the check NVDA makes on a console
-  window with a provider before using it, whether its text area reports
-  one visible range with its font. `held_console_reports_formatting(uia,
-  sender, automation_id, out_of_time)` is the same check from an event's
-  sender the caller holds, with no connection to the window, the focus
-  listener's: the sender is the console's text area (automation id
-  `CONSOLE_TEXT_AREA`), whose Text pattern is read from its cache
-  (`TextAreaPattern`), or the console window's element, under which the
-  text area is found. Each answers `None` when the application did not
-  answer in time, and the held check also when its sender is gone or the
-  caller's time ran out, so the caller asks again.
-  The tests' console comes from `verbatim-test-console`.
-
 ## Counting calls
 
 Each call is counted in `verbatim_win32::calls`' per-thread count
@@ -697,7 +575,7 @@ patterns its request holds.
   native window handle, and the `Value` and `Selection` patterns'
   availability), what it reads for a node's
   `HasValuePattern` and `ComboBoxList` properties; `WindowLookup` (native window handle); `TextAreaPattern`
-  (the Text pattern of an event's sender), the held console check's; and
+  (the Text pattern of an event's sender); and
   `ShellButton` (native window handle, control type, name, and whether it
   is off the screen), what File Explorer's outpost reads of each of the
   shell's buttons.
@@ -744,34 +622,8 @@ and `Uia::children`'s read of cached children, a raw cache refill outside
 this crate, and `Fill::claim` outside `verbatim-uia-rops`
 (`xtask/src/shapes.rs`; `books/dev/src/explanation/design/uia-shapes.md`, section 3.5).
 
-## The node registry
+## Node identity
 
-`NodeIdRegistry` maps UIA runtime ids to stable `NodeId`s and keeps the
-live element behind each as an `Agile<Kept>` (decision 2 of
-`books/dev/src/explanation/design/uia-shapes.md`), one record per kept
-node holding its runtime id and its element, with an index of the
-records by runtime id. `new(counter)` takes a shared counter so
-the UIA and MSAA registries in one outpost never hand out the same id.
-`id_for(runtime_id)` and `id_for_element(runtime_id, element)` mint or
-look up a node, the second keeping a `Cached<Kept>`, which a keeper of
-any shape covering `Kept` makes with `narrow`, its agile reference made
-before the lock; `keep(runtime_id, agile)` does the same from an agile
-reference made already, returning the element it replaced; `holds`,
-`ids`, and `runtime_id_of` look up; `element_of(node)` gives the
-`Agile<Kept>` back, which a reader refreshes into a declared shape when
-it needs more.
-The walks (`Uia::ancestors`, `ancestors_from` and the shapes'
-`snapshot`)
-take an `Interning` (`&dyn Interning`: `id_for`, `id_for_element`) rather
-than the registry, which the registry implements. Nodes stay until their
-holder releases them with `retain`, which returns them as `Released`, to be
-dropped once no lock is held, since releasing an element can call into
-its process. They are not dropped when their window is destroyed, since a
-runtime id has no documented structure naming its window, so a node Core
-still holds after its window closed is the node for any new element
-given the same runtime id; NVDA has the same exposure. A runtime id is
-unique only among live elements (File Explorer gives a dead element's id
-to a new one); the node keeps its id, and `evict_element_if` takes the
-kept element out, only if it is still the one kept, compared by agile
-reference (`Agile::same_as`), when the focus listener read that the
-element the id stood for lost the focus or is gone.
+The shapes' `snapshot`s name each element by its node through an
+`Interning` (`&dyn Interning`: `id_for`, `id_for_element`), which their
+caller implements.

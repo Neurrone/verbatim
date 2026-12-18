@@ -15,9 +15,8 @@ use windows::Win32::System::Variant::VT_I4;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextRange,
     IUIAutomationTextRange3, IUIAutomationTextRangeArray, TextPatternRangeEndpoint,
-    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit, TextUnit_Character,
-    TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph, TextUnit_Word,
-    UIA_CultureAttributeId, UIA_TEXTATTRIBUTE_ID, UIA_TextPatternId,
+    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit, UIA_CultureAttributeId,
+    UIA_TEXTATTRIBUTE_ID, UIA_TextPatternId,
 };
 use windows::core::{BSTR, Interface};
 
@@ -38,21 +37,6 @@ const fn uia_endpoint(endpoint: Endpoint) -> TextPatternRangeEndpoint {
         Endpoint::Start => TextPatternRangeEndpoint_Start,
         Endpoint::End => TextPatternRangeEndpoint_End,
     }
-}
-
-/// UIA's unit for a model [`TextUnit`](verbatim_model::TextUnit), `None` for
-/// the sentence, which UIA does not have.
-#[must_use]
-pub fn uia_text_unit(unit: verbatim_model::TextUnit) -> Option<TextUnit> {
-    Some(match unit {
-        verbatim_model::TextUnit::Character => TextUnit_Character,
-        verbatim_model::TextUnit::Word => TextUnit_Word,
-        verbatim_model::TextUnit::Line => TextUnit_Line,
-        verbatim_model::TextUnit::Paragraph => TextUnit_Paragraph,
-        verbatim_model::TextUnit::Page => TextUnit_Page,
-        verbatim_model::TextUnit::Document => TextUnit_Document,
-        verbatim_model::TextUnit::Sentence => return None,
-    })
 }
 
 /// An element's text pattern, `Ok(None)` when it has none. One
@@ -423,7 +407,7 @@ impl TextRangeExt for IUIAutomationTextRange {
 /// which NVDA corrects (NVDA's `UIATextInfo.move`, `NVDAObjects/UIA/__init__.py` 1068 to 1092), and so does
 /// this.
 #[must_use]
-pub fn signed_move(count_by: i32, moved: i32) -> i32 {
+fn signed_move(count_by: i32, moved: i32) -> i32 {
     if count_by < 0 && moved > 0 {
         // Never saturates: `moved` is positive.
         moved.saturating_neg()
@@ -469,32 +453,5 @@ mod tests {
         assert_eq!(locale_name(0x0409).as_deref(), Some("en-US"));
         assert_eq!(locale_name(0x0804).as_deref(), Some("zh-CN"));
         assert_eq!(locale_name(0), None);
-    }
-
-    #[test]
-    fn uia_has_every_unit_but_the_sentence() {
-        use verbatim_model::TextUnit as Unit;
-        let mapped = [
-            Unit::Character,
-            Unit::Word,
-            Unit::Line,
-            Unit::Sentence,
-            Unit::Paragraph,
-            Unit::Page,
-            Unit::Document,
-        ]
-        .map(uia_text_unit);
-        assert_eq!(
-            mapped,
-            [
-                Some(TextUnit_Character),
-                Some(TextUnit_Word),
-                Some(TextUnit_Line),
-                None,
-                Some(TextUnit_Paragraph),
-                Some(TextUnit_Page),
-                Some(TextUnit_Document),
-            ]
-        );
     }
 }

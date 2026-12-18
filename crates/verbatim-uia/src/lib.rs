@@ -8,12 +8,9 @@
 //!
 //! The pieces:
 //!
-//! - [`Uia`] â€” a per-thread client wrapper; each outpost thread that talks to
-//!   UIA owns one. Beyond focus/query lookups, it walks a node's ancestor
-//!   chain via the raw-view tree walker's per-hop `*BuildCache` methods
-//!   (one cross-process round trip per hop, where `verbatim-uia-rops`
-//!   reads the same in one remote operation), and activates a node through the
-//!   `Invoke`/`Toggle`/legacy-`DoDefaultAction` pattern ladder.
+//! - [`Uia`] — a per-thread client wrapper; each outpost thread that talks to
+//!   UIA owns one, for focus and query lookups and the cache requests the
+//!   shapes declare.
 //! - [`Registration`] â€” a property-change, automation-event, or notification
 //!   subscription over a [`Scope`] (given windows, the whole desktop, or
 //!   given elements) that can be moved without waiting, as two event
@@ -21,17 +18,9 @@
 //!   desktop-wide subscriptions, with the global focus handler on the same
 //!   client ([`Subscription::Focus`]), and an outpost's focus-following
 //!   subscription.
-//! - [`NodeIdRegistry`] â€” stable [`NodeId`](verbatim_model::NodeId)s from UIA
-//!   runtime IDs, sharing a mint counter with the MSAA backend.
-//! - [`raw_probe`] â€” the arbitration probe the outposts and the focus
-//!   listener make, one window message rather than a UIA connection, its
-//!   outcome read by [`raw_probe_verdict`] (blocking; see its docs and run
-//!   it only on a deadline-guarded worker).
-//! - [`nearest_window_handle`] â€” NVDA's `getNearestWindowHandle`: resolves the
-//!   window an arbitrary element belongs to, for elements (menu items, list
-//!   items) that are not windows themselves, and [`nearest_window_lookup`],
-//!   the same lookup with a timeout told from no window. Also blocking; see
-//!   their docs.
+//! - [`raw_probe_parts`] — the arbitration probe the readers make, one
+//!   window message rather than a UIA connection, sent raw for the reader
+//!   rules to judge (blocking; run it only on a deadline-guarded worker).
 //! - [`map`] â€” control-type, role, and state mapping into the model.
 //! - The shape module ([`Shape`], [`Cached`], [`Request`], [`Live`]) â€” every
 //!   cached read of an element, declared together with the cache request
@@ -79,7 +68,6 @@ mod by_id;
 pub use by_id::ByIdExt;
 mod cache;
 pub mod calls;
-mod checks;
 mod client;
 mod com;
 mod element;
@@ -87,7 +75,6 @@ mod focus;
 mod group;
 pub mod map;
 mod mta;
-mod nearest;
 mod probe;
 mod proxy;
 mod registry;
@@ -95,12 +82,8 @@ mod shape;
 mod subscribe;
 pub mod text;
 
-pub use checks::{CONSOLE_TEXT_AREA, console_reports_formatting, held_console_reports_formatting};
 pub use client::UIA_TRANSACTION_TIMEOUT;
-pub use client::{
-    Activation, AncestorParts, AncestorStops, AncestorWalk, FailedHop, UIA_CONNECTION_TIMEOUT, Uia,
-    Visited, release_mta_usage,
-};
+pub use client::{UIA_CONNECTION_TIMEOUT, Uia, release_mta_usage};
 pub use com::{
     Variant, init_mta, is_mixed, is_not_supported, leave_mta, raw_variant, runtime_id,
     variant_element, variant_f64, variant_i32, variant_i32_array, variant_optional_bool,
@@ -112,11 +95,8 @@ pub use element::{
 pub use focus::FocusCallback;
 pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};
-pub use nearest::{nearest_window_handle, nearest_window_lookup};
-pub use probe::{
-    RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, raw_probe, raw_probe_parts, raw_probe_verdict,
-};
-pub use registry::{Interning, NodeIdRegistry, Released};
+pub use probe::{UIA_RAW_PROBE_TIMEOUT_MS, raw_probe_parts};
+pub use registry::Interning;
 pub use shape::{
     Absent, Agile, Ancestor, AncestorGates, ById, Cached, CachedRead, Cell, ComboBoxRefresh,
     Covers, Description, DialogText, Direction, ElementValue, Fill, FocusInput, GridCounts,
@@ -133,16 +113,3 @@ pub use subscribe::{
     Registration, Reply, Scope, StructureCallback, Subscription, Work, registering_thread_runs,
     start_registering_thread,
 };
-
-/// Releases the UIA objects this crate keeps for the calling thread: the
-/// client behind [`console_reports_formatting`], and the walker behind
-/// [`nearest_window_handle`].
-///
-/// A thread that used any of those calls this before it exits. Otherwise
-/// the objects are released by the thread's thread-local destructors, which
-/// on Windows run with the loader lock held, where COM work must not run.
-/// A later call on the same thread builds the objects again.
-pub fn release_thread_state() {
-    checks::release_thread_client();
-    nearest::release_thread_context();
-}

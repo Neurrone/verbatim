@@ -7,7 +7,6 @@
 //! independent object, so nothing is shared across threads and there is no COM
 //! marshaling hazard.
 
-mod ancestors;
 mod setup;
 
 use verbatim_model::CallKind;
@@ -17,17 +16,12 @@ use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
-    IUIAutomationTreeWalker, TreeScope_Children, UIA_InvokePatternId,
-    UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_SelectionItemPatternId,
-    UIA_TogglePatternId,
+    IUIAutomationTreeWalker, TreeScope_Children, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
 };
 
 use crate::com::Called as _;
-use crate::element::{ElementExt, current_selection, invoke, select, toggle};
-use crate::shape::{Cached, ElementValue, Live, Request, SelectionContainer, Shape};
-pub(crate) use ancestors::has_text;
-pub use ancestors::{Activation, AncestorParts, AncestorStops, AncestorWalk, FailedHop, Visited};
+use crate::element::ElementExt;
+use crate::shape::{Cached, Live, Request, Shape};
 pub use setup::release_mta_usage;
 pub(crate) use setup::{create_client, ensure_ready};
 
@@ -394,221 +388,6 @@ impl Uia {
         }
         .called()
         .map(Live::new)
-    }
-
-    /// The first element of `container`'s current selection, its cache
-    /// filled by `request`, or `None` for every benign outcome: no
-    /// `Selection` pattern, nothing selected, or a call that failed in any
-    /// other way than the errors below. `verbatim-uia-rops` calls it for
-    /// the classic focus ancestry.
-    ///
-    /// One `BuildUpdatedCache` refreshes the container as a
-    /// [`SelectionContainer`], asking for both of its selection patterns at
-    /// once: `SelectionPattern2`'s `FirstSelectedItem` property, ignoring
-    /// its default, as NVDA reads the newer pattern where the provider has
-    /// it, and the `Selection` pattern object. With `SelectionPattern2`,
-    /// the first item comes from that call, and its refresh is the second
-    /// and last. Without it, the property reads "not supported" and the
-    /// cached `Selection` pattern reads the selection, a second call, with
-    /// the refresh a third, the count the `Selection` pattern alone always
-    /// took.
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error when the cache request cannot be made, and a
-    /// call's error when the provider did not answer within UIA's
-    /// transaction timeout, or the container or its selected item is
-    /// gone: none says nothing is selected.
-    pub fn selected<S: Shape>(
-        &self,
-        container: &Live,
-        request: &Request<S>,
-    ) -> Call<Option<Cached<S>>> {
-        let selection = self.request_fixed::<SelectionContainer>()?;
-        let Some(container) = unanswered_is_error(container.refresh(&selection))? else {
-            return Ok(None);
-        };
-        let read = container.read();
-        let first = match read.first_selected {
-            None => return Ok(None),
-            Some(ElementValue::Element(first)) => Some(first),
-            Some(ElementValue::NotSupported) => {
-                let Some(pattern) = read.selection else {
-                    return Ok(None);
-                };
-                unanswered_is_error(current_selection(&pattern))?
-                    .and_then(|selection| selection.into_iter().next())
-            }
-        };
-        let Some(first) = first else {
-            return Ok(None);
-        };
-        unanswered_is_error(Live::new(first).refresh(request))
-    }
-
-    /// Activates `element`: tries `Invoke`, then `Toggle`, then selecting it
-    /// (`SelectionItem`), in that order, NVDA's default action for a UIA
-    /// element, going on to the next pattern only when the element does
-    /// not support one. Answers the action's name as NVDA names it:
-    /// "invoke" for `Invoke`, none for the others. Each pattern is fetched
-    /// live, since activation is an infrequent, user-triggered action
-    /// rather than something a shape's request prefetches. Cross-process;
-    /// the outpost's worker only, guarded by the caller's deadline.
-    ///
-    /// # Errors
-    ///
-    /// How a pattern's fetch or its call failed: the activation ends there,
-    /// nothing else tried, as NVDA's COM error from `GetCurrentPattern` or
-    /// the pattern's method ends its `doAction`
-    /// (`NVDAObjects/UIA/__init__.py` 1653 to 1656 and 2389 to 2402).
-    pub fn activate(&self, element: &IUIAutomationElement) -> Call<Activation> {
-        if let Some(pattern) =
-            element.current_pattern::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?
-        {
-            invoke(&pattern)?;
-            return Ok(Activation::Performed(Some(
-                verbatim_model::ActionName::Invoke,
-            )));
-        }
-        if let Some(pattern) =
-            element.current_pattern::<IUIAutomationTogglePattern>(UIA_TogglePatternId)?
-        {
-            toggle(&pattern)?;
-            return Ok(Activation::Performed(None));
-        }
-        if let Some(pattern) = element
-            .current_pattern::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)?
-        {
-            select(&pattern)?;
-            return Ok(Activation::Performed(None));
-        }
-        Ok(Activation::NoAction)
-    }
-}
-
-/// The first element of a container's selection through the `Selection`
-/// pattern object cached on `container`, for a provider without
-/// `SelectionPattern2`: one round trip, the selection. A container without
-/// the pattern has no cached pattern, and no selection.
-/// A call's result, with its failure read as no answer (`Ok(None)`) unless
-/// the provider did not answer within UIA's transaction timeout, the
-/// element is gone or the call was not made, which stay errors.
-fn unanswered_is_error<T>(result: Call<T>) -> Call<Option<T>> {
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(
-            error @ (CallError::Failed(AppFailure::TimedOut)
-            | CallError::Gone(_)
-            | CallError::Refused
-            | CallError::Defect),
-        ) => Err(error),
-        Err(CallError::Failed(AppFailure::Unreadable | AppFailure::Code(_))) => Ok(None),
-    }
-}
-
-#[cfg(test)]
-mod presentation_tests {
-    use verbatim_model::{NodeDetails, NodeSnapshot, Role, StateSet};
-
-    /// An ancestor another process read, named `name` with role `role`,
-    /// runtime id `[42, id]`, window `hwnd`, 0 for none, both a control and content.
-    fn parts(id: i32, role: Role, name: &str, hwnd: isize) -> super::AncestorParts {
-        super::AncestorParts {
-            parts: crate::map::CachedUiaParts {
-                runtime_id: vec![42, id],
-                role,
-                name: Some(name.to_owned()),
-                value: None,
-                states: StateSet::default(),
-                details: NodeDetails::default(),
-            },
-            hwnd: (hwnd != 0).then_some(hwnd),
-            content: true,
-        }
-    }
-
-    fn names(chain: &[NodeSnapshot]) -> Vec<Option<&str>> {
-        chain.iter().map(|node| node.name.as_deref()).collect()
-    }
-
-    #[test]
-    fn ancestors_read_elsewhere_are_all_reported_and_stop_at_a_window_of_the_other_api() {
-        let registry =
-            crate::NodeIdRegistry::new(std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)));
-        let mut hidden = parts(3, Role::Group, "not content", 0);
-        hidden.content = false;
-        // Nearest first: a list, a pane, a group UIA counts no content, a
-        // named group, and the root of a window read through MSAA, where
-        // the chain stops with that window. Every one below it is
-        // reported, the group UIA counts no content marked so, for Core
-        // to judge.
-        let parents = [
-            parts(1, Role::List, "Items", 0),
-            parts(2, Role::Pane, "Shell", 0),
-            hidden,
-            parts(4, Role::Group, "Folder", 0),
-            parts(5, Role::Window, "Explorer", 77),
-            parts(6, Role::Window, "Desktop", 0),
-        ];
-        let stops = super::AncestorStops {
-            read_by_other_api: &|hwnd| hwnd == 77,
-            known: &|_| false,
-            out_of_time: None,
-            visited: None,
-        };
-        let (chain, crossed, walked) =
-            super::Uia::ancestor_chain_from_parts(&parents, &registry, &stops);
-        assert_eq!(
-            names(&chain),
-            [
-                Some("Folder"),
-                Some("not content"),
-                Some("Shell"),
-                Some("Items")
-            ]
-        );
-        assert_eq!(
-            chain
-                .iter()
-                .map(|node| node.details.uia_layout)
-                .collect::<Vec<_>>(),
-            [false, true, false, false]
-        );
-        assert_eq!((crossed, walked), (Some(77), super::AncestorWalk::Complete));
-        assert_eq!(
-            registry.runtime_id_of(chain[3].id),
-            Some(vec![42, 1]),
-            "each node is minted from its runtime id"
-        );
-        assert!(
-            registry.element_of(chain[3].id).is_none(),
-            "with no element kept"
-        );
-    }
-
-    #[test]
-    fn ancestors_read_elsewhere_stop_at_a_known_one() {
-        let registry =
-            crate::NodeIdRegistry::new(std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)));
-        let known = registry.id_for(&[42, 4]);
-        let parents = [
-            parts(1, Role::List, "Items", 0),
-            parts(4, Role::Group, "Folder", 0),
-            parts(5, Role::Window, "Explorer", 0),
-        ];
-        let stops = super::AncestorStops {
-            read_by_other_api: &|_| false,
-            known: &|id| id == known,
-            out_of_time: None,
-            visited: None,
-        };
-        let (chain, crossed, walked) =
-            super::Uia::ancestor_chain_from_parts(&parents, &registry, &stops);
-        assert_eq!(names(&chain), [Some("Folder"), Some("Items")]);
-        assert_eq!(
-            (crossed, walked),
-            (None, super::AncestorWalk::MetKnown(known))
-        );
     }
 }
 

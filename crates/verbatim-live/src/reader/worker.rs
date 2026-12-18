@@ -118,10 +118,8 @@ fn run<R: Served>(
             }
         }
     }
-    // Its objects are let go here, then the thread's own UI Automation objects, before it leaves the
-    // apartment.
+    // Its objects are let go here, before it leaves the apartment.
     let mta = crate::reader::platform::end(worker.end());
-    verbatim_uia::release_thread_state();
     mta.leave();
 }
 

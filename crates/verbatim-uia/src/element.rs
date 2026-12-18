@@ -22,9 +22,8 @@
 use verbatim_log::{self as log, Category};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationElementArray, IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationSelectionPattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker, TreeScope,
-    UIA_CONTROLTYPE_ID, UIA_GridItemContainingGridPropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    IUIAutomationElementArray, IUIAutomationTreeWalker, TreeScope, UIA_CONTROLTYPE_ID,
+    UIA_GridItemContainingGridPropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
 };
 use windows::core::Interface;
 
@@ -446,34 +445,7 @@ impl WalkerExt for IUIAutomationTreeWalker {
     }
 }
 
-/// The current selection of a `Selection` pattern, read live.
-/// Cross-process.
-pub(crate) fn current_selection(
-    pattern: &IUIAutomationSelectionPattern,
-) -> Call<Vec<IUIAutomationElement>> {
-    count(CallKind::Uia);
-    // SAFETY: `pattern` is a live pattern object (see the module comment).
-    let array = unsafe { pattern.GetCurrentSelection() }.called()?;
-    Ok(elements_of(&array))
-}
-
-/// Invokes an `Invoke` pattern. Cross-process.
-pub(crate) fn invoke(pattern: &IUIAutomationInvokePattern) -> Call<()> {
-    count(CallKind::Uia);
-    // SAFETY: `pattern` is a live pattern object (see the module comment).
-    unsafe { pattern.Invoke() }.called()
-}
-
-/// Toggles a `Toggle` pattern. Cross-process.
-pub(crate) fn toggle(pattern: &IUIAutomationTogglePattern) -> Call<()> {
-    count(CallKind::Uia);
-    // SAFETY: `pattern` is a live pattern object (see the module comment).
-    unsafe { pattern.Toggle() }.called()
-}
-
-/// Selects a `SelectionItem` pattern's element. Cross-process.
-pub(crate) fn select(pattern: &IUIAutomationSelectionItemPattern) -> Call<()> {
-    count(CallKind::Uia);
-    // SAFETY: `pattern` is a live pattern object (see the module comment).
-    unsafe { pattern.Select() }.called()
+/// Whether `text` is there and not blank.
+pub(crate) fn has_text(text: Option<&str>) -> bool {
+    text.is_some_and(|text| !text.trim().is_empty())
 }

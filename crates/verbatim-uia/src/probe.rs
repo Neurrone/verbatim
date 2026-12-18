@@ -34,8 +34,10 @@
 //!
 //! # The judges
 //!
-//! 1. The unit tests below for [`raw_probe_verdict`]: a timeout, a refusal,
-//!    a dead window, an answer of 0, `0x10000` and another nonzero answer.
+//! 1. The unit test of the reader rules' `provider` (`answers/windows.rs`
+//!    in `verbatim-reader-rules-rewrite`), which judges what the probe
+//!    gave: a timeout, a refusal, a dead window, an answer of 0 and
+//!    `0x10000`.
 //! 2. The fault point `RawProbeTimesOut`, placed before the message,
 //!    makes a probe time out for a test.
 //! 3. Before the switch, both probes were compared on the windows of real
@@ -48,7 +50,6 @@
 //! The proposal and its amendments after the review are in git
 //! ([`design-raw-probe.md` at commit e29c8f3a](https://github.com/Neurrone/verbatim/blob/e29c8f3a/experiments/uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/design-raw-probe.md)).
 
-use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{
     ERROR_TIMEOUT, GetLastError, LPARAM, SetLastError, WIN32_ERROR, WPARAM,
 };
@@ -56,10 +57,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETOBJECT,
 };
 
-use verbatim_model::CallKind;
-use verbatim_model::objects::ProviderAnswer;
 use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
-use verbatim_windows_calls::failure::{Call, CallError, GoneBy};
 
 /// How long the raw probe waits for the window to answer: the "no" UIA's
 /// own probe gives a busy window comes after about as long, and a longer
@@ -70,56 +68,6 @@ pub const UIA_RAW_PROBE_TIMEOUT_MS: u32 = 3000;
 /// `WM_GETOBJECT`, sign-extended as the system sends it; a test checks it
 /// against the `windows` crate's value.
 const UIA_ROOT_OBJECT_ID: isize = -25;
-
-/// What the raw probe found: a provider, or why not. A window that did not
-/// answer, or refused the message, is an answer about its provider, as NVDA
-/// takes it, and no failed call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RawProbe {
-    /// The window answered exactly `0x10000`.
-    Provider,
-    /// The window answered something else; 0 is `DefWindowProc`'s answer.
-    Answered(isize),
-    /// The window did not answer within [`UIA_RAW_PROBE_TIMEOUT_MS`], or
-    /// Windows judged its thread hung and did not wait.
-    TimedOut,
-    /// The message failed with this Win32 error, or with none set (0): one
-    /// Windows refused, as it refuses a window of a higher integrity level
-    /// with `ERROR_ACCESS_DENIED`, or any other.
-    Failed(u32),
-}
-
-impl RawProbe {
-    /// What the window answered, parsed: any answer but the provider's is
-    /// none, and a window Windows will not message is a failed probe.
-    #[must_use]
-    pub const fn answer(self) -> ProviderAnswer {
-        match self {
-            Self::Provider => ProviderAnswer::Provider,
-            Self::Answered(_) => ProviderAnswer::NoProvider,
-            Self::TimedOut => ProviderAnswer::TimedOut,
-            Self::Failed(_) => ProviderAnswer::Failed,
-        }
-    }
-}
-
-/// Reads the raw probe's outcome from what `SendMessageTimeoutW` gave.
-///
-/// # Errors
-///
-/// [`CallError::Gone`] for a window gone, of which the probe told nothing.
-pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
-    use verbatim_windows_calls::api::uia::{Probed, probed};
-    Ok(match probed(sent) {
-        Probed::Provider => RawProbe::Provider,
-        Probed::Answered(answer) => {
-            RawProbe::Answered(isize::try_from(answer).unwrap_or(isize::MAX))
-        }
-        Probed::TimedOut => RawProbe::TimedOut,
-        Probed::Gone => return Err(CallError::Gone(GoneBy::Check)),
-        Probed::Failed(code) => RawProbe::Failed(code),
-    })
-}
 
 /// The raw probe: asks a window whether it has a native UIA server-side
 /// provider with one `WM_GETOBJECT` for `UiaRootObjectId`, sign-extended
@@ -147,27 +95,10 @@ pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
 /// with the window's answer but compare it: it holds no reference
 /// (the module's "The LRESULT").
 ///
-/// # Errors
-///
-/// [`CallError::Gone`] for a window gone.
-pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
-    verbatim_win32::calls::count(CallKind::WindowMessage);
-    let verdict = raw_probe_verdict(raw_probe_parts(hwnd));
-    match &verdict {
-        Ok(RawProbe::TimedOut | RawProbe::Failed(_))
-        | Err(CallError::Failed(_) | CallError::Refused | CallError::Defect) => {
-            log::handled!(Category::Uia, hwnd, ?verdict, "raw probe");
-        }
-        Ok(RawProbe::Provider | RawProbe::Answered(_)) | Err(CallError::Gone(_)) => {
-            log::debug!(Category::Uia, hwnd, ?verdict, "raw probe");
-        }
-    }
-    verdict
-}
-
-/// [`raw_probe`]'s message, raw, deciding nothing
+/// Its message is sent raw, deciding nothing
 /// (`docs/design/recording.md`, "The replay build's amendment"): one call,
-/// what `SendMessageTimeoutW` gave. Its caller counts it.
+/// what `SendMessageTimeoutW` gave, which the reader rules judge. Its
+/// caller counts it.
 #[must_use]
 pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {
     // UIA's first-time setup happens where it always has, though this
@@ -220,65 +151,12 @@ fn times_out(hwnd: isize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE};
 
     #[test]
     fn the_root_object_id_is_uias() {
         assert_eq!(
             Ok(UIA_ROOT_OBJECT_ID),
             isize::try_from(windows::Win32::UI::Accessibility::UiaRootObjectId)
-        );
-    }
-
-    #[test]
-    fn a_timeout_is_its_own_answer() {
-        let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_TIMEOUT.0));
-        assert_eq!(verdict, Ok(RawProbe::TimedOut));
-        assert_eq!(verdict.map(RawProbe::answer), Ok(ProviderAnswer::TimedOut));
-    }
-
-    #[test]
-    fn a_refused_message_is_a_failed_probe() {
-        let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_ACCESS_DENIED.0));
-        assert_eq!(verdict, Ok(RawProbe::Failed(ERROR_ACCESS_DENIED.0)));
-        assert_eq!(verdict.map(RawProbe::answer), Ok(ProviderAnswer::Failed));
-    }
-
-    #[test]
-    fn a_dead_window_tells_nothing() {
-        let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE.0));
-        assert_eq!(verdict, Err(CallError::Gone(GoneBy::Check)));
-    }
-
-    #[test]
-    fn an_answer_of_zero_is_no_provider() {
-        let verdict = raw_probe_verdict(ProbeRaw::Answered(0));
-        assert_eq!(verdict, Ok(RawProbe::Answered(0)));
-        assert_eq!(
-            verdict.map(RawProbe::answer),
-            Ok(ProviderAnswer::NoProvider)
-        );
-    }
-
-    #[test]
-    fn an_answer_of_0x10000_is_a_provider() {
-        let verdict = raw_probe_verdict(ProbeRaw::Answered(0x1_0000));
-        assert_eq!(verdict, Ok(RawProbe::Provider));
-        assert_eq!(verdict.map(RawProbe::answer), Ok(ProviderAnswer::Provider));
-    }
-
-    #[test]
-    fn another_nonzero_answer_is_no_provider() {
-        // A File Explorer child window's answer, which UIA's own probe
-        // also takes as no provider (the module doc).
-        // 0xffffffff80040201 as a signed LRESULT.
-        let answer: isize = -0x7ffb_fdff;
-        let verdict =
-            raw_probe_verdict(ProbeRaw::Answered(i64::from_ne_bytes(answer.to_ne_bytes())));
-        assert_eq!(verdict, Ok(RawProbe::Answered(answer)));
-        assert_eq!(
-            verdict.map(RawProbe::answer),
-            Ok(ProviderAnswer::NoProvider)
         );
     }
 }

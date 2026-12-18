@@ -444,9 +444,7 @@ pub fn runtime_id(element: &IUIAutomationElement) -> Call<Vec<i32>> {
 }
 
 /// `element`'s runtime id ([`runtime_id`]), a failed read taken as no
-/// runtime id and logged as handled: the node registry mints such an element
-/// an identity it never deduplicates, as it does one without an id
-/// ([`crate::NodeIdRegistry::id_for`]). Local.
+/// runtime id and logged as handled. Local.
 pub(crate) fn runtime_id_or_none(element: &IUIAutomationElement) -> Vec<i32> {
     runtime_id(element).unwrap_or_else(|error| {
         log::handled!(

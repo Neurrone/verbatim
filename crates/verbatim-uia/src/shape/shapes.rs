@@ -967,7 +967,7 @@ impl Cached<Ancestor> {
         let mut snapshot = self.snapshot(registry);
         let read = self.read();
         snapshot.details.uia_layout = !read.is_control_and_content();
-        snapshot.details.described = crate::client::has_text(read.layout_description().as_deref());
+        snapshot.details.described = crate::element::has_text(read.layout_description().as_deref());
         snapshot
     }
 }
