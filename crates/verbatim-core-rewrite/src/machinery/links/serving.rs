@@ -19,14 +19,20 @@ pub struct Serving {
     since: Time,
     /// Its failures since the count last started again.
     failures: u32,
-    /// Its program's integrity level, as Core's shell read it as it last
-    /// opened the program for an outpost; `None` for the listener and the
-    /// pool, and for a program not yet opened. The program's record, not
-    /// its outpost's, holds it, so it outlives an outpost's end and run
-    /// again: Windows drops a key Core sends by the program's level, not
-    /// by whether its outpost is up (Claude, 2026-12-18).
-    level: Option<Integrity>,
     _not_send: NotSend,
+}
+
+/// A program Core serves with an outpost: its outpost's record, and the
+/// program's integrity level, as Core's shell read it as it last opened the
+/// program for an outpost, `None` until then. The program's record, not
+/// its outpost's, holds the level, so it outlives an outpost's end and run
+/// again: Windows drops a key Core sends by the program's level, not by
+/// whether its outpost is up (Claude, 2026-12-18). Only a program has one,
+/// so the listener's and the pool's records cannot hold a level.
+#[derive(Debug)]
+struct Program {
+    serving: Serving,
+    level: Option<Integrity>,
 }
 
 #[derive(Debug)]
@@ -68,52 +74,75 @@ impl Serving {
 /// The peers Core wants run.
 #[derive(Debug, Default)]
 pub struct Peers {
-    serving: BTreeMap<Peer, Serving>,
+    listener: Option<Serving>,
+    pool: Option<Serving>,
+    programs: BTreeMap<ProcessRun, Program>,
     _not_send: NotSend,
 }
 
 impl Peers {
+    /// The peer's record, if Core wants it run.
+    fn get(&self, peer: Peer) -> Option<&Serving> {
+        match peer {
+            Peer::Listener => self.listener.as_ref(),
+            Peer::UnassignedOutpost => self.pool.as_ref(),
+            Peer::Outpost(run) => self.programs.get(&run).map(|program| &program.serving),
+        }
+    }
+
+    /// The peer's record, to change, if Core wants it run.
+    fn get_mut(&mut self, peer: Peer) -> Option<&mut Serving> {
+        match peer {
+            Peer::Listener => self.listener.as_mut(),
+            Peer::UnassignedOutpost => self.pool.as_mut(),
+            Peer::Outpost(run) => self
+                .programs
+                .get_mut(&run)
+                .map(|program| &mut program.serving),
+        }
+    }
+
     /// Whether Core wants the peer run.
     #[must_use]
     pub fn wants(&self, peer: Peer) -> bool {
-        self.serving.contains_key(&peer)
+        self.get(peer).is_some()
     }
 
     /// Whether Core wants the peer run, and waits out no failure of it.
     pub(in crate::machinery) fn runs(&self, peer: Peer) -> bool {
-        let serving = self.serving.get(&peer);
+        let serving = self.get(peer);
         serving.is_some_and(|serving| matches!(serving.state, ServingState::Served))
     }
 
     /// The programs whose outposts Core wants run, whether or not it waits
     /// out a failure of one.
     pub(in crate::machinery) fn programs(&self) -> impl Iterator<Item = ProcessRun> {
-        let peers = self.serving.keys();
-        peers.filter_map(|peer| match peer {
-            Peer::Outpost(run) => Some(*run),
-            Peer::Listener | Peer::UnassignedOutpost => None,
-        })
+        self.programs.keys().copied()
     }
 
     /// The peer is run.
     pub(in crate::machinery) fn served(&mut self, peer: Peer, now: Time) {
-        let before = self.serving.get(&peer);
-        let failures = before.map_or(0, |before| before.failures);
-        let level = before.and_then(|before| before.level);
+        let failures = self.get(peer).map_or(0, |before| before.failures);
         let serving = Serving {
             state: ServingState::Served,
             since: now,
             failures,
-            level,
             _not_send: NotSend::default(),
         };
-        self.serving.insert(peer, serving);
+        match peer {
+            Peer::Listener => self.listener = Some(serving),
+            Peer::UnassignedOutpost => self.pool = Some(serving),
+            Peer::Outpost(run) => {
+                let level = self.level(run);
+                self.programs.insert(run, Program { serving, level });
+            }
+        }
     }
 
     /// The peer's wait is out: it is run again, its failures still counted
     /// from when it was last run. Nothing of its record is read.
     pub(in crate::machinery) fn waited_out(&mut self, peer: Peer) {
-        if let Some(serving) = self.serving.get_mut(&peer) {
+        if let Some(serving) = self.get_mut(peer) {
             serving.state = ServingState::Served;
         }
     }
@@ -121,31 +150,31 @@ impl Peers {
     /// The program `program` was opened for its outpost, its level read as
     /// `level`.
     pub(in crate::machinery) fn opened(&mut self, program: ProcessRun, level: Integrity) {
-        if let Some(serving) = self.serving.get_mut(&Peer::Outpost(program)) {
-            serving.level = Some(level);
+        if let Some(record) = self.programs.get_mut(&program) {
+            record.level = Some(level);
         }
     }
 
     /// The level of the program `program` as it was last opened; `None`
     /// until it is opened, and once it is gone.
     pub(in crate::machinery) fn level(&self, program: ProcessRun) -> Option<Integrity> {
-        self.serving.get(&Peer::Outpost(program))?.level
+        self.programs.get(&program)?.level
     }
 
     /// This program is gone.
     pub(in crate::machinery) fn gone(&mut self, program: ProcessRun) {
-        self.serving.remove(&Peer::Outpost(program));
+        self.programs.remove(&program);
     }
 
     /// The peer ended; how long its replacement waits, `None` when Core wants
     /// none run.
     pub(in crate::machinery) fn failed(&mut self, peer: Peer, now: Time) -> Option<Duration> {
-        Some(self.serving.get_mut(&peer)?.failed(now))
+        Some(self.get_mut(peer)?.failed(now))
     }
 
     /// The peer is run again once `until` comes.
     pub(in crate::machinery) fn wait_out(&mut self, peer: Peer, until: Ticket) {
-        if let Some(serving) = self.serving.get_mut(&peer) {
+        if let Some(serving) = self.get_mut(peer) {
             serving.state = ServingState::WaitingOut { _until: until };
         }
     }

@@ -206,3 +206,50 @@ fn a_key_held_as_the_focuss_outpost_ends_keeps_keys_held() {
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
+
+/// A key held but still queued behind another job as the focus's outpost
+/// ends keeps the view holding keys too: with a key outstanding the hook
+/// defers what is typed next behind it, so nothing overtakes it, and its
+/// 150 ms release sends it with those keys behind it, in order
+/// (`books/dev/src/explanation/design/key-holding.md`, "Keys behind a held
+/// key").
+#[test]
+fn a_key_queued_as_the_focuss_outpost_ends_goes_by_its_release_with_the_keys_behind_it() {
+    let mut rig = edit_field_at(MEDIUM, MEDIUM);
+    rig.up(super::OTHER);
+    let busy = rig.probe(|cx| super::inputs::ask(cx, super::OTHER, 1));
+    assert_eq!(busy, ["ask 50 Activate"]);
+    let key = super::keys::held_by_the_hook(&rig, 1);
+    let job = crate::commands::Resolved::Runs(holding().into());
+    rig.step(Input::Pressed(key, job)).nothing();
+    let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(ended, ["close gone"]);
+    assert_eq!(view(&rig), Some(field(true)), "its outpost is ending");
+    let gated = verbatim_input::HoldPermit::gate(view(&rig), true);
+    let gated = gated.expect("the view lets keys be deferred behind the held one");
+    let permit = verbatim_input::HoldPermit::for_window(gated, gated.window, 0x41, || false);
+    assert_eq!(permit, verbatim_input::HoldPermit::HoldAndDefer);
+    rig.step(super::keys::deferred(0x41, true)).nothing();
+    rig.step(super::keys::deferred(0x41, false)).nothing();
+    rig.pass(std::time::Duration::from_millis(149)).nothing();
+    let released = rig.pass(std::time::Duration::from_millis(1));
+    assert_eq!(released, ["keys held 1, down 65, up 65"]);
+    let did = rig.answer(super::OTHER, super::inputs::activated());
+    assert_eq!(did, ["say Ok(None)", "say Some(Sent)"]);
+    let relaunched = rig.pass(std::time::Duration::ZERO);
+    assert_eq!(relaunched, ["open 40", "launch Outpost"]);
+    let detached = HookForeground {
+        focus_text: FocusTextKind::None,
+        ..field(true)
+    };
+    assert_eq!(view(&rig), Some(detached), "its end taken in turn");
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
