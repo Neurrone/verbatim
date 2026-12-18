@@ -21,7 +21,7 @@ use super::{
     JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, STDERR_FILE_NAME, Scenario, VerbatimRun,
     VerbatimState, WINDOW_TIMEOUT,
 };
-use crate::run_recording::RunFolder;
+use crate::run_recording::{RunFolder, launch_arguments};
 use crate::{ENDPOINT_ENV, endpoint};
 
 impl Scenario {
@@ -127,7 +127,7 @@ impl Scenario {
         if let Some(folder) = &folder {
             folder.empty(&mut self.agent)?;
         }
-        let arguments = folder.as_ref().map_or_else(Vec::new, RunFolder::arguments);
+        let arguments = launch_arguments(folder.as_ref());
         let waited = ready_timeout(folder.as_ref());
         let (launched, ignored) =
             self.agent

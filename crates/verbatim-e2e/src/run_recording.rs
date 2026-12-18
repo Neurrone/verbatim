@@ -123,6 +123,19 @@ pub struct RunFolder {
     launched: Instant,
 }
 
+/// Verbatim's launch arguments, the one list both launch sites use, so
+/// neither can leave a part out: `--judge-steps`, so that the guardian ends
+/// a Core stuck in one step (`docs/design/guardian.md`, section 6), and the
+/// recording's folder when the run is recorded.
+#[must_use]
+pub fn launch_arguments(folder: Option<&RunFolder>) -> Vec<String> {
+    let mut arguments = vec!["--judge-steps".to_owned()];
+    if let Some(folder) = folder {
+        arguments.extend(folder.arguments());
+    }
+    arguments
+}
+
 impl RunFolder {
     /// The folder `name` in the run directory `run_dir` at `level`, none
     /// at `off`.
@@ -135,10 +148,10 @@ impl RunFolder {
         })
     }
 
-    /// The launch's arguments: `--record <level> --record-folder <path>`.
-    #[must_use]
-    pub fn arguments(&self) -> Vec<String> {
-        vec![
+    /// Its part of the launch's arguments: `--record <level>
+    /// --record-folder <path>`, given only through [`launch_arguments`].
+    fn arguments(&self) -> [String; 4] {
+        [
             "--record".to_owned(),
             self.level.flag().to_owned(),
             "--record-folder".to_owned(),
@@ -329,15 +342,21 @@ mod tests {
         assert_eq!(Level::parse(Some("off")), Ok(Level::Off));
         assert!(Level::parse(Some("0")).is_err());
         assert_eq!(RunFolder::new(r"C:\run", "recording", Level::Off), None);
+    }
+
+    #[test]
+    fn verbatim_is_launched_judging_its_steps_recorded_or_not() {
+        assert_eq!(launch_arguments(None), vec!["--judge-steps".to_owned()]);
+        let folder = RunFolder::new(r"C:\run", "recording", Level::Detailed);
         assert_eq!(
-            RunFolder::new(r"C:\run", "recording", Level::Detailed)
-                .map(|folder| folder.arguments()),
-            Some(vec![
+            launch_arguments(folder.as_ref()),
+            vec![
+                "--judge-steps".to_owned(),
                 "--record".to_owned(),
                 "detailed".to_owned(),
                 "--record-folder".to_owned(),
                 r"C:\run\recording".to_owned(),
-            ])
+            ]
         );
     }
 }
