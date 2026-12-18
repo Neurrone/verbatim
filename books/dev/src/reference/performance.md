@@ -693,6 +693,11 @@ whose "Costs" gives the wake-ups and the poll's period).
   pipe's round trip among them, are in the jobs and pump design's "The
   measurements"
   (https://github.com/Neurrone/verbatim/blob/main/docs/design/jobs-and-pump.md).
+- In a classic edit control each starting read and pass reads the
+  caret's line through the whole text, so its time grows with the text;
+  the same section gives it measured in the Windows Forms text box at
+  32,000 and 1,000,000 UTF-16 units, NVDA's reads beside it
+  (`books/dev/src/explanation/design/classic-edit.md`).
 - The confirmation of an MSAA focus behind a caret key, one request for
   its facts, runs inside the key's watch bound. Latency,
   `stale_focus_behind_a_caret_key`, 2026-11-18, from the focus reaching

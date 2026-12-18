@@ -104,6 +104,7 @@
   - [Wake-ups: what wakes Verbatim's threads, and why](explanation/design/wake-ups.md)
   - [How Verbatim reads terminals](explanation/design/terminal-model.md)
   - [Holding caret keys as NVDA does](explanation/design/key-holding.md)
+  - [Classic edit text](explanation/design/classic-edit.md)
 - [Windows background explainers](explanation/windows/readme.md)
   - [The Windows accessibility landscape](explanation/windows/accessibility-landscape.md)
   - [COM for accessibility work](explanation/windows/com.md)

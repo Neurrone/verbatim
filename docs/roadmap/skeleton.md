@@ -11,7 +11,7 @@ The rewrite's foundation: the processes and their transport, Core's queue and re
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [design.md](../design/rewrite/design.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../design/recording.md), [live focus](../design/live-focus.md), [jobs and pump](../design/jobs-and-pump.md), [classic edit](../design/classic-edit.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../design/guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [design.md](../design/rewrite/design.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../design/recording.md), [live focus](../design/live-focus.md), [jobs and pump](../design/jobs-and-pump.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../design/guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson:
 
@@ -28,7 +28,7 @@ Each step comes before what is built on it, and everything that changes what a r
 3. The typed protocol: the focus ancestry as site 1. Done.
 4. Tells and logging: `SpeechMark`, `Cached`, logging's spans and the one trace id. Done.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id, then part B of "Logging and latency": the fourteen latency stages in control protocol version 8 and `Latency`. Done.
-6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
+6. The caret wait's measurements, then classic edit text, whose read per pass they decide. Done.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
 8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret watches; then the scenarios recorded, and their replay in CI.
 9. The settings owner's saver thread, and the rest in the sections' order.
@@ -125,12 +125,12 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] `AsOf<Owner, T>` for a fact one record owns and other code keeps (`machinery/as_of.rs`). Built: 79e8b9c45.
 - [x] Out-of-turn input as NVDA: a key's cut, say-all's stop, Shift's pause, a desktop switch ending a caret wait. Built: 5d5fee098, 4efc37a53 and 4aa7ddbb2.
 - [ ] Live focus spoken ([its design](../design/live-focus.md)). Built: kept facts, NVDA's pump, waits and startup, focus speech (79e8b9c45, e128177b7, 4efc37a53, 4aa7ddbb2, 3ae575e8e).
- - [ ] The caret wait's measurements in Notepad, then in the text box once classic edit is built ([jobs and pump](../design/jobs-and-pump.md), "The measurements"). Built: Notepad's, 2026-12-18. Left: the text box's.
+ - [x] The caret wait's measurements in Notepad, then in the text box once classic edit is built ([jobs and pump](../design/jobs-and-pump.md), "The measurements"). Built: Notepad's, 2026-12-18; the text box's, 2026-12-19.
 - [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the windowless Chromium rule, which needs a design, and the Windows Forms combo box.
 - [x] The foreground record, NVDA's foreground object (`nvda/source/eventHandler.py:402`). Built: `machinery/foreground.rs`, 3ae575e8e.
 - [x] The last queued focus, NVDA's `lastQueuedFocusObject` (`nvda/source/eventHandler.py:173`). Built: `machinery/queue/last_focus.rs`, e128177b7.
 - [x] Focus speech, NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py:2013`). Built: 3ae575e8e, and the focus ancestry as site 1 of the typed protocol, climbing by container with NVDA's limit (Claude, 2026-12-16).
-- [ ] Classic edit text, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`): caret, selection and line by window messages, in the harness's text box ([classic edit](../design/classic-edit.md)). With it, the text a focus says (`nvda/source/speech/speech.py:905`) for UI Automation text too, so Notepad's document is read on focus before `dialog_in_notepad` and `switching_windows` are recorded.
+- [x] Classic edit text, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`): caret, selection and line by window messages, in the harness's text box ([classic edit](../../books/dev/src/explanation/design/classic-edit.md)). With it, the text a focus says (`nvda/source/speech/speech.py:905`) for UI Automation text too, so Notepad's document is read on focus before `dialog_in_notepad` and `switching_windows` are recorded.
 - [ ] Port NVDA's exact-output tests as tests of the existing ports: `nvda/tests/unit/test_speechShortcutKeys.py` (10) and the four of `nvda/tests/unit/test_controlTypes.py` in `TestProcessStates` and `TestStateOrder`.
 
 ### Checks from the first commit
@@ -266,7 +266,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 - [x] `NVDAObject.event_gainFocus`. `nvda/source/NVDAObjects/__init__.py:1365`. Built: 3ae575e8e.
 - [x] `UIA.event_gainFocus`. `nvda/source/NVDAObjects/UIA/__init__.py:1623`. Built: 3ae575e8e.
 - [x] `EditableText.caret_moveByLine`: Up, Down, Page Up, Page Down, Control+Home, Control+End. `nvda/source/editableText.py:267`. Built: `features/editable_text.rs`, 4efc37a53.
-- [ ] `NVDAObject.event_caret`, with `Edit.event_caret`'s drop of an unchanged selection ([classic edit](../design/classic-edit.md), section 8). `nvda/source/NVDAObjects/__init__.py:1424`.
+- [ ] `NVDAObject.event_caret`, with `Edit.event_caret`'s drop of an unchanged selection ([classic edit](../../books/dev/src/explanation/design/classic-edit.md), "Rules"). `nvda/source/NVDAObjects/__init__.py:1424`.
 - [ ] `IAccessible.event_caret`. `nvda/source/NVDAObjects/IAccessible/__init__.py:2068`.
 
 ## Verification
@@ -281,6 +281,6 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 
 ## Progress
 
-Parity: 7 of 11 NVDA items in scope done.
+Parity: 8 of 11 NVDA items in scope done.
 
 Out of scope: 0 rows.

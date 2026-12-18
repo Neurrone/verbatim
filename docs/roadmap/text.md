@@ -2,7 +2,7 @@
 
 The text interface's product half: classic edit, rich edit and UI Automation text, caret and selection speech, and native lists, trees and tables.
 
-Rules: [the text interface](../design/rewrite/text-interface.md) and [classic edit](../design/classic-edit.md); NVDA's behaviour in [text infos](../nvda/text-infos.md) and [editable text and terminals](../nvda/editable-text-and-terminals.md).
+Rules: [the text interface](../design/rewrite/text-interface.md) and [classic edit](../../books/dev/src/explanation/design/classic-edit.md); NVDA's behaviour in [text infos](../nvda/text-infos.md) and [editable text and terminals](../nvda/editable-text-and-terminals.md).
 
 ## The work
 

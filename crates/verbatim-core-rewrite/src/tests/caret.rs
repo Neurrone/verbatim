@@ -162,9 +162,10 @@ pub(super) fn classic_edit(ia2: bool) -> Rig {
 }
 
 /// A classic edit control's caret key reads its MSAA object's text as an
-/// element's is read (`docs/design/classic-edit.md`): its line before the
-/// key, the passes, and the line it moved to, said; one that moved nothing
-/// in an empty control says "Blank" once the wait has timed out.
+/// element's is read (`books/dev/src/explanation/design/classic-edit.md`):
+/// its line before the key, the passes, and the line it moved to, said; one
+/// that moved nothing in an empty control says "Blank" once the wait has
+/// timed out.
 #[test]
 fn a_classic_edits_caret_key_reads_its_object_and_says_the_line() {
     for (passed, ends, said) in [(moved(), true, "say beta"), (unmoved(), false, "say Blank")] {

@@ -178,9 +178,6 @@ captures and troubleshooting.
   - [failed-calls.md](design/failed-calls.md) — the skeleton phase: a failed
     call into an application decoded once at the Windows boundary and carried
     to Core with its reason, and the sweep of the protocol's misses.
-  - [classic-edit.md](design/classic-edit.md) — the skeleton phase: classic
-    edit text through window messages, NVDA's `EditTextInfo` for the caret,
-    the line, words and characters in the harness's text box.
   - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
     writes `settings.toml`, reviewed once, its saver thread approved.
   - [shell-tray-and-sounds.md](design/shell-tray-and-sounds.md) — the skeleton

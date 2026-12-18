@@ -601,6 +601,24 @@ A later pass is inside the bound of about 1 to 2 ms to its 99th percentile. A ke
 
 Press to injection, from the hook's press to Core's shell handing the stroke to `SendInput`, which comes before any pass, over the 39 held presses of one run recorded before this change: 0.1, 1.5, 3.7, 16.2, 16.2, the low end Delete and Backspace, sent at once, and the maximum the run's first key; against [holding caret keys](../../books/dev/src/explanation/design/key-holding.md)' "Costs" for Notepad, 1.5, 2.0, 9.0, 12.7, 44.8, taken on a debug build.
 
+Measured in the Windows Forms text box (2026-12-19, release build, NVDA not running, 10 runs of each size at the `detailed` level, all counted): a text of lines of 78 characters, its caret at the end of the last line; Control+End, then six rounds of Down Arrow that moves nothing, Up Arrow and Down Arrow, then Up Arrow held for 20 presses and Down Arrow held for 20 twice, the second where it moves nothing. Two sizes: 31,998 UTF-16 units, under the 32,767 characters a classic edit control lets a user type by default and a Windows Forms text box's default `MaxLength`; and 999,998 units, a text loaded past that limit or under a limit raised by `EM_SETLIMITTEXT`. A pass and a starting read each read the caret's line through the whole text (`WM_GETTEXT`), once per request. The text box raises the system caret's event at every key, so every key, Down Arrow on the last line included, is answered at its first pass by NVDA's event rule; none waits to the bound.
+
+| Request | Size | Part | Min | P50 | P95 | P99 | Max |
+|---|---|---|---|---|---|---|---|
+| A starting read | 32,000 | Round trip (1,071) | 0.2 | 1.4 | 1.7 | 2.1 | 11.8 |
+| | | The worker's job | 0.1 | 1.1 | 1.4 | 1.7 | 11.5 |
+| A key's first pass | 32,000 | Round trip (790) | 1.0 | 2.4 | 5.6 | 6.1 | 6.8 |
+| | | The worker's job | 0.8 | 2.1 | 5.4 | 5.9 | 6.5 |
+| A later pass | 32,000 | Round trip (17) | 0.9 | 1.0 | 1.2 | 1.3 | 1.3 |
+| A starting read | 1,000,000 | Round trip (1,310) | 0.3 | 15.6 | 20.3 | 32.6 | 113.2 |
+| | | The worker's job | 0.1 | 15.2 | 19.5 | 29.0 | 110.4 |
+| A key's first pass | 1,000,000 | Round trip (231) | 15.4 | 18.0 | 20.2 | 27.0 | 46.5 |
+| | | The worker's job | 15.1 | 17.5 | 19.8 | 26.4 | 44.6 |
+
+Key to speech queued and to first sound, from each key's latency record: at 32,000 units, 760 utterances, queued 4.8, 7.3, 9.4, 11.1, 22.2 and first sound 6.6, 29.1, 32.8, 33.6, 49.6. At 1,000,000 units the `detailed` recording itself adds to each whole read, since the worker writes the 2 MB answer into it: a single key's press to speech queued has a P50 of 52.2 ms recorded at that level and 39.2 ms in 5 runs recorded `off`, which give, over 125 utterances that reached audio, queued 24.0, 39.0, 42.7, 43.7, 45.1 and first sound 43.1, 61.6, 62.1, 62.3, 62.3. Recorded `off`, Up Arrow held for 20 presses says all 20 lines in every run, as NVDA's two reference runs of the same scenario do; recorded `detailed`, 14.3 on average, since a held key's two reads then pass the 33 ms between repeats.
+
+NVDA's poll sends only `EM_GETSEL` (`editableText.py` 70 to 163, `edit.py` 422 to 432), and it reads the line and the whole text once, to say the line, so it reads the whole text once per key where Verbatim reads it twice, in the starting read and in the pass. At the default limit the whole read adds about half a millisecond: the later pass is inside the bound, and the first pass's tail is the text box handling the key, as in Notepad, 1.7 ms past Notepad's accepted P95. At a million units a pass is about 17 ms, far past the bound, a budget overrun reported with NVDA's one `EM_GETSEL` a poll beside it; the slowest requests there wait on the text box's own thread, busy with the key and the reads (one starting read waited 32 ms on `EM_GETSEL` and 38 ms on `WM_GETTEXT`). The read stays whole (Claude, 2026-12-19): NVDA reads no line by itself in a version 0 control, its line being a slice of `windowText` (`edit.py` 469 to 472, 623 to 644), so a read by line would be a read NVDA does not make, `EM_GETLINE`, which needs a design of its own; and what users hear matches NVDA's at both sizes.
+
 ### The caret cases
 
 A wait a focus ended says the unit, as NVDA. NVDA's script reads the caret and says the unit at it unless a script waits (`editableText.py` 165 to 179, 189 to 192). Core's caret job returned silently before this design (`features/editable_text.rs` 152, the `?` on `send_key_then_ask`; `key-holding.md` 56). Under the port, "moved, no position" goes back to the feature, which reads the caret and says its unit unless a command waits; Backspace keeps NVDA's own helper (`editableText.py` 293). That silence had no parity entry: a difference built without a record, fixed by this design.
