@@ -1722,7 +1722,6 @@ pub enum Role { Window, Dialog, Pane, PropertyPage, Group, MenuBar, Menu, MenuIt
 pub struct Rect { pub left: i32, pub top: i32, pub width: i32, pub height: i32 }  // unchanged
 pub struct Number(pub f64);                            // unchanged
 pub struct CellPosition { pub row: u32, pub column: u32 }  // the table removed (2026-12-19)
-pub struct TableId(pub u64);                           // unchanged
 pub struct TableCounts { pub rows: u32, pub columns: u32 }  // unchanged
 pub struct EventIds { pub window: Option<WindowHandle>, pub object: i32, pub child: i32 }  // as NVDA takes them, window 0 included
 pub struct HeldIds { pub event: Option<EventIds>, pub held_child: i32 }
