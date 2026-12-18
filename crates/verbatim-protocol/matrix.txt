@@ -473,15 +473,6 @@ read ChildCount
   java: planned java
   office: not applicable, not an object model property
 
-read FocusedWithin
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned events-objects
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: planned browse
-  java: planned java
-  office: not applicable, not an object model property
-
 read MsaaAddress
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
