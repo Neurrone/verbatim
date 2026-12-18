@@ -31,7 +31,7 @@ pub(super) fn edit_field() -> Rig {
 /// The same, in `rig`, whose listener and application are up.
 pub(super) fn edit_field_in(rig: Rig) -> Rig {
     let read = super::behaviours::control(1, Role::Document, "RichEditD2DPT", Some(true));
-    let (mut rig, _) = super::behaviours::commits_in(rig, read, Vec::new(), "c1 Document");
+    let (mut rig, _) = super::behaviours::commits_in(rig, read, Vec::new(), "c1 Document alpha");
     rig.goes_to(&[1]);
     let spoken = SpeechProgress::Ended {
         utterance: UtteranceId(1),
@@ -146,13 +146,13 @@ pub(super) fn classic_edit(ia2: bool) -> Rig {
     assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
     let read = vec![
-        super::inputs::no_text_of(classic_edit_read(ia2)),
+        super::inputs::committed_read(classic_edit_read(ia2)),
         super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
-    assert_eq!(
-        answers(&mut rig, read),
-        object_committed("c20 EditableText")
-    );
+    let did = answers(&mut rig, read);
+    let did = super::inputs::with_text_read(&mut rig, did, "alpha");
+    let text = if ia2 { "" } else { " alpha" };
+    assert_eq!(did, object_committed(&format!("c20 EditableText{text}")));
     rig.goes_to(&[WINDOW]);
     let spoken = SpeechProgress::Ended {
         utterance: UtteranceId(1),

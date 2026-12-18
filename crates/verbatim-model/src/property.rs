@@ -30,10 +30,9 @@ use table::{
     HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN, HAS_VALUE_PATTERN, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL,
     LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_AUTOMATION_ID, POSITION_IN_SET,
     PROCESS, RANGE_VALUE, RECT, ROLE, RUNTIME_ID, SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU,
-    TABLE_COUNTS, TEXT_SUMMARY, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION, WINDOW_CLASS,
-    WINDOW_SHOWN,
+    TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_SHOWN,
 };
-pub use value::{Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch, TextSummary};
+pub use value::{Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch};
 
 /// One property of the table, as a request names it and an answer carries
 /// it.
@@ -80,10 +79,6 @@ pub enum PropertyId {
     Cell,
     /// A table's row and column counts.
     TableCounts,
-    /// What an object's text says of it: its selected text, or else the
-    /// line at its caret, or its first line when it has no caret, as
-    /// NVDA's object speech reads an object's text content.
-    TextSummary,
     /// Whether the object's value is its first selected item's name: a
     /// combo box without the `Value` pattern, or a looping selector, as
     /// NVDA's `ComboBoxWithoutValuePattern` reads it.
@@ -179,7 +174,6 @@ impl PropertyId {
             Self::RangeValue => &RANGE_VALUE,
             Self::Cell => &CELL,
             Self::TableCounts => &TABLE_COUNTS,
-            Self::TextSummary => &TEXT_SUMMARY,
             Self::ValueFromSelection => &VALUE_FROM_SELECTION,
             Self::Suggestions => &SUGGESTIONS,
             Self::HasValuePattern => &HAS_VALUE_PATTERN,
@@ -235,8 +229,6 @@ pub enum ValueKind {
     Cell,
     /// A [`TableCounts`](crate::tree::TableCounts).
     TableCounts,
-    /// A [`TextSummary`].
-    TextSummary,
     /// A [`HeldIds`](crate::objects::HeldIds).
     MsaaAddress,
     /// A [`Probe`].

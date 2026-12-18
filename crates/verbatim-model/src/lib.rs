@@ -74,8 +74,8 @@ pub use terminal::{TerminalColourRun, TerminalText, screen_rows};
 pub use text::{
     BulletStyle, CaretKey, CaretMotion, Compared, EditSelection, FormatAttribute, FormatRun,
     FormatSet, LanguageRun, LineStyle, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT,
-    MAX_SELECTION_TEXT_BYTES, MAX_SUMMARY_JSON_BYTES, SelectionChange, SelectionDifference,
-    TextAttributes, TextDetails, TextMovement, TextUnit, had_effect,
+    MAX_SELECTION_TEXT_BYTES, SelectionChange, SelectionDifference, TextAttributes, TextDetails,
+    TextMovement, TextUnit, had_effect,
 };
 pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};
 pub use tree::{

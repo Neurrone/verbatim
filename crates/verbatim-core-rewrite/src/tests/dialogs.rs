@@ -194,7 +194,7 @@ fn a_dialog_the_outpost_read_is_walked_from_its_node() {
         }
     }
     let steps = [
-        inputs::no_text_of(super::msaa::object(105, ids, true)),
+        inputs::committed_read(super::msaa::object(105, ids, true)),
         inputs::walk(vec![dialog], ReaderCrossingWalkEnd::Exhausted),
     ];
     assert_eq!(rig.answer(APP, done(steps)), ["ask 40 Subtree"]);

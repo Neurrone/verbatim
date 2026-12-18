@@ -2,110 +2,22 @@
 
 use std::marker::PhantomData;
 
-use verbatim_model::property::TextSummary;
 use verbatim_protocol::peer::batch::Subject;
-use verbatim_protocol::peer::step::{
-    Ancestors, CrossingWalkAnswer, Found, Read as ReadStep, ReadNode,
-};
+use verbatim_protocol::peer::step::{Ancestors, CrossingWalkAnswer, Read as ReadStep};
 use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Failure, Handle, NodeRef, Plan, StepFailed, property_set, props};
+use verbatim_protocol::peer::{Failure, NodeRef, Plan, StepFailed, property_set, props};
 
 use super::dialogs::read_dialogs;
-use super::kept::text_subject;
 use super::record::{Kept, MOST_ANCESTORS};
 use super::{Commit, NodeFound, Ran, Unnamed, commit_and_run, pumped_watch};
-use crate::features::{ControlRead, ControlReadFields, EnteredRead};
+use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::failure::OrEmpty as _;
 
 property_set! {
     /// What an MSAA focus's window is asked when no verdict on it stands.
     pub(super) struct ProviderRead, ProviderReadFields { provider: props::UiaProvider }
-}
-
-property_set! {
-    /// What a focus with text is read with as it is committed: its
-    /// [`ControlRead`] and its
-    /// [`FocusTextRead`](crate::features::FocusTextRead) in one step, so that the
-    /// reader reads a field both judge once, as a classic edit's
-    /// `accState`, which its states and its text's read both take. Asked
-    /// only here; [`CommitRead::split`] names each field, so a field added
-    /// to [`ControlRead`] fails to compile until it is added here.
-    struct CommitRead, CommitReadFields {
-        name: props::Name,
-        role: props::Role,
-        value: props::Value,
-        states: props::States,
-        description: props::Description,
-        keyboard_shortcut: props::KeyboardShortcut,
-        position_in_set: props::PositionInSet,
-        set_size: props::SetSize,
-        level: props::Level,
-        is_content: props::IsContent,
-        system_menu: props::SystemMenu,
-        window_class: props::WindowClass,
-        text_pattern: props::HasTextPattern,
-        class_name: props::ClassName,
-        automation_id: props::AutomationId,
-        client_children: props::ClientChildCount,
-        text: props::TextSummary,
-    }
-}
-
-impl CommitRead {
-    /// The control's read, and what its text says, none for a focus with
-    /// no text or whose text's read failed, as a property's failed read
-    /// says nothing.
-    fn split(self) -> (ControlRead, Option<TextSummary>) {
-        let CommitReadFields {
-            name,
-            role,
-            value,
-            states,
-            description,
-            keyboard_shortcut,
-            position_in_set,
-            set_size,
-            level,
-            is_content,
-            system_menu,
-            window_class,
-            text_pattern,
-            class_name,
-            automation_id,
-            client_children,
-            text,
-        } = self.into_fields();
-        let control = ControlRead::new(ControlReadFields {
-            name,
-            role,
-            value,
-            states,
-            description,
-            keyboard_shortcut,
-            position_in_set,
-            set_size,
-            level,
-            is_content,
-            system_menu,
-            window_class,
-            text_pattern,
-            class_name,
-            automation_id,
-            client_children,
-        });
-        (control, text.or_empty())
-    }
-}
-
-/// The focus's read in a commit's plan: with its text where a text step
-/// reads its node, else alone: no plain window's, and no `IAccessible2`
-/// object's until the `IAccessible2` text item.
-enum FocusStep {
-    WithText(Handle<ReadNode<CommitRead>>),
-    Alone(Handle<ReadNode<ControlRead>>),
 }
 
 /// The ancestry a walk that read none commits, by its failure, one arm each
@@ -140,7 +52,7 @@ pub(super) enum NarrowRule {
     Skipped,
 }
 
-/// Reads `node`, its text and its ancestors up to the ancestry held, and
+/// Reads `node` and its ancestors up to the ancestry held, and
 /// commits it, as
 /// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
@@ -156,11 +68,7 @@ pub(super) async fn read_and_commit(
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
-        let read = if text_subject(&node).is_ok() {
-            FocusStep::WithText(plan.add(ReadStep::of(Subject::from(&node)).with_node()))
-        } else {
-            FocusStep::Alone(plan.add(ReadStep::of(Subject::from(&node)).with_node()))
-        };
+        let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
         let ancestry = plan.add(Ancestors::<EnteredRead> {
             start: Subject::from(&node),
             up: UpBy::Container,
@@ -169,25 +77,7 @@ pub(super) async fn read_and_commit(
             set: PhantomData,
         });
         let mut got = cx.ask(&node, plan).await?;
-        let (found, text) = match read {
-            FocusStep::WithText(read) => {
-                let Found {
-                    node,
-                    window,
-                    identity,
-                    read,
-                } = got.get(read)?;
-                let (read, text) = read.split();
-                let found = Found {
-                    node,
-                    window,
-                    identity,
-                    read,
-                };
-                (found, text)
-            }
-            FocusStep::Alone(read) => (got.get(read)?, None),
-        };
+        let found = got.get(read)?;
         let ancestry = match got.get(ancestry) {
             Ok(ancestry) => ancestry,
             Err(failed) => match read_no_ancestry(failed)? {
@@ -214,7 +104,6 @@ pub(super) async fn read_and_commit(
         });
         let mut commit = Commit {
             focus: Unnamed::of(found),
-            text,
             walked: walked.collect(),
             met,
             end,

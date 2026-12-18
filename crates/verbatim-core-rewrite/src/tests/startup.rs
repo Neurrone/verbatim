@@ -209,8 +209,9 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
     assert_eq!(asked, ["ask 40 Read Ancestors"]);
     let read = super::inputs::identified(20, 9, super::inputs::control_of(20, given));
     let walk = super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-    let read = super::inputs::no_text_of(read);
+    let read = super::inputs::committed_read(read);
     let did = super::msaa::answers(&mut rig, vec![read, walk]);
+    let did = super::inputs::with_text_read(&mut rig, did, "alpha");
     assert_eq!(
         did,
         [
@@ -218,7 +219,7 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
             "work FocusWindow(Foreground)",
             "ready",
             "stop all speech",
-            "say c20 Document"
+            "say c20 Document alpha"
         ]
     );
     let caret = rig.read(|core| {
@@ -311,7 +312,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
         super::drain::ids(9, -4, 0),
     );
     let answers = vec![
-        super::inputs::no_text_of(item),
+        super::inputs::committed_read(item),
         super::inputs::walk(vec![list], ReaderCrossingWalkEnd::Exhausted),
     ];
     assert_eq!(

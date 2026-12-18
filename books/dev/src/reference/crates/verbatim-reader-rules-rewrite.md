@@ -350,15 +350,13 @@ at most once (`EditText`), a protected object's text being stars of its
 length with no `WM_GETTEXT`. Its points are UTF-16 offsets the reader holds,
 so `ComparePoints`, a condition's comparison and a baseline's end send
 nothing. It answers `Move`, `Select`, sentences and the product phase's
-steps `Unsupported`, and never runs in a remote program. The MSAA read of
-`TextSummary` is the same source's: the selection, else the caret's line,
-of an edit control's client object, none of any other object.
+steps `Unsupported`, and never runs in a remote program.
 
 How each API reads each
 property of the model's table is `api_reads`: an exhaustive `const fn`
 per API (`uia`, `msaa`, `ia2`) giving UI Automation's read (`UiaRead`: a
 `CachedId`, a property its cache answers, whose ids and `UiaConversion`
-`api_reads::cached` gives, or one of the five reads that can call into the
+`api_reads::cached` gives, or one of the four reads that can call into the
 application), MSAA's call on the object or `WindowRead` of its
 window, or none, with a check made as the crate compiles that each gives a
 read exactly where the table's `apis` say that API reads the property, of

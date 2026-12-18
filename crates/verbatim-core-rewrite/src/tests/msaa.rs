@@ -24,8 +24,8 @@ use verbatim_protocol::peer::{PropertyRead, PropertyReads};
 
 use super::APP;
 use super::focus::{entered, gained, held};
+use super::inputs::{as_found, committed_read, control_of, has};
 use super::inputs::{control, finds, focuses, hears, joined, reacted};
-use super::inputs::{control_of, has, no_text_of, untexted};
 use super::pump::{inside_the_focus, item, watched};
 use super::rig::Did;
 use super::rig::Rig;
@@ -261,7 +261,7 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
         ReaderCrossingWalkEnd::Before(0),
     );
     assert_eq!(
-        answers(&mut rig, vec![Done::Read(untexted(focused)), met]),
+        answers(&mut rig, vec![Done::Read(as_found(focused)), met]),
         joined(&[], "c4")[2..].to_vec()
     );
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
@@ -308,7 +308,7 @@ fn completed(rig: &mut Rig) {
         answers(
             rig,
             vec![
-                Done::Read(untexted(control(8, 1))),
+                Done::Read(as_found(control(8, 1))),
                 super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted)
             ],
         ),
@@ -393,7 +393,7 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
         answers(
             &mut rig,
             vec![
-                no_text_of(object(20, client(0), true)),
+                committed_read(object(20, client(0), true)),
                 super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted),
             ],
         ),

@@ -18,7 +18,7 @@ use verbatim_model::{Message, Role, StateSet};
 use crate::core::NotSend;
 use crate::features::{FocusRead, Placed};
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::OrEmpty as _;
+use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::{Gained, On};
 use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
@@ -420,14 +420,39 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
 
 /// Speaks the focus `focus` of `on` as [`speak`] does for the reason of a
 /// focus, then, when its text is read in place of its value, what its text
-/// says, read with it: NVDA's `speakObject` (`speech/speech.py` 896 to 923).
-pub fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) {
+/// says, read by `Cx::focus_text` before anything is said or cached:
+/// NVDA's `speakObject` (`speech/speech.py` 896 to 923).
+///
+/// # Errors
+///
+/// The text's read, which has no answer: nothing is said.
+pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), GaveUp> {
+    let text = match (text_content(cx, on), on) {
+        (TextContent::Read, On::Focus(handle)) => match handle.node() {
+            Some(node) => cx.focus_text(&node).await?,
+            None => None,
+        },
+        _ => None,
+    };
     let presented = focus.presented();
-    let (mut spans, text) = object_speech(cx, on, presented, Reason::Focus, Said::Object);
-    if let (TextContent::Read, Some(summary)) = (text, focus.text()) {
-        spans.push(focus_text::speech(summary));
-    }
+    let (mut spans, _) = object_speech(cx, on, presented, Reason::Focus, Said::Object);
+    spans.extend(text.as_ref().map(focus_text::speech));
     utter(cx, on, Reason::Focus, Speech::from(spans));
+    Ok(())
+}
+
+/// Whether the text of the control `on` is read in place of its value.
+fn text_content(cx: &mut Cx, on: &On) -> TextContent {
+    on.ancestry_entry().map_or(TextContent::NotRead, |entry| {
+        cx.read_for(
+            |core, entry| {
+                core.focus
+                    .behaviours_at(entry)
+                    .map_or(TextContent::NotRead, TextContent::of)
+            },
+            entry,
+        )
+    })
 }
 
 /// Says `speech` of `on`: speech about the focus, or an ancestor it

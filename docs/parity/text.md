@@ -100,14 +100,6 @@ Verbatim speaks the rest of the focus, and nothing in place of its line until it
 
 **Pending**: built with no recorded decision.
 
-### A selection of more than a frame at the focus
-
-NVDA reads a focus's selected text whole (`speech/speech.py` 905 to 911) and, for 512 characters or more, says how many characters are selected (1328).
-
-Verbatim's reader reads it whole too, unless its text as JSON could take more than half the 32 MiB one message between processes may take (`MAX_SUMMARY_JSON_BYTES` in `crates/verbatim-model/src/text.rs`): that selection's read fails, and the reader logs why, since the answer carrying it could not be written. A selection that large is very unlikely.
-
-**Pending**: the failed read of a selection too large for one message (Claude, 2026-12-12).
-
 ### Direction marks in names and values
 
 NVDA removes the left-to-right and right-to-left marks from list view items, File Explorer's values, and the clock ("Direction marks in names and values" in [Object model](../nvda/object-model.md)).

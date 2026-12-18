@@ -97,25 +97,11 @@ pub enum PropertyValue {
     Cell(CellPosition),
     /// A table's counts.
     TableCounts(TableCounts),
-    /// What an object's text says of it.
-    TextSummary(TextSummary),
     /// The MSAA ids an object was reached at, and the child id it is held
     /// by.
     MsaaAddress(HeldIds),
     /// A window's provider probe.
     Probe(Probe),
-}
-
-/// What an object's text says of it, as NVDA's object speech reads it
-/// (`docs/parity/focus-announcement.md`): its selected text when the
-/// selection is not empty, else one line.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TextSummary {
-    /// The selected text.
-    Selected(String),
-    /// The line at the caret, or the first line when the text has no
-    /// caret.
-    Line(String),
 }
 
 impl PropertyValue {
@@ -135,7 +121,6 @@ impl PropertyValue {
             Self::Number(_) => ValueKind::Number,
             Self::Cell(_) => ValueKind::Cell,
             Self::TableCounts(_) => ValueKind::TableCounts,
-            Self::TextSummary(_) => ValueKind::TextSummary,
             Self::MsaaAddress(_) => ValueKind::MsaaAddress,
             Self::Probe(_) => ValueKind::Probe,
         }

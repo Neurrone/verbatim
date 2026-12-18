@@ -8,9 +8,9 @@
 //! for an object whose text is reported (`speech/speech.py` 905 to 923):
 //! its selected text, or else its caret's line.
 
-use verbatim_model::property::TextSummary;
 use verbatim_model::{Message, Phrase, SelectionText};
 
+use crate::machinery::focus::FocusText;
 use crate::machinery::speech::Span;
 
 /// `BLANK_CHUNK_CHARS` (`speech/speech.py` 176).
@@ -25,17 +25,17 @@ pub(crate) fn is_blank(text: &str) -> bool {
     text.chars().all(|each| BLANK_CHUNK_CHARS.contains(&each))
 }
 
-/// The speech of `summary`: `getPreselectedTextSpeech` (1254 to 1273) for a
+/// The speech of `text`: `getPreselectedTextSpeech` (1254 to 1273) for a
 /// selection, and for a line its text, or "blank" when `isBlank` holds, as
 /// `getTextInfoSpeech` says a line for the reason of the caret (1936 to
 /// 1940).
 // TODO(port): the placeholder before an empty text's line (834 to 848),
 // pending in `docs/parity/focus-announcement.md`.
-pub(super) fn speech(summary: &TextSummary) -> Span {
-    match summary {
-        TextSummary::Selected(text) => Span::phrase(Phrase::Preselected(selection_message(text))),
-        TextSummary::Line(line) if is_blank(line) => Span::message(Message::Blank),
-        TextSummary::Line(line) => Span::text(line.clone()),
+pub(super) fn speech(text: &FocusText) -> Span {
+    match text {
+        FocusText::Selected(text) => Span::phrase(Phrase::Preselected(selection_message(text))),
+        FocusText::Line(line) if is_blank(line) => Span::message(Message::Blank),
+        FocusText::Line(line) => Span::text(line.clone()),
     }
 }
 

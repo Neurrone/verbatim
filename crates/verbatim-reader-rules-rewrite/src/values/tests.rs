@@ -105,7 +105,6 @@ fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
         UiaRead::Cached(id) => Some(id),
         UiaRead::Value
         | UiaRead::RuntimeId
-        | UiaRead::TextSummary
         | UiaRead::Suggestions
         | UiaRead::ParentAutomationId => None,
     });

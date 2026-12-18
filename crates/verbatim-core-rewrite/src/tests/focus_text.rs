@@ -1,36 +1,45 @@
 //! What a focus's text says after its properties, as NVDA's `getObjectSpeech`
-//! says it (`speech/speech.py` 905 to 923): read with the focus, only where
-//! a focus is committed, and said only of a focus whose text is read.
+//! says it (`speech/speech.py` 905 to 923): read by the text steps on the
+//! committed focus's node, in one request after its commit, only for a
+//! focus whose text is read.
 
-use verbatim_model::property::TextSummary;
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::batch::{Done, StepOutcome};
-use verbatim_protocol::peer::fixtures;
+use verbatim_protocol::peer::batch::{Done, Missing, RangeText, StepOutcome};
+use verbatim_protocol::peer::batch::{ReaderCaretAt, ReaderHeldSelection};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{Outcome, fixtures};
 
 use super::APP;
-use super::inputs::{NodeRead, answered, focuses, has, identified, texted, walk, with_text};
-use super::msaa::{answers, client, committed, drawn, msaa_focus, object_committed};
+use super::inputs::{NodeRead, answered, focuses, has, identified, walk};
+use super::msaa::{answers, client, drawn, msaa_focus};
 use super::rig::{Did, Rig};
+use super::settings::{caret, line};
 use crate::Peer;
 use crate::sim::{classed, found};
+
+use super::inputs::FOCUS_TEXT as TEXT;
 
 /// A Notepad document, control 1, read by the listener.
 fn document() -> NodeRead {
     classed(1, Role::Document, "RichEditD2DPT", Some(true))
 }
 
-/// The listener tells of a focus on `read`, control 1, and reads it with no
-/// ancestor; the application finds it focused with its text `text`: what
-/// Core did then.
-#[track_caller]
-fn focused(read: NodeRead, text: TextSummary) -> Did {
-    focused_in(&mut Rig::listening_with(&[APP]), read, Vec::new(), text)
+/// The commit of a UI Automation focus whose watch was sent, up to its
+/// handler's read of its text.
+fn reading() -> [&'static str; 4] {
+    [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        TEXT,
+    ]
 }
 
-/// As [`focused`], in `rig`, the walk finding `ancestors`.
+/// The listener tells of a focus on `read`, control 1, and reads it with
+/// the walk finding `ancestors`; the application finds it focused: what
+/// Core did then.
 #[track_caller]
-fn focused_in(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, text: TextSummary) -> Did {
+fn committing(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>) -> Did {
     assert_eq!(focuses(rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = [
         StepOutcome::Done(Done::Read(read)),
@@ -38,20 +47,58 @@ fn focused_in(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, text: Tex
     ];
     assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
     let asked = rig.read.take().expect("the program's focus was read");
-    assert!(asked.contains("TextSummary"), "{asked}");
-    let read = with_text(found(1, 1), Some(text));
-    rig.answer(APP, answered([StepOutcome::Done(Done::Read(read))]))
+    assert!(asked.contains("common: []"), "{asked}");
+    rig.answer(APP, answered([StepOutcome::Done(Done::Read(found(1, 1)))]))
+}
+
+/// The text's answer: the caret, with a selection when `selected`, the
+/// selection's text `range`, and the caret's line `line_text`.
+fn text(selected: bool, range: RangeText, line_text: &str) -> Vec<StepOutcome> {
+    let caret = if selected {
+        StepOutcome::Done(Done::Caret(ReaderCaretAt {
+            caret: fixtures::sent(1, 1),
+            selection: Some(ReaderHeldSelection {
+                start: fixtures::sent(4, 1),
+                end: fixtures::sent(5, 1),
+                at_text_start: false,
+            }),
+            held: fixtures::sent(2, 1),
+            offsets: None,
+            char_offset: None,
+        }))
+    } else {
+        caret()
+    };
+    vec![
+        caret,
+        StepOutcome::Done(Done::ReadRange(range)),
+        line(line_text),
+    ]
+}
+
+/// A range's text, whole.
+fn whole(text: &str) -> RangeText {
+    RangeText {
+        text: text.to_owned(),
+        truncated: false,
+        padded: None,
+    }
+}
+
+/// A focused document whose text answers `answer`: what was said.
+#[track_caller]
+fn said(answer: Vec<StepOutcome>) -> Did {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(committing(&mut rig, document(), Vec::new()), reading());
+    rig.answer(APP, answered(answer))
 }
 
 /// A UI Automation document says the line at its caret after its
-/// properties (`speech/speech.py` 914 to 923).
+/// properties, in one utterance (`speech/speech.py` 914 to 923).
 #[test]
 fn a_ui_automation_document_says_its_caret_line() {
-    let line = TextSummary::Line("alpha beta\r".to_owned());
-    assert_eq!(
-        focused(document(), line),
-        committed("c1 Document alpha beta\r")
-    );
+    let did = said(text(false, whole(""), "alpha beta\r"));
+    assert_eq!(did, ["say c1 Document alpha beta\r"]);
 }
 
 /// A selection is said as "selected" and its text, a large one as its
@@ -59,62 +106,90 @@ fn a_ui_automation_document_says_its_caret_line() {
 /// or more (`speech/speech.py` 1254 to 1330).
 #[test]
 fn a_selection_says_selected_and_its_text_or_its_count() {
-    let selected = |text: String| TextSummary::Selected(text);
-    let said = |text: &str| committed(&format!("c1 Document {text}"));
-    let short = focused(document(), selected("hello".to_owned()));
-    assert_eq!(short, said(r#"Preselected(Text("hello"))"#));
+    let selected = |text: &str| said(self::text(true, whole(text), "alpha"));
+    let says = |text: &str| [format!("say c1 Document {text}")];
+    assert_eq!(selected("hello"), says(r#"Preselected(Text("hello"))"#));
     // 511 characters, each of two UTF-16 units, is not large.
     let below = "\u{1f600}".repeat(511);
-    let did = focused(document(), selected(below.clone()));
-    assert_eq!(did, said(&format!("Preselected(Text({below:?}))")));
-    let large = focused(document(), selected("a".repeat(512)));
-    assert_eq!(large, said("Preselected(Characters(512))"));
+    let did = selected(&below);
+    assert_eq!(did, says(&format!("Preselected(Text({below:?}))")));
+    let large = selected(&"a".repeat(512));
+    assert_eq!(large, says("Preselected(Characters(512))"));
+}
+
+/// A selection longer than a range step answers is counted by the part
+/// read, logged with that count (`docs/parity/focus-announcement.md`, "A
+/// selection past a megabyte").
+#[test]
+fn a_selection_cut_is_counted_by_its_part_read_logged() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(committing(&mut rig, document(), Vec::new()), reading());
+    rig.decided();
+    let cut = RangeText {
+        text: "a".repeat(600),
+        truncated: true,
+        padded: None,
+    };
+    let did = rig.answer(APP, answered(text(true, cut, "alpha")));
+    assert_eq!(did, ["say c1 Document Preselected(Characters(600))"]);
+    assert_eq!(rig.decided(), ["focus selection cut 600"]);
+}
+
+/// A text with no caret, whose selection array is empty, says its first
+/// line, read after (`speech/speech.py` 905 to 916).
+#[test]
+fn a_text_with_no_caret_says_its_first_line() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(committing(&mut rig, document(), Vec::new()), reading());
+    let none = || StepOutcome::NotThere(Missing::Object);
+    let answer = vec![none(), none(), none()];
+    assert_eq!(rig.answer(APP, answered(answer)), ["ask 40 ReadText"]);
+    let did = rig.answer(APP, answered([line("first")]));
+    assert_eq!(did, ["say c1 Document first"]);
 }
 
 /// A focus whose text is not read, as NVDA's `_hasNavigableText` is false
-/// for it, says no text, whatever its read gave.
+/// for it, asks for no text and says none.
 #[test]
-fn a_focus_whose_text_is_not_read_says_none() {
+fn a_focus_whose_text_is_not_read_asks_none() {
     let button = classed(1, Role::Button, "Button", None);
-    let line = TextSummary::Line("alpha".to_owned());
-    assert_eq!(focused(button, line), committed("c1 Button"));
+    let mut rig = Rig::listening_with(&[APP]);
+    let did = committing(&mut rig, button, Vec::new());
+    assert_eq!(did, super::msaa::committed("c1 Button"));
 }
 
 /// An empty classic edit control says "blank" after its properties, as
 /// `getTextInfoSpeech` says a blank line (`speech/speech.py` 1936 to
-/// 1940), its text read in the same request as the object and its
-/// ancestors.
+/// 1940), its text read in one request after its commit.
 #[test]
 fn an_empty_classic_edit_says_blank() {
-    for line in ["", "\r\n", " \u{a0}"] {
+    for empty in ["", "\r\n", " \u{a0}"] {
         let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
         drawn(&mut rig, 20, client(0));
         let read = super::caret::classic_edit_read;
-        let text = TextSummary::Line(line.to_owned());
         let steps = vec![
-            Done::Read(texted(read(false), Some(text))),
+            Done::Read(read(false)),
             walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
         ];
-        let said = object_committed("c20 EditableText Blank");
-        assert_eq!(answers(&mut rig, steps), said, "{line:?}");
+        let committed = ["work FocusWindow(Foreground)", "stop all speech", TEXT];
+        assert_eq!(answers(&mut rig, steps), committed, "{empty:?}");
+        let did = rig.answer(APP, answered(text(false, whole(""), empty)));
+        assert_eq!(did, ["say c20 EditableText Blank"], "{empty:?}");
     }
 }
 
-/// A classic edit's focus is read with its text in one step, so that its
-/// reader reads its `accState`, which its states and its text's read both
-/// take, once.
+/// A classic edit's focus is read with its properties alone, and its text
+/// by the text steps after.
 #[test]
-fn a_classic_edits_focus_reads_its_text_in_its_own_read() {
+fn a_classic_edits_focus_reads_its_properties_alone() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
     let read = vec![Done::Read(super::msaa::candidate(20, client(0), true))];
     assert_eq!(answers(&mut rig, read), ["ask 40 Read Ancestors"]);
     let asked = rig.read.take().expect("the focus was read");
-    assert!(
-        asked.contains("States") && asked.contains("TextSummary"),
-        "{asked}"
-    );
+    assert!(asked.contains("States"), "{asked}");
+    assert!(!asked.contains("Caret"), "{asked}");
 }
 
 /// An ancestor the focus enters says no text (`speech/speech.py` 878 to
@@ -133,20 +208,21 @@ fn an_entered_ancestor_says_no_text() {
     ]);
     let ancestor = identified(2, 1, entered);
     let mut rig = Rig::listening_with(&[APP]);
-    let line = TextSummary::Line("alpha".to_owned());
-    let did = focused_in(&mut rig, document(), vec![ancestor], line);
+    let did = committing(&mut rig, document(), vec![ancestor]);
     let said = [
         "ask 40 Follow",
         "work FocusWindow(Foreground)",
         "stop all speech",
         "say c2 Document",
-        "say c1 Document alpha",
+        TEXT,
     ];
     assert_eq!(did, said);
+    let did = rig.answer(APP, answered(self::text(false, whole(""), "alpha")));
+    assert_eq!(did, ["say c1 Document alpha"]);
 }
 
 /// A UI Automation focus whose walk the outpost completes through an MSAA
-/// window reads its text in the completion's read of the program's focus.
+/// window reads its text after its commit, as any other.
 #[test]
 fn a_completed_focus_says_its_line() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -158,14 +234,16 @@ fn a_completed_focus_says_its_line() {
     ];
     let completion = "ask 40 Read Ancestors";
     assert_eq!(rig.answer(Peer::Listener, answered(steps)), [completion]);
-    let mut focus = with_text(found(1, 1), Some(TextSummary::Line("alpha".to_owned())));
+    let mut focus = found(1, 1);
     focus.node = fixtures::node(101, 1);
     let ancestors = vec![super::msaa::ancestor(5, 5, false)];
     let steps = vec![
         Done::Read(focus),
         walk(ancestors, ReaderCrossingWalkEnd::Exhausted),
     ];
-    assert_eq!(answers(&mut rig, steps), committed("c1 Document alpha"));
+    assert_eq!(answers(&mut rig, steps), reading());
+    let did = rig.answer(APP, answered(text(false, whole(""), "alpha")));
+    assert_eq!(did, ["say c1 Document alpha"]);
 }
 
 /// A focus event's fresh read of the focus, as a change of its value makes
@@ -174,9 +252,7 @@ fn a_completed_focus_says_its_line() {
 fn a_fresh_read_of_the_focus_reads_no_text() {
     use crate::machinery::what::{On, fresh};
     let mut rig = Rig::listening_with(&[APP]);
-    let line = TextSummary::Line("alpha".to_owned());
-    let did = focused_in(&mut rig, document(), Vec::new(), line);
-    assert_eq!(did, committed("c1 Document alpha"));
+    assert_eq!(said_in(&mut rig, "alpha"), ["say c1 Document alpha"]);
     let probed = rig.probe(|mut cx| async move {
         let focus = cx.read(|core| core.focus().focus_handle());
         let focus = focus.expect("a focus is committed");
@@ -184,13 +260,18 @@ fn a_fresh_read_of_the_focus_reads_no_text() {
         Ok(())
     });
     assert_eq!(probed, ["ask 40 Read"]);
-    let asked = rig.read.take().expect("the focus was read");
-    assert!(!asked.contains("TextSummary"), "{asked}");
+}
+
+/// A focused document in `rig` whose caret's line is `line_text`: what was
+/// said once its text answered.
+#[track_caller]
+fn said_in(rig: &mut Rig, line_text: &str) -> Did {
+    assert_eq!(committing(rig, document(), Vec::new()), reading());
+    rig.answer(APP, answered(text(false, whole(""), line_text)))
 }
 
 /// A focus whose node has no text a step reads, an `IAccessible2` object
-/// until the `IAccessible2` text item, asks no text: its read is the object
-/// and its ancestors alone.
+/// until the `IAccessible2` text item, asks no text.
 #[test]
 fn a_focus_with_no_text_node_asks_no_text() {
     use verbatim_protocol::peer::{ReaderMsaaNodeRef, ReaderNodeRef};
@@ -205,14 +286,14 @@ fn a_focus_with_no_text_node_asks_no_text() {
         Done::Read(super::caret::classic_edit_read(true)),
         walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
-    let said = object_committed("c20 EditableText");
+    let said = super::msaa::object_committed("c20 EditableText");
     assert_eq!(answers(&mut rig, steps), said);
 }
 
 /// A UI Automation focus whose program reports another element focused has
-/// no node, and says no text, where NVDA says the selection or caret line
-/// of the object it announces (`docs/parity/focus-announcement.md`, "Text
-/// on focus").
+/// no node, and asks and says no text, where NVDA says the selection or
+/// caret line of the object it announces (`docs/parity/focus-announcement.md`,
+/// "Text on focus").
 #[test]
 fn a_focus_whose_program_reports_another_element_says_no_text() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -222,12 +303,53 @@ fn a_focus_whose_program_reports_another_element_says_no_text() {
         StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
     ];
     assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
-    let other = with_text(found(2, 1), Some(TextSummary::Line("alpha".to_owned())));
+    let other = found(2, 1);
     let did = rig.answer(APP, answered([StepOutcome::Done(Done::Read(other))]));
     let said = [
         "work FocusWindow(Foreground)",
         "stop all speech",
         "say c1 Document",
+    ];
+    assert_eq!(did, said);
+}
+
+/// A text read with no answer says nothing of the focus, as a focus read
+/// with none does: its handler gives up, logged.
+#[test]
+fn a_text_read_with_no_answer_says_nothing() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(committing(&mut rig, document(), Vec::new()), reading());
+    rig.decided();
+    let did = rig.answer(APP, Outcome::NotThere);
+    assert_eq!(did, [""; 0]);
+}
+
+/// A focus told while the text is read waits for the handler, as NVDA's
+/// next event waits for `speakObject` to return: the old focus is said with
+/// its text, and the new focus's commit stops that speech before its own,
+/// so no text of the old one is said past the move.
+#[test]
+fn a_focus_told_during_the_text_read_stops_the_old_ones_speech() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(committing(&mut rig, document(), Vec::new()), reading());
+    focuses(&mut rig, 2, 1).nothing();
+    let did = rig.answer(APP, answered(text(false, whole(""), "alpha")));
+    assert_eq!(
+        did,
+        ["say c1 Document alpha", "ask Listener Read Ancestors"]
+    );
+    let steps = [
+        StepOutcome::Done(Done::Read(classed(2, Role::Button, "Button", None))),
+        StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
+    ];
+    assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
+    let did = rig.answer(APP, answered([StepOutcome::Done(Done::Read(found(2, 1)))]));
+    let said = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c2 Button",
     ];
     assert_eq!(did, said);
 }

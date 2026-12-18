@@ -401,15 +401,6 @@ read TableCounts
   java: planned java
   office: not applicable, not an object model property
 
-read TextSummary
-  uia: planned events-objects
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_text_summary
-  messages: not applicable, read through MSAA, whose read of an edit control's client object sends its window messages
-  ia2: planned browse
-  java: planned java
-  office: not applicable, not an object model property
-
 read ValueFromSelection
   uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls

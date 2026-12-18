@@ -133,7 +133,7 @@ Every slice of the text clamps its offsets to the text, as NVDA's `WideStringOff
 | `ComparePoints` | the two points' offsets compared, including a point against the held selection (section 3.3) | none |
 | `Move`, `Select` | refused `Unsupported`, put off to the review commands' build, the first job that asks them | none |
 | `Locate`, `Visible`, `FindText`, `ReadColours`, `MoveBySentence`, `CompareSelection` | refused `Unsupported`; the product phase's | none |
-| The focus read's `TextSummary` (`Msaa::read` in `values/msaa_values.rs`) | `summary` as the UI Automation source answers it (`text.rs` 359 onward), over the edit source | `EM_GETSEL`, then a line's sends and the text, or the text alone when there is a selection |
+| A focus's text, as the announcement reads it (Core's `Cx::focus_text`) | the `Caret`, `ReadRange` and `ReadText` rows above, three steps on the held client object | as those rows: `EM_GETSEL`, the range's text, and a line's sends and the text; `accState` once for each of the two steps that read text |
 
 Every step that reads text also reads the object's states once, as below.
 
@@ -282,7 +282,6 @@ These rows of `crates/verbatim-protocol/matrix.txt` change:
 
 - In the messages column, `Caret`, `ReadText` and `ReadRange` become `supported messages::step_*`; `Move` and `Select` stay unsupported until the review commands' build.
 - `ComparePoints` becomes "not applicable, compared from offsets the reader holds, no call".
-- `read TextSummary` in the msaa column becomes `supported msaa::read_text_summary`.
 
 The tests run against mockapp's edit control (legacy:crates/mockapp/src/edit.rs) and against the real text box (`text_box_form.exe`):
 
@@ -312,7 +311,6 @@ These are the facts the unit tests' scripted answers rest on. Every test ends wi
 | An edit point's absolute offset and its chunk's text, `Held::EditPoint` | the outpost | the worker's arena | the step that answers a read | later steps that name the anchor; the reader's `ComparePoints` |
 | An edit's selection pair as a caret key's baseline, `Held::EditSelection` | the outpost | the worker's arena, under the caret job's requests | the starting read's `Caret` | each pass's comparison against the baseline |
 | Which source answers a node | the outpost | none: derived per step from the node's `Still::Class` | none | the step's `text_of` |
-| The focus read's `TextSummary` for an `Edit` client object | the outpost, then Core | the focus read's answer | the read | the focus job, as a value used within one step |
 
 No record of Core's changes: Core holds only the baseline's reference, as it does for UI Automation.
 
@@ -419,13 +417,12 @@ None. Reading the text once per step is the step's one answer, as NVDA's propert
 
 | Part | Verbatim, estimated | NVDA |
 |---|---|---|
-| The edit source: the line rule, units, points, the baseline's comparison, protected text, the summary | 330 | `edit.py`'s version 0 paths, about 90 (166 to 172, 400 to 432, 463 to 464, 469 to 514, 587 to 647, 1037 to 1045); `OffsetsTextInfo`'s offsets, units and line-finding helpers, about 400 (`textInfos/offsets.py` 89 to 190, 400 to 553, 622 to 694, 702 to 760) |
+| The edit source: the line rule, units, points, the baseline's comparison, protected text | 300 | `edit.py`'s version 0 paths, about 90 (166 to 172, 400 to 432, 463 to 464, 469 to 514, 587 to 647, 1037 to 1045); `OffsetsTextInfo`'s offsets, units and line-finding helpers, about 400 (`textInfos/offsets.py` 89 to 190, 400 to 553, 622 to 694, 702 to 760) |
 | The executor's dispatch, `Held::EditPoint` and `Held::EditSelection` | 90 | counted above |
 | `Platform` calls: the neutral trait, the Windows raw halves, parses, the world platform's two reads | 200 | `windowText`, `windowTextLineCount` (`NVDAObjects/window/__init__.py` 234 to 241); Uniscribe's glue (`nvdaHelper/local/textUtils.cpp`, about 50) |
-| The `TextSummary` arm | 30 | `speech.py` 905 to 921, counted with focus speech |
-| Total | about 650 | about 540 |
+| Total | about 590 | about 540 |
 
-That is about 1.2 times NVDA's. Tests are about 550 lines more.
+That is about 1.1 times NVDA's. Tests are about 550 lines more.
 
 ## 11. Replaced code, and what relies on it
 
@@ -446,8 +443,8 @@ The old crates stay until the deletion build. This build deletes nothing and map
 | A password's stars from `ES_PASSWORD` | `edit.rs` 137 to 145, 450 to 457 | protected text from MSAA states, as NVDA reads it |
 | The text arms: `Move`, `Visible`, `FindText` and `ReadColours` refused | legacy:old/verbatim-outpost/src/outpost/batch.rs 1211 to 1217 | refused as before; `Move` with the review commands' build |
 | The edit anchors (`edit_call`, `put_edit`, `EditFacts`) | legacy:old/verbatim-outpost/src/outpost/text_reads.rs 141 to 210, 466 onward | `Held::EditPoint` and `Held::EditSelection` in the arena |
-| Which focus may have text, for MSAA an edit's client object | `text_reads.rs` 429 to 441 | the source choice, and the focus read's `TextSummary` |
-| `summary` and `focus_caret` | legacy:crates/verbatim-ia2/src/text.rs 201 to 216, 238 to 252 | `TextSummary` over the edit source |
+| Which focus may have text, for MSAA an edit's client object | `text_reads.rs` 429 to 441 | the source choice: the text steps on the focus's held object |
+| `summary` and `focus_caret` | legacy:crates/verbatim-ia2/src/text.rs 201 to 216, 238 to 252 | the text steps over the edit source, which Core's announcement asks of the focus |
 | `check`, the outpost watch's evidence | legacy:crates/verbatim-ia2/src/text.rs 217 to 236 | the caret job's passes over `Held::EditSelection` ([live focus](live-focus.md) step 5) |
 | `CompareSelection` and `MoveBySentence` on an edit | legacy:crates/verbatim-ia2/src/text.rs `TextStep::Compare` and `TextStep::Sentence` | the product phase (section 8, the selection) |
 | `TextProvider::EditMessages`: sentences, and the caret tell's value-change counting | legacy:old/verbatim-core/src/caret_tell.rs 227 and 340; `text_facts.rs` 28 to 33 | the product phase's sentences and selection detection; the rewrite's `value_change` TODO (`crates/verbatim-core-rewrite/src/features/editable_text.rs`) |

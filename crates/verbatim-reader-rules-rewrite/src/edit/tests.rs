@@ -4,16 +4,15 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
-use verbatim_model::property::TextSummary;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount, LineFromChar, LineIndex, LineLength, TextLength,
 };
 
+use super::EditText;
 use super::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
 use super::offsets::{find_start_of_word, slice};
-use super::{EditText, summary};
 use crate::platform::{CallError, Field, GoneBy, MsaaObject, Value};
 use crate::scripted::{Apis, Edit, Scripted, el, scripted};
 use crate::text::Miss;
@@ -326,29 +325,4 @@ fn the_line_finders_follow_nvdas() {
     assert_eq!(line(3), (0, 4));
     assert_eq!(line(4), (4, 6));
     assert_eq!(line(99), (4, 6));
-}
-
-/// The summary is the selected text, else the caret's line; a control
-/// that names no start for its line says nothing.
-#[test]
-fn the_summary_is_the_selection_else_the_caret_line() {
-    let (mut platform, object) = over(&three());
-    let line = summary(&mut platform, &object, EDIT, Some(0));
-    assert_eq!(line, Ok(Some(TextSummary::Line("two\r\n".into()))));
-    assert!(platform.world().done());
-    let selected = Edit {
-        selection: (1, 7),
-        ..three()
-    };
-    let (mut platform, object) = over(&selected);
-    let read = summary(&mut platform, &object, EDIT, Some(0));
-    assert_eq!(read, Ok(Some(TextSummary::Selected("ne\r\ntw".into()))));
-    let (mut platform, object) = bare();
-    platform
-        .world()
-        .edit_selection(EDIT, Ok((0, 0)))
-        .message(EDIT, LineFromChar, 0, 0, Ok(0))
-        .message(EDIT, LineIndex, 0, 0, Ok(-1));
-    assert_eq!(summary(&mut platform, &object, EDIT, Some(0)), Ok(None));
-    assert!(platform.world().done());
 }

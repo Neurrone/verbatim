@@ -120,7 +120,7 @@ fn edit_field() -> Rig {
     commits_ancestry(
         control(1, Role::Document, "RichEditD2DPT", Some(true)),
         Vec::new(),
-        "c1 Document",
+        "c1 Document alpha",
     )
     .0
 }

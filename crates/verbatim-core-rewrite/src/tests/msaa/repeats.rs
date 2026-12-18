@@ -21,7 +21,7 @@ pub(in crate::tests) fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
     answers(
         rig,
         vec![
-            crate::tests::inputs::no_text_of(object(number, ids, true)),
+            crate::tests::inputs::committed_read(object(number, ids, true)),
             crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
         ],
     )

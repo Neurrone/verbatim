@@ -1524,7 +1524,7 @@ pub struct MsaaProperty(PropertyId);                   // new: an id MSAA reads
 pub struct Ia2Property(PropertyId);                    // new: an id IAccessible2 reads
 pub enum PropertyId { Name, Role, Value, States, Description, KeyboardShortcut, PositionInSet, SetSize, Level, Rect,
     ClassName, AutomationId, NativeWindow, Process, RuntimeId, HasKeyboardFocus, HasTextPattern, RangeValue, Cell,
-    TableCounts, TextSummary, ValueFromSelection, Suggestions, HasValuePattern, WindowClass, ComboBoxList,
+    TableCounts, ValueFromSelection, Suggestions, HasValuePattern, WindowClass, ComboBoxList,
     ParentAutomationId, ChildCount, MsaaAddress, WindowShown, IsContent, SystemMenu, UiaProvider,
     ListShortcut, ClientChildCount }                   // unchanged; section 4.6 adds Landmark, RoleText, StoryBlank, WindowRoot
 pub enum Matcher {                                     // changed
@@ -1707,7 +1707,7 @@ pub struct PropertyRead { pub id: PropertyId, pub value: Reading }  // unchanged
 pub type Reading = Result<Option<PropertyValue>, AppFailure>;  // unchanged; Ok(None) now means only "has none"
 pub enum PropertyValue { Text(String), Role(Role), States(StateSet), Count(u32), Flag(bool), Rect(Rect),
     Window(WindowHandle), Process(Pid), RuntimeId(RuntimeId), Number(Number), Cell(CellPosition),
-    TableCounts(TableCounts), TextSummary(TextSummary), MsaaAddress(HeldIds), Probe(Probe) }  // unchanged
+    TableCounts(TableCounts), MsaaAddress(HeldIds), Probe(Probe) }  // unchanged
 pub struct StateSet(u32);                              // unchanged: a bit per State
 pub enum State { Focused, Focusable, Selected, Selectable, Checked, Mixed, Disabled, ReadOnly, Expanded, Collapsed,
     Pressed, HasPopup, Offscreen, Busy, Protected, Required, InvalidEntry, Checkable, Multiline, Visited, Linked,
@@ -1724,7 +1724,6 @@ pub struct Number(pub f64);                            // unchanged
 pub struct CellPosition { pub row: u32, pub column: u32 }  // the table removed (2026-12-19)
 pub struct TableId(pub u64);                           // unchanged
 pub struct TableCounts { pub rows: u32, pub columns: u32 }  // unchanged
-pub enum TextSummary { Selected(String), Line(String) }  // unchanged
 pub struct EventIds { pub window: Option<WindowHandle>, pub object: i32, pub child: i32 }  // as NVDA takes them, window 0 included
 pub struct HeldIds { pub event: Option<EventIds>, pub held_child: i32 }
 

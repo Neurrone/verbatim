@@ -148,12 +148,6 @@ marker!(
     TableCounts
 );
 marker!(
-    /// [`PropertyId::TextSummary`].
-    TextSummary,
-    super::TextSummary,
-    TextSummary
-);
-marker!(
     /// [`PropertyId::WindowClass`].
     WindowClass,
     String,

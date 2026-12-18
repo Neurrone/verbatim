@@ -68,9 +68,17 @@ pub(super) fn commits_in(
         rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 1, 1), super::msaa::committed(said));
+    let did = finds(&mut rig, 1, 1);
+    // The watch is asked before an edit field's text.
+    let asked = rig.asked_of(APP);
+    let texted = did
+        .lines
+        .last()
+        .is_some_and(|last| last == super::inputs::FOCUS_TEXT);
+    let watch = asked[asked.len() - 1 - usize::from(texted)];
+    let did = super::inputs::with_text_read(&mut rig, did, "alpha");
+    assert_eq!(did, super::msaa::committed(said));
     rig.ran.clear();
-    let watch = rig.last(APP);
     (rig, watch)
 }
 
@@ -158,7 +166,7 @@ fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
 fn a_focused_edit_field_holds_the_caret_keys() {
     let (rig, _) = commits(
         control(1, Role::Document, "RichEditD2DPT", Some(true)),
-        "c1 Document",
+        "c1 Document alpha",
     );
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
     let (rig, _) = commits(
@@ -205,12 +213,19 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
         ["ask 40 Read"]
     );
     // The application finds the object, reading nothing more of it.
-    let mut found = addressed(identified(1, 1, crate::sim::no_text()), object, child);
+    let mut found = addressed(identified(1, 1, crate::sim::no_properties()), object, child);
     found.node = fixtures::msaa_node(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
+    let did = rig.answer(APP, super::inputs::answered(steps));
+    let did = super::inputs::with_text_read(&mut rig, did, "alpha");
+    let text = if role == Role::EditableText {
+        " alpha"
+    } else {
+        ""
+    };
     assert_eq!(
-        rig.answer(APP, super::inputs::answered(steps)),
-        super::msaa::object_committed(&format!("c1 {role:?}"))
+        did,
+        super::msaa::object_committed(&format!("c1 {role:?}{text}"))
     );
     rig
 }
@@ -301,7 +316,7 @@ fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
 #[test]
 fn a_focused_edit_fields_value_change_skips_the_default() {
     let field = control(1, Role::Document, "RichEditD2DPT", Some(true));
-    let (mut rig, watch) = commits(field, "c1 Document");
+    let (mut rig, watch) = commits(field, "c1 Document alpha");
     super::events::property_now(
         &mut rig,
         watch,

@@ -168,7 +168,7 @@ NVDA refuses a navigator, review position or move target below the lock screen w
 
 One batch per move, asked about the navigator: `Related<Announced> { subject, relation }`, and, when the navigator is an `Object` and the committed focus's node is of the same reader run, `IsOneOf { subject: Item { of: 0, index: 0 }, candidates }` conditioned on the `Related` having found a node. The focus's node is sealed (`FocusNode`'s fields are private, `focus/record/kept_facts.rs`; design.md 439), so the candidates come from a new sealed constructor, `FocusNode::candidates(&self) -> Candidates`, giving `Candidates::Equal(node, [])` (`peer/batch.rs` 595) without lending the node itself. A navigator on the focus is asked through the focus's plan (`FocusNode::plan`, `focus/kept.rs`), so the focus's subject stays sealed; it needs no comparison, since nothing one step from the focus is the focus. The answer's node becomes the navigator by `moved(node, Reached::TheFocus)` when the `IsOneOf` matched, else `Reached::Other`.
 
-`Announced` is the announcement's set (`ControlRead`, `features.rs` 39 to 52, with what the announcement port adds: position, keyboard shortcut and `TextSummary`, NVDA's text content, `speech/speech.py` 904 to 922), so a navigator object and a focus are presented from one read set.
+`Announced` is the announcement's set (`ControlRead`, `features.rs` 39 to 52, with what the announcement port adds: position and keyboard shortcut), so a navigator object and a focus are presented from one read set. NVDA's text content (`speech/speech.py` 904 to 922) is read after by the text steps on the held node, as the focus's is (`Cx::focus_text`).
 
 Cost: one crossing; NVDA's calls (one relation call, the reads of the set) and one comparison (`node.rs` `same`, 732 to 738: UI Automation's `CompareElements`, or for two MSAA objects that are not one COM object up to the window, identity and three field reads, 754 to 777).
 
@@ -246,7 +246,7 @@ Cost of a simple move that visits k nodes: k + 1 crossings, plus one for each st
 | Command | Batch, asked about the navigator (through the focus's plan when it is `Focus`) | Crossings |
 |---|---|---|
 | Current object, press 1 | `Read<Announced>` | 1 |
-| Current object, presses 2 and 3 | `Read<Announced>`, with `TextSummary` for an object with a text interface | 1, then the clipboard's write and read back on Core's shell (`Cx::blocking`) |
+| Current object, presses 2 and 3 | `Read<Announced>`, then for an object whose text is read its text by the text steps on its held node | 1, a second for an object whose text is read, then the clipboard's write and read back on Core's shell (`Cx::blocking`) |
 | Location | for `Review::Unset`: `Caret`, then `Locate` at the caret if it found one, else at `Start`; for `Review::Text`: `Locate` at the range's start; and `Read` of `Rect` and the new `DesktopRect` | 1 |
 | To focus | through the focus's plan: `Caret`, `Read<Announced>`; the caret becomes `Review::Text` collapsed there, none leaves it `Unset` (`_getTIAtCaret(True)`, 2743 to 2761) | 1 |
 | Move focus, press 1 | `TakeFocus` | 1 |
@@ -467,7 +467,7 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 | A controlled selection moves the navigator | `reduce.rs` 1285, `changes.rs` 509 | `moved`, called by `docs/roadmap/focus.md` line 530's work |
 | An outpost's end drops the navigator | `entries.rs` 888 to 895 | `ended`, giving `Unheld`; re-seeding from the focus is `docs/roadmap/own-windows.md` line 654's item |
 | Review's commands read the navigator and its text | `review_text.rs` 319 to 381 | the review row reads `core.navigator` |
-| The navigator's announcement text: selection, else the caret's line | `editing.rs` 704 to 805 | `TextSummary` in `Announced` |
+| The navigator's announcement text: selection, else the caret's line | `editing.rs` 704 to 805 | the text steps on the navigator's held node, as `Cx::focus_text` reads the focus's |
 | `read_values`, a live read used by selection, changes and the focus report | `selection.rs` 232, 257, 305; `changes.rs` 466, 753; `report_focus.rs` 103 | not the navigator's: a typed `Read` |
 | `Message::NoNavigatorObject`, `MoveToFocus`, the edges, `Activate`, `Invoke`, `NoAction` | `reduce.rs` 1155 to 1220, 1624 to 1639, 183 to 203 | the same messages; `Invoke` comes from UI Automation's action name (`UIA/__init__.py` 2386) |
 | `Effect::CopyToClipboard`, with no confirmation | `navigator.rs` `report_object` | the clipboard's write, read back and confirmed as NVDA's |

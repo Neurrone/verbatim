@@ -113,7 +113,7 @@ fn reads_document(rig: &mut Rig, above: Vec<NodeRead>, end: ReaderCrossingWalkEn
     let heard = inputs::answered(steps.map(StepOutcome::Done));
     assert_eq!(rig.answer(Peer::Listener, heard), ["ask 40 Read Ancestors"]);
     let found = vec![
-        Done::Read(inputs::untexted(document(107))),
+        Done::Read(inputs::as_found(document(107))),
         inputs::walk(above, end),
     ];
     answers(rig, found)
@@ -268,7 +268,10 @@ fn a_focus_told_in_another_window_leaves_the_foreground_to_join() {
             READ
         ]
     );
-    let walked = vec![inputs::no_text_of(title(30)), inputs::walk(Vec::new(), end)];
+    let walked = vec![
+        inputs::committed_read(title(30)),
+        inputs::walk(Vec::new(), end),
+    ];
     assert_eq!(
         answers(&mut rig, walked),
         [
@@ -289,7 +292,10 @@ fn a_focus_told_after_the_foreground_joined_enters_below_it() {
     assert_eq!(candidate_of(&mut rig, 30, FRONT), [READ]);
     rig.heard(document_focus(7, None)).nothing();
     let end = ReaderCrossingWalkEnd::Exhausted;
-    let walked = vec![inputs::no_text_of(title(30)), inputs::walk(Vec::new(), end)];
+    let walked = vec![
+        inputs::committed_read(title(30)),
+        inputs::walk(Vec::new(), end),
+    ];
     assert_eq!(
         answers(&mut rig, walked),
         [

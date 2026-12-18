@@ -91,7 +91,7 @@ fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: ReaderCrossingWa
         end,
     );
     let steps = vec![
-        StepOutcome::Done(super::inputs::no_text_of(executed(number, 1))),
+        StepOutcome::Done(super::inputs::committed_read(executed(number, 1))),
         StepOutcome::Done(ancestry),
     ];
     rig.answer(APP, super::inputs::answered(steps))
@@ -511,7 +511,7 @@ fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     let missing = verbatim_protocol::peer::batch::Missing::Object;
     let steps = vec![
-        StepOutcome::Done(super::inputs::no_text_of(executed(4, 1))),
+        StepOutcome::Done(super::inputs::committed_read(executed(4, 1))),
         StepOutcome::NotThere(missing),
     ];
     let did = rig.answer(APP, super::inputs::answered(steps));
@@ -558,7 +558,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     let met = || {
         vec![
-            crate::tests::inputs::no_text_of(object(21, client(3), true)),
+            crate::tests::inputs::committed_read(object(21, client(3), true)),
             super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Before(0)),
         ]
     };
@@ -570,7 +570,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         ["ask 40 Read Ancestors"]
     );
     let executed = vec![
-        StepOutcome::Done(super::inputs::no_text_of(executed(22, 9))),
+        StepOutcome::Done(super::inputs::committed_read(executed(22, 9))),
         StepOutcome::Done(super::inputs::walk(
             Vec::new(),
             ReaderCrossingWalkEnd::Before(0),

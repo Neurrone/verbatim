@@ -227,21 +227,6 @@ impl<P: Apis> Msaa<'_, P> {
         !self.object.is_ia2() && is_client_object(self.platform, self.object)
     }
 
-    /// Whether this is an edit control's client object, whose text the
-    /// edit source reads ([`crate::edit::is_edit`]): its window's class is
-    /// read only of a client object. No call into the application.
-    fn is_edit(&mut self) -> Call<bool> {
-        if !self.is_client() {
-            return Ok(false);
-        }
-        let facts = facts(self.platform, self.window)?;
-        Ok(crate::edit::is_edit(
-            self.platform,
-            self.object,
-            &facts.class,
-        ))
-    }
-
     /// The child count of a generic client, which NVDA classes as content
     /// of unknown role when it has none (`ContentGenericClient`,
     /// `NVDAObjects/IAccessible/__init__.py` 760 to 777): read only of a
@@ -319,18 +304,6 @@ impl<P: Apis> Msaa<'_, P> {
                     PlacePart::Level => place.level,
                 }
                 .map(PropertyValue::Count)
-            }
-            // NVDA's object speech reads the text of an object with one
-            // (`speech/speech.py` 905 to 921): of MSAA objects, an edit
-            // control's client object's, its `accState` this read's.
-            MsaaRead::TextSummary => {
-                if self.is_edit()? {
-                    let states = self.state_field()?;
-                    crate::edit::summary(self.platform, self.object, self.window, states)?
-                        .map(PropertyValue::TextSummary)
-                } else {
-                    None
-                }
             }
         })
     }

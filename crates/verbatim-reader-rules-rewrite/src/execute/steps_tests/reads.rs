@@ -2,12 +2,12 @@
 
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, place, read, values};
 use super::{
-    always, at, caret, focus, focuses_document, kept, moved, read_first, read_of, units, up_from,
+    always, at, caret, focus, focuses_document, kept, moved, read_first, read_of, up_from,
 };
 use crate::arena::Names;
-use crate::platform::{Ancestor, Condition, TextLength};
+use crate::platform::{Ancestor, Condition};
 use crate::platform::{CallError, Value};
-use crate::scripted::{el, most};
+use crate::scripted::el;
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Opening, Outcome, OutpostJob};
 use verbatim_model::WindowHandle;
@@ -28,16 +28,15 @@ use verbatim_protocol::peer::{
     CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, ReaderNodeRef, ReaderRef, Time,
     UiaNode,
 };
-use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
-use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
+use verbatim_windows_calls::api::uia::{Endpoint, TreeStep};
 use verbatim_windows_calls::object::ObjectId;
 
-/// A text with no selection has no caret, and is summed up by its first
-/// line (`nvda/source/NVDAObjects/UIA/__init__.py`, the text's selection
+/// A text with no selection has no caret
+/// (`nvda/source/NVDAObjects/UIA/__init__.py`, the text's selection
 /// read; UI Automation answers an empty selection array).
 #[test]
-fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
+fn a_text_with_no_selection_has_no_caret() {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
@@ -51,95 +50,6 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     }));
     let outcomes = reader.ask(vec![caret]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
-    let script = reader.script();
-    focuses_document(script, true, &[NATIVE_WINDOW, UiaPropertyId(30040)]);
-    script.caches("document", UiaPropertyId(30040), &Value::Bool(true));
-    script.selection(
-        el("document"),
-        Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
-    );
-    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))));
-    script.set_end(
-        el("whole"),
-        Endpoint::End,
-        el("whole"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("start")),
-    );
-    script.expand(
-        el("start"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("line")),
-    );
-    script.text(
-        el("line"),
-        most(65537),
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    let summary = read(focus_subject(), vec![PropertyId::TextSummary]);
-    let outcomes = reader.ask(vec![summary]);
-    let line = "PropertyReads([PropertyRead { id: TextSummary, value: \
-                Ok(Some(TextSummary(Line(\"one two\\r\")))) }])";
-    assert_eq!(values(&outcomes), line);
-}
-
-/// The focus's text summary, a selection of `selected`, as the reader
-/// asked for it answers, with what it logged.
-fn selection_summary(selected: &str) -> (Vec<StepOutcome>, Vec<verbatim_test_log::Line>) {
-    let mut reader = Reader::new();
-    let script = reader.script();
-    focuses_document(script, true, &[NATIVE_WINDOW, UiaPropertyId(30040)]);
-    script.caches("document", UiaPropertyId(30040), &Value::Bool(true));
-    script.selection(
-        el("document"),
-        Ok::<_, CallError>(Some(vec![el("selected")])),
-    );
-    script.compare(
-        el("selected"),
-        Endpoint::End,
-        el("selected"),
-        Endpoint::Start,
-        Ok::<_, CallError>(1),
-    );
-    script.text(
-        el("selected"),
-        TextLength::Whole,
-        Ok::<_, CallError>(units(selected)),
-    );
-    let summary = read(focus_subject(), vec![PropertyId::TextSummary]);
-    logged(|| reader.ask(vec![summary]))
-}
-
-/// A selection at the focus is read whole, as NVDA's `getObjectSpeech`
-/// reads it (`speech/speech.py` 905 to 911), past the megabyte a range
-/// copied to the clipboard is cut at.
-#[test]
-fn a_selection_at_the_focus_is_read_whole_past_a_megabyte() {
-    let selected = "a".repeat(verbatim_model::MAX_RANGE_BYTES + 1);
-    let (outcomes, lines) = selection_summary(&selected);
-    let whole = format!(
-        "PropertyReads([PropertyRead {{ id: TextSummary, \
-         value: Ok(Some(TextSummary(Selected({selected:?})))) }}])"
-    );
-    assert_eq!(values(&outcomes), whole);
-    assert_eq!(lines, []);
-}
-
-/// A selection whose JSON form could pass what one message carries fails
-/// its read, logged, since the answer's write would end the reader.
-#[test]
-fn a_selection_too_large_for_one_message_fails_its_read_logged() {
-    // Each control character may take six bytes as JSON.
-    let selected = "\u{1}".repeat(verbatim_model::MAX_SUMMARY_JSON_BYTES / 6 + 1);
-    let (outcomes, lines) = selection_summary(&selected);
-    let failed = "PropertyReads([PropertyRead { id: TextSummary, value: Err(Unreadable) }])";
-    assert_eq!(values(&outcomes), failed);
-    // The warning says why; the failed read is logged as any is.
-    let logged = [
-        verbatim_log::LineKind::DebugWarning,
-        verbatim_log::LineKind::DebugWarning,
-    ];
-    assert_eq!(kinds(&lines), logged);
 }
 
 /// The program's focus is read through UI Automation whatever its

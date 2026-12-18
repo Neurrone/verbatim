@@ -122,7 +122,7 @@ Rejected: keeping the formatting across the silent re-take, which would say less
 
 ### Report focus
 
-Verbatim+Tab is one request, at its turn in the event queue, that reads the committed focus node's properties live, its text summary among them, and speaks them, as NVDA's script speaks its focus object (`globalCommands.py` 2956 to 2979). Each press waits its turn, so a press ahead of a focus tell reads the old focus, then the focus is executed. Weighed: asking the application for its focus live, which reports a focus that moved without an event; rejected, because NVDA speaks its own focus object, and reading the committed node keeps the press in the queue's order.
+Verbatim+Tab is a read at its turn in the event queue: one request reads the committed focus node's properties live, and for a focus whose text is read a second reads its text by the text steps on the held node, and it speaks them, as NVDA's script speaks its focus object (`globalCommands.py` 2956 to 2979). Each press waits its turn, so a press ahead of a focus tell reads the old focus, then the focus is executed. Weighed: asking the application for its focus live, which reports a focus that moved without an event; rejected, because NVDA speaks its own focus object, and reading the committed node keeps the press in the queue's order.
 
 With nothing committed it says "No focus", asking nothing. Over an ended focus, whose reader has gone, nothing is said: a recorded limitation. Over the sleeping focus, Core's own focus while a secure desktop is in front, nothing is said, since NVDA runs no script while its focus is the sleeping object (`inputCore.py` 566 to 569; Dickson's confirmed default, 2026-11-20).
 

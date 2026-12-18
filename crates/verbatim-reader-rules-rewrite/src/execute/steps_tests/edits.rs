@@ -371,3 +371,62 @@ fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {
         "Some(Failed(Call(Code(E_FAIL (0x80004005)))))"
     );
 }
+
+/// A focus's text, read as its announcement reads it (the caret, the
+/// selection's text and the caret's line, Core's `Cx::focus_text`), reads
+/// the control's `accState` once for each step that reads its text: the
+/// range's and the line's, the caret's reading `EM_GETSEL` alone.
+#[test]
+fn a_focus_texts_read_reads_the_states_once_per_step_of_its_text() {
+    let msaa_calls = |steps: Vec<Op>, text: bool| {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        fetches(script, CLIENT, "Edit");
+        if text {
+            script.edit(EDIT, &three());
+        }
+        let outcomes = reader.ask(steps);
+        (outcomes, reader.worker.platform.take_counts().msaa)
+    };
+    let (_, object_alone) = msaa_calls(vec![object(CLIENT)], false);
+    let of = |point| Point::Of(StepPlace(1), point);
+    let caret = Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
+        subject: first(),
+        char_offset: false,
+    }));
+    let range = Op::ReadRange(BatchStep::boxed(
+        verbatim_protocol::peer::batch::ReadRange {
+            subject: first(),
+            start: of(PointOf::SelectionStart),
+            end: of(PointOf::SelectionEnd),
+            through: None,
+            trim: false,
+        },
+    ));
+    let line = Op::ReadText(BatchStep::boxed(ReadText {
+        subject: first(),
+        at: of(PointOf::Caret),
+        movement: None,
+        unit: TextUnit::Line,
+        count: 1,
+        details: TextDetails::NONE,
+        whole: false,
+        trim: false,
+        char_offset: false,
+    }));
+    let (outcomes, with_text) = msaa_calls(vec![object(CLIENT), caret, range, line], true);
+    let [
+        StepOutcome::Done(Done::Read(_)),
+        StepOutcome::Done(Done::Caret(_)),
+        StepOutcome::Done(Done::ReadRange(range)),
+        StepOutcome::Done(Done::ReadText(line)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(
+        (range.text.as_str(), line.chunks.first().text.as_str()),
+        ("", "two\r\n")
+    );
+    assert_eq!(with_text - object_alone, 2);
+}

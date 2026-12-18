@@ -241,7 +241,7 @@ fn told_read(rig: &mut Rig) -> Did {
 fn told_object(rig: &mut Rig) -> Did {
     let read = inputs::identified(TOLD, WINDOW, inputs::control_of(TOLD, []));
     let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-    msaa::answers(rig, vec![inputs::no_text_of(read), walk])
+    msaa::answers(rig, vec![inputs::committed_read(read), walk])
 }
 
 /// [`TOLD`] told as the focus once the object read, the same element, is the

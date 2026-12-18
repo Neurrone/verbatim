@@ -15,7 +15,6 @@ use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
     WindowFacts, WindowReads,
 };
-use crate::text;
 
 /// `number`, whose property's read fails when it is not finite, as a value
 /// of a type no reader reads does.
@@ -396,14 +395,6 @@ impl<P: Apis> Uia<'_, P> {
             }
             UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
-            UiaRead::TextSummary => {
-                if self.cached().set(uia::HAS_TEXT)? {
-                    let text = text::summary(self.platform, self.element)?;
-                    text.map(PropertyValue::TextSummary)
-                } else {
-                    None
-                }
-            }
             UiaRead::Suggestions => {
                 let mut cached = self.cached();
                 let id = cached.text(uia::AUTOMATION_ID)?;

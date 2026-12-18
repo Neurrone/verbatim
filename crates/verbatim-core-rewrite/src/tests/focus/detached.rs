@@ -262,7 +262,7 @@ fn of_other(mut window: NodeWindow) -> NodeWindow {
 /// reads it, or, with no other property, as its program finds it focused.
 fn other_control(number: u64, found: bool) -> NodeRead {
     let read = if found {
-        identified(1, 5, crate::sim::no_text())
+        identified(1, 5, crate::sim::no_properties())
     } else {
         control(1, 5)
     };

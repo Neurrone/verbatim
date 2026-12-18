@@ -140,10 +140,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
     let conversion = match read {
         UiaRead::Cached(id) => api_reads::cached(id).conversion,
         UiaRead::Value => return VALUE,
-        UiaRead::RuntimeId
-        | UiaRead::TextSummary
-        | UiaRead::Suggestions
-        | UiaRead::ParentAutomationId => return &[],
+        UiaRead::RuntimeId | UiaRead::Suggestions | UiaRead::ParentAutomationId => return &[],
     };
     match conversion {
         UiaConversion::ControlTypeToRole
@@ -294,7 +291,6 @@ pub fn read_plain<P: Apis>(
             | PropertyId::Level
             | PropertyId::Rect
             | PropertyId::ClassName
-            | PropertyId::TextSummary
             | PropertyId::ListShortcut => None,
             PropertyId::AutomationId
             | PropertyId::RuntimeId
@@ -496,7 +492,6 @@ impl WindowSet {
             | MsaaRead::ListShortcut
             | MsaaRead::ClientChildCount
             | MsaaRead::Location
-            | MsaaRead::TextSummary
             | MsaaRead::TreeViewChildCount
             | MsaaRead::Place(_) => None,
         });

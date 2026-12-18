@@ -222,7 +222,6 @@ const fn changed(property: PropertyId) -> Becomes {
         | PropertyId::HasTextPattern
         | PropertyId::Cell
         | PropertyId::TableCounts
-        | PropertyId::TextSummary
         | PropertyId::ValueFromSelection
         | PropertyId::Suggestions
         | PropertyId::HasValuePattern

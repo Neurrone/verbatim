@@ -137,6 +137,13 @@ impl Rig {
         self.front = Some(InUse::new(root_owner, thread));
     }
 
+    /// The requests sent to `peer`'s generation now serving, in order.
+    pub(super) fn asked_of(&self, peer: impl Into<Peer>) -> Vec<RequestNumber> {
+        let generation = self.reducer.serving(peer.into());
+        let asked = self.asked.iter().filter(|(to, _)| Some(*to) == generation);
+        asked.map(|(_, number)| *number).collect()
+    }
+
     /// The last request sent to `peer`.
     pub(super) fn last(&self, peer: impl Into<Peer>) -> RequestNumber {
         let generation = self.reducer.serving(peer.into());
@@ -287,43 +294,51 @@ pub(super) fn control(number: u64, window: u64) -> NodeRead {
     identified(number, window, control_of(number, []))
 }
 
-/// `read` as a read of the focus's text answers it: its node and identity,
-/// with `text`.
-pub(super) fn with_text(
-    mut read: NodeRead,
-    text: Option<verbatim_model::property::TextSummary>,
-) -> NodeRead {
+/// `read` as a read of the program's focus answers it: its node and
+/// identity, no property.
+pub(super) fn as_found(mut read: NodeRead) -> NodeRead {
     let identity = |id: PropertyId| matches!(id, PropertyId::RuntimeId | PropertyId::MsaaAddress);
     read.values.0.retain(|answer| identity(answer.id));
-    read.values.0.push(PropertyRead {
-        id: PropertyId::TextSummary,
-        value: Ok(text.map(PropertyValue::TextSummary)),
-    });
     read
 }
 
-/// The same with no text.
-pub(super) fn untexted(read: NodeRead) -> NodeRead {
-    with_text(read, None)
+/// The one request a committed edit field's text is read with: its caret,
+/// its selection's text and its caret's line.
+pub(super) const FOCUS_TEXT: &str = "ask 40 Caret ReadRange ReadText";
+
+/// The application answers [`FOCUS_TEXT`]: no selection, and the caret's
+/// line `text`.
+#[track_caller]
+pub(super) fn text_read(rig: &mut Rig, text: &str) -> Did {
+    let range = verbatim_protocol::peer::batch::RangeText {
+        text: String::new(),
+        truncated: false,
+        padded: None,
+    };
+    let steps = [
+        super::settings::caret(),
+        StepOutcome::Done(Done::ReadRange(range)),
+        super::settings::line(text),
+    ];
+    rig.answer(APP, answered(steps))
 }
 
-/// The answer of a commit's read of a focus whose node has text, `read`
-/// with no text.
-pub(super) fn no_text_of(read: NodeRead) -> Done {
-    Done::Read(texted(read, None))
+/// `did`, a commit's, with its edit field's text read, when it asked for
+/// it, answered as the caret's line `text`.
+#[track_caller]
+pub(super) fn with_text_read(rig: &mut Rig, mut did: Did, text: &str) -> Vec<String> {
+    let mut lines = std::mem::take(&mut did.lines);
+    if lines.last().is_some_and(|last| last == FOCUS_TEXT) {
+        lines.pop();
+        let mut read = text_read(rig, text);
+        lines.append(&mut read.lines);
+    }
+    lines
 }
 
-/// `read` as a commit's read of a focus whose node has text answers it,
-/// with `text` beside its properties.
-pub(super) fn texted(
-    mut read: NodeRead,
-    text: Option<verbatim_model::property::TextSummary>,
-) -> NodeRead {
-    read.values.0.push(PropertyRead {
-        id: PropertyId::TextSummary,
-        value: Ok(text.map(PropertyValue::TextSummary)),
-    });
-    read
+/// The answer of a commit's read of a focus, `read`.
+pub(super) const fn committed_read(read: NodeRead) -> Done {
+    Done::Read(read)
 }
 
 /// `read` as of the MSAA object `ids`: an MSAA node with its address,

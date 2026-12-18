@@ -34,13 +34,6 @@ pub const MAX_SELECTION_TEXT_BYTES: usize = 4 * 1024;
 /// to the clipboard.
 pub const MAX_RANGE_BYTES: usize = 1024 * 1024;
 
-/// The most bytes a focus's selected text ([`crate::property::TextSummary`])
-/// may take as JSON, read whole as NVDA reads it: half the 32 MiB a frame
-/// of the readers' pipes may take (`MAX_FRAME_BYTES` in
-/// `crates/verbatim-process/src/transport/frame.rs`), so the answer that carries
-/// it fits one frame. A larger selection fails its read, logged.
-pub const MAX_SUMMARY_JSON_BYTES: usize = 16 * 1024 * 1024;
-
 /// A read of several units stops adding units once the text it read
 /// reaches this many UTF-16 code units (as the providers count text, so at
 /// most three times as many UTF-8 bytes), so a batch of long units stays

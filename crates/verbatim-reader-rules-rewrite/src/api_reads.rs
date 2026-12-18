@@ -32,10 +32,6 @@ pub enum UiaRead {
     Value,
     /// The runtime id, by `GetRuntimeId`.
     RuntimeId,
-    /// Read through the text pattern when the cached availability says
-    /// it has one, absent otherwise: the selection's text when it is not
-    /// empty, else the line at the caret, else the first line.
-    TextSummary,
     /// Absent unless the text pattern is available or the automation id
     /// is `SearchTextBox` or `TextBox`; then whether the controller-for
     /// relation names any element.
@@ -55,7 +51,6 @@ impl UiaRead {
             Self::Cached(id) => cached(id).ids,
             Self::Value => &[uia::VALUE],
             Self::RuntimeId => &[],
-            Self::TextSummary => &[uia::HAS_TEXT],
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
             Self::ParentAutomationId => &[uia::AUTOMATION_ID],
         }
@@ -68,7 +63,6 @@ impl UiaRead {
             Self::Cached(id) => cached(id).conversion.gives(),
             Self::Value | Self::ParentAutomationId => ValueKind::Text,
             Self::RuntimeId => ValueKind::RuntimeId,
-            Self::TextSummary => ValueKind::TextSummary,
             Self::Suggestions => ValueKind::Flag,
         }
     }
@@ -214,9 +208,6 @@ pub enum MsaaRead {
     /// A fact of the window the object is in, read from the window alone,
     /// so that it needs no object.
     OfWindow(WindowRead),
-    /// The text of an edit control's window, by its messages: the
-    /// selection's text when it is not empty, else the line at the caret.
-    TextSummary,
     /// A `SysTreeView32` item's children, counted by the control's
     /// messages from its first child (`TVGN_CHILD`) through each next
     /// sibling (`TVGN_NEXT`); absent for any other object.
@@ -275,7 +266,6 @@ impl MsaaRead {
             Self::OfWindow(WindowRead::Process) => ValueKind::Process,
             Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu) => ValueKind::Flag,
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
-            Self::TextSummary => ValueKind::TextSummary,
             Self::TreeViewChildCount | Self::ClientChildCount | Self::Place(_) => ValueKind::Count,
             Self::Address => ValueKind::MsaaAddress,
         }
@@ -305,7 +295,7 @@ impl MsaaRead {
     pub const fn calls_the_object(self) -> bool {
         !matches!(
             self,
-            Self::OfWindow(_) | Self::Address | Self::TextSummary | Self::TreeViewChildCount
+            Self::OfWindow(_) | Self::Address | Self::TreeViewChildCount
         )
     }
 }
@@ -430,7 +420,6 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::ListShortcut => UiaRead::Cached(CachedId::ListShortcut),
         PropertyId::Value => UiaRead::Value,
         PropertyId::RuntimeId => UiaRead::RuntimeId,
-        PropertyId::TextSummary => UiaRead::TextSummary,
         PropertyId::Suggestions => UiaRead::Suggestions,
         PropertyId::ParentAutomationId => UiaRead::ParentAutomationId,
         PropertyId::ChildCount
@@ -459,7 +448,6 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         PropertyId::ClassName | PropertyId::WindowClass => MsaaRead::OfWindow(WindowRead::Class),
         PropertyId::NativeWindow => MsaaRead::OfWindow(WindowRead::Handle),
         PropertyId::Process => MsaaRead::OfWindow(WindowRead::Process),
-        PropertyId::TextSummary => MsaaRead::TextSummary,
         PropertyId::ChildCount => MsaaRead::TreeViewChildCount,
         PropertyId::MsaaAddress => MsaaRead::Address,
         PropertyId::WindowShown => MsaaRead::OfWindow(WindowRead::Shown),

@@ -162,14 +162,6 @@ pub(super) const TABLE_COUNTS: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
-pub(super) const TEXT_SUMMARY: PropertyEntry = PropertyEntry {
-    id: PropertyId::TextSummary,
-    name: "text summary",
-    kind: ValueKind::TextSummary,
-    apis: PropertyApis::UIA_AND_MSAA,
-    detail: None,
-};
-
 pub(super) const VALUE_FROM_SELECTION: PropertyEntry = PropertyEntry {
     id: PropertyId::ValueFromSelection,
     name: "value from selection",
@@ -304,7 +296,6 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     RANGE_VALUE,
     CELL,
     TABLE_COUNTS,
-    TEXT_SUMMARY,
     VALUE_FROM_SELECTION,
     SUGGESTIONS,
     HAS_VALUE_PATTERN,

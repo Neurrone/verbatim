@@ -1,8 +1,9 @@
 //! The default handlers: NVDA's `NVDAObject` event handlers
 //! (`NVDAObjects/__init__.py` 1238 to 1424), each an ordinary entry of its
 //! kind's list that answers `Pass`, as NVDA's code after a `super()` call
-//! always runs once that call returns. None fails: each answers `Ok`, and
-//! its `Result` is the shape of a list's handler.
+//! always runs once that call returns. Only `gain_focus` can fail, when the
+//! read of its focus's text has no answer; each other answers `Ok`, and its
+//! `Result` is the shape of a list's handler.
 
 use verbatim_model::Role;
 
@@ -15,9 +16,12 @@ use crate::machinery::what::{
 };
 
 /// `event_gainFocus` and `reportFocus`, 1365 to 1370 and 1204 to 1206.
-#[expect(clippy::missing_errors_doc, reason = "it never fails")]
+///
+/// # Errors
+///
+/// [`speak_focus`]'s.
 pub async fn gain_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
-    speak_focus(cx, on, focus);
+    speak_focus(cx, on, focus).await?;
     Ok(Verdict::Pass)
 }
 

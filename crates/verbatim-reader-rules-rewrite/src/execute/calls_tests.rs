@@ -387,12 +387,9 @@ fn first_field(read: Option<MsaaRead>) -> Field {
         ) => Field::Role,
         Some(MsaaRead::State) => Field::State,
         other @ (None
-        | Some(
-            MsaaRead::OfWindow(_)
-            | MsaaRead::TextSummary
-            | MsaaRead::TreeViewChildCount
-            | MsaaRead::Address,
-        )) => panic!("{other:?} calls no field"),
+        | Some(MsaaRead::OfWindow(_) | MsaaRead::TreeViewChildCount | MsaaRead::Address)) => {
+            panic!("{other:?} calls no field")
+        }
     }
 }
 

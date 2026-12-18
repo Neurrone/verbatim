@@ -24,7 +24,6 @@ mod offsets;
 #[cfg(test)]
 mod tests;
 
-use verbatim_model::property::TextSummary;
 use verbatim_model::{EditSelection, State, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::BreakUnit;
@@ -35,7 +34,7 @@ use self::offsets::{find_start_of_word, slice};
 use crate::arena::{Node, Still};
 use crate::platform::{Apis, Call, CallError, Field, LineCount, LineStart, MsaaObject};
 use crate::platform::{Platform, Value};
-use crate::text::{Miss, sendable};
+use crate::text::Miss;
 use crate::values::{Object, is_client_object, states_of_msaa};
 
 /// Whether `node` is answered by the edit source: a plain MSAA object, its
@@ -88,12 +87,6 @@ impl<'a, P: Apis> EditText<'a, P> {
             states: States::Unread,
             story: None,
         }
-    }
-
-    /// The same, its `accState` already read by the step as `states`.
-    const fn with_states(mut self, states: Option<i32>) -> Self {
-        self.states = States::Read(states);
-        self
     }
 
     /// The selection, `_getSelectionOffsets` of a version 0 control
@@ -303,29 +296,3 @@ enum States {
 
 /// An answer the reader cannot use: an offset past what a `u32` counts.
 const UNREADABLE: CallError = CallError::Failed(AppFailure::Unreadable);
-
-/// What an edit control's text says of it, as NVDA's object speech reads
-/// it (`speech/speech.py` 905 to 921): its selected text, else the line at
-/// its caret. `states` is the `accState` the focus read made. A control
-/// that names no line says nothing.
-pub(crate) fn summary<P: Apis>(
-    platform: &mut Platform<P>,
-    object: &MsaaObject<P>,
-    window: WindowHandle,
-    states: Option<i32>,
-) -> Call<Option<TextSummary>> {
-    let mut text = EditText::new(platform, object, window).with_states(states);
-    let selection = text.selection()?;
-    if selection.start != selection.end {
-        let selected = text.range(selection.start, selection.end)?;
-        let selected = sendable(String::from_utf16_lossy(&selected))?;
-        return Ok(Some(TextSummary::Selected(selected)));
-    }
-    let (start, end) = match text.line_offsets(selection.start) {
-        Ok(line) => line,
-        Err(Miss::NoLine | Miss::NoSuchUnit | Miss::NoText) => return Ok(None),
-        Err(Miss::Call(error)) => return Err(error),
-    };
-    let line = text.range(start, end)?;
-    Ok(Some(TextSummary::Line(String::from_utf16_lossy(&line))))
-}

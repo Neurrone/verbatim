@@ -5,6 +5,7 @@
 mod ancestors;
 mod conditions;
 mod edits;
+mod focus_text;
 mod group_boxes;
 mod identity;
 mod paths;

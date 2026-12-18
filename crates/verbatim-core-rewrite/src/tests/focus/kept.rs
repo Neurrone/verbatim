@@ -189,8 +189,8 @@ fn the_listener_keeps_the_last_focus_accepteds_element_alone() {
 /// are the same object.
 #[test]
 fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
-    let unnamed = |number| fixtures::node_read(number, 1, crate::sim::no_text());
-    let found = |number| identified(number, 1, crate::sim::no_text());
+    let unnamed = |number| fixtures::node_read(number, 1, crate::sim::no_properties());
+    let found = |number| identified(number, 1, crate::sim::no_properties());
     let cases = [
         (true, Some(found(1)), true),
         (true, Some(found(2)), false),

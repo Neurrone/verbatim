@@ -13,7 +13,6 @@ pub mod probe;
 pub mod say_all;
 
 use verbatim_model::FocusTextKind;
-use verbatim_model::property::TextSummary;
 use verbatim_protocol::peer::{AppFailure, EventKind, Identity, NodeApi, property_set, props};
 
 use crate::core::Core;
@@ -184,25 +183,6 @@ property_set! {
         class_name: props::ClassName,
         automation_id: props::AutomationId,
         client_children: props::ClientChildCount,
-    }
-}
-
-property_set! {
-    /// What a focus's text says of it, its selection or its caret's line,
-    /// which NVDA's `speakObject` says after its properties
-    /// (`speech/speech.py` 905 to 923). Read only where a focus is
-    /// committed, by the process that reads its node, and never kept: a
-    /// fresh read of the focus reads [`ControlRead`] alone, so a change of
-    /// its name or value reads no text.
-    pub struct FocusTextRead, FocusTextReadFields { text: props::TextSummary }
-}
-
-impl FocusTextRead {
-    /// What the text says, none for a focus with no text or whose read
-    /// failed.
-    #[must_use]
-    pub fn summary(self) -> Option<TextSummary> {
-        self.into_fields().text.or_empty()
     }
 }
 

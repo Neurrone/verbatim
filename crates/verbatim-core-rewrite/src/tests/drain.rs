@@ -159,7 +159,7 @@ fn reads_node(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
 #[track_caller]
 pub(super) fn answers_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
     let read = vec![
-        crate::tests::inputs::no_text_of(object(number, ids, true)),
+        crate::tests::inputs::committed_read(object(number, ids, true)),
         super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     answers(rig, read)
@@ -628,7 +628,7 @@ fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
     let missing = verbatim_protocol::peer::batch::Missing::Object;
     let steps = vec![
-        StepOutcome::Done(super::inputs::no_text_of(object(20, client(0), true))),
+        StepOutcome::Done(super::inputs::committed_read(object(20, client(0), true))),
         StepOutcome::NotThere(missing),
     ];
     assert_eq!(
