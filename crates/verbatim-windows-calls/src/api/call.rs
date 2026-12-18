@@ -67,6 +67,38 @@ impl Call {
         format!("{api} {method}")
     }
 
+    /// Whether it is a deed: an act on an application, on the input or on
+    /// the harness, which what the recording holds after it reacted to, so
+    /// that a replay must make it where the run made it
+    /// (`docs/design/recording.md`, sections 5.2 and 5.3). Every other call
+    /// is a read, answered when the replay asks it: the menu's end and its
+    /// wait come after Core's last step, and a test's fault acts on Core's
+    /// own process, whose end its log holds.
+    #[must_use]
+    pub const fn deed(&self) -> bool {
+        match self {
+            Self::Uia(call) => matches!(call, UiaCall::SetFocus { .. } | UiaCall::Select { .. }),
+            Self::Msaa(call) => matches!(call, MsaaCall::TakeFocus { .. }),
+            Self::Shell(call) => match call {
+                ShellCall::SendKeys { .. }
+                | ShellCall::ReleaseAtExit { .. }
+                | ShellCall::Ready { .. } => true,
+                ShellCall::Fault { .. } => false,
+            },
+            Self::Menu(call) => match call {
+                MenuCall::Show { .. } => true,
+                MenuCall::End { .. } | MenuCall::Ended { .. } => false,
+            },
+            Self::Windows(_)
+            | Self::UiaCache(_)
+            | Self::Process(_)
+            | Self::Files(_)
+            | Self::Registration(_) => false,
+            #[cfg(test)]
+            Self::Test(_) => false,
+        }
+    }
+
     /// The objects its arguments name.
     #[must_use]
     pub fn objects(&self) -> Vec<ObjectId> {

@@ -473,6 +473,8 @@ Keys passed to an application are not counted in a reader's epoch: a reader lear
 | A recorded deed (`SendInput`, `SetFocus`, a selection) the replay does not do, or does at another epoch | departure | miss: listed, fails the scenario |
 | Speech other than the recording's: an utterance added, dropped, reordered or reworded (section 5.5) | departure | shown beside the recorded speech; fails the scenario |
 
+A deed is a typed call that acts on an application, on the input or on the harness, which what the recording holds after it reacted to; `Call::deed` (`crates/verbatim-windows-calls/src/api/call.rs`) names which, and why each other call is a read. The test replay answers a deed when it is made, as any call, from its turn's recorded calls. Once every turn has run, each recorded deed no replayed call took is a miss naming its line and its call (`World::unmade_deeds`, `crates/verbatim-scenario-replay/src/world.rs`), so a deed made at another turn is listed twice: the call finds none in its turn, and the recorded one is never taken. Core's end sends its unsent keys after a panic or a lost thread (`end_core`, `crates/verbatim-core-shell/src/shell.rs`), which no replayed step makes; the replay of such a run already stops at the panic or lists the loss as a miss, so those keys need no exemption.
+
 Each miss and departure is one greppable line (design.md, "Checks from the first commit"): its kind, the process and thread, the step, the call or output, and for a miss the command that records the scenario again. Every scenario's verdict that fails for a miss, a gap or speech ends with "record again" and that command.
 
 ### 5.3 Keys and deeds

@@ -343,6 +343,23 @@ impl World {
     pub fn departure(&self, what: impl std::fmt::Display) {
         self.judge.borrow_mut().departure(&self.process.id, what);
     }
+
+    /// Lists as a miss each recorded deed ([`Typed::deed`]) the replay never
+    /// made, by its line's number and its call: a deed done at another
+    /// turn, or not at all, changed what the recording's later inputs
+    /// reacted to (`docs/design/recording.md`, section 5.2). Asked once the
+    /// replay has run every turn.
+    pub fn unmade_deeds(&self) {
+        for (place, call) in &self.typed {
+            if call.deed() && !self.used.contains(place) {
+                let number = self.process.numbers.get(*place).copied().unwrap_or(0);
+                self.miss(format_args!(
+                    "a recorded deed the replay never made, line {number}: {} {call:?}",
+                    call.kind()
+                ));
+            }
+        }
+    }
 }
 
 impl World {

@@ -10,14 +10,16 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
+use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{
-    Ancestor, GuiThreadOf, LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi,
-    Recorded, Replayed, ThreadWindows, WindowOwner, WindowsApi,
+    Ancestor, GuiThreadOf, Injected, LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects,
+    ProcessApi, Recorded, Replayed, ShellApi, Signalled, TestFault, ThreadWindows, WindowOwner,
+    WindowsApi,
 };
 
 use super::{Turns, World};
@@ -455,6 +457,77 @@ fn entering_at_a_place_the_thread_lacks_is_a_miss() {
         "{:?}",
         judge.borrow().misses
     );
+}
+
+/// Core's shell's acts, each Windows taking all it was given.
+impl ShellApi for Fake {
+    fn ready(&mut self, _: &Utf16) -> Result<Signalled, Infallible> {
+        Ok(Signalled::Set)
+    }
+
+    fn fault(&mut self, _: &TestFault) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn send_keys(&mut self, keys: &Vec<SentTransition>) -> Result<Injected, Infallible> {
+        Ok(Injected::All(u32::try_from(keys.len()).unwrap()))
+    }
+
+    fn release_at_exit(&mut self, strokes: &Vec<Stroke>) -> Result<Injected, Infallible> {
+        Ok(Injected::All(u32::try_from(strokes.len()).unwrap()))
+    }
+}
+
+/// The right arrow's press, or its release, deferred behind a held key and
+/// sent by Core.
+fn right_arrow(pressed: bool) -> Vec<SentTransition> {
+    let stroke = Stroke {
+        vk: 0x27,
+        scan_code: 0x4d,
+        extended: true,
+        sequence: 1,
+    };
+    vec![SentTransition::Deferred { stroke, pressed }]
+}
+
+/// A recorded deed the replay never makes fails the scenario at the
+/// replay's end, named by its call: Core sent the right arrow's press and
+/// its release, the replay only the press, so the release is the one miss.
+/// A read the replay never made, the open between them, is none.
+#[test]
+fn a_deed_the_replay_never_made_is_a_miss() {
+    let (turns, judge) = replaying(|mut api| {
+        api.send_keys(&right_arrow(true)).unwrap();
+        api.open(&Pid::of::<7>()).unwrap().unwrap();
+        api.send_keys(&right_arrow(false)).unwrap();
+    });
+    let mut replayed = Replayed::new(turns.clone());
+    assert_eq!(replayed.send_keys(&right_arrow(true)), Ok(Injected::All(1)));
+    turns.0.borrow().unmade_deeds();
+    let misses = judge.borrow().misses.clone();
+    assert_eq!(misses.len(), 1, "{misses:?}");
+    assert!(
+        misses[0].contains("a recorded deed the replay never made")
+            && misses[0].contains("shell send_keys")
+            && misses[0].contains("pressed: false"),
+        "{misses:?}"
+    );
+}
+
+/// A replay that makes every recorded deed where it was made lists none at
+/// its end.
+#[test]
+fn deeds_made_as_recorded_are_no_miss() {
+    let (turns, judge) = replaying(|mut api| {
+        api.send_keys(&right_arrow(true)).unwrap();
+        api.release_at_exit(&Vec::new()).unwrap();
+    });
+    let mut replayed = Replayed::new(turns.clone());
+    assert_eq!(replayed.send_keys(&right_arrow(true)), Ok(Injected::All(1)));
+    assert_eq!(replayed.release_at_exit(&Vec::new()), Ok(Injected::All(0)));
+    turns.0.borrow().unmade_deeds();
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
 
 /// The processes to ignore are held in the replay exactly as live held

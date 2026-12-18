@@ -177,6 +177,9 @@ impl Replay {
             self.turn(turn);
             self.deliver_core();
         }
+        for world in &self.worlds {
+            world.borrow().unmade_deeds();
+        }
         let unread = std::mem::take(&mut self.unread);
         for each in never_read(unread, |child| self.core.closed(child)) {
             self.world(each.process).departure(format_args!(

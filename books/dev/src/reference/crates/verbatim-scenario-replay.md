@@ -72,7 +72,9 @@ before writing a message's `take`.
 - A miss fails the replay: a call the recording does not answer, a key the
   hook decides otherwise, a callback of a hook or handler never set, a turn of
   a reader never started, a turn entered at a place its thread lacks, a
-  `gap`, or a log that stopped short.
+  `gap`, or a log that stopped short. At the replay's end, each recorded
+  deed (`Call::deed`, such as Core's keys sent) no replayed call took is a
+  miss naming its line and call (`World::unmade_deeds`).
 - A departure is listed and fails nothing, since a changed build may order
   its hand-offs otherwise; `--exact`, the completeness check's mode, fails on
   one.
