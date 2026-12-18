@@ -18,9 +18,10 @@
 //!   desktop-wide subscriptions, with the global focus handler on the same
 //!   client ([`Subscription::Focus`]), and an outpost's focus-following
 //!   subscription.
-//! - [`raw_probe_parts`] — the arbitration probe the readers make, one
-//!   window message rather than a UIA connection, sent raw for the reader
-//!   rules to judge (blocking; run it only on a deadline-guarded worker).
+//! - [`raw_probe`] — the arbitration probe, one window message rather
+//!   than a UIA connection, its outcome read by [`raw_probe_verdict`]; the
+//!   readers send it raw ([`raw_probe_parts`]) for the reader rules to
+//!   judge (blocking; run it only on a deadline-guarded worker).
 //! - [`map`] â€” control-type, role, and state mapping into the model.
 //! - The shape module ([`Shape`], [`Cached`], [`Request`], [`Live`]) â€” every
 //!   cached read of an element, declared together with the cache request
@@ -95,7 +96,9 @@ pub use element::{
 pub use focus::FocusCallback;
 pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};
-pub use probe::{UIA_RAW_PROBE_TIMEOUT_MS, raw_probe_parts};
+pub use probe::{
+    RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, raw_probe, raw_probe_parts, raw_probe_verdict,
+};
 pub use registry::Interning;
 pub use shape::{
     Absent, Agile, Ancestor, AncestorGates, ById, Cached, CachedRead, Cell, ComboBoxRefresh,

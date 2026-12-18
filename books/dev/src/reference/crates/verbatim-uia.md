@@ -441,22 +441,31 @@ shapes, are described in legacy:books/dev/src/reference/crates/verbatim-outpost.
 
 ## Provider checks and the process boundary
 
-- `raw_probe_parts(hwnd)`: the arbitration probe, which the readers make
+- `raw_probe(hwnd) -> Call<RawProbe>`: the arbitration probe, which the
+  outposts make on their own application's windows and the focus
+  listener on the windows of the focuses it reads
   (`books/dev/src/explanation/design/listener-without-connections.md`, decision 2): one
   `SendMessageTimeoutW` of `WM_GETOBJECT` with wParam 0 and
   `UiaRootObjectId` sign-extended, with
   `SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT` and
-  `UIA_RAW_PROBE_TIMEOUT_MS` (3,000 ms), so it is called only from
-  deadline-guarded threads. It answers what the message gave, raw, and the
-  reader rules' `provider` judges it: exactly `0x10000` is a provider. It
-  asks once, as NVDA does, and its answer stands for `PROBE_LIFE_US`
-  ([verbatim-model](verbatim-model.md), `request`) ([ADR 0001: Focus](../adr/0001-focus.md), "One judge per
+  `UIA_RAW_PROBE_TIMEOUT_MS` (3,000 ms), counted as one window message, so it
+  is called only from deadline-guarded threads. It asks once, as NVDA
+  does, and its answer stands for `PROBE_LIFE_US` ([verbatim-model](verbatim-model.md), `request`) ([ADR 0001: Focus](../adr/0001-focus.md), "One judge per
   fact"). Unlike `UiaHasServerSideProvider`, which NVDA calls, it
   sends only that one message and makes no UIA connection, so it answers
   correctly where a connection would meet another process's queued remote
   operation, and where `UiaHasServerSideProvider` gives a new console
   window a false "no" (`books/dev/src/reference/uia-bugs.md`). It runs UIA's first-time
-  setup first. The probe's memory cost in the application is
+  setup first. `raw_probe_verdict(sent)` reads the
+  outcome, a pure function: exactly `0x10000` is `RawProbe::Provider`;
+  any other answer is `Answered` (no provider); a failure is `TimedOut`
+  (or judged hung) or `Failed` with its error, a window of higher
+  integrity's denial among them. A window gone told nothing, and is the
+  call's error. `RawProbe::answer` parses it into the
+  model's `ProviderAnswer` (a provider, none, a timeout, or a failed
+  message). The readers send the message raw (`raw_probe_parts`) and
+  judge it with the reader rules' `provider`; `raw_probe` is what the UIA
+  facts programs call. The probe's memory cost in the application is
   risk 7 of `books/dev/src/explanation/design/listener-without-connections.md`.
 - The process-boundary and provider-process functions
   (`serving`, `served_by`, `is_top_level_window`,
