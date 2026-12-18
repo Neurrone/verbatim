@@ -5,7 +5,7 @@
 //! facts the edit source's unit tests script.
 
 use verbatim_model::{EditSelection, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{LineCount, LineOf, LineStart};
+use verbatim_reader_rules_rewrite::platform::{LineCount, LineStart};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -60,15 +60,7 @@ fn a_line_break_is_on_the_line_it_ends() {
         let lines = on_platform(move |platform| {
             [5, 6, 7].map(|offset| platform.edit_line_of(edit, offset))
         });
-        assert_eq!(
-            lines,
-            [
-                Ok(LineOf::Line(0)),
-                Ok(LineOf::Line(0)),
-                Ok(LineOf::Line(1))
-            ],
-            "{control:?}"
-        );
+        assert_eq!(lines, [Ok(0), Ok(0), Ok(1)], "{control:?}");
     });
 }
 
@@ -163,11 +155,7 @@ fn a_bare_line_feed_breaks_no_line() {
             Ok(LineCount::Lines(std::num::NonZeroU32::MIN)),
             "{control:?}"
         );
-        assert_eq!(
-            lines,
-            [Ok(LineOf::Line(0)), Ok(LineOf::Line(0))],
-            "{control:?}"
-        );
+        assert_eq!(lines, [Ok(0), Ok(0)], "{control:?}");
     });
 }
 

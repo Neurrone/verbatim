@@ -327,8 +327,9 @@ says the window is gone, and the application's failure otherwise, for the
 integer messages (`Platform::message`) and an edit control's sends with a
 buffer alike. An edit control's answers are parsed once, where they are
 read (`platform::composed::edit`), into types that name each miss, so none
-reads as 0: the line holding an offset is a `LineOf` (`NoLine` for a
-negative answer), a line's start a `LineStart` (`NoSuchLine` for -1, read
+reads as 0: the line holding an offset is a count, read from the
+answer's low 32 bits as the other integer answers are, a negative one
+`Unreadable`, a line's start a `LineStart` (`NoSuchLine` for -1, read
 from the answer's low 32 bits, since Common Controls version 6's control
 zero-extends it), a line count a `LineCount` (`NoLines` for 0 or less), a
 length that does not fit a `u32` is `Unreadable`, and a window's text is

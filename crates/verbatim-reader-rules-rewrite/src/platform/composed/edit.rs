@@ -21,15 +21,6 @@ use verbatim_windows_calls::utf16::Utf16;
 use super::{Apis, Platform, missed, unmade_error};
 use crate::platform::{Call, CallError, CallErrorExt as _, GoneBy};
 
-/// The line `EM_LINEFROMCHAR` says holds an offset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LineOf {
-    /// Line `n`, counted from 0.
-    Line(u32),
-    /// A negative answer, which names no line.
-    NoLine,
-}
-
 /// Where `EM_LINEINDEX` says a line starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineStart {
@@ -87,11 +78,12 @@ impl<A: Apis> Platform<A> {
         }
     }
 
-    /// The line of `window`'s edit control that holds UTF-16 offset
-    /// `offset`, by `EM_LINEFROMCHAR`.
-    pub fn edit_line_of(&mut self, window: WindowHandle, offset: u32) -> Call<LineOf> {
+    /// The line, counted from 0, of `window`'s edit control that holds
+    /// UTF-16 offset `offset`, by `EM_LINEFROMCHAR`, which documents no
+    /// negative answer: one is an answer the reader cannot use.
+    pub fn edit_line_of(&mut self, window: WindowHandle, offset: u32) -> Call<u32> {
         let answer = self.message(window, IntegerMessage::LineFromChar, offset.into(), 0)?;
-        Ok(u32::try_from(int_answer(answer)).map_or(LineOf::NoLine, LineOf::Line))
+        length_answer(int_answer(answer).into())
     }
 
     /// Where line `line` of `window`'s edit control starts, by

@@ -33,7 +33,7 @@ use verbatim_windows_calls::utf16::Utf16;
 use self::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
 use self::offsets::{find_start_of_word, slice};
 use crate::arena::{Node, Still};
-use crate::platform::{Apis, Call, CallError, Field, LineCount, LineOf, LineStart, MsaaObject};
+use crate::platform::{Apis, Call, CallError, Field, LineCount, LineStart, MsaaObject};
 use crate::platform::{Platform, Value};
 use crate::text::{Miss, sendable};
 use crate::values::{Object, is_client_object, states_of_msaa};
@@ -176,12 +176,10 @@ impl<'a, P: Apis> EditText<'a, P> {
     ///
     /// # Errors
     ///
-    /// [`Miss::NoLine`] when the control names no line or no start for it.
+    /// [`Miss::NoLine`] when the control names no start for the line.
     pub(crate) fn line_offsets(&mut self, offset: u32) -> Result<(u32, u32), Miss> {
         let window = self.window;
-        let LineOf::Line(line) = self.platform.edit_line_of(window, offset)? else {
-            return Err(Miss::NoLine);
-        };
+        let line = self.platform.edit_line_of(window, offset)?;
         let LineStart::At(start) = self.platform.edit_line_start(window, line)? else {
             return Err(Miss::NoLine);
         };
@@ -203,7 +201,7 @@ impl<'a, P: Apis> EditText<'a, P> {
         }
         // Edit controls lie about their line length.
         let limit = self.length()?;
-        while self.platform.edit_line_of(window, end)? == LineOf::Line(line) && end < limit {
+        while self.platform.edit_line_of(window, end)? == line && end < limit {
             end = end.checked_add(1).ok_or(UNREADABLE)?;
         }
         Ok((start, end))

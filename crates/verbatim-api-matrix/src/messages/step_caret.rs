@@ -1,7 +1,7 @@
 //! `step Caret` by window messages: the edit source's `EM_GETSEL` on real
 //! edit controls.
 
-use verbatim_protocol::peer::batch::{Done, StepOutcome, Subject};
+use verbatim_protocol::peer::batch::{Caret, Done, Op, StepOutcome, Subject};
 
 use super::{TEXT, classic_edit, client, first, held, object};
 use crate::common::{Reader, TextBox, caret};
@@ -45,16 +45,29 @@ fn gone() {
 }
 
 /// A worker abandoned while the control holds `EM_GETSEL` answers once
-/// the send returns, and sends nothing after it.
+/// the send returns, and sends nothing after it. A step with its character
+/// offset reads the text after `EM_GETSEL`, and that read is refused, which
+/// stops the run there; one with none, as Core's caret steps send it
+/// (`machinery/caret.rs`, `caret_of`), has `EM_GETSEL` as its last call, so
+/// it answers its caret once the send returns.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn hang() {
-    let (held, outcome) = held(caret);
-    assert_eq!(held, "EM_GETSEL");
-    // The step's character offset reads the text after `EM_GETSEL`, and
-    // that read is refused, which stops the run there.
+    let (held_with, outcome) = held(caret);
+    assert_eq!(held_with, "EM_GETSEL");
     assert!(
         outcome.is_none(),
         "the run stops at the held step: {outcome:?}"
+    );
+    let (held_without, outcome) = held(|subject| {
+        Op::from(Caret {
+            subject,
+            char_offset: false,
+        })
+    });
+    assert_eq!(held_without, "EM_GETSEL");
+    assert!(
+        matches!(outcome, Some(StepOutcome::Done(Done::Caret(_)))),
+        "the held step answers its caret: {outcome:?}"
     );
 }

@@ -120,19 +120,18 @@ fn invalid_line_info_finds_the_line_in_the_text() {
 }
 
 /// A line the control names no start for (`EM_LINEINDEX`'s -1) is no
-/// unit, where NVDA would read from -1 (`docs/parity/text.md`, "A classic
-/// edit's failed reads"); so is an offset it names no line for.
+/// unit, where NVDA reads the -1 unsigned (`watchdog.py` 429 to 443), a
+/// start past the text (`docs/parity/text.md`, "A classic edit's failed
+/// reads").
 #[test]
-fn a_line_with_no_start_or_no_line_is_no_unit() {
+fn a_line_with_no_start_is_no_unit() {
     let (mut platform, object) = bare();
     platform
         .world()
         .message(EDIT, LineFromChar, 4, 0, Ok(2))
-        .message(EDIT, LineIndex, 2, 0, Ok(-1))
-        .message(EDIT, LineFromChar, 9, 0, Ok(-1));
+        .message(EDIT, LineIndex, 2, 0, Ok(-1));
     let mut edit = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(edit.line_offsets(4), Err(Miss::NoLine));
-    assert_eq!(edit.line_offsets(9), Err(Miss::NoLine));
     assert!(platform.world().done());
 }
 
@@ -330,7 +329,7 @@ fn the_line_finders_follow_nvdas() {
 }
 
 /// The summary is the selected text, else the caret's line; a control
-/// that names no line says nothing.
+/// that names no start for its line says nothing.
 #[test]
 fn the_summary_is_the_selection_else_the_caret_line() {
     let (mut platform, object) = over(&three());
@@ -348,7 +347,8 @@ fn the_summary_is_the_selection_else_the_caret_line() {
     platform
         .world()
         .edit_selection(EDIT, Ok((0, 0)))
-        .message(EDIT, LineFromChar, 0, 0, Ok(-1));
+        .message(EDIT, LineFromChar, 0, 0, Ok(0))
+        .message(EDIT, LineIndex, 0, 0, Ok(-1));
     assert_eq!(summary(&mut platform, &object, EDIT, Some(0)), Ok(None));
     assert!(platform.world().done());
 }

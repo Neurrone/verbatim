@@ -24,8 +24,8 @@ pub enum Miss {
     NoSuchUnit,
     /// The element has no text pattern: a miss, not a failure.
     NoText,
-    /// An edit control named no line for an offset, or no start for its
-    /// line: the read found no unit.
+    /// An edit control named no start for an offset's line
+    /// (`EM_LINEINDEX`'s -1): the read found no unit.
     NoLine,
     /// A call failed.
     Call(CallError),

@@ -9,14 +9,14 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
-    LineCount as Count, LineFromChar, LineIndex, LineLength, TextLength,
+    LineCount as Count, LineIndex, LineLength, TextLength,
 };
 use verbatim_windows_calls::api::{Call, Replayed, ReplayedSink, Source, WinEventSink};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{LineCount, LineOf, LineStart};
+use super::{LineCount, LineStart};
 use crate::platform::{CallError, GoneBy};
 use crate::scripted::{Edit, el, scripted};
 
@@ -44,21 +44,6 @@ fn a_line_start_of_minus_one_is_no_such_line() {
     assert_eq!(start(), Ok(LineStart::NoSuchLine));
     assert_eq!(start(), Err(UNREADABLE));
     assert_eq!(start(), Ok(LineStart::At(12)));
-}
-
-/// A negative `EM_LINEFROMCHAR` names no line, from either control.
-#[test]
-fn a_negative_line_is_no_line() {
-    let mut platform = scripted();
-    platform
-        .world()
-        .message(EDIT, LineFromChar, 7, 0, Ok(-1))
-        .message(EDIT, LineFromChar, 7, 0, Ok(ZERO_EXTENDED))
-        .message(EDIT, LineFromChar, 7, 0, Ok(1));
-    let mut line = || platform.edit_line_of(EDIT, 7);
-    assert_eq!(line(), Ok(LineOf::NoLine));
-    assert_eq!(line(), Ok(LineOf::NoLine));
-    assert_eq!(line(), Ok(LineOf::Line(1)));
 }
 
 /// A line's or a text's length that does not fit a `u32` is unreadable.
@@ -228,8 +213,8 @@ fn an_edits_facts_answer_its_sends() {
         },
     );
     assert_eq!(platform.text_length(EDIT), Ok(11));
-    assert_eq!(platform.edit_line_of(EDIT, 5), Ok(LineOf::Line(0)));
-    assert_eq!(platform.edit_line_of(EDIT, 7), Ok(LineOf::Line(1)));
+    assert_eq!(platform.edit_line_of(EDIT, 5), Ok(0));
+    assert_eq!(platform.edit_line_of(EDIT, 7), Ok(1));
     assert_eq!(platform.edit_line_start(EDIT, 1), Ok(LineStart::At(7)));
     assert_eq!(platform.edit_line_start(EDIT, 2), Ok(LineStart::NoSuchLine));
     assert_eq!(platform.edit_line_length(EDIT, 2), Ok(5));

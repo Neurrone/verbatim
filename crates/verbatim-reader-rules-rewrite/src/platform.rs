@@ -346,8 +346,8 @@ mod composed;
 mod reads;
 
 pub use composed::{
-    Apis, CallbackApis, ChildId, LineCount, LineOf, LineStart, MsaaKind, MsaaObject, Platform,
-    ReadsBy, ReplayMayBlock, Runs, Tally, cached,
+    Apis, CallbackApis, ChildId, LineCount, LineStart, MsaaKind, MsaaObject, Platform, ReadsBy,
+    ReplayMayBlock, Runs, Tally, cached,
 };
 pub use reads::WindowReads;
 

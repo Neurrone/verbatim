@@ -40,7 +40,7 @@ use crate::answers::windows as facts;
 use crate::answers::{self, Api};
 use crate::execute::Segment;
 
-pub use edit::{LineCount, LineOf, LineStart};
+pub use edit::{LineCount, LineStart};
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
 pub use uia::cached;
 
