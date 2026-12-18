@@ -335,9 +335,12 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
     .expect("the shell's thread");
     let failed: Vec<_> = lines
         .iter()
-        .filter_map(|kind| match kind {
-            Kind::Unwritten(unwritten) => Some(unwritten),
-            _ => None,
+        .filter_map(|kind| {
+            if let Kind::Unwritten(unwritten) = kind {
+                Some(unwritten)
+            } else {
+                None
+            }
         })
         .collect();
     let [Unwritten::Completing { error }] = failed[..] else {

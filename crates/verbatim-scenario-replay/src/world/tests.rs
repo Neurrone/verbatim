@@ -17,12 +17,12 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
+use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
 use verbatim_windows_calls::api::{
     Ancestor, GuiThreadOf, Injected, LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects,
     ProcessApi, Recorded, Replayed, ShellApi, Signalled, TestFault, ThreadWindows, WindowOwner,
     WindowsApi,
 };
-use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
 use verbatim_windows_calls::api::{Call, UiaCall};
 use verbatim_windows_calls::object::ObjectId;
 
