@@ -221,9 +221,6 @@ pub enum MsaaRead {
     /// messages from its first child (`TVGN_CHILD`) through each next
     /// sibling (`TVGN_NEXT`); absent for any other object.
     TreeViewChildCount,
-    /// Whether the object or an ancestor up to the desktop has the focused
-    /// state, by `accState` up the `accParent` chain.
-    FocusedWithin,
     /// The ids the object was reached at, with the child id it is held by:
     /// no call.
     Address,
@@ -276,9 +273,7 @@ impl MsaaRead {
             Self::Location => ValueKind::Rect,
             Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
             Self::OfWindow(WindowRead::Process) => ValueKind::Process,
-            Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu) | Self::FocusedWithin => {
-                ValueKind::Flag
-            }
+            Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu) => ValueKind::Flag,
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
             Self::TextSummary => ValueKind::TextSummary,
             Self::TreeViewChildCount | Self::ClientChildCount | Self::Place(_) => ValueKind::Count,
@@ -439,7 +434,6 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::Suggestions => UiaRead::Suggestions,
         PropertyId::ParentAutomationId => UiaRead::ParentAutomationId,
         PropertyId::ChildCount
-        | PropertyId::FocusedWithin
         | PropertyId::MsaaAddress
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
@@ -467,7 +461,6 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         PropertyId::Process => MsaaRead::OfWindow(WindowRead::Process),
         PropertyId::TextSummary => MsaaRead::TextSummary,
         PropertyId::ChildCount => MsaaRead::TreeViewChildCount,
-        PropertyId::FocusedWithin => MsaaRead::FocusedWithin,
         PropertyId::MsaaAddress => MsaaRead::Address,
         PropertyId::WindowShown => MsaaRead::OfWindow(WindowRead::Shown),
         PropertyId::SystemMenu => MsaaRead::OfWindow(WindowRead::SystemMenu),

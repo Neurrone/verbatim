@@ -172,12 +172,6 @@ marker!(
     Flag
 );
 marker!(
-    /// [`PropertyId::FocusedWithin`].
-    FocusedWithin,
-    bool,
-    Flag
-);
-marker!(
     /// [`PropertyId::WindowShown`].
     WindowShown,
     bool,

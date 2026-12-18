@@ -226,14 +226,6 @@ pub(super) const CHILD_COUNT: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
-pub(super) const FOCUSED_WITHIN: PropertyEntry = PropertyEntry {
-    id: PropertyId::FocusedWithin,
-    name: "focused within",
-    kind: ValueKind::Flag,
-    apis: PropertyApis::MSAA,
-    detail: None,
-};
-
 pub(super) const MSAA_ADDRESS: PropertyEntry = PropertyEntry {
     id: PropertyId::MsaaAddress,
     name: "msaa address",
@@ -320,7 +312,6 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     COMBO_BOX_LIST,
     PARENT_AUTOMATION_ID,
     CHILD_COUNT,
-    FOCUSED_WITHIN,
     MSAA_ADDRESS,
     WINDOW_SHOWN,
     IS_CONTENT,

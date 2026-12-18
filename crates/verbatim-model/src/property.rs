@@ -27,7 +27,7 @@ pub use crate::objects::RuntimeId;
 pub use table::PROPERTIES;
 use table::{
     AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COMBO_BOX_LIST, DESCRIPTION,
-    FOCUSED_WITHIN, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN, HAS_VALUE_PATTERN, IS_CONTENT,
+    HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN, HAS_VALUE_PATTERN, IS_CONTENT,
     KEYBOARD_SHORTCUT, LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW,
     PARENT_AUTOMATION_ID, POSITION_IN_SET, PROCESS, RANGE_VALUE, RECT, ROLE, RUNTIME_ID, SET_SIZE,
     STATES, SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, TEXT_SUMMARY, UIA_PROVIDER, VALUE,
@@ -117,14 +117,11 @@ pub enum PropertyId {
     /// (`docs/nvda/speech.md`, "How many items an expanded tree view item
     /// holds").
     ChildCount,
-    /// Whether the object, or an ancestor up to the desktop, has the
-    /// focused state, by a walk of MSAA parents; absent for a UI
-    /// Automation object, whose focus is read in full. This and the three
-    /// after it are read for a batch's operations alone, declared with the
-    /// request list's contract before the readers read them (Claude, 2026-11-21).
-    FocusedWithin,
     /// The MSAA ids an object was reached at after NVDA's focus redirect,
-    /// with the child id the reader holds it by; read with no call.
+    /// with the child id the reader holds it by; read with no call. This
+    /// and the two after it are read for a batch's operations alone,
+    /// declared with the request list's contract before the readers read
+    /// them (Claude, 2026-11-21).
     MsaaAddress,
     /// Whether the object's own window, or its nearest ancestor's, is
     /// visible, read from Windows with no call into the application.
@@ -190,7 +187,6 @@ impl PropertyId {
             Self::ComboBoxList => &COMBO_BOX_LIST,
             Self::ParentAutomationId => &PARENT_AUTOMATION_ID,
             Self::ChildCount => &CHILD_COUNT,
-            Self::FocusedWithin => &FOCUSED_WITHIN,
             Self::MsaaAddress => &MSAA_ADDRESS,
             Self::WindowShown => &WINDOW_SHOWN,
             Self::IsContent => &IS_CONTENT,

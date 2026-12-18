@@ -1525,7 +1525,7 @@ pub struct Ia2Property(PropertyId);                    // new: an id IAccessible
 pub enum PropertyId { Name, Role, Value, States, Description, KeyboardShortcut, PositionInSet, SetSize, Level, Rect,
     ClassName, AutomationId, NativeWindow, Process, RuntimeId, HasKeyboardFocus, HasTextPattern, RangeValue, Cell,
     TableCounts, TextSummary, ValueFromSelection, Suggestions, HasValuePattern, WindowClass, ComboBoxList,
-    ParentAutomationId, ChildCount, FocusedWithin, MsaaAddress, WindowShown, IsContent, SystemMenu, UiaProvider,
+    ParentAutomationId, ChildCount, MsaaAddress, WindowShown, IsContent, SystemMenu, UiaProvider,
     ListShortcut, ClientChildCount }                   // unchanged; section 4.6 adds Landmark, RoleText, StoryBlank, WindowRoot
 pub enum Matcher {                                     // changed
     Is(Is),                                            // changed: kind checked

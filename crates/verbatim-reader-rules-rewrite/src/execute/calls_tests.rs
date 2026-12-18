@@ -385,7 +385,7 @@ fn first_field(read: Option<MsaaRead>) -> Field {
             | MsaaRead::ListShortcut
             | MsaaRead::ClientChildCount,
         ) => Field::Role,
-        Some(MsaaRead::State | MsaaRead::FocusedWithin) => Field::State,
+        Some(MsaaRead::State) => Field::State,
         other @ (None
         | Some(
             MsaaRead::OfWindow(_)

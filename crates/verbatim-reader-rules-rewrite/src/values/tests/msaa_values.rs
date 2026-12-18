@@ -5,7 +5,6 @@ use verbatim_model::property::{PropertyId, PropertyValue, TextSummary};
 use verbatim_model::{Pid, Rect, Role, State, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
-use verbatim_windows_calls::object::ObjectId;
 
 use super::{WHOLE, WINDOW, facts, shown, states, text};
 use crate::platform::{Ancestor, CallError, Field, GoneBy, Value, WindowFacts};
@@ -308,51 +307,6 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
             Source::Object(&object, &ReadSet::of(&[PropertyId::ChildCount]))
         ),
         Err(CallError::Gone(GoneBy::Check))
-    );
-}
-
-#[test]
-fn focus_within_is_a_focused_state_on_the_object_or_an_ancestor() {
-    let whole = HeldIds {
-        event: None,
-        held_child: 0,
-    };
-    let mut script = scripted();
-    script
-        .world()
-        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
-        .object_ids(el("o"), whole)
-        .object_parent(el("o"), Ok::<_, CallError>(Some(el("p"))))
-        .field(el("p"), Field::State, Ok::<_, CallError>(Value::I4(0x4)));
-    assert_eq!(
-        msaa(&mut script, &[PropertyId::FocusedWithin]),
-        [Ok(Some(PropertyValue::Flag(true)))]
-    );
-    let mut script = scripted();
-    script
-        .world()
-        .field(el("o"), Field::State, Ok::<_, CallError>(Value::Absent))
-        .object_ids(el("o"), whole)
-        .object_parent(el("o"), Ok::<Option<ObjectId>, CallError>(None));
-    assert_eq!(
-        msaa(&mut script, &[PropertyId::FocusedWithin]),
-        [Ok(Some(PropertyValue::Flag(false)))]
-    );
-    // A simple child goes up to its object at child 0, with no call.
-    let simple = HeldIds {
-        event: None,
-        held_child: 3,
-    };
-    let mut script = scripted();
-    script
-        .world()
-        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
-        .object_ids(el("o"), simple)
-        .object_child(el("o"), 0, el("p"))
-        .field(el("p"), Field::State, Ok::<_, CallError>(Value::I4(0x4)));
-    assert_eq!(
-        msaa(&mut script, &[PropertyId::FocusedWithin]),
-        [Ok(Some(PropertyValue::Flag(true)))]
     );
 }
 

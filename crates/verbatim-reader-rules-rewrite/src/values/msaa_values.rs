@@ -307,7 +307,6 @@ impl<P: Apis> Msaa<'_, P> {
             },
             MsaaRead::TreeViewChildCount => self.tree_children()?.map(PropertyValue::Count),
             MsaaRead::ClientChildCount => self.client_children()?.map(PropertyValue::Count),
-            MsaaRead::FocusedWithin => Some(PropertyValue::Flag(self.focused_within()?)),
             MsaaRead::Address => {
                 let ids = self.platform.object_ids(self.object);
                 Some(PropertyValue::MsaaAddress(ids))
@@ -485,25 +484,6 @@ impl<P: Apis> Msaa<'_, P> {
                     .message(self.window, IntegerMessage::TreeViewNextItem, NEXT, next)?;
         }
         Ok(Some(count))
-    }
-
-    fn focused_within(&mut self) -> Call<bool> {
-        let mut at = Some(self.object.clone());
-        while let Some(object) = at {
-            if let Value::I4(states) = self.platform.field(&object, Field::State)?
-                && states_of_msaa(states).contains(State::Focused)
-            {
-                return Ok(true);
-            }
-            // A simple child's parent is its object at child 0, as the
-            // walk's (`node.rs`, `parent`).
-            at = if self.platform.object_ids(&object).held_child > 0 {
-                Some(self.platform.object_child(&object, 0))
-            } else {
-                self.platform.object_parent(&object)?
-            };
-        }
-        Ok(false)
     }
 }
 

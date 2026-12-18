@@ -309,7 +309,6 @@ pub fn read_plain<P: Apis>(
             | PropertyId::ComboBoxList
             | PropertyId::ParentAutomationId
             | PropertyId::ChildCount
-            | PropertyId::FocusedWithin
             | PropertyId::MsaaAddress
             | PropertyId::IsContent
             | PropertyId::SystemMenu
@@ -499,7 +498,6 @@ impl WindowSet {
             | MsaaRead::Location
             | MsaaRead::TextSummary
             | MsaaRead::TreeViewChildCount
-            | MsaaRead::FocusedWithin
             | MsaaRead::Place(_) => None,
         });
         facts.collect::<Option<_>>().map(Self)

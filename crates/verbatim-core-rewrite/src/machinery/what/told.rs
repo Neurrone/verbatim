@@ -230,7 +230,6 @@ const fn changed(property: PropertyId) -> Becomes {
         | PropertyId::ComboBoxList
         | PropertyId::ParentAutomationId
         | PropertyId::ChildCount
-        | PropertyId::FocusedWithin
         | PropertyId::MsaaAddress
         | PropertyId::WindowShown
         | PropertyId::UiaProvider
