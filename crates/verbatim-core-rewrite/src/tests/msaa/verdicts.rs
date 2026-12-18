@@ -142,7 +142,6 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
         answers(
             &mut rig,
             vec![
-                Done::Read(object(20, client(0), true)),
                 crate::tests::inputs::no_text_of(object(20, client(0), true)),
                 crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
             ],
@@ -188,7 +187,6 @@ fn a_verdict_stands_from_its_probes_start() {
         answers(
             &mut rig,
             vec![
-                Done::Read(object(20, client(0), true)),
                 crate::tests::inputs::no_text_of(object(20, client(0), true)),
                 crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
             ],
@@ -364,7 +362,6 @@ fn the_probe_of_an_msaa_focuss_walk_is_written() {
         answers(
             &mut rig,
             vec![
-                Done::Read(object(20, client(0), true)),
                 crate::tests::inputs::no_text_of(object(20, client(0), true)),
                 walked
             ],
@@ -408,7 +405,6 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
     let taken = vec![
-        Done::Read(object(20, client(0), true)),
         crate::tests::inputs::no_text_of(object(20, client(0), true)),
         crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
@@ -418,7 +414,6 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     drawn(&mut rig, 21, client(5));
     rig.pass(Duration::from_millis(20)).nothing();
     let taken = vec![
-        Done::Read(object(21, client(5), true)),
         crate::tests::inputs::no_text_of(object(21, client(5), true)),
         crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
@@ -520,7 +515,6 @@ fn a_burst_of_msaa_focuses_in_one_window_asks_one_provider_read() {
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
     let taken = vec![
-        Done::Read(object(20, client(0), true)),
         crate::tests::inputs::no_text_of(object(20, client(0), true)),
         crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
@@ -549,7 +543,6 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
     );
     drawn(&mut rig, 20, client(0));
     let taken = vec![
-        Done::Read(object(20, client(0), true)),
         crate::tests::inputs::no_text_of(object(20, client(0), true)),
         crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
@@ -623,7 +616,6 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
     assert_eq!(found_104(&mut rig), [super::MSAA_READ]);
     let walked = probed_walk(&rig, Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     let steps = vec![
-        StepOutcome::NotThere(Missing::Object),
         StepOutcome::NotThere(Missing::Object),
         StepOutcome::Done(walked),
     ];

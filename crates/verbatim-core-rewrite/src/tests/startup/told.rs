@@ -61,7 +61,7 @@ fn a_focus_told_during_the_startup_read_is_said_then_the_object_read() {
             "ready",
             "stop all speech",
             "say c7",
-            "ask 40 Read Read Ancestors"
+            "ask 40 Read Ancestors"
         ]
     );
     assert_eq!(
@@ -110,7 +110,7 @@ fn a_focus_told_after_the_startup_focus_joined_is_said_after_it() {
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
     let ids = drain::ids(9, -4, 5);
-    assert_eq!(object_read(&mut rig, 20), ["ask 40 Read Read Ancestors"]);
+    assert_eq!(object_read(&mut rig, 20), ["ask 40 Read Ancestors"]);
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(
         drain::answers_object(&mut rig, 20, ids),
@@ -152,7 +152,7 @@ fn a_focus_told_during_the_fake_focuss_read_is_said_then_the_object_read() {
             "work FocusWindow(Foreground)",
             "stop all speech",
             "say c7",
-            "ask 40 Read Read Ancestors"
+            "ask 40 Read Ancestors"
         ]
     );
     assert_eq!(
@@ -199,7 +199,7 @@ fn a_focus_told_after_the_fake_focus_joined_is_said_after_it() {
     assert_eq!(rig.pass(FAKE), [READS]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     let ids = drain::ids(9, -4, 5);
-    assert_eq!(object_read(&mut rig, 21), ["ask 40 Read Read Ancestors"]);
+    assert_eq!(object_read(&mut rig, 21), ["ask 40 Read Ancestors"]);
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(
         drain::answers_object(&mut rig, 21, ids),
@@ -239,10 +239,9 @@ fn told_read(rig: &mut Rig) -> Did {
 /// [`TOLD`], with no ancestors walked: what Core then did.
 #[track_caller]
 fn told_object(rig: &mut Rig) -> Did {
-    let read = || inputs::identified(TOLD, WINDOW, inputs::control_of(TOLD, []));
+    let read = inputs::identified(TOLD, WINDOW, inputs::control_of(TOLD, []));
     let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-    let text = inputs::no_text_of(read());
-    msaa::answers(rig, vec![Done::Read(read()), text, walk])
+    msaa::answers(rig, vec![inputs::no_text_of(read), walk])
 }
 
 /// [`TOLD`] told as the focus once the object read, the same element, is the
@@ -292,7 +291,7 @@ fn a_focus_told_again_on_the_element_read_at_startup_is_said_a_third_time() {
             "ready",
             "stop all speech",
             "say c7",
-            "ask 40 Read Read Ancestors"
+            "ask 40 Read Ancestors"
         ]
     );
     assert_eq!(
@@ -315,7 +314,7 @@ fn a_focus_first_told_after_its_element_was_read_at_startup_is_said_twice() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
-    assert_eq!(told_read(&mut rig), ["ask 40 Read Read Ancestors"]);
+    assert_eq!(told_read(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         told_object(&mut rig),
         [

@@ -91,7 +91,6 @@ fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: ReaderCrossingWa
         end,
     );
     let steps = vec![
-        StepOutcome::Done(Done::Read(executed(number, 1))),
         StepOutcome::Done(super::inputs::no_text_of(executed(number, 1))),
         StepOutcome::Done(ancestry),
     ];
@@ -262,7 +261,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
         rig.answer(APP, super::inputs::answered(steps)),
-        ["ask 40 Read Read Ancestors"]
+        ["ask 40 Read Ancestors"]
     );
     // The executed focus, control 4 inside control 1, commits; the old
     // watch's name change goes with it, and the focus job reads again.
@@ -359,7 +358,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
         rig.tell_pumped(EventKind::UiaWindowOpened, 3),
         ["ask 40 Read"]
     );
-    assert_eq!(found_104(&mut rig), ["ask 40 Read Read Ancestors"]);
+    assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     // Control 4, inside control 5, which is inside control 2 of the ancestry.
     assert_eq!(
         executes(&mut rig, 4, &[5], ReaderCrossingWalkEnd::Before(1)),
@@ -438,7 +437,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
             "ask 40 Read"
         ]
     );
-    assert_eq!(found_104(&mut rig), ["ask 40 Read Read Ancestors"]);
+    assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         executes(&mut rig, 4, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Follow", "say c4", "cancel 40 Withdrawn"]
@@ -473,7 +472,7 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_ancestry() {
         }),
         ["ask 40 Read"]
     );
-    assert_eq!(found_104(&mut rig), ["ask 40 Read Read Ancestors"]);
+    assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         executes(&mut rig, 4, &[5], ReaderCrossingWalkEnd::Exhausted),
         [
@@ -509,10 +508,9 @@ fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {
         }),
         ["ask 40 Read"]
     );
-    assert_eq!(found_104(&mut rig), ["ask 40 Read Read Ancestors"]);
+    assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     let missing = verbatim_protocol::peer::batch::Missing::Object;
     let steps = vec![
-        StepOutcome::Done(Done::Read(executed(4, 1))),
         StepOutcome::Done(super::inputs::no_text_of(executed(4, 1))),
         StepOutcome::NotThere(missing),
     ];
@@ -560,7 +558,6 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     let met = || {
         vec![
-            Done::Read(object(21, client(3), true)),
             crate::tests::inputs::no_text_of(object(21, client(3), true)),
             super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Before(0)),
         ]
@@ -570,10 +567,9 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
         rig.answer(APP, super::inputs::answered(steps)),
-        ["ask 40 Read Read Ancestors"]
+        ["ask 40 Read Ancestors"]
     );
     let executed = vec![
-        StepOutcome::Done(Done::Read(executed(22, 9))),
         StepOutcome::Done(super::inputs::no_text_of(executed(22, 9))),
         StepOutcome::Done(super::inputs::walk(
             Vec::new(),
@@ -587,7 +583,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         [
             "ask 40 Follow",
             "say c22",
-            "ask 40 Read Read Ancestors",
+            "ask 40 Read Ancestors",
             "cancel 40 Withdrawn"
         ]
     );

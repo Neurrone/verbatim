@@ -398,13 +398,12 @@
 //! [`On`] and asks about the focus through its handle, whose steps
 //! [`FocusPlan::about`] lends a subject. This announces the window and the
 //! focus after a switch, as `event_focusEntered` and `event_gainFocus` do
-//! (`NVDAObjects/__init__.py` 1358 to 1370), with the line at the caret:
+//! (`NVDAObjects/__init__.py` 1358 to 1370), with its selection or the line
+//! at its caret, which Core reads with the focus ([`Gained::text`]):
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, Ended, Entered, Gained, On, Verdict};
-//! use verbatim_protocol::peer::batch::PointOf;
-//! use verbatim_protocol::peer::step::{Caret, ReadText};
-//! use verbatim_model::{TextDetails, TextUnit};
+//! use verbatim_model::property::TextSummary;
 //!
 //! async fn focus_entered(cx: &mut Cx, _on: &On, ancestor: &Entered) -> Result<Verdict, Ended> {
 //!     if let Some(name) = ancestor.presented().name().and_then(|name| name.text()) {
@@ -413,27 +412,12 @@
 //!     Ok(Verdict::Pass)
 //! }
 //!
-//! async fn gain_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
+//! async fn gain_focus(cx: &mut Cx, _on: &On, focus: &Gained) -> Result<Verdict, Ended> {
 //!     let name = focus.presented().name().and_then(|name| name.text());
 //!     cx.say(name.unwrap_or_default().to_owned());
-//!     let On::Focus(handle) = on else { return Ok(Verdict::Pass) };
-//!     let Some(node) = handle.node() else { return Ok(Verdict::Pass) };
-//!     let mut t = node.plan();
-//!     let caret = t.about_text(|subject| Caret { subject, char_offset: false })?;
-//!     let at = t.point(&caret, PointOf::Caret)?;
-//!     let line = t.about_text(|subject| ReadText {
-//!         subject,
-//!         at,
-//!         unit: TextUnit::Line,
-//!         movement: None,
-//!         count: 1,
-//!         details: TextDetails::NONE,
-//!         whole: false,
-//!         trim: false,
-//!         char_offset: false,
-//!     })?;
-//!     let mut got = cx.ask_focus(t).await?;
-//!     cx.say(got.get(line)?.chunks.into_last().text);
+//!     if let Some(TextSummary::Selected(text) | TextSummary::Line(text)) = focus.text() {
+//!         cx.say(text.clone());
+//!     }
 //!     Ok(Verdict::Pass)
 //! }
 //! ```

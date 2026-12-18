@@ -141,13 +141,11 @@ pub(super) fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
 /// spoken.
 pub(super) fn classic_edit(ia2: bool) -> Rig {
     use super::msaa::{WINDOW, answers, client, drawn, msaa_focus, object_committed};
-    use verbatim_protocol::peer::batch::Done as Answered;
     use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
     let read = vec![
-        Answered::Read(classic_edit_read(ia2)),
         super::inputs::no_text_of(classic_edit_read(ia2)),
         super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];

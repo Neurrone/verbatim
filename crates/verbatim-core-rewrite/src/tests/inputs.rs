@@ -307,10 +307,23 @@ pub(super) fn untexted(read: NodeRead) -> NodeRead {
     with_text(read, None)
 }
 
-/// The answer of an MSAA focus's text read of the object `read` read:
-/// no text.
+/// The answer of a commit's read of a focus whose node has text, `read`
+/// with no text.
 pub(super) fn no_text_of(read: NodeRead) -> Done {
-    Done::Read(untexted(read))
+    Done::Read(texted(read, None))
+}
+
+/// `read` as a commit's read of a focus whose node has text answers it,
+/// with `text` beside its properties.
+pub(super) fn texted(
+    mut read: NodeRead,
+    text: Option<verbatim_model::property::TextSummary>,
+) -> NodeRead {
+    read.values.0.push(PropertyRead {
+        id: PropertyId::TextSummary,
+        value: Ok(text.map(PropertyValue::TextSummary)),
+    });
+    read
 }
 
 /// `read` as of the MSAA object `ids`: an MSAA node with its address,

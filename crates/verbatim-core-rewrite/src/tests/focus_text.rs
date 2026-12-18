@@ -9,7 +9,7 @@ use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::APP;
-use super::inputs::{NodeRead, answered, focuses, has, identified, walk, with_text};
+use super::inputs::{NodeRead, answered, focuses, has, identified, texted, walk, with_text};
 use super::msaa::{answers, client, committed, drawn, msaa_focus, object_committed};
 use super::rig::{Did, Rig};
 use crate::Peer;
@@ -90,16 +90,31 @@ fn an_empty_classic_edit_says_blank() {
         let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
         drawn(&mut rig, 20, client(0));
-        let read = || super::caret::classic_edit_read(false);
+        let read = super::caret::classic_edit_read;
         let text = TextSummary::Line(line.to_owned());
         let steps = vec![
-            Done::Read(read()),
-            Done::Read(with_text(read(), Some(text))),
+            Done::Read(texted(read(false), Some(text))),
             walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
         ];
         let said = object_committed("c20 EditableText Blank");
         assert_eq!(answers(&mut rig, steps), said, "{line:?}");
     }
+}
+
+/// A classic edit's focus is read with its text in one step, so that its
+/// reader reads its `accState`, which its states and its text's read both
+/// take, once.
+#[test]
+fn a_classic_edits_focus_reads_its_text_in_its_own_read() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
+    let read = vec![Done::Read(super::msaa::candidate(20, client(0), true))];
+    assert_eq!(answers(&mut rig, read), ["ask 40 Read Ancestors"]);
+    let asked = rig.read.take().expect("the focus was read");
+    assert!(
+        asked.contains("States") && asked.contains("TextSummary"),
+        "{asked}"
+    );
 }
 
 /// An ancestor the focus enters says no text (`speech/speech.py` 878 to
@@ -195,8 +210,9 @@ fn a_focus_with_no_text_node_asks_no_text() {
 }
 
 /// A UI Automation focus whose program reports another element focused has
-/// no node, and says no text, where NVDA says its first line
-/// (`docs/parity/focus-announcement.md`, "Text on focus").
+/// no node, and says no text, where NVDA says the selection or caret line
+/// of the object it announces (`docs/parity/focus-announcement.md`, "Text
+/// on focus").
 #[test]
 fn a_focus_whose_program_reports_another_element_says_no_text() {
     let mut rig = Rig::listening_with(&[APP]);

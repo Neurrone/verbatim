@@ -37,7 +37,7 @@ fn draws(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> D
     let candidate = vec![Done::Read(super::msaa::candidate(number, ids, true))];
     assert_eq!(
         super::msaa::answers(rig, candidate),
-        ["ask 40 Read Read Ancestors"]
+        ["ask 40 Read Ancestors"]
     );
     answers_object(rig, number, ids)
 }
@@ -206,11 +206,11 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
     let candidate = super::inputs::answers::<crate::features::CandidateRead>(given.clone());
     let candidate = super::inputs::identified(20, 9, candidate);
     let asked = super::msaa::answers(&mut rig, vec![Done::Read(candidate)]);
-    assert_eq!(asked, ["ask 40 Read Read Ancestors"]);
-    let read = || super::inputs::identified(20, 9, super::inputs::control_of(20, given.clone()));
+    assert_eq!(asked, ["ask 40 Read Ancestors"]);
+    let read = super::inputs::identified(20, 9, super::inputs::control_of(20, given));
     let walk = super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-    let text = super::inputs::no_text_of(read());
-    let did = super::msaa::answers(&mut rig, vec![Done::Read(read()), text, walk]);
+    let read = super::inputs::no_text_of(read);
+    let did = super::msaa::answers(&mut rig, vec![read, walk]);
     assert_eq!(
         did,
         [
@@ -286,7 +286,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     let candidate = vec![Done::Read(super::msaa::candidate(20, ids, true))];
     assert_eq!(
         super::msaa::answers(&mut rig, candidate),
-        ["ask 40 Read Read Ancestors"]
+        ["ask 40 Read Ancestors"]
     );
     let text = |text: &str| PropertyValue::Text(text.to_owned());
     let focused = StateSet::new()
@@ -310,10 +310,8 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
         fixtures::node_read(21, 9, list),
         super::drain::ids(9, -4, 0),
     );
-    let text = super::inputs::addressed(fixtures::node_read(20, 9, PropertyReads::default()), ids);
     let answers = vec![
-        Done::Read(item),
-        super::inputs::no_text_of(text),
+        super::inputs::no_text_of(item),
         super::inputs::walk(vec![list], ReaderCrossingWalkEnd::Exhausted),
     ];
     assert_eq!(

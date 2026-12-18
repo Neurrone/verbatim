@@ -83,8 +83,8 @@ pub(super) fn drawn(rig: &mut Rig, number: u64, ids: MsaaIds) {
     assert_eq!(answers(rig, read), [MSAA_READ]);
 }
 
-/// An MSAA focus's read: its object, its text and its ancestors.
-pub(super) const MSAA_READ: &str = "ask 40 Read Read Ancestors";
+/// An MSAA focus's read: its object with its text, and its ancestors.
+pub(super) const MSAA_READ: &str = "ask 40 Read Ancestors";
 
 /// Ancestor `number` as the walk of `shouldAllowIAccessibleFocusEvent`
 /// answers it, whose reader judged its states.
@@ -393,7 +393,6 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
         answers(
             &mut rig,
             vec![
-                Done::Read(object(20, client(0), true)),
                 no_text_of(object(20, client(0), true)),
                 super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted),
             ],
