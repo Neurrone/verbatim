@@ -584,7 +584,10 @@ impl Links {
             };
             (peer, child)
         });
-        let pool = self.pool.values().map(|child| (Peer::UnassignedOutpost, child));
+        let pool = self
+            .pool
+            .values()
+            .map(|child| (Peer::UnassignedOutpost, child));
         children.chain(pool).find_map(|(peer, child)| {
             let out = match &child.state {
                 ChildState::Up { link, .. } => link.out.get(&number),

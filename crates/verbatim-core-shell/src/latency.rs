@@ -576,11 +576,14 @@ fn finish(
 fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String, Backwards> {
     let queued = record.speech_queued_at;
     let to_speech = queued.since(record.began_at)?;
-    let to_sound = record.audio_started_at.since(Time(
-        queued.0.saturating_add(record.waited_us.unwrap_or(0)),
-    ))?;
+    let to_sound = record
+        .audio_started_at
+        .since(Time(queued.0.saturating_add(record.waited_us.unwrap_or(0))))?;
     let waited = match record.waited_us {
-        Some(waited) => format!("not counting {} ms waiting behind earlier speech", Tenths(waited)),
+        Some(waited) => format!(
+            "not counting {} ms waiting behind earlier speech",
+            Tenths(waited)
+        ),
         // Its synthesis never started: its wait is not known, and is in
         // the time to sound.
         None => "counting a wait behind earlier speech of unknown length".to_owned(),

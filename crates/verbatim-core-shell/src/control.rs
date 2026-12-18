@@ -10,8 +10,8 @@ use verbatim_control::protocol::{
     QueueReport, ReplyPayload, TreeDump, TreeNotDumped, WaitsAt,
 };
 use verbatim_core_rewrite::{
-    Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, HarnessNumber, Idleness,
-    Outstanding, Peer, Reply, ReportedAncestry, ReportedEntry, Started, StartedPlace, Status,
+    Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, HarnessNumber, Idleness, Outstanding,
+    Peer, Reply, ReportedAncestry, ReportedEntry, Started, StartedPlace, Status,
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
@@ -110,7 +110,7 @@ pub fn dump_reply(responder: Responder) -> Reply<DumpAnswer> {
 fn dump_payload(given: DumpAnswer) -> ReplyPayload {
     match given {
         Ok(dumped) => {
-            let verbatim_core_rewrite::Dumped { root, end } = dumped;
+            let (root, end) = dumped.into_parts();
             let end = match end {
                 verbatim_core_rewrite::DumpEnd::Whole => DumpEnd::Whole,
                 verbatim_core_rewrite::DumpEnd::Paused(why) => DumpEnd::Paused(why),
@@ -138,7 +138,7 @@ fn node_reply(node: DumpedNode) -> protocol::DumpedNode {
             table_counts,
             children: under,
         } => protocol::DumpedNode::Uia {
-            properties: properties_reply(properties),
+            properties: properties_reply(&properties),
             cell,
             table_counts,
             children: children(under),
@@ -147,45 +147,32 @@ fn node_reply(node: DumpedNode) -> protocol::DumpedNode {
             properties,
             children: under,
         } => protocol::DumpedNode::Msaa {
-            properties: properties_reply(properties),
+            properties: properties_reply(&properties),
             children: children(under),
         },
         DumpedNode::Ia2 {
             properties,
             children: under,
         } => protocol::DumpedNode::Ia2 {
-            properties: properties_reply(properties),
+            properties: properties_reply(&properties),
             children: children(under),
         },
     }
 }
 
-fn properties_reply(properties: verbatim_core_rewrite::DumpedProperties) -> DumpedProperties {
-    let verbatim_core_rewrite::DumpedProperties {
-        role,
-        name,
-        value,
-        states,
-        description,
-        keyboard_shortcut,
-        position_in_set,
-        set_size,
-        level,
-        class_name,
-        location,
-    } = properties;
+fn properties_reply(properties: &verbatim_core_rewrite::DumpedProperties) -> DumpedProperties {
     DumpedProperties {
-        role,
-        name,
-        value,
-        states,
-        description,
-        keyboard_shortcut,
-        position_in_set,
-        set_size,
-        level,
-        class_name,
-        location: match location {
+        role: *properties.role(),
+        name: properties.name().clone(),
+        value: properties.value().clone(),
+        states: *properties.states(),
+        description: properties.description().clone(),
+        keyboard_shortcut: properties.keyboard_shortcut().clone(),
+        position_in_set: *properties.position_in_set(),
+        set_size: *properties.set_size(),
+        level: *properties.level(),
+        class_name: properties.class_name().clone(),
+        location: match properties.location() {
             verbatim_core_rewrite::Location::NotAsked => Location::NotAsked,
             verbatim_core_rewrite::Location::Read(read) => Location::Read(read),
         },
@@ -335,14 +322,17 @@ mod tests {
     use verbatim_core_rewrite::{
         Committed, DumpFailed, Dumped, Outstanding, Peer, QueueReport, ReportedAncestry,
     };
-    use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+    use verbatim_model::property::{PropertyId, PropertyValue};
+    use verbatim_model::{
+        CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle,
+    };
     use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
     use verbatim_protocol::peer::{
         AppFailure, AppName, Id, Keeper, NodeApi, NotRead, PeerGeneration, ProcessKey, ProcessRun,
-        RequestNumber, ServedBy, StepFailed, Time, Unanswered,
+        PropertyRead, PropertyReads, RequestNumber, ServedBy, StepFailed, Time, Unanswered,
     };
 
-    use super::{Control, dump_payload, focus_reply, outstanding_reply, queue_reply};
+    use super::{Control, dump_payload, focus_reply, node_reply, outstanding_reply, queue_reply};
 
     /// The plane's failure is the one forwarded item that ends Core; each
     /// request keeps what it carries.
@@ -463,8 +453,14 @@ mod tests {
             due: Some(Time(33)),
         };
         for (asked, reply) in [
-            (Some(out(Peer::Listener)), Some(asked_out(AskedOf::Listener))),
-            (Some(out(Peer::Outpost(run))), Some(asked_out(AskedOf::Outpost(run)))),
+            (
+                Some(out(Peer::Listener)),
+                Some(asked_out(AskedOf::Listener)),
+            ),
+            (
+                Some(out(Peer::Outpost(run))),
+                Some(asked_out(AskedOf::Outpost(run))),
+            ),
             (
                 Some(out(Peer::UnassignedOutpost)),
                 Some(asked_out(AskedOf::UnassignedOutpost)),
@@ -527,24 +523,60 @@ mod tests {
         }
     }
 
-    /// Core's dumped properties, each set to a value no other has, its
-    /// location `location`.
-    fn read_properties(
-        location: verbatim_core_rewrite::Location,
-    ) -> verbatim_core_rewrite::DumpedProperties {
-        verbatim_core_rewrite::DumpedProperties {
-            role: Ok(Some(Role::Button)),
-            name: Err(AppFailure::TimedOut),
-            value: Ok(Some("value".to_owned())),
-            states: Ok(Some(StateSet::new().with(State::Focused))),
-            description: Ok(Some("description".to_owned())),
-            keyboard_shortcut: Ok(Some("shortcut".to_owned())),
-            position_in_set: Ok(Some(1)),
-            set_size: Ok(Some(2)),
-            level: Ok(Some(3)),
-            class_name: Err(AppFailure::Unreadable),
-            location,
+    /// Core's dump of one node of the API `api`, each read set to a value
+    /// no other has, its location `rect` when given, cell `cell` and table
+    /// counts `counts`, and its walk ended `end`.
+    fn read_node(
+        api: NodeApi,
+        rect: Option<Result<Option<Rect>, AppFailure>>,
+        cell: Option<CellPosition>,
+        counts: Result<Option<TableCounts>, AppFailure>,
+        end: verbatim_core_rewrite::DumpEnd,
+    ) -> Dumped {
+        let has = |id, value| PropertyRead {
+            id,
+            value: Ok(Some(value)),
+        };
+        let failed = |id, why| PropertyRead {
+            id,
+            value: Err(why),
+        };
+        let mut reads = vec![
+            has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+            failed(PropertyId::Name, AppFailure::TimedOut),
+            has(PropertyId::Value, PropertyValue::Text("value".to_owned())),
+            has(
+                PropertyId::States,
+                PropertyValue::States(StateSet::new().with(State::Focused)),
+            ),
+            has(
+                PropertyId::Description,
+                PropertyValue::Text("description".to_owned()),
+            ),
+            has(
+                PropertyId::KeyboardShortcut,
+                PropertyValue::Text("shortcut".to_owned()),
+            ),
+            has(PropertyId::PositionInSet, PropertyValue::Count(1)),
+            has(PropertyId::SetSize, PropertyValue::Count(2)),
+            has(PropertyId::Level, PropertyValue::Count(3)),
+            failed(PropertyId::ClassName, AppFailure::Unreadable),
+            PropertyRead {
+                id: PropertyId::Cell,
+                value: Ok(cell.map(PropertyValue::Cell)),
+            },
+            PropertyRead {
+                id: PropertyId::TableCounts,
+                value: counts.map(|counts| counts.map(PropertyValue::TableCounts)),
+            },
+        ];
+        if let Some(rect) = rect {
+            reads.push(PropertyRead {
+                id: PropertyId::Rect,
+                value: rect.map(|rect| rect.map(PropertyValue::Rect)),
+            });
         }
+        Dumped::fixture(PropertyReads(reads), api, rect.is_some(), end).expect("the dump's set")
     }
 
     /// The same, in the protocol's shape.
@@ -576,44 +608,65 @@ mod tests {
             width: 6,
             height: 7,
         };
+        let whole = verbatim_core_rewrite::DumpEnd::Whole;
+        let leaf = |api, rect| {
+            read_node(api, rect, None, Ok(None), whole)
+                .into_parts()
+                .0
+                .properties()
+                .clone()
+        };
+        let ia2 = Core::Ia2 {
+            properties: leaf(NodeApi::Ia2, Some(Ok(None))),
+            children: Vec::new(),
+        };
+        let msaa = Core::Msaa {
+            properties: leaf(NodeApi::Msaa, None),
+            children: vec![ia2],
+        };
+        let counts = TableCounts {
+            rows: 10,
+            columns: 11,
+        };
+        let uia = read_node(
+            NodeApi::Uia,
+            Some(Err(AppFailure::Unreadable)),
+            None,
+            Ok(Some(counts)),
+            whole,
+        )
+        .into_parts()
+        .0;
+        let cell = CellPosition {
+            row: 8,
+            column: 9,
+            table: None,
+        };
+        let root = read_node(
+            NodeApi::Uia,
+            Some(Ok(Some(rect))),
+            Some(cell),
+            Err(AppFailure::TimedOut),
+            whole,
+        );
+        let Core::Uia {
+            properties,
+            cell: read_cell,
+            table_counts,
+            ..
+        } = root.into_parts().0
+        else {
+            panic!("an element");
+        };
         let core_tree = Core::Uia {
-            properties: read_properties(verbatim_core_rewrite::Location::Read(Ok(Some(rect)))),
-            cell: Ok(Some(CellPosition {
-                row: 8,
-                column: 9,
-                table: None,
-            })),
-            table_counts: Err(AppFailure::TimedOut),
-            children: vec![
-                Core::Msaa {
-                    properties: read_properties(verbatim_core_rewrite::Location::NotAsked),
-                    children: vec![Core::Ia2 {
-                        properties: read_properties(verbatim_core_rewrite::Location::Read(Ok(
-                            None,
-                        ))),
-                        children: Vec::new(),
-                    }],
-                },
-                Core::Uia {
-                    properties: read_properties(verbatim_core_rewrite::Location::Read(Err(
-                        AppFailure::Unreadable,
-                    ))),
-                    cell: Ok(None),
-                    table_counts: Ok(Some(TableCounts {
-                        rows: 10,
-                        columns: 11,
-                    })),
-                    children: Vec::new(),
-                },
-            ],
+            properties,
+            cell: read_cell,
+            table_counts,
+            children: vec![msaa, uia],
         };
         let sent_tree = protocol::DumpedNode::Uia {
             properties: sent_properties(Location::Read(Ok(Some(rect)))),
-            cell: Ok(Some(CellPosition {
-                row: 8,
-                column: 9,
-                table: None,
-            })),
+            cell: Ok(Some(cell)),
             table_counts: Err(AppFailure::TimedOut),
             children: vec![
                 protocol::DumpedNode::Msaa {
@@ -634,8 +687,9 @@ mod tests {
                 },
             ],
         };
+        assert_eq!(node_reply(core_tree), sent_tree);
         for (core_end, end) in [
-            (verbatim_core_rewrite::DumpEnd::Whole, DumpEnd::Whole),
+            (whole, DumpEnd::Whole),
             (
                 verbatim_core_rewrite::DumpEnd::Paused(PauseWhy::Budget),
                 DumpEnd::Paused(PauseWhy::Budget),
@@ -645,23 +699,24 @@ mod tests {
                 DumpEnd::Stopped(StopWhy::Repeated),
             ),
         ] {
-            let dumped = Dumped {
-                root: core_tree.clone(),
-                end: core_end,
+            let dumped = read_node(NodeApi::Msaa, None, None, Ok(None), core_end);
+            let root = protocol::DumpedNode::Msaa {
+                properties: sent_properties(Location::NotAsked),
+                children: Vec::new(),
             };
             assert_eq!(
                 dump_payload(Ok(dumped)),
-                ReplyPayload::DumpTree(TreeDump {
-                    root: sent_tree.clone(),
-                    end,
-                })
+                ReplyPayload::DumpTree(TreeDump { root, end })
             );
         }
         let not_read = NotRead::Step(StepFailed::NotThere);
         for (failed, sent) in [
             (DumpFailed::NoFocus, TreeNotDumped::NoFocus),
             (DumpFailed::NoProgram, TreeNotDumped::NoProgram),
-            (DumpFailed::NotRead(not_read), TreeNotDumped::NotRead(not_read)),
+            (
+                DumpFailed::NotRead(not_read),
+                TreeNotDumped::NotRead(not_read),
+            ),
             (
                 DumpFailed::NotRead(NotRead::Unanswered(Unanswered::NotResponding)),
                 TreeNotDumped::NotRead(NotRead::Unanswered(Unanswered::NotResponding)),

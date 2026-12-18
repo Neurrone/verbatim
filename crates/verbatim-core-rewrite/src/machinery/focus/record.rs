@@ -524,7 +524,8 @@ impl Focus {
     pub(in crate::machinery) fn top_level_api(&self) -> Option<TopLevelApi> {
         let ancestry = self.ancestry()?;
         let top = ancestry.focus().window.top_level;
-        let walked = |entry: &AncestryEntry| Some((TopLevelApi::of(entry.api)?, entry.window.handle));
+        let walked =
+            |entry: &AncestryEntry| Some((TopLevelApi::of(entry.api)?, entry.window.handle));
         let mut entries = ancestry.entries().filter_map(walked);
         let focus = entries.next();
         let outermost = entries.filter(|(_, handle)| *handle == top).last();

@@ -13,8 +13,8 @@ use verbatim_protocol::peer::{ProcessKey, ProcessRun, Time};
 
 use super::serving::EVENTS_ENCODED;
 use super::*;
-use crate::protocol::JobPlace;
 use crate::protocol::Frame;
+use crate::protocol::JobPlace;
 use crate::protocol::ReplyPayload;
 use crate::protocol::Request;
 use crate::protocol::RequestEnvelope;

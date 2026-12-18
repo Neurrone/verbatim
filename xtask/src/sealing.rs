@@ -102,6 +102,12 @@ const OPEN: &[(&str, &[&str])] = &[
         &["Defer", "InFront", "Deferral"],
     ),
     ("caret.rs", &["Silent"]),
+    // A tree dump's nodes and how its walk ended, and the request the
+    // queue's front awaits, pass from the reducer to the shell, which
+    // writes each to the control protocol field for field (Claude,
+    // 2026-12-18).
+    ("dump.rs", &["DumpEnd", "DumpedNode", "Location"]),
+    ("reports.rs", &["AskedRequest"]),
     // The shell's reads of a window and Core's next wake pass between Core
     // and its shell (Claude, 2026-12-10).
     ("work.rs", &["WindowRead", "FocusWindowRead"]),

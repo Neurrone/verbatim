@@ -2,8 +2,8 @@
 //! one fact per line.
 
 use verbatim_control::protocol::{
-    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, DumpEnd, DumpedNode, FieldRead,
-    Location, QueueReport, TreeDump, TreeNotDumped,
+    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, DumpEnd, DumpedNode, FieldRead, Location,
+    QueueReport, TreeDump, TreeNotDumped,
 };
 use verbatim_model::{Role, State};
 use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
@@ -83,7 +83,10 @@ pub(crate) fn queue_lines(queue: &QueueReport) -> Vec<String> {
     lines.push(match queue.asked {
         None => "asked: none".to_owned(),
         Some(AskedRequest::NotFound { number }) => {
-            format!("asked: request {}, not found among Core's requests", number.0)
+            format!(
+                "asked: request {}, not found among Core's requests",
+                number.0
+            )
         }
         Some(AskedRequest::Out { number, of, due }) => {
             let of = match of {
@@ -211,8 +214,7 @@ mod tests {
     };
     use verbatim_model::{Pid, Rect, StateSet, WindowHandle};
     use verbatim_protocol::peer::{
-        AppFailure, Executable, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
-        Unanswered,
+        AppFailure, Executable, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Unanswered,
     };
 
     use super::*;
@@ -341,7 +343,10 @@ mod tests {
             asked: None,
             held: Vec::new(),
         };
-        assert_eq!(queue_lines(&empty), ["pending: none", "asked: none", "held: none"]);
+        assert_eq!(
+            queue_lines(&empty),
+            ["pending: none", "asked: none", "held: none"]
+        );
     }
 
     /// The properties of a button named `name` at `location`.

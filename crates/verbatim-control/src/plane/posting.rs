@@ -7,7 +7,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
 use super::{CoreStatus, LatencyReader, SynthName};
-use crate::protocol::{JobPlace, Frame, ReplyPayload};
+use crate::protocol::{Frame, JobPlace, ReplyPayload};
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]

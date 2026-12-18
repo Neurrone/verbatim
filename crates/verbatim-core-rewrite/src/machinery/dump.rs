@@ -47,9 +47,50 @@ pub enum DumpFailed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dumped {
     /// The root: the top-level window's own node.
-    pub root: DumpedNode,
+    root: DumpedNode,
     /// How the walk ended.
-    pub end: DumpEnd,
+    end: DumpEnd,
+}
+
+impl Dumped {
+    /// The root: the top-level window's own node.
+    #[must_use]
+    pub const fn root(&self) -> &DumpedNode {
+        &self.root
+    }
+
+    /// How the walk ended.
+    #[must_use]
+    pub const fn end(&self) -> DumpEnd {
+        self.end
+    }
+
+    /// Its root and how its walk ended, taken apart.
+    #[must_use]
+    pub fn into_parts(self) -> (DumpedNode, DumpEnd) {
+        (self.root, self.end)
+    }
+
+    /// A tree of one node, of the API `api`, read from `reads` as a dump
+    /// reads it, with its location when `locations`, ended `end`, for a
+    /// test of where each field goes; `None` when `reads` is not the dump's
+    /// set or `api` is a plain window's.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn fixture(
+        reads: verbatim_protocol::peer::PropertyReads,
+        api: NodeApi,
+        locations: bool,
+        end: DumpEnd,
+    ) -> Option<Self> {
+        use verbatim_protocol::peer::PropertySet as _;
+        let root = if locations {
+            DumpReadAt::parse(reads).ok()?.node(api)?
+        } else {
+            DumpRead::parse(reads).ok()?.node(api)?
+        };
+        Some(Self { root, end })
+    }
 }
 
 /// How a dump's walk ended.
@@ -102,9 +143,9 @@ impl DumpedNode {
     #[must_use]
     pub fn children(&self) -> &[Self] {
         match self {
-            Self::Uia { children, .. } | Self::Msaa { children, .. } | Self::Ia2 { children, .. } => {
-                children
-            }
+            Self::Uia { children, .. }
+            | Self::Msaa { children, .. }
+            | Self::Ia2 { children, .. } => children,
         }
     }
 
@@ -120,9 +161,9 @@ impl DumpedNode {
 
     fn children_mut(&mut self) -> &mut Vec<Self> {
         match self {
-            Self::Uia { children, .. } | Self::Msaa { children, .. } | Self::Ia2 { children, .. } => {
-                children
-            }
+            Self::Uia { children, .. }
+            | Self::Msaa { children, .. }
+            | Self::Ia2 { children, .. } => children,
         }
     }
 }
@@ -131,27 +172,95 @@ impl DumpedNode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DumpedProperties {
     /// Its role's read.
-    pub role: Result<Option<Role>, AppFailure>,
+    role: Result<Option<Role>, AppFailure>,
     /// Its name's read.
-    pub name: Result<Option<String>, AppFailure>,
+    name: Result<Option<String>, AppFailure>,
     /// Its value's read.
-    pub value: Result<Option<String>, AppFailure>,
+    value: Result<Option<String>, AppFailure>,
     /// Its states' read.
-    pub states: Result<Option<StateSet>, AppFailure>,
+    states: Result<Option<StateSet>, AppFailure>,
     /// Its description's read.
-    pub description: Result<Option<String>, AppFailure>,
+    description: Result<Option<String>, AppFailure>,
     /// Its keyboard shortcut's read.
-    pub keyboard_shortcut: Result<Option<String>, AppFailure>,
+    keyboard_shortcut: Result<Option<String>, AppFailure>,
     /// Its position in its set's read.
-    pub position_in_set: Result<Option<u32>, AppFailure>,
+    position_in_set: Result<Option<u32>, AppFailure>,
     /// Its set's size's read.
-    pub set_size: Result<Option<u32>, AppFailure>,
+    set_size: Result<Option<u32>, AppFailure>,
     /// Its level's read.
-    pub level: Result<Option<u32>, AppFailure>,
+    level: Result<Option<u32>, AppFailure>,
     /// Its class name's read.
-    pub class_name: Result<Option<String>, AppFailure>,
+    class_name: Result<Option<String>, AppFailure>,
     /// Its location, when the dump asked for it.
-    pub location: Location,
+    location: Location,
+}
+
+impl DumpedProperties {
+    /// Its role's read.
+    #[must_use]
+    pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {
+        &self.role
+    }
+
+    /// Its name's read.
+    #[must_use]
+    pub const fn name(&self) -> &Result<Option<String>, AppFailure> {
+        &self.name
+    }
+
+    /// Its value's read.
+    #[must_use]
+    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
+        &self.value
+    }
+
+    /// Its states' read.
+    #[must_use]
+    pub const fn states(&self) -> &Result<Option<StateSet>, AppFailure> {
+        &self.states
+    }
+
+    /// Its description's read.
+    #[must_use]
+    pub const fn description(&self) -> &Result<Option<String>, AppFailure> {
+        &self.description
+    }
+
+    /// Its keyboard shortcut's read.
+    #[must_use]
+    pub const fn keyboard_shortcut(&self) -> &Result<Option<String>, AppFailure> {
+        &self.keyboard_shortcut
+    }
+
+    /// Its position in its set's read.
+    #[must_use]
+    pub const fn position_in_set(&self) -> &Result<Option<u32>, AppFailure> {
+        &self.position_in_set
+    }
+
+    /// Its set's size's read.
+    #[must_use]
+    pub const fn set_size(&self) -> &Result<Option<u32>, AppFailure> {
+        &self.set_size
+    }
+
+    /// Its level's read.
+    #[must_use]
+    pub const fn level(&self) -> &Result<Option<u32>, AppFailure> {
+        &self.level
+    }
+
+    /// Its class name's read.
+    #[must_use]
+    pub const fn class_name(&self) -> &Result<Option<String>, AppFailure> {
+        &self.class_name
+    }
+
+    /// Its location, when the dump asked for it.
+    #[must_use]
+    pub const fn location(&self) -> Location {
+        self.location
+    }
 }
 
 /// A node's location, read only when the dump asks.
