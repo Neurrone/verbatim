@@ -8,7 +8,7 @@ use crate::arena::Names;
 use crate::platform::{Ancestor, Condition, TextLength};
 use crate::platform::{CallError, Value};
 use crate::scripted::{el, most};
-use crate::values::uia::{CULTURE, NATIVE_WINDOW};
+use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Opening, Outcome, OutpostJob};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
@@ -71,28 +71,11 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
         UiaTextUnit::Line,
         Ok::<_, CallError>(el("line")),
     );
-    script.set_end(
-        el("line"),
-        Endpoint::End,
-        el("line"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("start")),
-    );
-    script.set_end(
-        el("start"),
-        Endpoint::End,
-        el("start"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("start")),
-    );
-    script.text(el("start"), most(65536), Ok::<_, CallError>(units("")));
     script.text(
         el("line"),
         most(65537),
         Ok::<_, CallError>(units("one two\r")),
     );
-    script.attribute(el("line"), CULTURE, Ok::<_, CallError>(Value::I4(2057)));
-    script.locale(2057, Some("en-GB"));
     let summary = read(focus_subject(), vec![PropertyId::TextSummary]);
     let outcomes = reader.ask(vec![summary]);
     let line = "PropertyReads([PropertyRead { id: TextSummary, value: \
@@ -117,13 +100,6 @@ fn selection_summary(selected: &str) -> (Vec<StepOutcome>, Vec<verbatim_test_log
         el("selected"),
         Endpoint::Start,
         Ok::<_, CallError>(1),
-    );
-    script.set_end(
-        el("selected"),
-        Endpoint::End,
-        el("selected"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("caret")),
     );
     script.text(
         el("selected"),
