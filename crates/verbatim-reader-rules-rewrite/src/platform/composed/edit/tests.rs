@@ -9,7 +9,7 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
-    LineCount as Count, LineIndex, LineLength, TextLength,
+    LineCount as Count, LineFromChar, LineIndex, LineLength, TextLength,
 };
 use verbatim_windows_calls::api::{Call, Replayed, ReplayedSink, Source, WinEventSink};
 use verbatim_windows_calls::json::Json;
@@ -44,6 +44,22 @@ fn a_line_start_of_minus_one_is_no_such_line() {
     assert_eq!(start(), Ok(LineStart::NoSuchLine));
     assert_eq!(start(), Err(UNREADABLE));
     assert_eq!(start(), Ok(LineStart::At(12)));
+}
+
+/// A negative `EM_LINEFROMCHAR`, which the message documents none of, as
+/// its low 32 bits read, sign-extended or zero-extended, is unreadable.
+#[test]
+fn a_negative_line_is_unreadable() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .message(EDIT, LineFromChar, 7, 0, Ok(-1))
+        .message(EDIT, LineFromChar, 7, 0, Ok(ZERO_EXTENDED))
+        .message(EDIT, LineFromChar, 7, 0, Ok(1));
+    let mut line = || platform.edit_line_of(EDIT, 7);
+    assert_eq!(line(), Err(UNREADABLE));
+    assert_eq!(line(), Err(UNREADABLE));
+    assert_eq!(line(), Ok(1));
 }
 
 /// A line's or a text's length that does not fit a `u32` is unreadable.
