@@ -38,6 +38,13 @@
 //!   provider while B and a fourth client look window 0 up at once.
 //! - `getfocus`, on the unlocked desktop: B's `GetFocusedElement` with
 //!   window 0 shown and in front, during the queued operation.
+//! - `walk-down-child`, `walk-down-owned`, `register-held`,
+//!   `root-walk-child`, `root-walk-child-connected`, `root-walk-owned`,
+//!   `root-walk-alone`, `root-walk-child-holding`, `lookup-child`,
+//!   `lookup-child-holding` and `lookup-owned`: window 0 shown
+//!   with window 2 below it, a child window or an owned top-level window,
+//!   or alone; the reads in place of a new connection, and the lookup as
+//!   their control ([`walks`]).
 
 // A fact program, never shipped, which may panic as test code does and calls
 // Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
@@ -56,6 +63,8 @@
     clippy::unwrap_in_result,
     clippy::unwrap_used
 )]
+
+mod walks;
 
 use std::time::Duration;
 
@@ -103,7 +112,7 @@ fn main() {
     }
     let mut report =
         Report::start("a-new-connection-fails-while-another-processs-remote-operation-is-queued");
-    let cases: [Case; 9] = [
+    let cases: [Case; 20] = [
         (
             "collision",
             true,
@@ -157,6 +166,72 @@ fn main() {
             false,
             "on the unlocked desktop: window 0 shown and in front; queueing A's remote operation; B reads the focused element",
             getfocus,
+        ),
+        (
+            "walk-down-child",
+            false,
+            "window 2 a shown child window of window 0; queueing A's remote operation; B finds the keyboard focus below its held window 0",
+            |r| walks::walk_down(r, walks::Placement::Child),
+        ),
+        (
+            "walk-down-owned",
+            false,
+            "window 2 a shown top-level window owned by window 0; queueing A's remote operation; B finds the keyboard focus below its held window 0",
+            |r| walks::walk_down(r, walks::Placement::Owned),
+        ),
+        (
+            "register-held",
+            false,
+            "window 2 a shown child window of window 0; queueing A's remote operation; B registers for text changes on a held element of window 2, then hears one raised after the release",
+            walks::register,
+        ),
+        (
+            "root-walk-child",
+            false,
+            "window 2 a shown child window of window 0; queueing A's remote operation; B, never connected to P, walks from the desktop root to window 0 and finds the focus below it",
+            |r| walks::root_walk(r, walks::Placement::Child, walks::Before::Never),
+        ),
+        (
+            "root-walk-child-connected",
+            false,
+            "as root-walk-child, B having looked window 0 up and released it before",
+            |r| walks::root_walk(r, walks::Placement::Child, walks::Before::Released),
+        ),
+        (
+            "root-walk-owned",
+            false,
+            "window 2 a shown top-level window owned by window 0; as root-walk-child",
+            |r| walks::root_walk(r, walks::Placement::Owned, walks::Before::Never),
+        ),
+        (
+            "root-walk-alone",
+            false,
+            "window 0 shown alone, as in e33; as root-walk-child",
+            |r| walks::root_walk(r, walks::Placement::Alone, walks::Before::Never),
+        ),
+        (
+            "root-walk-child-holding",
+            false,
+            "as root-walk-child, B holding window 0's element from before",
+            |r| walks::root_walk(r, walks::Placement::Child, walks::Before::Holding),
+        ),
+        (
+            "lookup-child-holding",
+            false,
+            "as lookup-child, B holding window 0's element from before",
+            |r| walks::lookup(r, walks::Placement::Child, walks::Before::Holding),
+        ),
+        (
+            "lookup-child",
+            false,
+            "window 2 a shown child window of window 0; queueing A's remote operation; B looks window 0 up, the control",
+            |r| walks::lookup(r, walks::Placement::Child, walks::Before::Never),
+        ),
+        (
+            "lookup-owned",
+            false,
+            "window 2 a shown top-level window owned by window 0; queueing A's remote operation; B looks window 0 up, the control",
+            |r| walks::lookup(r, walks::Placement::Owned, walks::Before::Never),
         ),
     ];
     for (name, default, what, run) in cases {

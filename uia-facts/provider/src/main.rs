@@ -76,6 +76,9 @@
 //!   thread dispatching. `menu-close <w>` ends it.
 //! - `parent <w> <hwnd>`: makes window w a visible child window of window
 //!   `hwnd`, of this process or another, on window w's UI thread.
+//! - `own <w> <hwnd>`: makes top-level window w owned by window `hwnd`,
+//!   as a dialog is by its application's window, and shows it without
+//!   activating it, on window w's UI thread.
 //! - `log`: prints every log entry since the last `log`, one
 //!   `entry <start µs> <end µs> <kind> <name> <w> <n> <thread id> <extra>`
 //!   line each, then `ok <count>`. Kinds are `call` (a provider method),
@@ -470,6 +473,16 @@ fn handle(line: &str) -> String {
                 let _ = answer.send(make_child(index, parent));
             })
         }
+        "own" => {
+            let (Some(index), Some(owner)) =
+                (number(0), rest.get(1).and_then(|s| s.parse::<isize>().ok()))
+            else {
+                return "err own takes a window and an owner window handle".to_owned();
+            };
+            on_ui_thread(index, move |answer| {
+                let _ = answer.send(make_owned(index, owner));
+            })
+        }
         "foreground" => {
             let Some(index) = number(0) else {
                 return "err foreground takes a window".to_owned();
@@ -569,6 +582,20 @@ fn make_child(index: usize, parent: isize) -> String {
         Ok(_) => "ok".to_owned(),
         Err(error) => format!("err {error}"),
     }
+}
+
+/// Makes window `index` owned by `owner` and shows it without activating
+/// it.
+fn make_owned(index: usize, owner: isize) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::{GWLP_HWNDPARENT, SetWindowLongPtrW};
+    let hwnd = HWND(state::window(index).hwnd as *mut _);
+    // SAFETY: a top-level window of this thread; GWLP_HWNDPARENT of a
+    // top-level window sets its owner, a window handle the fact binary
+    // gave.
+    let _ = unsafe { SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner) };
+    // SAFETY: a window of this thread.
+    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    "ok".to_owned()
 }
 
 /// Shows window `index` and brings it to the foreground, attaching to the
