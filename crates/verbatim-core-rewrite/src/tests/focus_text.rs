@@ -14,7 +14,7 @@ use super::inputs::{NodeRead, answered, focuses, has, identified, walk};
 use super::msaa::{answers, client, drawn, msaa_focus};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line};
-use crate::Peer;
+use crate::{Decision, Peer};
 use crate::sim::{classed, found};
 
 use super::inputs::FOCUS_TEXT as TEXT;
@@ -144,6 +144,7 @@ fn a_text_with_no_caret_says_its_first_line() {
     let none = || StepOutcome::NotThere(Missing::Object);
     let answer = vec![none(), none(), none()];
     assert_eq!(rig.answer(APP, answered(answer)), ["ask 40 ReadText"]);
+    assert_eq!(rig.text_at.take().as_deref(), Some("Start"));
     let did = rig.answer(APP, answered([line("first")]));
     assert_eq!(did, ["say c1 Document first"]);
 }
@@ -314,7 +315,7 @@ fn a_focus_whose_program_reports_another_element_says_no_text() {
 }
 
 /// A text read with no answer says nothing of the focus, as a focus read
-/// with none does: its handler gives up, logged.
+/// with none does: its handler gives up, logged as its entry's outcome.
 #[test]
 fn a_text_read_with_no_answer_says_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -322,6 +323,15 @@ fn a_text_read_with_no_answer_says_nothing() {
     rig.decided();
     let did = rig.answer(APP, Outcome::NotThere);
     assert_eq!(did, [""; 0]);
+    // The handler's giving up is logged as its entry's outcome.
+    let ran = std::mem::take(&mut rig.ran);
+    let Some(Decision::Entry { entry, outcome, .. }) = ran.last() else {
+        panic!("{ran:?}");
+    };
+    assert_eq!(
+        format!("{entry} {outcome:?}"),
+        "default::gain_focus GaveUp(GaveUp(Unanswered(NotThere)))"
+    );
 }
 
 /// A focus told while the text is read waits for the handler, as NVDA's

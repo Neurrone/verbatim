@@ -282,6 +282,9 @@ impl Rig {
             if let Op::Read(read) = step {
                 self.read = Some(format!("{read:?}"));
             }
+            if let Op::ReadText(text) = step {
+                self.text_at = Some(format!("{:?}", text.at));
+            }
             if let Op::Subtree(walk) = step {
                 self.descended = Some(format!("{:?}", walk.step));
             }

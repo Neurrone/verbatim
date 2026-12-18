@@ -414,7 +414,8 @@ pub enum Said {
 /// (`speech/speech.py` 850 to 934), with no text: [`speak_focus`] says a
 /// focus's.
 pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: Said) {
-    let (spans, _text) = object_speech(cx, on, presented, reason, said);
+    let text = text_content(cx, on);
+    let spans = object_speech(cx, (on, text), presented, reason, said);
     utter(cx, on, reason, Speech::from(spans));
 }
 
@@ -427,7 +428,8 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
 ///
 /// The text's read, which has no answer: nothing is said.
 pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), GaveUp> {
-    let text = match (text_content(cx, on), on) {
+    let content = text_content(cx, on);
+    let text = match (content, on) {
         (TextContent::Read, On::Focus(handle)) => match handle.node() {
             Some(node) => cx.focus_text(&node).await?,
             None => None,
@@ -435,7 +437,8 @@ pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), Gav
         _ => None,
     };
     let presented = focus.presented();
-    let (mut spans, _) = object_speech(cx, on, presented, Reason::Focus, Said::Object);
+    let on_text = (on, content);
+    let mut spans = object_speech(cx, on_text, presented, Reason::Focus, Said::Object);
     spans.extend(text.as_ref().map(focus_text::speech));
     utter(cx, on, Reason::Focus, Speech::from(spans));
     Ok(())
@@ -477,32 +480,27 @@ fn utter(cx: &mut Cx, on: &On, reason: Reason, speech: Speech) {
 /// (`speech/speech.py` 937 to 1022 and 770 to 776). A control outside the
 /// focus ancestry keeps nothing.
 pub fn remember(cx: &mut Cx, on: &On, presented: &Presented, said: Said) {
-    let _nothing = object_speech(cx, on, presented, Reason::OnlyCache, said);
+    let text = text_content(cx, on);
+    let _nothing = object_speech(cx, (on, text), presented, Reason::OnlyCache, said);
 }
 
 /// NVDA's `getObjectPropertiesSpeech` (`speech/speech.py` 693 to 841) for
 /// what `said` allows: the values fetched cached in the control's
 /// `Reported`, then for a change only what changed against that cache,
-/// then `getPropertiesSpeech` with the tree level last put first; with
-/// whether the control's text is read in place of its value.
+/// then `getPropertiesSpeech` with the tree level last put first, given
+/// whether the control's text is read in place of its value
+/// ([`text_content`]).
 fn object_speech(
     cx: &mut Cx,
-    on: &On,
+    (on, text): (&On, TextContent),
     presented: &Presented,
     reason: Reason,
     said: Said,
-) -> (Vec<Span>, TextContent) {
+) -> Vec<Span> {
     let entry = on.ancestry_entry();
-    let (text, old) = match &entry {
-        Some(entry) => cx.read_for(
-            |core, entry| {
-                let behaviours = core.focus.behaviours_at(entry);
-                let text = behaviours.map_or(TextContent::NotRead, TextContent::of);
-                (text, core.focus.reported(entry))
-            },
-            entry.clone(),
-        ),
-        None => (TextContent::NotRead, None),
+    let old = match &entry {
+        Some(entry) => cx.read_for(|core, entry| core.focus.reported(entry), entry.clone()),
+        None => None,
     };
     let allowed = match said {
         Said::Object => speech::allowed(reason, text, presented.role),
@@ -518,7 +516,7 @@ fn object_speech(
         });
     }
     if reason == Reason::OnlyCache {
-        return (Vec::new(), text);
+        return Vec::new();
     }
     if reason == Reason::Change
         && let Some(old) = &old
@@ -530,7 +528,7 @@ fn object_speech(
     if let Some(first) = first {
         cx.change(move |core| core.features.announcement.put_first(first));
     }
-    (spans, text)
+    spans
 }
 
 /// The announcement's own record: the tree level last put first, NVDA's

@@ -105,6 +105,8 @@ pub(super) struct Rig {
     pub(super) verdicts: Option<String>,
     /// The last read step asked, as it shows.
     pub(super) read: Option<String>,
+    /// Where the last `ReadText` step asked reads from, as it shows.
+    pub(super) text_at: Option<String>,
     /// The requests each check asked about.
     pub(super) checked: Vec<Vec<RequestNumber>>,
     /// The check the shell has yet to answer.
@@ -281,6 +283,7 @@ impl Rig {
             ends_at: None,
             verdicts: None,
             read: None,
+            text_at: None,
             checked: Vec::new(),
             asked_of: None,
             hung: Vec::new(),
