@@ -1,0 +1,18 @@
+fact: a-new-connection-fails-while-another-processs-remote-operation-is-queued
+date: 2026-12-18
+windows: 10.0.26300.10251
+uiautomationcore: 7.2.26100.10248
+processor: AMD Ryzen 7 5700G with Radeon Graphics
+client: connection recovery off, event coalescing off
+commit: unread
+case root-walk-child-holding: as root-walk-child, B holding window 0's element from before
+B, which holds window 0's element from before, walks from the desktop root to window 0, window 2 Child, during the queued operation: window 0 served by: observed "own" in 24 of 24; recorded own: pass
+that walk's time: observed 102.5 ms (24 trials, 101.8 to 104.6); recorded the busy period when served by its own provider, about 2.1 s after it when not: recorded for trends
+then FindAllBuildCache(Subtree, HasKeyboardFocus) from it finds: observed "target own, node 4 own" in 24 of 24; recorded target own, node 4 own: pass
+the find's time, after the walk: observed 7.1 ms (24 trials, 4.9 to 10.4); recorded milliseconds: recorded for trends
+case lookup-child-holding: as lookup-child, B holding window 0's element from before
+waiting: up to about 2 s, B's call answering wrongly after the release
+
+thread 'main' (3808) panicked at a-new-connection-fails-while-another-processs-remote-operation-is-queued\src\main.rs:336:5:
+the message reaches the busy thread
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

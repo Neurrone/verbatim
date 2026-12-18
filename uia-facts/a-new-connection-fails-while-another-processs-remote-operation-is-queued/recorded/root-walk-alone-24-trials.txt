@@ -1,0 +1,13 @@
+fact: a-new-connection-fails-while-another-processs-remote-operation-is-queued
+date: 2026-12-18
+windows: 10.0.26300.10251
+uiautomationcore: 7.2.26100.10248
+processor: AMD Ryzen 7 5700G with Radeon Graphics
+client: connection recovery off, event coalescing off
+commit: unread
+case root-walk-alone: window 0 shown alone, as in e33; as root-walk-child
+B, which never connected to P, walks from the desktop root to window 0, window 2 Alone, during the queued operation: window 0 served by: observed "own" in 24 of 24; recorded own: pass
+that walk's time: observed 102.9 ms (24 trials, 98.1 to 105.4); recorded the busy period: recorded for trends
+then FindAllBuildCache(Subtree, HasKeyboardFocus) from it finds: observed "node 4 own" in 24 of 24; recorded node 4 own: pass
+the find's time, after the walk: observed 4.3 ms (24 trials, 2.8 to 5.9); recorded milliseconds: recorded for trends
+exit: 0

@@ -1,0 +1,192 @@
+fact: a-new-connection-fails-while-another-processs-remote-operation-is-queued
+date: 2026-12-18
+windows: 10.0.26300.10251
+uiautomationcore: 7.2.26100.10248
+processor: AMD Ryzen 7 5700G with Radeon Graphics
+client: connection recovery off, event coalescing off
+commit: unread
+case walk-down-child: window 2 a shown child window of window 0; queueing A's remote operation; B finds the keyboard focus below its held window 0
+B's FindAllBuildCache(Subtree, HasKeyboardFocus) from held window 0, window 2 Child, during the queued operation, finds: observed "target own, node 4 own" in 24 of 24; recorded target own, node 4 own: pass
+its time: observed 109.7 ms (24 trials, 108.0 to 115.6); recorded the busy period and less than a connection timeout after it: recorded for trends
+control, the busy thread alone: it finds: observed "target own, node 4 own" in 24 of 24; recorded target own, node 4 own: pass
+case walk-down-owned: window 2 a shown top-level window owned by window 0; queueing A's remote operation; B finds the keyboard focus below its held window 0
+B's FindAllBuildCache(Subtree, HasKeyboardFocus) from held window 0, window 2 Owned, during the queued operation, finds: observed "target own, node 4 own" in 24 of 24; recorded target own, node 4 own: pass
+its time: observed 111.0 ms (24 trials, 107.4 to 118.1); recorded the busy period and less than a connection timeout after it: recorded for trends
+control, the busy thread alone: it finds: observed "target own, node 4 own" in 24 of 24; recorded target own, node 4 own: pass
+case register-held: window 2 a shown child window of window 0; queueing A's remote operation; B registers for text changes on a held element of window 2, then hears one raised after the release
+B's AddAutomationEventHandler(TextChanged, Subtree) on a held element of the child window, during the queued operation: (outcome, returned after the release, its event heard): observed ("ok", true, true) in 24 of 24; recorded ok, after the release, heard: pass
+its time: observed 102.0 ms (24 trials, 101.1 to 114.4); recorded the busy period: recorded for trends
+case root-walk-child-connected: as root-walk-child, B having looked window 0 up and released it before
+B, which looked window 0 up and released it before, walks from the desktop root to window 0, window 2 Child, during the queued operation: window 0 served by: observed ["own", "own", "own", "own", "own", "own", "proxy", "proxy", "proxy", "proxy", "proxy", "proxy", "own", "own", "own", "own", "own", "own", "proxy", "proxy", "proxy", "own", "own", "own"]; recorded own: inconclusive (the runs disagree: ["own", "own", "own", "own", "own", "own", "proxy", "proxy", "proxy", "proxy", "proxy", "proxy", "own", "own", "own", "own", "own", "own", "proxy", "proxy", "proxy", "own", "own", "own"])
+  evidence: client process: pid 14456
+  evidence: client process: ready
+  evidence: client process: sent 205922503020
+  evidence: client process: rop ok 205922614344
+  evidence: a timed call took 101.9 ms
+  evidence: a timed call took 7.8 ms
+  evidence: a timed call took 109.9 ms
+  evidence: client process: pid 16016
+  evidence: client process: ready
+  evidence: client process: sent 205922690324
+  evidence: client process: rop ok 205922811604
+  evidence: a timed call took 101.8 ms
+  evidence: a timed call took 4.9 ms
+  evidence: a timed call took 106.9 ms
+  evidence: client process: pid 13448
+  evidence: client process: ready
+  evidence: client process: sent 205922897376
+  evidence: client process: rop ok 205923008796
+  evidence: a timed call took 102.2 ms
+  evidence: a timed call took 6.4 ms
+  evidence: a timed call took 108.9 ms
+  evidence: client process: pid 8904
+  evidence: client process: ready
+  evidence: client process: sent 205923082020
+  evidence: client process: rop ok 205923193775
+  evidence: a timed call took 102.7 ms
+  evidence: a timed call took 6.1 ms
+  evidence: a timed call took 109.0 ms
+  evidence: client process: pid 9036
+  evidence: client process: ready
+  evidence: client process: sent 205923268328
+  evidence: client process: rop ok 205923380108
+  evidence: a timed call took 102.8 ms
+  evidence: a timed call took 7.0 ms
+  evidence: a timed call took 110.0 ms
+  evidence: client process: pid 15860
+  evidence: client process: ready
+  evidence: client process: sent 205923458472
+  evidence: client process: rop ok 205923570059
+  evidence: a timed call took 102.4 ms
+  evidence: a timed call took 6.6 ms
+  evidence: a timed call took 109.2 ms
+  evidence: client process: pid 14844
+  evidence: client process: ready
+  evidence: client process: sent 205923649043
+  evidence: client process: rop ok 205923761108
+  evidence: a timed call took 2118.5 ms
+  evidence: a timed call took 8.0 ms
+  evidence: a timed call took 2126.8 ms
+  evidence: client process: pid 14560
+  evidence: client process: ready
+  evidence: client process: sent 205925859609
+  evidence: client process: rop ok 205925972690
+  evidence: a timed call took 2110.7 ms
+  evidence: a timed call took 5.3 ms
+  evidence: a timed call took 2116.3 ms
+  evidence: client process: pid 3940
+  evidence: client process: ready
+  evidence: client process: sent 205928074674
+  evidence: client process: rop ok 205928196614
+  evidence: a timed call took 2118.2 ms
+  evidence: a timed call took 6.2 ms
+  evidence: a timed call took 2124.6 ms
+  evidence: client process: pid 13804
+  evidence: client process: ready
+  evidence: client process: sent 205930288227
+  evidence: client process: rop ok 205930441127
+  evidence: a timed call took 2105.0 ms
+  evidence: a timed call took 5.2 ms
+  evidence: a timed call took 2110.5 ms
+  evidence: client process: pid 16856
+  evidence: client process: ready
+  evidence: client process: sent 205932549825
+  evidence: client process: rop ok 205933024408
+  evidence: a timed call took 4130.3 ms
+  evidence: a timed call took 6.1 ms
+  evidence: a timed call took 4136.5 ms
+  evidence: client process: pid 14364
+  evidence: client process: ready
+  evidence: client process: sent 205937133575
+  evidence: client process: rop ok 205937245571
+  evidence: a timed call took 2106.9 ms
+  evidence: a timed call took 5.3 ms
+  evidence: a timed call took 2112.5 ms
+  evidence: client process: pid 14864
+  evidence: client process: ready
+  evidence: client process: sent 205939348838
+  evidence: client process: rop ok 205939460329
+  evidence: a timed call took 102.6 ms
+  evidence: a timed call took 6.1 ms
+  evidence: a timed call took 108.9 ms
+  evidence: client process: pid 16772
+  evidence: client process: ready
+  evidence: client process: sent 205939536258
+  evidence: client process: rop ok 205939657871
+  evidence: a timed call took 102.3 ms
+  evidence: a timed call took 6.2 ms
+  evidence: a timed call took 108.7 ms
+  evidence: client process: pid 17296
+  evidence: client process: ready
+  evidence: client process: sent 205939736438
+  evidence: client process: rop ok 205939858656
+  evidence: a timed call took 102.4 ms
+  evidence: a timed call took 8.1 ms
+  evidence: a timed call took 110.7 ms
+  evidence: client process: pid 7072
+  evidence: client process: ready
+  evidence: client process: sent 205939939522
+  evidence: client process: rop ok 205940051585
+  evidence: a timed call took 102.6 ms
+  evidence: a timed call took 9.9 ms
+  evidence: a timed call took 112.8 ms
+  evidence: client process: pid 15456
+  evidence: client process: ready
+  evidence: client process: sent 205940135716
+  evidence: client process: rop ok 205940258210
+  evidence: a timed call took 103.1 ms
+  evidence: a timed call took 10.2 ms
+  evidence: a timed call took 113.6 ms
+  evidence: client process: pid 7452
+  evidence: client process: ready
+  evidence: client process: sent 205940348606
+  evidence: client process: rop ok 205940470881
+  evidence: a timed call took 103.3 ms
+  evidence: a timed call took 9.6 ms
+  evidence: a timed call took 113.1 ms
+  evidence: client process: pid 15316
+  evidence: client process: ready
+  evidence: client process: sent 205940561820
+  evidence: client process: rop ok 205940684704
+  evidence: a timed call took 2109.8 ms
+  evidence: a timed call took 8.1 ms
+  evidence: a timed call took 2118.2 ms
+  evidence: client process: pid 15444
+  evidence: client process: ready
+  evidence: client process: sent 205942792759
+  evidence: client process: rop ok 205942904685
+  evidence: a timed call took 2107.2 ms
+  evidence: a timed call took 8.0 ms
+  evidence: a timed call took 2115.4 ms
+  evidence: client process: pid 13204
+  evidence: client process: ready
+  evidence: client process: sent 205945014773
+  evidence: client process: rop ok 205945127821
+  evidence: a timed call took 2119.0 ms
+  evidence: a timed call took 5.6 ms
+  evidence: a timed call took 2124.8 ms
+  evidence: client process: pid 5020
+  evidence: client process: ready
+  evidence: client process: sent 205947224117
+  evidence: client process: rop ok 205947345808
+  evidence: a timed call took 103.5 ms
+  evidence: a timed call took 9.1 ms
+  evidence: a timed call took 112.9 ms
+  evidence: client process: pid 11644
+  evidence: client process: ready
+  evidence: client process: sent 205947427128
+  evidence: client process: rop ok 205947549309
+  evidence: a timed call took 102.8 ms
+  evidence: a timed call took 7.6 ms
+  evidence: a timed call took 110.7 ms
+  evidence: client process: pid 5664
+  evidence: client process: ready
+  evidence: client process: sent 205947626271
+  evidence: client process: rop ok 205947748156
+  evidence: a timed call took 102.8 ms
+  evidence: a timed call took 13.9 ms
+  evidence: a timed call took 117.0 ms
+that walk's time: observed 103.0 ms (24 trials, 101.8 to 4,130.3); recorded the busy period: recorded for trends
+then FindAllBuildCache(Subtree, HasKeyboardFocus) from it finds: observed "target own, node 4 own" in 24 of 24; recorded target own, node 4 own: pass
+the find's time, after the walk: observed 6.8 ms (24 trials, 4.9 to 13.9); recorded milliseconds: recorded for trends
+exit: 2

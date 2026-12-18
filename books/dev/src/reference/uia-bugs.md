@@ -28,6 +28,8 @@ Process A sends a remote operation into an application; while that operation wai
 - The whole process is exposed: a probe of a window on the application's other, idle UI thread failed too (`e16`, and with a 1-second busy period `e28d`, 3 of 3, after about 3,015 ms).
 - The order does not matter: a connection sent first, and still waiting for the busy UI thread when the operation arrives, failed as well (`e31`, 6 of 6).
 - A walk from a held element up into a window of another process fails the same way (`e24`, 6 of 6, the window proxy after about 2,045 ms), also when B already held an element of that process's main window (`e24b`, 6 of 6) and when A's operation went into another top-level window of the process (`e24c`, 3 of 3).
+- A walk down from the desktop root to the application's window fails in some trials when that window has a shown child window or a shown owned top-level window: the window proxy after 2.1 to 4.1 seconds, by a new client in a process that never connected to the application (9 of 54 with a child window, 3 of 54 with an owned window) and in one that looked the window up and released it before (10 of 54); the failures came in runs of consecutive trials, for a reason not known. With the window alone, as in `e33`, it did not (48 of 48). In Notepad, the end-to-end agent's walk from the root to Notepad's window, at the first caret key's evidence request, waited 3,021.0 to 3,029.5 ms before answering Notepad's own element in 3 of 5 `notepad_caret` runs (2026-12-18).
+- `AddFocusChangedEventHandler` meets it: its registration looks up the focused window by handle (`ProviderEntryPoint::GetNativeUiaNode` under `EventManager::AddEventRecord`), waits about 3 seconds in `ChannelBasedClientConnectionManager::CreateLowBoxChannelBasedClientConnection`, then falls back to a connection by the window's handle. The end-to-end agent's registration at a caret key's evidence request, beside Verbatim's outpost's caret operation in Notepad, waited 3,002 ms in 16 of 20 `notepad_caret` runs (2026-12-18).
 
 #### Symptoms
 
@@ -45,8 +47,9 @@ A call that times out leaves its request queued in the application, which proces
 
 - Two remote operations sent into the same application at the same time from different processes do not conflict with each other: in `e27`, B's operation into the application while A's waited, with B's first operation there and with one it had run before, read the provider's own element in 6 of 6 pairs, B's ending within a millisecond of A's.
 - A plain property read or a tree walk sent to the busy application (`e5`).
-- Calls on elements already held, which are only delayed (`e10`), including walks down into a child window's provider in the same process or another (`e25`, `e26`, `e26b`, 27 of 27) and walks up within one process (`e23`, 6 of 6).
-- A walk down from the desktop root to the application's top-level window, by sibling walk in the raw or control view, `FindFirst` or `FindAll` (`e33`, 24 of 24).
+- Calls on elements already held, which are only delayed (`e10`), including walks down into a child window's provider in the same process or another (`e25`, `e26`, `e26b`, 27 of 27), `FindAllBuildCache(TreeScope_Subtree, HasKeyboardFocus)` from a held window into its shown child window and its shown owned top-level window, each reaching the provider's own elements (30 of 30 each), `AddAutomationEventHandler(TreeScope_Subtree)` on a held element of a child window, whose event was then heard (30 of 30), and walks up within one process (`e23`, 6 of 6).
+- New connections from a process that holds an element of the window: its lookup of that window by handle (48 of 48) and its walk down from the desktop root to it (48 of 48) answered the provider's own element, only delayed. A process that looked the window up and released the element before is not spared (above), nor is a holding process's walk up into the window from another process's window (`e24b`). In Notepad, with the end-to-end agent holding every top-level window's element from before Verbatim started, none of its 135 UIA requests in 15 `notepad_caret` and 15 `dialog_in_notepad` runs took 2 seconds or more, its root walks and `AddFocusChangedEventHandler` included (2026-12-18).
+- A walk down from the desktop root to the application's top-level window when it has no shown child or owned window, by sibling walk in the raw or control view, `FindFirst` or `FindAll` (`e33`, 24 of 24; 48 of 48 on 2026-12-18).
 - The operating process's own lookups (`e12`), event registrations, and connections made once evaluation has begun (`e14`).
 - MSAA calls, through UIA's bridge to the provider or the system's standard proxy (`e29`, 12 of 12).
 - A raw `WM_GETOBJECT` with `UiaRootObjectId` sent to the window: it answered `0x10000` in 6 of 6 trials in which `UiaHasServerSideProvider`, sent at the same moment, answered "no" (`e34`).
@@ -54,13 +57,15 @@ A call that times out leaves its request queued in the application, which proces
 
 #### Workarounds that worked
 
-- Only one process connects to an application during another process's operation: only an application's own outpost sends it a remote operation or makes a new UIA connection to it, and the focus listener reads every focus from elements it holds (`books/dev/src/explanation/design/listener-without-connections.md`, section 2). It covers only Verbatim's own processes: remote operations by other software, a request still queued after a timeout, the end-to-end agent's two UIA requests, and UIA's own focus tracking in the listener's process are not covered.
+- Only one process connects to an application during another process's operation: only an application's own outpost sends it a remote operation or makes a new UIA connection to it, and the focus listener reads every focus from elements it holds (`books/dev/src/explanation/design/listener-without-connections.md`, section 2). It covers only Verbatim's own processes: remote operations by other software, a request still queued after a timeout, the end-to-end agent's UIA requests, and UIA's own focus tracking in the listener's process are not covered.
+- Holding an element of the application's window from before the operation: the holding process's later connections to that window, its walks down from the desktop root and its desktop-wide focus registration were not exposed (above, "Not affected").
 
 #### Workarounds that didn't work
 
 - UIA's setup done in each application by the listener before the application was given its outpost. A later remote operation collided just as the setup's had, so in Windows Terminal it did not prevent the 3-second probe failure and made it more frequent (4 of 12 launches against 0 of 10), and it held each new application 72 to 278 ms before its outpost was given.
 - Making the connection first, so it is under way before the operation arrives: it failed in 6 of 6 (`e31`).
 - Asking again: a later probe fails the same way while an operation is queued (`e9`), and every later operation opens the window again (`e1`).
+- Walking down from the desktop root in place of a lookup by handle, in a process that holds nothing of the application: exposed when the window has a shown child or owned window (Trigger).
 
 #### NVDA
 
@@ -72,7 +77,7 @@ No test in legacy:crates/mockapp/tests/uia_bugs/ reproduces it; the fact program
 
 #### Evidence
 
-[`uia-facts/a-new-connection-fails-while-another-processs-remote-operation-is-queued/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-new-connection-fails-while-another-processs-remote-operation-is-queued/readme.md): the collide tool's experiments `e1` to `e36` and the second form's frequency, as its recorded results, the Notepad and Windows Terminal launches that met the fault, kept in its `recorded/`, and the fact program that reproduces the collision, the spared calls and the second form against uia-facts' provider program. The collide tool's patches, scripts and outputs are in git at fdfb63ae.
+[`uia-facts/a-new-connection-fails-while-another-processs-remote-operation-is-queued/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-new-connection-fails-while-another-processs-remote-operation-is-queued/readme.md): the collide tool's experiments `e1` to `e36` and the second form's frequency, as its recorded results, the Notepad and Windows Terminal launches that met the fault, kept in its `recorded/`, and the fact program that reproduces the collision, the spared calls, the reads in place of a new connection and the second form against uia-facts' provider program, and the end-to-end agent's probe lines in Notepad of 2026-12-18 (`recorded/notepad-agent-probe.txt`). The collide tool's patches, scripts and outputs are in git at fdfb63ae.
 
 ### UiaHasServerSideProvider says no for a new conhost window while another process has an event handler
 

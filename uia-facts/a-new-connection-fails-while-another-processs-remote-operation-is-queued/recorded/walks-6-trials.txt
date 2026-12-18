@@ -1,0 +1,94 @@
+fact: a-new-connection-fails-while-another-processs-remote-operation-is-queued
+date: 2026-12-18
+windows: 10.0.26300.10251
+uiautomationcore: 7.2.26100.10248
+processor: AMD Ryzen 7 5700G with Radeon Graphics
+client: connection recovery off, event coalescing off
+commit: unread
+case walk-down-child: window 2 a shown child window of window 0; queueing A's remote operation; B finds the keyboard focus below its held window 0
+B's FindAllBuildCache(Subtree, HasKeyboardFocus) from held window 0, window 2 Child, during the queued operation, finds: observed "target own, node 4 own" in 6 of 6; recorded target own, node 4 own: pass
+its time: observed 110.3 ms (6 trials, 107.9 to 113.0); recorded the busy period and less than a connection timeout after it: recorded for trends
+control, the busy thread alone: it finds: observed "target own, node 4 own" in 6 of 6; recorded target own, node 4 own: pass
+case walk-down-owned: window 2 a shown top-level window owned by window 0; queueing A's remote operation; B finds the keyboard focus below its held window 0
+B's FindAllBuildCache(Subtree, HasKeyboardFocus) from held window 0, window 2 Owned, during the queued operation, finds: observed "target own, node 4 own" in 6 of 6; recorded target own, node 4 own: pass
+its time: observed 113.6 ms (6 trials, 110.7 to 123.2); recorded the busy period and less than a connection timeout after it: recorded for trends
+control, the busy thread alone: it finds: observed "target own, node 4 own" in 6 of 6; recorded target own, node 4 own: pass
+case register-held: window 2 a shown child window of window 0; queueing A's remote operation; B registers for text changes on a held element of window 2, then hears one raised after the release
+B's AddAutomationEventHandler(TextChanged, Subtree) on a held element of the child window, during the queued operation: (outcome, returned after the release, its event heard): observed ("ok", true, true) in 6 of 6; recorded ok, after the release, heard: pass
+its time: observed 101.5 ms (6 trials, 100.9 to 107.6); recorded the busy period: recorded for trends
+case root-walk-child: window 2 a shown child window of window 0; queueing A's remote operation; B, never connected to P, walks from the desktop root to window 0 and finds the focus below it
+B, which never connected to P, walks from the desktop root to window 0, window 2 Child, during the queued operation: window 0 served by: observed "own" in 6 of 6; recorded own: pass
+that walk's time: observed 104.1 ms (6 trials, 103.6 to 104.4); recorded the busy period: recorded for trends
+then FindAllBuildCache(Subtree, HasKeyboardFocus) from it finds: observed "target own, node 4 own" in 6 of 6; recorded target own, node 4 own: pass
+the find's time, after the walk: observed 10.3 ms (6 trials, 7.5 to 11.3); recorded milliseconds: recorded for trends
+case root-walk-child-connected: as root-walk-child, B having looked window 0 up and released it before
+B, which looked window 0 up and released it before, walks from the desktop root to window 0, window 2 Child, during the queued operation: window 0 served by: observed "own" in 6 of 6; recorded own: pass
+that walk's time: observed 103.2 ms (6 trials, 102.2 to 104.3); recorded the busy period: recorded for trends
+then FindAllBuildCache(Subtree, HasKeyboardFocus) from it finds: observed "target own, node 4 own" in 6 of 6; recorded target own, node 4 own: pass
+the find's time, after the walk: observed 9.7 ms (6 trials, 5.0 to 12.0); recorded milliseconds: recorded for trends
+case root-walk-owned: window 2 a shown top-level window owned by window 0; as root-walk-child
+B, which never connected to P, walks from the desktop root to window 0, window 2 Owned, during the queued operation: window 0 served by: observed ["own", "own", "own", "proxy", "own", "own"]; recorded own: inconclusive (the runs disagree: ["own", "own", "own", "proxy", "own", "own"])
+  evidence: client process: pid 7344
+  evidence: client process: ready
+  evidence: client process: sent 205736361375
+  evidence: client process: rop ok 205736472871
+  evidence: a timed call took 102.2 ms
+  evidence: a timed call took 11.2 ms
+  evidence: a timed call took 113.6 ms
+  evidence: client process: pid 16172
+  evidence: client process: ready
+  evidence: client process: sent 205736553617
+  evidence: client process: rop ok 205736679406
+  evidence: a timed call took 104.5 ms
+  evidence: a timed call took 10.6 ms
+  evidence: a timed call took 115.6 ms
+  evidence: client process: pid 14084
+  evidence: client process: ready
+  evidence: client process: sent 205736763856
+  evidence: client process: rop ok 205736875790
+  evidence: a timed call took 103.1 ms
+  evidence: a timed call took 11.7 ms
+  evidence: a timed call took 115.0 ms
+  evidence: client process: pid 7712
+  evidence: client process: ready
+  evidence: client process: sent 205736954571
+  evidence: client process: rop ok 205737068223
+  evidence: a timed call took 2111.7 ms
+  evidence: a timed call took 9.8 ms
+  evidence: a timed call took 2121.8 ms
+  evidence: client process: pid 12208
+  evidence: client process: ready
+  evidence: client process: sent 205739167672
+  evidence: client process: rop ok 205739279072
+  evidence: a timed call took 102.6 ms
+  evidence: a timed call took 10.1 ms
+  evidence: a timed call took 113.0 ms
+  evidence: client process: pid 7088
+  evidence: client process: ready
+  evidence: client process: sent 205739374956
+  evidence: client process: rop ok 205739497303
+  evidence: a timed call took 104.0 ms
+  evidence: a timed call took 12.6 ms
+  evidence: a timed call took 117.0 ms
+that walk's time: observed 103.5 ms (6 trials, 102.2 to 2,111.7); recorded the busy period: recorded for trends
+then FindAllBuildCache(Subtree, HasKeyboardFocus) from it finds: observed "target own, node 4 own" in 6 of 6; recorded target own, node 4 own: pass
+the find's time, after the walk: observed 10.9 ms (6 trials, 9.8 to 12.6); recorded milliseconds: recorded for trends
+case lookup-child: window 2 a shown child window of window 0; queueing A's remote operation; B looks window 0 up, the control
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+control: B's ElementFromHandleBuildCache of window 0, window 2 Child, during the queued operation: observed "proxy" in 6 of 6; recorded UIA's window proxy: pass
+its time: observed 2,028.4 ms (6 trials, 2,023.6 to 2,030.5); recorded about 2 s after the busy period: recorded for trends
+case lookup-owned: window 2 a shown top-level window owned by window 0; queueing A's remote operation; B looks window 0 up, the control
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+control: B's ElementFromHandleBuildCache of window 0, window 2 Owned, during the queued operation: observed "proxy" in 6 of 6; recorded UIA's window proxy: pass
+its time: observed 2,028.2 ms (6 trials, 2,014.8 to 2,030.0); recorded about 2 s after the busy period: recorded for trends
+exit: 2

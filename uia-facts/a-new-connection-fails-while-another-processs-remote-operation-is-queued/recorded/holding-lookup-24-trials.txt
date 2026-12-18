@@ -1,0 +1,155 @@
+fact: a-new-connection-fails-while-another-processs-remote-operation-is-queued
+date: 2026-12-18
+windows: 10.0.26300.10251
+uiautomationcore: 7.2.26100.10248
+processor: AMD Ryzen 7 5700G with Radeon Graphics
+client: connection recovery off, event coalescing off
+commit: unread
+case lookup-child-holding: as lookup-child, B holding window 0's element from before
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+waiting: up to about 2 s, B's call answering wrongly after the release
+control: B, which holds window 0's element from before, B's ElementFromHandleBuildCache of window 0, window 2 Child, during the queued operation: observed "own" in 24 of 24; recorded UIA's window proxy: differ
+  evidence: client process: pid 6076
+  evidence: client process: ready
+  evidence: client process: sent 207552588683
+  evidence: client process: rop ok 207552700362
+  evidence: a timed call took 102.3 ms
+  evidence: client process: pid 16288
+  evidence: client process: ready
+  evidence: client process: sent 207552771209
+  evidence: client process: rop ok 207552895350
+  evidence: a timed call took 102.5 ms
+  evidence: client process: pid 11196
+  evidence: client process: ready
+  evidence: client process: sent 207552970364
+  evidence: client process: rop ok 207553091867
+  evidence: a timed call took 102.3 ms
+  evidence: client process: pid 7864
+  evidence: client process: ready
+  evidence: client process: sent 207553164067
+  evidence: client process: rop ok 207553275441
+  evidence: a timed call took 102.2 ms
+  evidence: client process: pid 12336
+  evidence: client process: ready
+  evidence: client process: sent 207553351768
+  evidence: client process: rop ok 207553463604
+  evidence: a timed call took 102.8 ms
+  evidence: client process: pid 15428
+  evidence: client process: ready
+  evidence: client process: sent 207553539065
+  evidence: client process: rop ok 207553677848
+  evidence: a timed call took 120.0 ms
+  evidence: client process: pid 13552
+  evidence: client process: ready
+  evidence: client process: sent 207553772663
+  evidence: client process: rop ok 207553884615
+  evidence: a timed call took 102.9 ms
+  evidence: client process: pid 10624
+  evidence: client process: ready
+  evidence: client process: sent 207553958169
+  evidence: client process: rop ok 207554073471
+  evidence: a timed call took 105.6 ms
+  evidence: client process: pid 9700
+  evidence: client process: ready
+  evidence: client process: sent 207554159053
+  evidence: client process: rop ok 207554270663
+  evidence: a timed call took 102.7 ms
+  evidence: client process: pid 14468
+  evidence: client process: ready
+  evidence: client process: sent 207554343153
+  evidence: client process: rop ok 207554455276
+  evidence: a timed call took 102.9 ms
+  evidence: client process: pid 10800
+  evidence: client process: ready
+  evidence: client process: sent 207554547373
+  evidence: client process: rop ok 207554659073
+  evidence: a timed call took 102.6 ms
+  evidence: client process: pid 13360
+  evidence: client process: ready
+  evidence: client process: sent 207554736048
+  evidence: client process: rop ok 207554892041
+  evidence: a timed call took 136.7 ms
+  evidence: client process: pid 15616
+  evidence: client process: ready
+  evidence: client process: sent 207554987725
+  evidence: client process: rop ok 207555099345
+  evidence: a timed call took 103.2 ms
+  evidence: client process: pid 17340
+  evidence: client process: ready
+  evidence: client process: sent 207555169793
+  evidence: client process: rop ok 207555293668
+  evidence: a timed call took 104.2 ms
+  evidence: client process: pid 14660
+  evidence: client process: ready
+  evidence: client process: sent 207555398853
+  evidence: client process: rop ok 207555525002
+  evidence: a timed call took 106.9 ms
+  evidence: client process: pid 7416
+  evidence: client process: ready
+  evidence: client process: sent 207555624978
+  evidence: client process: rop ok 207555736792
+  evidence: a timed call took 103.0 ms
+  evidence: client process: pid 12708
+  evidence: client process: ready
+  evidence: client process: sent 207555810377
+  evidence: client process: rop ok 207555932946
+  evidence: a timed call took 104.9 ms
+  evidence: client process: pid 15716
+  evidence: client process: ready
+  evidence: client process: sent 207556017028
+  evidence: client process: rop ok 207556128325
+  evidence: a timed call took 102.3 ms
+  evidence: client process: pid 11200
+  evidence: client process: ready
+  evidence: client process: sent 207556201756
+  evidence: client process: rop ok 207556313331
+  evidence: a timed call took 102.3 ms
+  evidence: client process: pid 16336
+  evidence: client process: ready
+  evidence: client process: sent 207556388493
+  evidence: client process: rop ok 207556499763
+  evidence: a timed call took 102.2 ms
+  evidence: client process: pid 14132
+  evidence: client process: ready
+  evidence: client process: sent 207556576535
+  evidence: client process: rop ok 207556688250
+  evidence: a timed call took 102.2 ms
+  evidence: client process: pid 6184
+  evidence: client process: ready
+  evidence: client process: sent 207556774849
+  evidence: client process: rop ok 207556886781
+  evidence: a timed call took 102.5 ms
+  evidence: client process: pid 9636
+  evidence: client process: ready
+  evidence: client process: sent 207556959757
+  evidence: client process: rop ok 207557072062
+  evidence: a timed call took 102.5 ms
+  evidence: client process: pid 1880
+  evidence: client process: ready
+  evidence: client process: sent 207557146584
+  evidence: client process: rop ok 207557258731
+  evidence: a timed call took 102.3 ms
+its time: observed 102.6 ms (24 trials, 102.2 to 136.7); recorded about 2 s after the busy period: recorded for trends
+exit: 1
