@@ -20,7 +20,7 @@
 //! speech to settle, and prints what NVDA queued for speech after it. With
 //! `--json`, every
 //! step and entry is printed as one JSON object per line instead, for a
-//! script comparing transcripts, since spoken text can hold a line break.
+//! script reading the transcript, since spoken text can hold a line break.
 //!
 //! `compare` runs one end-to-end scenario in the harness's compare mode
 //! (`verbatim_e2e::compare`): its own setup and body against the NVDA
