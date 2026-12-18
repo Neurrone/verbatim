@@ -23,14 +23,16 @@ Waiting for Dickson:
 
 Each step comes before what is built on it, and everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
 
-1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
-2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
+1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split. Done.
+2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type. Done.
 3. The typed protocol: the focus ancestry as site 1. Done.
 4. Tells and logging: `SpeechMark`, `Cached`, logging's spans and the one trace id. Done.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id, then part B of "Logging and latency": the fourteen latency stages in control protocol version 8 and `Latency`. Done.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide. Done.
-7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
+7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests. The hook's changes are done: Core's hook view, published after every step (7994c040f).
 8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
+
+Next action (Claude, 2026-12-19): record the scenarios again in the current format, the skeleton's six first (the first item under "Recording and replay"), deleting each one's line from `crates/verbatim-scenario-replay/awaiting-recording.txt` as it is recorded; twelve await a recording.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
