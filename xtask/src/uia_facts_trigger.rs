@@ -77,7 +77,7 @@ fn built_crates(root: &Path, metadata: &Value) -> Result<BTreeSet<String>, Strin
             id.to_owned(),
             package["dependencies"]
                 .as_array()
-                .map_or(&[][..], Vec::as_slice)
+                .ok_or_else(|| format!("cargo metadata gives {id} no dependencies"))?
                 .iter()
                 .filter(|dependency| dependency["optional"] == true)
                 .filter_map(|dependency| dependency["name"].as_str().map(str::to_owned))
