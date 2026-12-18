@@ -14,6 +14,11 @@ Windows-specific crate and depends on `verbatim-model`,
 
 Public API:
 
+- `keyboard` — `is_down(vk)`, `GetAsyncKeyState`'s answer, and
+  `send(inputs)`, `KeyInput`s sent with one `SendInput`, answering
+  `Injected`: all taken, or how many of how many with `GetLastError`'s
+  code. Core's stroke sender in `verbatim-live` uses them.
+
 - `segment` — a run recording's log segment (`docs/design/recording.md`,
   section 8.2): `create_new(path)` makes a 64 MiB file, refusing one that
   exists, and `NewSegment::map` maps it and touches every page before

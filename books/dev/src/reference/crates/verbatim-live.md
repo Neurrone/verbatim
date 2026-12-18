@@ -21,7 +21,20 @@ wrapper crates, [verbatim-uia](verbatim-uia.md),
 
 `core_shell` is Core's shell's Windows half. `core_shell::Shell` is its
 `ShellApi`, the acts no hand-off line holds, each a recorded call: the
-harness's ready event set, and a test's fault, written before it is acted.
+harness's ready event set, a test's fault, written before it is acted, and
+the keys Core sends, each answered with how many inputs Windows took.
+
+The stroke sender (`core_shell::strokes`, ported from the old app and
+NVDA's `KeyboardInputGesture.send`) turns `SendKeys`' transitions and
+`ReleaseAtExit`'s strokes into keyboard inputs, which
+`verbatim_win32::keyboard::send` sends with one `SendInput`. A held stroke
+is the key released first if Windows has it down, its gesture's modifiers
+not down pressed before and released after; only its last input carries
+its place (`passed_on_info`), every other place 0. A deferred transition
+carries its own place. At exit only the keys Windows still has down are
+released. Both take whether a key is down as an injected function, which
+the live acts give as `GetAsyncKeyState`, so the exact sequence is tested
+without Windows.
 `core_shell::door` names, item by item, everything else of
 `verbatim-process` and `verbatim-win32` Core's shell uses: its link's
 ports, pipes and inboxes, its launches, its process waits and ends, the

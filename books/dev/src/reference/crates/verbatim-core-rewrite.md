@@ -810,9 +810,10 @@ everything said before it; a not-idle one by `Effect::Answer`.
 of its four sources: the control plane's `Quit`, the menu's Exit and the
 guardian's `stop_quit` give `Leaving::Quit`, and its `stop_replaced`, a
 new launch's, `Leaving::Replaced`. Every child not launching is closed,
-none is run again, and the same step ends with `Effect::SendKeys` of what
-the unsent keys give at exit (`UnsentKeys::exit`, the release of each key they
-leave down) and then, for a quit, `Effect::StopAllSpeech` and
+none is run again, and the same step ends with `Effect::ReleaseAtExit` of the
+strokes the unsent keys give at exit (`UnsentKeys::exit`, each key whose last
+unsent transition is a release, which the shell releases where Windows still
+has it down) and then, for a quit, `Effect::StopAllSpeech` and
 `Effect::Exit(Leaving::Quit, trace)`, NVDA's cut before its exit sound (`core.py`
 1138 to 1145), or for a replacement `Effect::Exit(Leaving::Replaced, trace)`, since
 the new launch plays its own start sound (`docs/parity/system.md`,
@@ -890,6 +891,13 @@ kept in the queue with its press's job. The key goes when the job sends it
 running, with the keys behind it up to the next held one. Its drop reaches the
 reducer on the same channel as a dropped ticket's, which is read before each call
 that acts and after each poll.
+
+The places are one value, `Unsent::Whole(places) | Taken`, and every write
+goes through one private change method that takes them out and puts them back,
+so a panic inside a change leaves them `Taken`. At Core's end
+`Reducer::into_unsent_keys(self)` gives every held stroke and deferred
+transition in order when `Whole`, nothing when `Taken`, and the records as
+`Spent`, held until the process ends (`docs/design/guardian.md`, section 2.2).
 
 Passing a key also passes those ahead of it, which are paused jobs'; a job's end
 does not. A job learns what became of its key from the call that sends it.

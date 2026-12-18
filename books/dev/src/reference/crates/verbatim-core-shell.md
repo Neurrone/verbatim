@@ -264,9 +264,11 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   is no utterance of Core's and is not told.
 - `Profiles`: logged as routine detail; today's pipeline speaks under the settings
   it started with.
-- `SendKeys`, `Press`: logged as a defect, without the keys. No key is held or
-  deferred until Core publishes a hook view, with live focus, and no
-  command presses a chord yet.
+- `SendKeys`: sent with one `SendInput` through the recorded `ShellApi`
+  act (`shell/sending.rs`); keys Windows did not take are logged and lost.
+- `ReleaseAtExit`: each key Windows still has down released, through its
+  own act.
+- `Press`: logged as a defect; no command presses a chord yet.
 - `Work`: answered inline through `Work::ask`, whose `Asked` pairs each
   kind with its own `WorkAnswer`, so no work can be answered with another
   kind's answer or number: the acceptance facts, the foreground window and
@@ -478,8 +480,9 @@ tested without processes.
   be installed, ends Core's start with the `Defect` code; the guardian's
   item gives these their own codes.
 
-- No key is held, since no hook view is published, so releasing held
-  keys at a panic only ends the process.
+- Core's end sends its unsent keys, in order, with one `SendInput` through
+  the `SendKeys` act, before it ends the process; none while no hook view
+  is published, since no key is held until then.
 - No child gets a trace ring section yet: the trace's item adds it to the
   launch.
 
