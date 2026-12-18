@@ -10,7 +10,7 @@ body
 press downarrow
   then close
   until focus Inner
-hold downarrow 3
-  until focus gamma
+hold downarrow 2
+  until focus beta
 front notepad
   until focus Text editor

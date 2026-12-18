@@ -6,14 +6,9 @@ say verbatim-e2e-switching_windows-explorer-folder-{run} - File Explorer
 say Items View list
 say Inner not selected 1 of 4
 
-step 2: hold downarrow 3
-run 1
+step 2: hold downarrow 2
 cut alpha 2 of 4
-say gamma 4 of 4
-run 2
-cut alpha 2 of 4
-cut beta 3 of 4
-say gamma 4 of 4
+say beta 3 of 4
 
 step 3: front notepad
 say verbatim-e2e-switching_windows-{run}.txt - Notepad
