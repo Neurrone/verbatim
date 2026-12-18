@@ -18,8 +18,7 @@ NVDA's caret script waits for the caret to move up to its timeout and speaks the
 
 Verbatim:
 
-- a move later than the watch's bound is not spoken for the key;
-- in a classic edit control or MSAA text, where the watch checks the caret's position rather than taking the caret event ("What counts as a caret key's evidence"), a control that raises a caret event for a key that moved nothing is heard at the bound, where NVDA speaks at once.
+- a move later than the caret wait's bound is not spoken for the key;
 - the rewrite's outposts read no classic edit control's text until classic edit text is built ([the skeleton](../roadmap/skeleton.md), "Classic edit text"): Left Arrow in the empty file name of Notepad's Open dialog, a classic edit control, is held, but its caret read is refused for want of text and the key is sent saying nothing, where NVDA says "blank" (`dialog_in_notepad`, 2026-12-18).
 
 **Pending**: built with no recorded decision.
@@ -30,7 +29,7 @@ NVDA takes the caret event a control raises within its wait as evidence wherever
 
 Verbatim:
 
-- In a classic edit control and MSAA text, whose caret events reach the focus listener rather than the outpost that watches, the watch checks the caret's position: the position, the characters either side of the caret, or the selection must change, and after Delete or Control+Delete the word at the caret, compared once 30 ms have passed since the pass, as NVDA compares it for its delete script. The selection and the characters either side of the caret count as evidence in UI Automation fields, classic edit controls and MSAA text alike, read in each pass's request, where NVDA, comparing only the caret's bookmark, says a key that changes only them at its bound (`editableText.py` 134, 151 to 163 and 192). **Approved** ([the jobs and pump design's decisions](../design/jobs-and-pump.md#decisions), item 11, 2026-12-09). For Backspace and Delete, alone or with Control, the caret's line differing from the line at the key's starting read is an effect too, since deleting one of a run of the same character, such as a password field's mask, need not change the caret's neighbours. **Approved**.
+- Core's caret wait takes NVDA's event rule in every text field: a caret or text-change event of any object waiting in Core's queue within 60 ms of the key is its effect, the system caret's events of a classic edit control or MSAA text, which the focus listener hears, included. Otherwise each pass, one request to the outpost, checks the caret: the position, the characters either side of the caret, or the selection must change, and after Delete or Control+Delete the word at the caret, compared once 30 ms have passed since the pass, as NVDA compares it for its delete script. The selection and the characters either side of the caret count as evidence in UI Automation fields, classic edit controls and MSAA text alike, read in each pass's request, where NVDA, comparing only the caret's bookmark, says a key that changes only them at its bound (`editableText.py` 134, 151 to 163 and 192). **Approved** ([the jobs and pump design's decisions](../design/jobs-and-pump.md#decisions), item 11, 2026-12-09). For Backspace and Delete, alone or with Control, the caret's line differing from the line at the key's starting read is an effect too, since deleting one of a run of the same character, such as a password field's mask, need not change the caret's neighbours. **Approved**.
 
 ### Holding caret keys
 
