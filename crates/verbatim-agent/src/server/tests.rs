@@ -133,8 +133,8 @@ fn the_runner_s_load_is_read_over_the_wire() {
     let mut client = TestClient::connect(addr);
     client.hello();
     let frame = client.request(Request::RunnerLoad {
-        interval_ms: 200,
-        timeout_ms: 20_000,
+        interval_us: 200_000,
+        timeout_us: 20_000_000,
     });
     let Frame::Reply {
         to: 2,
@@ -144,7 +144,7 @@ fn the_runner_s_load_is_read_over_the_wire() {
         panic!("expected the load, got {frame:?}");
     };
     let processor = load.processor.expect("the processor use is read");
-    assert!(processor.interval_ms >= 200, "{processor:?}");
+    assert!(processor.interval_us >= 200_000, "{processor:?}");
     load.memory.expect("the memory is read");
     load.disk.expect("the disks' queue is read");
 }
@@ -217,7 +217,7 @@ fn launch_kill_wait_lifecycle_over_the_wire() {
 
     let wait_reply = client.request(Request::WaitForExit {
         pid,
-        timeout_ms: 30_000,
+        timeout_us: 30_000_000,
     });
     assert_eq!(
         wait_reply,

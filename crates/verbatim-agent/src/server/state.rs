@@ -52,8 +52,8 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
             },
             Err(error) => error_frame(id, &error),
         },
-        Request::LocalClock { turn_within_ms } => {
-            match clock::local_clock(Duration::from_millis(turn_within_ms)) {
+        Request::LocalClock { turn_within_us } => {
+            match clock::local_clock(Duration::from_micros(turn_within_us)) {
                 Ok((time, date)) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::LocalClock { time, date },
@@ -74,8 +74,8 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
         Request::UiaCharacterPosition { line, column } => {
             position_reply(id, focus::uia_character_position(line, column))
         }
-        Request::SwitcherItems { timeout_ms } => {
-            match focus::switcher_items(Duration::from_millis(timeout_ms)) {
+        Request::SwitcherItems { timeout_us } => {
+            match focus::switcher_items(Duration::from_micros(timeout_us)) {
                 Ok(items) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::SwitcherItems { items },
@@ -83,8 +83,8 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
                 Err(error) => error_frame(id, &error),
             }
         }
-        Request::WaitForLastShownLine { line, timeout_ms } => {
-            match focus::wait_for_last_shown_line(&line, Duration::from_millis(timeout_ms)) {
+        Request::WaitForLastShownLine { line, timeout_us } => {
+            match focus::wait_for_last_shown_line(&line, Duration::from_micros(timeout_us)) {
                 Ok((met, last)) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::LastShownLine { met, last },
@@ -92,15 +92,15 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
                 Err(error) => error_frame(id, &error),
             }
         }
-        Request::CaretOffset { want, timeout_ms } => {
-            let offset = evidence::caret_offset(want, Duration::from_millis(timeout_ms));
+        Request::CaretOffset { want, timeout_us } => {
+            let offset = evidence::caret_offset(want, Duration::from_micros(timeout_us));
             evidence_reply(
                 id,
                 offset.map(|offset| ReplyPayload::CaretOffset { offset }),
             )
         }
-        Request::FocusNamed { name, timeout_ms } => {
-            let name = evidence::focus_named(&name, Duration::from_millis(timeout_ms));
+        Request::FocusNamed { name, timeout_us } => {
+            let name = evidence::focus_named(&name, Duration::from_micros(timeout_us));
             evidence_reply(id, name.map(|name| ReplyPayload::FocusNamed { name }))
         }
         other @ (Request::Hello { .. }

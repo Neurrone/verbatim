@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 /// The format version a recording's header gives and [`crate::print`]
 /// requires.
-pub(crate) const FORMAT_VERSION: u32 = 3;
+pub(crate) const FORMAT_VERSION: u32 = 4;
 
 /// What one event's line holds, every field written, null when it has no
 /// value.
@@ -105,12 +105,12 @@ pub(crate) fn event_line(t_us: u64, data: &EventData) -> String {
 /// A line that delivery fell behind: `source` `msaa` when the event
 /// arrived late after its Windows timestamp, `uia_focus` when a UI
 /// Automation focus arrived late after its MSAA focus.
-pub(crate) fn behind_line(t_us: u64, source: &str, late_ms: u64) -> String {
+pub(crate) fn behind_line(t_us: u64, source: &str, late_us: u64) -> String {
     object(&[
         ("t_us", json!(t_us)),
         ("kind", json!("behind")),
         ("source", json!(source)),
-        ("late_ms", json!(late_ms)),
+        ("late_us", json!(late_us)),
     ])
 }
 

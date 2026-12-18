@@ -172,7 +172,7 @@ fn step(current: Option<Waiting>, focus: Focus, at_us: u64) -> (Option<Waiting>,
                 .expect("the position is in the queue");
             let late_us = at_us.saturating_sub(paired.at_us);
             let rest = (!queue.is_empty()).then_some(Waiting::Msaa(queue));
-            (rest, (late_us > LATE).then_some(late_us / 1000))
+            (rest, (late_us > LATE).then_some(late_us))
         }
         (Some(Waiting::Uia(mut queue)), Focus::Uia { window, .. }) => {
             queue.push_back(UiaEntry { window, at_us });
@@ -269,7 +269,7 @@ mod tests {
         let mut pairs = Pairs::default();
         pairs.arrive(msaa(1), 0);
         pairs.arrive(msaa(2), 50_000);
-        assert_eq!(pairs.arrive(uia(2), 250_000), Some(200));
+        assert_eq!(pairs.arrive(uia(2), 250_000), Some(200_000));
         // The entry for window 1 is older, so it went with the pair.
         assert_eq!(waiting(&pairs), None);
     }
@@ -356,7 +356,7 @@ mod tests {
         pairs.arrive(msaa(1), 200_000);
         // Paired with the first entry for window 1, 300 ms before; the
         // entries for window 2 and the later window 1 stay.
-        assert_eq!(pairs.arrive(uia(1), 300_000), Some(300));
+        assert_eq!(pairs.arrive(uia(1), 300_000), Some(300_000));
         assert_eq!(waiting(&pairs), Some(("msaa", 2)));
     }
 

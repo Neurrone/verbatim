@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, TryRecvError};
 use verbatim_log::{self as log, Category};
+use verbatim_model::Tenths;
 
 use crate::bridge::{GuiThread, ffi};
 use crate::lifecycle::{self, BoxShown, Exit, Frame, Lifecycle, OpenSettings, OpenShellList};
@@ -48,12 +49,12 @@ pub(crate) struct GuiCore {
 pub(super) enum ModalPhase {
     /// About to show.
     Shown,
-    /// Returned after so many milliseconds.
-    Returned { after_ms: u64 },
+    /// Returned after so many microseconds.
+    Returned { after_us: u64 },
 }
 
 /// Logs a native modal box titled `title` about to show or returned, with
-/// the milliseconds it took: into Verbatim's log, whose clock the
+/// the time it took, in milliseconds to a tenth: into Verbatim's log, whose clock the
 /// listener's log shares, so that a stall of the GUI thread can be timed
 /// against the box. The box's own modal loop runs inside Windows, out of
 /// wxWidgets' sight.
@@ -66,10 +67,10 @@ pub(super) fn log_native_modal(title: &str, phase: ModalPhase) {
             title,
             "a native message box is about to show"
         ),
-        ModalPhase::Returned { after_ms } => log::io!(
+        ModalPhase::Returned { after_us } => log::io!(
             Category::Gui,
             title,
-            returned_after_ms = after_ms,
+            returned_after_ms = %Tenths(after_us),
             "a native message box returned"
         ),
     }
@@ -93,9 +94,9 @@ pub(super) fn native_modal_returned(
     lifecycle: &Lifecycle,
     shown: BoxShown,
     title: &str,
-    after_ms: u64,
+    after_us: u64,
 ) -> Frame {
-    log_native_modal(title, ModalPhase::Returned { after_ms });
+    log_native_modal(title, ModalPhase::Returned { after_us });
     lifecycle.message_box_closed(shown)
 }
 
@@ -133,7 +134,7 @@ impl GuiCore {
         Box::new(native_modal_shown(&self.lifecycle.borrow(), title))
     }
 
-    /// That box, `shown`, returned after `returned_after_ms` milliseconds
+    /// That box, `shown`, returned after `returned_after_us` microseconds
     /// ([`native_modal_returned`]); the frame is hidden when nothing needs
     /// it any more.
     #[expect(
@@ -144,10 +145,10 @@ impl GuiCore {
         &self,
         shown: Box<BoxShown>,
         title: &str,
-        returned_after_ms: u64,
+        returned_after_us: u64,
     ) {
         let after =
-            native_modal_returned(&self.lifecycle.borrow(), *shown, title, returned_after_ms);
+            native_modal_returned(&self.lifecycle.borrow(), *shown, title, returned_after_us);
         self.post_popup(after);
     }
 
@@ -309,7 +310,7 @@ impl GuiCore {
             Category::Gui,
             shown,
             ?at,
-            held_ms = popped.elapsed().as_secs_f64() * 1_000.0,
+            held_ms = %Tenths::of(popped.elapsed()),
             "popped the Verbatim menu"
         );
         let after = self.lifecycle.borrow_mut().menu_closed();

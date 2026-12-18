@@ -17,7 +17,7 @@ shares, such as a VM's private virtual switch, an accepted risk (`books/dev/src/
 Public API:
 
 - `protocol` — the agent's own wire vocabulary, versioned separately from
-  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 42) and framed
+  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 45) and framed
   with the same newline-JSON helpers the control plane uses
   (`verbatim_control::protocol::write_message`/`read_message`). Its pids
   are raw OS process ids naming a process a test is driving, not
@@ -101,7 +101,7 @@ Public API:
     requiring the title to mark unsaved changes or not; `Present`; `TitledExactly`; `NoneTitledExactly`; `AllMinimized`; `ForegroundImage`, the foreground window's executable), where a cloaked window, kept but
     not shown, counts as not shown in every condition, as it does for
     `CloseWindows`, which neither closes nor waits for one, `MinimizeAll` (the taskbar's Minimize All command,
-    waited for up to `TASKBAR_LIMIT_MS`, then a minimize sent directly to
+    waited for up to `TASKBAR_LIMIT`, then a minimize sent directly to
     each window still restored, logged at info; then a wait, up to the
     request's timeout, until every window that can be minimized is, then
     the desktop brought to the foreground with `SetForegroundWindow` and a
@@ -270,15 +270,15 @@ Public API:
     not, and every key a connection holds is released when the connection
     ends, so a failed test or capture never leaves a modifier down.
     `SendKeysPaced` and `TypeTextPaced` inject one stroke or character every
-    `interval_ms`, timed by a high-resolution waitable timer (the private
+    `interval_us`, timed by a high-resolution waitable timer (the private
     `pace` module): each is due a whole number of intervals after the
     first, so a late one does not delay the rest. Every name or character
     is checked before any is sent, each is numbered as `SendKeys` and
     `TypeText` number theirs, and `KeysSent` and `TextTyped` answer once
     the last is sent. `RepeatKey` holds one key
     down as auto-repeat does: its press, `repeats` more presses with no
-    release between them, the first `delay_ms` after the press and then
-    `interval_ms` apart, and its release `interval_ms` after the last,
+    release between them, the first `delay_us` after the press and then
+    `interval_us` apart, and its release `interval_us` after the last,
     each numbered and paced by the same timer; `KeysSent` answers with the
     release's number once it is sent.
   - `SessionInfo` and `OpenControlTunnel`.

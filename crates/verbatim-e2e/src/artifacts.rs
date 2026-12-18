@@ -451,7 +451,7 @@ mod tests {
     fn a_native_message_boxs_lines_are_read_by_its_title() {
         let log = "2026-11-21T08:20:25.507447Z core-1 input-output gui [-] a native message box is about to show title=\"Remove Theme\"\n\
                    2026-11-21T08:20:26.000000Z core-1 input-output gui [-] a native message box is about to show title=\"Error\"\n\
-                   2026-11-21T08:20:30.675135Z core-1 input-output gui [-] a native message box returned title=\"Remove Theme\" returned_after_ms=5168\n";
+                   2026-11-21T08:20:30.675135Z core-1 input-output gui [-] a native message box returned title=\"Remove Theme\" returned_after_ms=5168.0\n";
         assert_eq!(
             native_modal_lines(log, "Remove Theme"),
             ["shown", "returned"]

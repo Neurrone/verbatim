@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use serde_json::Value;
+use verbatim_model::Tenths;
 
 use crate::line::FORMAT_VERSION;
 
@@ -64,7 +65,7 @@ fn sentence(line: &Value) -> String {
     let at = at(line);
     match kind {
         "behind" => {
-            let late = line.get("late_ms").and_then(Value::as_u64).unwrap_or(0);
+            let late = Tenths(line.get("late_us").and_then(Value::as_u64).unwrap_or(0));
             if text(line, "source") == Some("msaa") {
                 format!("{at}, an MSAA event arrived {late} milliseconds behind.")
             } else {
@@ -159,7 +160,7 @@ fn value(line: &Value) -> String {
 mod tests {
     use super::*;
 
-    const HEADER: &str = r#"{"format_version":3,"started_utc":"2026-11-10T15:30:00Z","windows_build":"26300.1","target":{"pid":4120,"window":null}}"#;
+    const HEADER: &str = r#"{"format_version":4,"started_utc":"2026-11-10T15:30:00Z","windows_build":"26300.1","target":{"pid":4120,"window":null}}"#;
 
     #[test]
     fn each_kind_of_line_reads_as_its_sentence() {
@@ -169,8 +170,8 @@ mod tests {
             r#"{"t_us":60000,"kind":"uia_structure","in_target":true,"pid":4120,"window":null,"runtime_id":null,"name":null,"control_type":"Pane","class":null,"automation_id":null,"framework":null,"property":null,"value":"ChildAdded","is_focus":false,"event":null,"object":null,"child":null}"#,
             r#"{"t_us":70000,"kind":"uia_event","in_target":true,"pid":4120,"window":null,"runtime_id":null,"name":"File","control_type":"Menu","class":null,"automation_id":null,"framework":null,"property":"MenuOpened","value":null,"is_focus":false,"event":null,"object":null,"child":null}"#,
             r#"{"t_us":730112,"kind":"msaa_focus","in_target":false,"pid":812,"window":"0x1A","runtime_id":null,"name":null,"control_type":null,"class":"Edit","automation_id":null,"framework":null,"property":null,"value":null,"is_focus":null,"event":32773,"object":-4,"child":0}"#,
-            r#"{"t_us":1204000,"kind":"behind","source":"uia_focus","late_ms":682}"#,
-            r#"{"t_us":1300000,"kind":"behind","source":"msaa","late_ms":150}"#,
+            r#"{"t_us":1204000,"kind":"behind","source":"uia_focus","late_us":682049}"#,
+            r#"{"t_us":1300000,"kind":"behind","source":"msaa","late_us":150000}"#,
             r#"{"t_us":1400000,"kind":"registered","window":"0x3A0F2"}"#,
         ];
         let recording = format!("{HEADER}\n{}\n", lines.join("\n"));
@@ -181,8 +182,8 @@ mod tests {
              At 0.060 seconds, UI Automation structure changed, ChildAdded on Pane, in process 4120.\n\
              At 0.070 seconds, UI Automation event MenuOpened on Menu, File, in process 4120.\n\
              At 0.730 seconds, MSAA focus on window 0x1A, class Edit, object -4, child 0, event 32773, in process 812, outside the target.\n\
-             At 1.204 seconds, UI Automation focus arrived 682 milliseconds behind.\n\
-             At 1.300 seconds, an MSAA event arrived 150 milliseconds behind.\n\
+             At 1.204 seconds, UI Automation focus arrived 682.0 milliseconds behind.\n\
+             At 1.300 seconds, an MSAA event arrived 150.0 milliseconds behind.\n\
              At 1.400 seconds, the registration of window 0x3A0F2 completed.\n"
         );
     }
@@ -192,7 +193,7 @@ mod tests {
         let recording = r#"{"format_version":2,"started_utc":"x","windows_build":"y","target":{}}"#;
         assert_eq!(
             sentences(recording),
-            Err("this recording has format version 2; this program reads version 3".to_owned())
+            Err("this recording has format version 2; this program reads version 4".to_owned())
         );
     }
 }

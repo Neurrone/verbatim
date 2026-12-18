@@ -15,8 +15,8 @@ use crate::behind::{Focus, Pairs};
 use crate::line::{EventData, behind_line, event_line, registered_line};
 
 /// How far behind its Windows timestamp an MSAA event must arrive to
-/// write a `behind` line, in milliseconds.
-const MSAA_LATE_MS: u32 = 100;
+/// write a `behind` line, in microseconds.
+const MSAA_LATE_US: u64 = 100_000;
 
 /// Why the recording ended early.
 #[derive(Debug)]
@@ -119,9 +119,9 @@ pub(crate) struct EventArrival {
     /// The focus event it is for the pairing reducer, when it is one that
     /// can pair.
     pub focus: Option<Focus>,
-    /// How many milliseconds before arrival Windows raised it, for an
-    /// MSAA event.
-    pub raised_ms_ago: Option<u32>,
+    /// How many microseconds before arrival Windows raised it, to the
+    /// event clock's millisecond, for an MSAA event.
+    pub raised_ago_us: Option<u64>,
 }
 
 /// A message with its arrival time.
@@ -220,8 +220,7 @@ pub(crate) fn serve<W: Write>(
 /// `arrival`'s line, and any `behind` line it causes.
 fn event_lines(t_us: u64, arrival: &EventArrival, pairs: &mut Pairs) -> Vec<String> {
     let mut lines = vec![event_line(t_us, &arrival.data)];
-    if arrival.raised_ms_ago.is_some_and(|ago| ago > MSAA_LATE_MS) {
-        let late = arrival.raised_ms_ago.map_or(0, u64::from);
+    if let Some(late) = arrival.raised_ago_us.filter(|&ago| ago > MSAA_LATE_US) {
         lines.push(behind_line(t_us, "msaa", late));
     }
     if let Some(focus) = arrival.focus
@@ -268,6 +267,30 @@ mod tests {
         assert_eq!(
             early.reason().map(Reason::describe),
             Some("the file could not be written: the disk is full".to_owned())
+        );
+    }
+
+    /// An MSAA event raised over 100 ms before it arrived writes a
+    /// `behind` line with its lateness in microseconds; one raised 100 ms
+    /// before writes none.
+    #[test]
+    fn a_late_msaa_event_writes_its_lateness_in_microseconds() {
+        let arrival = |raised_ago_us| EventArrival {
+            data: EventData {
+                kind: "msaa_focus",
+                ..EventData::default()
+            },
+            focus: None,
+            raised_ago_us: Some(raised_ago_us),
+        };
+        let lines = event_lines(1_300_000, &arrival(150_000), &mut Pairs::default());
+        assert_eq!(
+            lines.get(1).map(String::as_str),
+            Some(r#"{"t_us":1300000,"kind":"behind","source":"msaa","late_us":150000}"#)
+        );
+        assert_eq!(
+            event_lines(1_300_000, &arrival(100_000), &mut Pairs::default()).len(),
+            1
         );
     }
 }

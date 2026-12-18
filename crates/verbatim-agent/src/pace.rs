@@ -28,12 +28,12 @@ pub struct Pacer {
 }
 
 impl Pacer {
-    /// A pacer with strokes `interval_ms` apart, starting now.
+    /// A pacer with strokes `interval` apart, starting now.
     ///
     /// # Errors
     ///
     /// Returns an error when the timer cannot be made.
-    pub fn new(interval_ms: u32) -> io::Result<Self> {
+    pub fn new(interval: Duration) -> io::Result<Self> {
         // SAFETY: no attributes and no name; the flags and access rights are
         // documented values. The handle is closed when the pacer drops.
         let timer = unsafe {
@@ -48,7 +48,7 @@ impl Pacer {
         Ok(Self {
             timer,
             started: Instant::now(),
-            interval: Duration::from_millis(u64::from(interval_ms)),
+            interval,
         })
     }
 

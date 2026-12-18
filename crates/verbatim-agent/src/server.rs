@@ -95,9 +95,9 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         Request::ProcessDiagnostics {
             pid,
             dump_path,
-            timeout_ms,
+            timeout_us,
         } => {
-            match diagnostics::diagnostics_within(pid, dump_path, Duration::from_millis(timeout_ms))
+            match diagnostics::diagnostics_within(pid, dump_path, Duration::from_micros(timeout_us))
             {
                 Ok(read) => Frame::Reply {
                     to: id,
@@ -106,14 +106,14 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
                 Err(message) => Frame::Error { to: id, message },
             }
         }
-        Request::CloseProcessWindows { pid, timeout_ms } => {
+        Request::CloseProcessWindows { pid, timeout_us } => {
             if process::in_launched_job(pid) {
                 Frame::Reply {
                     to: id,
                     payload: ReplyPayload::WindowsClosed {
                         remaining: desktop::close_process_windows(
                             pid,
-                            Duration::from_millis(timeout_ms),
+                            Duration::from_micros(timeout_us),
                         ),
                     },
                 }
@@ -127,13 +127,13 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
             }
         }
         Request::RunnerLoad {
-            interval_ms,
-            timeout_ms,
+            interval_us,
+            timeout_us,
         } => Frame::Reply {
             to: id,
             payload: ReplyPayload::RunnerLoad(runner_load::runner_load(
-                Duration::from_millis(interval_ms),
-                Duration::from_millis(timeout_ms),
+                Duration::from_micros(interval_us),
+                Duration::from_micros(timeout_us),
             )),
         },
         Request::WaitChains { windows, pids } => {
@@ -178,13 +178,13 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
             window,
             pid,
             class,
-            timeout_ms,
+            timeout_us,
         } => {
             let closed = crate::notepad::close_empty_untitled_tabs(
                 window,
                 pid,
                 &class,
-                Duration::from_millis(timeout_ms),
+                Duration::from_micros(timeout_us),
             );
             evidence_reply(id, closed.map(|closed| ReplyPayload::TabsClosed { closed }))
         }
@@ -194,18 +194,18 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         Request::PressKey { key } => key_transition(&mut connection.held, id, &key, false),
         Request::ReleaseKey { key } => key_transition(&mut connection.held, id, &key, true),
         Request::TypeText { text } => type_text(id, &text),
-        Request::SendKeysPaced { keys, interval_ms } => send_keys_paced(id, &keys, interval_ms),
-        Request::TypeTextPaced { text, interval_ms } => type_text_paced(id, &text, interval_ms),
+        Request::SendKeysPaced { keys, interval_us } => send_keys_paced(id, &keys, interval_us),
+        Request::TypeTextPaced { text, interval_us } => type_text_paced(id, &text, interval_us),
         Request::RepeatKey {
             key,
-            delay_ms,
-            interval_ms,
+            delay_us,
+            interval_us,
             repeats,
         } => repeat_key(
             &mut connection.held,
             id,
             &key,
-            (delay_ms, interval_ms),
+            (delay_us, interval_us),
             repeats,
         ),
         Request::OpenControlTunnel => return Dispatched::Tunnel,
@@ -282,11 +282,11 @@ fn launch(id: u64, request: Request) -> Frame {
 /// exits, and waiting for a process to exit, a file to appear, or an event
 /// to be set.
 /// Answers [`Request::EndLaunch`].
-fn end_launch(id: u64, pid: u32, wait_ms: u64, ended_wait_ms: u64) -> Frame {
+fn end_launch(id: u64, pid: u32, wait_us: u64, ended_wait_us: u64) -> Frame {
     match process::end_launch(
         pid,
-        Duration::from_millis(wait_ms),
-        Duration::from_millis(ended_wait_ms),
+        Duration::from_micros(wait_us),
+        Duration::from_micros(ended_wait_us),
     ) {
         Ok(end) => Frame::Reply {
             to: id,
@@ -298,8 +298,8 @@ fn end_launch(id: u64, pid: u32, wait_ms: u64, ended_wait_ms: u64) -> Frame {
 
 fn process_request(id: u64, request: Request) -> Frame {
     match request {
-        Request::EndLaunched { timeout_ms } => {
-            match process::end_launched(Duration::from_millis(timeout_ms)) {
+        Request::EndLaunched { timeout_us } => {
+            match process::end_launched(Duration::from_micros(timeout_us)) {
                 Ok(ended) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::EndedLaunched { ended },
@@ -325,16 +325,16 @@ fn process_request(id: u64, request: Request) -> Frame {
             pid,
             image,
             known,
-            timeout_ms,
-        } => match jobs::wait_for_joined(pid, &image, &known, Duration::from_millis(timeout_ms)) {
+            timeout_us,
+        } => match jobs::wait_for_joined(pid, &image, &known, Duration::from_micros(timeout_us)) {
             Ok(joined) => Frame::Reply {
                 to: id,
                 payload: ReplyPayload::Joined { pid: joined },
             },
             Err(error) => error_frame(id, &error),
         },
-        Request::WaitForJobEmpty { pid, timeout_ms } => {
-            match process::wait_until_job_empty(pid, Duration::from_millis(timeout_ms)) {
+        Request::WaitForJobEmpty { pid, timeout_us } => {
+            match process::wait_until_job_empty(pid, Duration::from_micros(timeout_us)) {
                 Ok(exits) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::Exits { exits },
@@ -344,11 +344,11 @@ fn process_request(id: u64, request: Request) -> Frame {
         }
         Request::EndLaunch {
             pid,
-            wait_ms,
-            ended_wait_ms,
-        } => end_launch(id, pid, wait_ms, ended_wait_ms),
-        Request::EndLaunchedProcess { pid, timeout_ms } => {
-            match process::end_launched_process(pid, Duration::from_millis(timeout_ms)) {
+            wait_us,
+            ended_wait_us,
+        } => end_launch(id, pid, wait_us, ended_wait_us),
+        Request::EndLaunchedProcess { pid, timeout_us } => {
+            match process::end_launched_process(pid, Duration::from_micros(timeout_us)) {
                 Ok(end) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::LaunchedProcessEnd(end),
@@ -356,8 +356,8 @@ fn process_request(id: u64, request: Request) -> Frame {
                 Err(error) => error_frame(id, &error),
             }
         }
-        Request::WaitForExit { pid, timeout_ms } => {
-            match process::wait_for_exit(pid, Duration::from_millis(timeout_ms)) {
+        Request::WaitForExit { pid, timeout_us } => {
+            match process::wait_for_exit(pid, Duration::from_micros(timeout_us)) {
                 Ok(state) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::ProcessStatus(state),
@@ -365,8 +365,8 @@ fn process_request(id: u64, request: Request) -> Frame {
                 Err(error) => error_frame(id, &error),
             }
         }
-        Request::WaitForFile { path, timeout_ms } => {
-            match files::wait_for(&path, Duration::from_millis(timeout_ms)) {
+        Request::WaitForFile { path, timeout_us } => {
+            match files::wait_for(&path, Duration::from_micros(timeout_us)) {
                 Ok(exists) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::FileExists { exists },
@@ -384,8 +384,8 @@ fn process_request(id: u64, request: Request) -> Frame {
         Request::WaitForEvent {
             name,
             pid,
-            timeout_ms,
-        } => match events::wait(&name, pid, Duration::from_millis(timeout_ms)) {
+            timeout_us,
+        } => match events::wait(&name, pid, Duration::from_micros(timeout_us)) {
             Ok(outcome) => Frame::Reply {
                 to: id,
                 payload: ReplyPayload::EventWait(outcome),

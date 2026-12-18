@@ -75,7 +75,7 @@ pub fn runner_load(interval: Duration, timeout: Duration) -> RunnerLoad {
         processor: Err(not_read("the processor use")),
         disk: Err(not_read("the disks' queue")),
         services: Err(not_read("the services' list")),
-        elapsed_ms: 0,
+        elapsed_us: 0,
     };
     let (sender, receiver) = mpsc::channel();
     let processor_sender = sender.clone();
@@ -124,13 +124,13 @@ pub fn runner_load(interval: Duration, timeout: Duration) -> RunnerLoad {
             Part::Services(services) => load.services = services,
         }
     }
-    load.elapsed_ms = milliseconds(started.elapsed());
+    load.elapsed_us = microseconds(started.elapsed());
     load
 }
 
-/// `duration` in whole milliseconds.
-fn milliseconds(duration: Duration) -> u64 {
-    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+/// `duration` in whole microseconds.
+fn microseconds(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// The physical memory and commit in use.
@@ -168,9 +168,7 @@ struct ProcessTimes {
 /// Processor use over `interval`: the system's from `GetSystemTimes`, and
 /// each process's from two readings of the process list.
 fn processor(interval: Duration) -> Result<ProcessorLoad, String> {
-    let milliseconds_of_interval = u32::try_from(interval.as_millis()).unwrap_or(u32::MAX);
-    let mut pacer =
-        Pacer::new(milliseconds_of_interval).map_err(|error| format!("the timer: {error}"))?;
+    let mut pacer = Pacer::new(interval).map_err(|error| format!("the timer: {error}"))?;
     let started = Instant::now();
     let (first_idle, first_total) = system_times()?;
     let first = processes()?;
@@ -179,7 +177,7 @@ fn processor(interval: Duration) -> Result<ProcessorLoad, String> {
         .map_err(|error| format!("the timer: {error}"))?;
     let (idle, total) = system_times()?;
     let second = processes()?;
-    let interval_ms = milliseconds(started.elapsed());
+    let interval_us = microseconds(started.elapsed());
     let total = total.saturating_sub(first_total);
     let busy = total.saturating_sub(idle.saturating_sub(first_idle));
     let share = |spent: u64| -> u32 {
@@ -202,7 +200,8 @@ fn processor(interval: Duration) -> Result<ProcessorLoad, String> {
                     name: process.name.clone(),
                     pid: process.pid,
                     processor_tenths: share(spent),
-                    processor_ms: process.processor / 10_000,
+                    // Filetime ticks are 100 nanoseconds.
+                    processor_us: process.processor / 10,
                     working_set_kb: u64::try_from(process.working_set >> 10).unwrap_or(u64::MAX),
                     threads: process.threads,
                 },
@@ -218,7 +217,7 @@ fn processor(interval: Duration) -> Result<ProcessorLoad, String> {
     loads.retain(|(_, load)| load.pid != 0);
     loads.sort_by(|(left, _), (right, _)| right.cmp(left));
     Ok(ProcessorLoad {
-        interval_ms,
+        interval_us,
         busy_tenths: share(busy),
         processes: u32::try_from(second.len()).unwrap_or(u32::MAX),
         top: loads
@@ -443,8 +442,7 @@ fn list_services(manager: SC_HANDLE) -> Result<Vec<RunningService>, String> {
 /// the performance data helper's counters, named in English so a
 /// machine's language does not change them.
 fn disk_queue(interval: Duration) -> Result<DiskQueue, String> {
-    let mut pacer = Pacer::new(u32::try_from(interval.as_millis()).unwrap_or(u32::MAX))
-        .map_err(|error| format!("the timer: {error}"))?;
+    let mut pacer = Pacer::new(interval).map_err(|error| format!("the timer: {error}"))?;
     let mut query = PDH_HQUERY::default();
     // SAFETY: no data source, so the live counters; `query` is a local.
     let opened = unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &raw mut query) };
@@ -559,7 +557,7 @@ mod tests {
         assert!(memory.total_mb > 0, "{memory:?}");
         assert!(memory.available_mb <= memory.total_mb, "{memory:?}");
         let processor = load.processor.expect("the processor use is read");
-        assert!(processor.interval_ms >= 1_000, "{processor:?}");
+        assert!(processor.interval_us >= 1_000_000, "{processor:?}");
         assert!(processor.busy_tenths > 0, "{processor:?}");
         assert_eq!(processor.top.len(), TOP_PROCESSES, "{processor:?}");
         assert!(

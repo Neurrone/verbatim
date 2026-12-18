@@ -36,13 +36,18 @@ fn written(lines: &[Line]) -> Vec<String> {
 fn native_modal_logs_the_title_and_the_time() {
     let ((), lines) = logged(|| {
         log_native_modal("Remove Theme", ModalPhase::Shown);
-        log_native_modal("Remove Theme", ModalPhase::Returned { after_ms: 5_168 });
+        log_native_modal(
+            "Remove Theme",
+            ModalPhase::Returned {
+                after_us: 5_168_049,
+            },
+        );
     });
     assert_eq!(
         written(&lines),
         [
             "a native message box is about to show title=\"Remove Theme\"",
-            "a native message box returned title=\"Remove Theme\" returned_after_ms=5168",
+            "a native message box returned title=\"Remove Theme\" returned_after_ms=5168.0",
         ]
     );
 }
@@ -98,7 +103,7 @@ fn a_native_message_box_blocks_exit_and_settings_while_it_is_up() {
     assert_eq!(lifecycle.request_exit(), Exit::Blocked);
     assert_eq!(lifecycle.request_settings(), OpenSettings::Blocked);
     assert_eq!(
-        native_modal_returned(&lifecycle, shown, "Synthesizer Error", 1_200),
+        native_modal_returned(&lifecycle, shown, "Synthesizer Error", 1_200_000),
         Frame::Keep,
         "the settings dialog still needs the frame"
     );
@@ -116,7 +121,7 @@ fn exit_is_refused_behind_the_import_file_dialog() {
     assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
     let shown = native_modal_shown(&lifecycle, "Import a Theme");
     assert_eq!(lifecycle.request_exit(), Exit::Blocked);
-    native_modal_returned(&lifecycle, shown, "Import a Theme", 3_000);
+    native_modal_returned(&lifecycle, shown, "Import a Theme", 3_000_000);
     assert_eq!(lifecycle.request_exit(), Exit::Quit);
 }
 
@@ -131,11 +136,11 @@ fn the_last_box_to_return_over_the_bare_frame_hides_it() {
     let outer = native_modal_shown(&lifecycle, "Synthesizer Error");
     let inner = native_modal_shown(&lifecycle, "Configuration File Error");
     assert_eq!(
-        native_modal_returned(&lifecycle, inner, "Configuration File Error", 800),
+        native_modal_returned(&lifecycle, inner, "Configuration File Error", 800_000),
         Frame::Keep
     );
     assert_eq!(
-        native_modal_returned(&lifecycle, outer, "Synthesizer Error", 2_000),
+        native_modal_returned(&lifecycle, outer, "Synthesizer Error", 2_000_000),
         Frame::Hide
     );
 }

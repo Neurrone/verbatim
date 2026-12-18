@@ -338,10 +338,10 @@ pub struct WinEvent {
     pub thread: u32,
     /// When Windows raised it, `dwmsEventTime`, on the event clock (`GetTickCount`'s).
     pub time: u32,
-    /// How many milliseconds before the callback Windows raised it
-    /// (delivery to an out-of-context hook waits for the installing
-    /// thread's message loop).
-    pub raised_ms_ago: u32,
+    /// How many microseconds before the callback Windows raised it, to the
+    /// event clock's millisecond (delivery to an out-of-context hook waits
+    /// for the installing thread's message loop).
+    pub raised_ago_us: u64,
 }
 
 /// Whether `class` is Program Manager's or the taskbar's, whose foreground

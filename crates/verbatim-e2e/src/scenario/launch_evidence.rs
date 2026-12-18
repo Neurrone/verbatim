@@ -4,6 +4,7 @@ use std::path::Path;
 use std::{fs, io};
 
 use verbatim_agent::protocol::{ForegroundInfo, ProcessDiagnostics, ProcessState};
+use verbatim_model::Tenths;
 
 use super::dumps::{ProcessDump, process_dump};
 use super::foreground::WindowWaitFailure;
@@ -157,10 +158,12 @@ pub(super) fn describe_process(
         } => format!("exited with code {code}"),
         ProcessState::Exited { exit_code: None } => "exited".to_owned(),
     };
-    let time = match (read.user_ms, read.kernel_ms) {
-        (Some(user), Some(kernel)) => {
-            format!("processor time {user} ms in user mode and {kernel} ms in kernel mode")
-        }
+    let time = match (read.user_us, read.kernel_us) {
+        (Some(user), Some(kernel)) => format!(
+            "processor time {} ms in user mode and {} ms in kernel mode",
+            Tenths(user),
+            Tenths(kernel)
+        ),
         _ => "processor time could not be read".to_owned(),
     };
     let forms = if read.modules_error.is_some() {
@@ -201,7 +204,7 @@ pub(super) fn describe_process(
     });
     lines.push(format!(
         "read, the minidump included, in {} ms",
-        read.elapsed_ms
+        Tenths(read.elapsed_us)
     ));
     let summary = format!("{what} {pid}: {state}, {time}, {forms}");
     (lines, summary)
@@ -220,22 +223,22 @@ mod tests {
         let forms = r"C:\Windows\assembly\NativeImages_v4.0.30319_64\System.Windows.Forms\0f8d\System.Windows.Forms.ni.dll";
         let read = ProcessDiagnostics {
             state: ProcessState::Running,
-            user_ms: Some(31_250),
-            kernel_ms: Some(1_500),
+            user_us: Some(31_250_125),
+            kernel_us: Some(1_500_000),
             modules: vec![
                 r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe".to_owned(),
                 forms.to_owned(),
             ],
             modules_error: None,
             dump_error: None,
-            elapsed_ms: 41_870,
+            elapsed_us: 41_870_450,
         };
         let (lines, summary) = describe_process(
             14224,
             (LAUNCHED_PROCESS_FILE_STEM, "launched process"),
             &read,
         );
-        let time = "processor time 31250 ms in user mode and 1500 ms in kernel mode";
+        let time = "processor time 31250.1 ms in user mode and 1500.0 ms in kernel mode";
         let loaded = format!("System.Windows.Forms loaded as the precompiled native image {forms}");
         assert_eq!(
             lines,
@@ -247,7 +250,7 @@ mod tests {
                 r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe".to_owned(),
                 forms.to_owned(),
                 "minidump: launched-process-14224.dmp".to_owned(),
-                "read, the minidump included, in 41870 ms".to_owned(),
+                "read, the minidump included, in 41870.5 ms".to_owned(),
             ]
         );
         assert_eq!(

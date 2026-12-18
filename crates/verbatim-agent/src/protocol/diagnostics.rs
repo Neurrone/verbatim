@@ -113,11 +113,11 @@ pub enum WaitNodeStatus {
 pub struct ProcessDiagnostics {
     /// Whether it still runs, or its exit code.
     pub state: ProcessState,
-    /// The processor time it has spent in user mode, in milliseconds;
+    /// The processor time it has spent in user mode, in microseconds;
     /// `None` when it could not be read.
-    pub user_ms: Option<u64>,
-    /// The processor time it has spent in kernel mode, in milliseconds.
-    pub kernel_ms: Option<u64>,
+    pub user_us: Option<u64>,
+    /// The processor time it has spent in kernel mode, in microseconds.
+    pub kernel_us: Option<u64>,
     /// The full path of each module it has loaded, in load order.
     pub modules: Vec<String>,
     /// Why its modules could not be read, when they could not.
@@ -125,8 +125,8 @@ pub struct ProcessDiagnostics {
     /// Why the minidump could not be written; `None` when it was.
     pub dump_error: Option<String>,
     /// How long the reading took, the minidump's writing included, in
-    /// milliseconds.
-    pub elapsed_ms: u64,
+    /// microseconds.
+    pub elapsed_us: u64,
 }
 
 /// The machine's load, for [`Request::RunnerLoad`]: each part, or why it
@@ -143,8 +143,8 @@ pub struct RunnerLoad {
     /// busy `svchost.exe` among [`ProcessorLoad::top`] is named by its
     /// services.
     pub services: Result<Vec<RunningService>, String>,
-    /// How long the reading took, in milliseconds.
-    pub elapsed_ms: u64,
+    /// How long the reading took, in microseconds.
+    pub elapsed_us: u64,
 }
 
 /// A running Windows service, for [`RunnerLoad::services`].
@@ -176,8 +176,8 @@ pub struct MemoryLoad {
 /// percent, as Task Manager gives them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessorLoad {
-    /// How long the interval was, in milliseconds.
-    pub interval_ms: u64,
+    /// How long the interval was, in microseconds.
+    pub interval_us: u64,
     /// The share of the machine's processor time spent busy.
     pub busy_tenths: u32,
     /// How many processes there were at the interval's end.
@@ -199,8 +199,8 @@ pub struct ProcessLoad {
     /// Its share of the machine's processor time over the interval.
     pub processor_tenths: u32,
     /// The processor time it has spent since it started, user and kernel
-    /// together, in milliseconds.
-    pub processor_ms: u64,
+    /// together, in microseconds.
+    pub processor_us: u64,
     /// Its working set, in kilobytes.
     pub working_set_kb: u64,
     /// How many threads it has.

@@ -220,8 +220,9 @@ const SLOW_UIA_REQUEST: std::time::Duration = std::time::Duration::from_secs(2);
 pub(crate) fn through_uia<T>(request: &str, read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     let started = std::time::Instant::now();
     let answer = read();
-    let elapsed_ms = started.elapsed().as_millis();
-    if started.elapsed() >= SLOW_UIA_REQUEST {
+    let elapsed = started.elapsed();
+    let elapsed_ms = tracing::field::display(verbatim_model::Tenths::of(elapsed));
+    if elapsed >= SLOW_UIA_REQUEST {
         tracing::warn!(
             request,
             elapsed_ms,
@@ -446,7 +447,7 @@ fn list_view_position(window: HWND, hop_limit: bool) -> ListPosition {
         if sent.0 == 0 {
             Err(ListPosition::NotAnswering {
                 message: name.to_owned(),
-                limit_ms: u64::from(LIST_VIEW_LIMIT_MS),
+                limit_us: u64::from(LIST_VIEW_LIMIT_MS) * 1_000,
                 error: windows::core::Error::from_thread().message(),
             })
         } else {

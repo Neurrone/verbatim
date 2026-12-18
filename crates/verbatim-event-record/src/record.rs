@@ -368,7 +368,7 @@ fn target_sink(
         arrivals.arrive(Message::Event(Box::new(EventArrival {
             data: msaa_line(raw, true, Some(target.pid())),
             focus: None,
-            raised_ms_ago: Some(event_clock().wrapping_sub(raw.time)),
+            raised_ago_us: Some(u64::from(event_clock().wrapping_sub(raw.time)) * 1_000),
         })));
         match target {
             Target::Window { hwnd, .. } => {
@@ -419,7 +419,7 @@ fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
         arrivals.arrive(Message::Event(Box::new(EventArrival {
             data: msaa_line(raw, in_target, provider),
             focus,
-            raised_ms_ago: Some(event_clock().wrapping_sub(raw.time)),
+            raised_ago_us: Some(u64::from(event_clock().wrapping_sub(raw.time)) * 1_000),
         })));
     })
 }

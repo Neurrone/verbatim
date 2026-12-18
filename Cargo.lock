@@ -2477,6 +2477,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "verbatim-log",
+ "verbatim-model",
  "verbatim-process",
  "verbatim-recording",
  "verbatim-recording-db",

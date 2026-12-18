@@ -7,7 +7,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use verbatim_agent::protocol::{EventOutcome, Frame, ReplyPayload, Request};
 
-use super::{AgentClient, millis, unexpected};
+use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
     /// Waits up to `timeout`, on changes in its folder, for `path` to exist.
@@ -19,7 +19,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::WaitForFile {
                 path: path.to_owned(),
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -69,7 +69,7 @@ impl AgentClient {
             Request::WaitForEvent {
                 name: name.to_owned(),
                 pid,
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {

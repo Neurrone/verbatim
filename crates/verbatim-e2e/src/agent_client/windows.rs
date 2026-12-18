@@ -9,7 +9,7 @@ use verbatim_agent::protocol::{
     TaskbarCommand, UiaRootAnswer, WindowCondition, WindowInfo, minimize_all_limit,
 };
 
-use super::{AgentClient, millis, unexpected};
+use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
     /// Brings `window` to the foreground without injecting input, and
@@ -45,7 +45,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::WaitForUiaAnswer {
                 window,
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -73,7 +73,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::WaitForWindow {
                 condition,
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -103,7 +103,7 @@ impl AgentClient {
     ) -> io::Result<(TaskbarCommand, MinimizeOutcome, ForegroundInfo)> {
         match self.request_waiting(
             Request::MinimizeAll {
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             minimize_all_limit(timeout),
         )? {
@@ -159,7 +159,7 @@ impl AgentClient {
             window: window.window,
             pid: window.pid,
             class: window.class.clone(),
-            timeout_ms: millis(timeout),
+            timeout_us: micros(timeout),
         };
         match self.request_waiting(request, timeout)? {
             Frame::Reply {
@@ -206,7 +206,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::CloseProcessWindows {
                 pid,
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -236,7 +236,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::CloseWindows {
                 title_contains: title_contains.to_owned(),
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -269,7 +269,7 @@ impl AgentClient {
                 window: window.window,
                 pid: window.pid,
                 class: window.class.clone(),
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -315,7 +315,7 @@ impl AgentClient {
     pub fn wait_for_new_windows_gone(&mut self, timeout: Duration) -> io::Result<Vec<WindowInfo>> {
         match self.request_waiting(
             Request::WaitForNewWindowsGone {
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -344,7 +344,7 @@ impl AgentClient {
     ) -> io::Result<(Vec<WindowInfo>, Vec<WindowInfo>)> {
         match self.request_waiting(
             Request::CloseAbandonedWindows {
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout * 2,
         )? {

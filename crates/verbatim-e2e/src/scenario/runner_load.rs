@@ -1,6 +1,7 @@
 //! The machine's load, read while a scenario runs.
 
 use verbatim_agent::protocol::{ProcessLoad, RunnerLoad};
+use verbatim_model::Tenths;
 
 use super::{RUNNER_LOAD_FILE_STEM, RUNNER_LOAD_INTERVAL, RUNNER_LOAD_TIMEOUT, Scenario};
 use crate::agent_client::AgentClient;
@@ -91,7 +92,7 @@ fn describe_process_load(process: &ProcessLoad, services: &[&str]) -> String {
         process.name,
         process.pid,
         percent(process.processor_tenths),
-        process.processor_ms,
+        Tenths(process.processor_us),
         process.threads,
         process.working_set_kb,
     )
@@ -106,7 +107,7 @@ fn describe_process_load(process: &ProcessLoad, services: &[&str]) -> String {
 fn describe_runner_load(load: &RunnerLoad) -> (Vec<String>, String) {
     let mut lines = vec![format!(
         "the machine's load, read in {} ms",
-        load.elapsed_ms
+        Tenths(load.elapsed_us)
     )];
     let mut summary = Vec::new();
     match &load.processor {
@@ -114,7 +115,7 @@ fn describe_runner_load(load: &RunnerLoad) -> (Vec<String>, String) {
             lines.push(format!(
                 "processor: {} busy over {} ms, {} processes",
                 percent(processor.busy_tenths),
-                processor.interval_ms,
+                Tenths(processor.interval_us),
                 processor.processes
             ));
             summary.push(format!("processor {} busy", percent(processor.busy_tenths)));
@@ -215,7 +216,7 @@ mod tests {
             name: name.to_owned(),
             pid,
             processor_tenths,
-            processor_ms: 52_340,
+            processor_us: 52_340_250,
             working_set_kb: 91_340,
             threads: 22,
         };
@@ -229,7 +230,7 @@ mod tests {
                 commit_available_mb: 9_002,
             }),
             processor: Ok(verbatim_agent::protocol::ProcessorLoad {
-                interval_ms: 1_003,
+                interval_us: 1_003_150,
                 busy_tenths: 974,
                 processes: 141,
                 top: vec![
@@ -249,19 +250,19 @@ mod tests {
                     pid,
                 })
                 .collect()),
-            elapsed_ms: 5_001,
+            elapsed_us: 5_001_049,
         };
         let (lines, summary) = describe_runner_load(&load);
         let line = |name: &str, pid, share: &str| {
             format!(
-                "{name} pid {pid}: {share} of the processors, 52340 ms in all, 22 threads, working set 91340 KB"
+                "{name} pid {pid}: {share} of the processors, 52340.3 ms in all, 22 threads, working set 91340 KB"
             )
         };
         assert_eq!(
             lines,
             vec![
-                "the machine's load, read in 5001 ms".to_owned(),
-                "processor: 97.4% busy over 1003 ms, 141 processes".to_owned(),
+                "the machine's load, read in 5001.0 ms".to_owned(),
+                "processor: 97.4% busy over 1003.2 ms, 141 processes".to_owned(),
                 "memory: 61% in use, 6390 of 16383 MB available, commit 9002 of 20479 MB available"
                     .to_owned(),
                 "disks' queue: the disks' queue was not read within 5s".to_owned(),
@@ -288,8 +289,8 @@ mod tests {
         assert_eq!(
             lines,
             vec![
-                "the machine's load, read in 5001 ms".to_owned(),
-                "processor: 97.4% busy over 1003 ms, 141 processes".to_owned(),
+                "the machine's load, read in 5001.0 ms".to_owned(),
+                "processor: 97.4% busy over 1003.2 ms, 141 processes".to_owned(),
                 "memory: 61% in use, 6390 of 16383 MB available, commit 9002 of 20479 MB available"
                     .to_owned(),
                 "disks' queue: the disks' queue was not read within 5s".to_owned(),

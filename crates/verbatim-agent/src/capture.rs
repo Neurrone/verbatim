@@ -58,10 +58,9 @@ pub fn run(framerate: u32, ffmpeg: &str, output_args: &[String]) -> io::Result<i
         .ok_or_else(|| io::Error::other("ffmpeg has no standard input"))?;
     let stop = Arc::new(AtomicBool::new(false));
     watch_stdin(Arc::clone(&stop));
-    let interval_ms = 1000 / framerate.clamp(1, 1000);
-    let mut pacer = Pacer::new(interval_ms)?;
+    let interval = Duration::from_millis(u64::from(1000 / framerate.clamp(1, 1000)));
+    let mut pacer = Pacer::new(interval)?;
     let started = Instant::now();
-    let interval = Duration::from_millis(u64::from(interval_ms));
     let mut frame = vec![0u8; width * height * 4];
     let mut slot = 0usize;
     while !stop.load(Ordering::Relaxed) {

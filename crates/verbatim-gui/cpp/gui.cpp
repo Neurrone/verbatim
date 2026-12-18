@@ -227,7 +227,7 @@ public:
         g_shell->core.native_modal_returned(
             std::move(*shown_), title_,
             static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+                std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()));
     }
     NativeModal(const NativeModal&) = delete;
     NativeModal& operator=(const NativeModal&) = delete;

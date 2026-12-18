@@ -556,21 +556,25 @@ mod tests {
             foreground: Some(window("phase 6", "WindowsTerminal.exe", 29864)),
             windows: Vec::new(),
         };
-        let refused = MinimizeOutcome::Refused { limit_ms: 15_000 };
+        let refused = MinimizeOutcome::Refused {
+            limit_us: 15_000_000,
+        };
         let failure =
             minimize_failure(&TaskbarCommand::Handled, refused, &desktop).expect("a failure");
         assert_eq!(
             failure,
-            "every window was minimized, but SetForegroundWindow refused the desktop's window, and the desktop did not take the foreground within 15000 ms; \"phase 6\" of WindowsTerminal.exe (pid 29864) kept it: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
+            "every window was minimized, but SetForegroundWindow refused the desktop's window, and the desktop did not take the foreground within 15000.0 ms; \"phase 6\" of WindowsTerminal.exe (pid 29864) kept it: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
         );
         assert_eq!(
             minimize_failure(
                 &TaskbarCommand::Handled,
-                MinimizeOutcome::NotMinimized { limit_ms: 15_000 },
+                MinimizeOutcome::NotMinimized {
+                    limit_us: 15_000_000
+                },
                 &desktop
             )
             .expect("a failure"),
-            "not every window was minimized within 15000 ms; the taskbar handled its Minimize All command: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
+            "not every window was minimized within 15000.0 ms; the taskbar handled its Minimize All command: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
         );
         assert_eq!(
             minimize_failure(

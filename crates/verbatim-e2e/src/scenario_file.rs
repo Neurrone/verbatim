@@ -23,8 +23,8 @@ use crate::scenarios::{terminal, text_box};
 
 /// Windows' default keyboard auto-repeat: the first repeat 500 ms after the
 /// press, then about 30 a second.
-const REPEAT_DELAY_MS: u32 = 500;
-const REPEAT_INTERVAL_MS: u32 = 33;
+const REPEAT_DELAY: Duration = Duration::from_millis(500);
+const REPEAT_INTERVAL: Duration = Duration::from_millis(33);
 use crate::speech::Heard;
 
 /// What Verbatim said in a live run, in the snapshot's layout, in its
@@ -312,12 +312,7 @@ impl Windows {
             Action::Hold(key, times) => {
                 self.may_send(false, scenario)?;
                 scenario
-                    .repeat_key(
-                        &key.pressed(),
-                        REPEAT_DELAY_MS,
-                        REPEAT_INTERVAL_MS,
-                        times - 1,
-                    )
+                    .repeat_key(&key.pressed(), REPEAT_DELAY, REPEAT_INTERVAL, times - 1)
                     .map(drop)
             }
             Action::Type(text) => {

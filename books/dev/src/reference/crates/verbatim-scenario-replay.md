@@ -98,7 +98,7 @@ the hooked key its `take` names.
 
 - An input method's composition and the Alt keys down at a desktop switch
   are not recorded; the replay's keys take none.
-- A delivered `WinEvent`'s age (`raised_ms_ago`) is not an input of any
+- A delivered `WinEvent`'s age (`raised_ago_us`) is not an input of any
   reducer, and is 0.
 - Remote programs are not replayed.
 - The speech side is not run: its progress comes from the recorded `Spoke`

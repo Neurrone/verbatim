@@ -192,14 +192,14 @@ fn the_paced_input_requests_round_trip() {
             id: 12,
             request: Request::SendKeysPaced {
                 keys: vec!["backspace".to_owned(), "shift+tab".to_owned()],
-                interval_ms: 33,
+                interval_us: 33_000,
             },
         },
         RequestEnvelope {
             id: 13,
             request: Request::TypeTextPaced {
                 text: "echo hello".to_owned(),
-                interval_ms: 150,
+                interval_us: 150_000,
             },
         },
     ];
@@ -259,11 +259,15 @@ fn the_scenario_window_checks_round_trip() {
         },
         RequestEnvelope {
             id: 2,
-            request: Request::WaitForNewWindowsGone { timeout_ms: 15_000 },
+            request: Request::WaitForNewWindowsGone {
+                timeout_us: 15_000_000,
+            },
         },
         RequestEnvelope {
             id: 3,
-            request: Request::CloseAbandonedWindows { timeout_ms: 15_000 },
+            request: Request::CloseAbandonedWindows {
+                timeout_us: 15_000_000,
+            },
         },
     ];
 
@@ -360,22 +364,22 @@ fn a_process_diagnostics_request_round_trips() {
         request: Request::ProcessDiagnostics {
             pid: 14224,
             dump_path: r"C:\stage\launched-14224.dmp".to_owned(),
-            timeout_ms: 60_000,
+            timeout_us: 60_000_000,
         },
     };
     let frame = Frame::Reply {
         to: 15,
         payload: ReplyPayload::ProcessDiagnostics(ProcessDiagnostics {
             state: ProcessState::Running,
-            user_ms: Some(31_250),
-            kernel_ms: None,
+            user_us: Some(31_250_000),
+            kernel_us: None,
             modules: vec![
                 r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe".to_owned(),
                 r"C:\Windows\assembly\NativeImages_v4.0.30319_64\System.Windows.Forms\0f8d\System.Windows.Forms.ni.dll".to_owned(),
             ],
             modules_error: None,
             dump_error: Some("Access is denied.".to_owned()),
-            elapsed_ms: 12_480,
+            elapsed_us: 12_480_000,
         }),
     };
 
@@ -401,15 +405,15 @@ fn a_runner_load_request_round_trips() {
     let request = RequestEnvelope {
         id: 16,
         request: Request::RunnerLoad {
-            interval_ms: 1_000,
-            timeout_ms: 5_000,
+            interval_us: 1_000_000,
+            timeout_us: 5_000_000,
         },
     };
     let dwm = ProcessLoad {
         name: "dwm.exe".to_owned(),
         pid: 1180,
         processor_tenths: 123,
-        processor_ms: 48_200,
+        processor_us: 48_200_000,
         working_set_kb: 91_340,
         threads: 22,
     };
@@ -418,7 +422,7 @@ fn a_runner_load_request_round_trips() {
         payload: ReplyPayload::RunnerLoad(RunnerLoad {
             memory: Err("memory was not read within 5s".to_owned()),
             processor: Ok(ProcessorLoad {
-                interval_ms: 1_003,
+                interval_us: 1_003_000,
                 busy_tenths: 974,
                 processes: 141,
                 top: vec![dwm.clone()],
@@ -429,7 +433,7 @@ fn a_runner_load_request_round_trips() {
                 name: "wuauserv".to_owned(),
                 pid: 4496,
             }]),
-            elapsed_ms: 5_002,
+            elapsed_us: 5_002_000,
         }),
     };
 
@@ -457,7 +461,7 @@ fn a_window_wait_round_trips() {
                 title_contains: "verbatim-e2e-notes".to_owned(),
                 unsaved: Some(false),
             },
-            timeout_ms: 15_000,
+            timeout_us: 15_000_000,
         },
     };
     let frame = Frame::Reply {
@@ -484,4 +488,73 @@ fn a_window_wait_round_trips() {
         .expect("not end of stream");
     assert_eq!(read_request, request);
     assert_eq!(read_frame, frame);
+}
+
+/// Every length of time on the wire is in microseconds, named `_us`, and
+/// a failure message shows one in milliseconds to a tenth.
+#[test]
+fn lengths_of_time_are_sent_in_microseconds() {
+    let diagnostics = serde_json::to_string(&ProcessDiagnostics {
+        state: ProcessState::Running,
+        user_us: Some(31_250_125),
+        kernel_us: Some(1_500),
+        modules: Vec::new(),
+        modules_error: None,
+        dump_error: None,
+        elapsed_us: 12_480_250,
+    })
+    .expect("serializes");
+    for field in [
+        r#""user_us":31250125"#,
+        r#""kernel_us":1500"#,
+        r#""elapsed_us":12480250"#,
+    ] {
+        assert!(diagnostics.contains(field), "{field} in {diagnostics}");
+    }
+    let process = ProcessLoad {
+        name: "dwm.exe".to_owned(),
+        pid: 1180,
+        processor_tenths: 123,
+        processor_us: 48_200_350,
+        working_set_kb: 91_340,
+        threads: 22,
+    };
+    let load = serde_json::to_string(&RunnerLoad {
+        memory: Err("not read".to_owned()),
+        processor: Ok(ProcessorLoad {
+            interval_us: 1_003_250,
+            busy_tenths: 974,
+            processes: 141,
+            top: vec![process.clone()],
+            dwm: vec![process],
+        }),
+        disk: Err("not read".to_owned()),
+        services: Ok(Vec::new()),
+        elapsed_us: 5_002_125,
+    })
+    .expect("serializes");
+    for field in [
+        r#""processor_us":48200350"#,
+        r#""interval_us":1003250"#,
+        r#""elapsed_us":5002125"#,
+    ] {
+        assert!(load.contains(field), "{field} in {load}");
+    }
+    let repeat = serde_json::to_string(&Request::RepeatKey {
+        key: "downArrow".to_owned(),
+        delay_us: 500_000,
+        interval_us: 33_000,
+        repeats: 3,
+    })
+    .expect("serializes");
+    for field in [r#""delay_us":500000"#, r#""interval_us":33000"#] {
+        assert!(repeat.contains(field), "{field} in {repeat}");
+    }
+    assert_eq!(
+        ForegroundOutcome::NotInFront {
+            limit_us: 5_000_050
+        }
+        .describe(),
+        "SetForegroundWindow accepted it, but it was not in front within 5000.1 ms"
+    );
 }

@@ -223,9 +223,9 @@ impl AgentClient {
     }
 }
 
-/// `duration` in whole milliseconds, for the protocol.
-fn millis(duration: Duration) -> u64 {
-    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+/// `duration` in whole microseconds, for the protocol.
+fn micros(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// The error for `frame`, an answer to `request_name` that is not the

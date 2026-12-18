@@ -24,7 +24,7 @@ use crate::Charge;
 use crate::{CallbackCalls, Live, System};
 use verbatim_ia2::event_clock;
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::{Origin, TraceId};
+use verbatim_model::{Origin, Tenths, TraceId};
 use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
 use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::UnopenedElement;
@@ -489,7 +489,7 @@ fn win_event_sink(
         } = callback;
         // How long ago Windows raised it, which only the log shows: delivery
         // to an out-of-context hook waits for this thread's message loop.
-        let raised_ms_ago = event_clock().wrapping_sub(time);
+        let raised_ago = Tenths(u64::from(event_clock().wrapping_sub(time)) * 1_000);
         hearing.event(|trace| {
             let tell = heard(callback, trace);
             log::debug!(
@@ -498,7 +498,7 @@ fn win_event_sink(
                 hwnd = window,
                 id_object = object,
                 id_child = child,
-                raised_ms_ago,
+                raised_ago_ms = %raised_ago,
                 kept = tell.is_some(),
                 "WinEvent received"
             );

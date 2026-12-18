@@ -14,11 +14,11 @@ An executable beside Verbatim's own that records what an application raises, thr
 
 ## The file
 
-JSON Lines, in arrival order. The first line is the header: `format_version` (3), `started_utc`, `windows_build`, `target`. An event line has every field, null when it has no value: `t_us` (microseconds from the start at arrival), `kind`, `in_target`, `pid`, `window`, `runtime_id`, `name`, `control_type`, `class`, `automation_id`, `framework`, `property`, `value`, `is_focus`, and for an MSAA line the raw `event`, `object` and `child`, null on a UI Automation line. A UI Automation line's `kind` is `uia_focus`, `uia_property`, `uia_structure` or `uia_event`, whose `property` holds the event's name; an MSAA line's is `msaa_focus`, `msaa_foreground` and so on for the events the table names, `msaa_other` for the rest. An MSAA line holds local facts only: its name, control type, automation id, framework, runtime id and `is_focus` are null.
+JSON Lines, in arrival order. The first line is the header: `format_version` (4), `started_utc`, `windows_build`, `target`. An event line has every field, null when it has no value: `t_us` (microseconds from the start at arrival), `kind`, `in_target`, `pid`, `window`, `runtime_id`, `name`, `control_type`, `class`, `automation_id`, `framework`, `property`, `value`, `is_focus`, and for an MSAA line the raw `event`, `object` and `child`, null on a UI Automation line. A UI Automation line's `kind` is `uia_focus`, `uia_property`, `uia_structure` or `uia_event`, whose `property` holds the event's name; an MSAA line's is `msaa_focus`, `msaa_foreground` and so on for the events the table names, `msaa_other` for the rest. An MSAA line holds local facts only: its name, control type, automation id, framework, runtime id and `is_focus` are null.
 
 Two other lines:
 
-- `behind` (`t_us`, `source`, `late_ms`): an MSAA event arrived over 100 ms after its Windows timestamp (`source` `msaa`), or a UI Automation focus arrived over 100 ms after its MSAA focus (`source` `uia_focus`).
+- `behind` (`t_us`, `source`, `late_us`): an MSAA event arrived over 100 ms after its Windows timestamp (`source` `msaa`), or a UI Automation focus arrived over 100 ms after its MSAA focus (`source` `uia_focus`).
 - `registered` (`t_us`, `window`): the registration of a window of the target has completed, so a gap before it is visible.
 
 ## How it records

@@ -71,7 +71,7 @@ pub fn type_text(text: &str, first: u64) -> io::Result<u64> {
 /// # Errors
 ///
 /// As [`type_text`], and when the pacing timer cannot be made or waited on.
-pub fn type_text_paced(text: &str, first: u64, interval_ms: u32) -> io::Result<u64> {
+pub fn type_text_paced(text: &str, first: u64, interval: std::time::Duration) -> io::Result<u64> {
     let layout = foreground_layout();
     let scan = |unit| {
         // SAFETY: a plain lookup taking a UTF-16 code unit and a layout
@@ -85,7 +85,7 @@ pub fn type_text_paced(text: &str, first: u64, interval_ms: u32) -> io::Result<u
                 .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?,
         );
     }
-    let mut pacer = crate::pace::Pacer::new(interval_ms)?;
+    let mut pacer = crate::pace::Pacer::new(interval)?;
     for (index, strokes) in characters.iter().enumerate() {
         pacer.wait_for(index)?;
         send(std::slice::from_ref(strokes), first + index as u64, layout)?;

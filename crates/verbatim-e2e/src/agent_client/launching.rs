@@ -8,7 +8,7 @@ use verbatim_agent::protocol::{
     ProcessState, ReplyPayload, Request,
 };
 
-use super::{AgentClient, Launched, millis, unexpected};
+use super::{AgentClient, Launched, micros, unexpected};
 
 impl AgentClient {
     /// Spawns `command` on the agent's machine, inheriting its interactive
@@ -322,8 +322,8 @@ impl AgentClient {
         match self.request_waiting(
             Request::EndLaunch {
                 pid,
-                wait_ms: millis(wait),
-                ended_wait_ms: millis(ended_wait),
+                wait_us: micros(wait),
+                ended_wait_us: micros(ended_wait),
             },
             wait.saturating_add(ended_wait),
         )? {
@@ -353,7 +353,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::EndLaunchedProcess {
                 pid,
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -378,7 +378,7 @@ impl AgentClient {
     pub fn end_launched(&mut self, timeout: Duration) -> io::Result<u32> {
         match self.request_waiting(
             Request::EndLaunched {
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -437,7 +437,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::WaitForExit {
                 pid,
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -467,7 +467,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::WaitForJobEmpty {
                 pid,
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -500,7 +500,7 @@ impl AgentClient {
                 pid,
                 image: image.to_owned(),
                 known: known.to_vec(),
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {

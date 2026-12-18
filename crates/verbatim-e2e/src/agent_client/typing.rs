@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use verbatim_agent::protocol::{Frame, ReplyPayload, Request};
 
-use super::{AgentClient, unexpected};
+use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
     /// Injects real OS key strokes on the agent's machine, each a plus-joined
@@ -98,19 +98,19 @@ impl AgentClient {
     }
 
     /// Injects `keys` as [`AgentClient::send_keys`] does, one stroke every
-    /// `interval_ms` (`Request::SendKeysPaced`), for a measurement
+    /// `interval` (`Request::SendKeysPaced`), for a measurement
     /// workload's rate of key presses. Returns the last stroke's number.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, including when a key name is
     /// unknown, in which case nothing was sent.
-    pub fn send_keys_paced(&mut self, keys: &[String], interval_ms: u32) -> io::Result<u64> {
-        let wait = Duration::from_millis(u64::from(interval_ms) * keys.len() as u64);
+    pub fn send_keys_paced(&mut self, keys: &[String], interval: Duration) -> io::Result<u64> {
+        let wait = interval.saturating_mul(u32::try_from(keys.len()).unwrap_or(u32::MAX));
         match self.request_waiting(
             Request::SendKeysPaced {
                 keys: keys.to_vec(),
-                interval_ms,
+                interval_us: micros(interval),
             },
             wait,
         )? {
@@ -125,8 +125,8 @@ impl AgentClient {
     }
 
     /// Holds `key` down with auto-repeat (`Request::RepeatKey`): its press,
-    /// `repeats` more presses, the first `delay_ms` after it and then
-    /// `interval_ms` apart, and its release `interval_ms` after the last.
+    /// `repeats` more presses, the first `delay` after it and then
+    /// `interval` apart, and its release `interval` after the last.
     /// Returns the release's number.
     ///
     /// # Errors
@@ -136,16 +136,16 @@ impl AgentClient {
     pub fn repeat_key(
         &mut self,
         key: &str,
-        delay_ms: u32,
-        interval_ms: u32,
+        delay: Duration,
+        interval: Duration,
         repeats: u32,
     ) -> io::Result<u64> {
-        let wait = Duration::from_millis(u64::from(delay_ms + interval_ms * repeats));
+        let wait = delay.saturating_add(interval.saturating_mul(repeats));
         match self.request_waiting(
             Request::RepeatKey {
                 key: key.to_owned(),
-                delay_ms,
-                interval_ms,
+                delay_us: micros(delay),
+                interval_us: micros(interval),
                 repeats,
             },
             wait,
@@ -161,19 +161,19 @@ impl AgentClient {
     }
 
     /// Types `text` as [`AgentClient::type_text`] does, one character
-    /// every `interval_ms` (`Request::TypeTextPaced`), for a measurement
+    /// every `interval` (`Request::TypeTextPaced`), for a measurement
     /// workload's typing rate. Returns the last character's number.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, including when a character
     /// cannot be typed in that layout, in which case nothing was typed.
-    pub fn type_text_paced(&mut self, text: &str, interval_ms: u32) -> io::Result<u64> {
-        let wait = Duration::from_millis(u64::from(interval_ms) * text.chars().count() as u64);
+    pub fn type_text_paced(&mut self, text: &str, interval: Duration) -> io::Result<u64> {
+        let wait = interval.saturating_mul(u32::try_from(text.chars().count()).unwrap_or(u32::MAX));
         match self.request_waiting(
             Request::TypeTextPaced {
                 text: text.to_owned(),
-                interval_ms,
+                interval_us: micros(interval),
             },
             wait,
         )? {

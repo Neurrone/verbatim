@@ -110,7 +110,7 @@ pub use window::{
 /// to answer UI Automation before it is brought forward; version 36 added
 /// [`Request::RunnerLoad`](request::Request::RunnerLoad), so a failure records the machine's load, and
 /// a time limit to [`Request::ProcessDiagnostics`](request::Request::ProcessDiagnostics), with how long its
-/// reading took in [`ProcessDiagnostics::elapsed_ms`]; version 37 added
+/// reading took in [`ProcessDiagnostics::elapsed_us`]; version 37 added
 /// [`RunnerLoad::services`], so a busy `svchost.exe` is named by the
 /// services it runs; version 38 added [`Request::CaretOffset`](request::Request::CaretOffset) and
 /// [`Request::FocusNamed`](request::Request::FocusNamed), on which a scenario file's steps end; version 39
@@ -126,14 +126,15 @@ pub use window::{
 /// (`docs/design/recording.md`, section 7.5); version 44 replaced
 /// `WindowCondition::Absent` with [`WindowCondition::NoneTitledExactly`], so
 /// a Notepad tab that gained the `*` of unsaved changes is seen to have
-/// changed. A test run
+/// changed; version 45 gave every length of time in microseconds, so
+/// the harness keeps one time format. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 44;
+pub const AGENT_PROTOCOL_VERSION: u32 = 45;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
-/// ([`Request::MinimizeAll`](request::Request::MinimizeAll)), in milliseconds.
-pub const TASKBAR_LIMIT_MS: u32 = 5_000;
+/// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).
+pub const TASKBAR_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The longest [`Request::MinimizeAll`](request::Request::MinimizeAll) with `timeout` can take on the
 /// agent's side: the taskbar's command, then the wait for every window to
@@ -142,8 +143,7 @@ pub const TASKBAR_LIMIT_MS: u32 = 5_000;
 /// it, so the reply always arrives.
 #[must_use]
 pub fn minimize_all_limit(timeout: std::time::Duration) -> std::time::Duration {
-    std::time::Duration::from_millis(u64::from(TASKBAR_LIMIT_MS))
-        .saturating_add(timeout.saturating_mul(2))
+    TASKBAR_LIMIT.saturating_add(timeout.saturating_mul(2))
 }
 
 /// The command of a [`Request::LaunchProcess`](request::Request::LaunchProcess) that names the agent's own

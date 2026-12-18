@@ -98,8 +98,11 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   runs of five once it ran after Verbatim's menu, whose injected Control
   tap (`crates/verbatim-gui/src/foreground.rs`) takes the right.
 - Every `SetForeground` logs a "bring forward steps" line at info, with
-  the window's title and when each step finished, so a slow switch can be
-  explained. A switch takes about 150 to 300 ms and has taken 1.4 s, so a
+  the window's title and when each step finished since the call began
+  (`minimize_requested_ms`, `minimized_ms`, `restored_ms`,
+  `set_foreground_ms`, and `total_ms` for the whole call), in milliseconds
+  to a tenth; a step the call did not take is left out of the line. So a
+  slow switch can be explained. A switch takes about 150 to 300 ms and has taken 1.4 s, so a
   scenario that switches while speech plays allows that long.
 - The harness never injects a key to take the foreground, and nobody
   taps keys by hand or from a script to fix a run, because a window that

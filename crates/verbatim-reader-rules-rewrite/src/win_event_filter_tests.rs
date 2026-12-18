@@ -15,7 +15,7 @@ fn delivered(kind: WinEventKind, event: u32) -> WinEvent {
         id_child: CHILDID_SELF,
         thread: 7,
         time: 0,
-        raised_ms_ago: 0,
+        raised_ago_us: 0,
     }
 }
 

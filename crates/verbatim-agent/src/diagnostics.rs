@@ -81,7 +81,7 @@ pub fn diagnostics_within(
 pub fn diagnostics(pid: u32, dump_path: &str) -> ProcessDiagnostics {
     let started = Instant::now();
     let state = process::status(pid).unwrap_or(ProcessState::Exited { exit_code: None });
-    let (user_ms, kernel_ms) = processor_time(pid).unzip();
+    let (user_us, kernel_us) = processor_time(pid).unzip();
     let (modules, modules_error) = match modules(pid) {
         Ok(modules) => (modules, None),
         Err(error) => (Vec::new(), Some(error)),
@@ -89,17 +89,17 @@ pub fn diagnostics(pid: u32, dump_path: &str) -> ProcessDiagnostics {
     let dump_error = write_dump(pid, dump_path).err();
     ProcessDiagnostics {
         state,
-        user_ms,
-        kernel_ms,
+        user_us,
+        kernel_us,
         modules,
         modules_error,
         dump_error,
-        elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        elapsed_us: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
     }
 }
 
 /// The processor time `pid` has spent in user and in kernel mode, in
-/// milliseconds; `None` when it cannot be opened or read.
+/// microseconds; `None` when it cannot be opened or read.
 fn processor_time(pid: u32) -> Option<(u64, u64)> {
     // SAFETY: opens the process for querying; closed below.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
@@ -122,10 +122,10 @@ fn processor_time(pid: u32) -> Option<(u64, u64)> {
     let _ = unsafe { CloseHandle(handle) };
     read.ok()?;
     // Filetime ticks are 100 nanoseconds.
-    let milliseconds = |time: FILETIME| {
-        ((u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)) / 10_000
+    let microseconds = |time: FILETIME| {
+        ((u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)) / 10
     };
-    Some((milliseconds(user), milliseconds(kernel)))
+    Some((microseconds(user), microseconds(kernel)))
 }
 
 /// The full path of each module `pid` has loaded, in load order.
@@ -307,8 +307,8 @@ mod tests {
             .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
         assert_eq!(began, crate::protocol::EventOutcome::Signalled);
         assert_eq!(read.state, ProcessState::Running);
-        assert!(read.user_ms.is_some(), "user time read");
-        assert!(read.kernel_ms.is_some(), "kernel time read");
+        assert!(read.user_us.is_some(), "user time read");
+        assert!(read.kernel_us.is_some(), "kernel time read");
         assert_eq!(
             read.modules
                 .first()

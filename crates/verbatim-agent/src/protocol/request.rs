@@ -103,17 +103,17 @@ pub enum Request {
     /// with everything each one started (its job object), and reports how
     /// many were running: the pre-launch sweep a test runs, so a process an
     /// aborted earlier run left behind is ended by its own handle, never by
-    /// its image name. Waits up to `timeout_ms` for every process of the
+    /// its image name. Waits up to `timeout_us` for every process of the
     /// jobs it ended to have exited, so the files they held are free once
     /// it answers. Answered by [`ReplyPayload::EndedLaunched`](super::reply::ReplyPayload::EndedLaunched), or by
     /// [`Frame::Error`](super::reply::Frame::Error) naming the processes still running.
     EndLaunched {
-        /// How long to wait for the ended processes, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait for the ended processes, in microseconds.
+        timeout_us: u64,
     },
-    /// Ends a launch at cleanup: waits up to `wait_ms` for process `pid`,
+    /// Ends a launch at cleanup: waits up to `wait_us` for process `pid`,
     /// which this agent launched, to exit, and if it still runs, terminates
-    /// its job and waits up to `ended_wait_ms` for it to go, all through
+    /// its job and waits up to `ended_wait_us` for it to go, all through
     /// the handles the agent kept from its launch, never by opening `pid`
     /// afresh, so a reused pid is never ended. A pid with no launch entry
     /// is reported exited: an entry is kept until five minutes after its
@@ -122,12 +122,12 @@ pub enum Request {
         /// The OS process id, as returned by a prior
         /// [`ReplyPayload::Launched`](super::reply::ReplyPayload::Launched).
         pid: u32,
-        /// How long to wait for it to exit by itself, in milliseconds.
-        wait_ms: u64,
-        /// How long to wait for it to go once ended, in milliseconds.
-        ended_wait_ms: u64,
+        /// How long to wait for it to exit by itself, in microseconds.
+        wait_us: u64,
+        /// How long to wait for it to go once ended, in microseconds.
+        ended_wait_us: u64,
     },
-    /// Ends process `pid` alone, and waits up to `timeout_ms` for it to go,
+    /// Ends process `pid` alone, and waits up to `timeout_us` for it to go,
     /// only when it is in the job of a program the agent launched: a
     /// process the run started, such as the owner of a window a scenario
     /// left open. Any other process is left running. Answered by
@@ -135,8 +135,8 @@ pub enum Request {
     EndLaunchedProcess {
         /// The OS process id.
         pid: u32,
-        /// How long to wait for it to go once ended, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait for it to go once ended, in microseconds.
+        timeout_us: u64,
     },
     /// Lists the processes whose parent is `pid`, such as the synthesizer
     /// host a Verbatim started, so a test can act on one process of its own
@@ -161,7 +161,7 @@ pub enum Request {
     },
     /// Sends `window` the message UI Automation asks a window whether it
     /// has a provider with, `WM_GETOBJECT` for `UiaRootObjectId`, and
-    /// waits up to `timeout_ms` for the window's thread to answer it: the
+    /// waits up to `timeout_us` for the window's thread to answer it: the
     /// evidence that a window still starting answers UI Automation, before
     /// a test brings it forward for a screen reader to read. Nothing is
     /// done with the answer but report it; it holds no reference. Answered
@@ -169,29 +169,29 @@ pub enum Request {
     WaitForUiaAnswer {
         /// The window's handle, as [`WindowInfo::window`](super::window::WindowInfo::window) reports it.
         window: u64,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
-    /// Waits up to `timeout_ms` for `condition` to hold, checking it again
+    /// Waits up to `timeout_us` for `condition` to hold, checking it again
     /// each time Windows reports a top-level window shown, hidden, created,
     /// destroyed, renamed, cloaked, or brought to the foreground: evidence,
     /// never a poll. Answered by [`ReplyPayload::WindowState`](super::reply::ReplyPayload::WindowState).
     WaitForWindow {
         /// What to wait for.
         condition: WindowCondition,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// Minimizes every window as the taskbar's Show Desktop command does,
     /// the state every end-to-end scenario starts from, waits up to
-    /// `timeout_ms` for every window that can be minimized to be, then
+    /// `timeout_us` for every window that can be minimized to be, then
     /// gives the desktop the foreground and waits, again up to
-    /// `timeout_ms`, for it to hold it; the taskbar's command is given
-    /// [`TASKBAR_LIMIT_MS`](super::TASKBAR_LIMIT_MS) first ([`minimize_all_limit`](super::minimize_all_limit)). Answered by
+    /// `timeout_us`, for it to hold it; the taskbar's command is given
+    /// [`TASKBAR_LIMIT`](super::TASKBAR_LIMIT) first ([`minimize_all_limit`](super::minimize_all_limit)). Answered by
     /// [`ReplyPayload::Minimized`](super::reply::ReplyPayload::Minimized).
     MinimizeAll {
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// Reports the focused object as MSAA sees it, read independently of
     /// any screen reader: state a test fixes its expectation from, such as
@@ -242,16 +242,16 @@ pub enum Request {
     /// command does: the time without seconds and the date in the long
     /// format, each in the user's own locale formats (`GetTimeFormatEx`
     /// with `TIME_NOSECONDS` and `GetDateFormatEx` with `DATE_LONGDATE`).
-    /// When the next minute is due within `turn_within_ms`, it first waits
+    /// When the next minute is due within `turn_within_us`, it first waits
     /// for the minute to turn, on a waitable timer set for that minute, so
     /// a test that acts at once reads the same minute. Answered by
     /// [`ReplyPayload::LocalClock`](super::reply::ReplyPayload::LocalClock).
     LocalClock {
         /// How close to the next minute a read waits for it to turn, in
-        /// milliseconds.
-        turn_within_ms: u64,
+        /// microseconds.
+        turn_within_us: u64,
     },
-    /// Waits up to `timeout_ms`, on the job's own messages, for a process
+    /// Waits up to `timeout_us`, on the job's own messages, for a process
     /// whose image is `image` (such as `verbatim-listener.exe`) and whose
     /// id is not in `known` to have joined the job of the process `pid` the
     /// agent launched and still be running: how a test knows one of
@@ -264,8 +264,8 @@ pub enum Request {
         image: String,
         /// The processes of that image already known, which do not count.
         known: Vec<u32>,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// Reports the screen position of the character on line `line`, at
     /// `column`, both counted from zero, of the focused Win32 edit control
@@ -295,12 +295,12 @@ pub enum Request {
     /// switcher is open, through UI Automation: each item's name, its grid
     /// row and column and its position in the list, once UI Automation's
     /// focus events show the keyboard focus on an item of the list, waited
-    /// for up to `timeout_ms`. Answered by [`ReplyPayload::SwitcherItems`](super::reply::ReplyPayload::SwitcherItems).
+    /// for up to `timeout_us`. Answered by [`ReplyPayload::SwitcherItems`](super::reply::ReplyPayload::SwitcherItems).
     SwitcherItems {
         /// How long to wait for an item of the list to have the focus.
-        timeout_ms: u64,
+        timeout_us: u64,
     },
-    /// Waits up to `timeout_ms` for the last line the focused UI Automation
+    /// Waits up to `timeout_us` for the last line the focused UI Automation
     /// element shows (the last line of its text pattern's visible ranges
     /// with anything but white space on it, its trailing white space
     /// removed) to be `line`, reading it now and again at each of the
@@ -311,30 +311,30 @@ pub enum Request {
     WaitForLastShownLine {
         /// The line waited for.
         line: String,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
-    /// Waits up to `timeout_ms` for the caret's offset in the focused
+    /// Waits up to `timeout_us` for the caret's offset in the focused
     /// element's text, in characters from 0, a line's end as one, to be
     /// `want`. Answered by [`ReplyPayload::CaretOffset`](super::reply::ReplyPayload::CaretOffset).
     CaretOffset {
         /// The offset waited for.
         want: u32,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
-    /// Waits up to `timeout_ms` for the element with the focus to be named
+    /// Waits up to `timeout_us` for the element with the focus to be named
     /// `name`. Answered by [`ReplyPayload::FocusNamed`](super::reply::ReplyPayload::FocusNamed).
     FocusNamed {
         /// The name waited for.
         name: String,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// Closes, through each tab's own close button, every tab of the Notepad
     /// window `window` that has no file, no unsaved change and no text, as
     /// UI Automation reads them, while the window is still owned by `pid`
-    /// and of class `class`, waiting up to `timeout_ms` for each to go.
+    /// and of class `class`, waiting up to `timeout_us` for each to go.
     /// Answered by [`ReplyPayload::TabsClosed`](super::reply::ReplyPayload::TabsClosed).
     CloseEmptyUntitledTabs {
         /// The window's handle ([`WindowInfo::window`](super::window::WindowInfo::window)).
@@ -343,8 +343,8 @@ pub enum Request {
         pid: u32,
         /// Its class name when it was found.
         class: String,
-        /// How long to wait for each tab to go, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait for each tab to go, in microseconds.
+        timeout_us: u64,
     },
     /// Lists the processes that have exited in the job of the process `pid`
     /// the agent launched (every process it started, and they started), in
@@ -354,7 +354,7 @@ pub enum Request {
         /// The launched process's OS pid.
         pid: u32,
     },
-    /// Waits up to `timeout_ms` for every process in the job of the process
+    /// Waits up to `timeout_us` for every process in the job of the process
     /// `pid` the agent launched to have exited, on the job's own messages,
     /// and lists every exit in the job in the order they happened: how a
     /// test checks that Verbatim left none of its processes behind, and how
@@ -363,8 +363,8 @@ pub enum Request {
     WaitForJobEmpty {
         /// The launched process's OS pid.
         pid: u32,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// Reports, and forgets, every Windows Terminal window shown since the
     /// last such request by a process outside the jobs of every process the
@@ -373,23 +373,23 @@ pub enum Request {
     /// Terminal. The first request starts the watch and reports nothing.
     /// Answered by [`ReplyPayload::TerminalWindows`](super::reply::ReplyPayload::TerminalWindows).
     TakeForeignTerminalWindows,
-    /// Waits up to `timeout_ms` for process `pid` to exit, on its process
+    /// Waits up to `timeout_us` for process `pid` to exit, on its process
     /// handle. Answered by [`ReplyPayload::ProcessStatus`]: still running
     /// when the wait ran out.
     WaitForExit {
         /// The OS process id.
         pid: u32,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
-    /// Waits up to `timeout_ms` for a file to exist, checking again each
+    /// Waits up to `timeout_us` for a file to exist, checking again each
     /// time Windows reports a change in its folder. Answered by
     /// [`ReplyPayload::FileExists`](super::reply::ReplyPayload::FileExists).
     WaitForFile {
         /// Path to the file, agent-local.
         path: String,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// Creates a named, manual-reset event, not yet set, which a process
     /// the agent launches later can open by name and set when it has
@@ -400,7 +400,7 @@ pub enum Request {
         /// The event's name, such as `Local\verbatim-e2e-ready-1`.
         name: String,
     },
-    /// Waits up to `timeout_ms` for the event [`Request::CreateEvent`]
+    /// Waits up to `timeout_us` for the event [`Request::CreateEvent`]
     /// made to be set, or for process `pid` to exit first, and then
     /// forgets the event. Answered by [`ReplyPayload::EventWait`](super::reply::ReplyPayload::EventWait).
     WaitForEvent {
@@ -408,8 +408,8 @@ pub enum Request {
         name: String,
         /// The process expected to set it.
         pid: u32,
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// Reports the foreground window and the visible top-level windows, so
     /// a test can check the state it starts from and say what held the
@@ -432,17 +432,17 @@ pub enum Request {
     },
     /// Sends a close request to every visible top-level window whose title
     /// contains `title_contains`, cloaked ones aside, and waits up to
-    /// `timeout_ms` for them to go. Answered by
+    /// `timeout_us` for them to go. Answered by
     /// [`ReplyPayload::WindowsClosed`](super::reply::ReplyPayload::WindowsClosed).
     CloseWindows {
         /// Text the windows' titles contain.
         title_contains: String,
-        /// How long to wait for them to close, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait for them to close, in microseconds.
+        timeout_us: u64,
     },
     /// Sends a close request to every shown top-level window (visible,
     /// titled, and not cloaked, owned ones included) of process `pid`, and
-    /// waits up to `timeout_ms` for them to go, whatever their titles.
+    /// waits up to `timeout_us` for them to go, whatever their titles.
     /// Refused unless `pid` is in the job of a program the agent launched,
     /// so a process shared with windows that are not the scenario's, such
     /// as File Explorer's, is never closed this way. Answered by
@@ -450,39 +450,39 @@ pub enum Request {
     CloseProcessWindows {
         /// The process whose windows are closed.
         pid: u32,
-        /// How long to wait for them to close, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait for them to close, in microseconds.
+        timeout_us: u64,
     },
     /// Records what a launched process is doing when its window did not
     /// appear in time: its processor time, the modules it has loaded, and
     /// a minidump with its threads' information written to `dump_path`.
     /// Answered by [`ReplyPayload::ProcessDiagnostics`](super::reply::ReplyPayload::ProcessDiagnostics), or by
-    /// [`Frame::Error`](super::reply::Frame::Error) when they are not read within `timeout_ms`.
+    /// [`Frame::Error`](super::reply::Frame::Error) when they are not read within `timeout_us`.
     ProcessDiagnostics {
         /// The process.
         pid: u32,
         /// Where to write the minidump, agent-local.
         dump_path: String,
-        /// How long the reading may take, in milliseconds.
-        timeout_ms: u64,
+        /// How long the reading may take, in microseconds.
+        timeout_us: u64,
     },
     /// Records the machine's load: its processor and memory use, its
     /// disks' queue, and the processes that spent the most processor time
-    /// over `interval_ms`, with every Desktop Window Manager process
+    /// over `interval_us`, with every Desktop Window Manager process
     /// (`dwm.exe`). Read with no window or UI call, so a frozen desktop
-    /// cannot hold it up; each part not read within `timeout_ms` says so.
+    /// cannot hold it up; each part not read within `timeout_us` says so.
     /// Answered by [`ReplyPayload::RunnerLoad`](super::reply::ReplyPayload::RunnerLoad).
     RunnerLoad {
         /// How long the processor and disk figures are sampled over, in
-        /// milliseconds.
-        interval_ms: u64,
-        /// How long the whole reading may take, in milliseconds.
-        timeout_ms: u64,
+        /// microseconds.
+        interval_us: u64,
+        /// How long the whole reading may take, in microseconds.
+        timeout_us: u64,
     },
     /// Sends a close request to one window by its handle, while it is still
     /// shown and still owned by process `pid` with class `class`, so a handle
     /// Windows has given another window since is left alone, and waits up to
-    /// `timeout_ms` for it to go, whatever its title has become. Refused
+    /// `timeout_us` for it to go, whatever its title has become. Refused
     /// when the window is in this connection's baseline
     /// ([`Request::RecordWindows`]), or this connection recorded none: a
     /// window open before the scenario started is never the scenario's,
@@ -496,8 +496,8 @@ pub enum Request {
         pid: u32,
         /// Its class name when it was found.
         class: String,
-        /// How long to wait for it to close, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait for it to close, in microseconds.
+        timeout_us: u64,
     },
     /// Records every top-level window there is, shown, hidden, or cloaked,
     /// each by its handle, process, and class, as the baseline of the
@@ -509,7 +509,7 @@ pub enum Request {
     /// not yet closed. Answered by [`ReplyPayload::WindowsRecorded`](super::reply::ReplyPayload::WindowsRecorded).
     RecordWindows,
     /// At a scenario's cleanup, after its own closing steps: waits up to
-    /// `timeout_ms`, on window events, for every shown top-level window
+    /// `timeout_us`, on window events, for every shown top-level window
     /// (visible, titled, and not cloaked, owned ones included, as for
     /// [`Request::CloseWindows`]) that is not in this connection's baseline
     /// to be gone, and reports those still shown, closing none. The
@@ -518,22 +518,22 @@ pub enum Request {
     /// scenario left. Refused when this connection recorded no baseline.
     /// Answered by [`ReplyPayload::NewWindows`](super::reply::ReplyPayload::NewWindows).
     WaitForNewWindowsGone {
-        /// How long to wait, in milliseconds.
-        timeout_ms: u64,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
     },
     /// At a scenario's start: closes, by handle, the windows an abandoned
     /// scenario left, one whose connection ended while its baseline was
     /// still held, because its test process was killed before its cleanup
     /// or its cleanup found windows open. Those are the shown windows that
     /// were not in its baseline when its connection ended, and only those
-    /// still shown are closed. Waits up to `timeout_ms` for a scenario
+    /// still shown are closed. Waits up to `timeout_us` for a scenario
     /// still watched on another connection to end, and then up to
-    /// `timeout_ms` for the windows to go. Answered by
+    /// `timeout_us` for the windows to go. Answered by
     /// [`ReplyPayload::AbandonedWindows`](super::reply::ReplyPayload::AbandonedWindows); empty when no scenario was
     /// abandoned.
     CloseAbandonedWindows {
-        /// How long each wait may take, in milliseconds.
-        timeout_ms: u64,
+        /// How long each wait may take, in microseconds.
+        timeout_us: u64,
     },
     /// Writes a small file, creating or replacing it and any missing parent
     /// directories: a test's own document for an application to open, or a
@@ -637,7 +637,7 @@ pub enum Request {
         text: String,
     },
     /// As [`Request::SendKeys`], but each stroke is injected on its own,
-    /// `interval_ms` after the one before it, timed by a high-resolution
+    /// `interval_us` after the one before it, timed by a high-resolution
     /// waitable timer: a measurement workload's rate of key presses, such
     /// as auto-repeat's, not a wait for evidence. Every name is validated
     /// before any key is sent. Answered by [`ReplyPayload::KeysSent`](super::reply::ReplyPayload::KeysSent) once
@@ -646,13 +646,13 @@ pub enum Request {
         /// Key strokes in order, each a plus-joined combination such as
         /// `shift+tab`.
         keys: Vec<String>,
-        /// Milliseconds from one stroke to the next.
-        interval_ms: u32,
+        /// Microseconds from one stroke to the next.
+        interval_us: u64,
     },
     /// Holds one key down as a keyboard's auto-repeat does: its press, then
     /// `repeats` more presses with no release between them, the first
-    /// `delay_ms` after the press and each later one `interval_ms` after the
-    /// one before, then its release `interval_ms` after the last, each
+    /// `delay_us` after the press and each later one `interval_us` after the
+    /// one before, then its release `interval_us` after the last, each
     /// numbered for the harness like a key stroke and paced as
     /// [`Request::SendKeysPaced`] paces its strokes. Answered by
     /// [`ReplyPayload::KeysSent`](super::reply::ReplyPayload::KeysSent), with the release's number, once the
@@ -660,23 +660,23 @@ pub enum Request {
     RepeatKey {
         /// The key's name, one key, in the `SendKeys` vocabulary.
         key: String,
-        /// Milliseconds from the press to the first repeat.
-        delay_ms: u32,
-        /// Milliseconds from one repeat to the next, and from the last to
+        /// Microseconds from the press to the first repeat.
+        delay_us: u64,
+        /// Microseconds from one repeat to the next, and from the last to
         /// the release.
-        interval_ms: u32,
+        interval_us: u64,
         /// How many presses follow the first before the release.
         repeats: u32,
     },
-    /// As [`Request::TypeText`], each character typed `interval_ms` after
+    /// As [`Request::TypeText`], each character typed `interval_us` after
     /// the one before it, as [`Request::SendKeysPaced`] paces its strokes.
     /// Every character is checked before any is typed. Answered by
     /// [`ReplyPayload::TextTyped`](super::reply::ReplyPayload::TextTyped) once the last character is typed.
     TypeTextPaced {
         /// The text to type.
         text: String,
-        /// Milliseconds from one character to the next.
-        interval_ms: u32,
+        /// Microseconds from one character to the next.
+        interval_us: u64,
     },
     /// Asks the agent to stop speaking this protocol on this connection and
     /// instead relay raw bytes to and from Verbatim's control-plane named

@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use verbatim_model::Tenths;
 use verbatim_recording::account::{Join, Skipped};
 use verbatim_recording::load::Entry;
 
@@ -121,10 +122,7 @@ pub fn join(folder: &Path) -> Join {
             // before `ready`; a sound that starts earlier cannot be placed.
             Ok(found) if found.start < start => skipped.push(Skipped {
                 entry: name.to_owned(),
-                why: format!(
-                    "it starts at {} µs, before the video's {start}",
-                    found.start
-                ),
+                why: starts_before(found.start, start),
             }),
             Ok(found) => sounds.push(found),
             Err(why) => skipped.push(Skipped {
@@ -172,6 +170,16 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
             "ffmpeg's join exited with {status}; video-join.log holds why"
         ))
     }
+}
+
+/// Why a sound that starts at `start` on the shared clock, before the
+/// video's `video_start`, is skipped.
+fn starts_before(start: u64, video_start: u64) -> String {
+    format!(
+        "it starts at {} ms, before the video's start at {} ms",
+        Tenths(start),
+        Tenths(video_start)
+    )
 }
 
 /// ffmpeg's arguments for the join of the video `capture`, which started
@@ -235,6 +243,16 @@ fn join_arguments(
 
 #[cfg(test)]
 mod tests {
+    /// A sound skipped for starting before the video says both starts in
+    /// milliseconds to a tenth.
+    #[test]
+    fn a_sound_before_the_video_says_both_starts_in_milliseconds() {
+        assert_eq!(
+            super::starts_before(1_204_049, 1_250_350),
+            "it starts at 1204.0 ms, before the video's start at 1250.4 ms"
+        );
+    }
+
     /// The join's arguments: the video alone with no sound, one sound
     /// delayed to its start and mapped, and several mixed after their delays.
     #[test]

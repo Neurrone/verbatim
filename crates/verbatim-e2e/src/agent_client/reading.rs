@@ -9,7 +9,7 @@ use verbatim_agent::protocol::{
     SwitcherItem, WaitChain,
 };
 
-use super::{AgentClient, millis, unexpected};
+use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
     /// The focused element as UI Automation reports it to the agent, read
@@ -140,7 +140,7 @@ impl AgentClient {
     pub fn local_clock(&mut self, turn_within: Duration) -> io::Result<(String, String)> {
         match self.request_waiting(
             Request::LocalClock {
-                turn_within_ms: millis(turn_within),
+                turn_within_us: micros(turn_within),
             },
             turn_within,
         )? {
@@ -201,7 +201,7 @@ impl AgentClient {
     pub fn switcher_items(&mut self, timeout: Duration) -> io::Result<Vec<SwitcherItem>> {
         match self.request_waiting(
             Request::SwitcherItems {
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -230,7 +230,7 @@ impl AgentClient {
         match self.request_waiting(
             Request::WaitForLastShownLine {
                 line: line.to_owned(),
-                timeout_ms: millis(timeout),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -254,7 +254,7 @@ impl AgentClient {
     pub fn caret_offset(&mut self, want: u32, timeout: Duration) -> io::Result<u32> {
         let request = Request::CaretOffset {
             want,
-            timeout_ms: millis(timeout),
+            timeout_us: micros(timeout),
         };
         match self.request_waiting(request, timeout)? {
             Frame::Reply {
@@ -276,7 +276,7 @@ impl AgentClient {
     pub fn focus_named(&mut self, name: &str, timeout: Duration) -> io::Result<String> {
         let request = Request::FocusNamed {
             name: name.to_owned(),
-            timeout_ms: millis(timeout),
+            timeout_us: micros(timeout),
         };
         match self.request_waiting(request, timeout)? {
             Frame::Reply {
@@ -325,7 +325,7 @@ impl AgentClient {
             Request::ProcessDiagnostics {
                 pid,
                 dump_path: dump_path.to_owned(),
-                timeout_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {
@@ -347,12 +347,10 @@ impl AgentClient {
     ///
     /// Returns an error if the request fails.
     pub fn runner_load(&mut self, interval: Duration, timeout: Duration) -> io::Result<RunnerLoad> {
-        let milliseconds =
-            |duration: Duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
         match self.request_waiting(
             Request::RunnerLoad {
-                interval_ms: milliseconds(interval),
-                timeout_ms: milliseconds(timeout),
+                interval_us: micros(interval),
+                timeout_us: micros(timeout),
             },
             timeout,
         )? {

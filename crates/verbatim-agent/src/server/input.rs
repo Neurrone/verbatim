@@ -2,6 +2,7 @@
 
 use std::io;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use verbatim_input::keys::KeyName;
 
@@ -85,13 +86,13 @@ pub(super) fn type_text(id: u64, text: &str) -> Frame {
 
 /// Answers [`Request::SendKeysPaced`]: every name is parsed first, then
 /// each stroke is injected on its own, numbered as [`send_keys`] numbers
-/// it, paced by [`crate::pace::Pacer`].
-pub(super) fn send_keys_paced(id: u64, keys: &[String], interval_ms: u32) -> Frame {
+/// it, paced by [`crate::pace::Pacer`] `interval_us` apart.
+pub(super) fn send_keys_paced(id: u64, keys: &[String], interval_us: u64) -> Frame {
     let sent = verbatim_control::send_keys::parse_all(keys)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
         .and_then(|combos| {
             let first = NEXT_INPUT.fetch_add(combos.len() as u64, Ordering::Relaxed);
-            let mut pacer = crate::pace::Pacer::new(interval_ms)?;
+            let mut pacer = crate::pace::Pacer::new(Duration::from_micros(interval_us))?;
             let mut last = first.saturating_sub(1);
             for (index, combo) in combos.iter().enumerate() {
                 pacer.wait_for(index)?;
@@ -112,29 +113,28 @@ pub(super) fn send_keys_paced(id: u64, keys: &[String], interval_ms: u32) -> Fra
 }
 
 /// Answers [`Request::RepeatKey`]: the key's press, `repeats` more presses
-/// `delay` then `interval` apart, and its release `interval` after the
-/// last, each numbered, paced by [`crate::pace::Pacer`] in milliseconds
-/// from the press. The connection holds the key until its release is sent,
+/// `delay_us` then `interval_us` apart, and its release `interval_us` after the
+/// last, each numbered, paced by [`crate::pace::Pacer`] from the press. The connection holds the key until its release is sent,
 /// so a failure part-way releases it as the connection ends.
 pub(super) fn repeat_key(
     held: &mut Vec<(String, KeyName)>,
     id: u64,
     name: &str,
-    (delay, interval): (u32, u32),
+    (delay_us, interval_us): (u64, u64),
     repeats: u32,
 ) -> Frame {
     let sent = verbatim_control::send_keys::parse_key(name)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
         .and_then(|key| {
             let first = NEXT_INPUT.fetch_add(u64::from(repeats) + 2, Ordering::Relaxed);
-            let mut pacer = crate::pace::Pacer::new(1)?;
+            let mut pacer = crate::pace::Pacer::new(Duration::from_micros(1))?;
             let due = |index: u32| -> usize {
-                let ms = if index == 0 {
+                let after = if index == 0 {
                     0
                 } else {
-                    delay + (index - 1) * interval
+                    delay_us.saturating_add(interval_us.saturating_mul(u64::from(index - 1)))
                 };
-                usize::try_from(ms).unwrap_or(usize::MAX)
+                usize::try_from(after).unwrap_or(usize::MAX)
             };
             held.push((name.to_owned(), key));
             for index in 0..=repeats {
@@ -162,10 +162,10 @@ pub(super) fn repeat_key(
 
 /// Answers [`Request::TypeTextPaced`]: every character is checked first,
 /// then each is typed on its own, numbered as [`type_text`] numbers it,
-/// paced by [`crate::pace::Pacer`].
-pub(super) fn type_text_paced(id: u64, text: &str, interval_ms: u32) -> Frame {
+/// paced by [`crate::pace::Pacer`] `interval_us` apart.
+pub(super) fn type_text_paced(id: u64, text: &str, interval_us: u64) -> Frame {
     let first = NEXT_INPUT.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
-    match typing::type_text_paced(text, first, interval_ms) {
+    match typing::type_text_paced(text, first, Duration::from_micros(interval_us)) {
         Ok(input) => Frame::Reply {
             to: id,
             payload: ReplyPayload::TextTyped { input },

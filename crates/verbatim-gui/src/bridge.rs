@@ -677,13 +677,13 @@ pub(crate) mod ffi {
         /// lives, the settings dialog and Exit are refused, as NVDA
         /// refuses them.
         fn native_modal_shown(self: &GuiCore, title: &str) -> Box<BoxShown>;
-        /// That box, `shown`, returned after `returned_after_ms`
-        /// milliseconds.
+        /// That box, `shown`, returned after `returned_after_us`
+        /// microseconds.
         fn native_modal_returned(
             self: &GuiCore,
             shown: Box<BoxShown>,
             title: &str,
-            returned_after_ms: u64,
+            returned_after_us: u64,
         );
 
         /// The settings pages' and list dialog's state, which only the old

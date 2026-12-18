@@ -25,13 +25,13 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         },
         Request::CloseWindows {
             title_contains,
-            timeout_ms,
+            timeout_us,
         } => Frame::Reply {
             to: id,
             payload: ReplyPayload::WindowsClosed {
                 remaining: desktop::close_windows(
                     &title_contains,
-                    Duration::from_millis(timeout_ms),
+                    Duration::from_micros(timeout_us),
                 ),
             },
         },
@@ -39,26 +39,26 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
             to: id,
             payload: ReplyPayload::Foreground(desktop::set_foreground(window)),
         },
-        Request::WaitForUiaAnswer { window, timeout_ms } => Frame::Reply {
+        Request::WaitForUiaAnswer { window, timeout_us } => Frame::Reply {
             to: id,
             payload: ReplyPayload::UiaRoot(desktop::uia_root_answer(
                 window,
-                Duration::from_millis(timeout_ms),
+                Duration::from_micros(timeout_us),
             )),
         },
         Request::WaitForWindow {
             condition,
-            timeout_ms,
+            timeout_us,
         } => {
-            let (met, desktop) = desktop::wait_for(&condition, Duration::from_millis(timeout_ms));
+            let (met, desktop) = desktop::wait_for(&condition, Duration::from_micros(timeout_us));
             Frame::Reply {
                 to: id,
                 payload: ReplyPayload::WindowState { met, desktop },
             }
         }
-        Request::MinimizeAll { timeout_ms } => {
+        Request::MinimizeAll { timeout_us } => {
             let (taskbar, outcome, desktop) =
-                desktop::minimize_all(Duration::from_millis(timeout_ms));
+                desktop::minimize_all(Duration::from_micros(timeout_us));
             Frame::Reply {
                 to: id,
                 payload: ReplyPayload::Minimized {
@@ -160,23 +160,23 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
             window,
             pid,
             class,
-            timeout_ms,
+            timeout_us,
         } => scenario_windows::close_window(
             connection,
             window,
             pid,
             &class,
-            Duration::from_millis(timeout_ms),
+            Duration::from_micros(timeout_us),
         )
         .map(|left| ReplyPayload::WindowsClosed {
             remaining: left.into_iter().collect(),
         }),
-        Request::WaitForNewWindowsGone { timeout_ms } => {
-            scenario_windows::wait_for_new_gone(connection, Duration::from_millis(timeout_ms))
+        Request::WaitForNewWindowsGone { timeout_us } => {
+            scenario_windows::wait_for_new_gone(connection, Duration::from_micros(timeout_us))
                 .map(|remaining| ReplyPayload::NewWindows { remaining })
         }
-        Request::CloseAbandonedWindows { timeout_ms } => {
-            scenario_windows::close_abandoned(connection, Duration::from_millis(timeout_ms))
+        Request::CloseAbandonedWindows { timeout_us } => {
+            scenario_windows::close_abandoned(connection, Duration::from_micros(timeout_us))
                 .map(|(found, remaining)| ReplyPayload::AbandonedWindows { found, remaining })
         }
         other @ (Request::Hello { .. }

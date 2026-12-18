@@ -391,11 +391,11 @@ keyboard hook decides and numbers them as a person's keys and the waits
 after it are ordered by its number. Pressed again within the
 multi-press timeout (`DEFAULT_MULTI_PRESS_TIMEOUT`) with no other key between, the same gesture
 counts as a second press, as a person's does; a step meant as a first
-press follows a different gesture or key. `send_keys_paced(keys, interval_ms)` and
-`type_text_paced(text, interval_ms)` inject one stroke or character every
-`interval_ms` through the agent, numbered like any other input, and
-return the first and last numbers; `repeat_key(key, delay_ms,
-interval_ms, repeats)` holds a key down with auto-repeat and returns the
+press follows a different gesture or key. `send_keys_paced(keys, interval)` and
+`type_text_paced(text, interval)` inject one stroke or character every
+`interval` through the agent, numbered like any other input, and
+return the first and last numbers; `repeat_key(key, delay,
+interval, repeats)` holds a key down with auto-repeat and returns the
 press's and the release's numbers; `take_all_queued_within(bound)` is
 `take_all_queued` with a longer bound on Verbatim becoming idle; and
 `send_keys_from_verbatim` injects keys through Verbatim's own control

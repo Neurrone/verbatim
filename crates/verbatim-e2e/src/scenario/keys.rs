@@ -286,7 +286,7 @@ impl Scenario {
         self.speech.take_all_queued_within(self.last_input, bound)
     }
 
-    /// [`Scenario::send_keys`], one stroke every `interval_ms`, for a
+    /// [`Scenario::send_keys`], one stroke every `interval`, for a
     /// measurement workload's rate of key presses, such as auto-repeat's.
     /// Returns the first and last strokes' numbers.
     ///
@@ -297,20 +297,20 @@ impl Scenario {
     /// # Panics
     ///
     /// Panics if an utterance no assertion matched is waiting.
-    pub fn send_keys_paced(&mut self, keys: &[&str], interval_ms: u32) -> io::Result<(u64, u64)> {
+    pub fn send_keys_paced(&mut self, keys: &[&str], interval: Duration) -> io::Result<(u64, u64)> {
         self.speech
             .require_all_asserted(&format!("before the keys {keys:?}"));
         self.timeline.push_keys(keys);
         let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
-        let last = self.agent.send_keys_paced(&keys, interval_ms)?;
+        let last = self.agent.send_keys_paced(&keys, interval)?;
         self.last_input = Some(last);
         Ok((last + 1 - keys.len() as u64, last))
     }
 
     /// Holds `key` down with auto-repeat for a measurement workload
     /// ([`AgentClient::repeat_key`](crate::agent_client::AgentClient::repeat_key)):
-    /// its press, `repeats` more presses, the first `delay_ms` after it and
-    /// then `interval_ms` apart, and its release `interval_ms` after the
+    /// its press, `repeats` more presses, the first `delay` after it and
+    /// then `interval` apart, and its release `interval` after the
     /// last, noted on the timeline once sent. Returns the first press's and
     /// the release's numbers.
     ///
@@ -324,21 +324,21 @@ impl Scenario {
     pub fn repeat_key(
         &mut self,
         key: &str,
-        delay_ms: u32,
-        interval_ms: u32,
+        delay: Duration,
+        interval: Duration,
         repeats: u32,
     ) -> io::Result<(u64, u64)> {
         self.speech
             .require_all_asserted(&format!("before holding {key:?} with auto-repeat"));
         self.timeline
             .push_keys(&[&format!("hold {key} with {repeats} repeats")]);
-        let last = self.agent.repeat_key(key, delay_ms, interval_ms, repeats)?;
+        let last = self.agent.repeat_key(key, delay, interval, repeats)?;
         self.timeline.push_keys(&[&format!("released {key}")]);
         self.last_input = Some(last);
         Ok((last - u64::from(repeats) - 1, last))
     }
 
-    /// [`Scenario::type_text`], one character every `interval_ms`, for a
+    /// [`Scenario::type_text`], one character every `interval`, for a
     /// measurement workload's typing rate. Returns the first and last
     /// characters' numbers.
     ///
@@ -349,11 +349,11 @@ impl Scenario {
     /// # Panics
     ///
     /// Panics if an utterance no assertion matched is waiting.
-    pub fn type_text_paced(&mut self, text: &str, interval_ms: u32) -> io::Result<(u64, u64)> {
+    pub fn type_text_paced(&mut self, text: &str, interval: Duration) -> io::Result<(u64, u64)> {
         self.speech
             .require_all_asserted(&format!("before typing {text:?}"));
         self.timeline.push_text(text);
-        let last = self.agent.type_text_paced(text, interval_ms)?;
+        let last = self.agent.type_text_paced(text, interval)?;
         self.last_input = Some(last);
         Ok((last + 1 - text.chars().count() as u64, last))
     }

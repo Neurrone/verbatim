@@ -140,7 +140,7 @@ impl UiaEvents {
         self.arrivals.arrive(Message::Event(Box::new(EventArrival {
             data,
             focus,
-            raised_ms_ago: None,
+            raised_ago_us: None,
         })));
     }
 }

@@ -37,10 +37,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PWSTR, w};
 
 use crate::protocol::{
-    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, TASKBAR_LIMIT_MS, TaskbarCommand,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, TASKBAR_LIMIT, TaskbarCommand,
     UiaRootAnswer, WindowCondition, WindowInfo,
 };
 use crate::wait;
+use verbatim_model::Tenths;
 
 /// The foreground window and every visible, titled top-level window,
 /// owned ones such as dialogs included, each with its title, class, and
@@ -224,7 +225,7 @@ pub fn wait_for(condition: &WindowCondition, timeout: Duration) -> (bool, Foregr
 pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, ForegroundInfo) {
     /// The taskbar's command that minimizes every window.
     const MINIMIZE_ALL: usize = 419;
-    let limit_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+    let limit_us = microseconds(timeout);
     // SAFETY: looks a window up by class; no pointer is kept.
     let taskbar = match unsafe { FindWindowW(w!("Shell_TrayWnd"), None) } {
         Err(_) => TaskbarCommand::NoTaskbar,
@@ -239,13 +240,13 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
                     WPARAM(MINIMIZE_ALL),
                     LPARAM(0),
                     SMTO_ABORTIFHUNG,
-                    TASKBAR_LIMIT_MS,
+                    whole_milliseconds(TASKBAR_LIMIT),
                     None,
                 )
             };
             if sent.0 == 0 {
                 TaskbarCommand::NotHandled {
-                    limit_ms: u64::from(TASKBAR_LIMIT_MS),
+                    limit_us: microseconds(TASKBAR_LIMIT),
                     error: windows::core::Error::from_thread().message(),
                 }
             } else {
@@ -265,7 +266,8 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
             class = info.class,
             image = info.image,
             title = info.title,
-            process_age_ms = process_age_ms(info.pid),
+            process_age_ms =
+                process_age(info.pid).map(|age| tracing::field::display(Tenths::of(age))),
             "a window was still restored once the taskbar's Minimize All was handled; minimized directly"
         );
         // SAFETY: tolerates any handle; the minimize is posted to the
@@ -274,7 +276,7 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
     }
     let (minimized, desktop) = wait_for(&WindowCondition::AllMinimized, timeout);
     if !minimized {
-        return (taskbar, MinimizeOutcome::NotMinimized { limit_ms }, desktop);
+        return (taskbar, MinimizeOutcome::NotMinimized { limit_us }, desktop);
     }
     // SAFETY: looks a window up by class; no pointer is kept.
     let Ok(desktop_window) = (unsafe { FindWindowW(w!("Progman"), None) }) else {
@@ -291,8 +293,8 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
     );
     let outcome = match (in_front, accepted) {
         (true, _) => MinimizeOutcome::DesktopInFront,
-        (false, true) => MinimizeOutcome::NotInFront { limit_ms },
-        (false, false) => MinimizeOutcome::Refused { limit_ms },
+        (false, true) => MinimizeOutcome::NotInFront { limit_us },
+        (false, false) => MinimizeOutcome::Refused { limit_us },
     };
     (taskbar, outcome, desktop)
 }
@@ -313,7 +315,6 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
     use windows::Win32::UI::Accessibility::UiaRootObjectId;
     use windows::Win32::UI::WindowsAndMessaging::{SMTO_BLOCK, SMTO_ERRORONEXIT, WM_GETOBJECT};
 
-    let limit_ms = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
     let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
     let mut answer = 0usize;
     // SAFETY: sets this thread's last error, so an error read after a
@@ -329,7 +330,7 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
             WPARAM(0),
             LPARAM(UiaRootObjectId as isize),
             SMTO_BLOCK | SMTO_ERRORONEXIT,
-            limit_ms,
+            whole_milliseconds(limit),
             Some(&raw mut answer),
         )
     };
@@ -345,7 +346,7 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
     let error = unsafe { GetLastError() };
     if error == ERROR_TIMEOUT {
         UiaRootAnswer::TimedOut {
-            limit_ms: u64::from(limit_ms),
+            limit_us: microseconds(limit),
         }
     } else {
         UiaRootAnswer::Failed {
@@ -398,7 +399,7 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
 /// log.
 #[must_use]
 pub fn set_foreground(window: u64) -> ForegroundOutcome {
-    let limit_ms = u64::try_from(MINIMIZE_LIMIT.as_millis()).unwrap_or(u64::MAX);
+    let limit_us = microseconds(MINIMIZE_LIMIT);
     let started = Instant::now();
     let mut steps = SwitchSteps::default();
     let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
@@ -434,7 +435,7 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
                  minimizes it whenever the window answers"
             );
             steps.log(window, started, false, false);
-            return ForegroundOutcome::NotMinimized { limit_ms };
+            return ForegroundOutcome::NotMinimized { limit_us };
         }
     }
     if is_minimized(window) {
@@ -454,7 +455,7 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
                  restores it whenever the window answers"
             );
             steps.log(window, started, false, false);
-            return ForegroundOutcome::NotRestored { limit_ms };
+            return ForegroundOutcome::NotRestored { limit_us };
         }
     }
     let tried = bring_forward(window, started, &mut steps);
@@ -486,10 +487,11 @@ fn answer(
     (accepted, in_front): (bool, bool),
 ) -> ForegroundOutcome {
     steps.log(window, started, accepted, in_front);
-    let limit_ms = u64::try_from(MINIMIZE_LIMIT.as_millis()).unwrap_or(u64::MAX);
     match (in_front, accepted) {
         (true, _) => ForegroundOutcome::InFront,
-        (false, true) => ForegroundOutcome::NotInFront { limit_ms },
+        (false, true) => ForegroundOutcome::NotInFront {
+            limit_us: microseconds(MINIMIZE_LIMIT),
+        },
         (false, false) => ForegroundOutcome::Refused,
     }
 }
@@ -509,15 +511,23 @@ impl SwitchSteps {
     /// `SetForegroundWindow` accepted it (false when it was not called),
     /// and whether it was then in front.
     fn log(&self, window: HWND, started: Instant, accepted: bool, in_front: bool) {
+        self.log_as(&window_text(window), started.elapsed(), accepted, in_front);
+    }
+
+    /// Logs the steps as [`SwitchSteps::log`] does, for a window titled
+    /// `title` and a call that took `total`: each step's time in
+    /// milliseconds to a tenth, a step not taken left out.
+    fn log_as(&self, title: &str, total: Duration, accepted: bool, in_front: bool) {
+        let shown = |step: Option<Duration>| step.map(|at| tracing::field::display(Tenths::of(at)));
         tracing::info!(
-            title = window_text(window),
-            minimize_requested = ?self.minimize_requested,
-            minimized = ?self.minimized,
-            restored = ?self.restored,
-            set_foreground = ?self.set_foreground,
+            title,
+            minimize_requested_ms = shown(self.minimize_requested),
+            minimized_ms = shown(self.minimized),
+            restored_ms = shown(self.restored),
+            set_foreground_ms = shown(self.set_foreground),
             accepted,
             in_front,
-            total_ms = %verbatim_model::Tenths::of(started.elapsed()),
+            total_ms = %Tenths::of(total),
             "bring forward steps"
         );
     }
@@ -650,9 +660,18 @@ pub(crate) fn class_name(window: HWND) -> String {
     String::from_utf16_lossy(&buffer[..usize::try_from(length).unwrap_or(0)])
 }
 
-/// How long process `pid` has run, in milliseconds; `None` when it cannot
-/// be read.
-fn process_age_ms(pid: u32) -> Option<u64> {
+/// `length` in whole microseconds, capped at the largest count.
+fn microseconds(length: Duration) -> u64 {
+    u64::try_from(length.as_micros()).unwrap_or(u64::MAX)
+}
+
+/// `length` in whole milliseconds, as `SendMessageTimeoutW` takes it.
+fn whole_milliseconds(length: Duration) -> u32 {
+    u32::try_from(length.as_millis()).unwrap_or(u32::MAX)
+}
+
+/// How long process `pid` has run; `None` when it cannot be read.
+fn process_age(pid: u32) -> Option<Duration> {
     // SAFETY: a query-only open that fails safely; the handle is closed
     // below.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
@@ -681,7 +700,11 @@ fn process_age_ms(pid: u32) -> Option<u64> {
     let ticks =
         |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
     // Filetime ticks are 100 nanoseconds.
-    Some(ticks(now).saturating_sub(ticks(created)) / 10_000)
+    Some(Duration::from_nanos(
+        ticks(now)
+            .saturating_sub(ticks(created))
+            .saturating_mul(100),
+    ))
 }
 
 /// `pid`'s executable file name, such as `notepad.exe`.
@@ -714,6 +737,7 @@ pub(crate) fn image_name(pid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
     use std::thread;
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::System::StationsAndDesktops::{
@@ -881,6 +905,51 @@ mod tests {
                     },
                 ],
             }
+        );
+    }
+
+    /// Every step's time is logged in milliseconds to a tenth, and a step
+    /// the call did not take is left out of the line.
+    #[test]
+    fn bring_forward_steps_log_milliseconds_and_leave_out_steps_not_taken() {
+        #[derive(Clone, Default)]
+        struct Written(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Written {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0
+                    .lock()
+                    .expect("not poisoned")
+                    .extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let written = Written::default();
+        let writer = written.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .without_time()
+            .with_level(false)
+            .with_target(false)
+            .finish();
+        let steps = SwitchSteps {
+            minimize_requested: None,
+            minimized: None,
+            restored: Some(Duration::from_micros(85_349)),
+            set_foreground: Some(Duration::from_micros(85_350)),
+        };
+        tracing::subscriber::with_default(subscriber, || {
+            steps.log_as("Notepad", Duration::from_micros(152_049), true, true);
+        });
+        let line = String::from_utf8(written.0.lock().expect("not poisoned").clone())
+            .expect("the log is UTF-8");
+        assert_eq!(
+            line.trim_end(),
+            "bring forward steps title=\"Notepad\" restored_ms=85.3 set_foreground_ms=85.4 \
+             accepted=true in_front=true total_ms=152.0"
         );
     }
 }

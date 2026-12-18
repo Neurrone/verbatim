@@ -1,6 +1,7 @@
 //! The windows, the foreground, the taskbar and the controls an answer tells.
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::Tenths;
 
 /// Answer to [`Request::WaitForUiaAnswer`]: what the window answered UI
 /// Automation's question, or why it did not.
@@ -12,10 +13,10 @@ pub enum UiaRootAnswer {
         /// The window's result.
         answer: i64,
     },
-    /// The window's thread did not answer within `limit_ms`.
+    /// The window's thread did not answer within `limit_us`.
     TimedOut {
-        /// How long the answer was waited for.
-        limit_ms: u64,
+        /// How long the answer was waited for, in microseconds.
+        limit_us: u64,
     },
     /// The message failed otherwise, as for a window or thread that is
     /// gone, with Windows' description of the error.
@@ -35,27 +36,27 @@ pub enum ForegroundOutcome {
     /// The minimize of a restored window not in front could not be posted
     /// to the window, as for a handle no longer valid.
     MinimizeNotPosted,
-    /// The window did not handle the posted minimize within `limit_ms`:
+    /// The window did not handle the posted minimize within `limit_us`:
     /// its thread was not answering messages.
     NotMinimized {
-        /// How long the minimize was waited for.
-        limit_ms: u64,
+        /// How long the minimize was waited for, in microseconds.
+        limit_us: u64,
     },
     /// The restore of the minimized window could not be posted to it.
     RestoreNotPosted,
-    /// The window did not handle the posted restore within `limit_ms`:
+    /// The window did not handle the posted restore within `limit_us`:
     /// its thread was not answering messages.
     NotRestored {
-        /// How long the restore was waited for.
-        limit_ms: u64,
+        /// How long the restore was waited for, in microseconds.
+        limit_us: u64,
     },
     /// `SetForegroundWindow` refused the window, and it is not in front.
     Refused,
     /// `SetForegroundWindow` accepted the window, but it was not in front
-    /// within `limit_ms`.
+    /// within `limit_us`.
     NotInFront {
-        /// How long the window was waited for in front.
-        limit_ms: u64,
+        /// How long the window was waited for in front, in microseconds.
+        limit_us: u64,
     },
 }
 
@@ -74,16 +75,19 @@ impl ForegroundOutcome {
             Self::MinimizeNotPosted => {
                 "the minimize before its restore could not be posted to it".to_owned()
             }
-            Self::NotMinimized { limit_ms } => format!(
-                "it did not handle the minimize before its restore within {limit_ms} ms, so it was not answering messages"
+            Self::NotMinimized { limit_us } => format!(
+                "it did not handle the minimize before its restore within {limit} ms, so it was not answering messages",
+                limit = Tenths(limit_us)
             ),
             Self::RestoreNotPosted => "its restore could not be posted to it".to_owned(),
-            Self::NotRestored { limit_ms } => format!(
-                "it did not handle its restore within {limit_ms} ms, so it was not answering messages"
+            Self::NotRestored { limit_us } => format!(
+                "it did not handle its restore within {limit} ms, so it was not answering messages",
+                limit = Tenths(limit_us)
             ),
             Self::Refused => "SetForegroundWindow refused it".to_owned(),
-            Self::NotInFront { limit_ms } => format!(
-                "SetForegroundWindow accepted it, but it was not in front within {limit_ms} ms"
+            Self::NotInFront { limit_us } => format!(
+                "SetForegroundWindow accepted it, but it was not in front within {limit} ms",
+                limit = Tenths(limit_us)
             ),
         }
     }
@@ -233,13 +237,13 @@ pub enum ListPosition {
     },
     /// The list view has no focused item (`LVM_GETNEXTITEM` answered -1).
     NoFocusedItem,
-    /// The list view did not answer a message within `limit_ms`, or its
+    /// The list view did not answer a message within `limit_us`, or its
     /// thread was not responding.
     NotAnswering {
         /// The message, such as `LVM_GETNEXTITEM`.
         message: String,
-        /// How long the answer was waited for.
-        limit_ms: u64,
+        /// How long the answer was waited for, in microseconds.
+        limit_us: u64,
         /// The error `SendMessageTimeoutW` gave.
         error: String,
     },
@@ -264,9 +268,12 @@ impl ListPosition {
             Self::NoFocusedItem => "the list view has no focused item".to_owned(),
             Self::NotAnswering {
                 message,
-                limit_ms,
+                limit_us,
                 error,
-            } => format!("the list view did not answer {message} within {limit_ms} ms: {error}"),
+            } => format!(
+                "the list view did not answer {message} within {limit} ms: {error}",
+                limit = Tenths(*limit_us)
+            ),
         }
     }
 }
@@ -281,11 +288,11 @@ pub enum TaskbarCommand {
     Handled,
     /// There is no taskbar window (`Shell_TrayWnd`) to send it to.
     NoTaskbar,
-    /// The taskbar did not handle it within `limit_ms`, or its thread was
+    /// The taskbar did not handle it within `limit_us`, or its thread was
     /// not responding.
     NotHandled {
-        /// How long it was waited for.
-        limit_ms: u64,
+        /// How long it was waited for, in microseconds.
+        limit_us: u64,
         /// The error `SendMessageTimeoutW` gave.
         error: String,
     },
@@ -298,8 +305,9 @@ impl TaskbarCommand {
         match self {
             Self::Handled => "the taskbar handled its Minimize All command".to_owned(),
             Self::NoTaskbar => "there is no taskbar to send Minimize All to".to_owned(),
-            Self::NotHandled { limit_ms, error } => format!(
-                "the taskbar did not handle its Minimize All command within {limit_ms} ms: {error}"
+            Self::NotHandled { limit_us, error } => format!(
+                "the taskbar did not handle its Minimize All command within {limit} ms: {error}",
+                limit = Tenths(*limit_us)
             ),
         }
     }
@@ -312,25 +320,25 @@ pub enum MinimizeOutcome {
     /// Every window that can be minimized is, and the desktop holds the
     /// foreground.
     DesktopInFront,
-    /// Not every window that can be minimized was within `limit_ms`, so
+    /// Not every window that can be minimized was within `limit_us`, so
     /// the desktop was not given the foreground.
     NotMinimized {
-        /// How long the windows were waited for.
-        limit_ms: u64,
+        /// How long the windows were waited for, in microseconds.
+        limit_us: u64,
     },
     /// There is no desktop window (`Progman`) to give the foreground.
     NoDesktopWindow,
     /// `SetForegroundWindow` refused the desktop's window, and the desktop
-    /// did not hold the foreground within `limit_ms`.
+    /// did not hold the foreground within `limit_us`.
     Refused {
-        /// How long the desktop was waited for in front.
-        limit_ms: u64,
+        /// How long the desktop was waited for in front, in microseconds.
+        limit_us: u64,
     },
     /// `SetForegroundWindow` accepted the desktop's window, but the
-    /// desktop did not hold the foreground within `limit_ms`.
+    /// desktop did not hold the foreground within `limit_us`.
     NotInFront {
-        /// How long the desktop was waited for in front.
-        limit_ms: u64,
+        /// How long the desktop was waited for in front, in microseconds.
+        limit_us: u64,
     },
 }
 
@@ -340,19 +348,24 @@ impl MinimizeOutcome {
     pub fn describe(self) -> String {
         match self {
             Self::DesktopInFront => "the desktop is in front".to_owned(),
-            Self::NotMinimized { limit_ms } => {
-                format!("not every window was minimized within {limit_ms} ms")
+            Self::NotMinimized { limit_us } => {
+                format!(
+                    "not every window was minimized within {limit} ms",
+                    limit = Tenths(limit_us)
+                )
             }
             Self::NoDesktopWindow => "every window was minimized, but there is no desktop \
                                       window (Progman) to bring forward"
                 .to_owned(),
-            Self::Refused { limit_ms } => format!(
+            Self::Refused { limit_us } => format!(
                 "every window was minimized, but SetForegroundWindow refused the desktop's \
-                 window, and the desktop did not take the foreground within {limit_ms} ms"
+                 window, and the desktop did not take the foreground within {limit} ms",
+                limit = Tenths(limit_us)
             ),
-            Self::NotInFront { limit_ms } => format!(
+            Self::NotInFront { limit_us } => format!(
                 "every window was minimized, and SetForegroundWindow accepted the desktop's \
-                 window, but the desktop did not take the foreground within {limit_ms} ms"
+                 window, but the desktop did not take the foreground within {limit} ms",
+                limit = Tenths(limit_us)
             ),
         }
     }
