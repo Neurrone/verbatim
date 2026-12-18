@@ -624,11 +624,66 @@ reference_enums! {
         /// An MSAA object.
         Msaa(MsaaNodeRef, ReaderMsaaNodeRef),
     }
-}
 
-/// A node Core holds with a text: a UI Automation element, until the
-/// `IAccessible2` text item makes it an enum with that kind.
-pub type TextNodeRef = CoreRef<UiaNode>;
+    /// A node Core holds with a text a step reads: a UI Automation element,
+    /// or a plain MSAA object, whose text an edit control's window messages
+    /// give, as NVDA's `EditTextInfo` reads it
+    /// (`NVDAObjects/window/edit.py` 1037 to 1045). An `IAccessible2` node
+    /// is no text subject until the `IAccessible2` text item adds its kind,
+    /// so none is written:
+    ///
+    /// ```compile_fail,E0308
+    /// use verbatim_protocol::peer::batch::{Caret, Subject};
+    /// use verbatim_protocol::peer::{CoreRef, Ia2Node};
+    ///
+    /// fn caret(node: &CoreRef<Ia2Node>) -> Caret {
+    ///     Caret { subject: Subject::from(node), char_offset: false }
+    /// }
+    /// ```
+    ///
+    /// A step only UI Automation answers takes an element alone: a
+    /// terminal's colours, read through UI Automation's text, are asked of no
+    /// MSAA object, nor of a text's node, which may be one:
+    ///
+    /// ```compile_fail,E0308
+    /// use verbatim_protocol::peer::batch::{ReadColours, StepPlace, Subject};
+    /// use verbatim_protocol::peer::{CoreRef, PlainMsaaNode};
+    ///
+    /// fn colours(edit: &CoreRef<PlainMsaaNode>) -> ReadColours {
+    ///     ReadColours { subject: Subject::from(edit), screen: StepPlace(0), top: StepPlace(1) }
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0308
+    /// use verbatim_protocol::peer::batch::{ReadColours, StepPlace, Subject};
+    /// use verbatim_protocol::peer::TextNodeRef;
+    ///
+    /// fn colours(subject: Subject<TextNodeRef>) -> ReadColours {
+    ///     ReadColours { subject, screen: StepPlace(0), top: StepPlace(1) }
+    /// }
+    /// ```
+    ///
+    /// ```
+    /// use verbatim_protocol::peer::batch::{Caret, ReadColours, StepPlace, Subject};
+    /// use verbatim_protocol::peer::{CoreRef, PlainMsaaNode, UiaNode};
+    ///
+    /// fn colours(terminal: &CoreRef<UiaNode>) -> ReadColours {
+    ///     ReadColours { subject: Subject::from(terminal), screen: StepPlace(0), top: StepPlace(1) }
+    /// }
+    ///
+    /// fn caret(edit: &CoreRef<PlainMsaaNode>) -> Caret {
+    ///     Caret { subject: Subject::from(edit), char_offset: false }
+    /// }
+    /// ```
+    TextNodeRef,
+    /// A [`TextNodeRef`] in a message.
+    ReaderTextNodeRef {
+        /// A UI Automation element.
+        Uia(CoreRef<UiaNode>, ReaderRef<UiaNode>),
+        /// A plain MSAA object.
+        Msaa(CoreRef<PlainMsaaNode>, ReaderRef<PlainMsaaNode>),
+    }
+}
 
 /// Implements each widening of a reference into an enum that takes its
 /// kind, once for what Core holds and once for a message's.
@@ -666,10 +721,15 @@ widens! {
     [MsaaNodeRef, ReaderMsaaNodeRef] => [ActionNodeRef, ReaderActionNodeRef]:
         |node| Self::Msaa(node);
     [ActionNodeRef, ReaderActionNodeRef] => [NodeRef, ReaderNodeRef]: |node| node.widened();
+    [CoreRef<UiaNode>, ReaderRef<UiaNode>] => [TextNodeRef, ReaderTextNodeRef]:
+        |node| Self::Uia(node);
+    [CoreRef<PlainMsaaNode>, ReaderRef<PlainMsaaNode>] => [TextNodeRef, ReaderTextNodeRef]:
+        |node| Self::Msaa(node);
+    [TextNodeRef, ReaderTextNodeRef] => [NodeRef, ReaderNodeRef]: |node| node.widened();
 }
 
-/// Implements what the widening of an action's node into any node is, whose
-/// variants are of two enums.
+/// Implements what the widening of an action's or a text's node into any
+/// node is, whose variants are of two enums.
 macro_rules! widened {
     ($($from:ident => $to:ident),+) => {
         $(
@@ -678,7 +738,7 @@ macro_rules! widened {
                 fn widened(self) -> $to {
                     match self {
                         Self::Uia(node) => $to::Uia(node),
-                        Self::Msaa(node) => $to::Msaa(node),
+                        Self::Msaa(node) => $to::Msaa(node.into()),
                     }
                 }
             }
@@ -686,4 +746,9 @@ macro_rules! widened {
     };
 }
 
-widened!(ActionNodeRef => NodeRef, ReaderActionNodeRef => ReaderNodeRef);
+widened!(
+    ActionNodeRef => NodeRef,
+    ReaderActionNodeRef => ReaderNodeRef,
+    TextNodeRef => NodeRef,
+    ReaderTextNodeRef => ReaderNodeRef
+);

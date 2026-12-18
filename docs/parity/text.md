@@ -18,8 +18,7 @@ NVDA's caret script waits for the caret to move up to its timeout and speaks the
 
 Verbatim:
 
-- a move later than the caret wait's bound is not spoken for the key;
-- the rewrite's outposts read no classic edit control's text until classic edit text is built ([the skeleton](../roadmap/skeleton.md), "Classic edit text"): Left Arrow in the empty file name of Notepad's Open dialog, a classic edit control, is held, but its caret read is refused for want of text and the key is sent saying nothing, where NVDA says "blank" (`dialog_in_notepad`, 2026-12-18).
+- a move later than the caret wait's bound is not spoken for the key.
 
 **Pending**: built with no recorded decision.
 
@@ -30,6 +29,18 @@ NVDA takes the caret event a control raises within its wait as evidence wherever
 Verbatim:
 
 - Core's caret wait takes NVDA's event rule in every text field: a caret or text-change event of any object waiting in Core's queue within 60 ms of the key is its effect, the system caret's events of a classic edit control or MSAA text, which the focus listener hears, included. Otherwise each pass, one request to the outpost, checks the caret: the position, the characters either side of the caret, or the selection must change, and after Delete or Control+Delete the word at the caret, compared once 30 ms have passed since the pass, as NVDA compares it for its delete script. The selection and the characters either side of the caret count as evidence in UI Automation fields, classic edit controls and MSAA text alike, read in each pass's request, where NVDA, comparing only the caret's bookmark, says a key that changes only them at its bound (`editableText.py` 134, 151 to 163 and 192). **Approved** ([the jobs and pump design's decisions](../design/jobs-and-pump.md#decisions), item 11, 2026-12-09). For Backspace and Delete, alone or with Control, the caret's line differing from the line at the key's starting read is an effect too, since deleting one of a run of the same character, such as a password field's mask, need not change the caret's neighbours. **Approved**.
+
+### A classic edit control's failed reads
+
+NVDA reads a version 0 edit control (`EditTextInfo`, `NVDAObjects/window/edit.py`) by window messages and takes what each answers as a number.
+
+Verbatim reads each answer into a value that names its miss ([the reader's crate guide](../../books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md)), and a read with a miss fails its step. What users hear, for a caret key in a classic edit control:
+
+- `EM_LINEINDEX` answering -1 while the text changes under the read: NVDA reads it unsigned (`watchdog.py` 435 to 445), so the line starts past the text and its slice is empty (`textUtils/__init__.py` 204 to 205), and it says "blank"; Verbatim says nothing.
+- `accState` failing on the edit control: NVDA reads states of 0 (`NVDAObjects/IAccessible/__init__.py` 1081 to 1086), so a protected field's text is read; Verbatim says nothing.
+- A send that fails or times out: NVDA reads 0, line 0, a caret at 0 or an empty text, and says what that gives; Verbatim says nothing.
+
+**Approved** (2026-12-18).
 
 ### Holding caret keys
 

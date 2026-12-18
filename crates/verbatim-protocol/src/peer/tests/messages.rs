@@ -273,8 +273,10 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let copy = token.clone();
     drop(event);
     assert_eq!(objects.ids(), only);
-    let read =
-        step::Read::<Named>::of(Subject::<TextNodeRef>::token(&copy, SubjectSeal::fixture()));
+    let read = step::Read::<Named>::of(Subject::<CoreRef<UiaNode>>::token(
+        &copy,
+        SubjectSeal::fixture(),
+    ));
     drop(copy);
     assert_eq!(objects.ids(), only);
     let (batch, taken) = Addressed::to(reader, read.prepare().into_batch().0.unwrap());
@@ -333,7 +335,7 @@ fn a_reader_releases_only_what_core_had_stepped_and_names_nowhere() {
 fn a_sealed_subject_travels_and_returns_the_same() {
     let subjects: [Subject<NodeRef>; 2] = [
         focus_subject(),
-        Subject::<TextNodeRef>::from(sent::<Token>(7, 1)).into(),
+        Subject::<CoreRef<UiaNode>>::from(sent::<Token>(7, 1)).into(),
     ];
     for subject in subjects {
         let sent = encoded(&subject);

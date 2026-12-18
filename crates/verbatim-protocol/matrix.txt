@@ -62,7 +62,7 @@ step Caret
   uia: supported uia::step_caret
   uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned events-objects
+  messages: supported messages::step_caret
   ia2: planned browse
   java: planned java
   office: planned office-word-outlook
@@ -71,7 +71,7 @@ step ReadText
   uia: supported uia::step_read_text
   uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned events-objects
+  messages: supported messages::step_read_text
   ia2: planned browse
   java: planned java
   office: planned office-word-outlook
@@ -80,7 +80,7 @@ step ReadRange
   uia: planned events-objects
   uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned events-objects
+  messages: supported messages::step_read_range
   ia2: planned browse
   java: planned java
   office: planned office-word-outlook
@@ -161,7 +161,7 @@ step ComparePoints
   uia: supported uia::step_caret_pass
   uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned events-objects
+  messages: not applicable, an edit control's points are offsets the reader holds, compared with no message
   ia2: planned browse
   java: planned java
   office: planned office-word-outlook
@@ -404,8 +404,8 @@ read TableCounts
 read TextSummary
   uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned events-objects
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  msaa: supported msaa::read_text_summary
+  messages: not applicable, read through MSAA, whose read of an edit control's client object sends its window messages
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property

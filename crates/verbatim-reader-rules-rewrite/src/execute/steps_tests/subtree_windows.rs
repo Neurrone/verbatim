@@ -10,7 +10,7 @@ use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Subtree, WalkO
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkEnd, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer,
 };
-use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, TextNodeRef, Time};
+use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, Time, UiaNode};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
@@ -391,7 +391,7 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
         window: WindowHandle::try_from(window).expect("a window"),
         backend: Backend::Uia,
     };
-    let walk = children_of(Subject::<TextNodeRef>::window(WindowHandle::of::<34>()).into());
+    let walk = children_of(Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<34>()).into());
     let outcomes = reader.ask_judged(vec![walk], vec![uia(40), uia(41)]);
     let walked = descended(&outcomes);
     assert_eq!(windows_of(walked), [WindowHandle::of::<40>()]);

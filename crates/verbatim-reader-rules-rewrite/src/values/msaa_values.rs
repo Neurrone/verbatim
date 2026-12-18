@@ -221,14 +221,25 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(EDITS.contains(&class) && facts.style.multiline())
     }
 
-    /// Whether this is its window's client object at child 0, as NVDA's
-    /// `event_objectID` and `event_childID` say. No call.
+    /// Whether this is its window's client object at child 0 that is not
+    /// `IAccessible2` ([`is_client_object`]). No call.
     fn is_client(&mut self) -> bool {
-        let ids = self.platform.object_ids(self.object);
-        ids.held_child == 0
-            && ids
-                .event
-                .is_some_and(|event| event.object == objid::CLIENT && event.child == 0)
+        !self.object.is_ia2() && is_client_object(self.platform, self.object)
+    }
+
+    /// Whether this is an edit control's client object, whose text the
+    /// edit source reads ([`crate::edit::is_edit`]): its window's class is
+    /// read only of a client object. No call into the application.
+    fn is_edit(&mut self) -> Call<bool> {
+        if !self.is_client() {
+            return Ok(false);
+        }
+        let facts = facts(self.platform, self.window)?;
+        Ok(crate::edit::is_edit(
+            self.platform,
+            self.object,
+            &facts.class,
+        ))
     }
 
     /// The child count of a generic client, which NVDA classes as content
@@ -237,9 +248,9 @@ impl<P: Apis> Msaa<'_, P> {
     /// client object whose MSAA role is client, its role read first, and
     /// none of any other, so no other object pays the call
     /// (`docs/design/live-focus.md`, section 13.7).
-    // TODO(port): "not `IAccessible2`" (764), and the editable state that
-    // only `IAccessible2` gives an MSAA object (`IAccessibleHandler`
-    // `__init__.py` 246), once Verbatim reads any object through it.
+    // TODO(port): the editable state that only `IAccessible2` gives an MSAA
+    // object (`IAccessibleHandler` `__init__.py` 246), once Verbatim reads
+    // any object through it.
     fn client_children(&mut self) -> Call<Option<u32>> {
         /// `ROLE_SYSTEM_CLIENT`.
         const ROLE_CLIENT: i32 = 10;
@@ -310,8 +321,18 @@ impl<P: Apis> Msaa<'_, P> {
                 }
                 .map(PropertyValue::Count)
             }
-            // TODO(port): an edit control's text (the editable text phase).
-            MsaaRead::TextSummary => None,
+            // NVDA's object speech reads the text of an object with one
+            // (`speech/speech.py` 905 to 921): of MSAA objects, an edit
+            // control's client object's, its `accState` this read's.
+            MsaaRead::TextSummary => {
+                if self.is_edit()? {
+                    let states = self.state_field()?;
+                    crate::edit::summary(self.platform, self.object, self.window, states)?
+                        .map(PropertyValue::TextSummary)
+                } else {
+                    None
+                }
+            }
         })
     }
 
@@ -545,4 +566,18 @@ fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
             Ok(None)
         }
     }
+}
+
+/// Whether `object` is its window's client object at child 0, as NVDA's
+/// `event_objectID` and `event_childID` say (`NVDAObjects/IAccessible/__init__.py`
+/// 760 to 763). No call into the application.
+pub(crate) fn is_client_object<P: Apis>(
+    platform: &mut Platform<P>,
+    object: &MsaaObject<P>,
+) -> bool {
+    let ids = platform.object_ids(object);
+    ids.held_child == 0
+        && ids
+            .event
+            .is_some_and(|event| event.object == objid::CLIENT && event.child == 0)
 }

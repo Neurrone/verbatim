@@ -17,7 +17,7 @@ use verbatim_protocol::peer::walk::{
     NodeReads, PathFrom, RawPath, Relation, StepMove, UiaControllerFor,
 };
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer};
-use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, TextNodeRef};
+use verbatim_protocol::peer::{CoreRef, MsaaNodeRef};
 use verbatim_protocol::peer::{NodeRef, UiaNode};
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::TreeStep;
@@ -73,7 +73,7 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
         Ok::<_, CallError>(el("client")),
     );
     place(script, (WindowHandle::of::<35>(), "Edit", NOTEPAD), false);
-    let start = Subject::<TextNodeRef>::window(WindowHandle::of::<34>()).into();
+    let start = Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<34>()).into();
     let first_child = moved(start, StepMove::FirstChild, &[]);
     let outcomes = reader.ask(vec![first_child]);
     let client = reached(&outcomes);
@@ -302,7 +302,7 @@ fn from_pane(script: &mut Script, first: bool) -> Subject<NodeRef> {
     script.window(pane, facts("Fruit", NOTEPAD));
     script.window_element(pane, &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     place(script, (pane, "Fruit", NOTEPAD), first);
-    Subject::<TextNodeRef>::window(pane).into()
+    Subject::<CoreRef<UiaNode>>::window(pane).into()
 }
 
 /// The elements a UI Automation element's controller-for names, each read

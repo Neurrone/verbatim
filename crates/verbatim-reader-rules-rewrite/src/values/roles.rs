@@ -143,7 +143,7 @@ pub(super) fn role_of_msaa(role: i32) -> Role {
 }
 
 /// NVDA's `IAccessibleStatesToNVDAStates`.
-pub(super) fn states_of_msaa(bits: i32) -> StateSet {
+pub(crate) fn states_of_msaa(bits: i32) -> StateSet {
     const STATES: [(i32, State); 18] = [
         (0x1, State::Disabled),
         (0x2, State::Selected),

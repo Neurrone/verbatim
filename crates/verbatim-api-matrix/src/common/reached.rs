@@ -55,7 +55,7 @@ impl From<Reached> for Subject<NodeRef> {
     fn from(reached: Reached) -> Self {
         match reached {
             Reached::Answered(place) => Self::earlier(Earlier::fixture(place, None)),
-            Reached::Element(node) => Subject::<TextNodeRef>::from(&node).into(),
+            Reached::Element(node) => Subject::<CoreRef<UiaNode>>::from(&node).into(),
             Reached::Object(ids) => Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
         }
     }

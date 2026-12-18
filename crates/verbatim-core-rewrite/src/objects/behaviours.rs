@@ -179,6 +179,9 @@ pub struct ClassRead {
     window_class: Option<String>,
     text_pattern: Option<bool>,
     msaa: Option<EventIds>,
+    /// Whether it is an `IAccessible2` object, which NVDA gives no class of
+    /// its window's (`NVDAObjects/IAccessible/__init__.py` 760 to 768).
+    ia2: bool,
     client_children: Option<u32>,
 }
 
@@ -200,8 +203,17 @@ impl ClassRead {
             window_class,
             text_pattern,
             msaa,
+            ia2: false,
             client_children: None,
         }
+    }
+
+    /// The same, of an `IAccessible2` object when `ia2` says so, as the
+    /// API of the node it was read from names it.
+    #[must_use]
+    pub const fn with_ia2(mut self, ia2: bool) -> Self {
+        self.ia2 = ia2;
+        self
     }
 
     /// The same, of a generic client with `count` children, as the reader
@@ -231,6 +243,11 @@ impl ClassRead {
     /// Its MSAA ids, for an MSAA object with an address.
     pub(super) const fn msaa(&self) -> Option<EventIds> {
         self.msaa
+    }
+
+    /// Whether it is an `IAccessible2` object.
+    pub(super) const fn is_ia2(&self) -> bool {
+        self.ia2
     }
 
     /// Its children's count, for a generic client whose count was read.
@@ -641,6 +658,10 @@ mod tests {
         // A client object of another class.
         let combo = msaa(Role::EditableText, "ComboBox", CLIENT, 0);
         assert_eq!(super::choose(&combo), Behaviours::NONE);
+        // An `IAccessible2` client object takes no class of its window's
+        // (765, #3872).
+        let ia2 = msaa(Role::EditableText, "Edit", CLIENT, 0).with_ia2(true);
+        assert_eq!(super::choose(&ia2), Behaviours::NONE);
     }
 
     #[test]
@@ -717,6 +738,7 @@ mod tests {
             generic("wxWindowNR", CLIENT, Some(2)),
             generic("wxWindowNR", CLIENT, None),
             generic("wxWindowNR", 0, Some(0)),
+            generic("wxWindowNR", CLIENT, Some(0)).with_ia2(true),
             class(Role::Pane, "wxWindowNR", None).with_client_children(Some(0)),
         ] {
             assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");

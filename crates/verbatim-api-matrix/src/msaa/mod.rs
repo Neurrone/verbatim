@@ -8,6 +8,7 @@ mod read_position_in_set;
 mod read_role;
 mod read_set_size;
 mod read_states;
+mod read_text_summary;
 mod read_uia_provider;
 mod read_value;
 mod read_window_class;

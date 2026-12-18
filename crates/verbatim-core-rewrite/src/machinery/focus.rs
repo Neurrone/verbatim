@@ -112,8 +112,10 @@ impl Unnamed {
     /// chosen from.
     fn of<S: AncestryRead, N: OfApi>(found: Found<S, N>) -> Self {
         let (read, placed, class) = found.read.split(found.identity.as_ref());
+        let api = found.node.api();
+        let class = class.with_ia2(api == NodeApi::Ia2);
         Self {
-            api: found.node.api(),
+            api,
             identity: found.identity,
             window: found.window,
             read,

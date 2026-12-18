@@ -24,6 +24,10 @@ time Chinese text is segmented and kept for the life of the process.
   run of white space is one segment. White space (`is_space`) is
   Unicode's, with the zero-width space and zero-width no-break space,
   which Khmer, Thai, and Burmese use to mark word breaks.
+- `is_letter_mark_or_number` and `is_separator`: whether a character's
+  Unicode general category is a letter, mark or number (`L`, `M`, `N`), or
+  a separator (`Z`), the classes NVDA's word helpers test
+  (`textInfos/offsets.py`, `findStartOfWord` and `findEndOfWord`).
 - `Segmenter::words_in`: the same with the text's language, whose
   tailoring ICU applies where it has one ("EU:n" is one word in Finnish).
 - `WordRules::for_text`: which word rules a text takes, from its language

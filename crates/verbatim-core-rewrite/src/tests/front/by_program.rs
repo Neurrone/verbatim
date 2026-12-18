@@ -2,7 +2,7 @@
 //! freed.
 
 use verbatim_protocol::peer::batch::Subject;
-use verbatim_protocol::peer::{NodeRef, Plan, SubjectSeal, TextNodeRef, step};
+use verbatim_protocol::peer::{CoreRef, NodeRef, Plan, SubjectSeal, UiaNode, step};
 
 use super::{asks_of, hears, in_window};
 use crate::machinery::reducer::CHECK;
@@ -27,7 +27,7 @@ fn a_node_the_listener_answered_is_of_the_program_it_was_asked_about() {
                 let elements = cx.read(|core| core.features.probe.elements().to_vec());
                 let element = &elements[0].0;
                 let subject: Subject<NodeRef> =
-                    Subject::<TextNodeRef>::token(element, SubjectSeal::fixture()).into();
+                    Subject::<CoreRef<UiaNode>>::token(element, SubjectSeal::fixture()).into();
                 let read = step::Read::<Nothing>::of(subject).with_node();
                 let node = cx.ask(element, read).await.expect("read").node;
                 let mut plan = Plan::new();

@@ -108,8 +108,13 @@ so untested.
 
 Each of the seven text steps (`Caret`, `ReadText`, `ReadRange`, `Select`,
 `Visible`, `Move`, `ComparePoints`) reads what it needs into a `Raw`, the
-platform's ranges and the values read of them, and one assembly makes its
-answer from it, keeping its points in the arena. The arena holds objects
+source's points and selections and the values read of them, and one
+assembly makes its answer from it, keeping its points in the arena; a
+`Places` type says how a source's points are kept (`UiaPlaces`: ranges as
+`Held::Point` and `Held::Selection`; `EditPlaces`: UTF-16 offsets as
+`Held::EditPoint` and `EM_GETSEL`'s pair as `Held::EditSelection`). A text
+step's subject is an element or, for the edit source below, a plain MSAA
+object. The arena holds objects
 (`HeldObject`) apart from text points and selections, and each of its reads
 asks one kind: an id it holds as another kind is `NotHeld::WrongKind`, a
 defect answered as one, apart from an id released. A node's reference is
@@ -329,7 +334,26 @@ zero-extends it), a line count a `LineCount` (`NoLines` for 0 or less), a
 length that does not fit a `u32` is `Unreadable`, and a window's text is
 cut at its first NUL, as NVDA's buffer's `value` cuts it. Uniscribe's
 failure is no span (`Platform::breaks`), which NVDA answers by its own
-segmentation. How each API reads each
+segmentation.
+
+The edit source (`edit`, with its steps in `execute::edit_text`) answers the
+text of a plain MSAA object that is its `Edit` window's client object at
+child 0, by the class the node was read with and no call, as NVDA's
+`EditTextInfo` reads a version 0 control: the line by NVDA's line rule over
+`EM_LINEFROMCHAR`, `EM_LINEINDEX` and `EM_LINELENGTH` (`_getLineOffsets`),
+a paragraph as the line, a word and a character by Uniscribe over the line
+with `OffsetsTextInfo`'s fallbacks (`edit::offsets`, its helpers over code
+points), the caret as `EM_GETSEL`'s start, and the document as 0 to
+`WM_GETTEXTLENGTH`. Each step reads the object's states and the whole text
+at most once (`EditText`), a protected object's text being stars of its
+length with no `WM_GETTEXT`. Its points are UTF-16 offsets the reader holds,
+so `ComparePoints`, a condition's comparison and a baseline's end send
+nothing. It answers `Move`, `Select`, sentences and the product phase's
+steps `Unsupported`, and never runs in a remote program. The MSAA read of
+`TextSummary` is the same source's: the selection, else the caret's line,
+of an edit control's client object, none of any other object.
+
+How each API reads each
 property of the model's table is `api_reads`: an exhaustive `const fn`
 per API (`uia`, `msaa`, `ia2`) giving UI Automation's read (`UiaRead`: a
 `CachedId`, a property its cache answers, whose ids and `UiaConversion`
@@ -504,5 +528,7 @@ compares the program's `Raw` with the calls'.
 ## Limits
 
 - The steps outside the prototype's slice answer `Refused(Unsupported)`, and
-  an MSAA object's text `NoText`. Each is marked `TODO(port)`.
+  an MSAA object's text but a classic edit control's `NoText`. The edit
+  source reads one unit from a point, never moved first. Each is marked
+  `TODO(port)`.
 - A character is the provider's own, not a grapheme cluster.

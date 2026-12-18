@@ -35,7 +35,12 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   a reader, and a message takes only an `Addressed` question. A node is a
   `NodeRef`, whose variant is its object's API, which Core reads off it and
   never asks; `ActionNodeRef` is a node an action may name, and
-  `TextNodeRef` an element whose text is read. Where a message and Core have
+  `TextNodeRef` a node whose text is read: an element, or a plain MSAA
+  object, whose text a reader reads by its window's messages. No
+  `IAccessible2` object, MSAA window or plain window can be written as
+  one, and the one text step only UI Automation answers, `ReadColours`,
+  takes `Subject<CoreRef<UiaNode>>`; the `compile_fail` examples on
+  `TextNodeRef` pin both. Where a message and Core have
   each a version of a type, the message's begins with `Reader`:
   `ReaderNodeRef`, `ReaderCaretAt` (`text_answers.rs`), `ReaderTold`
   (`tell.rs`, Core's in `tell/held.rs`). A node read's identity is
@@ -59,8 +64,8 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
 - A step's subject is a `Subject<R>` (`subject.rs`), typed by the reference
   type its slot takes, as Core holds it (`Slot::Reader` is its form in the
   message): node steps take `Subject<NodeRef>`, `Activate` and
-  `TakeFocus` `Subject<ActionNodeRef>`, and the text steps
-  `Subject<TextNodeRef>`. Its form is private, so a subject is made only by
+  `TakeFocus` `Subject<ActionNodeRef>`, the text steps
+  `Subject<TextNodeRef>`, and `ReadColours` `Subject<CoreRef<UiaNode>>`. Its form is private, so a subject is made only by
   a constructor of a type that has that form: a node (`From<&R>`), an
   earlier step's answer (`Subject::earlier`, from an `Earlier<R>` that
   `Plan::earlier` or `Plan::item` gives of a step answering nodes of `R`),

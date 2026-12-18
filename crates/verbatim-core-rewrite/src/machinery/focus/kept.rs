@@ -131,10 +131,13 @@ macro_rules! about_focus {
 
 about_focus!(FocusPlan, plan);
 
-/// The subject of a text step about `node`. Only a UI Automation element
-/// has a text a step reads; an MSAA object is refused as a reader refuses
-/// a text step of one, and a plain window, which has no object, as a reader
-/// refuses any step that needs one.
+/// The subject of a text step about `node`: a UI Automation element, or a
+/// plain MSAA object, whose text the reader reads when it is an edit
+/// control's client object, as NVDA's `Edit` gives `EditTextInfo`
+/// (`NVDAObjects/window/edit.py` 1037 to 1045), and refuses as no text
+/// otherwise. An `IAccessible2` object is refused as no text, as no text
+/// step reads one until the `IAccessible2` text item, and a plain window,
+/// which has no object, as a reader refuses any step that needs one.
 ///
 /// # Errors
 ///
@@ -142,7 +145,9 @@ about_focus!(FocusPlan, plan);
 pub(crate) fn text_subject(node: &NodeRef) -> Result<Subject<TextNodeRef>, StepFailed> {
     match node {
         NodeRef::Uia(node) => Ok(Subject::<TextNodeRef>::from(node)),
-        NodeRef::Msaa(_) => Err(StepFailed::Refused(StepRefusal::NoText)),
+        NodeRef::Msaa(MsaaNodeRef::Plain(node)) => Ok(Subject::<TextNodeRef>::from(node)),
+        // TODO(port): `IAccessible2`'s text, the `IAccessible2` text item.
+        NodeRef::Msaa(MsaaNodeRef::Ia2(_)) => Err(StepFailed::Refused(StepRefusal::NoText)),
         NodeRef::Window(_) => Err(StepFailed::Refused(StepRefusal::Unsupported)),
     }
 }

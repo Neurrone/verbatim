@@ -425,9 +425,11 @@ so far; another owner adds its own record module, `FactOwner` impl, with its
 which gives the step a subject naming the node, a new one each time, since
 `Subject` is not `Clone`; a text step is added with `about_text` and an act
 with `about_action`, which give the subject of the type the step takes and
-refuse, adding no step, a node whose API has no text (an MSAA object or a
-plain window) or no action (a plain window) as a reader refuses it
-(`text_subject`, `action_subject`). A subject for the focus or an event's
+refuse, adding no step, a node whose text no reader reads (an
+`IAccessible2` object or a plain window) or no action (a plain window) as a
+reader refuses it (`text_subject`, `action_subject`); a plain MSAA object's
+text is asked, which a reader answers for a classic edit control's client
+object and refuses `NoText` for any other. A subject for the focus or an event's
 element is sealed: only the machinery makes one, and `xtask`'s sealing check
 refuses `SubjectSeal::fixture`, `.watch(` and `commit_focus_fixture` in features. The
 model's `Prepared` keeps its steps private and gives them up only as a

@@ -362,7 +362,11 @@ fn first_event(key: ProcessKey) -> [Did; 4] {
 /// A read of `token`.
 fn read(token: &ReaderRef<Token>) -> Op {
     Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<verbatim_protocol::peer::TextNodeRef>::from(token.clone()).into(),
+        subject:
+            Subject::<verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>>::from(
+                token.clone(),
+            )
+            .into(),
         set: ReadSet::new(),
     }))
 }

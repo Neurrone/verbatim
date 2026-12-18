@@ -59,9 +59,10 @@ async fn node_of(cx: &mut Cx, app: AppOutpost) -> NodeRef {
 /// The act on `node`.
 pub(super) fn act(node: &NodeRef) -> step::Activate {
     let subject = match node {
-        NodeRef::Uia(element) => {
-            Subject::<verbatim_protocol::peer::TextNodeRef>::from(element).into()
-        }
+        NodeRef::Uia(element) => Subject::<
+            verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+        >::from(element)
+        .into(),
         NodeRef::Msaa(object) => {
             Subject::<verbatim_protocol::peer::MsaaNodeRef>::from(object).into()
         }

@@ -1,5 +1,6 @@
 //! The executor's steps over a text. Each step reads what it needs into a
-//! [`Raw`], by calls ([`Segment::gather`]) or by a remote program, and one
+//! [`Raw`], by calls ([`Segment::gather`]) or by a remote program, or from
+//! an edit control by window messages (`execute/edit_text.rs`), and one
 //! assembly makes its answer from it ([`Segment::assemble`]).
 
 use std::cmp::Ordering;
@@ -9,11 +10,13 @@ use verbatim_windows_calls::api::uia::Endpoint;
 use verbatim_model::{TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{
     Done, Missing, Op, Order, Point, PointOf, RangeText, ReaderCaretAt, ReaderChunk, ReaderChunks,
-    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepRefusal, Through,
+    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepPlace, StepRefusal,
+    Through,
 };
 use verbatim_protocol::peer::{Id, ReaderRef, Time};
 use verbatim_protocol::peer::{NodeWindow, NonEmpty};
 
+use super::edit_text::EditPlaces;
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
 use crate::platform::Apis;
@@ -23,33 +26,58 @@ use crate::text::{Text, Unit, small};
 use crate::values::Object;
 use verbatim_protocol::peer::Failure;
 
-/// A text step's subject has no text: an MSAA object, or an element with
-/// no text pattern.
+/// A text step's subject has no text: an MSAA object that is not an edit
+/// control's, or an element with no text pattern.
 const NO_TEXT: Unanswered = Unanswered::Refused(StepRefusal::NoText);
 
-/// A node's text.
+/// A node's UI Automation text. An edit control's is read apart
+/// ([`crate::edit::answers`]).
 pub(crate) fn text_of<'a, P: Apis>(
     platform: &'a mut Platform<P>,
     node: &'a Node<P>,
 ) -> Answered<Text<'a, P>> {
     match node.object() {
         Object::Uia(element) => Ok(Text { platform, element }),
-        // TODO(port): an edit control's text (the product phase).
         Object::Msaa(_) => Err(NO_TEXT),
     }
 }
 
-/// A place in a text, the start of no chunk.
-const fn place<P: Apis>(at: P::Range) -> Held<P> {
-    Held::Point {
-        at,
-        text: String::new(),
+/// How a text's places, as a step read them, are kept for its answer: a UI
+/// Automation range, or an edit control's offset and selection
+/// (`execute/edit_text.rs`).
+pub(crate) trait Places<P: Apis> {
+    /// A point.
+    type Point: Clone;
+    /// What the arena keeps of `at`, with the text read from it.
+    fn point(at: Self::Point, text: String) -> Held<P>;
+    /// What the arena keeps of the selection from `start` to `end`.
+    fn selection(start: Self::Point, end: Self::Point) -> Held<P>;
+}
+
+/// A UI Automation text's places: ranges.
+pub(crate) enum UiaPlaces {}
+
+impl<P: Apis> Places<P> for UiaPlaces {
+    type Point = P::Range;
+
+    fn point(at: P::Range, text: String) -> Held<P> {
+        Held::Point { at, text }
+    }
+
+    fn selection(start: P::Range, end: P::Range) -> Held<P> {
+        Held::Selection { start, end }
     }
 }
 
+/// A place in a text, the start of no chunk.
+fn place<P: Apis, K: Places<P>>(at: K::Point) -> Held<P> {
+    K::point(at, String::new())
+}
+
 /// What a text step reads, before it is assembled into its answer
-/// ([`Segment::take_program_reads`]): the platform's ranges and the values read of
-/// them, the same whether calls read them or a remote program did.
+/// ([`Segment::take_program_reads`]): the source's points `R`, and the
+/// values read of them, the same whether calls
+/// read them or a remote program did.
 #[derive(Debug)]
 pub enum Raw<R> {
     /// A `Caret`'s: the selection, `None` when the provider gives none.
@@ -163,27 +191,73 @@ impl<P: Apis> Segment<'_, P> {
         op: &Op,
         found: &mut Found,
     ) -> Answered<Done> {
-        let (node, raw) = self.gather(platform, op)?;
-        Ok(self.assemble(op, node.window, raw, found)?)
+        let node = self.text_node(platform, op)?;
+        if crate::edit::answers(platform, &node) {
+            let raw = self.gather_edit(platform, &node, op)?;
+            return Ok(self.assemble::<EditPlaces>(op, node.window, raw, found)?);
+        }
+        let raw = self.gather_uia(platform, &node, op)?;
+        Ok(self.assemble::<UiaPlaces>(op, node.window, raw, found)?)
     }
 
-    /// Reads by calls what a text step needs, with the node whose text it
-    /// reads.
+    /// The node whose text a text step reads; a step no source answers is
+    /// refused before its subject is found.
+    fn text_node(&mut self, platform: &mut Platform<P>, op: &Op) -> Answered<Node<P>> {
+        let subject = match op {
+            Op::Caret(step) => step.subject.named(),
+            Op::ReadText(step) => step.subject.named(),
+            Op::ReadRange(step) => step.subject.named(),
+            Op::Select(step) => step.subject.named(),
+            Op::Visible(step) => step.subject.named(),
+            Op::Move(step) => step.subject.named(),
+            Op::ComparePoints(step) => step.subject.named(),
+            // TODO(port): the steps of the selection, sentence, search,
+            // location and terminal colour features (the product phase), and
+            // the default action (the commands phase).
+            Op::Read(_)
+            | Op::Test(_)
+            | Op::PathFrom(_)
+            | Op::UiaControllerFor(_)
+            | Op::Ancestors(_)
+            | Op::Subtree(_)
+            | Op::Resume(_)
+            | Op::IsOneOf(_)
+            | Op::Activate(_)
+            | Op::TakeFocus(_)
+            | Op::CompareSelection(_)
+            | Op::Locate(_)
+            | Op::MoveBySentence(_)
+            | Op::FindText(_)
+            | Op::ReadColours(_) => return Err(UNSUPPORTED),
+        };
+        self.one(platform, subject)
+    }
+
+    /// Reads by calls what a text step needs of a UI Automation text, with
+    /// the node whose text it reads.
     pub(super) fn gather(
         &mut self,
         platform: &mut Platform<P>,
         op: &Op,
     ) -> Answered<(Node<P>, Raw<P::Range>)> {
+        let node = self.text_node(platform, op)?;
+        let raw = self.gather_uia(platform, &node, op)?;
+        Ok((node, raw))
+    }
+
+    /// Reads by calls what a text step needs of `node`'s UI Automation
+    /// text.
+    fn gather_uia(
+        &mut self,
+        platform: &mut Platform<P>,
+        node: &Node<P>,
+        op: &Op,
+    ) -> Answered<Raw<P::Range>> {
         Ok(match op {
-            Op::Caret(step) => {
-                let node = self.one(platform, step.subject.named())?;
-                let read = Self::caret(platform, &node, step.char_offset)?;
-                (node, Raw::Caret(read))
-            }
+            Op::Caret(step) => Raw::Caret(Self::caret(platform, node, step.char_offset)?),
             Op::ReadText(step) => {
-                let node = self.one(platform, step.subject.named())?;
-                let mut at = self.point(platform, &node, &step.at)?;
-                let mut text = text_of(platform, &node)?;
+                let mut at = self.point(platform, node, &step.at)?;
+                let mut text = text_of(platform, node)?;
                 let mut moved = 0;
                 if let Some(movement) = step.movement {
                     (at, moved) = text.moved(&at, movement)?;
@@ -197,61 +271,47 @@ impl<P: Apis> Segment<'_, P> {
                 let end = text.at(&first.range, Endpoint::End)?;
                 let char_offset = step.char_offset.then(|| text.char_offset(&first.start));
                 let char_offset = char_offset.transpose()?;
-                let read = TextRead {
+                Raw::ReadText(TextRead {
                     units,
                     end,
                     moved,
                     char_offset,
-                };
-                (node, Raw::ReadText(read))
+                })
             }
             Op::ReadRange(step) => {
-                let node = self.one(platform, step.subject.named())?;
                 let ends = (&step.start, &step.end, step.through.as_ref());
-                let range = self.range(platform, &node, ends)?;
-                let (text, truncated) = text_of(platform, &node)?.range(&range)?;
-                (node, Raw::ReadRange { text, truncated })
+                let range = self.range(platform, node, ends)?;
+                let (text, truncated) = text_of(platform, node)?.range(&range)?;
+                Raw::ReadRange { text, truncated }
             }
             Op::Select(step) => {
-                let node = self.one(platform, step.subject.named())?;
                 let ends = (&step.start, &step.end, step.through.as_ref());
-                let range = self.range(platform, &node, ends)?;
+                let range = self.range(platform, node, ends)?;
                 let began = platform.now();
                 // A refused select is the call's failure, as NVDA's
                 // `updateSelection` lets UI Automation's error rise
                 // (`NVDAObjects/UIA/__init__.py` 1133 to 1134).
                 platform.select(&range)?;
-                (node, Raw::Select(began))
+                Raw::Select(began)
             }
-            Op::Visible(step) => {
-                let node = self.one(platform, step.subject.named())?;
-                let read = Self::visible(platform, &node)?;
-                (node, Raw::Visible(read))
-            }
+            Op::Visible(_) => Raw::Visible(Self::visible(platform, node)?),
             Op::Move(step) => {
-                let node = self.one(platform, step.subject.named())?;
-                let from = self.point(platform, &node, &step.at)?;
-                let mut text = text_of(platform, &node)?;
+                let from = self.point(platform, node, &step.at)?;
+                let mut text = text_of(platform, node)?;
                 let (to, moved) = text.moved(&from, step.movement)?;
                 let char_offset = step.char_offset.then(|| text.char_offset(&to));
                 let char_offset = char_offset.transpose()?;
-                let read = MoveRead {
+                Raw::Move(MoveRead {
                     from,
                     to,
                     moved,
                     char_offset,
-                };
-                (node, Raw::Move(read))
+                })
             }
             Op::ComparePoints(step) => {
-                let node = self.one(platform, step.subject.named())?;
-                let points = (&step.point, &step.than);
-                let order = self.compare(platform, &node, points)?;
-                (node, Raw::ComparePoints(order))
+                Raw::ComparePoints(self.compare(platform, node, (&step.point, &step.than))?)
             }
-            // TODO(port): the steps of the selection, sentence, search,
-            // location and terminal colour features (the product phase), and
-            // the default action (the commands phase).
+            // `text_node` refused the rest.
             Op::Read(_)
             | Op::Test(_)
             | Op::PathFrom(_)
@@ -273,17 +333,17 @@ impl<P: Apis> Segment<'_, P> {
     /// A text step's answer from what it read of the text of a node in
     /// `window`, the points it names kept in the arena: one assembly for a
     /// step, whatever read it. A read of another step's kind fails it.
-    pub(super) fn assemble(
+    pub(super) fn assemble<K: Places<P>>(
         &mut self,
         op: &Op,
         window: NodeWindow,
-        raw: Raw<P::Range>,
+        raw: Raw<K::Point>,
         found: &mut Found,
     ) -> Result<Done, Unassembled> {
         Ok(match (op, raw) {
             (Op::Caret(_), Raw::Caret(read)) => {
                 let read = read.ok_or(Unassembled::NotThere(Missing::Object))?;
-                Done::Caret(self.caret_at(window, read, found))
+                Done::Caret(self.caret_at::<K>(window, read, found))
             }
             (Op::ReadText(step), Raw::ReadText(read)) => {
                 // A read that found no unit fails (`docs/design/protocol.md`, the
@@ -293,10 +353,10 @@ impl<P: Apis> Segment<'_, P> {
                 let start = units.first().start.clone();
                 let padded = step.trim.then(|| units.iter_mut().flat_map(trim).collect());
                 for (of, at) in [(PointOf::ChunkStart, start), (PointOf::ChunkEnd, read.end)] {
-                    let id = self.keep(place(at));
+                    let id = self.keep(place::<P, K>(at));
                     found.points.push((of, id));
                 }
-                let chunks = units.map(|unit| self.chunk(window.clone(), step.unit, unit));
+                let chunks = units.map(|unit| self.chunk::<K>(window.clone(), step.unit, unit));
                 Done::ReadText(ReaderChunks {
                     moved: read.moved,
                     chunks,
@@ -323,8 +383,8 @@ impl<P: Apis> Segment<'_, P> {
             (Op::Select(_), Raw::Select(began)) => Done::Select(began),
             (Op::Visible(_), Raw::Visible(read)) => {
                 let shown = TerminalText::unpadded(&read.text);
-                let (start_id, start) = self.anchor(window.clone(), place(read.start));
-                let (end_id, end) = self.anchor(window, place(read.end));
+                let (start_id, start) = self.anchor(window.clone(), place::<P, K>(read.start));
+                let (end_id, end) = self.anchor(window, place::<P, K>(read.end));
                 found.points = vec![
                     (PointOf::VisibleStart, start_id),
                     (PointOf::VisibleEnd, end_id),
@@ -338,8 +398,8 @@ impl<P: Apis> Segment<'_, P> {
                 })
             }
             (Op::Move(_), Raw::Move(read)) => {
-                let (_, from) = self.anchor(window.clone(), place(read.from));
-                let (id, to) = self.anchor(window, place(read.to));
+                let (_, from) = self.anchor(window.clone(), place::<P, K>(read.from));
+                let (id, to) = self.anchor(window, place::<P, K>(read.to));
                 found.points.push((PointOf::Moved, id));
                 found.holds = read.moved != 0;
                 Done::Move(ReaderMoved {
@@ -388,21 +448,21 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// The caret's answer, its points and its selection kept.
-    fn caret_at(
+    fn caret_at<K: Places<P>>(
         &mut self,
         window: NodeWindow,
-        read: CaretRead<P::Range>,
+        read: CaretRead<K::Point>,
         found: &mut Found,
     ) -> ReaderCaretAt {
-        let (caret, caret_ref) = self.anchor(window.clone(), place(read.caret.clone()));
+        let (caret, caret_ref) = self.anchor(window.clone(), place::<P, K>(read.caret.clone()));
         let mut ids = (caret, caret);
         let mut selection = None;
         // The selection's ends, the caret alone when it is empty.
         let mut ends = (read.caret.clone(), read.caret.clone());
         if let Some((end, at_text_start)) = read.ends {
             ends.1 = end.clone();
-            let (start_id, start) = self.anchor(window.clone(), place(read.caret));
-            let (end_id, end) = self.anchor(window.clone(), place(end));
+            let (start_id, start) = self.anchor(window.clone(), place::<P, K>(read.caret));
+            let (end_id, end) = self.anchor(window.clone(), place::<P, K>(end));
             ids = (start_id, end_id);
             selection = Some(ReaderHeldSelection {
                 start,
@@ -417,12 +477,14 @@ impl<P: Apis> Segment<'_, P> {
             (PointOf::SelectionEnd, ids.1),
         ];
         let (start, end) = ends;
-        let (_, held) = self.anchor(window, Held::Selection { start, end });
+        let (_, held) = self.anchor(window, K::selection(start, end));
         ReaderCaretAt {
             caret: caret_ref,
             selection,
             held,
-            // UI Automation's text does not count by offsets.
+            // TODO(port): an edit control's offsets, which `Edit`'s
+            // `event_caret` compares (`NVDAObjects/window/edit.py` 1068 to
+            // 1081), with the caret event's handler.
             offsets: None,
             char_offset: read.char_offset,
         }
@@ -454,11 +516,13 @@ impl<P: Apis> Segment<'_, P> {
         })
     }
 
-    fn chunk(&mut self, window: NodeWindow, unit: TextUnit, read: Unit<P::Range>) -> ReaderChunk {
-        let start = Held::Point {
-            at: read.start,
-            text: read.text.clone(),
-        };
+    fn chunk<K: Places<P>>(
+        &mut self,
+        window: NodeWindow,
+        unit: TextUnit,
+        read: Unit<K::Point>,
+    ) -> ReaderChunk {
+        let start = K::point(read.start, read.text.clone());
         ReaderChunk {
             unit,
             text: read.text,
@@ -473,7 +537,7 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// Keeps a place in the text of a node in `window` for the answer.
-    fn anchor<T>(&mut self, window: NodeWindow, held: Held<P>) -> (Id, ReaderRef<T>) {
+    pub(super) fn anchor<T>(&mut self, window: NodeWindow, held: Held<P>) -> (Id, ReaderRef<T>) {
         let id = self.keep(held);
         (id, ReaderRef::sent(id, Some(window)))
     }
@@ -496,21 +560,7 @@ impl<P: Apis> Segment<'_, P> {
             Point::Baseline { baseline, end } => {
                 return self.arena.selection(baseline.id(), *end).map_err(missed);
             }
-            Point::Of(step, of) => {
-                let mut points = self.earlier(*step)?.points.iter();
-                let id = points.find_map(|(point, id)| (point == of).then_some(*id));
-                // The batch's parse names only a point of the earlier step's
-                // kind, and a done step keeps every point of its kind.
-                let Some(id) = id else {
-                    log::defect!(
-                        Category::Uia,
-                        ?of,
-                        "an earlier step did not keep a point of its kind"
-                    );
-                    return Err(Unanswered::Failed(Failure::Defect));
-                };
-                (id, 0)
-            }
+            Point::Of(step, of) => (self.earlier_point(*step, *of)?, 0),
         };
         let (at, following) = self.arena.point(id).map_err(missed)?;
         let mut text = text_of(platform, node)?;
@@ -521,6 +571,22 @@ impl<P: Apis> Segment<'_, P> {
         let outside = Unanswered::Refused(StepRefusal::OutsideText);
         let passed = following.get(..offset).ok_or(outside)?;
         Ok(text.past(&at, passed)?)
+    }
+
+    /// The point `of` an earlier step's answer at `step` kept.
+    pub(super) fn earlier_point(&self, step: StepPlace, of: PointOf) -> Answered<Id> {
+        let mut points = self.earlier(step)?.points.iter();
+        let id = points.find_map(|(point, id)| (*point == of).then_some(*id));
+        // The batch's parse names only a point of the earlier step's kind,
+        // and a done step keeps every point of its kind.
+        id.ok_or_else(|| {
+            log::defect!(
+                Category::Uia,
+                ?of,
+                "an earlier step did not keep a point of its kind"
+            );
+            Unanswered::Failed(Failure::Defect)
+        })
     }
 
     /// The range between two points, through the character at its later end
@@ -551,6 +617,9 @@ impl<P: Apis> Segment<'_, P> {
         node: &Node<P>,
         points: (&Point, &Point),
     ) -> Answered<Order> {
+        if crate::edit::answers(platform, node) {
+            return Ok(order_of(self.edit_compare(platform, node, points)?));
+        }
         Ok(order_of(self.compare(platform, node, points)?))
     }
 
@@ -571,7 +640,7 @@ impl<P: Apis> Segment<'_, P> {
     }
 }
 
-const fn order_of(order: Ordering) -> Order {
+pub(super) const fn order_of(order: Ordering) -> Order {
     match order {
         Ordering::Less => Order::Before,
         Ordering::Equal => Order::Same,

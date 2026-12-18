@@ -26,6 +26,8 @@ use crate::platform::{
 use crate::platform::{Apis, CallbackApis, MsaaObject};
 
 use msaa_values::Msaa;
+pub(crate) use msaa_values::is_client_object;
+pub(crate) use roles::states_of_msaa;
 use uia_values::{Cached, Uia};
 
 /// UI Automation's numbers for the properties the rules name.

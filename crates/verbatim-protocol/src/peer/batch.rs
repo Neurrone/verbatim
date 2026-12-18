@@ -437,10 +437,12 @@ steps! {
         /// The most calls, at least one and at most [`MAX_FIND_CALLS`].
         calls: NonZeroU8,
     } => Vec<FoundText>,
-    /// A terminal's colours, by its screen's rows.
+    /// A terminal's colours, by its screen's rows, read through UI
+    /// Automation's text alone (`matrix.txt`, its row), so its subject is an
+    /// element ([`TextNodeRef`] says what no other node can be written).
     ReadColours [TextCondition] {
-        /// The text subject.
-        subject: Subject<TextNodeRef>,
+        /// The terminal's element.
+        subject: Subject<CoreRef<UiaNode>>,
         /// The [`Visible`] of the screen.
         screen: StepPlace,
         /// The [`ReadText`] of its top line, whose length is a row's.

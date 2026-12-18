@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_log::{self as log, Category};
+use verbatim_model::EditSelection;
 use verbatim_protocol::peer::batch::SelectionEdge;
 use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
@@ -184,6 +185,12 @@ pub(crate) enum Held<P: Apis> {
     /// caret was read, so that a later read compares with them by no call
     /// of the application's (`docs/design/jobs-and-pump.md`, the costing).
     Selection { start: P::Range, end: P::Range },
+    /// The start of an edit control's text that was read: its UTF-16
+    /// offset, and the text read from it, as NVDA's offsets name a place
+    /// (`textInfos/offsets.py` 919 to 920).
+    EditPoint { at: u32, text: String },
+    /// An edit control's selection, as `EM_GETSEL` gave it.
+    EditSelection(EditSelection),
     /// A paused walk of a subtree.
     Walk(Box<SubtreeWalk<P>>),
 }
@@ -278,9 +285,13 @@ impl<P: Apis> Arena<P> {
     ) -> Result<HeldObject<P>, NotHeld> {
         match self.held.get(&id) {
             Some(Held::Object(object)) => Ok(object.clone()),
-            Some(Held::Point { .. } | Held::Selection { .. } | Held::Walk(_)) => {
-                Err(wrong_kind(id, "an object"))
-            }
+            Some(
+                Held::Point { .. }
+                | Held::Selection { .. }
+                | Held::EditPoint { .. }
+                | Held::EditSelection(_)
+                | Held::Walk(_),
+            ) => Err(wrong_kind(id, "an object")),
             None => {
                 let lent = names.get(&id).ok_or(NotHeld::Released)?;
                 let element = lent.element.clone().open(&self.may_block);
@@ -311,9 +322,43 @@ impl<P: Apis> Arena<P> {
                 SelectionEdge::Start => start.clone(),
                 SelectionEdge::End => end.clone(),
             }),
-            Some(Held::Object(_) | Held::Point { .. } | Held::Walk(_)) => {
-                Err(wrong_kind(id, "a selection"))
-            }
+            Some(
+                Held::Object(_)
+                | Held::Point { .. }
+                | Held::EditPoint { .. }
+                | Held::EditSelection(_)
+                | Held::Walk(_),
+            ) => Err(wrong_kind(id, "a selection")),
+            None => Err(NotHeld::Released),
+        }
+    }
+
+    /// The edit control's selection an id names.
+    pub(crate) fn edit_selection(&self, id: Id) -> Result<EditSelection, NotHeld> {
+        match self.held.get(&id) {
+            Some(Held::EditSelection(selection)) => Ok(*selection),
+            Some(
+                Held::Object(_)
+                | Held::Point { .. }
+                | Held::Selection { .. }
+                | Held::EditPoint { .. }
+                | Held::Walk(_),
+            ) => Err(wrong_kind(id, "an edit control's selection")),
+            None => Err(NotHeld::Released),
+        }
+    }
+
+    /// The edit control's point an id names, with the text read from it.
+    pub(crate) fn edit_point(&self, id: Id) -> Result<(u32, &str), NotHeld> {
+        match self.held.get(&id) {
+            Some(Held::EditPoint { at, text }) => Ok((*at, text)),
+            Some(
+                Held::Object(_)
+                | Held::Point { .. }
+                | Held::Selection { .. }
+                | Held::EditSelection(_)
+                | Held::Walk(_),
+            ) => Err(wrong_kind(id, "an edit control's point")),
             None => Err(NotHeld::Released),
         }
     }
@@ -322,9 +367,13 @@ impl<P: Apis> Arena<P> {
     pub(crate) fn point(&self, id: Id) -> Result<(P::Range, String), NotHeld> {
         match self.held.get(&id) {
             Some(Held::Point { at, text }) => Ok((at.clone(), text.clone())),
-            Some(Held::Object(_) | Held::Selection { .. } | Held::Walk(_)) => {
-                Err(wrong_kind(id, "a text point"))
-            }
+            Some(
+                Held::Object(_)
+                | Held::Selection { .. }
+                | Held::EditPoint { .. }
+                | Held::EditSelection(_)
+                | Held::Walk(_),
+            ) => Err(wrong_kind(id, "a text point")),
             None => Err(NotHeld::Released),
         }
     }
@@ -333,7 +382,13 @@ impl<P: Apis> Arena<P> {
     pub(crate) fn take_walk(&mut self, id: Id) -> Result<Box<SubtreeWalk<P>>, NotHeld> {
         match self.held.remove(&id) {
             Some(Held::Walk(walk)) => Ok(walk),
-            Some(held @ (Held::Object(_) | Held::Point { .. } | Held::Selection { .. })) => {
+            Some(
+                held @ (Held::Object(_)
+                | Held::Point { .. }
+                | Held::Selection { .. }
+                | Held::EditPoint { .. }
+                | Held::EditSelection(_)),
+            ) => {
                 self.held.insert(id, held);
                 Err(wrong_kind(id, "a paused walk"))
             }

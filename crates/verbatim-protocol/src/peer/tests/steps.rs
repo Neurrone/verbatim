@@ -16,7 +16,9 @@ use super::super::walk::{
     Ancestors, Budget, DepthAndPause, NodeReads, PathFrom, RawPath, Subtree, UiaControllerFor,
     UiaWalker, UpBy, WalkOrder, WalkStop,
 };
-use super::super::{Addressed, Anchor, Baseline, Matcher, ReaderRef, Slot, TextNodeRef};
+use super::super::{
+    Addressed, Anchor, Baseline, CoreRef, Matcher, ReaderRef, Slot, TextNodeRef, UiaNode,
+};
 use verbatim_model::property::props;
 use verbatim_model::{Role, TextDetails, TextMovement, TextUnit, WindowHandle};
 
@@ -31,9 +33,9 @@ const BARRIER: StepPlace = StepPlace(5);
 /// A window's element, a subject any step takes.
 fn element<R: Slot>() -> Subject<R>
 where
-    Subject<TextNodeRef>: Into<Subject<R>>,
+    Subject<CoreRef<UiaNode>>: Into<Subject<R>>,
 {
-    Subject::<TextNodeRef>::window(WindowHandle::of::<1>()).into()
+    Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<1>()).into()
 }
 
 /// Every node the step at `of` answered.

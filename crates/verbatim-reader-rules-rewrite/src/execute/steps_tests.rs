@@ -4,6 +4,7 @@
 
 mod ancestors;
 mod conditions;
+mod edits;
 mod group_boxes;
 mod identity;
 mod paths;

@@ -13,7 +13,7 @@ use verbatim_protocol::peer::walk::{
 };
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderTreeEnd, SubtreeAnswer};
 use verbatim_protocol::peer::{
-    AppFailure, CoreRef, Matcher, MsaaNodeRef, NodeRef, PropertyReads, TextNodeRef, UiaNode,
+    AppFailure, CoreRef, Matcher, MsaaNodeRef, NodeRef, PropertyReads, UiaNode,
 };
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 use verbatim_windows_calls::object::ObjectId;
@@ -76,7 +76,7 @@ impl Down {
     fn step(&self) -> Op {
         Op::Subtree(BatchStep::boxed(match self.tree {
             Tree::Children => Subtree::Raw {
-                start: Subject::<TextNodeRef>::window(PANE).into(),
+                start: Subject::<CoreRef<UiaNode>>::window(PANE).into(),
                 enter: self.enter.clone(),
                 levels: self.levels.clone(),
                 order: WalkOrder::Depth,
@@ -565,7 +565,7 @@ fn a_node_answers_its_always_set_and_the_sets_its_matchers_choose() {
     }
     script.walk(from, step, &Condition::Control, &cache, Ok(None));
     let outcomes = reader.ask(vec![Op::Subtree(BatchStep::boxed(Subtree::Raw {
-        start: Subject::<TextNodeRef>::window(PANE).into(),
+        start: Subject::<CoreRef<UiaNode>>::window(PANE).into(),
         enter: Some(holds_of_none()),
         levels: DepthAndPause::default(),
         order: WalkOrder::Depth,

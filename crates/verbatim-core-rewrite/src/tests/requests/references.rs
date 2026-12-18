@@ -181,9 +181,10 @@ fn one_question_names_the_elements_of_two_events() {
             let mut plan = Plan::new();
             for element in &elements {
                 plan.add(step::Activate {
-                    subject: Subject::<verbatim_protocol::peer::TextNodeRef>::token(
-                        &element.0,
-                        verbatim_protocol::peer::SubjectSeal::fixture(),
+                    subject: Subject::<
+                        verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+                    >::token(
+                        &element.0, verbatim_protocol::peer::SubjectSeal::fixture()
                     )
                     .into(),
                 });
@@ -254,7 +255,9 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
             let mut plan = Plan::new();
             plan.add(act(&node));
             plan.add(step::Activate {
-                subject: Subject::<verbatim_protocol::peer::TextNodeRef>::token(
+                subject: Subject::<
+                    verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+                >::token(
                     &elements[0].0,
                     verbatim_protocol::peer::SubjectSeal::fixture(),
                 )

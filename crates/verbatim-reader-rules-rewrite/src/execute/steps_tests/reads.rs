@@ -25,8 +25,8 @@ use verbatim_protocol::peer::walk::{
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
 use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
 use verbatim_protocol::peer::{
-    CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, ReaderNodeRef, ReaderRef, TextNodeRef,
-    Time,
+    CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, ReaderNodeRef, ReaderRef, Time,
+    UiaNode,
 };
 use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
@@ -370,7 +370,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     );
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     place(script, pane, false);
-    let start = Subject::<TextNodeRef>::window(WindowHandle::of::<34>()).into();
+    let start = Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<34>()).into();
     let first_child = moved(start, StepMove::FirstChild, &[]);
     let outcomes = reader.ask(vec![first_child]);
     let [StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(save)))] = outcomes.as_slice()

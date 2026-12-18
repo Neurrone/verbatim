@@ -114,7 +114,7 @@ Any other MSAA node keeps today's answer, `StepRefusal::NoText`. That includes t
 
 The class is the one the node holds as `Still::Class` (`crates/verbatim-reader-rules-rewrite/src/arena.rs` 84 to 100), read when the node was minted. A window's class never changes during the window's life, and the node's window check already guards a handle that has been reused. So the choice adds no call, and the source is chosen once per step from the node, as `text_of` chooses it today (`execute/text.rs` 23 to 31).
 
-**The IAccessible2 condition** (`NVDAObjects/IAccessible/__init__.py` 763). NVDA applies the window classes only to an object that is not IAccessible2. The rewrite does not read IAccessible2 yet, so every MSAA object counts as not IAccessible2 (`behaviours.rs` 264 to 266). That TODO stays.
+**The IAccessible2 condition** (`NVDAObjects/IAccessible/__init__.py` 763). NVDA applies the window classes only to an object that is not IAccessible2. A node's reference names its API, so Core's `ClassRead` carries whether the node is `IAccessible2` and `objects/iaccessible.rs` applies the window classes and the generic client only to one that is not; the reader's edit source and its MSAA reads apply the same condition (Claude, 2026-12-18).
 
 ### 3.2 The source: what each operation sends
 

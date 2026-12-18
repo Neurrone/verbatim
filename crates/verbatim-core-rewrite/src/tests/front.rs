@@ -786,9 +786,10 @@ fn asks_of(rig: &mut Rig, which: usize) {
         rig.probe(move |mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[which].0;
-            let subject = Subject::<verbatim_protocol::peer::TextNodeRef>::token(
-                element,
-                verbatim_protocol::peer::SubjectSeal::fixture(),
+            let subject = Subject::<
+                verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+            >::token(
+                element, verbatim_protocol::peer::SubjectSeal::fixture()
             )
             .into();
             let _ = cx.ask(element, step::Activate { subject }).await;
@@ -804,9 +805,10 @@ fn calls_of(rig: &mut Rig) {
         rig.does(|cx| {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[0].0;
-            let subject = Subject::<verbatim_protocol::peer::TextNodeRef>::token(
-                element,
-                verbatim_protocol::peer::SubjectSeal::fixture(),
+            let subject = Subject::<
+                verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+            >::token(
+                element, verbatim_protocol::peer::SubjectSeal::fixture()
             )
             .into();
             let mut plan = Plan::new();
@@ -979,9 +981,10 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
         rig.probe(|mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[1].0;
-            let subject = Subject::<verbatim_protocol::peer::TextNodeRef>::token(
-                element,
-                verbatim_protocol::peer::SubjectSeal::fixture(),
+            let subject = Subject::<
+                verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+            >::token(
+                element, verbatim_protocol::peer::SubjectSeal::fixture()
             )
             .into();
             let read = cx.ask(element, step::Activate { subject }).await;

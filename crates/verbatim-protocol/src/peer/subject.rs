@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use super::batch::{Malformed, Redirect, StepPlace};
 use super::ids::{NamesIds, SeenRef, names_no_ids};
 use super::reference::{
-    ActionNodeRef, CoreRef, Ia2Node, IntoCore, MsaaNodeRef, NodeRef, PlainWindow,
-    ReaderActionNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, Token, UiaNode,
+    ActionNodeRef, CoreRef, Ia2Node, IntoCore, MsaaNodeRef, NodeRef, PlainMsaaNode, PlainWindow,
+    ReaderActionNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, ReaderTextNodeRef,
+    TextNodeRef, Token, UiaNode,
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
@@ -132,6 +133,16 @@ slot!(CoreRef<PlainWindow> => ReaderRef<PlainWindow>, [plain], uia: false, msaa:
 slot!(
     ActionNodeRef => ReaderActionNodeRef,
     [token, uia_window, focus, msaa_event, msaa_window],
+    uia: true,
+    msaa: true,
+    ia2: false
+);
+// A text's node: a UI Automation element, with that kind's sealed forms,
+// or a plain MSAA object, with none, since an MSAA window or event subject
+// may name an `IAccessible2` object, whose text no step reads yet.
+slot!(
+    TextNodeRef => ReaderTextNodeRef,
+    [token, uia_window, focus],
     uia: true,
     msaa: true,
     ia2: false
@@ -435,11 +446,42 @@ impl From<&CoreRef<UiaNode>> for Subject<NodeRef> {
     }
 }
 
+impl From<&CoreRef<UiaNode>> for Subject<TextNodeRef> {
+    fn from(element: &CoreRef<UiaNode>) -> Self {
+        Subject::<CoreRef<UiaNode>>::from(element).into()
+    }
+}
+
+/// A plain MSAA object as a text step's subject, which only an edit
+/// control's client object answers.
+impl From<&CoreRef<PlainMsaaNode>> for Subject<TextNodeRef> {
+    fn from(object: &CoreRef<PlainMsaaNode>) -> Self {
+        Self(SubjectOf::Node(ReaderTextNodeRef::Msaa(object.into())))
+    }
+}
+
 /// A reader's own reference to an element, in a wider slot, for a test.
 #[cfg(any(test, feature = "fixtures"))]
 impl From<&ReaderRef<UiaNode>> for Subject<NodeRef> {
     fn from(element: &ReaderRef<UiaNode>) -> Self {
         Subject::<CoreRef<UiaNode>>::from(element).into()
+    }
+}
+
+/// The same, for a text step.
+#[cfg(any(test, feature = "fixtures"))]
+impl From<&ReaderRef<UiaNode>> for Subject<TextNodeRef> {
+    fn from(element: &ReaderRef<UiaNode>) -> Self {
+        Subject::<CoreRef<UiaNode>>::from(element).into()
+    }
+}
+
+/// A reader's own reference to a plain MSAA object, for a text step in a
+/// test.
+#[cfg(any(test, feature = "fixtures"))]
+impl From<&ReaderRef<PlainMsaaNode>> for Subject<TextNodeRef> {
+    fn from(object: &ReaderRef<PlainMsaaNode>) -> Self {
+        Self(SubjectOf::Node(ReaderTextNodeRef::Msaa(object.clone())))
     }
 }
 
@@ -498,6 +540,7 @@ widen!(
     CoreRef<UiaNode> => ActionNodeRef,
     MsaaNodeRef => ActionNodeRef,
     ActionNodeRef => NodeRef,
+    CoreRef<UiaNode> => TextNodeRef,
 );
 
 /// What a subject names, as a reader resolves it: a view that writes no

@@ -186,6 +186,23 @@ pub fn is_word_grapheme(grapheme: &str) -> bool {
             .all(|c| matches!(c, '\u{200C}' | '\u{200D}') || word.contains(categories.get(c)))
 }
 
+/// Whether `c` is a letter, a mark or a number by its Unicode general
+/// category.
+#[must_use]
+pub fn is_letter_mark_or_number(c: char) -> bool {
+    let word = GeneralCategoryGroup::Letter
+        .union(GeneralCategoryGroup::Mark)
+        .union(GeneralCategoryGroup::Number);
+    word.contains(CodePointMapData::<GeneralCategory>::new().get(c))
+}
+
+/// Whether `c` is a separator by its Unicode general category: a space, a
+/// line separator or a paragraph separator.
+#[must_use]
+pub fn is_separator(c: char) -> bool {
+    GeneralCategoryGroup::Separator.contains(CodePointMapData::<GeneralCategory>::new().get(c))
+}
+
 /// Whether `c` is a bidirectional formatting character: the left-to-right
 /// and right-to-left marks, the embeddings and overrides with the pop that
 /// ends them, and the isolates with theirs. They order text on screen and
@@ -804,6 +821,23 @@ mod tests {
         }
         for grapheme in [" ", ",", "\t", "-", "😀", ""] {
             assert!(!is_word_grapheme(grapheme), "{grapheme:?}");
+        }
+    }
+
+    /// A letter, a mark or a number is one by its general category, and a
+    /// space, a line separator or a paragraph separator is a separator.
+    #[test]
+    fn general_categories_class_letters_marks_numbers_and_separators() {
+        for c in ['a', '\u{301}', '7', '\u{0E01}'] {
+            assert!(is_letter_mark_or_number(c), "{c:?}");
+            assert!(!is_separator(c), "{c:?}");
+        }
+        for c in [' ', '\u{A0}', '\u{2028}', '\u{2029}'] {
+            assert!(is_separator(c), "{c:?}");
+            assert!(!is_letter_mark_or_number(c), "{c:?}");
+        }
+        for c in ['-', '\t', '\u{200D}'] {
+            assert!(!is_separator(c) && !is_letter_mark_or_number(c), "{c:?}");
         }
     }
 

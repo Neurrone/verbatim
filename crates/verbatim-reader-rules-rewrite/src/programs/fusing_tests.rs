@@ -6,7 +6,7 @@ use verbatim_protocol::peer::batch::{
     self, BatchStep, Earlier, Holds, Op, OpKind, Point, Subject, TextCondition,
 };
 use verbatim_protocol::peer::fixtures::{focus_subject, sent};
-use verbatim_protocol::peer::{Slot, TextNodeRef, Token, UiaNode};
+use verbatim_protocol::peer::{CoreRef, Slot, TextNodeRef, Token, UiaNode};
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 
 use super::{Fused, fusable, movable, movement, same};
@@ -15,9 +15,9 @@ use verbatim_windows_calls::api::program::{Movement, Reading};
 /// UI Automation node `number`, the subject of a slot of type `R`.
 fn node<R: Slot>(number: u64) -> Subject<R>
 where
-    Subject<TextNodeRef>: Into<Subject<R>>,
+    Subject<CoreRef<UiaNode>>: Into<Subject<R>>,
 {
-    Subject::<TextNodeRef>::from(&sent::<UiaNode>(number, 1)).into()
+    Subject::<CoreRef<UiaNode>>::from(&sent::<UiaNode>(number, 1)).into()
 }
 
 fn caret() -> batch::Caret {
@@ -171,7 +171,7 @@ fn subjects_are_the_same_text_only_when_surely_so() {
     };
     assert!(same(&node(7), &node(7)));
     assert!(!same(&node(7), &node(8)));
-    let token = |number| Subject::<TextNodeRef>::from(sent::<Token>(number, 1));
+    let token = |number| Subject::<CoreRef<UiaNode>>::from(sent::<Token>(number, 1)).into();
     assert!(same(&token(7), &token(7)));
     assert!(!same(&token(7), &token(8)));
     // A node and a token of one number are different objects.

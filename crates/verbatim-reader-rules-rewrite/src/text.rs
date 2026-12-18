@@ -24,6 +24,9 @@ pub enum Miss {
     NoSuchUnit,
     /// The element has no text pattern: a miss, not a failure.
     NoText,
+    /// An edit control named no line for an offset, or no start for its
+    /// line: the read found no unit.
+    NoLine,
     /// A call failed.
     Call(CallError),
 }
@@ -405,7 +408,7 @@ pub(crate) fn summary<P: Apis>(
     match read_summary(&mut Text { platform, element }) {
         Ok(summary) => Ok(Some(summary)),
         // A text with no pattern, or no line, says nothing.
-        Err(Miss::NoSuchUnit | Miss::NoText) => Ok(None),
+        Err(Miss::NoSuchUnit | Miss::NoText | Miss::NoLine) => Ok(None),
         Err(Miss::Call(error)) => Err(error),
     }
 }
@@ -430,7 +433,7 @@ fn read_summary<P: Apis>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
 /// holding it could be larger than a frame, whose write would end the
 /// reader (`docs/parity/text.md`, "A selection of more than a frame at the
 /// focus").
-fn sendable(selection: String) -> Call<String> {
+pub(crate) fn sendable(selection: String) -> Call<String> {
     let bytes = json_bytes_at_most(&selection);
     if bytes > MAX_SUMMARY_JSON_BYTES {
         log::handled!(

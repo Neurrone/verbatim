@@ -407,18 +407,24 @@ fn a_repeat_check_with_no_answer_drops_nothing() {
 
 /// A text step about a node whose API reads no text, and an act on a node
 /// with no action, are refused as a reader refuses them, never written: an
-/// MSAA object has no text and a plain window neither text nor action.
+/// `IAccessible2` object's text is not read yet, and a plain window has
+/// neither text nor action. A plain MSAA object's text is asked, which the
+/// reader answers for a classic edit control's.
 #[test]
 fn a_step_about_a_text_or_action_its_node_lacks_is_refused_unwritten() {
     use crate::machinery::focus::{action_subject, text_subject};
-    use verbatim_protocol::peer::{PeerGeneration, ReaderNodeRef};
+    use verbatim_protocol::peer::{PeerGeneration, ReaderMsaaNodeRef, ReaderNodeRef};
     let held = |node| fixtures::held(PeerGeneration(fixtures::request(2)), node);
     let element = held(fixtures::node(1, 1));
     let object = held(fixtures::msaa_node(2, 1));
+    let ia2 = held(ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(fixtures::sent(
+        4, 1,
+    ))));
     let window = held(ReaderNodeRef::Window(fixtures::sent(3, 1)));
     assert!(text_subject(&element).is_ok());
+    assert!(text_subject(&object).is_ok());
     let refused = |node| format!("{:?}", text_subject(node));
-    assert_eq!(refused(&object), "Err(Refused(NoText))");
+    assert_eq!(refused(&ia2), "Err(Refused(NoText))");
     assert_eq!(refused(&window), "Err(Refused(Unsupported))");
     let acts = [&element, &object, &window].map(|node| action_subject(node).is_ok());
     assert_eq!(acts, [true, true, false]);

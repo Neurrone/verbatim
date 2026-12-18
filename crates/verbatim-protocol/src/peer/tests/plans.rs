@@ -199,7 +199,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
     // A step that gives no nodes and answers no test.
     let barrier = || {
         batch::Op::from(batch::TakeFocus {
-            subject: Subject::<TextNodeRef>::window(WindowHandle::of::<1>()).into(),
+            subject: Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<1>()).into(),
         })
     };
     assert_eq!(refused(Vec::new()), Malformed::StepCount);
@@ -220,7 +220,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
     assert_eq!(refused(vec![own.into()]), Malformed::StepNamed);
     assert_eq!(refused(vec![barrier(), after(0)]), Malformed::StepNamed);
     let locate = batch::Locate {
-        subject: Subject::<TextNodeRef>::window(WindowHandle::of::<1>()),
+        subject: Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<1>()).into(),
         at: Point::Of(StepPlace(0), PointOf::ChunkEnd),
     };
     assert_eq!(

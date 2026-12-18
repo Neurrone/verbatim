@@ -28,6 +28,7 @@ pub mod arena;
 #[cfg(feature = "replay")]
 pub mod bench;
 pub mod crew;
+mod edit;
 pub mod event;
 pub mod event_source;
 pub mod execute;

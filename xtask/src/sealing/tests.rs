@@ -79,7 +79,7 @@ fn each_rule_fails_on_the_line_that_breaks_it() {
         ),
         (
             "enum Stage",
-            "fn of(token: &CoreRef<Token>) -> Subject<TextNodeRef> {\n    Subject::token(token, SubjectSeal::fixture())\n}\nenum Stage",
+            "fn of(token: &CoreRef<Token>) -> Subject<CoreRef<UiaNode>> {\n    Subject::token(token, SubjectSeal::fixture())\n}\nenum Stage",
             6,
             "name the focus through `FocusPlan::about`",
         ),

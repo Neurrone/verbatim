@@ -16,7 +16,7 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
-use verbatim_protocol::peer::{TextNodeRef, Time};
+use verbatim_protocol::peer::{CoreRef, Time, UiaNode};
 use verbatim_windows_calls::api::uia::ConditionValue;
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
 
@@ -711,7 +711,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     script.desktop(Some(WindowHandle::of::<10>()));
 
     let window = read(
-        Subject::<TextNodeRef>::window(WindowHandle::of::<40>()).into(),
+        Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<40>()).into(),
         Vec::new(),
     );
     let child = moved(read_first(), StepMove::FirstChild, &[]);

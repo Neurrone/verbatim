@@ -56,7 +56,8 @@ pub use read::{Cached, PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use reference::{
     ActionNodeRef, Addressed, Anchor, Baseline, CoreRef, HeldObjects, Holding, Ia2Node, IntoCore,
     MsaaNodeRef, NodeRef, Object, PlainMsaaNode, PlainWindow, ReaderActionNodeRef,
-    ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, Reference, Taken, TextNodeRef, Token, UiaNode,
+    ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, ReaderTextNodeRef, Reference, Taken, TextNodeRef,
+    Token, UiaNode,
 };
 pub use set::{PropertySet, property_set, props};
 pub use subject::{Earlier, Named, Slot, Subject, SubjectSeal};

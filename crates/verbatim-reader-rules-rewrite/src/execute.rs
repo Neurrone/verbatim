@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod calls_tests;
+mod edit_text;
 mod program_reads;
 #[cfg(test)]
 mod programs_tests;
@@ -16,6 +17,7 @@ mod walks;
 
 pub use self::program_reads::Misread;
 use self::program_reads::ProgramReads;
+use self::text::UiaPlaces;
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub(crate) use self::walks::SubtreeWalk;
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
@@ -227,6 +229,7 @@ impl From<Miss> for Unanswered {
         match miss {
             Miss::NoSuchUnit => Self::Refused(StepRefusal::NoSuchUnit),
             Miss::NoText => Self::Refused(StepRefusal::NoText),
+            Miss::NoLine => Self::Failed(Failure::NoUnit),
             Miss::Call(error) => error.into(),
         }
     }
@@ -413,7 +416,8 @@ impl<P: Apis> Segment<'_, P> {
         let steps = batch.steps().iter().skip(first);
         for (step, raw) in steps.zip(reads.reads) {
             let mut found = Found::default();
-            let outcome = match self.assemble(step, of.0.window.clone(), raw, &mut found) {
+            let window = of.0.window.clone();
+            let outcome = match self.assemble::<UiaPlaces>(step, window, raw, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unassembled) => unassembled.outcome(),
             };

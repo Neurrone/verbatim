@@ -1,7 +1,7 @@
 //! The values read from an MSAA object.
 
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{PropertyId, PropertyValue, TextSummary};
 use verbatim_model::{Pid, Rect, Role, State, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
@@ -165,13 +165,62 @@ fn an_msaa_objects_texts_and_location_are_its_fields() {
     );
 }
 
-/// A text summary, which MSAA has no read of yet, is none, read with no
-/// call. A property MSAA reads nothing for at all is never asked of it:
-/// the set holds only MSAA's ([`crate::values::Source::Object`]).
+/// A text summary of an object that is not a client object is none, read
+/// with no call. A property MSAA reads nothing for at all is never asked
+/// of it: the set holds only MSAA's ([`crate::values::Source::Object`]).
 #[test]
-fn an_msaa_text_summary_has_no_value() {
+fn an_msaa_text_summary_of_no_edit_has_no_value() {
     let mut script = scripted();
     assert_eq!(msaa(&mut script, &[PropertyId::TextSummary]), [Ok(None)]);
+}
+
+/// An edit control's client object's text summary is its caret's line,
+/// read by its messages, its states read once for the states and the
+/// text both; another class's client has none.
+#[test]
+fn an_edit_controls_text_summary_is_its_caret_line() {
+    let client = HeldIds {
+        event: Some(
+            MsaaIds {
+                window: WINDOW,
+                object: -4,
+                child: 0,
+            }
+            .event_ids(),
+        ),
+        held_child: 0,
+    };
+    for (class, summary) in [
+        (
+            "Edit",
+            Some(PropertyValue::TextSummary(TextSummary::Line("two".into()))),
+        ),
+        ("RICHEDIT50W", None),
+    ] {
+        let mut script = scripted();
+        script
+            .world()
+            .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(42)))
+            .object_ids(el("o"), client)
+            .window(WindowHandle::of::<256>(), Some(facts(class, false)));
+        if summary.is_some() {
+            let edit = crate::scripted::Edit {
+                text: "one\r\ntwo",
+                lines: &[0, 5],
+                selection: (6, 6),
+                object: el("o"),
+                protected: false,
+            };
+            script.world().edit(WINDOW, &edit);
+        }
+        let set = [PropertyId::States, PropertyId::TextSummary];
+        assert_eq!(
+            msaa(&mut script, &set),
+            [Ok(Some(states(&[]))), Ok(summary)],
+            "{class}"
+        );
+    }
 }
 
 #[test]

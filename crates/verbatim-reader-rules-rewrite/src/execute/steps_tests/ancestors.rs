@@ -23,7 +23,7 @@ use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd as WalkEnd,
 };
-use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, TextNodeRef, Time};
+use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, Time, UiaNode};
 use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -471,7 +471,7 @@ fn below(script: &mut Script, up: &[&'static str], cache: &[UiaPropertyId]) -> S
         script.caches(parent, UiaPropertyId(30005), &name);
         from = parent;
     }
-    Subject::<TextNodeRef>::window(pane).into()
+    Subject::<CoreRef<UiaNode>>::window(pane).into()
 }
 
 /// A walk up ends with the node its `at` holds of, which it answers, and

@@ -384,13 +384,15 @@ fn an_unsent_caret_key_as_its_reader_ends_goes_once() {
     assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     let named = Job::new("caret", |mut cx: Cx| async move {
         let token = cx.read(|core| core.features.probe.elements().to_vec());
-        let activate = step::Activate {
-            subject: Subject::<verbatim_protocol::peer::TextNodeRef>::token(
-                &token[0].0,
-                verbatim_protocol::peer::SubjectSeal::fixture(),
-            )
-            .into(),
-        };
+        let activate =
+            step::Activate {
+                subject: Subject::<
+                    verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+                >::token(
+                    &token[0].0, verbatim_protocol::peer::SubjectSeal::fixture()
+                )
+                .into(),
+            };
         let got = cx.ask(&token[0].0, activate).await;
         if got.is_ok() {
             cx.send_key()?;
