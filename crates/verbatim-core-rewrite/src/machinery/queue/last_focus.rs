@@ -1,11 +1,12 @@
 //! NVDA's last queued focus, `eventHandler.lastQueuedFocusObject`
-//! (`eventHandler.py` 40, written at 173 to 183): the reducer's bookkeeping
-//! in the queue, written as a focus joins (`docs/design/live-focus.md`,
-//! section 6.2). This is the one module that reaches its fields: every
-//! reader judges it through a method here, made at the moment of deciding,
-//! and none hands the value out, so none can keep it across a wait. A focus
-//! joins through [`Shared::join_focus`] alone, which judges it, writes it
-//! and queues its job in one call.
+//! (`eventHandler.py` 40, written at 173 to 183): the reducer's bookkeeping in
+//! the queue, written as a focus joins
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "The last queued
+//! focus"). This is the one module that reaches its fields: every reader judges
+//! it through a method here, made at the moment of deciding, and none hands the
+//! value out, so none can keep it across a wait. A focus joins through
+//! [`Shared::join_focus`] alone, which judges it, writes it and queues its job
+//! in one call.
 
 mod arrival;
 
@@ -96,8 +97,8 @@ impl QueuedObject {
 
 /// Whether an MSAA caret event goes to the last queued focus, as NVDA's
 /// `processGenericWinEvent` judges it by the focus's class
-/// (`IAccessibleHandler/__init__.py` 634 to 667; `docs/design/jobs-and-pump.md`,
-/// "The caret redirect's exclusions").
+/// (`IAccessibleHandler/__init__.py` 634 to 667;
+/// `books/dev/src/explanation/design/pump.md`, "The drain").
 // TODO(port): `Ignores` an IAccessible2 object (655 to 660), once a reader
 // reads whether an object answers for `IAccessible2`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

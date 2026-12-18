@@ -303,10 +303,11 @@ fn a_progress_bars_value_is_its_range_as_a_percentage() {
     assert_eq!(bar(r(1.0), r(0.0), r(f64::INFINITY)), Some(shown("0%")));
 }
 
-/// A list's shortcut is read only of a list, its role read first in the
-/// same read, as an entered ancestor's speech says no other's
-/// (`docs/design/live-focus.md`, section 13.6): UI Automation's from its
-/// cache, MSAA's by one `accKeyboardShortcut` call made only for a list.
+/// A list's shortcut is read only of a list, its role read first in the same
+/// read, as an entered ancestor's speech says no other's
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech"): UI
+/// Automation's from its cache, MSAA's by one `accKeyboardShortcut` call made
+/// only for a list.
 #[test]
 fn a_lists_shortcut_is_read_only_of_a_list() {
     let shortcut = |control: i32| {

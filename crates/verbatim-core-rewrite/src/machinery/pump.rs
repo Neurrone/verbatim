@@ -3,7 +3,7 @@
 //! no pump has yet sorted, in NVDA's limiter with #3831's deferral, both
 //! `IAccessibleHandler`'s
 //! ([`iaccessible_handler`](crate::handlers::iaccessible_handler));
-//! `docs/design/jobs-and-pump.md`, "The records".
+//! `books/dev/src/explanation/design/pump.md`, "The pump".
 
 use std::time::Duration;
 
@@ -44,8 +44,8 @@ pub(crate) enum By {
 }
 
 /// The order in which Core's inputs asked for a pump or made a direct job
-/// ready, by which the two are run (`docs/design/jobs-and-pump.md`, "The
-/// capability").
+/// ready, by which the two are run (`books/dev/src/explanation/design/pump.md`,
+/// "Waits and delayed work").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Order(u64);
 

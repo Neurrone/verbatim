@@ -489,8 +489,8 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_ancestry() {
 }
 
 /// An executed focus whose walk read no ancestry is committed with no
-/// ancestors, as a UI Automation focus is (`docs/design/live-focus.md`, section
-/// 6.4, step 1).
+/// ancestors, as a UI Automation focus is
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
 #[test]
 fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -528,12 +528,12 @@ fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {
 }
 
 /// A drawn focus whose ancestry meets the committed focus pumps that focus's
-/// watch at its turn, as the UI Automation focus job does: a pumped item
-/// that executes another focus has its ancestry read again, with no second
-/// pump, and the executed focus, NVDA's `executeEvent`, pumps nothing
-/// (`docs/design/live-focus.md`, section 13.2). The watched focuses are UI
-/// Automation elements, since only an element's follow is sent and tells
-/// its items.
+/// watch at its turn, as the UI Automation focus job does: a pumped item that
+/// executes another focus has its ancestry read again, with no second pump, and
+/// the executed focus, NVDA's `executeEvent`, pumps nothing
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"). The
+/// watched focuses are UI Automation elements, since only an element's follow
+/// is sent and tells its items.
 #[test]
 fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_now() {
     use super::msaa::{client, drawn, msaa_focus, object, uia_tell};

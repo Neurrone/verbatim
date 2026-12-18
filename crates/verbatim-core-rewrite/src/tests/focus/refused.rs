@@ -194,10 +194,10 @@ pub(in crate::tests) fn reads_no_ancestry(rig: &mut Rig, failed: StepOutcome) ->
 }
 
 /// A walk that read no ancestry is resolved by its failure
-/// (`docs/design/live-focus.md`, section 6.4, step 1): the parent read with
-/// nothing found commits the focus with no ancestors, as NVDA's chain goes
-/// on to the desktop; a due passed ends the job with nothing committed; a
-/// broken rule ends it logged.
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"): the
+/// parent read with nothing found commits the focus with no ancestors, as
+/// NVDA's chain goes on to the desktop; a due passed ends the job with nothing
+/// committed; a broken rule ends it logged.
 #[test]
 fn a_walk_that_read_no_ancestry_commits_by_its_failure() {
     use verbatim_protocol::peer::Failure;

@@ -1,7 +1,7 @@
 //! Verbatim's own program's two rules, NVDA's own app module
-//! (`appModules/nvda.py`; `docs/design/live-focus.md`, section 6.11): an
-//! invisible control of unknown role in its windows says nothing at its
-//! focus, and its popup menu is named "Verbatim".
+//! (`appModules/nvda.py`; `books/dev/src/explanation/design/focus-in-core.md`,
+//! "Verbatim's own program"): an invisible control of unknown role in its
+//! windows says nothing at its focus, and its popup menu is named "Verbatim".
 
 use crate::tests::inputs::NodeRead;
 use verbatim_model::WindowHandle;
@@ -93,9 +93,10 @@ fn a_popup_menu_of_verbatims_own_program_is_named_verbatim() {
     assert_eq!(other, committed(&["say c1 Menu"]));
 }
 
-/// Verbatim's hidden frame as the menu opens (`docs/design/live-focus.md`,
-/// section 13.7): the client object of a `wxWindowNR` window, of MSAA role
-/// client, invisible, with `children` children as the reader counts them.
+/// Verbatim's hidden frame as the menu opens
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
+/// program"): the client object of a `wxWindowNR` window, of MSAA role client,
+/// invisible, with `children` children as the reader counts them.
 fn frame(run: ProcessRun, children: u32) -> NodeRead {
     let given = [
         has(PropertyId::Role, PropertyValue::Role(Role::Pane)),

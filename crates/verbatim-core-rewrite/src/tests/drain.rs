@@ -1,8 +1,7 @@
-//! NVDA's pump as Core's: when a pump runs, and the drain of the MSAA
-//! events it sorts (`docs/design/jobs-and-pump.md`, "Tests", and
-//! `docs/design/live-focus.md`, section 6.8). Each test asserts the commits
-//! and each event's fate as logged on its own trace, never speech, but in
-//! `foregrounds`, whose rule is what is said.
+//! NVDA's pump as Core's: when a pump runs, and the drain of the MSAA events it
+//! sorts (`books/dev/src/explanation/design/pump.md`, "The drain"). Each test
+//! asserts the commits and each event's fate as logged on its own trace, never
+//! speech, but in `foregrounds`, whose rule is what is said.
 
 mod carets;
 mod foregrounds;
@@ -616,7 +615,8 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
 }
 
 /// A drained MSAA focus whose walk read no ancestry is committed with no
-/// ancestors (`docs/design/live-focus.md`, section 6.4, step 1).
+/// ancestors (`books/dev/src/explanation/design/focus-in-core.md`, "The
+/// foreground").
 #[test]
 fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -638,10 +638,10 @@ fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     assert_eq!(super::focus::held(&mut rig).ancestry.len(), 1);
 }
 
-/// A desktop switch drained in a job's flush joins at the front and runs
-/// first in that flush, ahead of the entries that waited for it, as NVDA
-/// handles it inside the drain, before the queue (`docs/design/jobs-and-pump.md`,
-/// "The desktop switch").
+/// A desktop switch drained in a job's flush joins at the front and runs first
+/// in that flush, ahead of the entries that waited for it, as NVDA handles it
+/// inside the drain, before the queue
+/// (`books/dev/src/explanation/design/pump.md`, "The drain").
 #[test]
 fn a_switch_drained_in_a_flush_runs_ahead_of_what_waited() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -668,7 +668,7 @@ fn a_switch_drained_in_a_flush_runs_ahead_of_what_waited() {
 /// A desktop switch drained by a job's nested drain joins at the front and
 /// runs next, as the job ends, inside its round, where an event that joined
 /// at the back after the round began waits for the next pump
-/// (`docs/design/jobs-and-pump.md`, "The desktop switch").
+/// (`books/dev/src/explanation/design/pump.md`, "The drain").
 #[test]
 fn a_switch_drained_in_a_nested_drain_runs_next_and_begins_no_round() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -695,7 +695,7 @@ fn a_switch_drained_in_a_nested_drain_runs_next_and_begins_no_round() {
 
 /// A drain with nothing unsorted and no deferral makes no work: a job's
 /// flush asks nothing, queues nothing and logs nothing that the same job
-/// without it would not (`docs/design/live-focus.md`, step 3's tests).
+/// without it would not.
 #[test]
 fn an_idle_drain_makes_no_work() {
     let run = |drains: bool| {

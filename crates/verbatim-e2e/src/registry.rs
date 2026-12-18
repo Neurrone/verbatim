@@ -193,8 +193,7 @@ fn hear_start(mode: Mode, scenario: &mut Scenario) {
         scenario.speech().expect_sequence(&expected);
     }
     // The rewrite says no focus until live focus's third build, focus
-    // speech, so the desktop is only waited for in front
-    // (`docs/design/live-focus.md`, 8.3).
+    // speech, so the desktop is only waited for in front.
     crate::scenarios::desktop_in_front(scenario);
 }
 

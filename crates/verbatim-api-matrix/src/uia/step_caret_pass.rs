@@ -1,8 +1,7 @@
-//! One pass of a caret key's wait through UI Automation: the caret of a
-//! node of mockapp's fixture, where its selection's ends lie against the
-//! selection a caret step held before the key, and its line, as Core's
-//! caret job asks each pass (`docs/design/jobs-and-pump.md`, "The caret
-//! wait, ported").
+//! One pass of a caret key's wait through UI Automation: the caret of a node of
+//! mockapp's fixture, where its selection's ends lie against the selection a
+//! caret step held before the key, and its line, as Core's caret job asks each
+//! pass (`books/dev/src/explanation/design/pump.md`, "The caret wait").
 
 use verbatim_protocol::peer::batch::{Done, Order, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::request;

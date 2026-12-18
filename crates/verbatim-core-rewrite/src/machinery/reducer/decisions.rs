@@ -112,7 +112,8 @@ pub enum Decision {
     /// committed first, NVDA's fake focus.
     Faked,
     /// A dialog the commit enters is said without its text, so
-    /// (`docs/design/live-focus.md`, section 13.5).
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "A dialog's
+    /// text").
     NoDialogText(NoDialogText),
     /// The walk of a dialog's descendants ended before its tree did, so, at
     /// a tree that loops or is too deep: the text read before it is said
@@ -237,7 +238,7 @@ pub enum NoDialogText {
 }
 
 /// Why NVDA's `objectWithFocus` gave no object to queue
-/// (`docs/design/live-focus.md`, section 6.9).
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The startup focus").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoObject {
     /// A hung window, which is not asked (ADR 0003, "A frozen window").
@@ -253,8 +254,8 @@ pub enum NoObject {
     Unread(NotRead),
 }
 
-/// Why an event was refused (`docs/design/jobs-and-pump.md`, "Each
-/// candidate's fate, and its log").
+/// Why an event was refused (`books/dev/src/explanation/design/pump.md`, "The
+/// drain").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// A focus on a menu bar's own object, at the limiter's add.

@@ -74,7 +74,7 @@ pub(super) struct Resume(pub(super) Sender<()>);
 /// A job of [`Cx::run_ahead_after`](super::cx::Cx::run_ahead_after), NVDA's
 /// `wx.CallLater`, in the direct table: it runs at its time, at the next
 /// point where no job runs, ahead of the waiting entries
-/// (`docs/design/jobs-and-pump.md`, "The capability").
+/// (`books/dev/src/explanation/design/pump.md`, "Waits and delayed work").
 #[derive(Debug)]
 enum Direct {
     /// Before its time, which `due` holds, put there by the trace `asked`.

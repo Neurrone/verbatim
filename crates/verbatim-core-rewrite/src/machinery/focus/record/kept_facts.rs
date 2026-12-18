@@ -1,5 +1,6 @@
-//! The kinds of kept focus (`docs/design/live-focus.md`, "Kept facts", the
-//! table of meanings per `T`), and what judges each.
+//! The kinds of kept focus
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"), and
+//! what judges each.
 
 use verbatim_protocol::peer::batch::{Known, Subject};
 use verbatim_protocol::peer::walk::{Steps, WalkStop};

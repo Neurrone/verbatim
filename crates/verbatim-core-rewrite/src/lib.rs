@@ -3,8 +3,8 @@
 //! they write. It replaces `verbatim-core`.
 //!
 //! A job is an async function. It waits only through [`Cx::ask`],
-//! [`Cx::ask_focus`], [`Cx::read_event`], [`Cx::send_key_then_ask`],
-//! [`Cx::drain`] and [`Cx::blocking`], and anything may happen meanwhile,
+//! [`Cx::ask_focus`], [`Cx::read_event`], [`Cx::drain`], [`Cx::sleep`],
+//! [`Cx::blocking`] and a caret key's pass, and anything may happen meanwhile,
 //! so it reads Core's records after a wait, not before. Its other calls act at
 //! once, in the order they are written. Each call fails with its own type, which
 //! `?` turns into [`GaveUp`]: a job that cannot go on says nothing, and its key
@@ -93,8 +93,8 @@
 //! ```
 //!
 //! A fact a job keeps across a wait is kept as of its owner's generation
-//! (`docs/design/live-focus.md`, "Kept facts"), and judged after the wait
-//! only by its owner, as a read of the job's:
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"), and
+//! judged after the wait only by its owner, as a read of the job's:
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, Drain, FocusHandle, Pressed};

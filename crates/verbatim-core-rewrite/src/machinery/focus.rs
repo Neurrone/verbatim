@@ -212,8 +212,8 @@ struct Lent {
 }
 
 /// NVDA's focus difference level (`api.py` 120 to 139), as far as the
-/// foreground steps need it (`docs/design/live-focus.md`, section 6.4,
-/// step 1).
+/// foreground steps need it
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Level {
     /// 1 or less: the new focus's ancestry shares nothing with the old below
@@ -444,11 +444,12 @@ pub struct Job(Kind);
 #[derive(Debug)]
 enum Kind {
     Gain(Box<Event<EventElement>>),
-    /// An MSAA object, or the object with the focus, that a path queued
-    /// as NVDA queues `gainFocus` on an object it built: its node, read
-    /// with its ancestors at the job's turn (`docs/design/live-focus.md`,
-    /// section 13.2). With the kind of the event it was chosen from, `None`
-    /// for the object with the focus.
+    /// An MSAA object, or the object with the focus, that a path queued as NVDA
+    /// queues `gainFocus` on an object it built: its node, read with its
+    /// ancestors at the job's turn
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
+    /// With the kind of the event it was chosen from, `None` for the object
+    /// with the focus.
     Drawn(NodeRef, Option<EventKind>),
     Reattach(ProcessRun),
     Initial,
@@ -485,7 +486,9 @@ impl Job {
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
-    /// queues once as it starts (`docs/design/live-focus.md`, section 6.9).
+    /// queues once as it starts
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "The startup
+    /// focus").
     pub(in crate::machinery) const fn initial() -> Self {
         Self(Kind::Initial)
     }

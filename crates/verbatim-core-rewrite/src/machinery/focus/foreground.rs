@@ -17,8 +17,8 @@ use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 /// (`eventHandler.py` 395 to 413): the object in front read live,
 /// `objectInForeground`, else `outermost`, the ancestry's entry below the
 /// desktop or the focus; written as the foreground object; then
-/// `event_foreground`'s `cancelSpeech` (`NVDAObjects/__init__.py` 1382 to
-/// 1388; `docs/design/live-focus.md`, section 6.4).
+/// `event_foreground`'s `cancelSpeech` (`NVDAObjects/__init__.py` 1382 to 1388;
+/// `books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
 pub(super) async fn foreground_steps(cx: &mut Cx, outermost: (Option<Identity>, NodeWindow)) {
     let (identity, window) = match object_in_foreground(cx).await {
         Some(found) => (found.identity, found.window),

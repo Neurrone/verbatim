@@ -441,7 +441,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
 /// compared with the baseline the read before the key held, is one call
 /// into the application, its remote program: the baseline's ends were
 /// held as that read found them, so no call makes them again
-/// (`docs/design/jobs-and-pump.md`, the costing).
+/// (`books/dev/src/explanation/design/pump.md`, "The caret wait").
 #[test]
 fn a_caret_pass_is_one_call_into_the_application() {
     use verbatim_protocol::peer::Time;

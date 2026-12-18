@@ -58,8 +58,7 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
     ) -> Result<Vec<Effect<E, FromListener>>, ReaderEnd> {
         let input = match input {
             // It asks for no due (`next_due`), as a foreground's events pass
-            // at once (`docs/design/live-focus.md`, step 4), so a due is the
-            // shell's defect.
+            // at once, so a due is the shell's defect.
             ShellInput::Due => return Err(ReaderEnd::Defect),
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, *outcome, figures)

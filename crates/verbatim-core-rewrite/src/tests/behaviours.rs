@@ -356,9 +356,9 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
 
 /// A focus's ancestry is read with a list's shortcut alone of an ancestor's
 /// shortcuts, and no level, as an entered ancestor's speech says no other
-/// (`docs/design/live-focus.md`, section 13.6): an entered list keeps its
-/// shortcut for its speech (which `speech_tests.rs` checks), and the focus
-/// says its own shortcut, read as the focus.
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech"): an
+/// entered list keeps its shortcut for its speech (which `speech_tests.rs`
+/// checks), and the focus says its own shortcut, read as the focus.
 #[test]
 fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
     let text = |text: &str| PropertyValue::Text(text.to_owned());

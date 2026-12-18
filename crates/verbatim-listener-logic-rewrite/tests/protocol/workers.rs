@@ -47,10 +47,11 @@ fn two_workers_of_an_application_are_abandoned_at_most() {
     assert_eq!(listening.did(), [results(5, vec![done])]);
 }
 
-/// A read of a window as NVDA's plain `Window` names no application's
-/// object, so the plain slot's worker, opened at the start and tied to no
-/// application, runs it; a hung application's workers cannot hold it
-/// (`docs/design/live-focus.md`, section 8.5).
+/// A read of a window as NVDA's plain `Window` names no application's object,
+/// so the plain slot's worker, opened at the start and tied to no application,
+/// runs it; a hung application's workers cannot hold it
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[test]
 fn a_plain_read_runs_on_the_plain_worker() {
     let mut listening = Listening::started(&[]);
@@ -76,9 +77,10 @@ fn a_plain_read_runs_on_the_plain_worker() {
     assert_eq!(listening.did(), [refused]);
 }
 
-/// A plain read made while an application's worker is stuck in a call goes
-/// to the plain worker and is answered, the stuck worker's request still
-/// open (`docs/design/live-focus.md`, section 8.5).
+/// A plain read made while an application's worker is stuck in a call goes to
+/// the plain worker and is answered, the stuck worker's request still open
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[test]
 fn a_plain_read_is_answered_while_an_applications_worker_is_stuck() {
     let mut listening = focused();

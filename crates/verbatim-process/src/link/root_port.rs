@@ -220,11 +220,10 @@ impl<T> RootPort<T> {
         Ok(timer)
     }
 
-    /// Waits as [`RootPort::wait`] does, but till `sleep` goes off `after`
-    /// from now in place of a timeout, at its high-resolution timer's
-    /// resolution rather than the port's whole milliseconds: Core's wait
-    /// for a job's sleep (`docs/design/jobs-and-pump.md`, "The timer's
-    /// resolution").
+    /// Waits as [`RootPort::wait`] does, but till `sleep` goes off `after` from
+    /// now in place of a timeout, at its high-resolution timer's resolution
+    /// rather than the port's whole milliseconds: Core's wait for a job's sleep
+    /// (`books/dev/src/explanation/design/pump.md`, "Waits and delayed work").
     ///
     /// # Errors
     ///

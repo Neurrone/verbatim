@@ -21,10 +21,11 @@ property_set! {
 }
 
 /// The ancestry a walk that read none commits, by its failure, one arm each
-/// (`docs/design/live-focus.md`, section 6.4): the focus's own parent read
-/// with no window to go on from, as NVDA's chain goes on to the desktop,
-/// commits no ancestors; a due passed ends the job with nothing committed,
-/// `None`; anything else is a broken rule, which ends it logged.
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"): the
+/// focus's own parent read with no window to go on from, as NVDA's chain goes
+/// on to the desktop, commits no ancestors; a due passed ends the job with
+/// nothing committed, `None`; anything else is a broken rule, which ends it
+/// logged.
 pub(super) fn read_no_ancestry<S, N>(
     failed: StepFailed,
 ) -> Result<Option<CrossingWalkAnswer<S, N>>, GaveUp> {

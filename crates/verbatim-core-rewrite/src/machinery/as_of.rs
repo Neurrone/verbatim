@@ -1,16 +1,16 @@
-//! Kept facts: a fact one record of Core's owns that other code keeps,
-//! across a wait or in a record of its own, is handed out only as an
-//! [`AsOf`], the value stamped with its owner's [`Generation`]
-//! (`docs/design/live-focus.md`, "Kept facts"). NVDA keeps the object and
-//! compares it with `==` when it decides (`NVDAObjects/__init__.py` 397 to
-//! 411; an event is handed the focus's own instance whenever its object
-//! equals it, `IAccessibleHandler/__init__.py` 678 to 681 and
-//! `UIAHandler/__init__.py` 808 to 818). Verbatim keeps a value, which only
-//! the owner's record module opens, so a kept value is judged only by asking
-//! its owner at the moment of deciding: [`Cx::is`](super::cx::Cx::is) ports
-//! `==`, and [`Cx::still`](super::cx::Cx::still), unchanged since, serves a
-//! value that exists only within one version, which NVDA never needs since
-//! it holds the object.
+//! Kept facts: a fact one record of Core's owns that other code keeps, across a
+//! wait or in a record of its own, is handed out only as an [`AsOf`], the value
+//! stamped with its owner's [`Generation`]
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"). NVDA
+//! keeps the object and compares it with `==` when it decides
+//! (`NVDAObjects/__init__.py` 397 to 411; an event is handed the focus's own
+//! instance whenever its object equals it, `IAccessibleHandler/__init__.py` 678
+//! to 681 and `UIAHandler/__init__.py` 808 to 818). Verbatim keeps a value,
+//! which only the owner's record module opens, so a kept value is judged only
+//! by asking its owner at the moment of deciding: [`Cx::is`](super::cx::Cx::is)
+//! ports `==`, and [`Cx::still`](super::cx::Cx::still), unchanged since, serves
+//! a value that exists only within one version, which NVDA never needs since it
+//! holds the object.
 //!
 //! The traits are public only in name: this module is the machinery's, so
 //! nothing outside the crate can name them, and the sealing check keeps an

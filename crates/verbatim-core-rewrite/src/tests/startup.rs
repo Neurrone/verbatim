@@ -1,6 +1,7 @@
-//! The startup focus job and the return to the user's desktop, each reading
-//! the focus as NVDA's `objectWithFocus` (`docs/design/live-focus.md`,
-//! sections 6.6 and 6.9).
+//! The startup focus job and the return to the user's desktop, each reading the
+//! focus as NVDA's `objectWithFocus`
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "The desktop switch"
+//! and "The startup focus").
 
 mod told;
 
@@ -386,8 +387,9 @@ fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
 
 /// The desktop window and a ghost in front are read plain by the focus
 /// listener, no program asked, and committed as NVDA's plain `Window`: the
-/// desktop as its `Desktop`, "Desktop window", a ghost by its text; then
-/// Core is ready (`docs/design/live-focus.md`, section 8.5).
+/// desktop as its `Desktop`, "Desktop window", a ghost by its text; then Core
+/// is ready (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[test]
 fn the_desktop_window_and_a_ghost_in_front_are_read_plain_and_said() {
     let ghost = FocusWindowRead::Ghost {
@@ -579,9 +581,10 @@ fn a_menu_end_with_no_focus_committed_reads_no_fake_focus() {
     rig.pass(Duration::from_secs(1)).nothing();
 }
 
-/// The fake focus finding a ghost in front reads it plain and queues it
-/// with no MSAA test, since NVDA's `processFocusNVDAEvent` tests only an
-/// `IAccessible` (`docs/design/live-focus.md`, section 8.5).
+/// The fake focus finding a ghost in front reads it plain and queues it with no
+/// MSAA test, since NVDA's `processFocusNVDAEvent` tests only an `IAccessible`
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[test]
 fn the_fake_focus_on_a_plain_object_runs_no_msaa_test() {
     let mut rig = menu_ended();

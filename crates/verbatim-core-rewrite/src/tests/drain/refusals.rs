@@ -48,7 +48,7 @@ fn a_read_of_the_window_in_front_not_started_is_no_defect() {
 }
 
 /// The drain's failures, each a fate logged on the event's trace
-/// (`docs/design/jobs-and-pump.md`, "The drain's failures"): a window gone
+/// (`books/dev/src/explanation/design/pump.md`, "The drain"): a window gone
 /// by its read drops its event.
 #[test]
 fn an_event_whose_window_is_gone_is_dropped() {

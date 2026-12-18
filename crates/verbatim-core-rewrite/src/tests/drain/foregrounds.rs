@@ -1,8 +1,8 @@
 //! A foreground whose object is being read as a UI Automation focus is told
-//! (`docs/design/live-focus.md`, section 13.2), over the sequence of a run
-//! of `dialog_in_notepad` (2026-12-17): Escape closed Notepad's Open dialog,
-//! the document's focus was told 0.2 ms before the foreground's object read
-//! answered, and told again 4 ms after.
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"),
+//! over the sequence of a run of `dialog_in_notepad` (2026-12-17): Escape
+//! closed Notepad's Open dialog, the document's focus was told 0.2 ms before
+//! the foreground's object read answered, and told again 4 ms after.
 
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};

@@ -1,6 +1,6 @@
 //! The interface language, read once as Core's shell starts, after the
 //! settings and before speech and the GUI's menu are made, so that both are
-//! in the user's language (`docs/design/live-focus.md`, step 7).
+//! in the user's language.
 
 use std::path::Path;
 

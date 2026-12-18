@@ -208,7 +208,7 @@ pub enum ShellWork {
     /// Move the mouse pointer.
     MovePointer(PointerMove),
     /// Read the acceptance facts of these windows
-    /// (`docs/design/live-focus.md`, section 6.1).
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Acceptance").
     Acceptance(Vec<WindowHandle>),
     /// Find the window NVDA's `objectWithFocus` starts from, or its
     /// `objectInForeground`.

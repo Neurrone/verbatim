@@ -444,7 +444,8 @@ fn each_failed_ending_of_a_tree_dump_gives_its_answer() {
     let did = rig.step(input);
     assert_eq!(answered(&replies, &did), Err(DumpFailed::NoProgram));
     // A plain focus, the desktop's or a ghost's, has no program to ask
-    // (`docs/design/live-focus.md`, section 8.5).
+    // (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+    // application serves").
     let mut plain = fixtures::window(1);
     plain.process = ServedBy::Plain;
     focus_in(&mut rig, plain);

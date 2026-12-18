@@ -44,7 +44,9 @@ impl<T> OrEmpty<T> for Result<Option<T>, AppFailure> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeverSent;
 
-/// Why [`Cx::send_key_then_ask`](crate::Cx::send_key_then_ask) has no answer.
+/// Why a caret key's wait has no answer: why
+/// [`Cx::send_caret_key`](crate::Cx::send_caret_key) did not send the key, or
+/// why a pass of the wait was not answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyEffect {
     /// The question had no result.

@@ -267,8 +267,9 @@ impl Shared {
     }
 
     /// Queues the job of an event the listener told: a `WinEvent` into the
-    /// unsorted events, which the drain judges; a UI Automation event as
-    /// the arrival judges it (`docs/design/live-focus.md`, section 6.2).
+    /// unsorted events, which the drain judges; a UI Automation event as the
+    /// arrival judges it (`books/dev/src/explanation/design/focus-in-core.md`,
+    /// "The last queued focus").
     fn listener_event(&mut self, from: PeerGeneration, tell: ListenerTell) {
         let teller = Teller::Listener(from);
         let background = if self.core.setting::<ReportBackgroundProgressBars>() {

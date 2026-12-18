@@ -113,8 +113,7 @@ impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {
     ) -> Result<Vec<Effect<E, FromOutpost>>, ReaderEnd> {
         let input = match input {
             // It asks for no due (`next_due`), as no caret watch waits in an
-            // outpost (`docs/design/live-focus.md`, step 6), so a due is the
-            // shell's defect.
+            // outpost, so a due is the shell's defect.
             ShellInput::Due => return Err(ReaderEnd::Defect),
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, *outcome, figures)

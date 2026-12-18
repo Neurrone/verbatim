@@ -181,9 +181,10 @@ pub(crate) enum Held<P: Apis> {
     Object(HeldObject<P>),
     /// The start of a text that was read.
     Point { at: P::Range, text: String },
-    /// A selection, as its two ends, each a collapsed range made as the
-    /// caret was read, so that a later read compares with them by no call
-    /// of the application's (`docs/design/jobs-and-pump.md`, the costing).
+    /// A selection, as its two ends, each a collapsed range made as the caret
+    /// was read, so that a later read compares with them by no call of the
+    /// application's (`books/dev/src/explanation/design/pump.md`, "The caret
+    /// wait").
     Selection { start: P::Range, end: P::Range },
     /// The start of an edit control's text that was read: its UTF-16
     /// offset, and the text read from it, as NVDA's offsets name a place
@@ -202,8 +203,9 @@ pub(crate) enum HeldObject<P: Apis> {
     /// A window's own MSAA object, not fetched.
     Window(WindowNode),
     /// A window as NVDA's plain `Window`, which holds no object, so no step
-    /// calls an application through it (`docs/design/live-focus.md`,
-    /// section 8.5).
+    /// calls an application through it
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+    /// application serves").
     Plain(NodeWindow),
 }
 

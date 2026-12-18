@@ -16,11 +16,11 @@ use super::{
 use crate::agent_client::AgentClient;
 
 impl Scenario {
-    /// Verbatim's process id; `None` in compare mode.
-    /// The processes to dump of the Verbatim launched as `launched`, in
-    /// order: Core's, whose state holds the wait, then the listener and
-    /// each outpost Core started, never the guardian, whose state says
-    /// nothing of the wait (`docs/design/live-focus.md`, section 13.8).
+    /// Verbatim's process id; `None` in compare mode. The processes to dump of
+    /// the Verbatim launched as `launched`, in order: Core's, whose state holds
+    /// the wait, then the listener and each outpost Core started, never the
+    /// guardian, whose state says nothing of the wait
+    /// (`books/dev/src/reference/crates/verbatim-e2e.md`, "Speech assertions").
     ///
     /// # Errors
     ///
@@ -278,8 +278,8 @@ mod tests {
     };
 
     /// A rewrite run's wait out dumps Core, then the listener, then each
-    /// outpost, never the guardian, whose children are Core and the
-    /// recorder (`docs/design/live-focus.md`, section 13.8).
+    /// outpost, never the guardian, whose children are Core and the recorder
+    /// (`books/dev/src/reference/crates/verbatim-e2e.md`, "Speech assertions").
     #[test]
     fn a_rewrite_run_dumps_core_then_the_listener_then_the_outposts_and_not_the_guardian() {
         let process = |pid, image: &str| ProcessInfo {

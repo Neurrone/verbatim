@@ -479,10 +479,10 @@ pub fn completion<S: PropertySet, A: PropertySet>(
 
 /// The read of the object an MSAA focus event names by `ids`, redirected as
 /// `redirect` says (a focus's to a list's focused child, as NVDA's focus
-/// handler redirects it; a foreground's and a menu start's not), with its
-/// node and no walk: what the candidate's judgements read before it is
-/// queued, its ancestors read at its job's turn, as NVDA's `doPreGainFocus`
-/// reads them (`docs/design/live-focus.md`, section 13.2).
+/// handler redirects it; a foreground's and a menu start's not), with its node
+/// and no walk: what the candidate's judgements read before it is queued, its
+/// ancestors read at its job's turn, as NVDA's `doPreGainFocus` reads them
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
 #[must_use]
 pub fn of_msaa_event<S: PropertySet>(
     ids: MsaaIds,
@@ -493,9 +493,10 @@ pub fn of_msaa_event<S: PropertySet>(
         .prepare()
 }
 
-/// The read of `window` as NVDA's plain `Window`, with its node and no
-/// walk, by the focus listener's plain slot (`docs/design/live-focus.md`,
-/// section 8.5).
+/// The read of `window` as NVDA's plain `Window`, with its node and no walk, by
+/// the focus listener's plain slot
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[must_use]
 pub fn of_plain<S: PropertySet>(window: WindowHandle) -> Prepared<Found<S>, NotRead> {
     Read::<S>::of(Subject::<CoreRef<PlainWindow>>::plain(window))

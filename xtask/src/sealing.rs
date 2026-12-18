@@ -185,10 +185,10 @@ const OPEN: &[(&str, &[&str])] = &[
     ("start.rs", &["Unstarted"]),
 ];
 
-/// The record modules of the owners of kept facts, each its file and the
-/// folder of its parts, and the one module that names its owner's `Seal`
-/// (`docs/design/live-focus.md`, "Kept facts"): privacy stops a `Seal` being
-/// made elsewhere, not its module lending one.
+/// The record modules of the owners of kept facts, each its file and the folder
+/// of its parts, and the one module that names its owner's `Seal`
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"): privacy
+/// stops a `Seal` being made elsewhere, not its module lending one.
 const RECORDS: &[&str] = &["/src/machinery/focus/record"];
 
 /// Whether `path` is the file of a record module or of one of its parts.

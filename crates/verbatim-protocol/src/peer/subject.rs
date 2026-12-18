@@ -424,9 +424,10 @@ impl Subject<MsaaNodeRef> {
 }
 
 impl Subject<CoreRef<PlainWindow>> {
-    /// `window` as NVDA's plain `Window`, read with calls to Windows alone,
-    /// by the focus listener's plain slot (`docs/design/live-focus.md`,
-    /// section 8.5).
+    /// `window` as NVDA's plain `Window`, read with calls to Windows alone, by
+    /// the focus listener's plain slot
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+    /// application serves").
     #[must_use]
     pub const fn plain(window: WindowHandle) -> Self {
         Self(SubjectOf::Sealed(Sealed::Plain(window)))

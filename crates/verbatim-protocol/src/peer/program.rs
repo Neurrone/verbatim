@@ -121,8 +121,9 @@ pub enum ServedBy {
     Unreadable,
     /// No program serves it: a window read as NVDA's plain `Window`, from
     /// Windows' facts alone, by the focus listener's plain slot
-    /// (`docs/design/live-focus.md`, section 8.5). Whether it is the
-    /// desktop's is its class's, `#32769`, which its read gives.
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+    /// application serves"). Whether it is the desktop's is its class's,
+    /// `#32769`, which its read gives.
     Plain,
 }
 

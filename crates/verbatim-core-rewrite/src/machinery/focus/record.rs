@@ -1,9 +1,9 @@
-//! The focus's record: the committed focus's lifecycle and its generation,
-//! and the named transitions that write them. It
-//! holds no job. It is the focus's record module for kept facts
-//! (`docs/design/live-focus.md`, "Kept facts"): only it makes a [`Seal`],
-//! so only it stamps, opens and judges an [`AsOf<Focus, T>`]. The focus job,
-//! its walk and its commit's other steps are the focus module's.
+//! The focus's record: the committed focus's lifecycle and its generation, and
+//! the named transitions that write them. It holds no job. It is the focus's
+//! record module for kept facts
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"): only it
+//! makes a [`Seal`], so only it stamps, opens and judges an [`AsOf<Focus, T>`].
+//! The focus job, its walk and its commit's other steps are the focus module's.
 
 mod ancestry;
 mod commits;
@@ -208,15 +208,14 @@ impl Focus {
     // TODO(port): NVDA sets `wasGainFocusObj` only on an object that is the
     // focus as its speech is made, and never cancels one that never had it
     // (`eventHandler.py` 196 to 206, 211); every handle is taken as
-    // announced here until focus speech, build 3 of `docs/design/live-focus.md`,
-    // keeps that mark.
+    // announced here.
     pub(in crate::machinery) fn mark(&self, focus: &FocusHandle) -> Option<AsOf<Self, Announced>> {
         let identity = focus.open(&SEAL).identity.clone();
         let subject = identity.map_or(Announced::Unidentified, Announced::Control);
         let subject = focus.restamp(subject, &SEAL);
         // TODO(port): no menu item is kept at the Say, NVDA's
         // `isMenuItemOfCurrentFocus` (`eventHandler.py` 216, 244 to
-        // 293), until build 3 of `docs/design/live-focus.md` judges it here.
+        // 293).
         self.current(&subject, None).then_some(subject)
     }
 
@@ -632,8 +631,8 @@ mod tests {
     use crate::machinery::focus::fixture_commit;
 
     /// A walk's ancestry is the commit's it was held from: a commit made since
-    /// refuses it, so the job walks again (`docs/design/live-focus.md`,
-    /// "Kept facts").
+    /// refuses it, so the job walks again
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts").
     #[test]
     fn a_commit_refuses_an_ancestry_held_before_the_last_commit() {
         let one =

@@ -120,9 +120,10 @@ enum Readiness {
     /// registration. Its other facts are read from Core's records as it is
     /// checked.
     Waiting { hooked: bool, registered: bool },
-    /// Every fact but the committed focus has held, so the startup focus
-    /// job was queued, once (`docs/design/live-focus.md`, section 6.9).
-    /// Its other facts are read from Core's records as it is checked.
+    /// Every fact but the committed focus has held, so the startup focus job
+    /// was queued, once (`books/dev/src/explanation/design/focus-in-core.md`,
+    /// "The startup focus"). Its other facts are read from Core's records as it
+    /// is checked.
     Focusing,
     /// It has.
     Said,

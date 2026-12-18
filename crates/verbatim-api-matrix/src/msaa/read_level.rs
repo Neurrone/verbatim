@@ -10,7 +10,7 @@ use crate::common::{MockApp, answer_alone, count, msaa_child, read, text, values
 /// A real tree view's item's level is its `accValue` as a whole number,
 /// as NVDA's `treeview_level` (`NVDAObjects/IAccessible/sysTreeView32.py`
 /// 63 and 64), which comctl32 counts from 0 at the root
-/// (`docs/design/live-focus.md`, section 13.4).
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The reader rules").
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {

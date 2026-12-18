@@ -128,7 +128,7 @@ pub enum PropertyId {
     /// system menu (`WS_SYSMENU`), read from Windows with no call into the
     /// application; absent for a UI Automation object. NVDA's MSAA
     /// top-level client is presentable by it
-    /// (`docs/design/live-focus.md`, section 6.7).
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech").
     SystemMenu,
     /// The provider probe of the object's window, timed from its start:
     /// whether the window has a UI Automation provider NVDA uses
@@ -137,15 +137,15 @@ pub enum PropertyId {
     /// Core's verdict from it as it writes a walk's probes (Claude,
     /// 2026-12-06).
     UiaProvider,
-    /// The keyboard shortcut of an object whose role is a list, and none
-    /// for any other: what an entered ancestor's speech says of a shortcut
-    /// (`speech/speech.py` 969 to 976), read without a call for any other
-    /// role (`docs/design/live-focus.md`, section 13.6).
+    /// The keyboard shortcut of an object whose role is a list, and none for
+    /// any other: what an entered ancestor's speech says of a shortcut
+    /// (`speech/speech.py` 969 to 976), read without a call for any other role
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech").
     ListShortcut,
-    /// The child count of a generic client: an MSAA client object at child
-    /// 0 whose MSAA role is client, which NVDA
-    /// classes by its child count (`docs/design/live-focus.md`, section
-    /// 13.7); absent for any other object, and for a UI Automation element.
+    /// The child count of a generic client: an MSAA client object at child 0
+    /// whose MSAA role is client, which NVDA classes by its child count
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
+    /// program"); absent for any other object, and for a UI Automation element.
     ClientChildCount,
 }
 

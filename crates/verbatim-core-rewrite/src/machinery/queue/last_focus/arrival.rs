@@ -1,6 +1,7 @@
-//! A UI Automation focus judged as it arrives (`docs/design/live-focus.md`,
-//! section 6.2). Only the join calls it, so no answer of it outlives the
-//! step that writes the focus.
+//! A UI Automation focus judged as it arrives
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "The last queued
+//! focus"). Only the join calls it, so no answer of it outlives the step that
+//! writes the focus.
 
 use verbatim_model::Backend;
 use verbatim_model::property::{PropertyId, PropertyValue};

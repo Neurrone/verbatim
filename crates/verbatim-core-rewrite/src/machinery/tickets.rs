@@ -140,7 +140,7 @@ pub(crate) enum Timed {
 /// The reducer's next wake, and whether it ends a job's sleep, which Core's
 /// shell times on a high-resolution timer of its own, where every other
 /// wake keeps the port's whole milliseconds
-/// (`docs/design/jobs-and-pump.md`, "The timer's resolution").
+/// (`books/dev/src/explanation/design/pump.md`, "Waits and delayed work").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wake {
     /// A sleep ends at this time.

@@ -1,8 +1,9 @@
-//! NVDA's `objectWithFocus` (`NVDAObjects/__init__.py` 351 to 368), which
-//! the startup focus and the return to the user's desktop read the focus
-//! by, and the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422
-//! to 435; `docs/design/live-focus.md`, section 6.9). Each reads the object
-//! alone; its ancestors are read at its job's turn (section 13.2).
+//! NVDA's `objectWithFocus` (`NVDAObjects/__init__.py` 351 to 368), which the
+//! startup focus and the return to the user's desktop read the focus by, and
+//! the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422 to 435;
+//! `books/dev/src/explanation/design/focus-in-core.md`, "The startup focus").
+//! Each reads the object alone; its ancestors are read at its job's turn
+//! (section 13.2).
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Backend, WindowHandle};
@@ -82,13 +83,14 @@ enum Served {
     Plain,
 }
 
-/// NVDA's `objectWithFocus`: the window from the foreground's thread, read
-/// in Core's shell; then, in a program's window, its focused object read by
-/// the program's outpost through the window's API, and that API; the
-/// desktop window or a ghost read as NVDA's plain `Window` by the focus
-/// listener's plain worker (`NVDAObjects/window/__init__.py` 84 to 98;
-/// `docs/design/live-focus.md`, section 8.5). The object is read with its
-/// node and what its judgements read, its ancestors at its job's turn.
+/// NVDA's `objectWithFocus`: the window from the foreground's thread, read in
+/// Core's shell; then, in a program's window, its focused object read by the
+/// program's outpost through the window's API, and that API; the desktop window
+/// or a ghost read as NVDA's plain `Window` by the focus listener's plain
+/// worker (`NVDAObjects/window/__init__.py` 84 to 98;
+/// `books/dev/src/explanation/design/focus-in-core.md`, "Objects no application
+/// serves"). The object is read with its node and what its judgements read, its
+/// ancestors at its job's turn.
 // TODO(port): the object's `focusRedirect`.
 async fn object_with_focus(
     cx: &mut Cx,
@@ -138,9 +140,10 @@ async fn object_with_focus(
     Ok((object, queued, Served::Api(api)))
 }
 
-/// The object with the focus in `window`, the desktop window or a ghost,
-/// read as NVDA's plain `Window`, which no repeat test compares, so it has
-/// no identity (`docs/design/live-focus.md`, section 8.5).
+/// The object with the focus in `window`, the desktop window or a ghost, read
+/// as NVDA's plain `Window`, which no repeat test compares, so it has no
+/// identity (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 async fn plain_with_focus(
     cx: &mut Cx,
     window: WindowHandle,

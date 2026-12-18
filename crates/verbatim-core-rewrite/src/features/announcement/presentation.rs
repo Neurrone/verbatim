@@ -3,7 +3,7 @@
 //! `_get_isPresentableFocusAncestor` (1164 to 1178), with the UI Automation
 //! and MSAA overrides outside the web classes and app modules, each in its
 //! API's module (`objects::uia`, `objects::iaccessible`;
-//! `docs/design/live-focus.md`, section 6.7).
+//! `books/dev/src/explanation/design/focus-in-core.md`, "Focus speech").
 // TODO(port): the overrides of app modules and of the web and Office
 // classes, each in its phase: `appModules/explorer.py`, `itunes.py`,
 // `lockapp.py`, `logonui.py`, `nlnotes.py`, `nvda.py`, `powerpnt.py`,

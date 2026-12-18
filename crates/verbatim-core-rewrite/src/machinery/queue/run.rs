@@ -130,7 +130,7 @@ pub(crate) struct Waiting {
 
 /// Where an entry joined: behind every entry, or, a desktop switch, ahead
 /// of them, where NVDA handles it inside its drain
-/// (`docs/design/jobs-and-pump.md`, "The desktop switch at the front").
+/// (`books/dev/src/explanation/design/pump.md`, "The drain").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Placed {
     Back,
@@ -138,7 +138,7 @@ pub(crate) enum Placed {
 }
 
 /// The round: the entries one pump runs, none of which is replaced
-/// (`docs/design/jobs-and-pump.md`, "When a round starts").
+/// (`books/dev/src/explanation/design/pump.md`, "The pump").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Round {
     /// The round that runs, to its last entry: none past it runs before a

@@ -1,6 +1,7 @@
 //! The text of a dialog a focus enters, read before the focus is committed
-//! (`docs/design/live-focus.md`, section 13.5). What of a dialog is text is
-//! `features::announcement::dialog`'s tests'; here are the requests.
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "A dialog's text").
+//! What of a dialog is text is `features::announcement::dialog`'s tests'; here
+//! are the requests.
 
 use verbatim_model::objects::{HeldIds, Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};

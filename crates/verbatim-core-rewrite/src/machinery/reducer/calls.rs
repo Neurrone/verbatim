@@ -295,13 +295,14 @@ impl Shared {
         self.ticket(Awaited::Request(number))
     }
 
-    /// Watches `node`, for the job of trace `trace`, for the events of `group`, each of which becomes the job
-    /// `each` gives. Only a UI Automation element is followed, since a
-    /// follow registers handlers on elements alone and the listener hears an
-    /// MSAA object's events; an MSAA object's watch, and a plain window's
-    /// node's, which no program serves, send no follow, and such a ticket
-    /// ends with its holder as any (`docs/design/live-focus.md`, section 8.5;
-    /// `docs/design/typed-protocol.md`, section 9).
+    /// Watches `node`, for the job of trace `trace`, for the events of `group`,
+    /// each of which becomes the job `each` gives. Only a UI Automation element
+    /// is followed, since a follow registers handlers on elements alone and the
+    /// listener hears an MSAA object's events; an MSAA object's watch, and a
+    /// plain window's node's, which no program serves, send no follow, and such
+    /// a ticket ends with its holder as any
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+    /// application serves"; `docs/design/typed-protocol.md`, section 9).
     pub(in crate::machinery) fn watch(
         &mut self,
         trace: TraceId,

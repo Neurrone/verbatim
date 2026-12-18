@@ -1,10 +1,11 @@
-//! NVDA's foreground object, `api.getForegroundObject()` (`api.py` 160 to
-//! 175), written by the commit's foreground steps as NVDA's `doPreGainFocus`
-//! writes it (`eventHandler.py` 395 to 413; `docs/design/live-focus.md`,
-//! section 6.4). This is the one module that reaches its fields: it is
-//! judged by [`Foreground::is`], and hands out only the copies of its
-//! window's handle and server that the hook's view is derived from
-//! ([`Foreground::in_front`]), so no job keeps it.
+//! NVDA's foreground object, `api.getForegroundObject()` (`api.py` 160 to 175),
+//! written by the commit's foreground steps as NVDA's `doPreGainFocus` writes
+//! it (`eventHandler.py` 395 to 413;
+//! `books/dev/src/explanation/design/focus-in-core.md`, "The foreground"). This
+//! is the one module that reaches its fields: it is judged by
+//! [`Foreground::is`], and hands out only the copies of its window's handle and
+//! server that the hook's view is derived from ([`Foreground::in_front`]), so
+//! no job keeps it.
 
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::{Identity, NodeWindow, ServedBy};

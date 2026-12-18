@@ -3,7 +3,7 @@
 //! of its children, gathered by `getDialogText` (93 to 182). The reader
 //! walks the dialog's descendants, entering only NVDA's container roles;
 //! Core judges what of them is text, rule for rule
-//! (`docs/design/live-focus.md`, section 13.5).
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "A dialog's text").
 
 use std::marker::PhantomData;
 

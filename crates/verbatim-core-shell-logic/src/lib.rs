@@ -1,15 +1,16 @@
-//! Core's shell's platform-neutral half: its loop ([`serve`]), which the
-//! live shell and the replay both run, and what Core's thread reads of
-//! Windows' windows for the reducer, inline, at the moment the reducer asks (`docs/design/rewrite/design.md`, "The front
-//! window"): whether a request's window is hung, before it is sent, what
-//! is in use, at a check, and the facts acceptance judges a window by
-//! (`docs/design/live-focus.md`, section 6.1), and the window NVDA's
-//! `objectWithFocus` starts from (section 6.9). Every read is a local call that sends no
-//! application a message, so a hung application cannot hold Core's thread.
-//! A ghost window, which Windows shows in place of a hung one and which
-//! belongs to another process, is judged as the hung window it stands for.
-//! Tests replace the reads, as a reader's tests replace its judge of a hung
-//! window.
+//! Core's shell's platform-neutral half: its loop ([`serve`]), which the live
+//! shell and the replay both run, and what Core's thread reads of Windows'
+//! windows for the reducer, inline, at the moment the reducer asks
+//! (`docs/design/rewrite/design.md`, "The front window"): whether a request's
+//! window is hung, before it is sent, what is in use, at a check, and the facts
+//! acceptance judges a window by
+//! (`books/dev/src/explanation/design/focus-in-core.md`, "Acceptance"), and the
+//! window NVDA's `objectWithFocus` starts from (section 6.9). Every read is a
+//! local call that sends no application a message, so a hung application cannot
+//! hold Core's thread. A ghost window, which Windows shows in place of a hung
+//! one and which belongs to another process, is judged as the hung window it
+//! stands for. Tests replace the reads, as a reader's tests replace its judge
+//! of a hung window.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

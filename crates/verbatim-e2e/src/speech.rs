@@ -79,16 +79,16 @@ pub use expected::{
 };
 pub use failure::{FailurePoint, SpeechFailure};
 
-/// How long a run waits for each expected utterance to be queued, then for
-/// each to end, and for Verbatim to become idle: a bound on a hang, not a
-/// latency expectation. A step that passes waits only for its evidence; the
-/// bound covers the worst step a slow application can make. Each of the
-/// rewrite's jobs runs its asks as one chain under one handling deadline
-/// from its start
-/// (`docs/design/live-focus.md`, section 13.8): an MSAA step's worst is the
-/// job running when its event arrives, the drain's chain and the drawn
-/// focus's own, three chains; a UI Automation focus's, the listener's
-/// checks under one transaction timeout, the job running and its own job.
+/// How long a run waits for each expected utterance to be queued, then for each
+/// to end, and for Verbatim to become idle: a bound on a hang, not a latency
+/// expectation. A step that passes waits only for its evidence; the bound
+/// covers the worst step a slow application can make. Each of the rewrite's
+/// jobs runs its asks as one chain under one handling deadline from its start
+/// (`books/dev/src/reference/crates/verbatim-e2e.md`, "Speech assertions"): an
+/// MSAA step's worst is the job running when its event arrives, the drain's
+/// chain and the drawn focus's own, three chains; a UI Automation focus's, the
+/// listener's checks under one transaction timeout, the job running and its own
+/// job.
 pub const REWRITE_BOUND: Duration = Duration::from_secs(40);
 
 /// How long a comparison waits for each of NVDA's utterances: a bound on a

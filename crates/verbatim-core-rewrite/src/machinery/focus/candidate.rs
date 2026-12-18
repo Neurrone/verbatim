@@ -46,16 +46,16 @@ pub(in crate::machinery) enum Candidate {
     Refused(Refusal),
 }
 
-/// Tries the MSAA object `ids` names as the focus, in its window `window`
-/// that `about` asks in, by NVDA's calls (`processFocusWinEvent` from 736,
+/// Tries the MSAA object `ids` names as the focus, in its window `window` that
+/// `about` asks in, by NVDA's calls (`processFocusWinEvent` from 736,
 /// `processFocusNVDAEvent` 762 to 783): the object made only outside a UI
-/// Automation window (`winEventToNVDAEvent` 576 to 582), the list redirect
-/// for a focus's, the repeat of the last queued focus and
+/// Automation window (`winEventToNVDAEvent` 576 to 582), the list redirect for
+/// a focus's, the repeat of the last queued focus and
 /// `shouldAllowIAccessibleFocusEvent`, as `tests` says. Only what those
-/// judgements read is read, the object with no walk, so the last queued
-/// focus is written as soon as the object is identified (section 13.2 of
-/// `docs/design/live-focus.md`). Each read is a machinery read, kept out of
-/// the running job's reads.
+/// judgements read is read, the object with no walk, so the last queued focus
+/// is written as soon as the object is identified
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
+/// Each read is a machinery read, kept out of the running job's reads.
 pub(in crate::machinery) async fn candidate(
     cx: &mut Cx,
     (ids, window, about): (MsaaIds, Option<&WindowFacts>, Thing),

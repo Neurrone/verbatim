@@ -289,10 +289,11 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     assert_eq!(format!("{:?}", opened.opened), opened_save);
 }
 
-/// The desktop window and a ghost, read as NVDA's plain `Window` with calls
-/// to Windows alone: no element is fetched, its text is its name, its role
-/// the window's, its window served by no program, and its walk ends at the
-/// top (`docs/design/live-focus.md`, section 8.5).
+/// The desktop window and a ghost, read as NVDA's plain `Window` with calls to
+/// Windows alone: no element is fetched, its text is its name, its role the
+/// window's, its window served by no program, and its walk ends at the top
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[test]
 fn a_plain_window_is_read_with_calls_to_windows_alone() {
     use crate::platform::{PlainFacts, PlainRead};
@@ -352,11 +353,11 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
 }
 
 /// A plain window's steps end as NVDA's plain `Window` ends them
-/// (`docs/design/live-focus.md`, section 8.5): a handle gone before its
-/// first read is not there; one gone after it reads as NVDA reads a dead
-/// handle; it has no child, descendant or related object it reads, is one
-/// of no node Core names, its walk ends at a parent that is not the
-/// desktop, and a step that needs an object is refused.
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves"): a handle gone before its first read is not there; one
+/// gone after it reads as NVDA reads a dead handle; it has no child, descendant
+/// or related object it reads, is one of no node Core names, its walk ends at a
+/// parent that is not the desktop, and a step that needs an object is refused.
 #[test]
 fn a_plain_windows_steps_end_as_nvdas_plain_window() {
     use crate::platform::{PlainFacts, PlainRead};

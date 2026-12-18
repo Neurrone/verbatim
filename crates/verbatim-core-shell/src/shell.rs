@@ -97,9 +97,9 @@ pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
 /// Core's shell, on Core's thread.
 pub struct CoreShell<W, D> {
     port: RootPort<ToCore>,
-    /// The high-resolution timer a job's sleep is timed on, used for that
-    /// wait only (`docs/design/jobs-and-pump.md`, "The timer's
-    /// resolution").
+    /// The high-resolution timer a job's sleep is timed on, used for that wait
+    /// only (`books/dev/src/explanation/design/pump.md`, "Waits and delayed
+    /// work").
     sleep: SleepTimer,
     inbox: CoreInbox,
     /// The I/O thread's inbox.

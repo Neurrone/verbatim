@@ -40,8 +40,9 @@ pub(super) enum Reader {
     /// The program's, by the key the job's input carried
     /// (`docs/design/protocol.md`, change 19).
     Program(ProcessKey),
-    /// The focus listener's plain worker, which reads a window as NVDA's
-    /// plain `Window` (`docs/design/live-focus.md`, section 8.5).
+    /// The focus listener's plain worker, which reads a window as NVDA's plain
+    /// `Window` (`books/dev/src/explanation/design/focus-in-core.md`, "Objects
+    /// no application serves").
     Plain,
     /// None reads it.
     None,

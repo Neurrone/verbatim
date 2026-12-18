@@ -1,7 +1,7 @@
 //! NVDA's drain of the MSAA events, `IAccessibleHandler.pumpAll`
 //! (`IAccessibleHandler/__init__.py` 1019 to 1103), as a wait of the running
-//! job, and the pump job whose body it is (`docs/design/jobs-and-pump.md`,
-//! "The design: the drain as a wait of the running job").
+//! job, and the pump job whose body it is
+//! (`books/dev/src/explanation/design/pump.md`, "The drain").
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;

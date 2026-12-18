@@ -138,7 +138,8 @@ pub struct Listener<E: Debug> {
     apps: BTreeMap<Pid, ListenedApp>,
     /// The worker that reads windows as NVDA's plain `Window`, tied to no
     /// application and never closed, so a hung application cannot hold it
-    /// (`docs/design/live-focus.md`, section 8.5).
+    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+    /// application serves").
     plain: Slot,
 }
 

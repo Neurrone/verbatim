@@ -663,10 +663,11 @@ fn a_starting_childs_answer_to_another_request_is_malformed() {
 }
 
 /// The listener takes no follow, which is the outposts' alone
-/// (`docs/design/protocol.md`, change 3): a watch of a plain window's
-/// node, which no program serves, registers nothing and is never sent, so nothing is
+/// (`docs/design/protocol.md`, change 3): a watch of a plain window's node,
+/// which no program serves, registers nothing and is never sent, so nothing is
 /// refused or logged, and its ticket's end cancels nothing
-/// (`docs/design/live-focus.md`, section 8.5).
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[test]
 fn a_watch_of_a_plain_windows_node_is_never_sent() {
     let mut rig = Rig::listening_with(&[]);
@@ -697,10 +698,11 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
 }
 
 /// The listener ending under a plain focus detaches it, and nothing re-takes
-/// it: the listener's next start has no reattach, and an outpost starting
-/// later has none either, since its window is served by no program, as
-/// NVDA's plain object has no reader that ended
-/// (`docs/design/live-focus.md`, section 8.5).
+/// it: the listener's next start has no reattach, and an outpost starting later
+/// has none either, since its window is served by no program, as NVDA's plain
+/// object has no reader that ended
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
+/// application serves").
 #[test]
 fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
