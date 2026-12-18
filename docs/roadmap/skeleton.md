@@ -49,7 +49,7 @@ Each step comes before what is built on it, and everything that changes what a r
  - [x] Change 18, the guardian ending a dead Core's generation first. Built: 10a0a53b3.
  - [x] Change 20, `Worked`, `Spent` and each entry's `Cause`. Built: eb9aab1b7.
  - [x] Change 16's rest: `Cached`, so a tell's cached values are parsed once, and `SpeechMark` in `SpeechProgress`. Built (Claude, 2026-12-17).
- - [ ] Change 5's hook view integrity, `InFront::App` without `integrity`, and a foreground asking for its owner's outpost.
+ - [x] Change 5's hook view integrity, `InFront::App` without `integrity`, and a foreground asking for its owner's outpost. Built: 7994c040f.
 - [x] The keyboard hook and `verbatim-speech` wired into the shells, with the window-reading rules and key tests as unit tests. Built: 74aeedce2.
 - [x] The start and exit sounds from the new shell. Built with the shell.
 - [x] The tests' rework: reader rules as pure functions, reducers tested by their messages, rigs failing on anything unchecked. Built: 414836f9d and d36d5c0a0.
