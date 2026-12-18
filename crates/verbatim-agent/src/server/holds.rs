@@ -15,8 +15,11 @@
 //!
 //! The windows are the scenario's own, looked up by handle: the shown
 //! top-level windows not in its baseline
-//! ([`scenario_windows::opened`]). No window that was open when the
-//! scenario started is touched, so none of the owner's own.
+//! ([`scenario_windows::opened`]) whose process is in the job of one of
+//! the agent's launches ([`process::in_launched_job`]). No window that was
+//! open when the scenario started is touched, nor one another process
+//! showed meanwhile, such as a notification or a window of the owner's,
+//! which is skipped with a log line and does not fail the launch.
 //!
 //! The holds are taken only before Verbatim exists: once it runs, a new
 //! lookup is itself exposed to the fault, so a later launch on the
@@ -53,15 +56,15 @@ pub(super) struct Holds {
 
 impl Holds {
     /// Looks up and holds the element of every window the scenario
-    /// `connection` is running has opened. A window that is gone by the
-    /// time its lookup fails is skipped, since it is no longer the
-    /// scenario's.
+    /// `connection` is running has opened in a process the agent launched.
+    /// A window of another process, or one that is gone by the time its
+    /// lookup fails, is skipped, since it is not the scenario's.
     ///
     /// # Errors
     ///
     /// Returns an error when `connection` recorded no windows, UI
-    /// Automation's client cannot be made, or a window still open cannot be
-    /// looked up, naming it.
+    /// Automation's client cannot be made, or a window of a launched
+    /// process still open cannot be looked up, naming it.
     pub(super) fn take(connection: u64) -> io::Result<Self> {
         let started = Instant::now();
         let windows = scenario_windows::opened(connection)?;
@@ -98,11 +101,21 @@ impl Holds {
     }
 }
 
-/// The element of `window`, looked up by handle, or `None` when the lookup
-/// failed because the window has gone.
+/// The element of `window`, looked up by handle, or `None` when its
+/// process is not one the agent launched or the lookup failed because the
+/// window has gone.
 fn hold(client: &IUIAutomation2, window: HWND) -> io::Result<Option<IUIAutomationElement>> {
     let info = desktop::window_info(window);
-    let in_job = process::in_launched_job(info.pid);
+    if !process::in_launched_job(info.pid) {
+        tracing::info!(
+            window = format!("{:#x}", info.window),
+            title = info.title,
+            class = info.class,
+            image = info.image,
+            "not held: a new window of a process the agent did not launch"
+        );
+        return Ok(None);
+    }
     // SAFETY: a plain COM call; a handle that names no window fails.
     match unsafe { client.ElementFromHandle(window) } {
         Ok(element) => {
@@ -111,7 +124,6 @@ fn hold(client: &IUIAutomation2, window: HWND) -> io::Result<Option<IUIAutomatio
                 title = info.title,
                 class = info.class,
                 image = info.image,
-                in_launched_job = in_job,
                 "held a window of the scenario"
             );
             Ok(Some(element))

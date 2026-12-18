@@ -85,14 +85,17 @@ pub enum Request {
     ///
     /// On the connection's first Verbatim launch, and before it, the agent
     /// holds a UI Automation element of each window the scenario opened
-    /// since it recorded its windows ([`Request::RecordWindows`]), for as
+    /// since it recorded its windows ([`Request::RecordWindows`]) in a
+    /// process the agent launched, for as
     /// long as the connection lasts, so the agent's own later UI
     /// Automation requests into those applications are not new
     /// connections, which wait about 3 seconds while Verbatim has a remote
     /// operation queued there (`books/dev/src/reference/uia-bugs.md`, "A
     /// new connection fails while another process's remote operation is
-    /// queued"). Refused when the connection recorded no windows, or a
-    /// window still open cannot be held.
+    /// queued"). A new window of any other process, such as a
+    /// notification, is not held. Refused when the connection recorded no
+    /// windows, or a window of a launched process still open cannot be
+    /// held.
     LaunchVerbatim {
         /// Verbatim's executable.
         command: String,

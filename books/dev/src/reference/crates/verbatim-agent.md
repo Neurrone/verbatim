@@ -332,15 +332,17 @@ Public API:
   `Launched`'s `ignored`. On a connection's first `LaunchVerbatim`, before
   Verbatim starts, the connection holds a UI Automation element of each
   window its scenario has opened, the shown top-level windows not in its
-  recorded baseline, each looked up by handle on a `CUIAutomation8` client
+  recorded baseline whose process is in the job of one of the agent's
+  launches (a new window of any other process, such as a notification,
+  is skipped with a log line), each looked up by handle on a `CUIAutomation8` client
   of its own (`server/holds.rs`), and keeps them until it ends, so the
   agent's later UI Automation requests into those applications are not
   new connections, which wait about 3 seconds while Verbatim's outpost has
   a remote operation queued there (`books/dev/src/reference/uia-bugs.md`, "A new connection fails while another process's
   remote operation is queued"). A later `LaunchVerbatim` on the connection
   takes none, since Verbatim runs then and a new lookup would meet that
-  fault. A connection with no baseline, or a window still open that
-  cannot be held, fails the launch; a window that closed first is skipped.
+  fault. A connection with no baseline, or a window of a launched process
+  still open that cannot be held, fails the launch; a window that closed first is skipped.
   A
   launch without a `console_title` is started with `CREATE_NO_WINDOW`: a
   console program, such as Verbatim or ffmpeg, gets a
