@@ -18,11 +18,12 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use crate::com::take_i32_safearray;
-use crate::subscribe::{FOCUS_PROPERTIES, LISTENER_EVENTS};
+use crate::subscribe::{LISTENER_EVENTS, followed_properties};
 
 /// The events Verbatim subscribes to that UIA's proxies are told not to
 /// raise from `WinEvent`s, each with its property: every property the
-/// focus-following subscription follows, for property changes, and 0 for
+/// focus-following subscription follows ([`followed_properties`]), for property
+/// changes, and 0 for
 /// the automation events, the listener's ([`LISTENER_EVENTS`]) and the
 /// text events.
 fn ignored_events() -> Vec<(UIA_EVENT_ID, UIA_PROPERTY_ID)> {
@@ -31,9 +32,9 @@ fn ignored_events() -> Vec<(UIA_EVENT_ID, UIA_PROPERTY_ID)> {
         UIA_Text_TextChangedEventId,
         UIA_ActiveTextPositionChangedEventId,
     ];
-    FOCUS_PROPERTIES
-        .iter()
-        .map(|&property| (UIA_AutomationPropertyChangedEventId, property))
+    followed_properties()
+        .into_iter()
+        .map(|property| (UIA_AutomationPropertyChangedEventId, property))
         .chain(
             LISTENER_EVENTS
                 .into_iter()

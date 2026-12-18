@@ -4,12 +4,9 @@
 use std::sync::Arc;
 
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, UIA_ControllerForPropertyId, UIA_EVENT_ID,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_HelpTextPropertyId,
-    UIA_IsEnabledPropertyId, UIA_MenuOpenedEventId, UIA_NamePropertyId, UIA_NotificationEventId,
-    UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RangeValueValuePropertyId,
-    UIA_SelectionItem_ElementSelectedEventId, UIA_ToggleToggleStatePropertyId,
-    UIA_ValueValuePropertyId, UIA_Window_WindowOpenedEventId,
+    IUIAutomationElement, UIA_EVENT_ID, UIA_MenuOpenedEventId, UIA_NotificationEventId,
+    UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_SelectionItem_ElementSelectedEventId,
+    UIA_Window_WindowOpenedEventId,
 };
 use windows::core::AgileReference;
 
@@ -20,24 +17,16 @@ use super::{
 use crate::focus::FocusCallback;
 use crate::shape::{Cached, Ungated, delivered};
 
-/// The properties an outpost follows on the focus, and only there: name,
-/// value (of the `Value` or the `RangeValue` pattern), the state-bearing
-/// toggle, enabled, and expand/collapse properties, the help text (a
-/// description change), and the `ControllerFor` relation (suggestions
-/// opened or closed), as NVDA's local group follows them
-/// (`localEventHandlerGroupUIAPropertyIds`, `UIAHandler/__init__.py` 247).
-/// NVDA follows the range value desktop-wide instead, for progress bars
-/// anywhere, and the item status too, which only its app modules act on.
-pub const FOCUS_PROPERTIES: [UIA_PROPERTY_ID; 8] = [
-    UIA_NamePropertyId,
-    UIA_ValueValuePropertyId,
-    UIA_RangeValueValuePropertyId,
-    UIA_ToggleToggleStatePropertyId,
-    UIA_IsEnabledPropertyId,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_HelpTextPropertyId,
-    UIA_ControllerForPropertyId,
-];
+/// The properties an outpost follows on the focus, by UI Automation's id:
+/// the reader rules' one list (`verbatim_reader_rules_rewrite::event::FOLLOWED`),
+/// in its order.
+#[must_use]
+pub fn followed_properties() -> Vec<UIA_PROPERTY_ID> {
+    verbatim_reader_rules_rewrite::event::FOLLOWED
+        .iter()
+        .map(|(property, _)| UIA_PROPERTY_ID(property.0))
+        .collect()
+}
 
 /// The automation events the focus listener subscribes to desktop-wide:
 /// a selected item, a menu opened, a notification and a window opened.

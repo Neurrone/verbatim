@@ -31,7 +31,8 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   proxies never to raise, from an application's `WinEvent`s, the UIA
   events Verbatim subscribes to other than focus changes (the `proxy`
   module, as NVDA's `ignoreWinEventsMap`): the focus-following properties
-  (`FOCUS_PROPERTIES`), the focus listener's automation events, which
+  (`followed_properties()`, the reader rules' `FOLLOWED` by UI
+  Automation's ids), the focus listener's automation events, which
   one table names (`LISTENER_EVENTS`: a selected item, a menu opened, a
   notification and a window opened), and the text events; a mapping is
   cleared with a null array, since UIA refuses an empty one.
@@ -286,8 +287,7 @@ id (`Arrival`), and a panic in it is caught and logged (`guarded`).
   `retarget_to(scope, group)`, and `retarget_with(scope, group, also)`:
   one registration type for every event. A
   `Subscription` is `Properties` (property ids, such as
-  `FOCUS_PROPERTIES`: name, value, range value, toggle state, enabled,
-  expand/collapse, help text, and `ControllerFor`), `PropertyValues`
+  `followed_properties()`), `PropertyValues`
   (the same, the callback also receiving the event's new value, for
   [verbatim-event-record](verbatim-event-record.md)), `Structure` (the
   kind of a change to the tree under the scope, also for the recorder),

@@ -71,7 +71,7 @@ use uia_facts_support::provider::{Entry, Provider};
 use uia_facts_support::report::{Report, Verdict, deterministic, relation, runs};
 use uia_facts_support::uia;
 use uia_facts_support::{now_us, rop};
-use verbatim_uia::FOCUS_PROPERTIES;
+use verbatim_uia::followed_properties;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation6, IUIAutomationElement, IUIAutomationEventHandlerGroup, TreeScope_Children,
@@ -425,7 +425,12 @@ fn follow(client: &IUIAutomation6, element: &IUIAutomationElement) -> Follow {
     let group = unsafe { client.CreateEventHandlerGroup() }.expect("a group");
     // SAFETY: a live group and handler; Verbatim's focus property ids.
     unsafe {
-        group.AddPropertyChangedEventHandler(TreeScope_Element, None, &property, &FOCUS_PROPERTIES)
+        group.AddPropertyChangedEventHandler(
+            TreeScope_Element,
+            None,
+            &property,
+            &followed_properties(),
+        )
     }
     .expect("the focus properties' handler");
     events::add_group(client, element, &group).expect("the registration");

@@ -93,7 +93,7 @@ use windows::Win32::UI::Accessibility::{
 
 pub(crate) use handler::add_to_group;
 pub use registration::{Keyed, Registration};
-pub use subscription::{FOCUS_PROPERTIES, Group, LISTENER_EVENTS, Part, Scope, Subscription};
+pub use subscription::{Group, LISTENER_EVENTS, Part, Scope, Subscription, followed_properties};
 pub(crate) use thread::end_registering_thread;
 #[cfg(feature = "faults")]
 pub use thread::kept_for_tests;

@@ -111,8 +111,8 @@ pub use shape::{
 #[cfg(feature = "faults")]
 pub use subscribe::kept_for_tests;
 pub use subscribe::{
-    ActiveTextPositionCallback, ElementCallback, EventCallback, FOCUS_PROPERTIES, Group, Keyed,
-    LISTENER_EVENTS, NotificationCallback, Part, PropertyCallback, PropertyValueCallback,
-    Registration, Reply, Scope, StructureCallback, Subscription, Work, registering_thread_runs,
+    ActiveTextPositionCallback, ElementCallback, EventCallback, Group, Keyed, LISTENER_EVENTS,
+    NotificationCallback, Part, PropertyCallback, PropertyValueCallback, Registration, Reply,
+    Scope, StructureCallback, Subscription, Work, followed_properties, registering_thread_runs,
     start_registering_thread,
 };

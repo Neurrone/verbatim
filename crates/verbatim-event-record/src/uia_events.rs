@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use verbatim_uia::{
-    Cached, FOCUS_PROPERTIES, Part, RecordedEvent, Subscription, variant_f64, variant_i32,
+    Cached, Part, RecordedEvent, Subscription, followed_properties, variant_f64, variant_i32,
     variant_optional_bool, variant_string,
 };
 use verbatim_win32::window::focus_window;
@@ -75,8 +75,8 @@ const TARGET_EVENTS: [(UIA_EVENT_ID, &str); 18] = [
     (UIA_AsyncContentLoadedEventId, "AsyncContentLoaded"),
 ];
 
-/// The properties recorded on the target's windows, beyond
-/// [`FOCUS_PROPERTIES`].
+/// The properties recorded on the target's windows, beyond those the
+/// outposts follow on the focus ([`followed_properties`]).
 const EXTRA_PROPERTIES: [UIA_PROPERTY_ID; 2] = [
     UIA_ItemStatusPropertyId,
     UIA_SelectionItemIsSelectedPropertyId,
@@ -182,10 +182,9 @@ pub(crate) fn desktop_parts(events: &UiaEvents) -> Vec<Part> {
 /// Registers on the target's windows: everything recorded of them but
 /// focus and the three desktop-wide events.
 pub(crate) fn target_parts(events: &UiaEvents) -> Vec<Part> {
-    let properties: Vec<UIA_PROPERTY_ID> = FOCUS_PROPERTIES
-        .iter()
-        .chain(&EXTRA_PROPERTIES)
-        .copied()
+    let properties: Vec<UIA_PROPERTY_ID> = followed_properties()
+        .into_iter()
+        .chain(EXTRA_PROPERTIES)
         .collect();
     let [
         for_properties,

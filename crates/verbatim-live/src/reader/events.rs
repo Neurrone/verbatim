@@ -514,7 +514,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use verbatim_reader_rules_rewrite::event::{FOLLOWED, Listened};
+    use verbatim_reader_rules_rewrite::event::Listened;
 
     use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, WindowsApi};
 
@@ -699,17 +699,5 @@ mod tests {
         } else {
             assert!(output.status.success(), "{stdout}{stderr}");
         }
-    }
-
-    /// The outpost follows the focus's properties UI Automation's own list
-    /// names, in its order.
-    #[test]
-    fn the_followed_properties_are_the_focus_properties() {
-        let followed: Vec<i32> = FOLLOWED.iter().map(|(id, _)| id.0).collect();
-        let focus: Vec<i32> = verbatim_uia::FOCUS_PROPERTIES
-            .iter()
-            .map(|id| id.0)
-            .collect();
-        assert_eq!(followed, focus);
     }
 }

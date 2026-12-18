@@ -553,11 +553,19 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<WindowFac
     Some(facts)
 }
 
-/// The properties an outpost follows on the focus, each by UI Automation's
-/// id, with the property Core is told of when it changes (UI Automation's
-/// focus properties, NVDA's local group's properties), in UI Automation's
-/// order, read by the outpost's registration live and by the replay's
-/// delivery of a recorded property change.
+/// The properties an outpost follows on the focus, and only there, each by
+/// UI Automation's id, with the property Core is told of when it changes:
+/// name, value (of the `Value` or the `RangeValue` pattern), the
+/// state-bearing toggle, enabled, and expand/collapse properties, the help
+/// text (a description change), and the `ControllerFor` relation
+/// (suggestions opened or closed), as NVDA's local group follows them
+/// (`localEventHandlerGroupUIAPropertyIds`, `UIAHandler/__init__.py` 247).
+/// NVDA follows the range value desktop-wide instead, for progress bars
+/// anywhere, and the item status too, which only its app modules act on.
+/// The one list: the outpost's registration reads it live, the replay's
+/// delivery of a recorded property change reads it, and through
+/// `verbatim_uia::followed_properties` UI Automation's proxy is told not to
+/// raise these from `WinEvent`s and the event recorder records them.
 pub const FOLLOWED: [(UiaPropertyId, PropertyId); 8] = [
     (crate::values::uia::NAME, PropertyId::Name),
     (crate::values::uia::VALUE, PropertyId::Value),

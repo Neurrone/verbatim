@@ -494,9 +494,9 @@ fn verbatims_ignored_events() -> Vec<(UIA_EVENT_ID, UIA_PROPERTY_ID)> {
         UIA_Text_TextChangedEventId,
         UIA_ActiveTextPositionChangedEventId,
     ];
-    verbatim_uia::FOCUS_PROPERTIES
-        .iter()
-        .map(|&property| (UIA_AutomationPropertyChangedEventId, property))
+    verbatim_uia::followed_properties()
+        .into_iter()
+        .map(|property| (UIA_AutomationPropertyChangedEventId, property))
         .chain(
             automation_events
                 .into_iter()
