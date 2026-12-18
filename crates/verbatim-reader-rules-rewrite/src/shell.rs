@@ -505,9 +505,10 @@ fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 }
 
 /// Steps `Due` when the root's due has passed, so that no stream of other
-/// input holds it back: the replay steps a reader at its due in time order.
-/// The time it decides by is read through the link's clock, so the replay
-/// decides by the same.
+/// input holds it back. The time it decides by is read through the link's
+/// clock, so the replay decides by the same. No reader's root asks for a
+/// due today, and the replay begins a turn at Core's `due` lines alone, not
+/// a reader's: a root that asks for one needs those turns.
 ///
 /// # Errors
 ///

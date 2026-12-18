@@ -119,8 +119,10 @@ struct Unread {
 /// Core never closed, as `closed` says of each reader's log. Core reads a
 /// pipe until it closes it, and its close drops what it had not read, so a
 /// message written just before Core closed the pipe is not read, and is no
-/// departure. A write that failed is none of these: its `unwritten` line
-/// failed the replayed reader's same write, which wrote nothing.
+/// departure. So are the frames a write that failed as it completed lost:
+/// the replay made their sends, as the live reader did. A write that failed
+/// as it was made is none of these: its `unwritten` line failed the
+/// replayed reader's same write, which wrote nothing.
 fn never_read(unread: Vec<Unread>, closed: impl Fn(LogId) -> bool) -> Vec<Unread> {
     unread
         .into_iter()
