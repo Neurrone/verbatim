@@ -111,7 +111,7 @@ NVDA waits for every call of a focus's read, and loses the name of File Explorer
 
 Verbatim:
 
-- A walk step that times out, in an application Windows does not report hung, and whose continuation from the parent window times out again, passes Core's due time for a focus read (`FOCUS_READ_DEADLINE`), and the focus is lost ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "When an application's call fails"). **Approved**.
+- A walk step that times out, in an application Windows does not report hung, and whose continuation from the parent window times out again, passes Core's due time for a focus read (`HANDLING_DEADLINE`, which every request of the focus's job shares), and the focus is lost ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "When an application's call fails"). **Approved**.
 - File Explorer's placeholder element, which can answer its properties after it has left the tree, is spoken without its list and always with its name. No capture of NVDA exists for this case. **Pending**: built with no recorded decision.
 
 ### A focus whose outpost ended before its turn

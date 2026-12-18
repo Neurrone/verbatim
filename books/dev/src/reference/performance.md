@@ -290,7 +290,7 @@ NVDA's MSAA class list, and reads every other one
   (8 seconds of typing) the listener woke 6,706 times for 249 ms.
 - A busy MSAA application: the proxy calls its `IAccessible` once per
   property and ancestor, bounded by UIA's transaction timeout; each read
-  by `FOCUS_READ_DEADLINE` and each application's reading threads by
+  by Core's due time, `HANDLING_DEADLINE`, and each application's reading threads by
   `ABANDONED_LIMIT`. Each application has its own reading thread, so no
   other application waits.
 
@@ -337,7 +337,7 @@ timeout per request and its thread's deadline
 applications"). While a request is out, Core's shell asks Windows
 whether its window is hung every half second ("What counts as a call");
 nothing while no request is out. The event queue waits behind a focus
-read until Windows reports its window hung, `FOCUS_READ_DEADLINE`
+read until Windows reports its window hung, `HANDLING_DEADLINE`
 passes, or the foreground leaves its window
 ([ADR 0003](adr/0003-readers-tell-core-asks.md), "Limits accepted").
 

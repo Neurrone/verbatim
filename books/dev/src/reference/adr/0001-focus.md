@@ -63,7 +63,7 @@ Core holds the one focus ancestry and judges repeats, acceptance and the foregro
 
 ### A focus read is complete or nothing
 
-Chosen: Verbatim waits for a slow or hung application as NVDA does and says nothing for it until it answers. Only Core stops waiting: it gives a read up on Windows' live hung report, at its due time (`FOCUS_READ_DEADLINE` for a focus read, `HANDLING_DEADLINE` for others) or when the foreground leaves the read's window, drops every late answer, and when a window it gave up on as hung answers again it asks the application for its current focus, so the focus is spoken when the hang ends, as NVDA's is; the readers keep no deadline and no moved-on rule ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window"). A control focused just before a hang is spoken with its line when the application answers (capture of 2026-11-07).
+Chosen: Verbatim waits for a slow or hung application as NVDA does and says nothing for it until it answers. Only Core stops waiting: it gives a read up on Windows' live hung report, at its due time (`HANDLING_DEADLINE`, shared by every request of a focus's job) or when the foreground leaves the read's window, drops every late answer, and when a window it gave up on as hung answers again it asks the application for its current focus, so the focus is spoken when the hang ends, as NVDA's is; the readers keep no deadline and no moved-on rule ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window"). A control focused just before a hang is spoken with its line when the application answers (capture of 2026-11-07).
 
 Evaluated and discarded, because the application is not responding anyway and anything said before it answers is partial or guessed:
 
@@ -164,4 +164,4 @@ The limits of the event queue, the frozen-window rule and the readers are in [AD
 - A window above the process boundary is a stand-in described from Windows' state, spoken by its title.
 - A window left for a window owned by another process's window, whose own focus never arrives, re-enters the owner on the return, where NVDA would not.
 - The "not responding" sound, which NVDA does not have, plays only when the application holds attention.
-- Every later event, key and command, of every application, waits in Core's event queue behind a slow read until Core stops waiting for it, at most its due time (`FOCUS_READ_DEADLINE` for a focus read, `HANDLING_DEADLINE` for others).
+- Every later event, key and command, of every application, waits in Core's event queue behind a slow read until Core stops waiting for it, at most its due time (`HANDLING_DEADLINE`, shared by every request of a focus's job).
