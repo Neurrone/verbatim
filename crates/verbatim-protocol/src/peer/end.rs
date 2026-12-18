@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 pub enum ReaderEnd {
     /// Core closed its pipe, and the clean shutdown ran: code 0.
     PipeClosed,
-    /// A read or a write on Core's pipe failed.
+    /// A read on Core's pipe failed, or a write to it failed for a reason
+    /// other than Core's close of the pipe, which leaves the end to the read.
     PipeBroke,
     /// A frame of Core's did not decode in the reader's state.
     Malformed,

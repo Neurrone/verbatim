@@ -240,7 +240,7 @@ No message on the wire. One enum in `verbatim-model`, every deliberate end of a 
 ```rust
 enum ReaderEnd {
     PipeClosed,   // 0: Core closed its pipe; the clean shutdown ran
-    PipeBroke,    // a read or write on Core's pipe failed
+    PipeBroke,    // a read on Core's pipe failed, or a write to it failed other than at Core's close
     Malformed,    // a frame of Core's did not decode in the reader's state
     StartFailed,  // its hooks, start registrations, shell or a worker could not start
     Panicked,     // a thread of its own panicked (today's `PANIC_EXIT`, 4)
