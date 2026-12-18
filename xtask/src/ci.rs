@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::coverage;
 use crate::{
     copies, docs, failures, file_length, markers, matrix, ownership, reach, sealing, shapes,
-    shared_state, tiers, waits, workspace_root,
+    shared_state, tiers, uia_facts_trigger, waits, workspace_root,
 };
 
 /// The crates `ci` lints and tests on a host other than Windows, each
@@ -132,6 +132,14 @@ pub(super) fn repository_checks(
                 metadata
                     .map_err(Clone::clone)
                     .and_then(|metadata| reach::check_runs(root, metadata))
+                    .map(|()| String::new())
+            })]
+        }),
+        Box::new(move || {
+            vec![timed("the UIA facts workflow's crates", || {
+                metadata
+                    .map_err(Clone::clone)
+                    .and_then(|metadata| uia_facts_trigger::check(root, metadata))
                     .map(|()| String::new())
             })]
         }),

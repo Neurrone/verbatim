@@ -167,6 +167,7 @@ mod sealing;
 mod shapes;
 mod shared_state;
 mod tiers;
+mod uia_facts_trigger;
 mod waits;
 
 // The Windows-only commands' modules: each is gated whole, never single

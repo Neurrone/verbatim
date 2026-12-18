@@ -17,13 +17,23 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    # The crates/ paths are every crate uia-facts builds, which `cargo xtask
+    # check` compares with its dependencies (xtask/src/uia_facts_trigger.rs).
     paths:
       - "uia-facts/**"
+      - "crates/verbatim-log/**"
+      - "crates/verbatim-model/**"
+      - "crates/verbatim-names-ids/**"
+      - "crates/verbatim-protocol/**"
+      - "crates/verbatim-reader-rules-rewrite/**"
+      - "crates/verbatim-recording/**"
+      - "crates/verbatim-recording-line/**"
+      - "crates/verbatim-text/**"
       - "crates/verbatim-uia/**"
       - "crates/verbatim-uia-rops/**"
-      - "crates/verbatim-model/**"
-      - "crates/verbatim-text/**"
       - "crates/verbatim-win32/**"
+      - "crates/verbatim-window-classes/**"
+      - "crates/verbatim-windows-calls/**"
       - "crates/workspace-hack/**"
       - "Cargo.toml"
       - "Cargo.lock"
