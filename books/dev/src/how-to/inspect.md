@@ -200,8 +200,8 @@ logs `host request` and `host audio` with each trace id.
   serving it; the focus also with its value.
 - `queue` prints Core's queue: one `pending:` line per entry, the front
   first, with where its job waits; an `asked:` line with the request the
-  front awaits, whom it is asked of (the listener, an outpost by its
-  program, or an outpost not yet given one) and when Core stops waiting, or
+  front awaits, whom it is asked of (the listener, or an outpost by its
+  program) and when Core stops waiting, or
   that Core has no request of that number; and one `held:` line per reader
   with the count of ids Core holds of it.
 - `dump-tree` asks for the accessibility tree of the window holding the

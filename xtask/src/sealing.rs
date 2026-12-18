@@ -140,7 +140,9 @@ const OPEN: &[(&str, &[&str])] = &[
     // the program (Claude, 2026-12-08).
     // What Core sends a child passes to the shell in `Effect::Send`
     // (Claude, 2026-12-08).
-    ("links.rs", &["Peer", "Integrity"]),
+    // A request's address passes to the shell in the queue report
+    // (Claude, 2026-12-18).
+    ("links.rs", &["Peer", "Integrity", "Address"]),
     ("pair.rs", &["ToChild"]),
     // Who told an event passes to the shell in `Decision::Replaced`
     // (Claude, 2026-12-08).

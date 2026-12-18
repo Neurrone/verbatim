@@ -165,9 +165,11 @@ impl GenerationRecord {
     }
 }
 
-/// Where a child lives: one address has at most one child.
+/// Where a child lives: one address has at most one child. An outpost of
+/// the pool has none, and no request of a job goes to one, so the queue
+/// report names a request's peer by its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Address {
+pub enum Address {
     /// The listener's.
     Listener,
     /// The outpost's of one run of a program.
@@ -574,21 +576,11 @@ impl Links {
         None
     }
 
-    /// The request `number`, out or waiting to be sent, with the peer it is
-    /// asked of; `None` when it is neither.
-    pub(super) fn asked_of(&self, number: RequestNumber) -> Option<(Peer, &Out)> {
-        let children = self.children.iter().map(|(address, child)| {
-            let peer = match address {
-                Address::Listener => Peer::Listener,
-                Address::Outpost(run) => Peer::Outpost(*run),
-            };
-            (peer, child)
-        });
-        let pool = self
-            .pool
-            .values()
-            .map(|child| (Peer::UnassignedOutpost, child));
-        children.chain(pool).find_map(|(peer, child)| {
+    /// The request `number`, out or waiting to be sent, with the address of
+    /// the child it is asked of; `None` when it is neither. An outpost of
+    /// the pool is asked nothing a job awaits (`Address::of`).
+    pub(super) fn asked_of(&self, number: RequestNumber) -> Option<(Address, &Out)> {
+        self.children.iter().find_map(|(address, child)| {
             let out = match &child.state {
                 ChildState::Up { link, .. } => link.out.get(&number),
                 ChildState::Starting {
@@ -603,7 +595,7 @@ impl Links {
                 }
                 ChildState::Ending(_) => None,
             };
-            out.map(|out| (peer, out))
+            out.map(|out| (*address, out))
         })
     }
 

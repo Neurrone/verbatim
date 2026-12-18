@@ -170,8 +170,6 @@ pub enum AskedOf {
     Listener,
     /// The outpost of this program's run.
     Outpost(ProcessRun),
-    /// An outpost not yet given a program.
-    UnassignedOutpost,
 }
 
 /// The ids Core holds of one reader's objects.

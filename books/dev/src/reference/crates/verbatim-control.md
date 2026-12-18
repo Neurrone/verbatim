@@ -69,8 +69,8 @@ for any other version.
   ancestor's with `DumpTree`.
 - **`DumpQueue`.** Core's queue, its front first, the request the front
   awaits and the ids Core holds of each reader. The request is `Out`, with
-  whom it is asked of (`AskedOf`: the listener, the outpost of a program, or
-  an outpost not yet given one) and its due, or `NotFound` when Core has no
+  whom it is asked of (`AskedOf`: the listener or the outpost of a program)
+  and its due, or `NotFound` when Core has no
   request of that number; `asked` is null only when the front awaits none.
 - **`Latency`.** The last records, newest first, at most as many as asked
   for and at most 100, each of the first utterance of a trace, kept once its

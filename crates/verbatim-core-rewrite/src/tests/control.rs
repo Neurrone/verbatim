@@ -19,9 +19,9 @@ use crate::features::ControlRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
 use crate::{
-    Answered, AskedRequest, Committed, ControlInput, Cx, HarnessNumber, Idleness, Input, Leaving,
-    Peer, PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, SpeechProgress,
-    WorkDone,
+    Address, Answered, AskedRequest, Committed, ControlInput, Cx, HarnessNumber, Idleness, Input,
+    Leaving, Peer, PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech,
+    SpeechProgress, WorkDone,
 };
 
 /// A wait for idleness, and where its answer arrives.
@@ -374,7 +374,7 @@ fn the_queue_report_names_the_outpost_the_front_awaits() {
         report.asked(),
         Some(AskedRequest::Out {
             number: rig.last(APP),
-            of: Peer::Outpost(fixtures::RUN),
+            of: Address::Outpost(fixtures::RUN),
             due: Some(crate::machinery::tickets::after(
                 asked_at,
                 HANDLING_DEADLINE
@@ -410,7 +410,7 @@ fn the_queue_report_names_the_listener_the_front_awaits() {
     };
     assert_eq!(
         (number, of, due.is_some()),
-        (rig.last(Peer::Listener), Peer::Listener, true)
+        (rig.last(Peer::Listener), Address::Listener, true)
     );
 }
 

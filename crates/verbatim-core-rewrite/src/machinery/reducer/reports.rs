@@ -4,7 +4,7 @@ use verbatim_protocol::peer::{Id, PeerGeneration, RequestNumber, Time};
 
 use super::{Readiness, Reducer};
 use crate::machinery::focus::Committed;
-use crate::machinery::links::Peer;
+use crate::machinery::links::Address;
 use crate::machinery::queue::{Front, WaitPoint, Waits};
 use crate::machinery::status::Status;
 
@@ -37,8 +37,8 @@ pub enum AskedRequest {
     Out {
         /// Its number.
         number: RequestNumber,
-        /// The peer it is asked of.
-        of: Peer,
+        /// The address of the child it is asked of.
+        of: Address,
         /// When Core stops waiting for it; `None` for one that lasts. A
         /// request's timer waits while it is out: the step its timer fires
         /// in withdraws it.

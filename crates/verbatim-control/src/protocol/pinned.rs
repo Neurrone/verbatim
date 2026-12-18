@@ -415,7 +415,6 @@ fn every_reply_is_pinned() {
             AskedOf::Outpost(run())
                 => r#"{"Outpost":{"pid":40,"created":133000000000000001}}"#,
         ],
-        AskedOf::UnassignedOutpost => [AskedOf::UnassignedOutpost => r#""UnassignedOutpost""#],
     );
 }
 

@@ -837,7 +837,9 @@ plane's `DumpFocus` reports: the committed focus with its ancestry
 with the API it was read through (`NodeApi`, from the node Core holds).
 `Reducer::queue_report` reads what `DumpQueue` reports: the queue's entries
 front first with where each waits, the front's request as `AskedRequest`,
-`Out` with the peer it is asked of and its due time (`Links::asked_of`) or
+`Out` with the address of the child it is asked of, the listener or a
+program's outpost, since no job asks an outpost of the pool, and its due
+time (`Links::asked_of`) or
 `NotFound`, and the ids Core holds of each reader (`Links::held`).
 
 `ControlInput::DumpTree { locations, reply }` reads the committed focus's

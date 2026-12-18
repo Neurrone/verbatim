@@ -95,7 +95,6 @@ pub(crate) fn queue_lines(queue: &QueueReport) -> Vec<String> {
                     "the outpost of program pid {} created at {}",
                     run.pid, run.created
                 ),
-                AskedOf::UnassignedOutpost => "an outpost not yet assigned".to_owned(),
             };
             let due = due.map_or_else(
                 || "it lasts".to_owned(),
@@ -328,10 +327,6 @@ mod tests {
         assert_eq!(
             asked(AskedOf::Outpost(RUN)),
             "asked: request 7 of the outpost of program pid 40 created at 133000000000000001, it lasts"
-        );
-        assert_eq!(
-            asked(AskedOf::UnassignedOutpost),
-            "asked: request 7 of an outpost not yet assigned, it lasts"
         );
         let not_found = queue_lines(&report(Some(AskedRequest::NotFound { number })));
         assert_eq!(

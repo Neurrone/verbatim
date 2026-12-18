@@ -785,7 +785,7 @@ pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
 pub use machinery::links::AppOutpost;
 pub use machinery::links::{
-    ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
+    Address, ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{

@@ -10,8 +10,8 @@ use verbatim_control::protocol::{
     QueueReport, ReplyPayload, TreeDump, TreeNotDumped, WaitsAt,
 };
 use verbatim_core_rewrite::{
-    Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, HarnessNumber, Idleness, Outstanding,
-    Peer, Reply, ReportedAncestry, ReportedEntry, Started, StartedPlace, Status,
+    Address, Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, HarnessNumber, Idleness,
+    Outstanding, Reply, ReportedAncestry, ReportedEntry, Started, StartedPlace, Status,
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
@@ -292,9 +292,8 @@ pub fn queue_reply(report: verbatim_core_rewrite::QueueReport) -> QueueReport {
         verbatim_core_rewrite::AskedRequest::Out { number, of, due } => AskedRequest::Out {
             number,
             of: match of {
-                Peer::Listener => AskedOf::Listener,
-                Peer::Outpost(run) => AskedOf::Outpost(run),
-                Peer::UnassignedOutpost => AskedOf::UnassignedOutpost,
+                Address::Listener => AskedOf::Listener,
+                Address::Outpost(run) => AskedOf::Outpost(run),
             },
             due,
         },
@@ -345,7 +344,7 @@ mod tests {
         TreeNotDumped, WaitsAt,
     };
     use verbatim_core_rewrite::{
-        Committed, DumpFailed, Dumped, Outstanding, Peer, QueueReport, ReportedAncestry,
+        Address, Committed, DumpFailed, Dumped, Outstanding, QueueReport, ReportedAncestry,
     };
     use verbatim_model::property::{PropertyId, PropertyValue};
     use verbatim_model::{
@@ -479,21 +478,17 @@ mod tests {
         };
         for (asked, reply) in [
             (
-                Some(out(Peer::Listener)),
+                Some(out(Address::Listener)),
                 Some(asked_out(AskedOf::Listener)),
             ),
             (
-                Some(out(Peer::Outpost(run))),
+                Some(out(Address::Outpost(run))),
                 Some(asked_out(AskedOf::Outpost(run))),
-            ),
-            (
-                Some(out(Peer::UnassignedOutpost)),
-                Some(asked_out(AskedOf::UnassignedOutpost)),
             ),
             (
                 Some(verbatim_core_rewrite::AskedRequest::Out {
                     number: number(31),
-                    of: Peer::Listener,
+                    of: Address::Listener,
                     due: None,
                 }),
                 Some(AskedRequest::Out {
