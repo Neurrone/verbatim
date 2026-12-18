@@ -5,6 +5,7 @@
 use std::io::Write as _;
 use std::num::{NonZeroU32, NonZeroU64};
 
+use verbatim_process::link::WriterState;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingWriter, put_frame};
 use verbatim_protocol::peer::end::ReaderEnd;
@@ -13,7 +14,8 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::shell::{
-    Ending, Item, Left, Link, Root, ShellInput, Stop, Undecoded, Waits, exit_code, serve, woken,
+    Ending, Item, Left, Link, Root, ShellInput, Stop, Stopped, Undecoded, Waits, Woke, exit_code,
+    serve, woken,
 };
 
 use super::{Shell, Started};
@@ -258,6 +260,89 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
         panic!("no unwritten line after the send: {lines:?}");
     };
     assert_eq!(*failed, at);
+    assert_eq!(error.kind, "BrokenPipe", "{error:?}");
+    assert_eq!(error.error().kind(), std::io::ErrorKind::BrokenPipe);
+}
+
+/// A focus tell whose cached name is 200,000 characters: a frame the pipe,
+/// which holds none, cannot take until Core reads, so its write waits in
+/// flight, as `verbatim-process`'s writer tests make one.
+fn too_large_to_take() -> FromListener {
+    use verbatim_model::property::{PropertyId, PropertyValue};
+    use verbatim_protocol::peer::{Cached, ListenerTell, PropertyRead, PropertyReads};
+    let mut tell = verbatim_protocol::peer::fixtures::focus(3);
+    tell.cached = Cached::new(PropertyReads(vec![PropertyRead {
+        id: PropertyId::Name,
+        value: Ok(Some(PropertyValue::Text("x".repeat(200_000)))),
+    }]))
+    .expect("a name's text");
+    FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
+}
+
+/// A write in flight when Core closes its pipe, which Windows fails as it
+/// completes, is recorded as its `unwritten` line of that wake, with std's
+/// `BrokenPipe`, and no write is recorded failing as it was made: the shell
+/// stops stepping there. The frame is too large to be taken by a pipe no
+/// one reads, so its write cannot succeed, and Core's close of its reading
+/// end fails it. The shell is woken by hand rather than served, since a
+/// served shell then waits for its read's end.
+#[test]
+fn a_write_failing_in_flight_is_recorded_as_completing() {
+    let lines = std::thread::spawn(|| {
+        let listener = LogId::Reader {
+            role: ReaderRole::Listener,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        };
+        let memory = Memory::start(listener).expect("a recorder");
+        let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: memory.recorder,
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        shell.send(too_large_to_take()).expect("in flight");
+        assert_eq!(shell.writer.state(), WriterState::InFlight);
+        drop(core_reads);
+        // The write's failure is owed once Core's reading end is closed;
+        // a wait past the bound fails the test rather than hang it.
+        let bound = Time(verbatim_process::clock::now_us() + 10_000_000);
+        let mut root = Overdue {
+            stepped: vec!["due"],
+        };
+        let mut left = Left::default();
+        let stopped = loop {
+            let woke = shell.wait(Some(bound)).expect("a wake");
+            assert!(!matches!(woke, Woke::Due), "no failure within the bound");
+            if let Err(stopped) = woken(&mut root, &mut shell, woke, &mut left) {
+                break stopped;
+            }
+        };
+        assert!(matches!(stopped, Stopped::PipeClosed), "{stopped:?}");
+        let log = memory.log().expect("the log loads");
+        log.lines
+            .into_iter()
+            .map(|numbered| numbered.line.kind)
+            .collect::<Vec<_>>()
+    })
+    .join()
+    .expect("the shell's thread");
+    let failed: Vec<_> = lines
+        .iter()
+        .filter_map(|kind| match kind {
+            Kind::Unwritten(unwritten) => Some(unwritten),
+            _ => None,
+        })
+        .collect();
+    let [Unwritten::Completing { error }] = failed[..] else {
+        panic!("not one completing failure: {failed:?}");
+    };
     assert_eq!(error.kind, "BrokenPipe", "{error:?}");
     assert_eq!(error.error().kind(), std::io::ErrorKind::BrokenPipe);
 }
