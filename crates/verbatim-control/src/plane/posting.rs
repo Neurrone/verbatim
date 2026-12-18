@@ -11,10 +11,6 @@ use crate::protocol::{Frame, JobPlace, ReplyPayload};
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "an answer is built once per request and written, never stored in bulk"
-)]
 pub enum Answer {
     /// Written as [`Frame::Reply`] with [`ReplyPayload::Status`].
     Status(CoreStatus),

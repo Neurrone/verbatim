@@ -657,10 +657,7 @@ mod tests {
         )
         .into_parts()
         .0;
-        let cell = CellPosition {
-            row: 8,
-            column: 9,
-        };
+        let cell = CellPosition { row: 8, column: 9 };
         let root = read_node(
             NodeApi::Uia,
             Some(Ok(Some(rect))),
