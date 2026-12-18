@@ -119,6 +119,7 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
     assert!(matches!(made, Err(Stopped::PipeClosed)), "{made:?}");
     assert_eq!(bench.did(), [], "neither the message nor the worker");
     assert_eq!(left.effects.len(), 1, "the worker's start, left unmade");
+    world.borrow().unreached_failures();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
@@ -141,8 +142,9 @@ fn a_write_that_was_made_is_made_in_the_replay() {
 }
 
 /// A write in flight that failed as it completed, a wake of the live main
-/// thread, is a turn of the replay's: the replayed reader takes the failure
-/// as the live one did and stops, with no miss.
+/// thread, is a turn of the replay's: its main thread's turn at that line
+/// gives the reader the failure, not a take, and the replayed reader stops
+/// as the live one did, with no miss.
 #[test]
 fn a_write_that_failed_as_it_completed_stops_the_reader() {
     let Logged {
@@ -166,7 +168,10 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
     )
     .unwrap();
     assert!(!reader.ended());
-    let written = reader.write_failed((thread, *lines.last().unwrap()), closed());
+    let completing = Kind::Unwritten(Unwritten::Completing {
+        error: IoFailure::of(&closed()),
+    });
+    let written = reader.main((thread, *lines.last().unwrap()), &completing);
     assert!(written.is_empty(), "{written:?}");
     assert!(reader.ended(), "stopped at the failure");
     let judge = judge.borrow();
@@ -186,4 +191,25 @@ fn only_a_write_failed_as_it_completed_begins_a_turn() {
     let sending = Kind::Unwritten(Unwritten::Sending { at: FIRST, error });
     assert!(crate::recording::begins_turn(&completing));
     assert!(!crate::recording::begins_turn(&sending));
+}
+
+/// A write the log holds failing as it was made, which the replay never
+/// makes, is a miss at the replay's end: the live reader stopped there.
+#[test]
+fn a_failed_write_the_replay_never_made_is_a_miss() {
+    let Logged { world, judge, .. } = world_of(|memory| {
+        memory.recorder.pipe_send(FIRST);
+        memory.recorder.unwritten(Unwritten::Sending {
+            at: FIRST,
+            error: IoFailure::of(&closed()),
+        });
+    });
+    world.borrow().unreached_failures();
+    let misses = judge.borrow().misses.clone();
+    assert_eq!(misses.len(), 1, "{misses:?}");
+    assert!(
+        misses[0].contains("a recorded failed write the replay never made")
+            && misses[0].contains("BrokenPipe"),
+        "{misses:?}"
+    );
 }

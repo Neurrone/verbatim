@@ -84,8 +84,9 @@ before writing a message's `take`.
   Core's close drops what it had not read (`never_read`). A write that
   failed as it was made is no such message: the bench fails the same write
   where the turn's `send` is followed by its `unwritten` line
-  (`World::unwritten`). The line of a write that failed as it completed is
-  a turn of the reader's main thread (`Reader::write_failed`); the frames
+  (`World::unwritten`); one the replay never made is a miss at its end
+  (`World::unreached_failures`). The line of a write that failed as it
+  completed is a turn of the reader's main thread (`Reader::main`); the frames
   that write lost were sent in the replay, as the live sends were made, so
   they are judged here as messages Core never read. Either way the
   replayed reader stops where the live one did, its later effects unmade.

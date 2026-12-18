@@ -364,6 +364,28 @@ impl World {
             }
         }
     }
+
+    /// Lists as a miss each recorded write that failed as it was made
+    /// (`Unwritten::Sending`) whose write the replay never made at its
+    /// turn, so never failed: the live reader stopped there, and a replay
+    /// that does not has left the recording (`docs/design/recording.md`,
+    /// section 3.3). Asked once the replay has run every turn.
+    pub fn unreached_failures(&self) {
+        for (place, line) in self.process.lines.iter().enumerate() {
+            if let Kind::Unwritten(Unwritten::Sending { at, error }) = &line.kind
+                && !self.used.contains(&place)
+            {
+                let line = match self.process.numbers.get(place) {
+                    Some(number) => format!("line {number}"),
+                    None => format!("place {place}"),
+                };
+                self.miss(format_args!(
+                    "a recorded failed write the replay never made, {line}: place {} on its pipe, {}",
+                    at.place, error.kind
+                ));
+            }
+        }
+    }
 }
 
 impl World {

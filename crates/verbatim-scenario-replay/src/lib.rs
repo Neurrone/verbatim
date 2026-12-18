@@ -42,7 +42,7 @@ use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, StopWhy, Unwritten};
+use verbatim_recording::line::{Kind, StopWhy};
 use verbatim_recording::load::Folder;
 
 use crate::core::{Core, Spoken, without_trace_ids};
@@ -181,7 +181,9 @@ impl Replay {
             self.deliver_core();
         }
         for world in &self.worlds {
-            world.borrow().unmade_deeds();
+            let world = world.borrow();
+            world.unmade_deeds();
+            world.unreached_failures();
         }
         let unread = std::mem::take(&mut self.unread);
         for each in never_read(unread, |child| self.core.closed(child)) {
@@ -236,12 +238,7 @@ impl Replay {
                 };
                 match thread.role {
                     Role::Root => {
-                        let written =
-                            if let Kind::Unwritten(Unwritten::Completing { error }) = &line.kind {
-                                reader.write_failed((turn.thread, turn.place), error.error())
-                            } else {
-                                reader.take((turn.thread, turn.place))
-                            };
+                        let written = reader.main((turn.thread, turn.place), &line.kind);
                         self.written(turn.process, written);
                     }
                     Role::Worker(worker) => reader.work((turn.thread, turn.place), worker),

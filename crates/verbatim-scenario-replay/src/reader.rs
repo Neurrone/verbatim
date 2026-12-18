@@ -24,7 +24,7 @@ use verbatim_reader_rules_rewrite::shell::{self, Io, Item, Left, Root, Stopped, 
 use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::{Delivered, Kind};
+use verbatim_recording::line::{Delivered, Kind, Unwritten};
 use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, Replayed, WinEventSink};
 
@@ -477,8 +477,19 @@ impl Reader {
         }
     }
 
+    /// Its main thread's turn at its line at `place` on `thread`, whose
+    /// kind is `kind`: the failure of a write in flight where the line is
+    /// its `unwritten` line, else what the `take` there names.
+    pub fn main(&mut self, at: (ThreadNo, usize), kind: &Kind) -> Written {
+        if let Kind::Unwritten(Unwritten::Completing { error }) = kind {
+            self.write_failed(at, error.error())
+        } else {
+            self.take(at)
+        }
+    }
+
     /// Its root takes what the `take` at `place` on `thread` names.
-    pub fn take(&mut self, (thread, place): (ThreadNo, usize)) -> Written {
+    fn take(&mut self, (thread, place): (ThreadNo, usize)) -> Written {
         match self {
             Self::Listener(reading, _) => {
                 reading.world.borrow_mut().enter(thread, place);
@@ -499,7 +510,7 @@ impl Reader {
 
     /// Its main thread takes the failure of a write in flight, `error`, at
     /// its line at `place` on `thread`.
-    pub fn write_failed(
+    fn write_failed(
         &mut self,
         (thread, place): (ThreadNo, usize),
         error: std::io::Error,
