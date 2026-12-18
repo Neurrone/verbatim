@@ -149,7 +149,8 @@ pub fn edit_selection(hwnd: isize) -> Call<(u32, u32)> {
 /// # Errors
 ///
 /// As [`send_integers`]'s, and [`AppFailure::Unreadable`] for a negative
-/// count.
+/// count or a length whose buffer this process cannot allocate, as for a
+/// window answering `WM_GETTEXTLENGTH` with 0xFFFFFFFF.
 pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
     let offered = usize::try_from(length)
         .ok()
@@ -157,7 +158,9 @@ pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
     let Some(offered) = offered else {
         return Err(CallError::Failed(AppFailure::Unreadable));
     };
-    let mut buffer = vec![0u16; offered.saturating_add(1)];
+    let Some(mut buffer) = zeroed_units(offered.saturating_add(1)) else {
+        return Err(CallError::Failed(AppFailure::Unreadable));
+    };
     // SAFETY: `WM_GETTEXT` writes at most `offered` units, NUL included,
     // into `buffer`, which holds one more and is this function's own;
     // Windows marshals it into this process, and the send returns only
@@ -178,6 +181,16 @@ pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
     };
     buffer.truncate(copied.min(offered.saturating_sub(1)));
     Ok(buffer)
+}
+
+/// A buffer of `units` zeroed UTF-16 units, or `None` when it cannot be
+/// allocated: its size is the application's answer, so a failure is the
+/// read's, not this process's end.
+fn zeroed_units(units: usize) -> Option<Vec<u16>> {
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(units).ok()?;
+    buffer.resize(units, 0u16);
+    Some(buffer)
 }
 
 /// Sends `message` by `SendMessageTimeoutW`, with
@@ -213,4 +226,17 @@ unsafe fn send(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> Call<
         return Err(CallError::Failed(AppFailure::of_code(code)));
     }
     Ok(result.cast_signed())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zeroed_units;
+
+    /// A buffer too large to allocate is a miss, not an abort; this one's
+    /// size overflows before any allocation is tried.
+    #[test]
+    fn an_unallocatable_buffer_is_none() {
+        assert_eq!(zeroed_units(usize::MAX / 2), None);
+        assert_eq!(zeroed_units(3), Some(vec![0, 0, 0]));
+    }
 }

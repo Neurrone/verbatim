@@ -15,11 +15,12 @@
 //!   parent's folder for `lib.rs` and `mod.rs`. A module written inline,
 //!   `mod <name> { ... }`, is refused, as its tests are not read.
 //! - Each test in the matrix crate is in a module a cell names, under one
-//!   of that row kind's outcomes, but for a module named `facts`, whose
-//!   tests pin how Windows answers the single calls its column's cells
-//!   rest on, named by what they pin. A test is `#[test]` alone on its
-//!   line, with any other attributes on their own lines, and then
-//!   `fn <name>(`; any other `#[test]` is refused rather than missed.
+//!   of that row kind's outcomes, but for a column's `facts` module
+//!   (`<column>::facts`, such as `messages::facts`), whose tests pin how
+//!   Windows answers the single calls its column's cells rest on, named by
+//!   what they pin. A test is `#[test]` alone on its line, with any other
+//!   attributes on their own lines, and then `fn <name>(`; any other
+//!   `#[test]` is refused rather than missed.
 //! - Each `live:` line names a heading of
 //!   `books/dev/src/reference/uia-bugs.md`.
 //! - The contract suite's check: each kind of step the outposts' emitter
@@ -144,10 +145,11 @@ fn declared(line: &str) -> Option<(&str, bool)> {
         .then(|| (rest.trim_end_matches('{').trim(), true))
 }
 
-/// Whether the module at `path` is a column's `facts`, whose tests no cell
-/// names.
+/// Whether the module at `path` is a column's `facts`, `<column>::facts`,
+/// whose tests no cell names.
 fn is_facts(path: &str) -> bool {
-    path == "facts" || path.ends_with("::facts")
+    path.strip_suffix("::facts")
+        .is_some_and(|column| file::COLUMNS.contains(&column))
 }
 
 /// The text of each heading line of a Markdown document.
@@ -440,8 +442,9 @@ mod tests {
     }
 
     /// A column's `facts` module holds tests no cell names, each named by
-    /// what it pins; one elsewhere is refused, and a `#[test]` the scan
-    /// cannot read is refused in either.
+    /// what it pins; one elsewhere, a `facts` at the top or under a module
+    /// no column names, is refused, and a `#[test]` the scan cannot read is
+    /// refused in either.
     #[test]
     fn a_facts_modules_tests_need_no_cell() {
         let rows = read_rows("Name", "uia::read_name");
@@ -452,12 +455,20 @@ mod tests {
             scan(&rows, &held("messages::facts"), &[], &[]),
             Vec::<String>::new()
         );
-        assert_eq!(
-            scan(&rows, &held("messages::notes"), &[], &[]),
-            vec![format!(
-                "{CRATE}: test `a_line_break_is_on_the_line_it_ends` in `messages::notes` is named by no cell of {FILE}"
-            )]
-        );
+        for path in [
+            "messages::notes",
+            "facts",
+            "common::facts",
+            "messages::read_name::facts",
+        ] {
+            assert_eq!(
+                scan(&rows, &held(path), &[], &[]),
+                vec![format!(
+                    "{CRATE}: test `a_line_break_is_on_the_line_it_ends` in `{path}` is named by no cell of {FILE}"
+                )],
+                "{path}"
+            );
+        }
         let unread = with_step_read(&[("messages::facts", "#[test] fn inline() {}\n")]);
         assert_eq!(
             scan(&rows[1..], &unread, &[], &[]),

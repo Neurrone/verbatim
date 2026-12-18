@@ -81,8 +81,9 @@ Public API:
   Windows marshals for these system messages: `EM_GETSEL` with two
   `DWORD`s, which carry the full 32-bit offsets, and `WM_GETTEXT` into
   `length + 2` units, offering `length + 1`, as NVDA's `windowText` sizes
-  it, answering the units copied. Each is sent as `send_integers` sends,
-  so its buffer outlives the send.
+  it, answering the units copied, and `AppFailure::Unreadable` when that
+  buffer cannot be allocated. Each is sent as `send_integers` sends, so
+  its buffer outlives the send.
 - `uniscribe::breaks(text, unit, at)` — Uniscribe's character or word
   around an offset of a line, ported from NVDA's
   `nvdaHelper/local/textUtils.cpp` with its white space corrections;
