@@ -16,6 +16,7 @@ use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
 use super::to_core::{CoreInbox, Item, ToCore};
+use crate::harness::Keyboard;
 use crate::keys::{KeysStart, RING_KEYS};
 use crate::latency::Ledger;
 use crate::menu::{Gui, GuiEnding};
@@ -135,7 +136,8 @@ pub struct Attached {
     recorder: &'static Recorder,
 }
 
-/// The keyboard hook, installed until a quit stops it.
+/// The keyboard hook, installed until a quit stops it, or never installed
+/// in a test's Core.
 enum Hook {
     /// Held for its drop, which unhooks it and joins its thread, with the
     /// ring of its key records while the run is recorded.
@@ -144,6 +146,8 @@ enum Hook {
         records: Option<KeyRecords>,
     },
     Stopped,
+    /// Never installed: a test's Core under `VERBATIM_TEST_HOOK=none`.
+    Unhooked,
 }
 
 impl Hook {
@@ -185,17 +189,17 @@ impl std::fmt::Debug for Attached {
 impl Attached {
     /// Starts speech, telling Core's inbox `core` what it reaches and
     /// reporting it to the control plane's `plane`, then installs the
-    /// keyboard hook, whose ring wakes `port`: speech first, so that the
-    /// hook's first cut has a queue. It holds `menu`, the GUI's handle,
-    /// and the hook's view's publisher, made here on Core's thread, which
-    /// it cannot leave.
+    /// keyboard hook, whose ring wakes `port`, unless `keyboard` is
+    /// unhooked: speech first, so that the hook's first cut has a queue.
+    /// It holds `menu`, the GUI's handle, and the hook's view's publisher,
+    /// made here on Core's thread, which it cannot leave.
     ///
     /// # Errors
     ///
     /// The error of a port that could not be made, of speech that could
     /// not start or of a hook that could not be installed.
     pub fn start(
-        (keys, speech, menu): (KeysStart, SpeechStart, MenuHandle),
+        ((keys, keyboard), speech, menu): ((KeysStart, Keyboard), SpeechStart, MenuHandle),
         port: &mut RootPort<ToCore>,
         (core, plane): (&CoreInbox, &PlaneInbox),
     ) -> std::io::Result<Self> {
@@ -210,9 +214,22 @@ impl Attached {
         )?;
         let (ring, taker) = port.ring(RING_KEYS)?;
         let (view, reader) = ForegroundView::new();
-        let (hook, records) =
-            crate::keys::start(keys, (ring, cuts), (last_key, reader), core.recorder())?;
-        // Taken at Core's first wait, after its first `Time`.
+        let hook = match keyboard {
+            Keyboard::Hooked => {
+                let (held, records) =
+                    crate::keys::start(keys, (ring, cuts), (last_key, reader), core.recorder())?;
+                Hook::Installed { held, records }
+            }
+            Keyboard::Unhooked => {
+                log::info!(
+                    Category::Keyboard,
+                    "a test's Core installs no keyboard hook, as VERBATIM_TEST_HOOK says"
+                );
+                Hook::Unhooked
+            }
+        };
+        // Taken at Core's first wait, after its first `Time`: with no hook,
+        // the keyboard is as ready as it will be.
         core.send(Item::Hooked).map_err(|unposted| {
             std::io::Error::other(format!(
                 "Core could not be told its hook is installed: {unposted:?}"
@@ -220,10 +237,7 @@ impl Attached {
         })?;
         Ok(Self {
             keys: taker,
-            hook: Hook::Installed {
-                held: hook,
-                records,
-            },
+            hook,
             view,
             speech,
             menu: Menu::new(menu, core.recorder()),

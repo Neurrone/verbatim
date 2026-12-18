@@ -163,6 +163,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         launcher,
         ignored,
         keys,
+        keyboard,
         speech,
         ready,
         menu,
@@ -182,7 +183,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         control,
         (watched, fault),
         recorder,
-        |port, core| Attached::start((keys, speech, menu), port, core),
+        |port, core| Attached::start(((keys, keyboard), speech, menu), port, core),
     )?;
     crate::core_exit::connect(shell.inbox.clone());
     let errors = shell.inbox.clone();

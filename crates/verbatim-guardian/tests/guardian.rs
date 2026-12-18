@@ -1,7 +1,9 @@
 //! The guardian over real processes (`docs/design/guardian.md`, "Test
 //! tools"): a real `verbatim-guardian.exe` and the rewrite's real Core,
 //! each test on an instance pipe and a control pipe of its own, its Core
-//! silent, and the screen reader flag left alone. Each waits only for the
+//! silent and with no keyboard hook, which a suspended or dumped Core would
+//! stall for every key on the desktop (`docs/design/containment.md`,
+//! section 4), and the screen reader flag left alone. Each waits only for the
 //! guardian's and Core's own log lines and process exits, up to a bound.
 //! Core's executable and its readers' must be built first:
 //! `cargo build -p verbatim-core-shell -p verbatim-reader-windows --bins`.
@@ -227,6 +229,7 @@ impl Guardian {
             .env("VERBATIM_GUARDIAN_TEST_DUMPS", &names.dumps)
             .env("VERBATIM_CONTROL_PIPE", &names.control)
             .env("VERBATIM_TEST_AUDIO", "null")
+            .env("VERBATIM_TEST_HOOK", "none")
             .env("RUST_LOG", filter)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -423,12 +426,14 @@ fn sounds_to_the_end(sounds: &Receiver<String>) -> Vec<String> {
 /// Core's quit from the control plane, sent once Core's start sound is
 /// heard, ends Core within the guardian's exiting limit, its GUI ended by
 /// its exit, and the guardian, cleanly: a GUI that did not end would leave
-/// Core's exit at its deadline's warning.
+/// Core's exit at its deadline's warning. Its Core, as every test's,
+/// installs no keyboard hook.
 #[test]
 fn a_quit_ends_core_and_its_gui() {
     let names = Names::new("quit");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
+    guardian.expect_once("installs no keyboard hook");
     let sounds = sounds(&names);
     assert_eq!(next_sound(&sounds), "sound: start");
     quit(&names);

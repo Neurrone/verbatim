@@ -265,6 +265,21 @@ hand-rolled script can do the same or check `Status`, rather than
 pausing for a fixed time, because a fixed pause is either too short or
 wasted.
 
+**A key the agent sent never reaches Core, while a Verbatim test process
+runs.** The agent's log shows the key sent, each `SendInput` taking about
+300 ms per key transition, but Core's recording has no `key` line for it,
+and the scenario fails waiting for speech. A low-level keyboard hook
+installed after Core's is called before it, and while that hook's thread
+is stuck, here a test's Core suspended on purpose or frozen while its
+guardian dumps it, Windows waits about 300 ms on it and then skips the
+rest of the chain, Core's hook included, for that key, without removing
+any hook (`docs/design/containment.md`, section 4, at
+<https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md>).
+So every test that starts a real Core sets `VERBATIM_TEST_HOOK=none`, and
+that Core installs no hook and logs `installs no keyboard hook`; a test
+that starts one without it, or any other program on the desktop with a
+stuck hook, does the same to the run.
+
 **Speech frames Verbatim wrote never reach the suite.** The cause is
 unknown. Read the agent log's `control tunnel closed` line first: it
 gives each direction's byte total and why the tunnel ended, telling a

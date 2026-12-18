@@ -109,6 +109,38 @@ impl Audio {
     }
 }
 
+/// `none` installs no keyboard hook: a test's Core beside the end-to-end
+/// suite, which a test may suspend, so that its hook stalls no key sent to
+/// the Verbatim under test (`docs/design/containment.md`, section 4).
+pub const TEST_HOOK: &str = "VERBATIM_TEST_HOOK";
+
+/// Whether Core installs its keyboard hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keyboard {
+    /// It does, as Verbatim always does.
+    Hooked,
+    /// It does not: a test's Core, which takes no key.
+    Unhooked,
+}
+
+impl Keyboard {
+    /// Parses [`TEST_HOOK`]: unset is hooked, `none` is unhooked.
+    ///
+    /// # Errors
+    ///
+    /// Any other value, a harness's mistake, which ends Core's start.
+    pub fn parse(value: Option<OsString>) -> Result<Self, String> {
+        match value {
+            None => Ok(Self::Hooked),
+            Some(value) if value == "none" => Ok(Self::Unhooked),
+            Some(value) => Err(format!(
+                "{TEST_HOOK} is \"{}\"; only \"none\" is understood",
+                value.display()
+            )),
+        }
+    }
+}
+
 /// The control pipe Core serves, in place of
 /// `verbatim_control::protocol::PIPE_NAME`, so that a test's Core serves a
 /// pipe of its own beside a running Verbatim.
@@ -263,7 +295,7 @@ fn act(acts: &mut Acts, fault: TestFault) {
 mod tests {
     use std::ffi::OsString;
 
-    use super::{Audio, ReadyEvent};
+    use super::{Audio, Keyboard, ReadyEvent};
 
     #[test]
     fn the_ready_event_is_named_only_by_a_value() {
@@ -285,6 +317,16 @@ mod tests {
         assert_eq!(
             Audio::parse(Some("quiet".into())),
             Err("VERBATIM_TEST_AUDIO is \"quiet\"; only \"null\" is understood".to_owned())
+        );
+    }
+
+    #[test]
+    fn test_hook_is_hooked_unhooked_or_refused() {
+        assert_eq!(Keyboard::parse(None), Ok(Keyboard::Hooked));
+        assert_eq!(Keyboard::parse(Some("none".into())), Ok(Keyboard::Unhooked));
+        assert_eq!(
+            Keyboard::parse(Some("off".into())),
+            Err("VERBATIM_TEST_HOOK is \"off\"; only \"none\" is understood".to_owned())
         );
     }
 }

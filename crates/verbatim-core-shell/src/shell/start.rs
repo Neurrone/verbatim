@@ -7,7 +7,7 @@ use verbatim_model::ReaderSettings;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::recorder::{Recorder, Stamped};
 
-use crate::harness::{Fault, ReadyEvent};
+use crate::harness::{Fault, Keyboard, ReadyEvent};
 use crate::keys::KeysStart;
 use crate::launch::Launcher;
 use crate::speech::SpeechStart;
@@ -63,6 +63,8 @@ pub struct Start {
     pub(super) ignored: IgnoredProcesses,
     /// The keyboard hook's settings.
     pub(super) keys: KeysStart,
+    /// Whether the keyboard hook is installed.
+    pub(super) keyboard: Keyboard,
     /// Speech's settings.
     pub(super) speech: SpeechStart,
     /// The event set at readiness.
@@ -83,7 +85,8 @@ impl Start {
     /// What Core's run takes: the `[reader]` settings, what each launch is
     /// given, the processes Verbatim ignores, Core's own process and its
     /// integrity level, what the
-    /// keyboard hook and speech start with, the event set at readiness, the
+    /// keyboard hook starts with and whether it is installed, what speech
+    /// starts with, the event set at readiness, the
     /// handle on the GUI, Core's side of its guardian's link, the control
     /// pipe it serves, a test's fault and the process's recorder. The
     /// reducer's part is written in a `send` line here, on the thread that
@@ -95,7 +98,12 @@ impl Start {
         launcher: Launcher,
         ignored: IgnoredProcesses,
         own: (ProcessRun, Integrity),
-        (keys, speech, ready, menu): (KeysStart, SpeechStart, ReadyEvent, MenuHandle),
+        ((keys, keyboard), speech, ready, menu): (
+            (KeysStart, Keyboard),
+            SpeechStart,
+            ReadyEvent,
+            MenuHandle,
+        ),
         (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {
         let reducing = Reducing::send(recorder, settings, own, launcher.announcement());
@@ -104,6 +112,7 @@ impl Start {
             launcher,
             ignored,
             keys,
+            keyboard,
             speech,
             ready,
             menu,

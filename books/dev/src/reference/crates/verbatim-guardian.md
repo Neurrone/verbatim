@@ -138,9 +138,10 @@ generation job's kill-on-close ends Core and its children.
 A debug build reads `VERBATIM_GUARDIAN_TEST_INSTANCE`, a suffix to the
 instance pipe's name, and `VERBATIM_GUARDIAN_TEST_DUMPS`, the dumps'
 folder; `VERBATIM_GUARDIAN_LEAVE_FLAG` leaves the screen reader flag
-alone. Core reads `VERBATIM_CONTROL_PIPE` and, in a debug build,
-`VERBATIM_TEST_FAULT` ([verbatim-core-shell](verbatim-core-shell.md),
-"Under the guardian").
+alone. Core reads `VERBATIM_CONTROL_PIPE`, `VERBATIM_TEST_HOOK`, which the
+guardian's tests set to `none` so that their Cores install no keyboard
+hook, and, in a debug build, `VERBATIM_TEST_FAULT`
+([verbatim-core-shell](verbatim-core-shell.md), "Under the guardian").
 
 ## Limits
 

@@ -17,9 +17,10 @@ use verbatim_recording::start::{CoreStart, FileRead, Variable};
 use verbatim_recording::utf16::Utf16;
 
 /// Every environment variable Core reads, each once, at its start.
-pub const VARIABLES: [&str; 6] = [
+pub const VARIABLES: [&str; 7] = [
     verbatim_live::core_shell::door::run::FOLDER_VARIABLE,
     crate::harness::TEST_AUDIO,
+    crate::harness::TEST_HOOK,
     crate::harness::TEST_FAULT,
     crate::harness::CONTROL_PIPE,
     crate::harness::READY_EVENT,
