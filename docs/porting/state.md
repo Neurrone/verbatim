@@ -278,7 +278,7 @@ Core's shell launches, holds and ends every child; their records are the reducer
 
 - `children: BTreeMap<Address, Child>`, `Address { Listener, Outpost(ProcessRun) }`, and `pool: BTreeMap<PeerGeneration, Child>` for the unassigned outposts, so one address has at most one child by construction.
 - `Child { generation: PeerGeneration, state: ChildState }`, `ChildState { Starting { requests, deadline, launch }, Up { link, child, facts }, Ending { deadline } }`, with `launch: Opening | Pending(ChildFacts) | Launched { child, probe, facts }`.
-- `ChildFacts { Listener, Unassigned(UnassignedOutpost), Assigned(AssignedOutpost) }`, the outpost's states as types, `AssignedOutpost` holding its program's `Integrity { Level(u32), Unreadable }`.
+- `ChildFacts { Listener, Unassigned(UnassignedOutpost), Assigned(AssignedOutpost) }`, the outpost's states as types. A program's `Integrity { Level(u32), Unreadable }` is held in the program's `Serving` record, not in its child, so it outlives the outpost's end.
 - A peer's end is queued in two halves, the generation's at its pipe's end and the address's at the child's exit, so no state waits for an old child; why a child ended is its exit code, parsed once into `ChildEnd`.
 
 ## Invariants no type holds

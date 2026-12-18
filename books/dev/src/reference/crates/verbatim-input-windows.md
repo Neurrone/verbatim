@@ -288,9 +288,9 @@ integrity than Verbatim's, or its integrity cannot be read, the permit is
 `None`, so nothing is held or deferred, since Windows drops input
 Verbatim sends to it; a held key's release is still swallowed, and a
 release whose press is deferred still follows it. The hook does not work
-this out. The focus listener reports each window that comes to the front
-with its process's integrity level, and Core decides whether keys may be
-held there and publishes the view (`verbatim_model::HookForeground`). Until Core has caught up with a
+this out. Core's shell reads a program's integrity level as it opens the
+program's outpost, and Core decides whether keys may be held in the
+window in front and publishes the view (`verbatim_model::HookForeground`). Until Core has caught up with a
 foreground change, or before Core has any view, nothing is held, a key
 judged without its caret costing less than a key lost. It is a temporary
 guard until uiAccess (the installation phase). Unit tests drive `decide`
