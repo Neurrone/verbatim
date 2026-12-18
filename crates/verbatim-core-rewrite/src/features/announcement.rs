@@ -5,6 +5,7 @@
 
 pub mod default;
 pub mod dialog;
+pub(crate) mod focus_text;
 pub(crate) mod presentation;
 mod speech;
 
@@ -19,7 +20,7 @@ use crate::features::{FocusRead, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::speech::{Span, Speech};
-use crate::machinery::what::On;
+use crate::machinery::what::{Gained, On};
 use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 
 // The records an announcement fetches with, defined here so that their
@@ -410,12 +411,23 @@ pub enum Said {
 /// Speaks `presented` of the control `on`, for `reason`, saying `said`, and
 /// remembers what it said in the control's `Reported`: NVDA's `speakObject`
 /// for a whole object and `speakObjectProperties` for one property
-/// (`speech/speech.py` 850 to 934).
-// TODO(port): the line that `speakObject` reads of a focus with text
-// (905 to 923), the text build's.
+/// (`speech/speech.py` 850 to 934), with no text: [`speak_focus`] says a
+/// focus's.
 pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: Said) {
-    let speech = object_speech(cx, on, presented, reason, said);
-    utter(cx, on, reason, speech);
+    let (spans, _text) = object_speech(cx, on, presented, reason, said);
+    utter(cx, on, reason, Speech::from(spans));
+}
+
+/// Speaks the focus `focus` of `on` as [`speak`] does for the reason of a
+/// focus, then, when its text is read in place of its value, what its text
+/// says, read with it: NVDA's `speakObject` (`speech/speech.py` 896 to 923).
+pub fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) {
+    let presented = focus.presented();
+    let (mut spans, text) = object_speech(cx, on, presented, Reason::Focus, Said::Object);
+    if let (TextContent::Read, Some(summary)) = (text, focus.text()) {
+        spans.push(focus_text::speech(summary));
+    }
+    utter(cx, on, Reason::Focus, Speech::from(spans));
 }
 
 /// Says `speech` of `on`: speech about the focus, or an ancestor it
@@ -446,14 +458,15 @@ pub fn remember(cx: &mut Cx, on: &On, presented: &Presented, said: Said) {
 /// NVDA's `getObjectPropertiesSpeech` (`speech/speech.py` 693 to 841) for
 /// what `said` allows: the values fetched cached in the control's
 /// `Reported`, then for a change only what changed against that cache,
-/// then `getPropertiesSpeech` with the tree level last put first.
+/// then `getPropertiesSpeech` with the tree level last put first; with
+/// whether the control's text is read in place of its value.
 fn object_speech(
     cx: &mut Cx,
     on: &On,
     presented: &Presented,
     reason: Reason,
     said: Said,
-) -> Speech {
+) -> (Vec<Span>, TextContent) {
     let entry = on.ancestry_entry();
     let (text, old) = match &entry {
         Some(entry) => cx.read_for(
@@ -480,7 +493,7 @@ fn object_speech(
         });
     }
     if reason == Reason::OnlyCache {
-        return Speech::from(Vec::<Span>::new());
+        return (Vec::new(), text);
     }
     if reason == Reason::Change
         && let Some(old) = &old
@@ -492,7 +505,7 @@ fn object_speech(
     if let Some(first) = first {
         cx.change(move |core| core.features.announcement.put_first(first));
     }
-    Speech::from(spans)
+    (spans, text)
 }
 
 /// The announcement's own record: the tree level last put first, NVDA's

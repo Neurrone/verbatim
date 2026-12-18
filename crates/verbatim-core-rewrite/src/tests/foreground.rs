@@ -232,7 +232,7 @@ fn commits_in_a_child(rig: &mut Rig, end: ReaderCrossingWalkEnd) {
         StepOutcome::Done(walk),
     ];
     did.push(rig.answer(crate::Peer::Listener, super::inputs::answered(steps)));
-    let mut found = in_child(identified(1, 5, PropertyReads::default()));
+    let mut found = in_child(identified(1, 5, crate::sim::no_text()));
     found.node = in_child_node(&found, 101);
     did.push(rig.answer(
         APP,

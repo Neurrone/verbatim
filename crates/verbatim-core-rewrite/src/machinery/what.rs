@@ -8,6 +8,7 @@ mod told;
 
 use std::pin::Pin;
 
+use verbatim_model::property::TextSummary;
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::as_of::AsOf;
@@ -120,6 +121,10 @@ pub type Made<'a, E> = Pin<Box<dyn Future<Output = Result<(Judged, E), GaveUp>> 
 #[derive(Debug)]
 pub struct Gained {
     presented: Presented,
+    /// What its text says, read with it and spoken after its properties
+    /// (`speech/speech.py` 905 to 923); none for a focus with no text, or
+    /// none read.
+    text: Option<TextSummary>,
 }
 
 /// An ancestor the focus entered, as its handlers are lent it.
@@ -233,14 +238,20 @@ pub struct ElementSelected(MadeByCore);
 pub struct WindowOpened(MadeByCore);
 
 impl Gained {
-    pub(crate) const fn new(presented: Presented) -> Self {
-        Self { presented }
+    pub(crate) const fn new(presented: Presented, text: Option<TextSummary>) -> Self {
+        Self { presented, text }
     }
 
     /// What the focus is presented as.
     #[must_use]
     pub const fn presented(&self) -> &Presented {
         &self.presented
+    }
+
+    /// What its text says, read with it.
+    #[must_use]
+    pub const fn text(&self) -> Option<&TextSummary> {
+        self.text.as_ref()
     }
 }
 

@@ -25,7 +25,7 @@ use verbatim_protocol::peer::{PropertyRead, PropertyReads};
 use super::APP;
 use super::focus::{entered, gained, held};
 use super::inputs::{control, finds, focuses, hears, joined, reacted};
-use super::inputs::{control_of, has};
+use super::inputs::{control_of, has, no_text_of, untexted};
 use super::pump::{inside_the_focus, item, watched};
 use super::rig::Did;
 use super::rig::Rig;
@@ -80,8 +80,11 @@ pub(super) fn candidate(number: u64, ids: MsaaIds, focused: bool) -> NodeRead {
 #[track_caller]
 pub(super) fn drawn(rig: &mut Rig, number: u64, ids: MsaaIds) {
     let read = vec![Done::Read(candidate(number, ids, true))];
-    assert_eq!(answers(rig, read), ["ask 40 Read Ancestors"]);
+    assert_eq!(answers(rig, read), [MSAA_READ]);
 }
+
+/// An MSAA focus's read: its object, its text and its ancestors.
+pub(super) const MSAA_READ: &str = "ask 40 Read Read Ancestors";
 
 /// Ancestor `number` as the walk of `shouldAllowIAccessibleFocusEvent`
 /// answers it, whose reader judged its states.
@@ -258,7 +261,7 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
         ReaderCrossingWalkEnd::Before(0),
     );
     assert_eq!(
-        answers(&mut rig, vec![Done::Read(focused), met]),
+        answers(&mut rig, vec![Done::Read(untexted(focused)), met]),
         joined(&[], "c4")[2..].to_vec()
     );
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
@@ -305,7 +308,7 @@ fn completed(rig: &mut Rig) {
         answers(
             rig,
             vec![
-                Done::Read(control(8, 1)),
+                Done::Read(untexted(control(8, 1))),
                 super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted)
             ],
         ),
@@ -391,6 +394,7 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
+                no_text_of(object(20, client(0), true)),
                 super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted),
             ],
         ),

@@ -22,6 +22,7 @@ pub(in crate::tests) fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
         rig,
         vec![
             Done::Read(object(number, ids, true)),
+            crate::tests::inputs::no_text_of(object(number, ids, true)),
             crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
         ],
     )
@@ -105,7 +106,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
             rig.answer(APP, crate::tests::inputs::answered([failed]))
         };
         let (taken, logged): (&[&str], &[&str]) = if above == Some(true) {
-            (&["ask 40 Read Ancestors"], &[])
+            (&[super::MSAA_READ], &[])
         } else {
             (&[], &["refused NotFocused"])
         };

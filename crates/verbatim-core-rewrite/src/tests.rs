@@ -13,6 +13,7 @@ mod dump;
 mod effects;
 mod events;
 mod focus;
+mod focus_text;
 mod foreground;
 mod front;
 mod gives_up;

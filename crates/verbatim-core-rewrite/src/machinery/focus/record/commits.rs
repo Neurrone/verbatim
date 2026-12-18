@@ -91,6 +91,7 @@ impl Focus {
     ) -> Lent {
         let Commit {
             focus,
+            text,
             walked,
             met,
             end,
@@ -154,7 +155,7 @@ impl Focus {
         let handle = self.stamp(Handled { identity, node });
         let gained = (
             handle,
-            Gained::new(focus.presented()),
+            Gained::new(focus.presented(), text),
             focus.composed.behaviours(),
         );
         let mut ancestors = walked;

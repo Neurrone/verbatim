@@ -23,6 +23,7 @@ pub(in crate::machinery) use with_focus::queue_object_with_focus;
 use std::convert::Infallible;
 
 use verbatim_model::objects::FollowGroup;
+use verbatim_model::property::TextSummary;
 use verbatim_model::{TraceId, UtteranceId};
 use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::UiaFocusTell;
@@ -61,7 +62,8 @@ use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use crate::core::Core;
 use crate::features::{
-    self, AncestryRead, ControlRead, EnteredRead, FocusRead, FocusSlot, Placed, own_program,
+    self, AncestryRead, ControlRead, EnteredRead, FocusRead, FocusSlot, FocusTextRead, Placed,
+    own_program,
 };
 use crate::objects::behaviours::{Behaviours, ClassRead, Judged};
 
@@ -136,6 +138,10 @@ struct Unnamed {
 /// then `AncestryEntry`s once the commit has named each one's program.
 struct Commit<E = AncestryEntry> {
     focus: E,
+    /// What the focus's text says, read beside it by the process that read
+    /// its node, none when it has no node or no text: carried to its speech
+    /// in [`Gained`], never kept.
+    text: Option<TextSummary>,
     /// The ancestors walked, nearest first, each with its node.
     walked: Vec<(E, Kept)>,
     /// The place in the held ancestry of the entry the walk met.
@@ -170,6 +176,7 @@ impl Commit<Unnamed> {
     fn named(self, own: ProcessRun) -> Commit {
         let Self {
             focus,
+            text,
             walked,
             met,
             end,
@@ -188,6 +195,7 @@ impl Commit<Unnamed> {
         let walked = walked.into_iter();
         Commit {
             focus: entry(focus),
+            text,
             walked: walked.map(|(each, kept)| (entry(each), kept)).collect(),
             met,
             end,
@@ -427,6 +435,7 @@ fn fixture_commit(
     Commit {
         walked: walked.collect(),
         focus: entry(focused),
+        text: None,
         met: None,
         end: CrossingWalkEnd::Exhausted,
         held: focus.held().held,
@@ -587,7 +596,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
             && let Some(left) = left_of(MOST_ANCESTORS, walked.len())
         {
             end = CrossingWalkEnd::Exhausted;
-            let asked = completion::<ControlRead, EnteredRead>(window, held.stop(left));
+            let asked = completion::<FocusTextRead, EnteredRead>(window, held.stop(left));
             match cx.ask_prepared(Thing::from(&event), asked).await {
                 Ok(completed) => {
                     if let Ok(ancestry) = completed.ancestors {
@@ -598,7 +607,9 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
                         }));
                         end = ancestry.end;
                     }
-                    let focus = completed.focus.map(|found| (found.identity, found.node));
+                    let focus = completed
+                        .focus
+                        .map(|found| (found.identity, found.node, found.read));
                     found = Some(focus.map_err(NotRead::Step));
                 }
                 Err(why @ (Unanswered::NotResponding | Unanswered::Left)) => {
@@ -629,13 +640,19 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         let found = if let Some(found) = found {
             found
         } else {
-            let asked = cx.ask_prepared(Thing::from(&event), focus_of::<()>());
+            let asked = cx.ask_prepared(Thing::from(&event), focus_of::<FocusTextRead>());
             let found = asked.await;
-            found.map(|found| (found.identity, found.node))
+            found.map(|found| (found.identity, found.node, found.read))
         };
+        // The text is the program's focus's, said only when that is the
+        // element read: another element's text is not the focus's.
+        let mut text = None;
         let node = match found {
-            Ok((identity, node)) => match (&identity, &heard.element.identity) {
-                (Some(focused), Some(read)) if focused.is(read) => NodeFound::Node(node),
+            Ok((identity, node, read)) => match (&identity, &heard.element.identity) {
+                (Some(focused), Some(heard)) if focused.is(heard) => {
+                    text = read.summary();
+                    NodeFound::Node(node)
+                }
                 _ => NodeFound::Unfound,
             },
             Err(NotRead::Unanswered(why @ (Unanswered::NotResponding | Unanswered::Left))) => {
@@ -653,6 +670,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         // "Extensions").
         let mut commit = Commit {
             focus: Unnamed::of(heard.element),
+            text,
             walked,
             met,
             end,

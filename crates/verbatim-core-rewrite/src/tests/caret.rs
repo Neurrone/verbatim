@@ -109,7 +109,7 @@ fn a_caret_that_moved_says_the_new_line() {
 /// A classic edit control's client object, an MSAA object read as node 20
 /// in window 9, an editable text in an `Edit` window; an `IAccessible2`
 /// object when `ia2`.
-fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
+pub(super) fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
     use super::inputs::{addressed, control_of, has};
     use super::msaa::{WINDOW, client};
     use verbatim_model::property::{PropertyId, PropertyValue};
@@ -139,7 +139,7 @@ fn classic_edit_read(ia2: bool) -> super::inputs::NodeRead {
 
 /// A focused classic edit control, [`classic_edit_read`], its speech
 /// spoken.
-fn classic_edit(ia2: bool) -> Rig {
+pub(super) fn classic_edit(ia2: bool) -> Rig {
     use super::msaa::{WINDOW, answers, client, drawn, msaa_focus, object_committed};
     use verbatim_protocol::peer::batch::Done as Answered;
     use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
@@ -148,6 +148,7 @@ fn classic_edit(ia2: bool) -> Rig {
     drawn(&mut rig, 20, client(0));
     let read = vec![
         Answered::Read(classic_edit_read(ia2)),
+        super::inputs::no_text_of(classic_edit_read(ia2)),
         super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     assert_eq!(

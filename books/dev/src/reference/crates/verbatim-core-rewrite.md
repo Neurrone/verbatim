@@ -367,6 +367,19 @@ an ancestry read before. The pump, the commit, the cut and the lists are the
 UI Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
 `gain_element` does.
 
+A committed focus's text, `features::FocusTextRead` (its `TextSummary`: the
+selection, or else the caret's line), is read in the request that already
+reads the focus, by the process that reads its node: a step of
+`read_and_commit`'s plan for a node a text step reads (a UI Automation
+element or a plain MSAA object, as `kept::text_subject` gives), and for a UI
+Automation focus the set of the program's focus read, `plan::focus_of` or
+`plan::completion`, kept only when that focus is the element read. It goes
+in `Commit.text` to the commit's `Gained`, never into the ancestry, and the
+announcement's `speak_focus` says it after the properties when the focus's
+text is read in place of its value (`speech/speech.py` 905 to 923). A fresh
+read (`machinery/what/run.rs`), the listener's read and a reattach read no
+text.
+
 Every focus joins through `Shared::join_focus`, the one way a focus becomes
 the last queued focus. It takes a `Joining`, judges it on what Core holds
 then, and writes the record and queues the focus's job, or does neither and

@@ -287,6 +287,32 @@ pub(super) fn control(number: u64, window: u64) -> NodeRead {
     identified(number, window, control_of(number, []))
 }
 
+/// `read` as a read of the focus's text answers it: its node and identity,
+/// with `text`.
+pub(super) fn with_text(
+    mut read: NodeRead,
+    text: Option<verbatim_model::property::TextSummary>,
+) -> NodeRead {
+    let identity = |id: PropertyId| matches!(id, PropertyId::RuntimeId | PropertyId::MsaaAddress);
+    read.values.0.retain(|answer| identity(answer.id));
+    read.values.0.push(PropertyRead {
+        id: PropertyId::TextSummary,
+        value: Ok(text.map(PropertyValue::TextSummary)),
+    });
+    read
+}
+
+/// The same with no text.
+pub(super) fn untexted(read: NodeRead) -> NodeRead {
+    with_text(read, None)
+}
+
+/// The answer of an MSAA focus's text read of the object `read` read:
+/// no text.
+pub(super) fn no_text_of(read: NodeRead) -> Done {
+    Done::Read(untexted(read))
+}
+
 /// `read` as of the MSAA object `ids`: an MSAA node with its address,
 /// holding the child the event named. Its runtime id, which a reader does
 /// not ask of an MSAA object, is dropped as it is answered
@@ -413,6 +439,15 @@ pub(super) fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
         number, window,
     )))];
     rig.answer(APP, answered(steps))
+}
+
+/// The application answers a reattach's find as [`finds`] does, with no
+/// text read: a reattach speaks nothing.
+#[track_caller]
+pub(super) fn refinds(rig: &mut Rig, number: u64, window: u64) -> Did {
+    let mut read = identified(number, window, PropertyReads::default());
+    read.node = fixtures::node(number.saturating_add(100), window);
+    rig.answer(APP, answered([StepOutcome::Done(Done::Read(read))]))
 }
 
 /// A focus on control `number` in window 1, its walk given `ancestors` up to

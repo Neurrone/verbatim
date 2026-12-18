@@ -181,11 +181,21 @@ pub fn classed(number: u64, role: Role, class: &str, text_pattern: Option<bool>)
     )
 }
 
+/// What a focus read reads of a focus with no text: its
+/// [`FocusTextRead`](crate::features::FocusTextRead), none.
+#[must_use]
+pub fn no_text() -> PropertyReads {
+    PropertyReads(vec![PropertyRead {
+        id: PropertyId::TextSummary,
+        value: Ok(None),
+    }])
+}
+
 /// Control `number` in window `window` as its program finds it focused:
-/// read with the node `number + 100`, with its identity and nothing else.
+/// read with the node `number + 100`, with its identity and no text.
 #[must_use]
 pub fn found(number: u64, window: u64) -> NodeRead {
-    let mut read = identified(number, window, PropertyReads::default());
+    let mut read = identified(number, window, no_text());
     read.node = fixtures::node(number.saturating_add(100), window);
     read
 }

@@ -194,7 +194,7 @@ fn a_key_held_as_the_focuss_outpost_ends_keeps_keys_held() {
     );
     assert_eq!(view(&rig), Some(detached), "opened again, still detached");
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    assert_eq!(super::inputs::finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(super::inputs::refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
     assert_eq!(view(&rig), Some(field(true)), "reattached");
     assert_eq!(
         rig.decided(),

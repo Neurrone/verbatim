@@ -160,6 +160,7 @@ fn reads_node(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
 pub(super) fn answers_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
     let read = vec![
         Done::Read(object(number, ids, true)),
+        crate::tests::inputs::no_text_of(object(number, ids, true)),
         super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     answers(rig, read)
@@ -184,7 +185,7 @@ fn holding() -> Job {
 
 /// The read of a drawn focus's node and its ancestry at its job's turn, asked
 /// of the application.
-const READ: &str = "ask 40 Read Ancestors";
+const READ: &str = super::msaa::MSAA_READ;
 
 /// A candidate's read of its object alone, with no walk, asked of the
 /// application.
@@ -629,6 +630,7 @@ fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     let missing = verbatim_protocol::peer::batch::Missing::Object;
     let steps = vec![
         StepOutcome::Done(Done::Read(object(20, client(0), true))),
+        StepOutcome::Done(super::inputs::no_text_of(object(20, client(0), true))),
         StepOutcome::NotThere(missing),
     ];
     assert_eq!(

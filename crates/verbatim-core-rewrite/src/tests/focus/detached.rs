@@ -5,13 +5,13 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    Id, Keeper, ListenerTell, NodeWindow, Outcome, ProcessKey, ProgramOf, PropertyReads,
-    ReaderNodeRef, ReaderRef, ReaderTold, ServedBy, fixtures, step,
+    Id, Keeper, ListenerTell, NodeWindow, Outcome, ProcessKey, ProgramOf, ReaderNodeRef, ReaderRef,
+    ReaderTold, ServedBy, fixtures, step,
 };
 
 use super::{Held, ended, entered, gained, held, judged, keeps_a_call, kept, live, stops_at};
 use crate::features::FocusSlot;
-use crate::tests::inputs::{control, finds, first, focuses, gains, hears, identified, reacted};
+use crate::tests::inputs::{control, first, focuses, gains, hears, identified, reacted, refinds};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::things::asks;
 use crate::tests::{APP, OTHER};
@@ -98,7 +98,7 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     // The new outpost reports another element focused, so the focus stays
     // detached.
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    finds(&mut rig, 9, 1).nothing();
+    refinds(&mut rig, 9, 1).nothing();
     let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4);
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     assert_eq!(
@@ -146,7 +146,7 @@ fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     first(&mut rig);
     rerun(&mut rig);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
     assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(rig.read(|core| core.focus().kept_ids()), [None, None]);
@@ -196,7 +196,7 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
         [entered(3), entered(2), gained(1, false)]
     );
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
     assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
     // Attached silently.
     assert_eq!(reacted(&mut rig), []);
@@ -240,7 +240,7 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
         rerun(&mut rig);
         assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
         match answered {
-            Some(other) => finds(&mut rig, other, 1).nothing(),
+            Some(other) => refinds(&mut rig, other, 1).nothing(),
             None => rig.answer(APP, Outcome::NotThere).nothing(),
         }
         assert_eq!(held(&mut rig), detached, "{answered:?}");
@@ -262,7 +262,7 @@ fn of_other(mut window: NodeWindow) -> NodeWindow {
 /// reads it, or, with no other property, as its program finds it focused.
 fn other_control(number: u64, found: bool) -> NodeRead {
     let read = if found {
-        identified(1, 5, PropertyReads::default())
+        identified(1, 5, crate::sim::no_text())
     } else {
         control(1, 5)
     };
@@ -336,7 +336,7 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
     let detached = held(&mut rig);
     assert!(detached.detached);
     rig.late();
-    finds(&mut rig, 1, 1).nothing();
+    refinds(&mut rig, 1, 1).nothing();
     assert_eq!(held(&mut rig), detached);
     assert_eq!(
         rig.decided(),
@@ -479,7 +479,7 @@ fn a_detach_keeps_the_generation_and_a_reattach_bumps_it() {
     assert!(rig.read(|core| core.focus().detached()));
     assert_eq!(judged(&mut rig, &one), (true, true));
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
     assert!(!rig.read(|core| core.focus().detached()));
     assert_eq!(judged(&mut rig, &one), (true, false));
     let ended = [

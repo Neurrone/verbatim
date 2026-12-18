@@ -9,9 +9,10 @@ use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Failure, NodeRef, Plan, StepFailed, property_set, props};
 
 use super::dialogs::read_dialogs;
+use super::kept::text_subject;
 use super::record::{Kept, MOST_ANCESTORS};
 use super::{Commit, NodeFound, Ran, Unnamed, commit_and_run, pumped_watch};
-use crate::features::{ControlRead, EnteredRead};
+use crate::features::{ControlRead, EnteredRead, FocusTextRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 
@@ -52,7 +53,8 @@ pub(super) enum NarrowRule {
     Skipped,
 }
 
-/// Reads `node` and its ancestors up to the ancestry held, and commits it, as
+/// Reads `node`, its text and its ancestors up to the ancestry held, and
+/// commits it, as
 /// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
 /// commit replaced that ancestry during the read or the watch's pump.
@@ -68,6 +70,11 @@ pub(super) async fn read_and_commit(
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
         let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
+        // Only a node a text step reads has text: no plain window's, and
+        // no `IAccessible2` object's until the `IAccessible2` text item.
+        let text = text_subject(&node)
+            .is_ok()
+            .then(|| plan.add(ReadStep::<FocusTextRead>::of(Subject::from(&node))));
         let ancestry = plan.add(Ancestors::<EnteredRead> {
             start: Subject::from(&node),
             up: UpBy::Container,
@@ -77,6 +84,11 @@ pub(super) async fn read_and_commit(
         });
         let mut got = cx.ask(&node, plan).await?;
         let found = got.get(read)?;
+        // A text whose read failed says nothing, as a property's read that
+        // failed does.
+        let text = text
+            .and_then(|text| got.get(text).ok())
+            .and_then(FocusTextRead::summary);
         let ancestry = match got.get(ancestry) {
             Ok(ancestry) => ancestry,
             Err(failed) => match read_no_ancestry(failed)? {
@@ -103,6 +115,7 @@ pub(super) async fn read_and_commit(
         });
         let mut commit = Commit {
             focus: Unnamed::of(found),
+            text,
             walked: walked.collect(),
             met,
             end,

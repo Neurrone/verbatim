@@ -4,7 +4,7 @@
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, PropertyReads, fixtures, step};
+use verbatim_protocol::peer::{EventKind, fixtures, step};
 
 use super::{
     Held, entered, fixture_entry, gained, held, judged, keeps_a_call, kept, live, stops_at,
@@ -189,8 +189,8 @@ fn the_listener_keeps_the_last_focus_accepteds_element_alone() {
 /// are the same object.
 #[test]
 fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
-    let unnamed = |number| fixtures::node_read(number, 1, PropertyReads::default());
-    let found = |number| identified(number, 1, PropertyReads::default());
+    let unnamed = |number| fixtures::node_read(number, 1, crate::sim::no_text());
+    let found = |number| identified(number, 1, crate::sim::no_text());
     let cases = [
         (true, Some(found(1)), true),
         (true, Some(found(2)), false),

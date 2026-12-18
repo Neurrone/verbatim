@@ -8,6 +8,7 @@ use verbatim_protocol::peer::step::{Caret, ReadText};
 use verbatim_protocol::peer::{EventKind, TextNodeRef};
 
 use super::CommandName;
+use super::announcement::focus_text::is_blank;
 use crate::core::Core;
 use crate::machinery::caret::{CaretAt, CaretStart, Silent, has_caret_moved, read_caret};
 use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, Scope};
@@ -244,7 +245,7 @@ fn spoken(text: &str, unit: TextUnit) -> Span {
     };
     if matches!(unit, TextUnit::Character | TextUnit::Word) && one.chars().count() == 1 {
         Span::character(one)
-    } else if text.chars().all(|each| " \n\r\0\u{a0}".contains(each)) {
+    } else if is_blank(text) {
         Span::message(Message::Blank)
     } else {
         Span::text(text)

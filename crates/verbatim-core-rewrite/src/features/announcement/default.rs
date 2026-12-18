@@ -7,7 +7,7 @@
 use verbatim_model::Role;
 
 use super::presentation::presentable;
-use super::{Reason, Said, speak};
+use super::{Reason, Said, speak, speak_focus};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::what::{
@@ -17,7 +17,7 @@ use crate::machinery::what::{
 /// `event_gainFocus` and `reportFocus`, 1365 to 1370 and 1204 to 1206.
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn gain_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
-    speak(cx, on, focus.presented(), Reason::Focus, Said::Object);
+    speak_focus(cx, on, focus);
     Ok(Verdict::Pass)
 }
 
