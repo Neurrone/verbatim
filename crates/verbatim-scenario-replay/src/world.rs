@@ -352,9 +352,13 @@ impl World {
     pub fn unmade_deeds(&self) {
         for (place, call) in &self.typed {
             if call.deed() && !self.used.contains(place) {
-                let number = self.process.numbers.get(*place).copied().unwrap_or(0);
+                // Every place has its line's number (`Process::of`).
+                let line = match self.process.numbers.get(*place) {
+                    Some(number) => format!("line {number}"),
+                    None => format!("place {place}"),
+                };
                 self.miss(format_args!(
-                    "a recorded deed the replay never made, line {number}: {} {call:?}",
+                    "a recorded deed the replay never made, {line}: {} {call:?}",
                     call.kind()
                 ));
             }

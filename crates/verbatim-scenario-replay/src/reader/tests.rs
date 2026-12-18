@@ -19,7 +19,7 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::shell::{self, Left, Stopped};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{IoFailure, Unwritten};
+use verbatim_recording::line::{IoFailure, Kind, Unwritten};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::start::Start;
 
@@ -172,4 +172,18 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+}
+
+/// A write that failed as it completed woke the live main thread, so its
+/// line begins a turn; one that failed as it was made is part of the turn
+/// that made it.
+#[test]
+fn only_a_write_failed_as_it_completed_begins_a_turn() {
+    let error = IoFailure::of(&closed());
+    let completing = Kind::Unwritten(Unwritten::Completing {
+        error: error.clone(),
+    });
+    let sending = Kind::Unwritten(Unwritten::Sending { at: FIRST, error });
+    assert!(crate::recording::begins_turn(&completing));
+    assert!(!crate::recording::begins_turn(&sending));
 }
