@@ -157,6 +157,12 @@ impl Root<E> for Writing {
     }
 }
 
+/// A write's failure because Core closed its pipe, as std gives it on
+/// every platform, so that these tests run on Linux too.
+fn closed() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::BrokenPipe)
+}
+
 /// The end a stop is, which these tests' stops are.
 fn ended(stopped: Stopped) -> Ending {
     match stopped {
@@ -454,20 +460,16 @@ fn serving_steps_each_wake_until_the_reader_ends() {
     assert_eq!((left.items.len(), left.effects.len()), (1, 1));
 }
 
-/// A write that fails because Core closed its pipe, "The pipe is being
-/// closed" (232) or a broken pipe (109), whether at its start or at its
-/// completion, stops the reader stepping, and the read alone says how the
+/// A write that fails because Core closed its pipe, which std gives as
+/// `BrokenPipe` (on Windows, "The pipe is being closed" and a broken pipe,
+/// which the live shell's test meets on a real pipe), whether at its start
+/// or at its completion, stops the reader stepping, and the read alone says how the
 /// pipe ended: its end between frames is a clean end. What comes before
 /// it is kept unstepped, and what Core wrote before its close is not
 /// stepped, for a step could only send.
 #[test]
 fn a_write_to_a_closed_pipe_waits_for_the_reads_end() {
-    let closed = |code| Unsent::Failed(std::io::Error::from_raw_os_error(code));
-    for (unsent, written) in [
-        (Some(closed(232)), None),
-        (Some(closed(109)), None),
-        (None, Some(232)),
-    ] {
+    for (unsent, written) in [(Some(Unsent::Failed(closed())), None), (None, Some(()))] {
         let mut root = Writing {
             effects: vec![vec![process(), Effect::Log(None, "after")]],
             ..Writing::default()
@@ -477,11 +479,7 @@ fn a_write_to_a_closed_pipe_waits_for_the_reads_end() {
             then: Reading::Ended(Ok(())),
         };
         let mut wakes = vec![Ok(Woke::Items(vec![registered()]))];
-        wakes.extend(written.map(|code| {
-            Ok(Woke::Io(Io::Written(Err(
-                std::io::Error::from_raw_os_error(code),
-            ))))
-        }));
+        wakes.extend(written.map(|()| Ok(Woke::Io(Io::Written(Err(closed()))))));
         wakes.extend([
             Ok(Woke::Items(vec![registered()])),
             Ok(Woke::Due),
@@ -515,7 +513,7 @@ fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
         then: Reading::Ended(Err(std::io::Error::other("failed"))),
     };
     let mut link = Scripted {
-        unsent: vec![Unsent::Failed(std::io::Error::from_raw_os_error(232))],
+        unsent: vec![Unsent::Failed(closed())],
         wakes: [
             Ok(Woke::Items(vec![registered()])),
             Ok(Woke::Io(read_failed)),
@@ -563,7 +561,7 @@ fn a_closed_write_read_with_the_pipes_end_ends_at_once() {
         then: Reading::Ended(Ok(())),
     };
     let mut link = Scripted {
-        unsent: vec![Unsent::Failed(std::io::Error::from_raw_os_error(232))],
+        unsent: vec![Unsent::Failed(closed())],
         wakes: [Ok(Woke::Io(read))].into(),
         ..Scripted::default()
     };
