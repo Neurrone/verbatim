@@ -316,7 +316,20 @@ where a step or a read takes it, and `CallError::into_message` where a
 callback or an event's check sends it as a `NoAnswer`, which logs a refusal
 there as a defect, since only a worker's gate refuses. A read's property
 whose call failed is sent as `Err(kind)`; a gone object, a refusal or a
-defect fails the whole read (`values::answers`). How each API reads each
+defect fails the whole read (`values::answers`).
+A window message's failure is the window's end only when `IsWindow` then
+says the window is gone, and the application's failure otherwise, for the
+integer messages (`Platform::message`) and an edit control's sends with a
+buffer alike. An edit control's answers are parsed once, where they are
+read (`platform::composed::edit`), into types that name each miss, so none
+reads as 0: the line holding an offset is a `LineOf` (`NoLine` for a
+negative answer), a line's start a `LineStart` (`NoSuchLine` for -1, read
+from the answer's low 32 bits, since Common Controls version 6's control
+zero-extends it), a line count a `LineCount` (`NoLines` for 0 or less), a
+length that does not fit a `u32` is `Unreadable`, and a window's text is
+cut at its first NUL, as NVDA's buffer's `value` cuts it. Uniscribe's
+failure is no span (`Platform::breaks`), which NVDA answers by its own
+segmentation. How each API reads each
 property of the model's table is `api_reads`: an exhaustive `const fn`
 per API (`uia`, `msaa`, `ia2`) giving UI Automation's read (`UiaRead`: a
 `CachedId`, a property its cache answers, whose ids and `UiaConversion`

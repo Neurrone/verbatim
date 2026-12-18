@@ -16,9 +16,12 @@
 //! same as another is its own; and the gate refuses once a
 //! test scripts a refused call.
 
+mod edit;
 mod msaa;
 mod uia;
 mod windows;
+
+pub(crate) use edit::Edit;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};

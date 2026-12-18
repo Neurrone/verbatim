@@ -11,6 +11,7 @@
 //! no failure answers the "none" its read gives, each named where it is
 //! taken.
 
+mod edit;
 mod msaa;
 mod uia;
 
@@ -39,6 +40,7 @@ use crate::answers::windows as facts;
 use crate::answers::{self, Api};
 use crate::execute::Segment;
 
+pub use edit::{LineCount, LineOf, LineStart};
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
 pub use uia::cached;
 
@@ -174,9 +176,7 @@ impl ReadsBy {
 
 /// The calls a reader makes, composed over its APIs. A worker owns one;
 /// every answer is read when its call is made.
-// TODO(port): Uniscribe's `ScriptBreak`, the window messages with buffers
-// that an edit control's text needs, and the default action (the editable
-// text and commands phases).
+// TODO(port): the default action (the commands phase).
 pub struct Platform<A: Apis> {
     /// Its APIs behind its gate, which asks the worker's charge before each
     /// counted call and counts each it lets through

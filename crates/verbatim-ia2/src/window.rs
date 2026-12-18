@@ -1,14 +1,22 @@
 //! The window messages the rewrite's Windows `Platform` sends through the
-//! MSAA client ([`send_integers`]): only messages whose parameters are
-//! plain integers are offered, never one that carries a pointer, so
-//! sending them cannot make a window procedure in this process read memory
-//! it does not own. A tree view's `HTREEITEM` is such an integer here, but
-//! the control treats it as a pointer into its own process, so only item
-//! handles the control itself produced are sent back to it.
+//! MSAA client: messages whose parameters are plain integers
+//! ([`send_integers`]), never one that carries a pointer, so sending them
+//! cannot make a window procedure in this process read memory it does not
+//! own; and two typed sends whose pointers name buffers of their own,
+//! locals of the send, which Windows marshals for these system messages
+//! ([`edit_selection`]'s `EM_GETSEL` and [`window_text`]'s `WM_GETTEXT`).
+//! A tree view's `HTREEITEM` is such an integer here, but the control
+//! treats it as a pointer into its own process, so only item handles the
+//! control itself produced are sent back to it.
 
 use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, SetLastError, WIN32_ERROR, WPARAM};
-use windows::Win32::UI::Controls::{LVM_GETITEMCOUNT, TVM_GETNEXTITEM, TVM_MAPACCIDTOHTREEITEM};
-use windows::Win32::UI::WindowsAndMessaging::{SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW};
+use windows::Win32::UI::Controls::{
+    EM_GETLINECOUNT, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, EM_LINELENGTH, LVM_GETITEMCOUNT,
+    TVM_GETNEXTITEM, TVM_MAPACCIDTOHTREEITEM,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETTEXT, WM_GETTEXTLENGTH,
+};
 
 use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
 
@@ -38,6 +46,16 @@ pub enum IntegerMessage {
     TreeViewNextItem,
     /// `LVM_GETITEMCOUNT`: how many items a list view holds.
     ListViewItemCount,
+    /// `EM_LINEFROMCHAR`: the line of an edit control that holds an offset.
+    LineFromChar,
+    /// `EM_LINEINDEX`: the offset where a line of an edit control starts.
+    LineIndex,
+    /// `EM_LINELENGTH`: how long the line holding an offset is.
+    LineLength,
+    /// `EM_GETLINECOUNT`: how many lines an edit control has.
+    LineCount,
+    /// `WM_GETTEXTLENGTH`: how many UTF-16 units a window's text has.
+    TextLength,
 }
 
 impl IntegerMessage {
@@ -48,6 +66,11 @@ impl IntegerMessage {
             TVM_MAPACCIDTOHTREEITEM => Some(Self::TreeViewItemOfChild),
             TVM_GETNEXTITEM => Some(Self::TreeViewNextItem),
             LVM_GETITEMCOUNT => Some(Self::ListViewItemCount),
+            EM_LINEFROMCHAR => Some(Self::LineFromChar),
+            EM_LINEINDEX => Some(Self::LineIndex),
+            EM_LINELENGTH => Some(Self::LineLength),
+            EM_GETLINECOUNT => Some(Self::LineCount),
+            WM_GETTEXTLENGTH => Some(Self::TextLength),
             _ => None,
         }
     }
@@ -57,6 +80,11 @@ impl IntegerMessage {
             Self::TreeViewItemOfChild => TVM_MAPACCIDTOHTREEITEM,
             Self::TreeViewNextItem => TVM_GETNEXTITEM,
             Self::ListViewItemCount => LVM_GETITEMCOUNT,
+            Self::LineFromChar => EM_LINEFROMCHAR,
+            Self::LineIndex => EM_LINEINDEX,
+            Self::LineLength => EM_LINELENGTH,
+            Self::LineCount => EM_GETLINECOUNT,
+            Self::TextLength => WM_GETTEXTLENGTH,
         }
     }
 }
@@ -81,17 +109,97 @@ pub fn send_integers(
     wparam: usize,
     lparam: isize,
 ) -> Call<isize> {
+    // SAFETY: every `IntegerMessage` takes plain integers in both
+    // parameters, never a pointer into this process.
+    unsafe { send(hwnd, message.number(), wparam, lparam) }
+}
+
+/// An edit control's selection, its start and end, by `EM_GETSEL` with two
+/// `DWORD`s of this send's own, as NVDA reads it
+/// (`nvda/source/NVDAObjects/window/edit.py` 424 to 432): they carry the
+/// full 32-bit offsets, where the answer holds only 16 bits of each. Sent
+/// as [`send_integers`] sends.
+///
+/// # Errors
+///
+/// As [`send_integers`]'s.
+pub fn edit_selection(hwnd: isize) -> Call<(u32, u32)> {
+    let (mut start, mut end) = (0u32, 0u32);
+    // SAFETY: `EM_GETSEL` writes a `DWORD` at each pointer, both locals of
+    // this function, which Windows marshals into this process; the send
+    // returns only once it was answered or the window's thread has ended
+    // ([`NO_TIME_LIMIT`]), so neither is written after it returns.
+    unsafe {
+        send(
+            hwnd,
+            EM_GETSEL,
+            std::ptr::from_mut(&mut start).addr(),
+            std::ptr::from_mut(&mut end).addr().cast_signed(),
+        )
+    }?;
+    Ok((start, end))
+}
+
+/// A window's text, by `WM_GETTEXT` into a buffer of `length + 2` UTF-16
+/// units of this send's own, offering `length + 1`, as NVDA's `windowText`
+/// sizes it (`nvda/source/NVDAObjects/window/__init__.py` 234 to 238): the
+/// units copied, as many as the answer counts and at most `length`. Sent
+/// as [`send_integers`] sends.
+///
+/// # Errors
+///
+/// As [`send_integers`]'s, and [`AppFailure::Unreadable`] for a negative
+/// count.
+pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
+    let offered = usize::try_from(length)
+        .ok()
+        .and_then(|length| length.checked_add(1));
+    let Some(offered) = offered else {
+        return Err(CallError::Failed(AppFailure::Unreadable));
+    };
+    let mut buffer = vec![0u16; offered.saturating_add(1)];
+    // SAFETY: `WM_GETTEXT` writes at most `offered` units, NUL included,
+    // into `buffer`, which holds one more and is this function's own;
+    // Windows marshals it into this process, and the send returns only
+    // once it was answered or the window's thread has ended
+    // ([`NO_TIME_LIMIT`]), so it is not written after it returns.
+    let copied = unsafe {
+        send(
+            hwnd,
+            WM_GETTEXT,
+            offered,
+            buffer.as_mut_ptr().addr().cast_signed(),
+        )
+    }?;
+    // The answer counts the units copied, the NUL not among them; a
+    // negative count is no count.
+    let Ok(copied) = usize::try_from(copied) else {
+        return Err(CallError::Failed(AppFailure::Unreadable));
+    };
+    buffer.truncate(copied.min(offered.saturating_sub(1)));
+    Ok(buffer)
+}
+
+/// Sends `message` by `SendMessageTimeoutW`, with
+/// `SMTO_BLOCK | SMTO_ERRORONEXIT` and no time limit of its own
+/// ([`NO_TIME_LIMIT`]), and answers its result.
+///
+/// # Safety
+///
+/// Each parameter is a plain integer, or a pointer to memory of the
+/// caller's that the message may read or write as its documentation says
+/// and that outlives this call.
+unsafe fn send(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> Call<isize> {
     let mut result = 0usize;
     // SAFETY: clears this thread's last error, so that one read after a
     // failure is the send's.
     unsafe { SetLastError(WIN32_ERROR(0)) };
-    // SAFETY: every `IntegerMessage` takes plain integers in both
-    // parameters, never a pointer into this process; any handle is
-    // tolerated, failing for an invalid one; the result is a local.
+    // SAFETY: the parameters are as the caller's contract says; any handle
+    // is tolerated, failing for an invalid one; the result is a local.
     let sent = unsafe {
         SendMessageTimeoutW(
             handle(hwnd),
-            message.number(),
+            message,
             WPARAM(wparam),
             LPARAM(lparam),
             SMTO_BLOCK | SMTO_ERRORONEXIT,

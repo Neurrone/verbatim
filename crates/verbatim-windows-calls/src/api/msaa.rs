@@ -1,4 +1,5 @@
-//! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window
+//! MSAA's and `IAccessible2`'s calls, Windows' messages to a window, and
+//! Uniscribe's breaks over an edit control's line
 //! (`docs/design/recording.md`, "The replay build's amendment"): each one
 //! call, answered raw.
 
@@ -77,6 +78,29 @@ pub enum IntegerMessage {
     TreeViewNextItem,
     /// `LVM_GETITEMCOUNT`: how many items a list view holds.
     ListViewItemCount,
+    /// `EM_LINEFROMCHAR`: the line of an edit control that holds an offset.
+    LineFromChar,
+    /// `EM_LINEINDEX`: the offset where a line of an edit control starts.
+    LineIndex,
+    /// `EM_LINELENGTH`: how long the line holding an offset is, without its
+    /// line break.
+    LineLength,
+    /// `EM_GETLINECOUNT`: how many lines an edit control has.
+    LineCount,
+    /// `WM_GETTEXTLENGTH`: how many UTF-16 units a window's text has.
+    TextLength,
+}
+
+/// The unit Uniscribe's breaks find around an offset, as NVDA's
+/// `_calculateUniscribeOffsets` takes it
+/// (`nvda/source/textInfos/offsets.py` 436 to 478).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakUnit {
+    /// A character, by `calculateCharacterOffsets`.
+    Character,
+    /// A word, by `calculateWordOffsets`.
+    Word,
 }
 
 api! {
@@ -144,6 +168,21 @@ api! {
         /// are integers, its failure the thread's last error as an
         /// `HRESULT`, 0 when it set none.
         SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> Result<P<isize>, P<i32>>, counts WindowMessage;
+        /// `SendMessageTimeoutW` of `EM_GETSEL` with two `DWORD`s, which
+        /// Windows marshals into the sender's memory: the selection's start
+        /// and end, its failure as [`MsaaApi::send_message`]'s.
+        EditSelection => fn edit_selection(window: P<WindowHandle>) -> Result<P<(u32, u32)>, P<i32>>, counts WindowMessage;
+        /// `SendMessageTimeoutW` of `WM_GETTEXT` into a buffer of
+        /// `length + 2` UTF-16 units, offering `length + 1`, as NVDA's
+        /// `windowText` sizes it (`nvda/source/NVDAObjects/window/__init__.py`
+        /// 234 to 238): the units copied, as many as the answer counts, its
+        /// failure as [`MsaaApi::send_message`]'s.
+        WindowText => fn window_text(window: P<WindowHandle>, length: P<u32>) -> Result<P<Utf16>, P<i32>>, counts WindowMessage;
+        /// Uniscribe's `unit` around UTF-16 offset `at` of a line's `text`,
+        /// as NVDA's `calculateCharacterOffsets` and `calculateWordOffsets`
+        /// give it: start and end, relative to the line, or Uniscribe's
+        /// failure. It calls nothing in an application.
+        Breaks => fn breaks(text: P<Utf16>, unit: P<BreakUnit>, at: P<u32>) -> Result<P<(u32, u32)>, P<i32>>, counts nothing;
     }
 }
 

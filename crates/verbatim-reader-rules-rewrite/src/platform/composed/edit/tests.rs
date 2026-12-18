@@ -1,0 +1,197 @@
+//! Each edit control answer parsed at the boundary, over the scripted
+//! world: every miss a variant or an error, never a 0.
+
+use std::num::NonZeroU32;
+
+use verbatim_model::EditSelection;
+use verbatim_model::WindowHandle;
+use verbatim_protocol::peer::AppFailure;
+use verbatim_windows_calls::api::msaa::BreakUnit;
+use verbatim_windows_calls::api::msaa::IntegerMessage::{
+    LineCount as Count, LineFromChar, LineIndex, LineLength, TextLength,
+};
+use verbatim_windows_calls::utf16::Utf16;
+
+use super::{LineCount, LineOf, LineStart};
+use crate::platform::{CallError, GoneBy};
+use crate::scripted::{Edit, el, scripted};
+
+const EDIT: WindowHandle = WindowHandle::of::<512>();
+
+/// Common Controls version 6's -1, zero-extended into the result.
+const ZERO_EXTENDED: i64 = 0xFFFF_FFFF;
+
+const UNREADABLE: CallError = CallError::Failed(AppFailure::Unreadable);
+
+/// `EM_LINEINDEX`'s -1 past the last line is no such line, sign-extended
+/// by the classic control and zero-extended by version 6's; any other
+/// negative is unreadable.
+#[test]
+fn a_line_start_of_minus_one_is_no_such_line() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .message(EDIT, LineIndex, 2, 0, Ok(-1))
+        .message(EDIT, LineIndex, 2, 0, Ok(ZERO_EXTENDED))
+        .message(EDIT, LineIndex, 2, 0, Ok(-2))
+        .message(EDIT, LineIndex, 2, 0, Ok(12));
+    let mut start = || platform.edit_line_start(EDIT, 2);
+    assert_eq!(start(), Ok(LineStart::NoSuchLine));
+    assert_eq!(start(), Ok(LineStart::NoSuchLine));
+    assert_eq!(start(), Err(UNREADABLE));
+    assert_eq!(start(), Ok(LineStart::At(12)));
+}
+
+/// A negative `EM_LINEFROMCHAR` names no line, from either control.
+#[test]
+fn a_negative_line_is_no_line() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .message(EDIT, LineFromChar, 7, 0, Ok(-1))
+        .message(EDIT, LineFromChar, 7, 0, Ok(ZERO_EXTENDED))
+        .message(EDIT, LineFromChar, 7, 0, Ok(1));
+    let mut line = || platform.edit_line_of(EDIT, 7);
+    assert_eq!(line(), Ok(LineOf::NoLine));
+    assert_eq!(line(), Ok(LineOf::NoLine));
+    assert_eq!(line(), Ok(LineOf::Line(1)));
+}
+
+/// A line's or a text's length that does not fit a `u32` is unreadable.
+#[test]
+fn a_length_past_u32_is_unreadable() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .message(EDIT, LineLength, 3, 0, Ok(1 << 32))
+        .message(EDIT, LineLength, 3, 0, Ok(-1))
+        .message(EDIT, LineLength, 3, 0, Ok(9))
+        .message(EDIT, TextLength, 0, 0, Ok(1 << 32))
+        .message(EDIT, TextLength, 0, 0, Ok(-1))
+        .message(EDIT, TextLength, 0, 0, Ok(20));
+    assert_eq!(platform.edit_line_length(EDIT, 3), Err(UNREADABLE));
+    assert_eq!(platform.edit_line_length(EDIT, 3), Err(UNREADABLE));
+    assert_eq!(platform.edit_line_length(EDIT, 3), Ok(9));
+    assert_eq!(platform.text_length(EDIT), Err(UNREADABLE));
+    assert_eq!(platform.text_length(EDIT), Err(UNREADABLE));
+    assert_eq!(platform.text_length(EDIT), Ok(20));
+}
+
+/// A line count of 0 or below is no lines, the case NVDA's line rule
+/// tests for.
+#[test]
+fn a_line_count_of_zero_is_no_lines() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .message(EDIT, Count, 0, 0, Ok(0))
+        .message(EDIT, Count, 0, 0, Ok(-1))
+        .message(EDIT, Count, 0, 0, Ok(2));
+    let mut count = || platform.edit_line_count(EDIT);
+    assert_eq!(count(), Ok(LineCount::NoLines));
+    assert_eq!(count(), Ok(LineCount::NoLines));
+    assert_eq!(count(), Ok(LineCount::Lines(NonZeroU32::new(2).unwrap())));
+}
+
+/// A window's text is cut at its first NUL, as NVDA's buffer's `value`
+/// cuts it.
+#[test]
+fn a_windows_text_ends_at_its_first_nul() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .window_text(EDIT, 9, Ok("abc\0def"))
+        .window_text(EDIT, 9, Ok("abc"));
+    assert_eq!(platform.window_text(EDIT, 9), Ok(Utf16::from("abc")));
+    assert_eq!(platform.window_text(EDIT, 9), Ok(Utf16::from("abc")));
+}
+
+/// A send with a buffer fails as every window message does: gone only
+/// when `IsWindow` then says the window is, the application's failure
+/// otherwise; each a window message the gate counts.
+#[test]
+fn a_failed_buffer_send_is_gone_only_when_its_window_is() {
+    let failure = AppFailure::of_code(0x8000_4005_u32.cast_signed());
+    let mut platform = scripted();
+    platform
+        .world()
+        .edit_selection(EDIT, Err(CallError::Gone(GoneBy::Check)))
+        .edit_selection(EDIT, Err(CallError::Failed(failure)))
+        .edit_selection(EDIT, Ok((70_000, 70_004)))
+        .window_text(EDIT, 4, Err(CallError::Gone(GoneBy::Check)))
+        .window_text(EDIT, 4, Err(CallError::Failed(failure)));
+    assert_eq!(
+        platform.edit_selection(EDIT),
+        Err(CallError::Gone(GoneBy::Check))
+    );
+    assert_eq!(
+        platform.edit_selection(EDIT),
+        Err(CallError::Failed(failure))
+    );
+    assert_eq!(
+        platform.edit_selection(EDIT),
+        Ok(EditSelection {
+            start: 70_000,
+            end: 70_004
+        })
+    );
+    assert_eq!(
+        platform.window_text(EDIT, 4),
+        Err(CallError::Gone(GoneBy::Check))
+    );
+    assert_eq!(
+        platform.window_text(EDIT, 4),
+        Err(CallError::Failed(failure))
+    );
+    assert_eq!(platform.take_counts().window_messages, 5);
+}
+
+/// Uniscribe's failure is no span, which NVDA answers by its own
+/// segmentation; the call counts as none into an application.
+#[test]
+fn uniscribes_failure_is_no_span() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .breaks("one two", BreakUnit::Word, 5, Some((4, 7)))
+        .breaks("one two", BreakUnit::Character, 5, None);
+    let line = Utf16::from("one two");
+    assert_eq!(platform.breaks(&line, BreakUnit::Word, 5), Some((4, 7)));
+    assert_eq!(platform.breaks(&line, BreakUnit::Character, 5), None);
+    assert_eq!(platform.take_counts().window_messages, 0);
+}
+
+/// An edit's facts answer each send the edit source makes of it.
+#[test]
+fn an_edits_facts_answer_its_sends() {
+    let mut platform = scripted();
+    platform.world().edit(
+        EDIT,
+        &Edit {
+            text: "alpha\r\nbeta",
+            lines: &[0, 7],
+            selection: (8, 8),
+            object: el("edit"),
+            protected: false,
+        },
+    );
+    assert_eq!(platform.text_length(EDIT), Ok(11));
+    assert_eq!(platform.edit_line_of(EDIT, 5), Ok(LineOf::Line(0)));
+    assert_eq!(platform.edit_line_of(EDIT, 7), Ok(LineOf::Line(1)));
+    assert_eq!(platform.edit_line_start(EDIT, 1), Ok(LineStart::At(7)));
+    assert_eq!(platform.edit_line_start(EDIT, 2), Ok(LineStart::NoSuchLine));
+    assert_eq!(platform.edit_line_length(EDIT, 2), Ok(5));
+    assert_eq!(platform.edit_line_length(EDIT, 9), Ok(4));
+    assert_eq!(
+        platform.edit_line_count(EDIT),
+        Ok(LineCount::Lines(NonZeroU32::new(2).unwrap()))
+    );
+    assert_eq!(
+        platform.edit_selection(EDIT),
+        Ok(EditSelection { start: 8, end: 8 })
+    );
+    assert_eq!(
+        platform.window_text(EDIT, 11),
+        Ok(Utf16::from("alpha\r\nbeta"))
+    );
+}

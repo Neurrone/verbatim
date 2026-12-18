@@ -97,8 +97,12 @@ nothing.
   object's `IAccessible2`.
 - A text range is changed on a copy, since the trait's range is one that no
   call changes.
-- `message` takes only an `IntegerMessage`, a message whose parameters are
-  integers, so no other can be asked for.
+- `send_message` takes only an `IntegerMessage`, a message whose
+  parameters are integers, so no other can be asked for; an edit
+  control's `EM_GETSEL` and `WM_GETTEXT` are `edit_selection` and
+  `window_text`, `verbatim_ia2`'s typed sends, and Uniscribe's breaks over
+  a line are `breaks`, `verbatim_ia2::uniscribe`'s, a call into no
+  application.
 - `provider` is the raw probe, parsed by `answers::windows::provider`: a
   provider, none, a timeout or a failed message, each its own
   `ProviderAnswer`, the last two logged as handled

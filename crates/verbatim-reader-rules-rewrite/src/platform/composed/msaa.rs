@@ -9,11 +9,11 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
-use verbatim_windows_calls::api::{Missed, Objects, Unmade, WindowsApi};
+use verbatim_windows_calls::api::{Missed, Objects, Unmade};
 
-use super::{Acquired, Apis, CHILDID_SELF, Platform, missed, unmade_error};
+use super::{Acquired, Apis, CHILDID_SELF, Platform, unmade_error};
 use crate::answers::{self, Api};
-use crate::platform::{Call, CallError, CallErrorExt as _, Field, GoneBy, Step, Stepped, Value};
+use crate::platform::{Call, CallError, CallErrorExt as _, Field, Step, Stepped, Value};
 
 /// An MSAA object, plain or `IAccessible2`, with how it was acquired. Only
 /// [`Platform::msaa_object`] makes one from a call's answer, which asks for
@@ -259,19 +259,13 @@ impl<A: Apis> Platform<A> {
             );
             return Err(CallError::Defect);
         };
-        match self.api.send_message(&window, &sent, &w, &l) {
-            Ok(Ok(answer)) => i64::try_from(answer).map_err(|error| {
-                log::defect!(Category::Msaa, answer, %error,
-                    "a window message's answer does not fit an i64");
-                CallError::Defect
-            }),
-            Ok(Err(code)) => match self.api.is_window(&window) {
-                Ok(true) => Err(CallError::Failed(AppFailure::of_code(code))),
-                Ok(false) => Err(CallError::Gone(GoneBy::Check)),
-                Err(miss) => Err(missed(miss)),
-            },
-            Err(unmade) => Err(unmade_error(unmade)),
-        }
+        let read = self.api.send_message(&window, &sent, &w, &l);
+        let answer = self.sent(window, read)?;
+        i64::try_from(answer).map_err(|error| {
+            log::defect!(Category::Msaa, answer, %error,
+                "a window message's answer does not fit an i64");
+            CallError::Defect
+        })
     }
 
     /// The MSAA object an event's ids name.

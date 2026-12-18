@@ -6,7 +6,7 @@ use verbatim_ia2::Accessible;
 use verbatim_model::WindowHandle;
 use verbatim_recording::raw::Raw;
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::msaa::{IntegerMessage, NavDir, Reached, TextField};
+use verbatim_windows_calls::api::msaa::{BreakUnit, IntegerMessage, NavDir, Reached, TextField};
 use verbatim_windows_calls::api::{Ia2Api, MsaaApi};
 use windows::Win32::UI::Accessibility::{
     NAVDIR_FIRSTCHILD, NAVDIR_LASTCHILD, NAVDIR_NEXT, NAVDIR_PREVIOUS,
@@ -19,6 +19,11 @@ pub(super) const fn message(message: IntegerMessage) -> verbatim_ia2::IntegerMes
         IntegerMessage::TreeViewItemOfChild => verbatim_ia2::IntegerMessage::TreeViewItemOfChild,
         IntegerMessage::TreeViewNextItem => verbatim_ia2::IntegerMessage::TreeViewNextItem,
         IntegerMessage::ListViewItemCount => verbatim_ia2::IntegerMessage::ListViewItemCount,
+        IntegerMessage::LineFromChar => verbatim_ia2::IntegerMessage::LineFromChar,
+        IntegerMessage::LineIndex => verbatim_ia2::IntegerMessage::LineIndex,
+        IntegerMessage::LineLength => verbatim_ia2::IntegerMessage::LineLength,
+        IntegerMessage::LineCount => verbatim_ia2::IntegerMessage::LineCount,
+        IntegerMessage::TextLength => verbatim_ia2::IntegerMessage::TextLength,
     }
 }
 
@@ -174,5 +179,30 @@ impl MsaaApi for Live {
     ) -> Result<Result<isize, i32>, Infallible> {
         let window = isize::from(*window);
         code(verbatim_ia2::send_integers(window, message(*sent), *w, *l))
+    }
+
+    fn edit_selection(
+        &mut self,
+        window: &WindowHandle,
+    ) -> Result<Result<(u32, u32), i32>, Infallible> {
+        code(verbatim_ia2::edit_selection(isize::from(*window)))
+    }
+
+    fn window_text(
+        &mut self,
+        window: &WindowHandle,
+        length: &u32,
+    ) -> Result<Result<Utf16, i32>, Infallible> {
+        let text = verbatim_ia2::window_text(isize::from(*window), *length);
+        code(text.map(Utf16::new))
+    }
+
+    fn breaks(
+        &mut self,
+        text: &Utf16,
+        unit: &BreakUnit,
+        at: &u32,
+    ) -> Result<Result<(u32, u32), i32>, Infallible> {
+        code(verbatim_ia2::uniscribe::breaks(text.units(), *unit, *at))
     }
 }

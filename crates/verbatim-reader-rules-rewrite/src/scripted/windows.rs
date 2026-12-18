@@ -1,5 +1,6 @@
 //! The answers a test scripts for calls on windows and processes.
 
+use serde::Serialize;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
@@ -125,33 +126,44 @@ impl Script {
             "message({}, {message:?}, {w}, {l}): {answer:?}",
             window.get()
         ));
-        // A failed send is followed by `IsWindow`, which tells a gone
-        // window from a failure.
-        let (sent, exists) = match answer {
-            Ok(answer) => {
-                let answer =
-                    isize::try_from(answer).unwrap_or_else(|_| panic!("an answer of {answer}"));
-                (Ok(answer), None)
-            }
-            Err(CallError::Gone(_)) => (Err(ERROR_INVALID_WINDOW_HANDLE_CODE), Some(false)),
-            Err(CallError::Failed(AppFailure::Code(code))) => (Err(code.get()), Some(true)),
-            Err(error @ (CallError::Refused | CallError::Failed(_) | CallError::Defect)) => {
-                panic!("no message answers {error:?}")
-            }
-        };
+        let answer = answer.map(|answer| {
+            isize::try_from(answer).unwrap_or_else(|_| panic!("an answer of {answer}"))
+        });
         let call = Call::Msaa(MsaaCall::SendMessage {
             window,
             message,
             w: usize::try_from(w).unwrap_or_else(|_| panic!("a parameter of {w}")),
             l: isize::try_from(l).unwrap_or_else(|_| panic!("a parameter of {l}")),
         });
-        let sent: Result<isize, i32> = sent;
-        self.put(fact, &call, &sent);
+        self.sent(fact, window, &call, answer);
+        self
+    }
+
+    /// Answers the send `call` to `window` with `answer`, by fact `fact`: a
+    /// failed send is followed by `IsWindow`, which tells a gone window
+    /// from a failure.
+    #[track_caller]
+    pub(super) fn sent<T: Serialize>(
+        &mut self,
+        fact: usize,
+        window: WindowHandle,
+        call: &Call,
+        answer: Answer<T>,
+    ) {
+        let (sent, exists) = match answer {
+            Ok(answer) => (Ok(answer), None),
+            Err(CallError::Gone(_)) => (Err(ERROR_INVALID_WINDOW_HANDLE_CODE), Some(false)),
+            Err(CallError::Failed(AppFailure::Code(code))) => (Err(code.get()), Some(true)),
+            Err(error @ (CallError::Refused | CallError::Failed(_) | CallError::Defect)) => {
+                panic!("no message answers {error:?}")
+            }
+        };
+        let sent: Result<T, i32> = sent;
+        self.put(fact, call, &sent);
         if let Some(exists) = exists {
             let call = Call::Windows(WindowsCall::IsWindow { window });
             self.put(fact, &call, &exists);
         }
-        self
     }
 
     /// `window`'s facts, none for a window that does not exist.
