@@ -178,9 +178,9 @@ directories) and writes a fresh `settings.toml` there — `Settings::for_e2e`
 selecting eSpeak NG — before launching that staged copy.
 It launches the guardian with `--judge-steps`, so the guardian ends a
 Core stuck in one step and starts it again ([the guardian](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md),
-section 6); both launch sites, the first and a replacing one, take their
-arguments from `run_recording::launch_arguments`, which also adds the
-recording's (below).
+section 6); both launch sites, the first and a replacing one, launch it
+through `AgentClient::launch_verbatim`, which makes its arguments itself,
+the recording's too (below).
 Your own build's folder and its `settings.toml` are never read
 or mutated by a test run. A remote run stages nothing: the developer copied
 the stage to the other machine, and the fixed `settings.toml` is written

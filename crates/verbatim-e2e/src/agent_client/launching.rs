@@ -9,6 +9,19 @@ use verbatim_agent::protocol::{
 };
 
 use super::{AgentClient, Launched, micros, unexpected};
+use crate::run_recording::RunFolder;
+
+/// Verbatim's launch arguments, which only [`AgentClient::launch_verbatim`]
+/// makes, so that no launch leaves a part out: `--judge-steps`, so that the
+/// guardian ends a Core stuck in one step (`docs/design/guardian.md`,
+/// section 6), and the recording's folder when the run is recorded.
+fn verbatim_arguments(folder: Option<&RunFolder>) -> Vec<String> {
+    let mut arguments = vec!["--judge-steps".to_owned()];
+    if let Some(folder) = folder {
+        arguments.extend(folder.arguments());
+    }
+    arguments
+}
 
 impl AgentClient {
     /// Spawns `command` on the agent's machine, inheriting its interactive
@@ -122,7 +135,8 @@ impl AgentClient {
     }
 
     /// Launches Verbatim, as [`AgentClient::launch_process`] launches any
-    /// program, telling it to ignore entirely every Windows Terminal the
+    /// program, with its arguments (`verbatim_arguments`), recording into
+    /// `folder` when the run is recorded, and telling it to ignore entirely every Windows Terminal the
     /// agent did not launch, with the console hosts it runs: the owner's
     /// own, which a Verbatim under test must never read
     /// (`VERBATIM_IGNORE_PIDS`). On the connection's first such launch the
@@ -139,14 +153,14 @@ impl AgentClient {
     pub fn launch_verbatim(
         &mut self,
         command: &str,
-        args: &[String],
+        folder: Option<&RunFolder>,
         working_dir: &str,
         env: &[(String, String)],
         stderr_to: &str,
     ) -> io::Result<(Launched, Vec<u32>)> {
         self.launch_answer(Request::LaunchVerbatim {
             command: command.to_owned(),
-            args: args.to_vec(),
+            args: verbatim_arguments(folder),
             working_dir: Some(working_dir.to_owned()),
             env: env.to_vec(),
             stderr_to: Some(stderr_to.to_owned()),
@@ -505,5 +519,27 @@ impl AgentClient {
                 Err(unexpected("WaitForJobProcess", &other))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::verbatim_arguments;
+    use crate::run_recording::{Level, RunFolder};
+
+    #[test]
+    fn verbatim_is_launched_judging_its_steps_recorded_or_not() {
+        assert_eq!(verbatim_arguments(None), vec!["--judge-steps".to_owned()]);
+        let folder = RunFolder::new(r"C:\run", "recording", Level::Detailed);
+        assert_eq!(
+            verbatim_arguments(folder.as_ref()),
+            vec![
+                "--judge-steps".to_owned(),
+                "--record".to_owned(),
+                "detailed".to_owned(),
+                "--record-folder".to_owned(),
+                r"C:\run\recording".to_owned(),
+            ]
+        );
     }
 }

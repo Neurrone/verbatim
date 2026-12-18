@@ -688,9 +688,10 @@ the run.
 `run_recording` records a run on the rewrite through Verbatim's own
 recording (`docs/design/recording.md`, section 7.5): `level` reads
 `RECORD_ENV` (`VERBATIM_E2E_RECORD`: unset or `video`, `detailed`, `off`;
-any other value fails); `launch_arguments` is Verbatim's whole argument
-list for both launch sites, `--judge-steps` and, when the run is recorded,
-its `RunFolder`'s `--record` and `--record-folder`. The `RunFolder` empties the folder first, waits for its
+any other value fails); `AgentClient::launch_verbatim` takes the run's
+`RunFolder`, if any, and makes Verbatim's whole argument list itself,
+`--judge-steps` and, when the run is recorded, the folder's `--record` and
+`--record-folder`, so no launch site can leave a part out. The `RunFolder` empties the folder first, waits for its
 `recorder.jsonl` within `finish_timeout` of the run's length (a twentieth
 of it, the join's measured rate, plus 120 s), and at the end copies
 the folder into the artifacts and checks the account (read as

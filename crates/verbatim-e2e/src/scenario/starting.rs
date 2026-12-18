@@ -34,7 +34,7 @@ use super::{
     VerbatimRun, VerbatimState, harness_marker, is_audible, is_remote,
 };
 use crate::agent_client::AgentClient;
-use crate::run_recording::{RunFolder, launch_arguments};
+use crate::run_recording::RunFolder;
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
@@ -373,7 +373,6 @@ impl Scenario {
             if let Some(folder) = &folder {
                 folder.empty(&mut agent)?;
             }
-            let arguments = launch_arguments(folder.as_ref());
             let mut env: Vec<(String, String)> =
                 vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
             if !is_audible() {
@@ -383,7 +382,7 @@ impl Scenario {
             env.push(("RUST_LOG".to_owned(), filter));
             let launch_env = env[1..].to_vec();
             let launched =
-                agent.launch_verbatim(&exe_str, &arguments, &run_dir, &env, &stderr_path);
+                agent.launch_verbatim(&exe_str, folder.as_ref(), &run_dir, &env, &stderr_path);
             let (verbatim_pid, ignored) = match launched {
                 Ok((launched, ignored)) => (launched.pid, ignored),
                 Err(error) => return Err(error),
