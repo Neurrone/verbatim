@@ -236,8 +236,7 @@ pub enum Injected {
     /// Windows took all of them, this many, 0 when there was none to send.
     All(u32),
     /// Windows took fewer: `taken` of `of`, with the Win32 error code
-    /// `GetLastError` then gave, 0 for none, as when the User Interface
-    /// Privilege Isolation blocked them.
+    /// `GetLastError` then gave, 0 for none.
     Short {
         /// How many Windows took.
         taken: u32,

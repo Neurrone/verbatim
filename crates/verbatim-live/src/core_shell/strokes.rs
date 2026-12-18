@@ -14,7 +14,7 @@
 //!
 //! At exit, once the hook is stopped, Core names the keys whose last
 //! unsent transition is a release (`Effect::ReleaseAtExit`); each that
-//! Windows still has down is released, so no key is left down.
+//! Windows still has down is released, so that no key is left down.
 //!
 //! A held key is sent as NVDA's `KeyboardInputGesture.send`
 //! (`nvda/source/keyboardHandler.py` 775 to 815) sends a gesture: the key

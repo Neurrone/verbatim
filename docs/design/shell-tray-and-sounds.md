@@ -131,7 +131,7 @@ The reducer:
 
 - `ControlInput::Quit` is replaced by `Input::Quit(Leaving)`, with `enum Leaving { Quit, Replaced }`. Reason: two of the four quit sources are not the control plane, and the replacement must be told apart, so the input names how Core leaves.
 - `Lifetime` (`harness.rs` 307 to 317) becomes `Running`, `Quitting(Leaving)`, `Exiting`, and moves with `quit`, `quitting` and `exit_rule` from `machinery/harness.rs` to `machinery/reducer.rs` beside `Readiness`. Reason: the quit is no longer only the harness's request. A second quit while not `Running` does nothing, as now.
-- The exit rule, at the end of the step that quits, as now: the keys Windows has down named for release (`SendKeys`, as built), then for `Leaving::Quit` `Effect::StopAllSpeech` followed by `Effect::Exit(Leaving::Quit, trace)`, and for `Leaving::Replaced` `Effect::Exit(Leaving::Replaced, trace)` alone. Reason: the reducer decides what is heard; a replaced Verbatim plays nothing (system.md 12).
+- The exit rule, at the end of the step that quits, as now: the keys Windows has down named for release (`ReleaseAtExit`, as built), then for `Leaving::Quit` `Effect::StopAllSpeech` followed by `Effect::Exit(Leaving::Quit, trace)`, and for `Leaving::Replaced` `Effect::Exit(Leaving::Replaced, trace)` alone. Reason: the reducer decides what is heard; a replaced Verbatim plays nothing (system.md 12).
 
 Core's shell:
 

@@ -32,7 +32,7 @@ Nothing outside Core can restart it. A panic on Core's thread leaves Core runnin
 
 ### 2.1 The busy stamp
 
-Core's thread writes `reducer_busy` in the Core page: the raw `QueryPerformanceCounter` value as each wait returns, and 0 just before its next wait, so the stamp covers the whole turn: every step, every effect the shell applies (`Open`, `Check`, `Send`, later `SendKeys`) and every `take`. Both stores are in `CoreShell::wait`; Core's thread also stores the stamp as it sets `started`, for its first turn (section 1). Reason: a turn's effects run on the same thread as its steps, so a stamp cleared before them would read 0 through a call stuck in an effect. Two relaxed stores per turn suffice, because no other data is published through it. The hook reads it to judge age ([containment](containment.md), section 3); the guardian reads it (section 6). It is the one record of Core's thread's liveness.
+Core's thread writes `reducer_busy` in the Core page: the raw `QueryPerformanceCounter` value as each wait returns, and 0 just before its next wait, so the stamp covers the whole turn: every step, every effect the shell applies (`Open`, `Check`, `Send`, `SendKeys`) and every `take`. Both stores are in `CoreShell::wait`; Core's thread also stores the stamp as it sets `started`, for its first turn (section 1). Reason: a turn's effects run on the same thread as its steps, so a stamp cleared before them would read 0 through a call stuck in an effect. Two relaxed stores per turn suffice, because no other data is published through it. The hook reads it to judge age ([containment](containment.md), section 3); the guardian reads it (section 6). It is the one record of Core's thread's liveness.
 
 ### 2.2 Ending Core
 
