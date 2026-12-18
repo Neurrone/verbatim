@@ -99,9 +99,12 @@ impl Default for UiaConfig {
 }
 
 /// The speech rate the E2E suite runs at, on every synthesizer's shared
-/// `0..=100` numeric scale. Deliberately brisk so a recorded run is quick to
-/// review; applied by [`Settings::for_e2e`] to every run.
-pub const E2E_RATE: i64 = 80;
+/// `0..=100` numeric scale. Brisk so a recorded run is quick to review, and
+/// NVDA's in its reference runs (`verbatim-e2e`'s `nvda/nvda.ini`), since
+/// what a key cuts off depends on it: at 80 a held Down Arrow's first repeat
+/// came after "alpha 2 of 4" had ended, where NVDA's cut it off. Applied by
+/// [`Settings::for_e2e`] to every run.
+pub const E2E_RATE: i64 = 60;
 
 impl Settings {
     /// The fixed configuration the E2E suite launches Verbatim with

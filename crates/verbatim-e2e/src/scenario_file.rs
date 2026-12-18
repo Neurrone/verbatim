@@ -116,20 +116,6 @@ fn window_name(found: &Found, fixture: &Fixture) -> String {
     }
 }
 
-/// Which reader the fixtures are opened for, which decides what is heard
-/// once Notepad's document is in front.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Opener {
-    /// NVDA, in its reference runs.
-    Nvda,
-    /// Verbatim.
-    Verbatim,
-}
-
-/// The rewrite's speech of Notepad's text editor until the text build says
-/// its caret line, as it says a text box's name and role alone.
-const NOTEPAD_FOCUS: &str = "Text editor document";
-
 /// The line the caret starts on, as a reader says it.
 fn first_line(text: &str) -> &str {
     text.lines()
@@ -143,7 +129,6 @@ fn first_line(text: &str) -> &str {
 /// a text, and nothing more since.
 pub(crate) fn open(
     found: &Found,
-    opener: Opener,
     scenario: &mut Scenario,
     hear: &mut dyn FnMut(&mut Scenario, &Fixture, &str) -> io::Result<()>,
 ) -> io::Result<Windows> {
@@ -152,7 +137,6 @@ pub(crate) fn open(
         let name = window_name(found, fixture);
         open_one(
             found,
-            opener,
             fixture,
             &name,
             scenario,
@@ -165,7 +149,6 @@ pub(crate) fn open(
 
 fn open_one(
     found: &Found,
-    opener: Opener,
     fixture: &Fixture,
     name: &str,
     scenario: &mut Scenario,
@@ -174,24 +157,15 @@ fn open_one(
     match fixture {
         Fixture::Notepad(text) => {
             scenario.bring_document_forward(name)?;
-            match opener {
-                // NVDA says a text's name, role and caret line in one
-                // utterance (`speech/speech.py`, `getObjectSpeech`).
-                Opener::Nvda => hear(scenario, first_line(&text_of(found, text)?)),
-                // The rewrite says the focus as `docs/design/live-focus.md`,
-                // section 7, expects, without the caret line, which the
-                // text build adds and with it removes this arm.
-                Opener::Verbatim => hear(scenario, NOTEPAD_FOCUS),
-            }
+            // A reader says a text's name, role and caret line in one
+            // utterance (`speech/speech.py`, `getObjectSpeech`).
+            hear(scenario, first_line(&text_of(found, text)?))
         }
         Fixture::TextBox(text) => {
             let text = text_of(found, text)?.replace('\n', "\r\n");
             text_box::open(scenario, name, text_box::BOX_NAME, &text)?;
             // As Notepad's.
-            match opener {
-                Opener::Nvda => hear(scenario, first_line(&text)),
-                Opener::Verbatim => hear(scenario, &format!("{} edit", text_box::BOX_NAME)),
-            }
+            hear(scenario, first_line(&text))
         }
         Fixture::WindowsTerminal => {
             let terminal::TerminalWindow { title, directory } =
@@ -431,8 +405,7 @@ impl Live {
         // open, then for Core to be idle; nothing said before the first step
         // is compared, so no race of the start's or the fixtures' speech is
         // part of the snapshot (`docs/design/rewrite/scenarios.md`).
-        let opener = Opener::Verbatim;
-        let windows = open(found, opener, scenario, &mut |scenario, _, text| {
+        let windows = open(found, scenario, &mut |scenario, _, text| {
             loop {
                 let _ = scenario.speech().take_collected();
                 let said = {

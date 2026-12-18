@@ -1,7 +1,7 @@
 # A text box closed while its line is being said, so that File Explorer comes
 # forward, a key held there, and Notepad brought forward.
 parity docs/parity/focus-context.md#window-announcement-on-switching-applications
-local-only its caret steps await the rewrite's caret speech, the text build's (docs/roadmap/product.md, UIATextInfo)
+local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
 fixture notepad text="alpha beta"
 fixture explorer-folder files=items
 fixture text-box text=long-line.txt

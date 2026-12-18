@@ -541,6 +541,18 @@ impl Drop for Nvda {
 mod tests {
     use super::*;
 
+    /// What a key cuts off depends on the voice's rate, so NVDA's
+    /// reference runs and Verbatim's speak at one.
+    #[test]
+    fn nvdas_runs_speak_at_verbatims_rate() {
+        let rates: Vec<&str> = SETTINGS
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("rate = "))
+            .collect();
+        let verbatims = verbatim_config::E2E_RATE.to_string();
+        assert_eq!(rates, [verbatims.as_str()]);
+    }
+
     fn log(lines: &[&str]) -> Log {
         Log(lines
             .iter()
