@@ -12,7 +12,7 @@
 A batch is the changes that land together, such as one extension's commands or a design's steps. An item's time is the batch's over its items.
 
 1. The builder commits in the build worktree without pushing, having run `cargo xtask check` and `cargo xtask selfcheck` once when the change was complete, each self-check hit fixed or answered in its report.
-2. A separate agent reviews the batch once, whole, as one diff against the commit it started from, as `REVIEW.md` says. A later round of the same review goes back to that reviewer. The main session reads the findings before the builder does.
+2. A separate agent reviews the batch once, whole, as one diff against the commit it started from, as `REVIEW.md` says. A later round of the same review goes back to that reviewer. A finding only in text (a document claiming more than the code does, a comment on the wrong item, a stale guide line) the reviewer fixes and commits as part of its review, still changing no code or test; code and test findings go to the builder while it is fresh, or else to a new fix agent (Dickson, 2026-12-18). The main session reads the findings before the builder does.
 3. A significant bug is one a user could notice, or a fact that is out of date, held twice, or decided by a process that cannot see it. In a change that needed a design it stops the work: find in the builder's transcript what led to it, and make the change to the code, its types, its tests or this process that prevents its kind before fixing it.
 4. The other findings are fixed and the whole change is swept for each bug's class.
 5. The agent that made the last fixes runs `cargo xtask ci` once, rebases onto `origin/main` and pushes with `git push origin HEAD:main`; there are no pull requests unless asked.

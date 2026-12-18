@@ -44,7 +44,7 @@ Where it builds; which end-to-end scenarios it runs, if any, and whether it hold
 
 ## Commits and cleanup
 
-Commit in the worktree with `git commit --no-gpg-sign`, in commits that each build, ending with the two attribution lines, given here. Never use a bare `git stash`. Name anything to leave in place, such as a worktree or a process.
+Commit in the worktree with `git commit --no-gpg-sign`, in commits that each build, ending with the two attribution lines, given here. Never use a bare `git stash`. Name anything to leave in place, such as a worktree or a process. A review brief lets the reviewer commit its fixes of text-only findings, as [the landing guide](main-session.md)'s "Review and land" says.
 
 ## Report
 
