@@ -372,8 +372,17 @@ fn read_to_end<E: Debug, S: Hears<E>, L: Waits<E, S>>(
         match link.wait(None) {
             Err(error) => return Ending::Port(error),
             Ok(Woke::Items(items)) => left.items.extend(items),
-            // No due is waited for; the writer, failed, completes nothing.
-            Ok(Woke::Due | Woke::Io(Io::Written(_))) => {}
+            // No due is waited for, and the failed writer's completion
+            // comes as a stray one: either is a defect of the link's.
+            Ok(Woke::Due) => {
+                log::defect!(Category::Processes, "a due woke a wait for none");
+            }
+            Ok(Woke::Io(Io::Written(_))) => {
+                log::defect!(
+                    Category::Processes,
+                    "a write completed after the writer failed"
+                );
+            }
             Ok(Woke::Io(Io::Stray(key))) => stray(key),
             Ok(Woke::Io(Io::Read { frames, then })) => {
                 unstepped(frames.len());

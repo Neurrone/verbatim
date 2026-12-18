@@ -103,6 +103,28 @@ struct Replay {
     /// The readers' messages to Core, by the place of Core's `receive` of
     /// each, until taken.
     to_core: BTreeMap<usize, Input>,
+    /// The readers' messages Core never read, judged at the replay's end.
+    unread: Vec<Unread>,
+}
+
+/// A reader's message to Core that Core never read: its reader's process
+/// and its place on the reader's pipe to Core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Unread {
+    process: usize,
+    at: PipePlace,
+}
+
+/// The messages of `unread` that Core should have read: those on a pipe
+/// Core never closed, as `closed` says of each reader's log. Core reads a
+/// pipe until it closes it, and its close drops what it had not read, so
+/// a message sent as Core closed the pipe, which may even fail to be
+/// written, is not read, and is no departure.
+fn never_read(unread: Vec<Unread>, closed: impl Fn(LogId) -> bool) -> Vec<Unread> {
+    unread
+        .into_iter()
+        .filter(|each| !closed(each.at.pipe.child))
+        .collect()
 }
 
 impl Replay {
@@ -146,6 +168,7 @@ impl Replay {
             readers: BTreeMap::new(),
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
+            unread: Vec::new(),
         })
     }
 
@@ -153,6 +176,13 @@ impl Replay {
         for turn in turns(&self.processes) {
             self.turn(turn);
             self.deliver_core();
+        }
+        let unread = std::mem::take(&mut self.unread);
+        for each in never_read(unread, |child| self.core.closed(child)) {
+            self.world(each.process).departure(format_args!(
+                "a message at place {} that Core never read",
+                each.at.place
+            ));
         }
         let recorded = recorded_speech(&self.processes);
         let words = words(&self.processes);
@@ -295,7 +325,8 @@ impl Replay {
     }
 
     /// Holds what a reader wrote to Core against Core's recorded
-    /// `receive` of it, for Core's `take`.
+    /// `receive` of it, for Core's `take`; what Core never read waits for
+    /// the replay's end, by when Core may have closed its pipe.
     fn written(&mut self, process: usize, written: Written) {
         let Some(child) = self.processes.get(process).map(|process| process.id) else {
             return;
@@ -312,9 +343,7 @@ impl Replay {
                 place,
             };
             let Some((core, line, recorded)) = receive_of(&self.processes, at) else {
-                self.world(process).departure(format_args!(
-                    "a message at place {place} that Core never read"
-                ));
+                self.unread.push(Unread { process, at });
                 continue;
             };
             if Some(without_trace_ids(replayed.clone())) != recorded.map(without_trace_ids) {

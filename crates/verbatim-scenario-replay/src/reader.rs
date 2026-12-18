@@ -166,9 +166,13 @@ where
                 Stopped::Ends(ending) => {
                     world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
                 }
-                // The bench's sends never fail.
+                // The bench's sends never fail, so this is the bench's
+                // defect, which fails the replay.
                 Stopped::PipeClosed => {
-                    world.departure(format_args!("{} found its pipe closed", R::Sent::NAME));
+                    world.miss(format_args!(
+                        "{} found its pipe closed, which the bench never closes",
+                        R::Sent::NAME
+                    ));
                 }
             }
         }

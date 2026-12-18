@@ -4,7 +4,7 @@
 //! over the recording's answers (`docs/design/recording.md`, section 4).
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -122,6 +122,9 @@ struct Replaying {
     menu: Replayed<Turns>,
     tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     children: BTreeMap<PeerGeneration, LogId>,
+    /// The children whose pipe Core closed, after which Core reads none
+    /// of their messages.
+    closed: BTreeSet<LogId>,
     places: BTreeMap<PeerGeneration, NonZeroU32>,
     keys: Keys,
     /// The processes Core ignores, which it never opens, held from the
@@ -192,6 +195,7 @@ impl Core {
                 world,
                 tickets: BTreeMap::new(),
                 children: BTreeMap::new(),
+                closed: BTreeSet::new(),
                 places: BTreeMap::new(),
                 keys: Keys::new(&started.settings)?,
                 ignored,
@@ -230,6 +234,13 @@ impl Core {
     #[must_use]
     pub fn next_due(&self) -> Option<u64> {
         self.reducer()?.next_due().map(|due| due.at().0)
+    }
+
+    /// Whether Core closed the pipe of the child whose log is `child`, so
+    /// that it read none of the child's messages after.
+    #[must_use]
+    pub fn closed(&self, child: LogId) -> bool {
+        self.shell.closed.contains(&child)
     }
 
     /// The messages Core wrote to its children since the last call, each
@@ -696,7 +707,12 @@ impl Shell for Replaying {
                 self.write(generation, message);
             }
             // The child's exit comes as recorded.
-            Effect::ClosePipe(open) => drop(open.close()),
+            Effect::ClosePipe(open) => {
+                let generation = open.close();
+                if let Some(child) = self.children.get(&generation) {
+                    self.closed.insert(*child);
+                }
+            }
             Effect::Launch(ticket, _) => {
                 self.tickets.insert(ticket.generation(), ticket);
             }

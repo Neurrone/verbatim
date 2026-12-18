@@ -76,6 +76,11 @@ before writing a message's `take`.
 - A departure is listed and fails nothing, since a changed build may order
   its hand-offs otherwise; `--exact`, the completeness check's mode, fails on
   one.
+- A reader's message Core never read is judged at the replay's end: it is
+  a departure unless the replayed Core closed that reader's pipe, since
+  Core's close drops what it had not read, and a write can meet the close
+  (`never_read`). A reader that finds its pipe closed in the replay is a
+  miss, since the bench never closes one.
 - The run-twice check: each recording is replayed twice, and the two must
   say and depart alike.
 

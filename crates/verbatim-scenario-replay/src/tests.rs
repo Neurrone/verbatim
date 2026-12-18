@@ -3,11 +3,11 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
-use super::lost;
+use super::{Unread, lost, never_read};
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -46,4 +46,35 @@ fn a_gap_is_a_miss() {
         "{:?}",
         judge.misses
     );
+}
+
+/// A message to Core on the pipe of the reader of process id `pid`, at
+/// `place`.
+fn unread(pid: u32, place: u32) -> Unread {
+    Unread {
+        process: 1,
+        at: PipePlace {
+            pipe: PipeId {
+                child: LogId::Reader {
+                    role: ReaderRole::Listener,
+                    pid: NonZeroU32::new(pid).unwrap(),
+                    generation: NonZeroU32::MIN,
+                    peer: NonZeroU64::MIN,
+                },
+                dir: Dir::ToCore,
+            },
+            place: NonZeroU32::new(place).unwrap(),
+        },
+    }
+}
+
+/// A reader's message that Core never read is no departure when Core
+/// closed the reader's pipe, as it does at its quit, even where the write
+/// met the close; one on a pipe Core never closed is a departure.
+#[test]
+fn a_message_core_never_read_departs_only_on_a_pipe_it_never_closed() {
+    let closed = unread(7, 4);
+    let open = unread(8, 2);
+    let departed = never_read(vec![closed, open], |child| child == closed.at.pipe.child);
+    assert_eq!(departed, [open]);
 }
