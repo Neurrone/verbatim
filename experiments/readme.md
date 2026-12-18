@@ -19,6 +19,8 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 - [A list view raises its focus, then its item's](a-list-view-raises-its-focus-then-its-items/readme.md): a `verbatim-event-record` capture of the focus moving into a `SysListView32` list, its window's MSAA focus at child 0 and its item's microseconds later (2026-12-10).
 - [The Start menu opens with its search box focused](the-start-menu-opens-with-its-search-box-focused/readme.md): three `verbatim-event-record` captures of the Windows key opening the Start menu, whose one MSAA focus is on the search host's window, with none from the taskbar (2026-12-10).
 
+- [A stuck hook skips the hooks installed before it](a-stuck-hook-skips-the-hooks-installed-before-it/readme.md): a low-level keyboard hook installed first, beside the guardian's tests whose suspended Cores hooked after it, is skipped for most keys yet stays installed; and a probe of the hook thread's raw input window, which `docs/design/containment.md`, section 4, cites (2026-12-19).
+
 - [NVDA beside the recorder](nvda-beside-the-recorder/readme.md): the skeleton's disturbance experiment, NVDA alone and beside the recorder on File Explorer, Notepad and Windows Terminal; the recorder that read a snapshot at every event fails, as File Explorer's speech and timing change with it, and the light recorder passes under the 0.22 s rule (2026-12-07).
 
 - [The listener's read below another process's window](the-listeners-read-below-another-processs-window/readme.md): how a busy parent window of another process, and a remote operation queued in its process, delay or drop the listener's read of a focus in the child window (`books/dev/src/explanation/design/listener-without-connections.md`, decision 13 and risk 14).

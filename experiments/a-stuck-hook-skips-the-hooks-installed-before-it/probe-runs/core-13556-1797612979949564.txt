@@ -1,0 +1,173 @@
+1797612974267060 installed tick=224555406
+1797612974268766 typing made err=None
+1797612974269555 raw input registered Ok(())
+1797612974269597 pumping
+1797612978238484 HOOK wp=0x100 vk=37 flags=17 extra=6216374860654837843 kbdtime=224559375 tick=224559375 late_ms=0 took=37 result=0
+1797612978238702 HOOK wp=0x101 vk=37 flags=145 extra=6216515598143193171 kbdtime=224559375 tick=224559375 late_ms=0 took=8 result=0
+1797612978238719 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=418709971 tick=224559375 msgtime=224559375 took=5 raw vk=37 flags=2 msg=256 extra=83
+1797612978239772 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=189072867 tick=224559375 msgtime=224559375 took=3 raw vk=37 flags=3 msg=257 extra=83
+1797612978255046 HOOK wp=0x100 vk=38 flags=17 extra=6216374860654837844 kbdtime=224559390 tick=224559390 late_ms=0 took=15 result=0
+1797612978255226 HOOK wp=0x101 vk=38 flags=145 extra=6216515598143193172 kbdtime=224559390 tick=224559390 late_ms=0 took=19 result=0
+1797612978255259 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=189269475 tick=224559390 msgtime=224559390 took=6 raw vk=38 flags=2 msg=256 extra=84
+1797612978255348 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=207291925 tick=224559390 msgtime=224559390 took=4 raw vk=38 flags=3 msg=257 extra=84
+1797612978271367 HOOK wp=0x100 vk=36 flags=17 extra=6216374860654837845 kbdtime=224559406 tick=224559406 late_ms=0 took=23 result=0
+1797612978271558 HOOK wp=0x101 vk=36 flags=145 extra=6216515598143193173 kbdtime=224559406 tick=224559406 late_ms=0 took=29 result=0
+1797612978271612 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=419168723 tick=224559406 msgtime=224559406 took=6 raw vk=36 flags=2 msg=256 extra=85
+1797612978271698 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=158925357 tick=224559406 msgtime=224559406 took=3 raw vk=36 flags=3 msg=257 extra=85
+1797612978286590 HOOK wp=0x100 vk=39 flags=17 extra=6216374860654837846 kbdtime=224559421 tick=224559421 late_ms=0 took=13 result=0
+1797612978286759 HOOK wp=0x101 vk=39 flags=145 extra=6216515598143193174 kbdtime=224559421 tick=224559421 late_ms=0 took=27 result=0
+1797612978286803 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=207685141 tick=224559421 msgtime=224559421 took=5 raw vk=39 flags=2 msg=256 extra=86
+1797612978286895 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=246154655 tick=224559421 msgtime=224559421 took=3 raw vk=39 flags=3 msg=257 extra=86
+1797612978304037 HOOK wp=0x100 vk=35 flags=17 extra=6216374860654837847 kbdtime=224559437 tick=224559437 late_ms=0 took=24 result=0
+1797612978304206 HOOK wp=0x101 vk=35 flags=145 extra=6216515598143193175 kbdtime=224559437 tick=224559437 late_ms=0 took=41 result=0
+1797612978304279 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=419627475 tick=224559437 msgtime=224559437 took=10 raw vk=35 flags=2 msg=256 extra=87
+1797612978304399 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=166069495 tick=224559453 msgtime=224559437 took=6 raw vk=35 flags=3 msg=257 extra=87
+1797612978321083 HOOK wp=0x100 vk=40 flags=17 extra=6216374860654837848 kbdtime=224559468 tick=224559468 late_ms=0 took=18 result=0
+1797612978321230 HOOK wp=0x101 vk=40 flags=145 extra=6216515598143193176 kbdtime=224559468 tick=224559468 late_ms=0 took=31 result=0
+1797612978321280 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=208078357 tick=224559468 msgtime=224559468 took=5 raw vk=40 flags=2 msg=256 extra=88
+1797612978321386 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=190055907 tick=224559468 msgtime=224559468 took=3 raw vk=40 flags=3 msg=257 extra=88
+1797612978338905 HOOK wp=0x100 vk=40 flags=17 extra=6216374860654837849 kbdtime=224559484 tick=224559484 late_ms=0 took=20 result=0
+1797612978339234 HOOK wp=0x101 vk=40 flags=145 extra=6216515598143193177 kbdtime=224559484 tick=224559484 late_ms=0 took=22 result=0
+1797612978339276 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=159777325 tick=224559484 msgtime=224559484 took=5 raw vk=40 flags=2 msg=256 extra=89
+1797612978339594 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=246810015 tick=224559484 msgtime=224559484 took=3 raw vk=40 flags=3 msg=257 extra=89
+1797612978356809 HOOK wp=0x100 vk=40 flags=17 extra=6216374860654837850 kbdtime=224559500 tick=224559500 late_ms=0 took=28 result=0
+1797612978356969 HOOK wp=0x101 vk=40 flags=145 extra=6216515598143193178 kbdtime=224559500 tick=224559500 late_ms=0 took=40 result=0
+1797612978357024 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=265159995 tick=224559500 msgtime=224559500 took=6 raw vk=40 flags=2 msg=256 extra=90
+1797612978357151 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=166593783 tick=224559500 msgtime=224559500 took=4 raw vk=40 flags=3 msg=257 extra=90
+1797612978372977 HOOK wp=0x100 vk=35 flags=17 extra=6216374860654837851 kbdtime=224559515 tick=224559515 late_ms=0 took=18 result=0
+1797612978373119 HOOK wp=0x101 vk=35 flags=145 extra=6216515598143193179 kbdtime=224559515 tick=224559515 late_ms=0 took=38 result=0
+1797612978373168 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=160236077 tick=224559515 msgtime=224559515 took=5 raw vk=35 flags=2 msg=256 extra=91
+1797612978373259 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=78776057 tick=224559515 msgtime=224559515 took=3 raw vk=35 flags=3 msg=257 extra=91
+1797612978387768 HOOK wp=0x100 vk=39 flags=17 extra=6216374860654837852 kbdtime=224559531 tick=224559531 late_ms=0 took=19 result=0
+1797612978387921 HOOK wp=0x101 vk=39 flags=145 extra=6216515598143193180 kbdtime=224559531 tick=224559531 late_ms=0 took=31 result=0
+1797612978387980 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=265684283 tick=224559531 msgtime=224559531 took=4 raw vk=39 flags=2 msg=256 extra=92
+1797612978388102 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=271582731 tick=224559531 msgtime=224559531 took=4 raw vk=39 flags=3 msg=257 extra=92
+1797612978403482 HOOK wp=0x100 vk=36 flags=17 extra=6216374860654837853 kbdtime=224559546 tick=224559546 late_ms=0 took=20 result=0
+1797612978403630 HOOK wp=0x101 vk=36 flags=145 extra=6216515598143193181 kbdtime=224559546 tick=224559546 late_ms=0 took=27 result=0
+1797612978403683 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=160694829 tick=224559546 msgtime=224559546 took=4 raw vk=36 flags=2 msg=256 extra=93
+1797612978403744 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=147523033 tick=224559546 msgtime=224559546 took=3 raw vk=36 flags=3 msg=257 extra=93
+1797612978420713 HOOK wp=0x100 vk=38 flags=17 extra=6216374860654837854 kbdtime=224559562 tick=224559562 late_ms=0 took=19 result=0
+1797612978420882 HOOK wp=0x101 vk=38 flags=145 extra=6216515598143193182 kbdtime=224559562 tick=224559562 late_ms=0 took=40 result=0
+1797612978420934 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=266143035 tick=224559562 msgtime=224559562 took=5 raw vk=38 flags=2 msg=256 extra=94
+1797612978421028 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=230950547 tick=224559562 msgtime=224559562 took=3 raw vk=38 flags=3 msg=257 extra=94
+1797612978437639 HOOK wp=0x100 vk=37 flags=17 extra=6216374860654837855 kbdtime=224559578 tick=224559578 late_ms=0 took=22 result=0
+1797612978437811 HOOK wp=0x101 vk=37 flags=145 extra=6216515598143193183 kbdtime=224559578 tick=224559578 late_ms=0 took=40 result=0
+1797612978437890 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=167445751 tick=224559578 msgtime=224559578 took=6 raw vk=37 flags=2 msg=256 extra=95
+1797612978437999 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=209520149 tick=224559578 msgtime=224559578 took=2 raw vk=37 flags=3 msg=257 extra=95
+1797612978455840 HOOK wp=0x100 vk=162 flags=16 extra=6216374860654837856 kbdtime=224559593 tick=224559593 late_ms=0 took=25 result=0
+1797612978456008 HOOK wp=0x100 vk=36 flags=17 extra=6216374860654837856 kbdtime=224559593 tick=224559593 late_ms=0 took=77 result=0
+1797612978456107 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=266601787 tick=224559593 msgtime=224559593 took=6 raw vk=17 flags=0 msg=256 extra=96
+1797612978456240 HOOK wp=0x101 vk=36 flags=145 extra=6216374860654837856 kbdtime=224559593 tick=224559593 late_ms=0 took=53 result=0
+1797612978456306 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=272369163 tick=224559593 msgtime=224559593 took=3 raw vk=36 flags=2 msg=256 extra=96
+1797612978456440 HOOK wp=0x101 vk=162 flags=144 extra=6216515598143193184 kbdtime=224559593 tick=224559593 late_ms=0 took=7 result=0
+1797612978456472 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=266667323 tick=224559593 msgtime=224559593 took=3 raw vk=36 flags=3 msg=257 extra=96
+1797612978456588 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=272434699 tick=224559593 msgtime=224559593 took=5 raw vk=17 flags=1 msg=257 extra=96
+1797612978475116 HOOK wp=0x100 vk=37 flags=17 extra=6216374860654837857 kbdtime=224559609 tick=224559609 late_ms=0 took=20 result=0
+1797612978475280 HOOK wp=0x101 vk=37 flags=145 extra=6216515598143193185 kbdtime=224559609 tick=224559609 late_ms=0 took=33 result=0
+1797612978475372 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=209913365 tick=224559625 msgtime=224559609 took=6 raw vk=37 flags=2 msg=256 extra=97
+1797612978475487 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=192480739 tick=224559625 msgtime=224559609 took=3 raw vk=37 flags=3 msg=257 extra=97
+1797612978491071 HOOK wp=0x100 vk=38 flags=17 extra=6216374860654837858 kbdtime=224559625 tick=224559625 late_ms=0 took=21 result=0
+1797612978491224 HOOK wp=0x101 vk=38 flags=145 extra=6216515598143193186 kbdtime=224559625 tick=224559625 late_ms=0 took=36 result=0
+1797612978491282 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=272827915 tick=224559625 msgtime=224559625 took=5 raw vk=38 flags=2 msg=256 extra=98
+1797612978491376 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=161743405 tick=224559625 msgtime=224559625 took=1 raw vk=38 flags=3 msg=257 extra=98
+1797612978507412 HOOK wp=0x100 vk=36 flags=17 extra=6216374860654837859 kbdtime=224559656 tick=224559656 late_ms=0 took=21 result=0
+1797612978507565 HOOK wp=0x101 vk=36 flags=145 extra=6216515598143193187 kbdtime=224559656 tick=224559656 late_ms=0 took=41 result=0
+1797612978507621 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=210372117 tick=224559656 msgtime=224559656 took=5 raw vk=36 flags=2 msg=256 extra=99
+1797612978507714 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=168297719 tick=224559656 msgtime=224559656 took=3 raw vk=36 flags=3 msg=257 extra=99
+1797612978522312 HOOK wp=0x100 vk=39 flags=17 extra=6216374860654837860 kbdtime=224559656 tick=224559656 late_ms=0 took=21 result=0
+1797612978522474 HOOK wp=0x101 vk=39 flags=145 extra=6216515598143193188 kbdtime=224559656 tick=224559656 late_ms=0 took=32 result=0
+1797612978522536 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=296812929 tick=224559656 msgtime=224559656 took=5 raw vk=39 flags=2 msg=256 extra=100
+1797612978522658 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=244843989 tick=224559656 msgtime=224559656 took=3 raw vk=39 flags=3 msg=257 extra=100
+1797612978539484 HOOK wp=0x100 vk=35 flags=17 extra=6216374860654837861 kbdtime=224559687 tick=224559687 late_ms=0 took=22 result=0
+1797612978539644 HOOK wp=0x101 vk=35 flags=145 extra=6216515598143193189 kbdtime=224559687 tick=224559687 late_ms=0 took=32 result=0
+1797612978539710 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=193201635 tick=224559687 msgtime=224559687 took=7 raw vk=35 flags=2 msg=256 extra=101
+1797612978539813 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=148833753 tick=224559687 msgtime=224559687 took=4 raw vk=35 flags=3 msg=257 extra=101
+1797612978557346 HOOK wp=0x100 vk=40 flags=17 extra=6216374860654837862 kbdtime=224559703 tick=224559703 late_ms=0 took=21 result=0
+1797612978557520 HOOK wp=0x101 vk=40 flags=145 extra=6216515598143193190 kbdtime=224559703 tick=224559703 late_ms=0 took=29 result=0
+1797612978557573 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=297271681 tick=224559703 msgtime=224559703 took=5 raw vk=40 flags=2 msg=256 extra=102
+1797612978557659 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=273614347 tick=224559703 msgtime=224559703 took=3 raw vk=40 flags=3 msg=257 extra=102
+1797612978576696 HOOK wp=0x100 vk=40 flags=17 extra=6216374860654837863 kbdtime=224559718 tick=224559718 late_ms=0 took=19 result=0
+1797612978576867 HOOK wp=0x101 vk=40 flags=145 extra=6216515598143193191 kbdtime=224559718 tick=224559718 late_ms=0 took=36 result=0
+1797612978576931 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=149226969 tick=224559718 msgtime=224559718 took=4 raw vk=40 flags=2 msg=256 extra=103
+1797612978577024 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=292094203 tick=224559718 msgtime=224559718 took=4 raw vk=40 flags=3 msg=257 extra=103
+1797612978595042 HOOK wp=0x100 vk=40 flags=17 extra=6216374860654837864 kbdtime=224559734 tick=224559734 late_ms=0 took=19 result=0
+1797612978595192 HOOK wp=0x101 vk=40 flags=145 extra=6216515598143193192 kbdtime=224559734 tick=224559734 late_ms=0 took=38 result=0
+1797612978595248 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=297730433 tick=224559734 msgtime=224559734 took=5 raw vk=40 flags=2 msg=256 extra=104
+1797612978595349 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=211486229 tick=224559734 msgtime=224559734 took=3 raw vk=40 flags=3 msg=257 extra=104
+1797612978610627 HOOK wp=0x100 vk=35 flags=17 extra=6216374860654837865 kbdtime=224559750 tick=224559750 late_ms=0 took=22 result=0
+1797612978610778 HOOK wp=0x101 vk=35 flags=145 extra=6216515598143193193 kbdtime=224559750 tick=224559750 late_ms=0 took=29 result=0
+1797612978610831 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=292421883 tick=224559750 msgtime=224559750 took=5 raw vk=35 flags=2 msg=256 extra=105
+1797612978610947 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=193988067 tick=224559750 msgtime=224559750 took=3 raw vk=35 flags=3 msg=257 extra=105
+1797612978625465 HOOK wp=0x100 vk=39 flags=17 extra=6216374860654837866 kbdtime=224559765 tick=224559765 late_ms=0 took=18 result=0
+1797612978625611 HOOK wp=0x101 vk=39 flags=145 extra=6216515598143193194 kbdtime=224559765 tick=224559765 late_ms=0 took=30 result=0
+1797612978625667 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=298189185 tick=224559765 msgtime=224559765 took=5 raw vk=39 flags=2 msg=256 extra=106
+1797612978625773 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=274335243 tick=224559765 msgtime=224559765 took=4 raw vk=39 flags=3 msg=257 extra=106
+1797612978640098 HOOK wp=0x100 vk=36 flags=17 extra=6216374860654837867 kbdtime=224559781 tick=224559781 late_ms=0 took=19 result=0
+1797612978640242 HOOK wp=0x101 vk=36 flags=145 extra=6216515598143193195 kbdtime=224559781 tick=224559781 late_ms=0 took=27 result=0
+1797612978640297 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=292946171 tick=224559781 msgtime=224559781 took=4 raw vk=36 flags=2 msg=256 extra=107
+1797612978640414 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=169870583 tick=224559781 msgtime=224559781 took=3 raw vk=36 flags=3 msg=257 extra=107
+1797612978656996 HOOK wp=0x100 vk=38 flags=17 extra=6216374860654837868 kbdtime=224559796 tick=224559796 late_ms=0 took=21 result=0
+1797612978657144 HOOK wp=0x101 vk=38 flags=145 extra=6216515598143193196 kbdtime=224559796 tick=224559796 late_ms=0 took=30 result=0
+1797612978657197 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=298647937 tick=224559796 msgtime=224559796 took=5 raw vk=38 flags=2 msg=256 extra=108
+1797612978657270 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=268830011 tick=224559796 msgtime=224559796 took=4 raw vk=38 flags=3 msg=257 extra=108
+1797612978673355 HOOK wp=0x100 vk=37 flags=17 extra=6216374860654837869 kbdtime=224559812 tick=224559812 late_ms=0 took=19 result=0
+1797612978673503 HOOK wp=0x101 vk=37 flags=145 extra=6216515598143193197 kbdtime=224559812 tick=224559812 late_ms=0 took=31 result=0
+1797612978673556 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=269026619 tick=224559812 msgtime=224559812 took=5 raw vk=37 flags=2 msg=256 extra=109
+1797612978673650 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=247006677 tick=224559812 msgtime=224559812 took=3 raw vk=37 flags=3 msg=257 extra=109
+1797612978690065 HOOK wp=0x100 vk=162 flags=16 extra=6216374860654837870 kbdtime=224559828 tick=224559828 late_ms=0 took=20 result=0
+1797612978690252 HOOK wp=0x100 vk=36 flags=17 extra=6216374860654837870 kbdtime=224559828 tick=224559828 late_ms=0 took=44 result=0
+1797612978690304 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=299106689 tick=224559828 msgtime=224559828 took=5 raw vk=17 flags=0 msg=256 extra=110
+1797612978690398 HOOK wp=0x101 vk=36 flags=145 extra=6216374860654837870 kbdtime=224559828 tick=224559828 late_ms=0 took=28 result=0
+1797612978690450 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=150603225 tick=224559828 msgtime=224559828 took=3 raw vk=36 flags=2 msg=256 extra=110
+1797612978690562 HOOK wp=0x101 vk=162 flags=144 extra=6216515598143193198 kbdtime=224559828 tick=224559828 late_ms=0 took=6 result=0
+1797612978690590 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=299172225 tick=224559828 msgtime=224559828 took=2 raw vk=36 flags=3 msg=257 extra=110
+1797612978690696 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=150668761 tick=224559828 msgtime=224559828 took=4 raw vk=17 flags=1 msg=257 extra=110
+1797612978707524 HOOK wp=0x100 vk=46 flags=17 extra=6216374860654837871 kbdtime=224559843 tick=224559843 late_ms=0 took=19 result=0
+1797612978707696 HOOK wp=0x101 vk=46 flags=145 extra=6216515598143193199 kbdtime=224559843 tick=224559843 late_ms=0 took=41 result=0
+1797612978707756 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=247465429 tick=224559843 msgtime=224559843 took=5 raw vk=46 flags=2 msg=256 extra=111
+1797612978707815 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=233506451 tick=224559843 msgtime=224559843 took=1 raw vk=46 flags=3 msg=257 extra=111
+1797612978742226 HOOK wp=0x100 vk=46 flags=17 extra=6216374860654837872 kbdtime=224559890 tick=224559890 late_ms=0 took=23 result=0
+1797612978742398 HOOK wp=0x101 vk=46 flags=145 extra=6216515598143193200 kbdtime=224559890 tick=224559890 late_ms=0 took=41 result=0
+1797612978742452 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=299696513 tick=224559890 msgtime=224559890 took=4 raw vk=46 flags=2 msg=256 extra=112
+1797612978742560 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=195167715 tick=224559890 msgtime=224559890 took=4 raw vk=46 flags=3 msg=257 extra=112
+1797612978763671 HOOK wp=0x100 vk=46 flags=17 extra=6216374860654837873 kbdtime=224559906 tick=224559906 late_ms=0 took=24 result=0
+1797612978763818 HOOK wp=0x101 vk=46 flags=145 extra=6216515598143193201 kbdtime=224559906 tick=224559906 late_ms=0 took=27 result=0
+1797612978763856 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=294125819 tick=224559906 msgtime=224559906 took=5 raw vk=46 flags=2 msg=256 extra=113
+1797612978763953 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=151193049 tick=224559906 msgtime=224559906 took=3 raw vk=46 flags=3 msg=257 extra=113
+1797612978788852 HOOK wp=0x100 vk=8 flags=16 extra=6216374860654837874 kbdtime=224559937 tick=224559937 late_ms=0 took=28 result=0
+1797612978789021 HOOK wp=0x101 vk=8 flags=144 extra=6216515598143193202 kbdtime=224559937 tick=224559937 late_ms=0 took=39 result=0
+1797612978789096 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=234161811 tick=224559937 msgtime=224559937 took=21 raw vk=8 flags=0 msg=256 extra=114
+1797612978789221 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=171181303 tick=224559937 msgtime=224559937 took=4 raw vk=8 flags=1 msg=257 extra=114
+1797612978804636 HOOK wp=0x100 vk=8 flags=16 extra=6216374860654837875 kbdtime=224559953 tick=224559953 late_ms=0 took=16 result=0
+1797612978804787 HOOK wp=0x101 vk=8 flags=144 extra=6216515598143193203 kbdtime=224559953 tick=224559953 late_ms=0 took=34 result=0
+1797612978804852 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=294519035 tick=224559953 msgtime=224559953 took=5 raw vk=8 flags=0 msg=256 extra=115
+1797612978804948 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=270140731 tick=224559953 msgtime=224559953 took=4 raw vk=8 flags=1 msg=257 extra=115
+1797612978821112 HOOK wp=0x100 vk=162 flags=16 extra=6216374860654837876 kbdtime=224559968 tick=224559968 late_ms=0 took=24 result=0
+1797612978821282 HOOK wp=0x100 vk=35 flags=17 extra=6216374860654837876 kbdtime=224559968 tick=224559968 late_ms=0 took=42 result=0
+1797612978821341 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=234620563 tick=224559968 msgtime=224559968 took=7 raw vk=17 flags=0 msg=256 extra=116
+1797612978821483 HOOK wp=0x101 vk=35 flags=145 extra=6216374860654837876 kbdtime=224559968 tick=224559968 late_ms=0 took=6 result=0
+1797612978821499 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=81790713 tick=224559968 msgtime=224559968 took=2 raw vk=35 flags=2 msg=256 extra=116
+1797612978821632 HOOK wp=0x101 vk=162 flags=144 extra=6216515598143193204 kbdtime=224559968 tick=224559968 late_ms=0 took=6 result=0
+1797612978821645 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=234686099 tick=224559968 msgtime=224559968 took=1 raw vk=35 flags=3 msg=257 extra=116
+1797612978821754 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=81856249 tick=224559968 msgtime=224559968 took=3 raw vk=17 flags=1 msg=257 extra=116
+1797612978842178 HOOK wp=0x100 vk=46 flags=17 extra=6216374860654837877 kbdtime=224559984 tick=224559984 late_ms=0 took=21 result=0
+1797612978842340 HOOK wp=0x101 vk=46 flags=145 extra=6216515598143193205 kbdtime=224559984 tick=224559984 late_ms=0 took=37 result=0
+1797612978842413 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=248514005 tick=224559984 msgtime=224559984 took=5 raw vk=46 flags=2 msg=256 extra=117
+1797612978842514 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=294977787 tick=224559984 msgtime=224559984 took=3 raw vk=46 flags=3 msg=257 extra=117
+1797612978857909 HOOK wp=0x100 vk=46 flags=17 extra=6216374860654837878 kbdtime=224560000 tick=224560000 late_ms=0 took=27 result=0
+1797612978858063 HOOK wp=0x101 vk=46 flags=145 extra=6216515598143193206 kbdtime=224560000 tick=224560000 late_ms=0 took=39 result=0
+1797612978858138 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=151717337 tick=224560000 msgtime=224560000 took=6 raw vk=46 flags=2 msg=256 extra=118
+1797612978858237 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=235275923 tick=224560000 msgtime=224560000 took=2 raw vk=46 flags=3 msg=257 extra=118
+1797612978873628 HOOK wp=0x100 vk=8 flags=16 extra=6216374860654837879 kbdtime=224560015 tick=224560015 late_ms=0 took=20 result=0
+1797612978873785 HOOK wp=0x101 vk=8 flags=144 extra=6216515598143193207 kbdtime=224560015 tick=224560015 late_ms=0 took=32 result=0
+1797612978873849 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=183043779 tick=224560015 msgtime=224560015 took=6 raw vk=8 flags=0 msg=256 extra=119
+1797612978873965 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=295371003 tick=224560015 msgtime=224560015 took=3 raw vk=8 flags=1 msg=257 extra=119
+1797612978892924 HOOK wp=0x100 vk=8 flags=16 extra=6216374860654837880 kbdtime=224560031 tick=224560031 late_ms=0 took=23 result=0
+1797612978893095 HOOK wp=0x101 vk=8 flags=144 extra=6216515598143193208 kbdtime=224560031 tick=224560031 late_ms=0 took=34 result=0
+1797612978893159 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=152176089 tick=224560031 msgtime=224560031 took=5 raw vk=8 flags=0 msg=256 extra=120
+1797612978893272 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=82773753 tick=224560031 msgtime=224560031 took=3 raw vk=8 flags=1 msg=257 extra=120
+1797612978915189 HOOK wp=0x100 vk=8 flags=16 extra=6216374860654837881 kbdtime=224560062 tick=224560062 late_ms=0 took=26 result=0
+1797612978915387 HOOK wp=0x101 vk=8 flags=144 extra=6216515598143193209 kbdtime=224560062 tick=224560062 late_ms=0 took=45 result=0
+1797612978915464 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=163840557 tick=224560062 msgtime=224560062 took=5 raw vk=8 flags=0 msg=256 extra=121
+1797612978915575 msg 0xff hwnd=0x41a00aa class=Static wp=1 lp=258868497 tick=224560062 msgtime=224560062 took=4 raw vk=8 flags=1 msg=257 extra=121
+1797612979949435 pump ended

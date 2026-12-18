@@ -1,0 +1,34 @@
+﻿
+running 29 tests
+test a_log_made_just_after_the_launch_is_followed ... ok
+test a_core_plays_the_start_sound_first_and_the_exit_sound_last ... ok
+test a_killed_core_is_restarted ... ok
+test a_launch_replaces_a_verbatim_stuck_as_it_starts ... ok
+test a_crash_is_restarted_and_dumped ... ok
+test a_gui_loop_that_ends_unasked_restarts_core_with_its_line ... ok
+test a_launch_that_never_asks_does_not_hold_the_instance ... ok
+test a_panic_on_cores_thread_is_restarted_and_dumped ... ok
+test a_quit_ends_core_and_its_gui ... ok
+test logs::a_launch_refused_by_the_running_verbatim_shows_why ... ok
+test a_launch_replaces_a_running_verbatim ... ok
+test a_replaced_core_plays_no_exit_sound ... ok
+test logs::a_launch_that_fails_prunes_no_older_launch ... ok
+test a_restarted_core_plays_the_start_sound_again ... ok
+test logs::a_launch_with_no_folder_logs_to_its_own_standard_error ... ok
+test logs::a_refused_launch_says_why_on_its_own_standard_error ... ok
+test logs::a_launch_s_folder_holds_every_log ... ok
+test logs::a_panic_of_the_guardian_is_a_line_the_harness_judges ... ok
+test a_squatter_on_the_instance_pipe_is_ended ... ok
+test logs::a_launch_the_running_verbatim_declines_shows_why ... ok
+test logs::a_malformed_filter_is_warned_of ... ok
+test logs::the_end_of_the_session_writes_the_guardian_s_last_lines ... ok
+test of_two_launches_at_once_one_is_left ... ok
+test a_fast_fail_as_core_exits_stops_verbatim ... ok
+test a_crash_as_core_exits_stops_verbatim ... ok
+test a_replacing_launch_that_dies_leaves_verbatim_running ... ok
+test a_hung_core_is_judged_ended_and_dumped ... ok
+test a_panic_on_another_thread_is_restarted_and_dumped ... ok
+test a_fast_fail_is_restarted ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.85s
+
