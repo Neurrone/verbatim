@@ -17,14 +17,14 @@ shares, such as a VM's private virtual switch, an accepted risk (`books/dev/src/
 Public API:
 
 - `protocol` — the agent's own wire vocabulary, versioned separately from
-  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 45) and framed
+  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 46) and framed
   with the same newline-JSON helpers the control plane uses
   (`verbatim_control::protocol::write_message`/`read_message`). Its pids
   are raw OS process ids naming a process a test is driving, not
   `verbatim_model::Pid`, which names an application Verbatim observes.
   `Hello` must come first and is refused on any version mismatch. The
   requests, by what they are for:
-  - Processes: `LaunchProcess` (see below), `WriteStdin` (text written
+  - Processes: `LaunchProcess` and `LaunchVerbatim` (see below), `WriteStdin` (text written
     to the standard input of a child launched with `stdin_piped`, such as
     the `q` that stops a recording's ffmpeg cleanly), `KillProcess` (a
     launched child with everything in its job), `EndLaunched` (every process the
@@ -216,7 +216,10 @@ Public API:
     that identifier, read without focusing it, for a control whose name
     differs between machines), `KeyToggled` (whether a lock key
     is on), `ScreenReaderFlag` (Windows' screen reader flag,
-    `SPI_GETSCREENREADER`), `LocalClock` (the local time without seconds
+    `SPI_GETSCREENREADER`), `NvdaRunning` (whether NVDA runs in the agent's
+    session, found as NVDA finds a running copy of itself, by its window of
+    class `wxWindowClassNR` titled `NVDA`; the harness refuses a run of
+    Verbatim beside it, and an NVDA recording run's preflight asks it too), `LocalClock` (the local time without seconds
     and the date in the long format, in the user's locale formats, as
     Verbatim formats them; a read due within the given time of the next
     minute first waits for the minute to turn on a waitable timer set for
@@ -320,13 +323,25 @@ Public API:
   used because its GDI blit of the screen waits while the compositor
   renders, seconds at a time on a machine without 3D graphics while the
   console host draws a flood.
-  `ignore_foreign_terminals`, set for a launch of Verbatim, names to the child, in `VERBATIM_IGNORE_PIDS`, every
+  `LaunchVerbatim`, the launch of Verbatim, names to the child, in `VERBATIM_IGNORE_PIDS`, every
   `WindowsTerminal.exe` process outside the agent's jobs and the
   `OpenConsole.exe` processes they host
   (`process::foreign_terminal_processes`, each opened and checked to run
   the image it was listed with), holds them open with the launch's entry
   so their pids name no other process meanwhile, and answers their pids in
-  `Launched`'s `ignored`. A
+  `Launched`'s `ignored`. On a connection's first `LaunchVerbatim`, before
+  Verbatim starts, the connection holds a UI Automation element of each
+  window its scenario has opened, the shown top-level windows not in its
+  recorded baseline, each looked up by handle on a `CUIAutomation8` client
+  of its own (`server/holds.rs`), and keeps them until it ends, so the
+  agent's later UI Automation requests into those applications are not
+  new connections, which wait about 3 seconds while Verbatim's outpost has
+  a remote operation queued there (`books/dev/src/reference/uia-bugs.md`, "A new connection fails while another process's
+  remote operation is queued"). A later `LaunchVerbatim` on the connection
+  takes none, since Verbatim runs then and a new lookup would meet that
+  fault. A connection with no baseline, or a window still open that
+  cannot be held, fails the launch; a window that closed first is skipped.
+  A
   launch without a `console_title` is started with `CREATE_NO_WINDOW`: a
   console program, such as Verbatim or ffmpeg, gets a
   console with no window (and a windowless console host process in its

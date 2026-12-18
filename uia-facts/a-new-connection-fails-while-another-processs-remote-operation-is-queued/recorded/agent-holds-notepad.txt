@@ -1,0 +1,297 @@
+# The end-to-end agent's UI Automation requests beside Verbatim, with and without its holds, 2026-12-18.
+# Build: f2856d3ce (the holds), and the same with the hold skipped for the off set. NVDA not running.
+# Lines from the agent's log: each hold, each held window, and each UI Automation request with its time; 'slow' marks 2 s or more.
+
+## notepad_caret, 20 runs, holds on
+2026-12-18T13:50:38.660773Z  INFO server::holds: held a window of the scenario window="0x256043e" title="verbatim-e2e-notepad_caret-mxt1pzc6.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:50:38.660927Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=2 held=1 elapsed_ms=73.6 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:50:45.579696Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=36.3 ok=true
+2026-12-18T13:50:45.604027Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=17.5 ok=true
+2026-12-18T13:50:45.629692Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=22.4 ok=true
+2026-12-18T13:50:45.650629Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.3 ok=true
+2026-12-18T13:50:54.207231Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=78.4 ok=true
+2026-12-18T13:50:56.528515Z  INFO server::holds: held a window of the scenario window="0xb405b4" title="verbatim-e2e-notepad_caret-mxt1qd8d.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:50:56.528602Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=5 held=1 elapsed_ms=10.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:51:01.645171Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=21.6 ok=true
+2026-12-18T13:51:01.664672Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.3 ok=true
+2026-12-18T13:51:01.688630Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=19.0 ok=true
+2026-12-18T13:51:01.708594Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.5 ok=true
+2026-12-18T13:51:10.177726Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=68.3 ok=true
+2026-12-18T13:51:12.224490Z  INFO server::holds: held a window of the scenario window="0x12105a2" title="verbatim-e2e-notepad_caret-mxt1qpda.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:51:12.224562Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=8 held=1 elapsed_ms=10.1 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:51:17.414219Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=24.5 ok=true
+2026-12-18T13:51:17.435373Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.5 ok=true
+2026-12-18T13:51:17.455060Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.6 ok=true
+2026-12-18T13:51:17.475719Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=17.3 ok=true
+2026-12-18T13:51:25.941150Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=64.4 ok=true
+2026-12-18T13:51:27.957042Z  INFO server::holds: held a window of the scenario window="0x19c0630" title="verbatim-e2e-notepad_caret-mxt1r1hz.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:51:27.957104Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=11 held=1 elapsed_ms=10.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:51:33.198731Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=21.8 ok=true
+2026-12-18T13:51:33.219460Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=17.1 ok=true
+2026-12-18T13:51:33.238150Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.9 ok=true
+2026-12-18T13:51:33.256173Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.4 ok=true
+2026-12-18T13:51:41.729476Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=60.3 ok=true
+2026-12-18T13:51:43.713958Z  INFO server::holds: held a window of the scenario window="0x2990362" title="verbatim-e2e-notepad_caret-mxt1rdnt.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:51:43.714017Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=14 held=1 elapsed_ms=10.0 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:51:48.760902Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=28.2 ok=true
+2026-12-18T13:51:48.779978Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.8 ok=true
+2026-12-18T13:51:48.799421Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.7 ok=true
+2026-12-18T13:51:48.818714Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.7 ok=true
+2026-12-18T13:51:57.299951Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=65.8 ok=true
+2026-12-18T13:51:59.435295Z  INFO server::holds: held a window of the scenario window="0x1ff04c0" title="verbatim-e2e-notepad_caret-mxt1rppj.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:51:59.435349Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=17 held=1 elapsed_ms=4.4 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:52:04.466941Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=21.8 ok=true
+2026-12-18T13:52:04.487172Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.6 ok=true
+2026-12-18T13:52:04.507465Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.7 ok=true
+2026-12-18T13:52:04.528626Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.0 ok=true
+2026-12-18T13:52:12.965507Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=67.0 ok=true
+2026-12-18T13:52:14.950734Z  INFO server::holds: held a window of the scenario window="0x1bc0550" title="verbatim-e2e-notepad_caret-mxt1s1rf.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:52:14.950796Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=20 held=1 elapsed_ms=10.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:52:20.063947Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=30.8 ok=true
+2026-12-18T13:52:20.085129Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=12.2 ok=true
+2026-12-18T13:52:20.104420Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=13.1 ok=true
+2026-12-18T13:52:20.121363Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=13.5 ok=true
+2026-12-18T13:52:28.565390Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.1 ok=true
+2026-12-18T13:52:30.604013Z  INFO server::holds: held a window of the scenario window="0x2240294" title="verbatim-e2e-notepad_caret-mxt1sdvb.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:52:30.604084Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=23 held=1 elapsed_ms=7.1 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:52:35.588365Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=26.0 ok=true
+2026-12-18T13:52:35.608256Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.6 ok=true
+2026-12-18T13:52:35.627032Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.2 ok=true
+2026-12-18T13:52:35.648541Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.1 ok=true
+2026-12-18T13:52:44.130427Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=63.3 ok=true
+2026-12-18T13:52:50.497665Z  INFO server::holds: held a window of the scenario window="0x2cc017c" title="verbatim-e2e-notepad_caret-mxt1st6u.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:52:50.497735Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=26 held=1 elapsed_ms=10.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:52:55.615487Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=20.1 ok=true
+2026-12-18T13:52:55.645353Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=17.5 ok=true
+2026-12-18T13:52:55.665893Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.8 ok=true
+2026-12-18T13:52:55.686478Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=17.0 ok=true
+2026-12-18T13:53:04.182656Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=66.2 ok=true
+2026-12-18T13:53:06.224834Z  INFO server::holds: held a window of the scenario window="0x27503a8" title="verbatim-e2e-notepad_caret-mxt1t5az.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:53:06.224910Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=29 held=1 elapsed_ms=11.6 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:53:11.367695Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=21.9 ok=true
+2026-12-18T13:53:11.386886Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.9 ok=true
+2026-12-18T13:53:11.407613Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.7 ok=true
+2026-12-18T13:53:11.428231Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.3 ok=true
+2026-12-18T13:53:19.998294Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=61.9 ok=true
+2026-12-18T13:53:22.011998Z  INFO server::holds: held a window of the scenario window="0x23e0364" title="verbatim-e2e-notepad_caret-mxt1thjl.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:53:22.012056Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=32 held=1 elapsed_ms=8.4 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:53:27.072088Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=21.8 ok=true
+2026-12-18T13:53:27.094392Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.6 ok=true
+2026-12-18T13:53:27.113143Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.6 ok=true
+2026-12-18T13:53:27.132328Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.8 ok=true
+2026-12-18T13:53:35.583360Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=61.1 ok=true
+2026-12-18T13:53:37.565080Z  INFO server::holds: held a window of the scenario window="0x1680560" title="verbatim-e2e-notepad_caret-mxt1ttic.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:53:37.565142Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=35 held=1 elapsed_ms=11.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:53:42.553044Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=25.0 ok=true
+2026-12-18T13:53:42.572525Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.3 ok=true
+2026-12-18T13:53:42.590886Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.9 ok=true
+2026-12-18T13:53:42.612276Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.0 ok=true
+2026-12-18T13:53:51.115608Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=69.8 ok=true
+2026-12-18T13:53:53.166551Z  INFO server::holds: held a window of the scenario window="0x14d0684" title="verbatim-e2e-notepad_caret-mxt1u5jt.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:53:53.166610Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=38 held=1 elapsed_ms=10.7 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:53:58.351668Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=26.1 ok=true
+2026-12-18T13:53:58.371908Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.0 ok=true
+2026-12-18T13:53:58.390519Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.9 ok=true
+2026-12-18T13:53:58.412740Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.8 ok=true
+2026-12-18T13:54:06.907429Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=64.2 ok=true
+2026-12-18T13:54:08.900190Z  INFO server::holds: held a window of the scenario window="0x15e0690" title="verbatim-e2e-notepad_caret-mxt1uhpm.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:54:08.900244Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=41 held=1 elapsed_ms=6.5 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:54:13.851708Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=20.5 ok=true
+2026-12-18T13:54:13.871941Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.2 ok=true
+2026-12-18T13:54:13.895473Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.0 ok=true
+2026-12-18T13:54:13.914846Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.8 ok=true
+2026-12-18T13:54:22.516577Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=56.2 ok=true
+2026-12-18T13:54:24.518714Z  INFO server::holds: held a window of the scenario window="0x212037e" title="verbatim-e2e-notepad_caret-mxt1utpv.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:54:24.518776Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=44 held=1 elapsed_ms=11.0 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:54:30.213701Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=22.2 ok=true
+2026-12-18T13:54:30.235015Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=13.6 ok=true
+2026-12-18T13:54:30.254191Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=13.9 ok=true
+2026-12-18T13:54:30.275576Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.5 ok=true
+2026-12-18T13:54:38.784889Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=42.3 ok=true
+2026-12-18T13:54:40.900477Z  INFO server::holds: held a window of the scenario window="0x1240090" title="verbatim-e2e-notepad_caret-mxt1v6di.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:54:40.900538Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=47 held=1 elapsed_ms=10.4 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:54:45.897702Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=24.1 ok=true
+2026-12-18T13:54:45.918176Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.6 ok=true
+2026-12-18T13:54:45.936983Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.3 ok=true
+2026-12-18T13:54:45.957151Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.6 ok=true
+2026-12-18T13:54:54.409714Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=65.2 ok=true
+2026-12-18T13:54:56.510863Z  INFO server::holds: held a window of the scenario window="0x2d6017c" title="verbatim-e2e-notepad_caret-mxt1vif3.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:54:56.510922Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=50 held=1 elapsed_ms=10.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:55:01.451292Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=22.0 ok=true
+2026-12-18T13:55:01.469417Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.4 ok=true
+2026-12-18T13:55:01.490109Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=17.0 ok=true
+2026-12-18T13:55:01.507631Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.9 ok=true
+2026-12-18T13:55:10.018765Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=57.6 ok=true
+2026-12-18T13:55:11.943822Z  INFO server::holds: held a window of the scenario window="0x47703f4" title="verbatim-e2e-notepad_caret-mxt1vubt.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:55:11.943901Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=53 held=1 elapsed_ms=13.3 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:55:16.866848Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=21.7 ok=true
+2026-12-18T13:55:16.885616Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.8 ok=true
+2026-12-18T13:55:16.908246Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.8 ok=true
+2026-12-18T13:55:16.925643Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.0 ok=true
+2026-12-18T13:55:25.378927Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=63.2 ok=true
+2026-12-18T13:55:27.375597Z  INFO server::holds: held a window of the scenario window="0x7d03e0" title="verbatim-e2e-notepad_caret-mxt1w68g.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:55:27.375662Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=56 held=1 elapsed_ms=10.0 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:55:32.782110Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=23.6 ok=true
+2026-12-18T13:55:32.803895Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.3 ok=true
+2026-12-18T13:55:32.827135Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=19.6 ok=true
+2026-12-18T13:55:32.847619Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=14.6 ok=true
+2026-12-18T13:55:41.374170Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=43.3 ok=true
+2026-12-18T13:55:43.695279Z  INFO server::holds: held a window of the scenario window="0x24f04b6" title="verbatim-e2e-notepad_caret-mxt1wimy.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T13:55:43.695328Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=59 held=1 elapsed_ms=4.7 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T13:55:48.552671Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=21.4 ok=true
+2026-12-18T13:55:48.572610Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.0 ok=true
+2026-12-18T13:55:48.595171Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=18.9 ok=true
+2026-12-18T13:55:48.614760Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.9 ok=true
+2026-12-18T13:55:57.069930Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=59.2 ok=true
+
+## notepad_caret, 5 runs, hold skipped
+2026-12-18T13:58:17.937888Z  WARN server: holds skipped (temporary measurement build)
+2026-12-18T13:58:23.726953Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=34.1 ok=true
+2026-12-18T13:58:23.750564Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=19.1 ok=true
+2026-12-18T13:58:26.776635Z  WARN focus: a slow UI Automation request request="CaretOffset" elapsed_ms=3021.9 ok=true
+2026-12-18T13:58:26.797182Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=17.3 ok=true
+2026-12-18T13:58:35.262328Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=73.0 ok=true
+2026-12-18T13:58:37.523718Z  WARN server: holds skipped (temporary measurement build)
+2026-12-18T13:58:45.839890Z  WARN focus: a slow UI Automation request request="CaretOffset" elapsed_ms=3023.6 ok=true
+2026-12-18T13:58:45.861776Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.8 ok=true
+2026-12-18T13:58:45.885961Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=20.0 ok=true
+2026-12-18T13:58:45.906828Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.9 ok=true
+2026-12-18T13:58:54.293975Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=66.3 ok=true
+2026-12-18T13:58:56.420116Z  WARN server: holds skipped (temporary measurement build)
+2026-12-18T13:59:04.495524Z  WARN focus: a slow UI Automation request request="CaretOffset" elapsed_ms=3022.7 ok=true
+2026-12-18T13:59:04.515892Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=16.1 ok=true
+2026-12-18T13:59:04.534948Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.7 ok=true
+2026-12-18T13:59:04.554147Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.8 ok=true
+2026-12-18T13:59:12.955912Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=72.7 ok=true
+2026-12-18T13:59:15.173504Z  WARN server: holds skipped (temporary measurement build)
+2026-12-18T13:59:24.019338Z  WARN focus: a slow UI Automation request request="CaretOffset" elapsed_ms=3021.9 ok=true
+2026-12-18T13:59:24.037721Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=13.5 ok=true
+2026-12-18T13:59:24.056519Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.2 ok=true
+2026-12-18T13:59:24.074986Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.1 ok=true
+2026-12-18T13:59:32.517577Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.7 ok=true
+2026-12-18T13:59:34.620127Z  WARN server: holds skipped (temporary measurement build)
+2026-12-18T13:59:43.036385Z  WARN focus: a slow UI Automation request request="CaretOffset" elapsed_ms=3023.7 ok=true
+2026-12-18T13:59:46.061798Z  WARN focus: a slow UI Automation request request="CaretOffset" elapsed_ms=3022.2 ok=true
+2026-12-18T13:59:46.079621Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.0 ok=true
+2026-12-18T13:59:46.097551Z  INFO focus: a UI Automation request request="CaretOffset" elapsed_ms=15.3 ok=true
+2026-12-18T13:59:54.460213Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=57.7 ok=true
+
+## dialog_in_notepad, 20 runs, holds on
+2026-12-18T14:00:28.028690Z  INFO server::holds: held a window of the scenario window="0x183069a" title="verbatim-e2e-dialog_in_notepad-mxt22m7w.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:00:28.028827Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=2 held=1 elapsed_ms=16.4 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:00:33.724503Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=298.1 ok=true
+2026-12-18T14:00:37.090910Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=42.7 ok=true
+2026-12-18T14:00:38.567588Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=118.3 ok=true
+2026-12-18T14:00:50.148317Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=66.5 ok=true
+2026-12-18T14:00:53.115472Z  INFO server::holds: held a window of the scenario window="0x2e3017c" title="verbatim-e2e-dialog_in_notepad-mxt235kf.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:00:53.115556Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=5 held=1 elapsed_ms=10.5 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:00:58.731882Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=201.1 ok=true
+2026-12-18T14:01:02.115724Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=45.0 ok=true
+2026-12-18T14:01:03.573410Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=91.7 ok=true
+2026-12-18T14:01:15.103783Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=53.4 ok=true
+2026-12-18T14:01:17.889615Z  INFO server::holds: held a window of the scenario window="0x3380360" title="verbatim-e2e-dialog_in_notepad-mxt23opt.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:01:17.889676Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=8 held=1 elapsed_ms=11.1 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:01:23.493547Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=478.5 ok=true
+2026-12-18T14:01:26.658496Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=50.5 ok=true
+2026-12-18T14:01:28.111620Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=110.7 ok=true
+2026-12-18T14:01:39.392267Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=57.1 ok=true
+2026-12-18T14:01:42.134329Z  INFO server::holds: held a window of the scenario window="0x1ae04de" title="verbatim-e2e-dialog_in_notepad-mxt247es.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:01:42.134384Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=11 held=1 elapsed_ms=9.1 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:01:48.078364Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=502.5 ok=true
+2026-12-18T14:01:51.198753Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=43.3 ok=true
+2026-12-18T14:01:52.657792Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=106.5 ok=true
+2026-12-18T14:02:04.217187Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.3 ok=true
+2026-12-18T14:02:06.956679Z  INFO server::holds: held a window of the scenario window="0x1340090" title="verbatim-e2e-dialog_in_notepad-mxt24ql8.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:02:06.956738Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=14 held=1 elapsed_ms=10.9 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:02:12.821952Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=491.7 ok=true
+2026-12-18T14:02:15.953116Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=42.2 ok=true
+2026-12-18T14:02:17.412205Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=40.7 ok=true
+2026-12-18T14:02:28.744883Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=64.6 ok=true
+2026-12-18T14:02:31.517417Z  INFO server::holds: held a window of the scenario window="0x25c04b6" title="verbatim-e2e-dialog_in_notepad-mxt259jq.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:02:31.517476Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=17 held=1 elapsed_ms=5.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:02:37.495948Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=485.3 ok=true
+2026-12-18T14:02:48.202394Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=60.9 ok=true
+2026-12-18T14:02:50.547974Z  INFO server::holds: held a window of the scenario window="0xd805b4" title="verbatim-e2e-dialog_in_notepad-mxt25o77.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:02:50.548046Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=20 held=1 elapsed_ms=11.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:02:56.401992Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=465.7 ok=true
+2026-12-18T14:02:59.521501Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=51.4 ok=true
+2026-12-18T14:03:00.997392Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=115.7 ok=true
+2026-12-18T14:03:12.545480Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.0 ok=true
+2026-12-18T14:03:15.366288Z  INFO server::holds: held a window of the scenario window="0x11e05a8" title="verbatim-e2e-dialog_in_notepad-mxt267cd.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:03:15.366343Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=23 held=1 elapsed_ms=9.3 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:03:21.309872Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=485.9 ok=true
+2026-12-18T14:03:24.419538Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=42.9 ok=true
+2026-12-18T14:03:25.867285Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=93.7 ok=true
+2026-12-18T14:03:37.463097Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=57.8 ok=true
+2026-12-18T14:03:40.244887Z  INFO server::holds: held a window of the scenario window="0x1920566" title="verbatim-e2e-dialog_in_notepad-mxt26qju.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:03:40.244948Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=26 held=1 elapsed_ms=10.9 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:03:46.031514Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=478.4 ok=true
+2026-12-18T14:03:49.146874Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=48.8 ok=true
+2026-12-18T14:03:50.597575Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=102.7 ok=true
+2026-12-18T14:04:02.044661Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.7 ok=true
+2026-12-18T14:04:04.819408Z  INFO server::holds: held a window of the scenario window="0x3400360" title="verbatim-e2e-dialog_in_notepad-mxt279ht.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:04:04.819467Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=29 held=1 elapsed_ms=21.8 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:04:10.915510Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=490.4 ok=true
+2026-12-18T14:04:14.059189Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=47.9 ok=true
+2026-12-18T14:04:15.521357Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=114.7 ok=true
+2026-12-18T14:04:27.272619Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=64.4 ok=true
+2026-12-18T14:04:30.095881Z  INFO server::holds: held a window of the scenario window="0x11205f2" title="verbatim-e2e-dialog_in_notepad-mxt27t0n.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:04:30.095951Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=32 held=1 elapsed_ms=9.3 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:04:35.956209Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=480.5 ok=true
+2026-12-18T14:04:39.078114Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=48.0 ok=true
+2026-12-18T14:04:40.543229Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=107.5 ok=true
+2026-12-18T14:04:52.002625Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=70.6 ok=true
+2026-12-18T14:04:54.748530Z  INFO server::holds: held a window of the scenario window="0x4100244" title="verbatim-e2e-dialog_in_notepad-mxt28c1f.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:04:54.748586Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=35 held=1 elapsed_ms=11.1 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:05:00.455393Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=473.3 ok=true
+2026-12-18T14:05:03.578993Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=49.0 ok=true
+2026-12-18T14:05:05.040324Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=113.7 ok=true
+2026-12-18T14:05:16.392811Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=61.0 ok=true
+2026-12-18T14:05:19.199545Z  INFO server::holds: held a window of the scenario window="0x13e0090" title="verbatim-e2e-dialog_in_notepad-mxt28uwm.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:05:19.199600Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=38 held=1 elapsed_ms=9.9 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:05:24.611814Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=439.1 ok=true
+2026-12-18T14:05:27.764699Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=45.7 ok=true
+2026-12-18T14:05:29.230825Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=115.2 ok=true
+2026-12-18T14:05:40.408512Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=61.9 ok=true
+2026-12-18T14:05:43.086669Z  INFO server::holds: held a window of the scenario window="0x32003c4" title="verbatim-e2e-dialog_in_notepad-mxt29dc9.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:05:43.086739Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=41 held=1 elapsed_ms=11.1 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:05:48.790828Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=451.9 ok=true
+2026-12-18T14:05:51.950442Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=44.3 ok=true
+2026-12-18T14:05:53.409559Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=98.4 ok=true
+2026-12-18T14:06:04.810042Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=65.0 ok=true
+2026-12-18T14:06:07.537242Z  INFO server::holds: held a window of the scenario window="0x2270594" title="verbatim-e2e-dialog_in_notepad-mxt29w7h.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:06:07.537308Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=44 held=1 elapsed_ms=10.4 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:06:13.286177Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=270.7 ok=true
+2026-12-18T14:06:16.598201Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=33.3 ok=true
+2026-12-18T14:06:18.060803Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=92.1 ok=true
+2026-12-18T14:06:29.738620Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.5 ok=true
+2026-12-18T14:06:32.566777Z  INFO server::holds: held a window of the scenario window="0x12805a8" title="verbatim-e2e-dialog_in_notepad-mxt2afi1.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:06:32.566835Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=47 held=1 elapsed_ms=8.7 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:06:37.817397Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=278.4 ok=true
+2026-12-18T14:06:41.136750Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=47.5 ok=true
+2026-12-18T14:06:42.589158Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=90.5 ok=true
+2026-12-18T14:06:53.643496Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=61.2 ok=true
+2026-12-18T14:06:56.366795Z  INFO server::holds: held a window of the scenario window="0x19c0566" title="verbatim-e2e-dialog_in_notepad-mxt2axvz.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:06:56.366858Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=50 held=1 elapsed_ms=9.6 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:07:01.925766Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=480.4 ok=true
+2026-12-18T14:07:05.057702Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=45.8 ok=true
+2026-12-18T14:07:06.520322Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=115.3 ok=true
+2026-12-18T14:07:17.651633Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=66.2 ok=true
+2026-12-18T14:07:20.376737Z  INFO server::holds: held a window of the scenario window="0x1cb0630" title="verbatim-e2e-dialog_in_notepad-mxt2bgdy.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:07:20.376800Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=53 held=1 elapsed_ms=9.0 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:07:25.871788Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=493.0 ok=true
+2026-12-18T14:07:28.994615Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=45.1 ok=true
+2026-12-18T14:07:30.442533Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=117.0 ok=true
+2026-12-18T14:07:41.551420Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=54.8 ok=true
+2026-12-18T14:07:44.333835Z  INFO server::holds: held a window of the scenario window="0x1aa05bc" title="verbatim-e2e-dialog_in_notepad-mxt2byv6.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:07:44.333895Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=56 held=1 elapsed_ms=9.9 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:07:50.482331Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=473.3 ok=true
+2026-12-18T14:07:53.605605Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=47.9 ok=true
+2026-12-18T14:07:55.065042Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=110.2 ok=true
+2026-12-18T14:08:06.171569Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.3 ok=true
+2026-12-18T14:08:08.912020Z  INFO server::holds: held a window of the scenario window="0xd8049c" title="verbatim-e2e-dialog_in_notepad-mxt2chv6.txt - Notepad" class="Notepad" image="Notepad.exe" in_launched_job=true
+2026-12-18T14:08:08.912084Z  INFO server::holds: held the scenario's windows before Verbatim's launch connection=59 held=1 elapsed_ms=10.0 connection_timeout=Ok(2000) transaction_timeout=Ok(20000)
+2026-12-18T14:08:14.339112Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=261.6 ok=true
+2026-12-18T14:08:17.679089Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=47.4 ok=true
+2026-12-18T14:08:19.121766Z  INFO focus: a UI Automation request request="FocusNamed" elapsed_ms=96.8 ok=true
+2026-12-18T14:08:30.332479Z  INFO focus: a UI Automation request request="CloseEmptyUntitledTabs" elapsed_ms=62.6 ok=true

@@ -71,6 +71,11 @@ agent's launches are in jobs that end with the agent, so stopping the
 command by any means, Ctrl+C or ending its process, ends the agent,
 Verbatim and the programs it launched; nothing is left for the next run.
 It refuses to start while something already listens on the agent's port.
+A scenario run of Verbatim refuses to start while NVDA runs in the
+agent's session, before it touches the desktop, saying to exit NVDA:
+the agent looks for NVDA's window as NVDA finds a running copy of itself
+(`NvdaRunning`). Runs against NVDA, comparing or recording, are not
+refused, and the harness never stops NVDA.
 Scripts and builders use this command rather than starting an agent by
 hand, because an agent started in the background outlives the script
 that started it.
@@ -304,8 +309,8 @@ Terminal process the agent did not launch appears while it runs.
 **The Verbatim under test never reads your Windows Terminal**, since a
 stray focus event from it would start an outpost that calls into it,
 and a Windows Terminal once crashed inside UI Automation while it was
-read. So the agent launches Verbatim with
-`ignore_foreign_terminals` (`AgentClient::launch_verbatim`): it lists
+read. So the agent launches Verbatim with its own request,
+`LaunchVerbatim` (`AgentClient::launch_verbatim`): it lists
 every `WindowsTerminal.exe` process outside the agent's own jobs, and the
 `OpenConsole.exe` processes they host, holds each open for as long as it
 keeps the launch, and names their pids to Verbatim in
