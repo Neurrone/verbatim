@@ -21,7 +21,7 @@
 //! - `speak` waits on events, never a timer: the synthesis's completion, the waker it registers with the sink (`SynthSink::on_cancel`), and, when it has one, an interrupt event on which it asks the sink's `is_cancelled` and waits again if the answer is no.
 //! - On a cancel it cancels the operation, because `OneCore` produces no audio until it has synthesized the whole utterance, so there is no earlier push at which a cancel would be seen.
 //! - The sequence is sent as SSML written by `verbatim_speech::ssml`, so a window title cannot make the utterance fail to parse. `places_marks` and `changes_pitch` are both true; marks come from `SpeechSynthesisStream.Markers()`.
-//! - Rate, pitch and volume are NVDA-convention numerics mapped onto the WinRT options; `rate-boost` mirrors NVDA's `_set_rateBoost` (`nvda/source/synthDrivers/oneCore.py`).
+//! - Rate, pitch and volume are NVDA-convention numerics mapped onto the `WinRT` options; `rate-boost` mirrors NVDA's `_set_rateBoost` (`nvda/source/synthDrivers/oneCore.py`).
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
