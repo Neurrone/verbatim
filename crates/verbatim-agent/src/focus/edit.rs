@@ -13,11 +13,15 @@ use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
-use windows::Win32::UI::Controls::EM_GETSEL;
+use windows::Win32::UI::Controls::{
+    EM_GETEXTENDEDSTYLE, EM_GETLINE, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, ES_EX_ALLOWEOL_CR,
+    ES_EX_ALLOWEOL_LF,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_TEXTSELECTIONCHANGED,
-    EVENT_OBJECT_VALUECHANGE, GetWindowThreadProcessId, RealGetWindowClassW, SMTO_ABORTIFHUNG,
-    SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETTEXT,
+    ES_AUTOHSCROLL, ES_MULTILINE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_OBJECT_TEXTSELECTIONCHANGED, EVENT_OBJECT_VALUECHANGE, GWL_STYLE, GetWindowLongPtrW,
+    GetWindowThreadProcessId, RealGetWindowClassW, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT,
+    SendMessageTimeoutW, WM_GETTEXT,
 };
 
 use crate::evidence::characters;
@@ -54,6 +58,33 @@ pub(crate) fn is_edit_class(class: &str, real: &str) -> bool {
 /// come before it.
 fn caret_in(units: &[u16]) -> io::Result<u32> {
     characters(&String::from_utf16_lossy(units))
+}
+
+/// The caret's offset, counted as [`caret_in`] counts, in an edit whose
+/// every line ends in a hard break, `\r\n`: two units and one character,
+/// so the lines before the caret's hold `start - line` characters. The
+/// caret is on line `line`, which starts at unit `start`, `reach` units
+/// into it; `before` is the line's copy (`EM_GETLINE`) up to the caret,
+/// which leaves out the line's break. A caret past the copy stands
+/// between the break's `\r` and its `\n`, one character further on.
+///
+/// A character outside the basic plane is two units and one character, so
+/// one on an earlier line counts as two: the line indexes cannot show it.
+///
+/// # Errors
+///
+/// Returns an error if the line indexes are not of such an edit: a line
+/// starting before its own index's breaks, or a caret more than one unit
+/// past its line's text.
+fn caret_by_lines(line: u32, start: u32, before: &[u16], reach: u32) -> io::Result<u32> {
+    let copied = u32::try_from(before.len()).map_err(io::Error::other)?;
+    let past = reach.checked_sub(copied).filter(|past| *past <= 1);
+    let (Some(earlier), Some(past)) = (start.checked_sub(line), past) else {
+        return Err(io::Error::other(format!(
+            "line {line} at unit {start} with the caret {reach} units in and {copied} copied is not a line of an edit whose every line ends in a hard break"
+        )));
+    };
+    Ok(earlier + caret_in(before)? + past)
 }
 
 /// A focused classic edit control, with the process and thread it
@@ -130,9 +161,46 @@ impl ClassicEdit {
     }
 
     /// The caret's offset: the selection's end (`EM_GETSEL`, in UTF-16
-    /// units, whole past 65,535), counted in characters over the text
-    /// before it (`WM_GETTEXT`).
+    /// units, whole past 65,535), counted in characters. Where every line
+    /// ends in a hard break, its line and that line's text before it
+    /// count it ([`caret_by_lines`]), so the text box under measurement
+    /// copies no more than one line for the check; otherwise it is
+    /// counted over the whole text before it ([`Self::caret_over_text`]).
     fn caret(&self) -> io::Result<u32> {
+        let end = self.selection_end()?;
+        match self.caret_line(end)? {
+            Some((line, start, before)) => {
+                caret_by_lines(line, start, &before, end.saturating_sub(start))
+            }
+            None => self.caret_over_text(end),
+        }
+    }
+
+    /// Whether every line of the edit ends in a hard break, `\r\n`: a
+    /// single-line edit, holding one line, or a multi-line one that does
+    /// not wrap (`ES_AUTOHSCROLL`), whose lines end only at a break, and
+    /// whose breaks are only `\r\n` (no `ES_EX_ALLOWEOL_CR` or `_LF`).
+    /// A wrapped line ends in no break, or in a soft one, `\r\r\n`,
+    /// after `EM_FMTLINES`, so its lines' indexes do not count breaks.
+    fn lines_end_in_hard_breaks(&self) -> io::Result<bool> {
+        // SAFETY: a style read of a window handle; a gone window reads 0.
+        let style = unsafe { GetWindowLongPtrW(self.window, GWL_STYLE) };
+        let flag = |bit: i32| style & isize::try_from(bit).unwrap_or(0) != 0;
+        if !flag(ES_MULTILINE) {
+            return Ok(true);
+        }
+        if !flag(ES_AUTOHSCROLL) {
+            return Ok(false);
+        }
+        // SAFETY: no pointer among the parameters. An edit before common
+        // controls 6 answers 0, and has no other break.
+        let extended = unsafe { self.send(EM_GETEXTENDEDSTYLE, 0, 0) }?;
+        let lone = usize::try_from(ES_EX_ALLOWEOL_CR | ES_EX_ALLOWEOL_LF).unwrap_or(usize::MAX);
+        Ok(extended & lone == 0)
+    }
+
+    /// The selection's end, `EM_GETSEL`'s, in UTF-16 units.
+    fn selection_end(&self) -> io::Result<u32> {
         let mut ends = Box::new([0u32; 2]);
         let [start, end] = &mut *ends;
         // SAFETY: `EM_GETSEL` writes a `DWORD` at each pointer, which
@@ -150,7 +218,62 @@ impl ClassicEdit {
             Box::leak(ends);
             return Err(error);
         }
-        let units = usize::try_from(ends[1]).map_err(io::Error::other)?;
+        Ok(ends[1])
+    }
+
+    /// The caret's line, that line's first unit and its text before the
+    /// caret at unit `end`, read by the line messages, where every line
+    /// ends in a hard break ([`Self::lines_end_in_hard_breaks`]) and the
+    /// text fits one copy (`EM_GETLINE` takes its length in 16 bits);
+    /// `None` otherwise.
+    fn caret_line(&self, end: u32) -> io::Result<Option<(u32, u32, Vec<u16>)>> {
+        if !self.lines_end_in_hard_breaks()? {
+            return Ok(None);
+        }
+        let end = usize::try_from(end).map_err(io::Error::other)?;
+        // SAFETY: no pointer among the parameters, here and in the next.
+        let line = unsafe { self.send(EM_LINEFROMCHAR, end, 0) }?;
+        // SAFETY: as above.
+        let start = unsafe { self.send(EM_LINEINDEX, line, 0) }?;
+        let Some(reach) = end.checked_sub(start) else {
+            return Err(io::Error::other(format!(
+                "the caret at unit {end} is before its line {line}'s start at {start}; {}",
+                self.facts()
+            )));
+        };
+        let Ok(length) = u16::try_from(reach) else {
+            return Ok(None);
+        };
+        let mut before = vec![0u16; usize::from(length).max(1)];
+        let copied = if length == 0 {
+            0
+        } else {
+            before[0] = length;
+            // SAFETY: `EM_GETLINE` writes at most the units its buffer's
+            // first word names, `length`, into `before`, which holds them.
+            // Should the edit give up the send and write later, the buffer
+            // is leaked below so the write lands in memory still this
+            // process's.
+            let copied =
+                unsafe { self.send(EM_GETLINE, line, before.as_mut_ptr().addr().cast_signed()) };
+            match copied {
+                Ok(copied) => copied,
+                Err(error) => {
+                    before.leak();
+                    return Err(error);
+                }
+            }
+        };
+        before.truncate(copied.min(usize::from(length)));
+        let narrow = |value: usize| u32::try_from(value).map_err(io::Error::other);
+        Ok(Some((narrow(line)?, narrow(start)?, before)))
+    }
+
+    /// The caret at unit `end`, counted over the whole text before it
+    /// (`WM_GETTEXT`), for an edit whose lines' indexes do not count its
+    /// breaks or whose caret's line is too long for one copy.
+    fn caret_over_text(&self, end: u32) -> io::Result<u32> {
+        let units = usize::try_from(end).map_err(io::Error::other)?;
         let mut before = vec![0u16; units.saturating_add(1)];
         // SAFETY: `WM_GETTEXT` writes at most `units + 1` units, NUL
         // included, into `before`, which holds them. Should the edit give
@@ -260,5 +383,65 @@ mod tests {
         // A character outside the basic plane is two units and one
         // character.
         assert_eq!(caret_in(&units("a\u{1F600}b")).unwrap(), 3);
+    }
+
+    /// The caret at unit `at` of `text`, counted as [`caret_by_lines`]
+    /// counts it from what an edit whose lines end only at `\r\n` answers:
+    /// the line holding `at`, its first unit, and its text up to `at`
+    /// without its break.
+    fn by_lines(text: &str, at: usize) -> u32 {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut starts = vec![0];
+        starts.extend(
+            units
+                .windows(2)
+                .enumerate()
+                .filter(|(_, pair)| *pair == [0x0D, 0x0A])
+                .map(|(index, _)| index + 2),
+        );
+        let line = starts.iter().rposition(|start| *start <= at).unwrap();
+        let start = starts[line];
+        let ends = starts.get(line + 1).map_or(units.len(), |next| next - 2);
+        let before = &units[start..at.min(ends)];
+        let narrow = |value: usize| u32::try_from(value).unwrap();
+        caret_by_lines(narrow(line), narrow(start), before, narrow(at - start)).unwrap()
+    }
+
+    #[test]
+    fn the_caret_counted_by_lines_is_counted_as_over_the_text() {
+        for text in [
+            "",
+            "alpha\r\nbeta",
+            "a\r\n\r\nb\r\n",
+            "a\nb\rc\r\nd",
+            "x\r\r\ny",
+            "one\r\na\u{1F600}b",
+        ] {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            for at in 0..=units.len() {
+                assert_eq!(
+                    by_lines(text, at),
+                    caret_in(&units[..at]).unwrap(),
+                    "{text:?} at {at}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_character_outside_the_basic_plane_on_an_earlier_line_counts_as_two() {
+        assert_eq!(by_lines("\u{1F600}\r\nb", 4), 3);
+        assert_eq!(
+            caret_in(&"\u{1F600}\r\nb".encode_utf16().collect::<Vec<_>>()[..4]).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn line_indexes_of_another_edit_are_an_error() {
+        // A line starting before its own index's breaks: a wrapped line.
+        assert!(caret_by_lines(3, 2, &[], 0).is_err());
+        // A caret two units past its line's text.
+        assert!(caret_by_lines(0, 0, &[0x61], 3).is_err());
     }
 }
