@@ -1,5 +1,4 @@
-//! An edit control's window messages and Uniscribe's character breaks over its line,
-//! each answer parsed once, here at the boundary, into a type that names
+//! An edit control's window messages, each answer parsed once, here at the boundary, into a type that names
 //! each miss, so that none reads as 0: the calls NVDA's `EditTextInfo`
 //! makes of a version 0 edit control (`nvda/source/NVDAObjects/window/edit.py`
 //! 400 to 432, 507 to 514, 617 to 644) and of its window's text
@@ -21,7 +20,7 @@ use verbatim_windows_calls::api::{Unmade, WindowsApi as _};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Apis, Platform, missed, unmade_error};
-use crate::platform::{Call, CallError, CallErrorExt as _, GoneBy};
+use crate::platform::{Call, CallError, GoneBy};
 
 /// Where `EM_LINEINDEX` says a line starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,24 +159,6 @@ impl<A: Apis> Platform<A> {
         }
         let read = self.api.edit_line(&window, &line, &length);
         self.sent(window, read)
-    }
-
-    /// Uniscribe's character around UTF-16 offset `at` of the line `text`,
-    /// its start and end relative to the line, as NVDA's
-    /// `_calculateUniscribeOffsets` answers (`textInfos/offsets.py` 436 to
-    /// 478); `None` when Uniscribe failed, which is logged here, its taker,
-    /// and which NVDA answers by its own segmentation. A replay's miss is a
-    /// miss (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), never Uniscribe's failure.
-    pub fn character_breaks(&mut self, text: &Utf16, at: u32) -> Call<Option<(u32, u32)>> {
-        match self.api.character_breaks(text, &at) {
-            Ok(Ok(found)) => Ok(Some(found)),
-            Ok(Err(code)) => {
-                CallError::Failed(AppFailure::of_code(code))
-                    .log_taken("Uniscribe's failure takes NVDA's own segmentation");
-                Ok(None)
-            }
-            Err(miss) => Err(missed(miss)),
-        }
     }
 }
 

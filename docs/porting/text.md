@@ -16,7 +16,7 @@ Part of [the porting guide](readme.md). How NVDA's `TextInfo` code is ported. Th
 
 - `MoveBySentence`, `CompareSelection` and `ReadColours` serve the hot path and stay Core's; extensions do not get them.
 - A read of text carries its formatting and language runs; the text a feature speaks is compared with the last reported formatting in Core, as NVDA's `speakTextInfo` does. Where that memory lives is open in the design.
-- The edit control's messages (`EM_*`, `WM_GETTEXT`), the tree view's messages and Uniscribe's word breaks are calls of the readers' platform layer, never feature code.
+- The edit control's messages (`EM_*`, `WM_GETTEXT`) and the tree view's messages are calls of the readers' platform layer, never feature code.
 - Terminal reading moves into Core's `features/terminal/`; its segmentation stays in `crates/verbatim-text`.
 
 ## Where NVDA's text code goes

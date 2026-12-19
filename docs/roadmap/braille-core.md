@@ -101,7 +101,7 @@ Waiting for Dickson: the driver channel in the extension API; which process open
 - [ ] Setting `braille.wordWrap`, `boolean(default=true)`. `nvda/source/config/configSpec.py:96`. Generated.
 - [ ] Setting `braille.textWrap`, `featureFlag(optionsEnum="BrailleTextWrapFlag", behaviorOfDefault="AT_WORD_BOUNDARIES")`. `nvda/source/config/configSpec.py:97`. Generated.
 - [ ] Setting `braille.unicodeNormalization`, `featureFlag(optionsEnum="BoolFlag", behaviorOfDefault="disabled")`. `nvda/source/config/configSpec.py:98`. Generated.
-- [ ] Setting `braille.useChineseWordSegmentation`, `boolean(default=True)`. `nvda/source/config/configSpec.py:99`. Generated. Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
+- [ ] Setting `braille.useChineseWordSegmentation`, `boolean(default=True)`. `nvda/source/config/configSpec.py:99`. Generated. Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
 - [ ] Setting `braille.focusContextPresentation`, `option("changedContext", "fill", "scroll", default="changedContext")`. `nvda/source/config/configSpec.py:100`. Generated.
 - [ ] Setting `braille.interruptSpeechWhileScrolling`, `featureFlag(optionsEnum="BoolFlag", behaviorOfDefault="enabled")`. `nvda/source/config/configSpec.py:101`. Generated.
 - [ ] Setting `braille.speakOnRouting`, `boolean(default=false)`. `nvda/source/config/configSpec.py:102`. Generated.

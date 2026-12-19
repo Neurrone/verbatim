@@ -206,12 +206,4 @@ impl MsaaApi for Live {
         let text = verbatim_ia2::edit_line(isize::from(*window), *line, *length);
         code(text.map(Utf16::new))
     }
-
-    fn character_breaks(
-        &mut self,
-        text: &Utf16,
-        at: &u32,
-    ) -> Result<Result<(u32, u32), i32>, Infallible> {
-        code(verbatim_ia2::uniscribe::character_breaks(text.units(), *at))
-    }
 }

@@ -42,7 +42,7 @@ Verbatim reads each answer into a value that names its miss ([the reader's crate
 
 **Approved** (2026-12-18).
 
-### Words are segmented by Unicode's rules
+### Text is segmented by Unicode's rules
 
 NVDA segments the words of text whose application gives no word unit by its `wordSegmentationStandard` setting (`textInfos/offsets.py` 250 to 271 and 502 to 532), and forces Uniscribe for a classic edit control whatever the setting (`NVDAObjects/window/edit.py` 170 to 172): Windows' `ScriptBreak` word stops over the line, with two letters put after it (`textUtils/_wordSeg/wordSegStrategy.py` 182 to 230), spanned by its helper's white space rules (`calculateWordOffsets`, `nvdaHelper/local/textUtils.cpp` 112 to 157).
 
@@ -51,6 +51,12 @@ Verbatim segments every word it computes itself as the old build did: Unicode's 
 - "我们今天去北京", the review cursor at its start, the current word: NVDA says "我", since Uniscribe makes each Chinese character a word; Verbatim says "我们", and the next word "今天".
 - "tset. has": NVDA's first word is "tset. ", Verbatim's "tset" and then ". ".
 - A protected field's stars are a word each, where Uniscribe makes the run of stars one word.
+
+NVDA also forces Uniscribe for a classic edit control's characters (`NVDAObjects/window/edit.py` 168): a character runs from one `ScriptBreak` character stop to the next (`calculateCharacterOffsets`, `nvdaHelper/local/textUtils.cpp` 81 to 111 and 165 to 167). Verbatim's character is the grapheme cluster holding the offset, by Unicode's rules through ICU4X (`verbatim-text`'s `graphemes`), over the same line; past the line's end it is the one code unit there, as NVDA's helper answers. A letter with its combining marks, a surrogate pair and a Devanagari conjunct are one character in both. The character at the review cursor or the caret differs where Uniscribe breaks inside a cluster:
+
+- An emoji sequence is one character: a family joined by zero width joiners, an emoji with a skin tone, a flag. Uniscribe makes each emoji, each joiner, the skin tone and each of a flag's two regional indicator letters a character of its own.
+- A Hangul syllable spelled in conjoining jamo is one character, where Uniscribe has one for each jamo.
+- A carriage return and its line feed at a line's end are one character, where Uniscribe has two.
 
 **Approved** (2026-12-19).
 

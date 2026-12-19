@@ -64,6 +64,18 @@ impl CodePoints {
             .count()
     }
 
+    /// The text as a string, and the code point index where each of its
+    /// bytes starts its point, with the text's length after the last.
+    fn string(&self) -> (String, Vec<usize>) {
+        let line: String = self.points.iter().map(|(character, _)| character).collect();
+        let mut index_of_byte = Vec::with_capacity(line.len().saturating_add(1));
+        for (index, (character, _)) in self.points.iter().enumerate() {
+            index_of_byte.extend(std::iter::repeat_n(index, character.len_utf8()));
+        }
+        index_of_byte.push(self.len());
+        (line, index_of_byte)
+    }
+
     /// The UTF-16 offset of string offset `index`, clamped to the text,
     /// `strToEncodedOffsets`.
     pub(super) fn units_at(&self, index: usize) -> u32 {
@@ -203,7 +215,7 @@ pub(super) fn find_end_of_word(text: &CodePoints, offset: usize) -> usize {
 /// The word stops are where `verbatim-text`'s segments start, by Unicode's
 /// word rules through ICU4X with no language known
 /// ([`verbatim_text::Segmenter::words_in`]), white space excepted: Dickson's
-/// ruling of 2026-12-19 in `docs/parity/text.md`, "Words are segmented by
+/// ruling of 2026-12-19 in `docs/parity/text.md`, "Text is segmented by
 /// Unicode's rules", in place of NVDA's Uniscribe. What the unit spans
 /// around those stops is NVDA's helper's (`calculateWordOffsets`,
 /// `nvdaHelper/local/textUtils.cpp` 112 to 157): from the last stop at or
@@ -218,13 +230,7 @@ pub(super) fn word_unit(units: &[u16], at: u32) -> Option<(u32, u32)> {
     if at >= text.len() {
         return None;
     }
-    let line: String = text.points.iter().map(|(character, _)| character).collect();
-    // The code point index where each byte of the line starts its point.
-    let mut index_of_byte = Vec::with_capacity(line.len().saturating_add(1));
-    for (index, (character, _)) in text.points.iter().enumerate() {
-        index_of_byte.extend(std::iter::repeat_n(index, character.len_utf8()));
-    }
-    index_of_byte.push(text.len());
+    let (line, index_of_byte) = text.string();
     let space = |index: usize| text.at(index).is_some_and(verbatim_text::is_space);
     let rules = verbatim_text::WordRules::for_text(&line, None);
     let stops: Vec<usize> = verbatim_text::Segmenter::new()
@@ -254,4 +260,31 @@ pub(super) fn word_unit(units: &[u16], at: u32) -> Option<(u32, u32)> {
         end = (first..end).find(|&index| !space(index)).unwrap_or(end);
     }
     Some((text.units_at(start), text.units_at(end)))
+}
+
+/// The character around UTF-16 offset `at` of the line `units`, relative
+/// to the line: the grapheme cluster holding it, by Unicode's rules through
+/// ICU4X ([`verbatim_text::graphemes`]), Dickson's ruling of 2026-12-19 in
+/// `docs/parity/text.md`, "Text is segmented by Unicode's rules", in place
+/// of NVDA's Uniscribe character stops. At or past the line's end, the one
+/// code unit at `at`, as NVDA's helper answers there
+/// (`_calculateUniscribeOffsets`, `nvdaHelper/local/textUtils.cpp` 89 to
+/// 93).
+pub(super) fn character_unit(units: &[u16], at: u32) -> (u32, u32) {
+    let text = CodePoints::of(units);
+    let index = text.index_at(at);
+    if index >= text.len() {
+        return (at, at.saturating_add(1));
+    }
+    let (line, index_of_byte) = text.string();
+    let cluster = verbatim_text::graphemes(&line)
+        .into_iter()
+        .filter_map(|range| {
+            let start = index_of_byte.get(range.start).copied()?;
+            let end = index_of_byte.get(range.end).copied()?;
+            Some((start, end))
+        })
+        .find(|&(start, end)| start <= index && index < end);
+    let (start, end) = cluster.unwrap_or((index, index.saturating_add(1)));
+    (text.units_at(start), text.units_at(end))
 }

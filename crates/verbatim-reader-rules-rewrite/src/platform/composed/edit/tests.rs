@@ -150,31 +150,14 @@ fn a_failed_buffer_send_is_gone_only_when_its_window_is() {
     assert_eq!(platform.take_counts().window_messages, 5);
 }
 
-/// Uniscribe's failure is no span, which NVDA answers by its own
-/// segmentation; the call counts as none into an application.
-#[test]
-fn uniscribes_failure_is_no_span() {
-    let mut platform = scripted();
-    platform
-        .world()
-        .character_breaks("one two", 5, Some((5, 6)))
-        .character_breaks("one two", 6, None);
-    let line = Utf16::from("one two");
-    assert_eq!(platform.character_breaks(&line, 5), Ok(Some((5, 6))));
-    assert_eq!(platform.character_breaks(&line, 6), Ok(None));
-    assert_eq!(platform.take_counts().window_messages, 0);
-}
-
-/// A replay with no answer for Uniscribe's segmentation misses the call
+/// A replay with no answer for a line's send misses the call
 /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the read is that miss, never an
-/// application's failure, and NVDA's own segmentation never stands in for
-/// the recording's gap.
+/// application's failure.
 #[test]
-fn a_replays_missing_segmentation_is_a_miss() {
+fn a_replays_missing_line_is_a_miss() {
     use crate::platform::{Platform, ReadsBy, Runs};
     let mut platform = Platform::new(Replayed::new(Silent), Runs::Outpost(ReadsBy::Calls));
-    let line = Utf16::from("one two");
-    let read = platform.character_breaks(&line, 5);
+    let read = platform.edit_line_text(EDIT, 0, 4);
     assert!(matches!(read, Err(CallError::Missed(_))), "{read:?}");
 }
 

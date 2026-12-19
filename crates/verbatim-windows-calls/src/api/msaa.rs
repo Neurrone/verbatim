@@ -1,5 +1,4 @@
-//! MSAA's and `IAccessible2`'s calls, Windows' messages to a window, and
-//! Uniscribe's breaks over an edit control's line
+//! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window
 //! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): each one
 //! call, answered raw.
 
@@ -172,11 +171,6 @@ api! {
         /// to 65,535 units: the units copied, as many as the answer counts
         /// and at most `length`, its failure as [`MsaaApi::send_message`]'s.
         EditLine => fn edit_line(window: P<WindowHandle>, line: P<u32>, length: P<u16>) -> Result<P<Utf16>, P<i32>>, counts WindowMessage;
-        /// Uniscribe's character around UTF-16 offset `at` of a line's
-        /// `text`, as NVDA's `calculateCharacterOffsets` gives it: start and
-        /// end, relative to the line, or Uniscribe's failure. It calls
-        /// nothing in an application.
-        CharacterBreaks => fn character_breaks(text: P<Utf16>, at: P<u32>) -> Result<P<(u32, u32)>, P<i32>>, counts nothing;
     }
 }
 

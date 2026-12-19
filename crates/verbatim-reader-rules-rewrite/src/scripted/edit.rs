@@ -1,6 +1,5 @@
-//! The answers a test scripts for an edit control's window messages and
-//! Uniscribe's character breaks: each send alone, and an edit whose facts expand
-//! into every send's answer.
+//! The answers a test scripts for an edit control's window messages: each
+//! send alone, and an edit whose facts expand into every send's answer.
 
 use verbatim_model::WindowHandle;
 use verbatim_windows_calls::api::Call;
@@ -13,9 +12,6 @@ use crate::platform::{Call as Answer, Value};
 
 /// `STATE_SYSTEM_PROTECTED`.
 const PROTECTED: i32 = 0x2000_0000;
-
-/// `E_FAIL`: Uniscribe's failure, as a test scripts it.
-const E_FAIL: i32 = 0x8000_4005_u32.cast_signed();
 
 /// An edit control's facts, from which the answer of every send the edit
 /// source makes follows.
@@ -85,24 +81,6 @@ impl Script {
             length,
         });
         self.sent(fact, window, &call, answer.map(Utf16::from));
-        self
-    }
-
-    /// Uniscribe's character around `at` of the line `text`: its span, or
-    /// `None` for its failure.
-    #[track_caller]
-    pub(crate) fn character_breaks(
-        &mut self,
-        text: &str,
-        at: u32,
-        answer: Option<(u32, u32)>,
-    ) -> &mut Self {
-        let fact = self.fact(format!("character_breaks({text:?}, {at}): {answer:?}"));
-        let call = Call::Msaa(MsaaCall::CharacterBreaks {
-            text: Utf16::from(text),
-            at,
-        });
-        self.put(fact, &call, &answer.ok_or(E_FAIL));
         self
     }
 

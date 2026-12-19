@@ -3,14 +3,12 @@
 //! wrappers ([`Accessible`]), the `WinEvent` hooks that deliver each event
 //! to its own sink ([`sink_hook`]), the window messages with integer
 //! parameters ([`send_integers`]) and an edit control's three typed sends
-//! ([`edit_selection`], [`window_text`], [`edit_line`]), and Uniscribe's characters
-//! over a line ([`uniscribe`]).
+//! ([`edit_selection`], [`window_text`], [`edit_line`]).
 //!
 //! `unsafe` code lives only in the private modules that wrap the platform:
 //! `accessible`, the safe MSAA wrappers (an `IAccessible` with its child id,
 //! and the `oleacc` acquisition functions); `window`, the window messages;
-//! [`uniscribe`], Uniscribe's character breaks; and [`sink_hook`], the `WinEvent`
-//! hooks and their message loop.
+//! and [`sink_hook`], the `WinEvent` hooks and their message loop.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -38,7 +36,6 @@
 mod accessible;
 mod com;
 pub mod sink_hook;
-pub mod uniscribe;
 mod window;
 
 pub use accessible::{Accessible, Ia2, Reached, TextField, address_of};

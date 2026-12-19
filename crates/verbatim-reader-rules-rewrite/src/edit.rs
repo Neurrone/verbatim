@@ -31,7 +31,6 @@ mod tests;
 
 use verbatim_model::{EditSelection, State, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
-use verbatim_windows_calls::utf16::Utf16;
 
 use self::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
 use self::offsets::{find_start_of_word, slice};
@@ -332,7 +331,7 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// `OffsetsTextInfo`'s (`textInfos/offsets.py` 502 to 532), its
     /// segmentation `verbatim-text`'s in place of the Uniscribe NVDA forces
     /// (`edit.py` 170 to 172), by Dickson's ruling in `docs/parity/text.md`,
-    /// "Words are segmented by Unicode's rules" ([`offsets::word_unit`]).
+    /// "Text is segmented by Unicode's rules" ([`offsets::word_unit`]).
     /// It is computed on the line read, with no call.
     ///
     /// The line is read before the character at `offset`, where NVDA reads
@@ -368,22 +367,17 @@ impl<'a, P: Apis> EditText<'a, P> {
     }
 
     /// The character at `offset`, `OffsetsTextInfo._getCharacterOffsets`
-    /// (`textInfos/offsets.py` 480 to 500) with Uniscribe's segmentation
-    /// forced (`edit.py` 168): Uniscribe's character over the line, else
-    /// the code point at the offset.
+    /// (`textInfos/offsets.py` 480 to 500) over the line read, its
+    /// segmentation `verbatim-text`'s grapheme clusters in place of the
+    /// Uniscribe NVDA forces (`edit.py` 168), by Dickson's ruling in
+    /// `docs/parity/text.md`, "Text is segmented by Unicode's rules"
+    /// ([`offsets::character_unit`]). It is computed on the line read, with
+    /// no call.
     pub(crate) fn character_offsets(&mut self, offset: u32) -> Result<(u32, u32), Miss> {
         let (line_start, line_end) = self.line_offsets(offset)?;
         let line = self.range(line_start, line_end)?;
         let relative = offset.saturating_sub(line_start);
-        let found = self
-            .platform
-            .character_breaks(&Utf16::new(line.clone()), relative)?;
-        let (start, end) = found.unwrap_or_else(|| {
-            let text = CodePoints::of(&line);
-            let start = text.index_at(relative);
-            let end = text.index_ending(relative.saturating_add(1));
-            (text.units_at(start), text.units_at(end))
-        });
+        let (start, end) = offsets::character_unit(&line, relative);
         Ok((
             start.saturating_add(line_start),
             end.saturating_add(line_start),

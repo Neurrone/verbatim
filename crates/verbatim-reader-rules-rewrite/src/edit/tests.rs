@@ -277,7 +277,7 @@ fn words_of(text: &'static str, offsets: &[u32]) -> Vec<(u32, u32)> {
 }
 
 /// Words are `verbatim-text`'s, by Dickson's ruling (`docs/parity/text.md`,
-/// "Words are segmented by Unicode's rules"): Chinese by its dictionary,
+/// "Text is segmented by Unicode's rules"): Chinese by its dictionary,
 /// where Uniscribe makes each character a word ((0, 1), (2, 3), (4, 5) and
 /// (5, 6) here), and a full stop after a word a word of its own, where
 /// Uniscribe keeps "tset. " whole ((0, 6) at 0 and 4).
@@ -333,26 +333,67 @@ fn a_line_break_is_a_word_of_its_own() {
     assert!(platform.world().done());
 }
 
-/// A character is Uniscribe's over the line, with no "xx"; when Uniscribe
-/// fails, the code point at the offset, a surrogate pair whole.
-#[test]
-fn a_character_is_uniscribes_else_its_code_point() {
-    let edit = Edit {
-        text: "a\u{1F600}b",
-        lines: &[0],
-        selection: (1, 1),
-        object: el("edit"),
-        protected: false,
-    };
-    let (mut platform, object) = over(&edit);
-    platform
-        .world()
-        .character_breaks("a\u{1F600}b", 0, Some((0, 1)))
-        .character_breaks("a\u{1F600}b", 2, None);
-    let mut text = EditText::new(&mut platform, &object, EDIT);
-    assert_eq!(text.character_offsets(0), Ok((0, 1)));
-    assert_eq!(text.character_offsets(2), Ok((1, 3)));
+/// The character at each of `offsets` of the one line `text`, read with
+/// no call past the line's read.
+fn characters_of(text: &'static str, offsets: &[u32]) -> Vec<(u32, u32)> {
+    let (mut platform, object) = over(&line_of(text));
+    let mut edit = EditText::new(&mut platform, &object, EDIT);
+    let found = offsets
+        .iter()
+        .map(|&at| edit.character_offsets(at).expect("a character"))
+        .collect();
     assert!(platform.world().done());
+    found
+}
+
+/// A character is a grapheme cluster, by Dickson's ruling
+/// (`docs/parity/text.md`, "Text is segmented by Unicode's rules"): a
+/// letter with its combining accent and a surrogate pair are one each, as
+/// Uniscribe also has them; a Hangul syllable spelled in jamo is one,
+/// where Uniscribe has a character for each jamo.
+#[test]
+fn a_character_holds_its_combining_marks_and_surrogate_pair() {
+    assert_eq!(
+        characters_of("ae\u{301}\u{1F600}b", &[0, 1, 2, 3, 4, 5]),
+        [(0, 1), (1, 3), (1, 3), (3, 5), (3, 5), (5, 6)]
+    );
+    assert_eq!(
+        characters_of("\u{1100}\u{1161}\u{11A8}", &[0, 1, 2]),
+        [(0, 3), (0, 3), (0, 3)]
+    );
+}
+
+/// An emoji sequence is one character, where Uniscribe breaks it at each
+/// emoji: a family joined by zero width joiners ((0, 2), (2, 3), (3, 5),
+/// (5, 6) and (6, 8) by Uniscribe), a skin tone, and a flag.
+#[test]
+fn an_emoji_sequence_is_one_character() {
+    assert_eq!(
+        characters_of(
+            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x",
+            &[0, 2, 3, 7, 8]
+        ),
+        [(0, 8), (0, 8), (0, 8), (0, 8), (8, 9)]
+    );
+    assert_eq!(
+        characters_of("\u{1F44D}\u{1F3FD}\u{1F1FA}\u{1F1F8}", &[0, 2, 4, 6]),
+        [(0, 4), (0, 4), (4, 8), (4, 8)]
+    );
+}
+
+/// At a line's end, a carriage return and its line feed are one
+/// character, where Uniscribe has two; past the line's end, the one code
+/// unit at the offset, as NVDA's helper answers there
+/// (`nvdaHelper/local/textUtils.cpp` 89 to 93).
+#[test]
+fn a_line_break_is_one_character() {
+    let (mut platform, object) = over(&three());
+    let mut text = EditText::new(&mut platform, &object, EDIT);
+    assert_eq!(text.character_offsets(2), Ok((2, 3)));
+    assert_eq!(text.character_offsets(3), Ok((3, 5)));
+    assert_eq!(text.character_offsets(4), Ok((3, 5)));
+    assert!(platform.world().done());
+    assert_eq!(characters_of("ab", &[2]), [(2, 3)]);
 }
 
 /// A protected control's text is stars of its length: `WM_GETTEXT` is
