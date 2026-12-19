@@ -2,8 +2,8 @@
 //! (`verbatim-live`) and of the event recorder: the safe `IAccessible`
 //! wrappers ([`Accessible`]), the `WinEvent` hooks that deliver each event
 //! to its own sink ([`sink_hook`]), the window messages with integer
-//! parameters ([`send_integers`]) and an edit control's two typed sends
-//! ([`edit_selection`], [`window_text`]), and Uniscribe's characters and
+//! parameters ([`send_integers`]) and an edit control's three typed sends
+//! ([`edit_selection`], [`window_text`], [`edit_line`]), and Uniscribe's characters and
 //! words over a line ([`uniscribe`]).
 //!
 //! `unsafe` code lives only in the private modules that wrap the platform:
@@ -44,4 +44,4 @@ mod window;
 pub use accessible::{Accessible, Ia2, Reached, TextField, address_of};
 pub use com::CHILDID_SELF;
 pub use sink_hook::{EVENT_THREAD_PRIORITY, event_clock};
-pub use window::{IntegerMessage, edit_selection, send_integers, window_text};
+pub use window::{IntegerMessage, edit_line, edit_selection, send_integers, window_text};

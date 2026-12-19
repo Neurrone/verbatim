@@ -66,6 +66,28 @@ impl Script {
         self
     }
 
+    /// Line `line` of `window`'s edit control read into `length` units, by
+    /// `EM_GETLINE`: the units the control copied.
+    #[track_caller]
+    pub(crate) fn edit_line(
+        &mut self,
+        window: WindowHandle,
+        (line, length): (u32, u16),
+        answer: Answer<&str>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "edit_line({}, {line}, {length}): {answer:?}",
+            window.get()
+        ));
+        let call = Call::Msaa(MsaaCall::EditLine {
+            window,
+            line,
+            length,
+        });
+        self.sent(fact, window, &call, answer.map(Utf16::from));
+        self
+    }
+
     /// Uniscribe's `unit` around `at` of the line `text`: its span, or
     /// `None` for its failure.
     #[track_caller]
@@ -134,6 +156,20 @@ impl Script {
         self.put(fact, &call, &Ok::<_, i32>(edit.selection));
         let call = Call::Msaa(MsaaCall::WindowText { window, length });
         self.put(fact, &call, &Ok::<_, i32>(Utf16::new(units.clone())));
+        for (line, start) in (0..).zip(edit.lines) {
+            let next = edit.lines.get(line as usize + 1).copied().unwrap_or(length);
+            let mut held = &units[*start as usize..next as usize];
+            if let Some(before) = held.strip_suffix(&[u16::from(b'\r'), u16::from(b'\n')]) {
+                held = before;
+            }
+            let length = u16::try_from(held.len()).expect("a scripted line fits a u16");
+            let call = Call::Msaa(MsaaCall::EditLine {
+                window,
+                line,
+                length,
+            });
+            self.put(fact, &call, &Ok::<_, i32>(Utf16::new(held.to_vec())));
+        }
         let state = if edit.protected { PROTECTED } else { 0 };
         let call = Call::Msaa(MsaaCall::State {
             object: edit.object,

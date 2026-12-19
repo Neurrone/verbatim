@@ -5,7 +5,7 @@ The MSAA client calls of the rewrite's Windows `Platform`
 ([verbatim-event-record](verbatim-event-record.md)): the safe
 `IAccessible` wrappers, the `WinEvent` hooks that deliver each event to
 its own sink, the window messages with integer parameters and an edit
-control's two typed sends, and Uniscribe's characters and words over a
+control's three typed sends, and Uniscribe's characters and words over a
 line. Of
 IAccessible2 it asks only whether an object has it: `Accessible::ia2`, a
 `QueryInterface` for `IServiceProvider` and its `QueryService` for
@@ -76,13 +76,15 @@ Public API:
   answered as the thread's last error, leaving the `Platform` to tell a
   gone window by `IsWindow`. A tree view item handle is sent back only to
   the control that produced it.
-- `edit_selection(hwnd)` and `window_text(hwnd, length)` — the two sends
-  whose pointers name buffers of their own, locals of the send, which
-  Windows marshals for these system messages: `EM_GETSEL` with two
-  `DWORD`s, which carry the full 32-bit offsets, and `WM_GETTEXT` into
-  `length + 2` units, offering `length + 1`, as NVDA's `windowText` sizes
-  it, answering the units copied, and `AppFailure::Unreadable` when that
-  buffer cannot be allocated. Each is sent as `send_integers` sends, so
+- `edit_selection(hwnd)`, `window_text(hwnd, length)` and
+  `edit_line(hwnd, line, length)` — the three sends whose pointers name
+  buffers of their own, locals of the send, which Windows marshals for
+  these system messages: `EM_GETSEL` with two `DWORD`s, which carry the
+  full 32-bit offsets; `WM_GETTEXT` into `length + 2` units, offering
+  `length + 1`, as NVDA's `windowText` sizes it, answering the units
+  copied, and `AppFailure::Unreadable` when that buffer cannot be
+  allocated; and `EM_GETLINE` into `length` units, its first word holding
+  that size, so at most 65,535, answering the units copied. Each is sent as `send_integers` sends, so
   its buffer outlives the send.
 - `uniscribe::breaks(text, unit, at)` — Uniscribe's character or word
   around an offset of a line, ported from NVDA's

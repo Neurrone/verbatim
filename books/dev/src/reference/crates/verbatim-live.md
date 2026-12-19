@@ -113,8 +113,9 @@ nothing.
   call changes.
 - `send_message` takes only an `IntegerMessage`, a message whose
   parameters are integers, so no other can be asked for; an edit
-  control's `EM_GETSEL` and `WM_GETTEXT` are `edit_selection` and
-  `window_text`, `verbatim_ia2`'s typed sends, and Uniscribe's breaks over
+  control's `EM_GETSEL`, `WM_GETTEXT` and `EM_GETLINE` are
+  `edit_selection`, `window_text` and `edit_line`, `verbatim_ia2`'s typed
+  sends, and Uniscribe's breaks over
   a line are `breaks`, `verbatim_ia2::uniscribe`'s, a call into no
   application.
 - `provider` is the raw probe, parsed by `answers::windows::provider`: a

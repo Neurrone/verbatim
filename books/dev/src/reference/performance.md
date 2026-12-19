@@ -693,9 +693,10 @@ whose "Costs" gives the wake-ups and the poll's period).
   among them, are in "The measurements" of
   [Core's pump, drain and waits](../explanation/design/pump.md).
 - In a classic edit control each starting read and pass reads the
-  caret's line through the whole text, so its time grows with the text;
-  the same section gives it measured in the Windows Forms text box at
-  32,000 and 1,000,000 UTF-16 units, NVDA's reads beside it
+  caret's line by itself, with no whole text, so its time does not grow
+  with the text: `a_caret_pass_reads_no_whole_text`. The same section
+  gives it measured in the Windows Forms text box at 32,000 and 1,000,000
+  UTF-16 units, NVDA's reads beside it
   ([classic edit text](../explanation/design/classic-edit.md)).
 
 ### A caret report

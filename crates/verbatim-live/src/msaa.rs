@@ -197,6 +197,16 @@ impl MsaaApi for Live {
         code(text.map(Utf16::new))
     }
 
+    fn edit_line(
+        &mut self,
+        window: &WindowHandle,
+        line: &u32,
+        length: &u16,
+    ) -> Result<Result<Utf16, i32>, Infallible> {
+        let text = verbatim_ia2::edit_line(isize::from(*window), *line, *length);
+        code(text.map(Utf16::new))
+    }
+
     fn breaks(
         &mut self,
         text: &Utf16,

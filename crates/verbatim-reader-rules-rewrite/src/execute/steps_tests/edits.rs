@@ -374,9 +374,9 @@ fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {
 
 /// A focus's text, read as its announcement reads it (the caret, the
 /// selection's text and the caret's line, Core's `Cx::focus_text`), reads
-/// the control's `accState` and its whole text once, as NVDA's property
-/// cache reads them once per core pass: the range's step reads them and the
-/// line's reuses them, the caret's reading `EM_GETSEL` alone.
+/// the control's `accState` once, as NVDA's property cache reads it once
+/// per core pass, and no whole text when nothing is selected: the empty
+/// range reads nothing, and the line is read by itself.
 #[test]
 fn a_focus_texts_read_reads_the_states_and_the_text_once() {
     let msaa_calls = |steps: Vec<Op>, text: bool| {
@@ -429,14 +429,68 @@ fn a_focus_texts_read_reads_the_states_and_the_text_once() {
         (range.text.as_str(), line.chunks.first().text.as_str()),
         ("", "two\r\n")
     );
-    // `EM_GETSEL`; the range's `WM_GETTEXTLENGTH` and `WM_GETTEXT`; the
-    // line's `EM_LINEFROMCHAR`, `EM_LINEINDEX`, `EM_LINELENGTH`, its
-    // walk's `WM_GETTEXTLENGTH` and three `EM_LINEFROMCHAR`.
+    // `EM_GETSEL`; the line's `EM_LINEFROMCHAR`, `EM_LINEINDEX`,
+    // `EM_LINELENGTH`, its walk's `WM_GETTEXTLENGTH` and three
+    // `EM_LINEFROMCHAR`, and its `EM_GETLINE`.
     assert_eq!(
         (
             with_text.msaa - object_alone.msaa,
             with_text.window_messages - object_alone.window_messages,
         ),
-        (1, 10)
+        (1, 9)
     );
+}
+
+/// A caret pass, as the caret wait asks it (the caret, its comparison with
+/// the baseline and the caret's line), reads the line by itself, with no
+/// whole text, so its sends do not grow with the text.
+#[test]
+fn a_caret_pass_reads_no_whole_text() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    fetches(script, CLIENT, "Edit");
+    script.edit(EDIT, &three());
+    let caret = || {
+        Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
+            subject: first(),
+            char_offset: false,
+        }))
+    };
+    let outcomes = reader.ask(vec![object(CLIENT), caret()]);
+    let [_, StepOutcome::Done(Done::Caret(kept))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let baseline = Point::Baseline {
+        baseline: kept.held.clone(),
+        end: SelectionEdge::Start,
+    };
+    let at_caret = Point::Of(StepPlace(1), PointOf::Caret);
+    let line = Op::ReadText(BatchStep::boxed(ReadText {
+        subject: first(),
+        at: at_caret.clone(),
+        movement: None,
+        unit: TextUnit::Line,
+        count: 1,
+        details: TextDetails::NONE,
+        whole: false,
+        trim: false,
+        char_offset: false,
+    }));
+    reader.worker.platform.take_counts();
+    let outcomes = reader.ask(vec![
+        object(CLIENT),
+        caret(),
+        compare(at_caret, baseline),
+        line,
+    ]);
+    let pass = reader.worker.platform.take_counts();
+    let [.., StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(line.chunks.first().text, "two\r\n");
+    reader.ask(vec![object(CLIENT)]);
+    let object_alone = reader.worker.platform.take_counts();
+    // `EM_GETSEL`, the line's seven sends of NVDA's rule and its
+    // `EM_GETLINE`; the comparison sends nothing.
+    assert_eq!(pass.window_messages - object_alone.window_messages, 9);
 }

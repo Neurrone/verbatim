@@ -178,6 +178,12 @@ api! {
         /// 234 to 238): the units copied, as many as the answer counts, its
         /// failure as [`MsaaApi::send_message`]'s.
         WindowText => fn window_text(window: P<WindowHandle>, length: P<u32>) -> Result<P<Utf16>, P<i32>>, counts WindowMessage;
+        /// `SendMessageTimeoutW` of `EM_GETLINE` for line `line`, counted
+        /// from 0, into a buffer of `length` UTF-16 units whose first word
+        /// holds that size, as the message asks, so a line is read by it
+        /// to 65,535 units: the units copied, as many as the answer counts
+        /// and at most `length`, its failure as [`MsaaApi::send_message`]'s.
+        EditLine => fn edit_line(window: P<WindowHandle>, line: P<u32>, length: P<u16>) -> Result<P<Utf16>, P<i32>>, counts WindowMessage;
         /// Uniscribe's `unit` around UTF-16 offset `at` of a line's `text`,
         /// as NVDA's `calculateCharacterOffsets` and `calculateWordOffsets`
         /// give it: start and end, relative to the line, or Uniscribe's

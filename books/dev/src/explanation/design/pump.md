@@ -92,21 +92,22 @@ A later pass is inside the bound to its 99th percentile. A key's first pass pass
 
 ### The Windows Forms text box
 
-2026-12-19, 10 runs of each size, all counted: lines of 78 characters, the caret at the end; Control+End, six rounds of Down Arrow that moves nothing, Up Arrow and Down Arrow, then Up Arrow held for 20 presses and Down Arrow held for 20 twice. Two sizes: 31,998 UTF-16 units, under a classic edit control's default limit of 32,767 characters, and 999,998 units. A pass and a starting read each read the caret's line through the whole text (`WM_GETTEXT`). The text box raises the system caret's event at every key, so every key is answered at its first pass.
+2026-12-19, 10 runs of each size, all counted: lines of 78 characters, the caret at the end; Control+End, six rounds of Down Arrow that moves nothing, Up Arrow and Down Arrow, then Up Arrow held for 20 presses and Down Arrow held for 20 twice. Two sizes: 31,998 UTF-16 units, under a classic edit control's default limit of 32,767 characters, and 999,998 units. A pass and a starting read each read the caret's line by itself (`EM_GETLINE`), 9 sends and no whole text ([classic edit text](classic-edit.md)). The text box raises the system caret's event at every key, so almost every key is answered at its first pass.
 
 | Request | Size | Part | Min | P50 | P95 | P99 | Max |
 |---|---|---|---|---|---|---|---|
-| A starting read | 32,000 | Round trip (1,071) | 0.2 | 1.4 | 1.7 | 2.1 | 11.8 |
-| | | The worker's job | 0.1 | 1.1 | 1.4 | 1.7 | 11.5 |
-| A key's first pass | 32,000 | Round trip (790) | 1.0 | 2.4 | 5.6 | 6.1 | 6.8 |
-| | | The worker's job | 0.8 | 2.1 | 5.4 | 5.9 | 6.5 |
-| A later pass | 32,000 | Round trip (17) | 0.9 | 1.0 | 1.2 | 1.3 | 1.3 |
-| A starting read | 1,000,000 | Round trip (1,310) | 0.3 | 15.6 | 20.3 | 32.6 | 113.2 |
-| | | The worker's job | 0.1 | 15.2 | 19.5 | 29.0 | 110.4 |
-| A key's first pass | 1,000,000 | Round trip (231) | 15.4 | 18.0 | 20.2 | 27.0 | 46.5 |
-| | | The worker's job | 15.1 | 17.5 | 19.8 | 26.4 | 44.6 |
+| A starting read | 32,000 | Round trip (1,063) | 0.2 | 0.8 | 1.1 | 1.3 | 8.9 |
+| | | The worker's job | 0.1 | 0.6 | 0.8 | 0.9 | 8.0 |
+| A key's first pass | 32,000 | Round trip (789) | 0.5 | 1.8 | 5.1 | 5.6 | 18.0 |
+| | | The worker's job | 0.4 | 1.6 | 4.9 | 5.3 | 17.9 |
+| A later pass | 32,000 | Round trip (35) | 0.5 | 0.7 | 1.5 | 1.6 | 1.6 |
+| A starting read | 1,000,000 | Round trip (1,063) | 0.2 | 0.9 | 1.5 | 2.7 | 81.8 |
+| | | The worker's job | 0.1 | 0.6 | 1.1 | 1.7 | 64.3 |
+| A key's first pass | 1,000,000 | Round trip (782) | 0.5 | 3.0 | 5.8 | 8.4 | 14.9 |
+| | | The worker's job | 0.3 | 2.7 | 5.5 | 7.9 | 14.5 |
+| A later pass | 1,000,000 | Round trip (30) | 0.5 | 0.7 | 1.5 | 2.2 | 2.2 |
 
-- Key to speech queued and to first sound at 32,000 units, 760 utterances: queued 4.8, 7.3, 9.4, 11.1, 22.2; first sound 6.6, 29.1, 32.8, 33.6, 49.6.
-- At 1,000,000 units the `detailed` recording itself adds to each whole read, since the worker writes the 2 MB answer into it: a single key's press to speech queued has a P50 of 52.2 ms recorded `detailed` and 39.2 ms in 5 runs recorded `off`. Recorded `off`, over 125 utterances that reached audio: queued 24.0, 39.0, 42.7, 43.7, 45.1; first sound 43.1, 61.6, 62.1, 62.3, 62.3. Recorded `off`, Up Arrow held for 20 presses says all 20 lines in every run, as NVDA does.
+- A later pass is inside the bound at both sizes. A key's first pass is sent as the text box handles the key, and its sends wait for it, as in Notepad.
+- Key to speech queued and to first sound, recorded `detailed`: at 32,000 units, 780 utterances, queued 3.3, 5.6, 7.5, 9.7, 21.3, first sound 4.9, 27.7, 31.8, 33.5, 42.7; at 1,000,000 units, 759 utterances, queued 3.3, 5.9, 9.8, 13.6, 19.4, first sound 4.6, 27.9, 32.2, 34.7, 43.1. Recorded `off`, 5 runs at 1,000,000 units, 393 utterances that reached audio: queued 2.7, 5.1, 6.8, 8.8, 10.8; first sound 4.5, 26.2, 31.8, 32.8, 41.9.
 
-NVDA's poll sends only `EM_GETSEL` (`editableText.py` 70 to 163, `edit.py` 422 to 432) and reads the whole text once per key, to say the line, where Verbatim reads it twice, in the starting read and the pass. At the default limit that adds about half a millisecond. At a million units a pass is about 17 ms, a budget overrun reported with NVDA's single `EM_GETSEL` beside it. The read stays whole (Claude, 2026-12-19): NVDA reads no line by itself in a version 0 control (`edit.py` 469 to 472, 623 to 644), so a read by line would be a read NVDA does not make, and what users hear matches NVDA's at both sizes.
+NVDA's poll sends only `EM_GETSEL` (`editableText.py` 70 to 163, `edit.py` 422 to 432) and reads the whole text once per key, to say the line; Verbatim's starting read and pass each read the line alone, 9 sends, and no whole text, so their time stays the same at a million units.

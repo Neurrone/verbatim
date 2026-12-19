@@ -2,17 +2,18 @@
 //! MSAA client: messages whose parameters are plain integers
 //! ([`send_integers`]), never one that carries a pointer, so sending them
 //! cannot make a window procedure in this process read memory it does not
-//! own; and two typed sends whose pointers name buffers of their own,
+//! own; and three typed sends whose pointers name buffers of their own,
 //! locals of the send, which Windows marshals for these system messages
-//! ([`edit_selection`]'s `EM_GETSEL` and [`window_text`]'s `WM_GETTEXT`).
+//! ([`edit_selection`]'s `EM_GETSEL`, [`window_text`]'s `WM_GETTEXT` and
+//! [`edit_line`]'s `EM_GETLINE`).
 //! A tree view's `HTREEITEM` is such an integer here, but the control
 //! treats it as a pointer into its own process, so only item handles the
 //! control itself produced are sent back to it.
 
 use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, SetLastError, WIN32_ERROR, WPARAM};
 use windows::Win32::UI::Controls::{
-    EM_GETLINECOUNT, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, EM_LINELENGTH, LVM_GETITEMCOUNT,
-    TVM_GETNEXTITEM, TVM_MAPACCIDTOHTREEITEM,
+    EM_GETLINE, EM_GETLINECOUNT, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, EM_LINELENGTH,
+    LVM_GETITEMCOUNT, TVM_GETNEXTITEM, TVM_MAPACCIDTOHTREEITEM,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETTEXT, WM_GETTEXTLENGTH,
@@ -179,6 +180,49 @@ pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
         return Err(CallError::Failed(AppFailure::Unreadable));
     };
     buffer.truncate(copied.min(offered.saturating_sub(1)));
+    Ok(buffer)
+}
+
+/// Line `line` of an edit control, counted from 0, by `EM_GETLINE` into a
+/// buffer of `length` UTF-16 units of this send's own, its first word
+/// holding that size as the message asks
+/// (<https://learn.microsoft.com/windows/win32/controls/em-getline>): the
+/// units copied, as many as the answer counts and at most `length`, no line
+/// break among them. A `length` of 0 copies nothing and is not sent. Sent as
+/// [`send_integers`] sends.
+///
+/// # Errors
+///
+/// As [`send_integers`]'s, and [`AppFailure::Unreadable`] for a negative
+/// count.
+pub fn edit_line(hwnd: isize, line: u32, length: u16) -> Call<Vec<u16>> {
+    if length == 0 {
+        return Ok(Vec::new());
+    }
+    let mut buffer = vec![0u16; usize::from(length)];
+    if let Some(size) = buffer.first_mut() {
+        *size = length;
+    }
+    let Ok(line) = usize::try_from(line) else {
+        return Err(CallError::Failed(AppFailure::Unreadable));
+    };
+    // SAFETY: `EM_GETLINE` writes at most the size its buffer's first word
+    // gives, `length` units, into `buffer`, which holds that many and is
+    // this function's own; Windows marshals it into this process, and the
+    // send returns only once it was answered or the window's thread has
+    // ended ([`NO_TIME_LIMIT`]), so it is not written after it returns.
+    let copied = unsafe {
+        send(
+            hwnd,
+            EM_GETLINE,
+            line,
+            buffer.as_mut_ptr().addr().cast_signed(),
+        )
+    }?;
+    let Ok(copied) = usize::try_from(copied) else {
+        return Err(CallError::Failed(AppFailure::Unreadable));
+    };
+    buffer.truncate(copied.min(usize::from(length)));
     Ok(buffer)
 }
 

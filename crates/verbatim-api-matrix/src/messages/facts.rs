@@ -102,6 +102,24 @@ fn a_lines_length_is_asked_by_an_offset() {
     });
 }
 
+/// `EM_GETLINE` copies a line into a buffer of the length `EM_LINELENGTH`
+/// gives, its line break left out: the units past that length to the next
+/// line's start are the break, `\r\n`.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
+fn a_line_is_copied_without_its_break() {
+    each_control("First\r\nSecond", |control, edit| {
+        let lines = on_platform(move |platform| {
+            [(0, 5), (1, 6)].map(|(line, length)| platform.edit_line_text(edit, line, length))
+        });
+        assert_eq!(
+            lines,
+            [Ok(Utf16::from("First")), Ok(Utf16::from("Second"))],
+            "{control:?}"
+        );
+    });
+}
+
 /// `EM_GETSEL`'s two `DWORD`s carry a selection past 65,535 whole, where
 /// the answer holds 16 bits of each.
 #[test]

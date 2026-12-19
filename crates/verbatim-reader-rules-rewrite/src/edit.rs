@@ -10,12 +10,16 @@
 //! 553, 665 to 694, 714 to 722). Offsets are UTF-16 code units, as NVDA's
 //! are (`textInfos/offsets.py` 273 to 274).
 //!
-//! Two reshapes, each for one answer per step:
+//! Three reshapes, each for one answer per step:
 //!
 //! - NVDA's property cache reads `states` and `windowText` once per core
 //!   pass (`NVDAObjects/__init__.py` 235); the steps of one segment, which
 //!   ends before any step that acts, read each once ([`EditText::story`],
 //!   [`EditRead`]).
+//! - NVDA slices a line from the whole text (`edit.py` 469 to 472); a line
+//!   is read here by itself, by `EM_GETLINE`, and a slice inside it is
+//!   taken from that read, so a caret's line reads no whole text
+//!   ([`EditText::line_offsets`]).
 //! - A send NVDA reads as 0 when it fails (`watchdog.py` 435 to 445) fails
 //!   the step here, and an `EM_LINEINDEX` answer that names no line
 //!   (`LineStart::NoSuchLine`) fails it as no unit, the differences
@@ -71,7 +75,7 @@ pub(crate) struct EditText<'a, P: Apis> {
 }
 
 /// What a segment's steps have read of one edit control, once: its
-/// `accState` and its whole text. It lives only while the segment runs
+/// `accState`, its whole text and the last line read. It lives only while the segment runs
 /// (`execute::Segment`), whose steps end before one that acts, so no read
 /// outlives what could change the text.
 #[derive(Debug)]
@@ -81,6 +85,18 @@ pub(crate) struct EditRead {
     states: States,
     /// The whole text as read, once.
     story: Option<Vec<u16>>,
+    /// The last line read by itself.
+    line: Option<LineText>,
+}
+
+/// A line's text read by itself: its offsets, as NVDA's line rule gives
+/// them, and its units from its start to its end or the text's end,
+/// whichever is first, as a slice of the whole text holds them.
+#[derive(Debug)]
+struct LineText {
+    start: u32,
+    end: u32,
+    units: Vec<u16>,
 }
 
 impl<'a, P: Apis> EditText<'a, P> {
@@ -97,6 +113,7 @@ impl<'a, P: Apis> EditText<'a, P> {
                 window,
                 states: States::Unread,
                 story: None,
+                line: None,
             },
         }
     }
@@ -183,8 +200,20 @@ impl<'a, P: Apis> EditText<'a, P> {
     }
 
     /// The text from `start` to `end`, `_getTextRange` of version 0
-    /// (`textInfos/offsets.py` 400 to 419), its offsets clamped to the text.
+    /// (`textInfos/offsets.py` 400 to 419), its offsets clamped to the text:
+    /// nothing read for an empty range, a slice of the line read last when
+    /// it holds the range, else of the whole text.
     pub(crate) fn range(&mut self, start: u32, end: u32) -> Call<Vec<u16>> {
+        if start >= end {
+            return Ok(Vec::new());
+        }
+        if let Some(line) = &self.read.line
+            && line.start <= start
+            && end <= line.end
+        {
+            let at = |offset: u32| offset.saturating_sub(line.start);
+            return Ok(slice(&line.units, at(start), at(end)).to_vec());
+        }
         Ok(slice(self.story()?, start, end).to_vec())
     }
 
@@ -200,7 +229,8 @@ impl<'a, P: Apis> EditText<'a, P> {
         Ok(crate::text::small(points))
     }
 
-    /// The line at `offset`, `_getLineOffsets` (`edit.py` 623 to 644).
+    /// The line at `offset`, `_getLineOffsets` (`edit.py` 623 to 644), its
+    /// text read for the slices of the step ([`Self::read_line`]).
     ///
     /// # Errors
     ///
@@ -232,7 +262,61 @@ impl<'a, P: Apis> EditText<'a, P> {
         while self.platform.edit_line_of(window, end)? == line && end < limit {
             end = end.checked_add(1).ok_or(UNREADABLE)?;
         }
+        self.read_line(line, (start, end), length, limit)?;
         Ok((start, end))
+    }
+
+    /// Reads the text of line `line`, from `start` to `end`, of which
+    /// `EM_LINELENGTH` counted `length` units, in a text of `limit`: stars
+    /// when protected, with no text sent, else by `EM_GETLINE` with no
+    /// whole read. What lies past the counted units up to the next line's
+    /// start is the control's line break, which `EM_GETLINE` leaves out: 2
+    /// units are its `\r\n` (`books/dev/src/explanation/design/classic-edit.md`,
+    /// "Rules"). A line past `EM_GETLINE`'s 65,535 units, a break
+    /// of another length (`EM_FMTLINES`' soft break, or a single `\r` or
+    /// `\n` the control was told to break at), a text that ends inside the
+    /// counted units or a copy shorter than asked holds no line, so its
+    /// slices are of the whole text.
+    fn read_line(
+        &mut self,
+        line: u32,
+        (start, end): (u32, u32),
+        length: u32,
+        limit: u32,
+    ) -> Call<()> {
+        let reach = end.min(limit).saturating_sub(start);
+        let units = if self.protected()? {
+            let count = usize::try_from(reach).map_err(|_past| UNREADABLE)?;
+            Some(vec![u16::from(b'*'); count])
+        } else {
+            self.line_units(line, length, reach)?
+        };
+        self.read.line = units.map(|units| LineText { start, end, units });
+        Ok(())
+    }
+
+    /// The `reach` units from line `line`'s start, `length` of them its
+    /// text by `EM_GETLINE` and the rest its break ([`Self::read_line`]);
+    /// `None` where they are not read so.
+    fn line_units(&mut self, line: u32, length: u32, reach: u32) -> Call<Option<Vec<u16>>> {
+        const CR_LF: [u16; 2] = [0x0D, 0x0A];
+        let line_break: &[u16] = match reach.checked_sub(length) {
+            Some(0) => &[],
+            Some(2) => &CR_LF,
+            Some(_) | None => return Ok(None),
+        };
+        let Ok(asked) = u16::try_from(length) else {
+            return Ok(None);
+        };
+        let text = self
+            .platform
+            .edit_line_text(self.read.window, line, asked)?;
+        if text.units().len() != usize::from(asked) {
+            return Ok(None);
+        }
+        let mut units = text.units().to_vec();
+        units.extend_from_slice(line_break);
+        Ok(Some(units))
     }
 
     /// The line at `offset` found in the whole text, `OffsetsTextInfo`'s
@@ -248,12 +332,16 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// to 614): a lone `\r` or `\n` is a word of its own, and any other is
     /// `OffsetsTextInfo`'s (`textInfos/offsets.py` 502 to 532), with
     /// Uniscribe's segmentation forced (`edit.py` 170 to 172).
+    ///
+    /// The line is read before the character at `offset`, where NVDA reads
+    /// the character first, so that the character is a slice of the line's
+    /// read, not of the whole text: the same offsets.
     pub(crate) fn word_offsets(&mut self, offset: u32) -> Result<(u32, u32), Miss> {
         let next = offset.saturating_add(1);
+        let (line_start, line_end) = self.line_offsets(offset)?;
         if matches!(self.range(offset, next)?.as_slice(), [0x0D | 0x0A]) {
             return Ok((offset, next));
         }
-        let (line_start, line_end) = self.line_offsets(offset)?;
         let mut line = self.range(line_start, line_end)?;
         // Convert NULL and non-breaking space to space to make sure that
         // words will break on them.

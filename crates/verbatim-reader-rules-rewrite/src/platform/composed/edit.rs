@@ -3,7 +3,9 @@
 //! each miss, so that none reads as 0: the calls NVDA's `EditTextInfo`
 //! makes of a version 0 edit control (`nvda/source/NVDAObjects/window/edit.py`
 //! 400 to 432, 507 to 514, 617 to 644) and of its window's text
-//! (`nvda/source/NVDAObjects/window/__init__.py` 234 to 241).
+//! (`nvda/source/NVDAObjects/window/__init__.py` 234 to 241), and
+//! `EM_GETLINE`, which reads a line's text by itself where NVDA slices it
+//! from the whole text (`books/dev/src/explanation/design/classic-edit.md`).
 //!
 //! The answers to `EM_LINEFROMCHAR`, `EM_LINEINDEX` and `EM_GETLINECOUNT`
 //! are C `int`s in the result's low 32 bits: the classic edit control
@@ -147,6 +149,17 @@ impl<A: Apis> Platform<A> {
             Some(before) => Utf16::new(before.to_vec()),
             None => text,
         })
+    }
+
+    /// Line `line` of `window`'s edit control, by `EM_GETLINE` into a
+    /// buffer of `length` units: the units copied, at most `length`, its
+    /// line break not among them. A length of 0 sends nothing.
+    pub fn edit_line_text(&mut self, window: WindowHandle, line: u32, length: u16) -> Call<Utf16> {
+        if length == 0 {
+            return Ok(Utf16::new(Vec::new()));
+        }
+        let read = self.api.edit_line(&window, &line, &length);
+        self.sent(window, read)
     }
 
     /// Uniscribe's `unit` around UTF-16 offset `at` of the line `text`, its
