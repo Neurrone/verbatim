@@ -20,7 +20,7 @@ use crate::nvda_capture::{self, Nvda};
 use crate::scenario::{Scenario, workspace_root};
 use crate::speech::{FrameSource, RequestSink, SpeechCollector};
 use crate::timeline::Timeline;
-use crate::{artifacts, compare, scenario_file};
+use crate::{artifacts, nvda_pin, scenario_file};
 
 /// The environment variable that makes a scenario file's test one of NVDA's
 /// runs, one of [`RUNS`].
@@ -272,7 +272,7 @@ fn ran(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result
         from: 0,
     };
     let version = &run.nvda.version;
-    if let (pin, Some(false) | None) = compare::submodule_pin(&workspace_root(), version) {
+    if let (pin, Some(false) | None) = nvda_pin::submodule_pin(&workspace_root(), version) {
         return Err(io::Error::other(format!(
             "the installed NVDA is {version}, but NVDA's runs are made with {pin}. Install that build, then run the command again."
         )));
@@ -327,7 +327,7 @@ pub(crate) fn no_speech(timeline: Timeline) -> io::Result<SpeechCollector> {
         answers: Some(answers),
         asked: 0,
     };
-    SpeechCollector::comparing(Box::new(Answers(frames)), Box::new(idle), timeline)
+    SpeechCollector::unheard(Box::new(Answers(frames)), Box::new(idle), timeline)
 }
 
 struct Answers(mpsc::Receiver<Frame>);

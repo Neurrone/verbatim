@@ -24,7 +24,7 @@ impl Scenario {
     pub fn focus_by_automation_id(&mut self, automation_id: &str) -> io::Result<u32> {
         self.speech
             .require_all_asserted(&format!("before focusing {automation_id:?}"));
-        if self.is_comparing() {
+        if self.is_nvda_run() {
             self.timeline
                 .push_action("focus an element by its automation id", automation_id);
         }

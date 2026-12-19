@@ -19,7 +19,7 @@
           {
             "type": "command",
             "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_git.py\"",
-            "statusMessage": "Checking git commands that discard work"
+            "statusMessage": "Checking git commands that discard work, and pushes ci has not passed"
           }
         ]
       }

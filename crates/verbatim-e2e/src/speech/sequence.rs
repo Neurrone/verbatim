@@ -45,12 +45,6 @@ impl SpeechCollector {
     }
 
     fn expect_sequence_within(&mut self, expected: &[Expected], timeout: Duration) {
-        // In compare mode an optional utterance is left out: NVDA's speech
-        // is compared with what is always expected.
-        let required = expected.iter().filter(|want| want.said == Said::Once);
-        if self.record_expected(required.map(|want| want.text.as_str())) {
-            return;
-        }
         Self::require_optional_followed(expected);
         // Each reading of the sequence, each optional utterance said a
         // given number of times, is matched against the speech as it

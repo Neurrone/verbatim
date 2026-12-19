@@ -51,8 +51,7 @@ pub(crate) fn spoken(said: &str) -> String {
 }
 
 /// Whether `said` holds `text`, whatever white space is in either: NVDA breaks
-/// a word where letters and digits meet ([`crate::compare::substituted`]), as
-/// in every harness window's title.
+/// a word where letters and digits meet, as in every harness window's title.
 pub(crate) fn says(said: &str, text: &str) -> bool {
     let joined = |text: &str| text.split_whitespace().collect::<String>();
     joined(said).contains(&joined(text))

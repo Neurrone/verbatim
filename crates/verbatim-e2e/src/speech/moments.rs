@@ -6,7 +6,7 @@ use verbatim_model::UtteranceEnding;
 
 use super::expected::{Ending, Expected, heard};
 use super::failure::describe_mismatch;
-use super::{COMPARED, Heard, Mode, SpeechCollector, Utterance};
+use super::{Heard, SpeechCollector, Utterance};
 
 impl SpeechCollector {
     /// Asserts that the next utterance is exactly `text` and that its audio
@@ -19,12 +19,6 @@ impl SpeechCollector {
     /// Panics if the next utterance is anything else, if it ends without
     /// having played, or if it does not start within the reader's bound ([`Self::bound`]).
     pub fn expect_started(&mut self, text: &str) -> Heard {
-        if self.record_interrupted([text]) {
-            return Heard {
-                text: text.to_owned(),
-                utterance: COMPARED,
-            };
-        }
         let deadline = Instant::now() + self.step_timeout;
         let expected = [heard(text)];
         let Some(got) = self.next_utterance(deadline) else {
@@ -75,15 +69,6 @@ impl SpeechCollector {
     ///
     /// As [`expect`](Self::expect), apart from the endings.
     pub fn expect_queued(&mut self, texts: &[&str]) -> Vec<Heard> {
-        if self.record_interrupted(texts.iter().copied()) {
-            return texts
-                .iter()
-                .map(|text| Heard {
-                    text: (*text).to_owned(),
-                    utterance: COMPARED,
-                })
-                .collect();
-        }
         let expected: Vec<Expected> = texts.iter().map(|text| heard(text)).collect();
         let mut actual: Vec<Utterance> = Vec::new();
         for (index, want) in expected.iter().enumerate() {
@@ -121,9 +106,6 @@ impl SpeechCollector {
     ///
     /// Panics if it ended otherwise, or had not ended in time.
     pub fn expect_ended(&mut self, heard: &Heard, ending: Ending) {
-        if self.mode == Mode::Compare {
-            return;
-        }
         let deadline = Instant::now() + self.step_timeout;
         let ended = self.ending_by(heard.utterance, deadline);
         let ok = matches!(
@@ -160,9 +142,6 @@ impl SpeechCollector {
     ///
     /// Panics if `heard` had been heard in full.
     pub fn require_not_completed(&mut self, heard: &Heard, when: &str) {
-        if self.mode == Mode::Compare {
-            return;
-        }
         self.read_arrived();
         if matches!(
             self.endings.get(&heard.utterance),
@@ -202,9 +181,6 @@ impl SpeechCollector {
     }
 
     fn expect_pause(&mut self, paused: bool) {
-        if self.mode == Mode::Compare {
-            return;
-        }
         let what = |paused: bool| if paused { "paused" } else { "resumed" };
         let deadline = Instant::now() + self.step_timeout;
         loop {

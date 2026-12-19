@@ -8,7 +8,6 @@ The standard was set on 2026-10-07, after an audit found tests that passed witho
 
 Two cost benchmarks are measurement, not tests, and are outside this standard's assertion rules: `crates/verbatim-text/tests/terminal_cost.rs` (the terminal memory and reading rules) and legacy:old/verbatim-core/tests/terminal_cost.rs (the reducer's cost of a terminal's reads). Each is ignored, so no test run includes it, is run in a release build with `--ignored --nocapture`, and asserts nothing about the times. `measure_a_followed_events_local_calls` (`crates/verbatim-live/src/reader/platform/tests.rs`) is measurement under the same terms, ignored because it needs the desktop with another process's window in front.
 
-Compare mode (`books/dev/src/how-to/nvda.md`, "Comparing a scenario"), which runs a scenario against NVDA and reports what it expects beside what NVDA said, is a research instrument, not a test: it asserts nothing and never runs in CI, so this standard is unchanged by it.
 
 ## Three kinds of test
 
@@ -52,7 +51,7 @@ Where a scenario exists for two targets, each target's scenario is its own code:
 - A mismatch is reported with the expected and actual sequences, escaped, and the first utterance and character that differ.
 - Counts are exact numbers, not bounds. State is compared whole, not as a subset.
 - A test's expectation is fixed before it runs. It never reads Verbatim's answer to decide what to expect next; when it needs the system's state, such as a lock key's, it reads that state independently first.
-- Every expected utterance comes from what NVDA was heard to say before the expectation was written (a capture, or compare mode used to explore), from a cited line of NVDA's pinned source, or is marked as Verbatim's own with the ruling that allows it ([the main session's guide](https://github.com/Neurrone/verbatim/blob/main/.claude/skills/orchestrate/references/main-session.md)); compare mode's output is never committed or checked. Reason: on 2026-11-20, 4 of 105 scenarios cited a capture that still existed.
+- Every expected utterance comes from what NVDA was heard to say before the expectation was written (a capture, or NVDA's reference run of the scenario), from a cited line of NVDA's pinned source, or is marked as Verbatim's own with the ruling that allows it ([the main session's guide](https://github.com/Neurrone/verbatim/blob/main/.claude/skills/orchestrate/references/main-session.md)). Reason: on 2026-11-20, 4 of 105 scenarios cited a capture that still existed.
 - Reducer tests assert every effect an input produces, not only the first.
 
 ### Optional utterances

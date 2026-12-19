@@ -1,6 +1,6 @@
 # The end-to-end suite
 
-How to run the end-to-end suite on this machine: the test-audio mode its runs use, the agent, `cargo xtask park`, the environment variables, what a run leaves behind, recording a test scenario's video, and how a run is heard and recorded, and how to run it against an agent on another machine. The suite's code, its scenario registry, `Scenario`, the speech assertions and compare mode, is described in [the verbatim-e2e guide](../reference/crates/verbatim-e2e.md).
+How to run the end-to-end suite on this machine: the test-audio mode its runs use, the agent, `cargo xtask park`, the environment variables, what a run leaves behind, recording a test scenario's video, and how a run is heard and recorded, and how to run it against an agent on another machine. The suite's code, its scenario registry, `Scenario`, and the speech assertions, is described in [the verbatim-e2e guide](../reference/crates/verbatim-e2e.md).
 
 ## Test-audio mode
 
@@ -78,7 +78,7 @@ It refuses to start while something already listens on the agent's port.
 A scenario run of Verbatim refuses to start while NVDA runs in the
 agent's session, before it touches the desktop, saying to exit NVDA:
 the agent looks for NVDA's window as NVDA finds a running copy of itself
-(`NvdaRunning`). Runs against NVDA, comparing or recording, are not
+(`NvdaRunning`). NVDA's reference runs are not
 refused, and the harness never stops NVDA.
 Scripts and builders use this command rather than starting an agent by
 hand, because an agent started in the background outlives the script
@@ -231,9 +231,6 @@ The harness reads these; set them in the terminal that runs `cargo test`.
   each test saying so. CI's `e2e` job sets it.
 - `VERBATIM_E2E_ARTIFACTS_DIR`: the root of the artifacts folders, by
   default `target/e2e-artifacts` under the workspace root.
-- `VERBATIM_E2E_COMPARE` and `VERBATIM_E2E_QUIET_MS`: compare mode, a run
-  against NVDA, and its quiet period ("Comparing a scenario with NVDA"
-  below).
 
 The harness sets these for the Verbatim it launches; nothing else needs
 to:
@@ -504,9 +501,9 @@ losing any of them fails the run:
   listed, as cloaked, since the agent's window list does not say which
   application a frame hosts.
 - `wait-chains.txt`, only when a launched application's window did not
-  open within 30 seconds, opened but did not take the foreground
-  within 30 seconds, or opened but the file it was to write once ready
-  was not written within 30 seconds: one line per thread, the wait chain (Windows'
+  open, opened but did not take the foreground, or opened but did not
+  write the file it was to write once ready, each within the harness's
+  window timeout (`WINDOW_TIMEOUT`): one line per thread, the wait chain (Windows'
   Wait Chain Traversal) of the thread owning the opened window, when it
   opened, and of each window the failure reports as not responding, and
   of the threads of the launched process that own a window, or of all
@@ -822,14 +819,6 @@ connected, or a console session no RDP client has touched, both
 are; a session left behind by a plain RDP disconnect is locked, which
 breaks the run itself before it matters for the video (see
 [Troubleshooting](troubleshooting.md)'s note on a locked desktop).
-
-## Comparing a scenario with NVDA
-
-A scenario can also run against NVDA instead of Verbatim, asserting
-nothing, to see what it expects beside what NVDA says, step by step, as
-an exploration tool: [the NVDA transcript guide](nvda.md), "Comparing a
-scenario", gives its rules, how to run it, and which scenarios cannot be
-compared.
 
 ## Running against another machine
 

@@ -25,7 +25,7 @@ impl Scenario {
     /// a note for the failure's message, or `None` when the sound was not
     /// heard.
     pub fn record_not_responding_wait_chains(&mut self) -> Option<String> {
-        if self.is_comparing() || !self.speech.not_responding_heard() {
+        if self.is_nvda_run() || !self.speech.not_responding_heard() {
             return None;
         }
         let verbatim = self.verbatim_pid();

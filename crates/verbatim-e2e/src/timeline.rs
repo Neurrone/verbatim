@@ -43,59 +43,20 @@ enum TimelineKind {
     /// Speech was paused, `true`, or resumed, `false`.
     Paused(bool),
     /// An event NVDA's transcript recorded other than speech, such as a
-    /// cancel, by its name, in compare mode ([`crate::compare`]).
+    /// cancel, by its name, in NVDA's reference run ([`crate::nvda_run`]).
     NvdaEvent(String),
     /// A remark of the harness's own about the step, such as NVDA's speech
     /// not settling.
     Note(String),
-    /// The step deliberately differs from NVDA, as the parity entry with
-    /// this heading in this file of `docs/parity` records
-    /// ([`crate::Scenario::deviates_from_nvda`]).
-    Deviation {
-        /// The parity ledger's file, such as `docs/parity/review.md`.
-        file: String,
-        /// The entry's heading.
-        entry: String,
-    },
     /// An action of the harness's that changes what is in front, such as
-    /// launching a window or bringing one forward, which starts a step as
-    /// an input does: its kind, which a step is compared by, and its
-    /// detail, such as the window's title or a process id, which only the
-    /// report shows.
+    /// starting a second Verbatim, which starts a step as an input does:
+    /// its kind and its detail, such as an automation id.
     Action {
         /// What kind of action it was, the same in every run.
         kind: String,
         /// What it acted on in this run.
         detail: String,
     },
-}
-
-/// What one step of the timeline holds, for compare mode's report
-/// ([`Timeline::step_since`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct StepEntries {
-    /// What was injected, as the rendered timeline describes it, each
-    /// input of the step in order; empty when nothing was.
-    pub(crate) inputs: Vec<String>,
-    /// What was said, speech and NVDA's other events, in order.
-    pub(crate) said: Vec<Said>,
-    /// The deliberate differences from NVDA declared for the step, each
-    /// its parity file and entry heading.
-    pub(crate) deviations: Vec<(String, String)>,
-    /// The harness's remarks about the step.
-    pub(crate) notes: Vec<String>,
-    /// The details of the step's actions, which its inputs name by kind.
-    pub(crate) details: Vec<String>,
-}
-
-/// One thing a screen reader said in a step: an utterance's text, or an
-/// event other than speech, such as NVDA's cancel.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Said {
-    /// An utterance's full text.
-    Speech(String),
-    /// Another event, by its name.
-    Event(String),
 }
 
 /// One [`TimelineKind`] paired with the [`Instant`] it was recorded at.
@@ -182,15 +143,6 @@ impl Timeline {
         self.push(TimelineKind::Note(note.to_owned()));
     }
 
-    /// Records that the step under way deliberately differs from NVDA, as
-    /// the entry headed `entry` in the parity file `file` records.
-    pub fn push_deviation(&self, file: &str, entry: &str) {
-        self.push(TimelineKind::Deviation {
-            file: file.to_owned(),
-            entry: entry.to_owned(),
-        });
-    }
-
     /// Records an action of the harness's that changes what is in front,
     /// of `kind`, acting on `detail`, at the start of the step the action
     /// begins.
@@ -199,50 +151,6 @@ impl Timeline {
             kind: kind.to_owned(),
             detail: detail.to_owned(),
         });
-    }
-
-    /// What the entries from the one numbered `from` to the newest hold,
-    /// and the number the next call starts from: one step of compare
-    /// mode's report.
-    pub(crate) fn step_since(&self, from: usize) -> (StepEntries, usize) {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut step = StepEntries::default();
-        for entry in entries.get(from..).unwrap_or_default() {
-            match &entry.kind {
-                TimelineKind::Utterance(text, _) => step.said.push(Said::Speech(text.clone())),
-                TimelineKind::NvdaEvent(name) => step.said.push(Said::Event(name.clone())),
-                TimelineKind::Note(note) => step.notes.push(note.clone()),
-                TimelineKind::Deviation { file, entry } => {
-                    step.deviations.push((file.clone(), entry.clone()));
-                }
-                TimelineKind::Action { kind, detail } => {
-                    step.inputs.push(kind.clone());
-                    if !detail.is_empty() {
-                        step.details.push(detail.clone());
-                    }
-                }
-                kind @ (TimelineKind::Gesture(_)
-                | TimelineKind::Keys(_)
-                | TimelineKind::Text(_)
-                | TimelineKind::AudioStarted(_)
-                | TimelineKind::Ended(..)
-                | TimelineKind::Paused(_)) => {
-                    if let Some(input) = kind.input() {
-                        step.inputs.push(input);
-                    }
-                }
-            }
-        }
-        (step, entries.len())
-    }
-
-    /// How many entries the timeline holds: compare mode's mark of whether
-    /// anything has happened since NVDA was last found quiet.
-    pub(crate) fn entry_count(&self) -> usize {
-        self.entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
     }
 
     fn push(&self, kind: TimelineKind) {
@@ -286,7 +194,6 @@ impl Timeline {
                 | TimelineKind::Paused(_)
                 | TimelineKind::NvdaEvent(_)
                 | TimelineKind::Note(_)
-                | TimelineKind::Deviation { .. }
                 | TimelineKind::Action { .. } => None,
             })
     }
@@ -339,7 +246,6 @@ impl Timeline {
                 | TimelineKind::Paused(_)
                 | TimelineKind::NvdaEvent(_)
                 | TimelineKind::Note(_)
-                | TimelineKind::Deviation { .. }
                 | TimelineKind::Action { .. } => None,
             })
     }
@@ -402,8 +308,7 @@ impl TimelineKind {
             | Self::Ended(..)
             | Self::Paused(_)
             | Self::NvdaEvent(_)
-            | Self::Note(_)
-            | Self::Deviation { .. } => None,
+            | Self::Note(_) => None,
         }
     }
 }
@@ -429,9 +334,6 @@ impl TimelineEntry {
             TimelineKind::Paused(false) => "speech resumed".to_owned(),
             TimelineKind::NvdaEvent(name) => format!("nvda {name}"),
             TimelineKind::Note(note) => format!("note: {note}"),
-            TimelineKind::Deviation { file, entry } => {
-                format!("declared deviation from NVDA: {file}, {entry:?}")
-            }
             input @ (TimelineKind::Gesture(_)
             | TimelineKind::Keys(_)
             | TimelineKind::Text(_)
@@ -464,7 +366,6 @@ fn summarize_step(step: &[TimelineEntry], start: Instant) -> String {
             | TimelineKind::Paused(_)
             | TimelineKind::NvdaEvent(_)
             | TimelineKind::Note(_)
-            | TimelineKind::Deviation { .. }
             | TimelineKind::Action { .. } => None,
         })
         .collect();

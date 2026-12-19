@@ -239,7 +239,7 @@ A third change to the queue's or the protocol's design while building the protot
 - [x] `verbatim-event-record` kept as a standalone tool with the capture's hooks.
 - [x] The scenario registry replaced by scenario files found by walking feature folders.
 - [x] The ownership check's pure-owner rule dropped for the determinism `clippy.toml`.
-- [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. Compare mode and the transcript add-on it reads stay, as an exploration tool.
+- [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. The transcript add-on stays, as an exploration tool; compare mode is removed, superseded by `cargo xtask scenario nvda`.
 - [ ] The startup assertion removed from every scenario, once the startup scenario exists.
 - [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`) and `xtask/src/shapes.rs` deleted once reads are table-driven.
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.

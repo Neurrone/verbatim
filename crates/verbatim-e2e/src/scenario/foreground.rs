@@ -181,7 +181,6 @@ impl Scenario {
     /// Returns an error if a request fails or the desktop does not take the
     /// foreground, naming what kept it, as the start does.
     pub fn return_to_desktop(&mut self) -> io::Result<()> {
-        self.begin_action("bring the desktop back to the foreground", "");
         let (taskbar, outcome, desktop) = self.agent.minimize_all(MINIMIZE_TIMEOUT)?;
         match minimize_failure(&taskbar, outcome, &desktop) {
             Some(failure) => Err(io::Error::other(failure)),
@@ -199,7 +198,6 @@ impl Scenario {
     /// Returns an error if a request fails, no window is titled with
     /// `marker`, or it does not take the foreground in time.
     pub fn bring_window_forward(&mut self, marker: &str) -> io::Result<()> {
-        self.begin_action("bring a window forward", &format!("titled {marker:?}"));
         let marker = marker.to_owned();
         let desktop = self.agent.foreground_info()?;
         let window = desktop

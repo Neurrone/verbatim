@@ -22,7 +22,7 @@ Differences in how Verbatim is built rather than in what users hear, such as one
 
 Cite an entry as `docs/parity/<file>.md`, "<entry heading>", quoting the heading exactly, so a search for the heading finds the entry and every place that relies on it. Cite this file only for the ledger as a whole or for its statuses.
 
-A deliberate difference an end-to-end scenario exercises is declared at the step that shows it, with `Scenario::deviates_from_nvda("docs/parity/<file>.md", "<entry heading>")` called after the step's input, beside the comment that cites the entry. A replay scenario's step that differs from NVDA's recorded speech names its entry with a `differs docs/parity/<file>.md#<anchor>` line. A unit test checks that every entry a declaration names is a heading of the file it names, so renaming an entry means renaming its declarations.
+A replay scenario's step that differs from NVDA's recorded speech names its entry with a `differs docs/parity/<file>.md#<anchor>` line. A unit test checks that every entry a declaration names is a heading of the file it names, so renaming an entry means renaming its declarations.
 
 ## The files
 

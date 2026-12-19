@@ -139,9 +139,8 @@ pub enum Start<'a> {
     Console,
 }
 
-/// The speech of a reader other than Verbatim, the run's timeline, and which
-/// reader it is.
-type OtherReader = (SpeechCollector, Timeline, NvdaRun);
+/// The speech of a reader other than Verbatim, and the run's timeline.
+type OtherReader = (SpeechCollector, Timeline);
 
 /// What a start made once the windows it starts with were recorded, for
 /// [`Scenario::start`] to make the scenario of.
@@ -153,14 +152,6 @@ struct Started {
     stderr_log_path: String,
     run_folder: Option<(u32, RunFolder)>,
     dumps_before: Option<Vec<String>>,
-}
-
-/// The NVDA a compare-mode scenario runs against.
-pub(super) struct NvdaRun {
-    /// Its version, as the transcript add-on's `Hello` gives it.
-    pub(super) version: String,
-    /// The quiet period each step waits for.
-    pub(super) quiet: crate::compare::QuietPeriod,
 }
 
 impl Scenario {
@@ -202,27 +193,7 @@ impl Scenario {
         Self::start(configure, before, &REWRITE, lines, None)
     }
 
-    /// [`Scenario::launch_with`] in compare mode ([`crate::compare`]): the
-    /// same up to opening `document`, building and staging included, since
-    /// scenarios start the text box form and the portable Windows Terminal from the
-    /// stage; it then connects to NVDA's transcript add-on in the agent's
-    /// session, before minimizing, so NVDA's announcement of the desktop is
-    /// heard, and minimizes as that does. It launches no Verbatim and
-    /// records no video.
-    ///
-    /// # Errors
-    ///
-    /// As [`Scenario::launch_with`], before Verbatim's launch; and if the
-    /// run is remote, or NVDA's transcript add-on cannot be reached in the
-    /// agent's session.
-    pub fn compare_with(
-        configure: Option<fn(&mut Settings)>,
-        before: Option<Opened>,
-    ) -> io::Result<Self> {
-        Self::start(configure, before, &REWRITE, None, Some(connect_nvda))
-    }
-
-    /// [`Scenario::compare_with`] for a recording run ([`crate::nvda_run`]),
+    /// [`Scenario::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
     /// which starts its NVDA once the desktop is in its starting state and
     /// takes its speech itself.
     ///
@@ -352,9 +323,9 @@ impl Scenario {
             if let Some((text_box, folder)) = &in_front {
                 open_in_front(&mut agent, &run_dir, folder, text_box, &mut opened)?;
             }
-            if let Some((speech, timeline, nvda)) = nvda {
+            if let Some((speech, timeline)) = nvda {
                 return Ok(Started {
-                    reader: Reader::Nvda(nvda),
+                    reader: Reader::Nvda,
                     ignored: Vec::new(),
                     speech,
                     timeline,
@@ -593,55 +564,19 @@ fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// The error compare mode gives for what needs Verbatim: there is no
-/// Verbatim to `what`.
+/// The error NVDA's reference run gives for what needs Verbatim: there is
+/// no Verbatim to `what`.
 pub(super) fn no_verbatim(what: &str) -> io::Error {
     io::Error::other(format!(
-        "compare mode runs against NVDA, so there is no Verbatim to {what}"
+        "NVDA's reference run launches no Verbatim, so there is no Verbatim to {what}"
     ))
 }
 
-/// Connects to NVDA's transcript add-on in the agent's session and builds
-/// a compare-mode speech collector on it, with its timeline, for compare
-/// mode ([`crate::compare`]).
-fn connect_nvda(agent: &mut AgentClient) -> io::Result<OtherReader> {
-    let quiet = crate::compare::quiet_period().map_err(io::Error::other)?;
-    if let Some(asked) = quiet.raised_from {
-        println!(
-            "compare mode: the quiet period asked for, {asked:?}, is raised to {:?}, NVDA's multi-press timeout",
-            quiet.period
-        );
-    }
-    let session = agent.session_info()?.session_id;
-    let port = crate::nvda::session_port(session)?;
-    let (transcript, hello) = crate::nvda::Transcript::connect(port).map_err(|error| {
-        io::Error::other(format!(
-            "compare mode reads NVDA's speech from its transcript add-on (books/dev/src/how-to/nvda.md), \
-             so NVDA with the add-on must be running in the agent's session, session {session}: {error}"
-        ))
-    })?;
-    let version = hello["nvda_version"]
-        .as_str()
-        .unwrap_or("(unknown version)")
-        .to_owned();
-    let timeline = Timeline::new();
-    let (source, sink) =
-        crate::nvda::speech_source(Box::new(transcript), timeline.clone(), quiet.period)?;
-    let speech = SpeechCollector::comparing(source, sink, timeline.clone())?;
-    println!(
-        "compare mode: NVDA {version} in session {session}, quiet period {:?}",
-        quiet.period
-    );
-    Ok((speech, timeline, NvdaRun { version, quiet }))
-}
-
-/// The speech of a recording run, which the run takes itself.
+/// The speech of NVDA's reference run, which the run takes itself.
 fn connect_nothing(_agent: &mut AgentClient) -> io::Result<OtherReader> {
-    let quiet = crate::compare::quiet_period().map_err(io::Error::other)?;
     let timeline = Timeline::new();
     let speech = crate::nvda_run::no_speech(timeline.clone())?;
-    let version = "the recording run's own".to_owned();
-    Ok((speech, timeline, NvdaRun { version, quiet }))
+    Ok((speech, timeline))
 }
 
 /// Connects to a just-launched, ready Verbatim: the command connection,

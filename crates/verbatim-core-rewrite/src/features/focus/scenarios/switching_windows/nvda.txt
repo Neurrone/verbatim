@@ -7,7 +7,7 @@ say Items View list
 say Inner not selected 1 of 4
 
 step 2: hold downarrow 2
-cut alpha 2 of 4
+say alpha 2 of 4
 say beta 3 of 4
 
 step 3: front notepad

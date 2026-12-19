@@ -19,7 +19,9 @@ pub const ENDPOINT: &str = "127.0.0.1:44001";
 /// [`ENDPOINT`]'s port.
 pub const PORT: u16 = 44_001;
 
-/// How long the agent has to start listening.
+/// How long the agent has to start listening: kept above the harness's
+/// other hang bounds, since it follows the agent's build, and the first
+/// start of a freshly written executable waits for the system to scan it.
 const AGENT_START: Duration = Duration::from_secs(30);
 
 /// Builds the agent in `root`.

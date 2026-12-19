@@ -4,31 +4,24 @@ How to record what NVDA says, so it can be compared with what Verbatim
 says. An expectation's reference is NVDA's speech in a live NVDA run of
 a scenario file
 ([ADR 0008](../reference/adr/0008-verification-without-recordings-of-nvda.md)),
-which `cargo xtask scenario nvda` makes (below). The transcript add-on, its captures and its comparisons
-are exploration tools: they show what NVDA says for keys you choose or
-for a scenario's steps, and are never an expectation's source. Verbatim's
+which `cargo xtask scenario nvda` makes (below). The transcript add-on and its captures
+are exploration tools: they show what NVDA says for keys you choose, and
+are never an expectation's source. Verbatim's
 tests never compare against a transcript, and NVDA never runs in
 continuous integration. Where Verbatim
 deliberately differs from NVDA, record the difference in
 [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
 
-There are three parts:
+There are two parts:
 
 - The add-on, `nvda-addon/verbatimTranscript.nvda-addon`, installed into
   NVDA. It records each speech sequence NVDA queues and serves those
   records over a local TCP connection.
 - `cargo xtask nvda capture`, which presses keys through the agent's real
   OS input and prints what NVDA queued for speech after each key.
-- `cargo xtask nvda compare`, which runs one end-to-end scenario against
-  NVDA and reports, step by step, what the scenario expects Verbatim to
-  say beside what NVDA said (see "Comparing a scenario" below).
 
 Use a capture to explore: to find what NVDA says for keys you choose,
-before a scenario exists, or for a step a scenario cannot take. Use a
-comparison to check a scenario that exists against NVDA as a whole: every
-step it takes, in its own order and with its own setup, so you see where
-its expectations and NVDA part, and whether each place they part is a
-difference the ledger records.
+before a scenario exists, or for a step a scenario cannot take.
 
 To make NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. It runs each scenario twice with NVDA alone and keeps both runs' speech in the scenario's `nvda.txt`; Verbatim's own runs are what is recorded and replayed. It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
 
@@ -40,7 +33,7 @@ the file from File Explorer, or choose "Install from external source" in
 NVDA's Add-on Store, confirm the installation, and restart NVDA when it
 asks. The add-on targets NVDA 2026.1 and later. After a change to its
 source, `cargo xtask nvda build` writes the package again; install it the
-same way into the NVDA a comparison runs, whose add-on replaces the older
+same way into the NVDA a capture runs, whose add-on replaces the older
 version on the restart. An NVDA running from a copied configuration
 (`--config-path`) installs it into that configuration, so install it from
 that NVDA.
@@ -48,7 +41,7 @@ that NVDA.
 The add-on does not change what NVDA says or how it sounds. It only
 registers listeners on two of NVDA's speech extension points: speech as
 `speech.speak` receives it, before NVDA's speech dictionaries and symbol
-processing reword it for the synthesizer, so a comparison sees what NVDA
+processing reword it for the synthesizer, so a capture sees what NVDA
 means to say, and its cancels. It listens on 127.0.0.1 only, on
 port 44100 plus the Windows session id of the NVDA that loaded it, so an
 NVDA in a Remote Desktop session and another on the console each get
@@ -239,143 +232,6 @@ open until its program has caught up (its typing echoed), and close it
 only then. Keys a window has not yet read go to whatever window is in
 front when they are read, so a capture whose window was closed with keys
 waiting once had them open a game from the desktop.
-
-## Comparing a scenario
-
-`cargo xtask nvda compare <scenario>` runs one end-to-end scenario's own
-setup and body, unchanged, with NVDA running instead of Verbatim. Every
-speech assertion records what it expects instead of checking it, and the
-run writes a report, `compare.txt` in the scenario's artifacts folder
-(`target/e2e-artifacts/<scenario>`), and prints it.
-
-Compare mode is for exploration only: for hearing what NVDA says in a
-scenario and drafting Verbatim's expected speech from it, since the two
-differ. It is never run in CI, and its reports are never committed or
-checked against.
-
-It asserts nothing and passes unless the harness itself fails, such as a
-window that does not come to the front. It takes over the desktop like
-any local end-to-end run.
-
-To run it:
-
-1. Start NVDA, with the add-on installed, in the session you will run in,
-   and close Verbatim.
-2. Run `cargo xtask nvda compare <scenario>`.
-   `--agent <address>` names an agent already running in place of the
-   one the command starts, and `--quiet-ms <ms>` sets the quiet period,
-   by default 1000 and never less than 500.
-
-The report writes the token in every harness title as `{run}`, found as
-written and as NVDA speaks it, with a space where letters and digits
-meet, so a report reads the same from run to run. A step's input names a
-harness action by its kind, with what it acted on in a "Detail:" line.
-
-The command starts its own agent as a capture does, checks that the
-NVDA running is the pinned build, deletes the report an earlier
-run left, then runs `cargo test -p verbatim-e2e --test e2e -- --ignored
---exact <scenario> --test-threads=1` with `VERBATIM_E2E_ENDPOINT` set to
-the agent, `VERBATIM_E2E_COMPARE` set to the scenario's name, and
-`VERBATIM_E2E_QUIET_MS` when given, and prints the report if the run
-wrote one. Those variables with the usual `cargo test` command do the
-same. `VERBATIM_E2E_COMPARE` selects compare mode only for the scenario
-it names: any other scenario run while it is set fails at once as a
-harness error naming both, so a suite run with the variable left set
-fails rather than passing without comparing or testing anything.
-
-A step runs from one input, a key, typed text, or a gesture, or one
-action of the harness's that changes what is in front, such as launching
-a window, bringing one forward, opening a folder, focusing an element, or
-writing the file that lets a terminal's shell show its first prompt, to
-the next. A terminal scenario's start therefore comes as three steps: the
-desktop, the window, and the prompt. Every speech assertion waits until
-NVDA has queued nothing for the quiet period, the capture's settling
-rule (after an action that opens a window or page, a launch, a folder or
-a Settings page, the quiet period starts only at NVDA's first entry,
-still bounded by the step's timeout, since NVDA can take longer than the
-quiet period to speak what opened), so what the scenario does after it, such as writing a file a shell
-waits for, does not run ahead of NVDA. Before each input or action, and
-at the end, the harness waits the same way, unless NVDA was already found
-quiet and nothing has happened since, and takes what NVDA said in the
-step.
-
-Two things keep the waiting from changing what NVDA hears. First, an
-assertion that speech has started, or has been queued, for the next
-input to interrupt waits only until NVDA has queued speech in the step,
-not for the quiet period, since that input is meant to follow at once, as
-it follows the start of Verbatim's speech in a normal run: the second
-press of Verbatim+F10, for example, must come within
-NVDA's multi-press timeout, 500 ms, for NVDA to copy rather than select
-again. The check before that next input does not wait either, and the
-two steps are compared as one unit: the report shows both inputs,
-separated by a semicolon, with one verdict and a note, since NVDA's
-speech for a rapid double press cannot be told apart press by press.
-Second, the quiet period is never less than that multi-press timeout: a
-`--quiet-ms` below 500 is raised to 500, and the report's header says so,
-so the inputs of two separate steps always reach NVDA more than the
-timeout apart and are never taken for a repeated press.
-
-A gesture is pressed as keys, the Verbatim modifier as Insert, NVDA's
-modifier: `kb:verbatim+v` as `insert+v`, and `kb:numpad8` as `numpad8`.
-Whatever NVDA does with them is what the step records. The report starts
-with the scenario's name, the date, NVDA's version, the `nvda`
-submodule's pin, and the quiet period; it says "pin differs from the
-installed build" when the commit the NVDA version names is not the pin,
-since the expectations come from captures and the ported code from the
-pin. Then, for each step: its input; "Verbatim:" and the texts the
-scenario expects, one per line, with an utterance that is nothing but a
-sound marked "not compared", since the add-on records no sounds; "NVDA:"
-and what NVDA queued, one per line, with "cancel" where it cancelled
-speech; any declared deviation and note; on a step that differs, the two
-strings compared, "Verbatim compared:" and "NVDA compared:"; and one
-verdict. A step with an input is always reported, even when neither side
-said anything.
-
-A step is judged on normalized text: on the Verbatim side each sound,
-`sound:` and its name, is taken out wherever it is in an utterance, such
-as the spelling-error sound before "spelling error h", and the rest of
-the utterance kept; on each side, cancels and empty entries are dropped,
-the utterances are joined with single spaces, and every run of white
-space becomes one space, since the add-on records NVDA's speech sequence
-parts, joined with spaces, rather than where an utterance ends, so
-neither boundaries nor spacing are evidence of a difference in what is
-heard. The verdicts are:
-
-- "same": the two normalized strings are equal.
-- "differs": they differ, and the scenario declares no
-  difference there.
-- "declared deviation: \<entry>": they differ, and the
-  scenario declares the step a deliberate difference, naming the parity
-  ledger's entry.
-- "declared, but NVDA agrees: \<entry>": the scenario declares a
-  difference, but NVDA said the same; worth a look, since the difference
-  may have gone, or the declaration may be on the wrong step.
-- "not compared: NVDA says nothing about a desktop already in front":
-  the run's start, its first step when that has no input, which is not
-  judged, since NVDA, started before the scenario, announces nothing
-  about the desktop the scenario starts from. A deviation the scenario
-  declares on that start step is not counted either, since the step is
-  not compared.
-
-A gesture with the Verbatim modifier is judged like any other step:
-`kb:verbatim+f9`, for example, is pressed as `insert+f9`, "same" when
-NVDA's command says what Verbatim's does and "differs" otherwise.
-
-A summary at the end counts each verdict.
-
-For the comparison to say anything, NVDA must run with the settings the
-scenarios' expectations were captured with: eSpeak NG as its
-synthesizer, as the suite runs Verbatim with eSpeak NG, and its symbol
-level and verbosity settings at NVDA's defaults, and delayed character
-descriptions off, NVDA's default, since with it on NVDA says a
-character's phonetic word after the character. The quiet period and
-the text compared do not depend on the voice's rate. Check the pin
-before a series of comparisons, as before a capture.
-
-Compare mode refuses a scenario it cannot run, saying why. Every scenario
-file refuses it, since NVDA's runs of a scenario file are made by `cargo
-xtask scenario nvda` instead (above), so no scenario of the suite can be
-compared.
 
 ## Changing the add-on
 

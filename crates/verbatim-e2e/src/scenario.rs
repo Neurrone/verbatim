@@ -34,12 +34,9 @@
 //! speech on the speech connection, each with a timeout that bounds only a
 //! hang.
 //!
-//! In compare mode ([`crate::compare`]) a scenario runs against NVDA
-//! instead: no Verbatim is launched, its speech is NVDA's, read from the
-//! transcript add-on ([`crate::nvda`]), and what needs Verbatim itself, such
-//! as its status or its processes, is an error. A keyboard gesture is
-//! pressed as keys, the Verbatim modifier as Insert, and whatever NVDA does
-//! with them is what the step records.
+//! In NVDA's reference runs ([`crate::nvda_run`]) no Verbatim is launched,
+//! and what needs Verbatim itself, such as its status or its processes, is
+//! an error.
 
 mod cleanup;
 mod collected;
@@ -84,7 +81,7 @@ pub(crate) use launch_evidence::{
 };
 pub use names::{DOCUMENT_MARKER, harness_marker, run_token};
 pub use starting::{Launch, Start};
-use starting::{NvdaRun, no_verbatim};
+use starting::no_verbatim;
 
 /// File names the artifact collectors write under, inside the directory
 /// [`crate::artifacts::scenario_dir`] names.
@@ -145,8 +142,9 @@ const PROCESS_DUMP_TIMEOUT: Duration = Duration::from_secs(60);
 const MIN_DUMP_TIME: Duration = Duration::from_secs(1);
 
 /// How long a window the harness waits for is given to appear and take the
-/// foreground, or to go: a bound on a hang.
-pub const WINDOW_TIMEOUT: Duration = Duration::from_secs(30);
+/// foreground, or to go: a bound on a hang, far above the few seconds an
+/// application takes.
+pub const WINDOW_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What a window with a UI Automation provider answers `WM_GETOBJECT` for
 /// `UiaRootObjectId` with ([`Launch::answers_uia`]).
@@ -159,7 +157,9 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long minimizing every window may take.
 const MINIMIZE_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// How long [`Scenario::launch`] waits for Verbatim to say it is ready.
+/// How long [`Scenario::launch`] waits for Verbatim to say it is ready: kept
+/// above the other hang bounds, since the first start after a build runs
+/// freshly written executables, which the system scans before they run.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long it waits for a recorded run on the rewrite, whose guardian
@@ -258,7 +258,7 @@ pub struct Scenario {
     /// What the scenario runs against: the Verbatim it launched, or NVDA.
     reader: Reader,
     /// The executables of the reader the scenario launches, staged in
-    /// compare mode too.
+    /// NVDA's reference runs too.
     images: &'static Images,
     /// The processes Verbatim was told to ignore entirely: the owner's own
     /// Windows Terminal and its console hosts. No outpost may be started
@@ -329,8 +329,8 @@ pub struct Scenario {
 enum Reader {
     /// A Verbatim the harness launched.
     Verbatim(VerbatimRun),
-    /// NVDA, in compare mode, which launches no Verbatim.
-    Nvda(NvdaRun),
+    /// NVDA, in one of its reference runs, which launches no Verbatim.
+    Nvda,
 }
 
 /// The Verbatim a scenario runs against.
@@ -369,66 +369,15 @@ enum VerbatimState {
 }
 
 impl Scenario {
-    /// Whether the scenario runs against NVDA, in compare mode
-    /// ([`crate::compare`]).
+    /// Whether the scenario is one of NVDA's reference runs
+    /// ([`crate::nvda_run`]), which launches no Verbatim.
     #[must_use]
-    pub fn is_comparing(&self) -> bool {
-        matches!(self.reader, Reader::Nvda(_))
+    pub fn is_nvda_run(&self) -> bool {
+        matches!(self.reader, Reader::Nvda)
     }
 
-    /// In compare mode, NVDA's version, as the transcript add-on's `Hello`
-    /// gives it, and the quiet period each step waits for.
-    #[must_use]
-    pub fn nvda_run(&self) -> Option<(&str, crate::compare::QuietPeriod)> {
-        match &self.reader {
-            Reader::Nvda(run) => Some((run.version.as_str(), run.quiet)),
-            Reader::Verbatim(_) => None,
-        }
-    }
-
-    /// Declares that the step under way, begun by the last input,
-    /// deliberately differs from NVDA, as the parity ledger's entry headed
-    /// `entry` in `file` (such as `docs/parity/review.md`) records: a note
-    /// on the timeline, which compare mode judges the step against
-    /// ([`crate::compare::Verdict`]). A unit test checks that every entry
-    /// a scenario names is a heading in its file.
-    pub fn deviates_from_nvda(&self, file: &str, entry: &str) {
-        self.timeline.push_deviation(file, entry);
-    }
-
-    /// In compare mode, closes the step under way, as an input does, and
-    /// starts one whose input is an action of the harness's that changes
-    /// what is in front, such as launching a window or bringing one
-    /// forward, of `kind`, acting on `detail`, recorded on the timeline: so
-    /// what NVDA says about the window is not counted with the step
-    /// before. The report names the step by the action's kind, which is the
-    /// same in every run, and gives its detail, such as a title or a
-    /// process id, on a line of its own. A normal run is unchanged by it.
-    ///
-    /// # Panics
-    ///
-    /// Panics, in compare mode, as
-    /// [`SpeechCollector::require_all_asserted`] does.
-    pub(crate) fn begin_action(&mut self, kind: &str, detail: &str) {
-        if self.is_comparing() {
-            self.speech.require_all_asserted(&format!("before {kind}"));
-            self.timeline.push_action(kind, detail);
-        }
-    }
-
-    /// [`Scenario::begin_action`] for an action that opens a window or
-    /// page, such as a launch: in compare mode, the first wait for NVDA's
-    /// speech after it starts its quiet period at NVDA's first entry, as
-    /// NVDA can take longer than the quiet period to speak what opened.
-    pub(crate) fn begin_opening_action(&mut self, kind: &str, detail: &str) {
-        self.begin_action(kind, detail);
-        if self.is_comparing() {
-            self.speech.await_first_entry();
-        }
-    }
-
-    /// Verbatim's process id, or, in compare mode, an error saying there is
-    /// no Verbatim to `what`.
+    /// Verbatim's process id, or, in NVDA's reference run, an error saying
+    /// there is no Verbatim to `what`.
     fn pid(&self, what: &str) -> io::Result<u32> {
         self.verbatim_pid().ok_or_else(|| no_verbatim(what))
     }
@@ -436,12 +385,12 @@ impl Scenario {
     fn verbatim_pid(&self) -> Option<u32> {
         match &self.reader {
             Reader::Verbatim(run) => Some(run.pid),
-            Reader::Nvda(_) => None,
+            Reader::Nvda => None,
         }
     }
 
-    /// The command connection to Verbatim, or, in compare mode, an error
-    /// saying there is no Verbatim to `what`.
+    /// The command connection to Verbatim, or, in NVDA's reference run, an
+    /// error saying there is no Verbatim to `what`.
     fn control_client(&mut self, what: &str) -> io::Result<&mut ControlClient> {
         match &mut self.reader {
             Reader::Verbatim(VerbatimRun {
@@ -451,7 +400,7 @@ impl Scenario {
             Reader::Verbatim(_) => Err(io::Error::other(format!(
                 "Verbatim has no command connection, as it quit, exited or did not finish its start, to {what}"
             ))),
-            Reader::Nvda(_) => Err(no_verbatim(what)),
+            Reader::Nvda => Err(no_verbatim(what)),
         }
     }
 
@@ -468,7 +417,7 @@ impl Scenario {
     /// be opened, the subscription is refused, or the read timeout cannot
     /// be set.
     pub fn subscribe_events(&mut self) -> io::Result<ControlClient> {
-        if self.is_comparing() {
+        if self.is_nvda_run() {
             return Err(no_verbatim("subscribe to the events of (subscribe_events)"));
         }
         let agent_addr =

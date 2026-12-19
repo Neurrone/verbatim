@@ -93,8 +93,8 @@ pub(crate) struct TerminalWindow {
     pub(crate) directory: String,
 }
 
-/// How long the shell is given to show its first prompt.
-const READY_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the shell is given to show its first prompt: a bound on a hang.
+const READY_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The file the prompt writes the first time it runs.
 const READY_FILE: &str = "prompt-ready";
@@ -461,8 +461,7 @@ fn quoted(text: &str) -> String {
 
 /// Lets the shell in `directory`, whose window is titled `title`, write its
 /// first prompt, and has cleanup wait for it to exit. The go file makes the
-/// shell write it: in compare mode a step of its own, apart from the
-/// window's announcement.
+/// shell write it.
 ///
 /// # Errors
 ///
@@ -473,7 +472,6 @@ pub(crate) fn show_first_prompt(
     title: &str,
     directory: &str,
 ) -> io::Result<()> {
-    scenario.begin_action("let the shell write its first prompt", "");
     scenario.write_agent_file(&format!(r"{directory}\{GO_FILE}"), b"")?;
     scenario.wait_for_agent_file(&format!(r"{directory}\{READY_FILE}"), READY_TIMEOUT)?;
     let shell =

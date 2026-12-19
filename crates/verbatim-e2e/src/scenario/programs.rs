@@ -8,7 +8,6 @@ use verbatim_agent::protocol::{EventOutcome, ProcessExit, ProcessInfo, ProcessSt
 use verbatim_log::VERBATIM_LOG;
 
 use super::cleanup::{Closing, close_launch};
-use super::documents::launch_action;
 use super::images::launch_logs_dir;
 use super::starting::{Launch, Start};
 use super::{Launched, Scenario, WINDOW_TIMEOUT, harness_marker};
@@ -23,7 +22,6 @@ impl Scenario {
     /// Returns an error if the scenario launched no window so titled, or
     /// anything did not close or exit.
     pub fn close_launched(&mut self, title: &str) -> io::Result<()> {
-        self.begin_action("close an application", &format!("titled {title:?}"));
         let index = self
             .launched
             .iter()
@@ -96,8 +94,8 @@ impl Scenario {
     ///
     /// # Errors
     ///
-    /// Returns an error if the request fails, or in compare mode, which
-    /// has no Verbatim.
+    /// Returns an error if the request fails, or in NVDA's reference run,
+    /// which has no Verbatim.
     pub fn verbatim_log(&mut self) -> io::Result<String> {
         let pid = self.pid("read its log")?;
         let folder = launch_logs_dir(&self.run_dir, pid);
@@ -165,7 +163,6 @@ impl Scenario {
         launch: Launch<'_>,
     ) -> io::Result<WindowInfo> {
         let title = launch.title;
-        self.begin_opening_action("launch a window", &launch_action(command, title));
         let started = match launch.start {
             Start::Minimized => self.agent.launch_minimized(command, args)?,
             Start::WithStdin { output_to } => self
@@ -201,10 +198,6 @@ impl Scenario {
     /// Returns an error if the request fails, including when the process
     /// has no stdin pipe or has exited.
     pub fn write_stdin(&mut self, pid: u32, line: &str) -> io::Result<()> {
-        self.begin_action(
-            "write to a standard input",
-            &format!("{line:?} to process {pid}"),
-        );
         self.agent.write_stdin(pid, &format!("{line}\n"))
     }
 
@@ -291,7 +284,6 @@ impl Scenario {
     /// Returns an error if the agent cannot start it or it does not exit
     /// within the window timeout.
     pub fn run_handing_off(&mut self, command: &str, args: &[String]) -> io::Result<()> {
-        self.begin_action("run a program", &format!("{command} {}", args.join(" ")));
         let launch = self.agent.launch_process(command, args, None, &[], None)?;
         match self.agent.wait_for_exit(launch.pid, WINDOW_TIMEOUT)? {
             ProcessState::Exited { .. } => Ok(()),
@@ -309,7 +301,6 @@ impl Scenario {
     /// Returns an error if the agent cannot start it, it does not exit
     /// within the window timeout, or it exits with any other code.
     pub fn run_to_success(&mut self, command: &str, args: &[String]) -> io::Result<()> {
-        self.begin_action("run a program", &format!("{command} {}", args.join(" ")));
         let launch = self.agent.launch_process(command, args, None, &[], None)?;
         match self.agent.wait_for_exit(launch.pid, WINDOW_TIMEOUT)? {
             ProcessState::Exited { exit_code: Some(0) } => Ok(()),

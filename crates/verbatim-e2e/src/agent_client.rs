@@ -40,7 +40,7 @@ use verbatim_control::protocol::{MessageReader, write_message};
 /// far above how long any reply takes. A tighter bound would fail a
 /// scenario over a reply that is merely slow on a loaded machine, as
 /// writing out the flight recorder once was at over two seconds.
-pub const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+pub const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Read timeout of a control-plane tunnel once it is subscribed to frames:
 /// how often a reader waiting for speech or events gets the chance to
@@ -54,7 +54,7 @@ pub const CONTROL_POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// Bounds every reply and write on the agent's own protocol for a request
 /// that does not wait, so an agent that stops answering fails the caller's
 /// request instead of hanging the suite.
-const AGENT_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+const AGENT_REPLY_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How much longer than the wait it asked for a waiting request's reply
 /// may take: the agent answers when its wait ends, so this only covers

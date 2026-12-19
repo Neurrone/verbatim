@@ -41,21 +41,10 @@
 //! hundred milliseconds and once took 1.4 seconds; read on that thread,
 //! a frame that arrived meanwhile was recorded only once the request was
 //! answered, so the timeline put it late, after the step it preceded.
-//!
-//! In compare mode ([`crate::compare`]), the collector reads NVDA's speech
-//! through the same kind of source and sink ([`crate::nvda`]) and asserts
-//! nothing: each assertion records its expected texts against the step
-//! under way and waits until `AwaitIdle`, which NVDA's sink answers when
-//! NVDA has been quiet for the quiet period, has been answered, so the
-//! scenario does not run ahead of NVDA, except an assertion on speech the
-//! next input interrupts, which that input follows once NVDA has begun to
-//! speak; the check
-//! before each input or action, and the one at the end, close the step,
-//! waiting again only when anything has happened since.
-//! [`SpeechCollector::compare_mode`] says more.
 
-mod comparing;
+
 mod expected;
+mod idle;
 mod failure;
 mod moments;
 mod sequence;
@@ -72,7 +61,6 @@ use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::{Backwards, Time};
 
-use crate::compare::CompareStep;
 use crate::timeline::Timeline;
 pub use expected::{
     Ending, Expected, OptionalOutcome, Said, cut_off, heard, optional, optional_up_to,
@@ -81,34 +69,17 @@ pub use failure::{FailurePoint, SpeechFailure};
 
 /// How long a run waits for each expected utterance to be queued, then for each
 /// to end, and for Verbatim to become idle: a bound on a hang, not a latency
-/// expectation. A step that passes waits only for its evidence; the bound
-/// covers the worst step a slow application can make. Each of the rewrite's
-/// jobs runs its asks as one chain under one handling deadline from its start
-/// (`books/dev/src/reference/crates/verbatim-e2e.md`, "Speech assertions"): an
-/// MSAA step's worst is the job running when its event arrives, the drain's
-/// chain and the drawn focus's own, three chains; a UI Automation focus's, the
-/// listener's checks under one transaction timeout, the job running and its own
-/// job.
-pub const REWRITE_BOUND: Duration = Duration::from_secs(40);
+/// expectation. A step that passes waits only for its evidence, which in every
+/// scenario comes within a few seconds, so the bound is 20 s: a step held up
+/// by one ask that runs to its handling deadline still passes, and a hang
+/// fails sooner. Each of the rewrite's jobs runs its asks as one chain under
+/// one handling deadline from its start (`books/dev/src/reference/crates/verbatim-e2e.md`,
+/// "Speech assertions"); a step whose application makes several chains reach
+/// their deadlines, as an MSAA step's three can, fails as a hang.
+pub const REWRITE_BOUND: Duration = Duration::from_secs(20);
 
-/// How long a comparison waits for each of NVDA's utterances: a bound on a
-/// hang in NVDA, whose steps Verbatim's deadlines do not bound.
-pub const NVDA_BOUND: Duration = Duration::from_secs(75);
-
-// The rewrite's waits hold three chains of asks in turn, an MSAA step's
-// worst, and the listener's check with two, a UI Automation focus's.
-const _: () = assert!(
-    REWRITE_BOUND.as_micros()
-        > verbatim_model::HANDLING_DEADLINE
-            .saturating_mul(3)
-            .as_micros()
-);
-const _: () = assert!(
-    REWRITE_BOUND.as_micros()
-        > verbatim_model::READER_CALL_LIMIT
-            .saturating_add(verbatim_model::HANDLING_DEADLINE.saturating_mul(2))
-            .as_micros()
-);
+// The rewrite's waits hold one chain of asks that runs to its deadline.
+const _: () = assert!(REWRITE_BOUND.as_micros() > verbatim_model::HANDLING_DEADLINE.as_micros());
 
 /// How much longer than the bound Verbatim's answer to `AwaitIdle` may
 /// take to arrive: a bound on a hang.
@@ -117,22 +88,15 @@ const IDLE_ANSWER_MARGIN: Duration = Duration::from_secs(4);
 /// Where a [`SpeechCollector`]'s reader thread reads frames from: the
 /// reading half of the live, subscribed control connection, or a scripted
 /// sequence in this module's unit tests. A read blocks until a frame
-/// arrives or the connection ends, which is an error. In compare mode it
-/// is NVDA's transcript ([`crate::nvda`]).
+/// arrives or the connection ends, which is an error.
 pub(crate) trait FrameSource: Send {
     fn next_frame(&mut self) -> io::Result<Frame>;
 }
 
 /// Where a [`SpeechCollector`] sends its one request, `AwaitIdle`: the
-/// writing half of the same connection, the scripted sequence, or, in
-/// compare mode, NVDA's transcript.
+/// writing half of the same connection, or the scripted sequence.
 pub(crate) trait RequestSink: Send {
     fn send(&mut self, request: Request) -> io::Result<u64>;
-    /// Compare mode's: the next `AwaitIdle` follows an action that opens a
-    /// window or page, so NVDA's quiet period starts at its first entry.
-    /// Verbatim answers `AwaitIdle` from its own idleness, which needs no
-    /// such start.
-    fn await_first_entry(&mut self) {}
     /// Ends the connection, so a read pending on the reader thread
     /// returns at once with an error.
     fn shutdown(&mut self) -> io::Result<()>;
@@ -234,7 +198,7 @@ pub struct SpeechCollector {
     /// The scenario's shared action-and-speech log (see [`crate::timeline`]).
     timeline: Timeline,
     /// How long an assertion or the idle wait waits outside unit tests:
-    /// [`REWRITE_BOUND`] against Verbatim, [`NVDA_BOUND`] in compare mode.
+    /// [`REWRITE_BOUND`].
     step_timeout: Duration,
     /// Utterances read and not yet matched by an assertion, oldest first.
     pending: VecDeque<Utterance>,
@@ -258,15 +222,11 @@ pub struct SpeechCollector {
     /// failed run's record of what the windows not responding wait on
     /// ([`Self::not_responding_heard`]).
     not_responding_heard: bool,
-    /// How the collector treats what it reads: assert it, collect it, or
-    /// compare it with NVDA's, one at a time.
+    /// How the collector treats what it reads: assert it or collect it.
     mode: Mode,
     /// Utterances collected in collect-only mode and not yet taken, oldest
     /// first.
     collected: Vec<Heard>,
-    /// Compare mode's record of the run's steps, each with the texts
-    /// expected in it, for its report; empty in any other mode.
-    steps: Comparison,
     /// What became of each optional utterance asserted so far, in order.
     optional_outcomes: Vec<OptionalOutcome>,
     /// Whether [`Self::take_until_the_end`] has seen the connection end:
@@ -284,22 +244,6 @@ enum Mode {
     /// ([`SpeechCollector::collect_only`]): unmatched utterances are
     /// collected in [`SpeechCollector::collected`] instead of failing it.
     CollectOnly,
-    /// The scenario runs against NVDA ([`SpeechCollector::compare_mode`]).
-    Compare,
-}
-
-/// Compare mode's record: the steps closed so far, the texts expected in
-/// the step under way, the timeline entry that step begins at, how many
-/// entries the timeline held when NVDA was last found quiet, and whether
-/// the step under way recorded speech the next input interrupts, which
-/// leaves it open.
-#[derive(Default)]
-struct Comparison {
-    steps: Vec<CompareStep>,
-    expected: Vec<String>,
-    from: usize,
-    settled_at: Option<usize>,
-    unsettled: bool,
 }
 
 impl SpeechCollector {
@@ -334,20 +278,20 @@ impl SpeechCollector {
         self.step_timeout
     }
 
-    /// A collector in compare mode ([`Self::compare_mode`]) reading NVDA's
-    /// speech from `source` and sending on `sink`, which [`crate::nvda`]
-    /// makes from the transcript, pushing every utterance to `timeline`.
+    /// A collector reading `source` and sending on `sink` that asserts no
+    /// speech ([`Self::collect_only`]): NVDA's reference run's, which
+    /// hears nothing from Verbatim ([`crate::nvda_run`]).
     ///
     /// # Errors
     ///
     /// Returns an error if the reader thread cannot be started.
-    pub(crate) fn comparing(
+    pub(crate) fn unheard(
         source: Box<dyn FrameSource>,
         sink: Box<dyn RequestSink>,
         timeline: Timeline,
     ) -> io::Result<Self> {
-        let mut collector = Self::from_source(source, sink, timeline, NVDA_BOUND)?;
-        collector.compare_mode();
+        let mut collector = Self::from_source(source, sink, timeline, REWRITE_BOUND)?;
+        collector.collect_only();
         Ok(collector)
     }
 
@@ -385,7 +329,6 @@ impl SpeechCollector {
             not_responding_heard: false,
             mode: Mode::Assert,
             collected: Vec::new(),
-            steps: Comparison::default(),
             optional_outcomes: Vec::new(),
             ended: false,
         })
@@ -624,10 +567,6 @@ impl SpeechCollector {
     ///
     /// As [`require_all_asserted`](Self::require_all_asserted).
     pub fn require_asserted_before(&mut self, when: &str, expected: &[Expected]) {
-        if self.mode == Mode::Compare {
-            self.close_step();
-            return;
-        }
         self.read_arrived();
         // A pause or resume no step asserted is left behind here, on the
         // timeline: every Shift pressed with another key pauses speech,
@@ -724,11 +663,6 @@ fn happened(arrived: Instant, observed: Time, queued: Time) -> Option<Instant> {
 pub(crate) const fn micros_backwards(stamps: Backwards) -> u64 {
     stamps.earlier.0 - stamps.later.0
 }
-
-/// The utterance a compare-mode assertion's placeholder [`Heard`] names,
-/// which no frame carries: Verbatim's pipeline and NVDA's transcript count
-/// their ids up from 1, and sounds count down from the top.
-const COMPARED: UtteranceId = UtteranceId(0);
 
 /// The error a read gets once the reader thread has stopped.
 fn reader_stopped() -> io::Error {

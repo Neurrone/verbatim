@@ -19,8 +19,7 @@ impl Scenario {
     /// ([`verbatim_control::send_keys::gesture_keys`]). The keyboard hook
     /// decides and numbers them as a person's keys, so the same gesture
     /// pressed twice within the multi-press timeout (500 ms) is a double
-    /// press; in compare mode, whatever NVDA does with the keys is what
-    /// the step records.
+    /// press.
     ///
     /// # Errors
     ///

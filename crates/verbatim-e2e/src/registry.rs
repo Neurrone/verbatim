@@ -25,12 +25,7 @@
 //! scenario that runs anyway with the variable set, so a skip is never
 //! reported as a pass. The skip comes from that setting alone, never from
 //! detecting the machine.
-//!
-//! In compare mode ([`crate::compare`]), an exploration tool,
-//! [`run_named`] runs a scenario against NVDA instead, with [`run`]'s
-//! order, and writes its report. Every entry says whether compare mode
-//! can run it, its [`Compare`]: a scenario file refuses it, since its file
-//! drives NVDA's recording runs instead.
+
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
@@ -42,7 +37,6 @@ use verbatim_scenario::files::Found;
 use verbatim_scenario::scenario::{Check, Start};
 
 use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
-use crate::compare::{self, ReportHeader};
 use crate::scenario::{
     Opened, Scenario, launch_evidence_of, write_launch_evidence, write_start_failure,
 };
@@ -80,19 +74,6 @@ pub fn skips(def: &ScenarioDef, setting: Option<&str>) -> Result<bool, String> {
     Ok(skip_local_only && def.local_only.is_some())
 }
 
-/// Whether compare mode ([`crate::compare`]) can run a scenario against
-/// NVDA.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Compare {
-    /// Compare mode runs it.
-    Runs,
-    /// Compare mode refuses it, for this reason: it needs Verbatim itself,
-    /// such as Verbatim's own menu, or NVDA's speech for it could not be
-    /// compared, such as a progress bar's tones, which the transcript
-    /// add-on does not record.
-    Refused(&'static str),
-}
-
 /// One named scenario, made from its file. See this module's own doc
 /// comment for why [`name`](Self::name) is the single identifier used
 /// everywhere.
@@ -103,8 +84,6 @@ pub struct ScenarioDef {
     /// name on `cargo xtask e2e`, its artifacts directory name, and its
     /// recording file name prefix.
     pub name: &'static str,
-    /// Whether compare mode can run it.
-    pub compare: Compare,
     /// Why this scenario cannot hold on GitHub's Windows Server runner,
     /// such as needing Windows 11 Notepad's spell checker, with what would
     /// let it run there again; `None` for most. Every other run includes
@@ -122,9 +101,6 @@ impl ScenarioDef {
         let scenario = &found.scenario;
         Self {
             name: &scenario.name,
-            compare: Compare::Refused(
-                "its file drives NVDA's recording runs (cargo xtask scenario nvda)",
-            ),
             local_only: scenario.local_only.as_deref(),
             found,
         }
@@ -189,11 +165,9 @@ pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
 
 /// Hears the reader's start, before setup: Verbatim's start speech, and
 /// the desktop.
-fn hear_start(mode: Mode, scenario: &mut Scenario) {
-    if mode == Mode::Verbatim {
-        let expected = startup_speech(scenario);
-        scenario.speech().expect_sequence(&expected);
-    }
+fn hear_start(scenario: &mut Scenario) {
+    let expected = startup_speech(scenario);
+    scenario.speech().expect_sequence(&expected);
     // The desktop's announcement is not heard: the desktop is only waited
     // for in front.
     crate::scenarios::desktop_in_front(scenario);
@@ -209,8 +183,7 @@ fn hear_start(mode: Mode, scenario: &mut Scenario) {
 /// Panics if `name` is not registered; if [`crate::ENDPOINT_ENV`] is unset,
 /// since a live scenario that cannot reach an agent has not passed; if the
 /// scenario is local-only and [`SKIP_LOCAL_ONLY_ENV`] is `1`, since such a
-/// run leaves it out of the scenarios it names instead; if [`compare::ENV`] names another scenario,
-/// as a harness error naming both ([`compare::selects`]); and if the
+/// run leaves it out of the scenarios it names instead; and if the
 /// scenario itself fails.
 pub fn run_named(name: &str) {
     let Some(def) = find(name) else {
@@ -237,16 +210,7 @@ pub fn run_named(name: &str) {
         nvda_run::record(def.found, run).unwrap_or_else(|error| panic!("{name}: {error}"));
         return;
     }
-    let comparing = compare::selects(name, std::env::var(compare::ENV).ok().as_deref())
-        .unwrap_or_else(|error| panic!("{error}"));
-    run(
-        &def,
-        if comparing {
-            Mode::Compare
-        } else {
-            Mode::Verbatim
-        },
-    );
+    run(&def);
 }
 
 /// Takes the workspace's run lock, `target/e2e-run.lock`, for one run of
@@ -289,47 +253,22 @@ fn hold_run_lock(name: &str) -> std::fs::File {
     }
 }
 
-/// What a run of a scenario runs against.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    /// A Verbatim the run launches, every assertion checked.
-    Verbatim,
-    /// NVDA, in compare mode ([`crate::compare`]): asserting nothing, and
-    /// writing what the scenario expects Verbatim to say beside what NVDA
-    /// said as `compare.txt` in the run's artifacts, and printing it.
-    Compare,
-}
-
-/// Runs one scenario in `mode` and fails it, after collecting everything,
-/// if anything went wrong.
+/// Runs one scenario and fails it, after collecting everything, if
+/// anything went wrong.
 ///
-/// The order: refuse, in compare mode, a scenario it cannot run, giving
-/// why ([`Compare::Refused`]); start from the
-/// minimized desktop, launching Verbatim, or with NVDA's transcript
-/// connected ([`Scenario::compare_with`]); assert Verbatim's startup speech
-/// ([`startup_speech`]), or hear NVDA's desktop as an ordinary step; run
-/// setup and the body, which ends by asserting that nothing more was said;
-/// release any key still held. Against Verbatim: check that none of
-/// Verbatim's own processes exited unexpectedly; quit Verbatim and check it exited with
-/// code 0 and its outposts shut down cleanly; take the speech Verbatim
-/// sent, until the speech connection ends after a clean quit, or what has
-/// arrived after a failed one. In compare mode, take the steps instead.
-/// Then close everything the scenario opened; collect the logs, latency
-/// report, crash dumps, and the run's recording, or
-/// write the comparison's report; write the summary and archive the run.
-/// Each step after the body runs whatever happened before it, and every
-/// problem it meets is a failure of the run, reported together with the
-/// body's own. In compare mode none of the checks on Verbatim runs, so it
-/// passes unless the harness itself fails, never on what was said.
-fn run(def: &ScenarioDef, mode: Mode) {
-    if mode == Mode::Compare
-        && let Compare::Refused(why) = def.compare
-    {
-        panic!(
-            "scenario {:?} cannot be compared with NVDA: {why}",
-            def.name
-        );
-    }
+/// The order: start from the minimized desktop, launching Verbatim; assert
+/// Verbatim's startup speech ([`startup_speech`]); run setup and the body,
+/// which ends by asserting that nothing more was said; release any key
+/// still held; check that none of Verbatim's own processes exited
+/// unexpectedly; quit Verbatim and check it exited with code 0 and its
+/// outposts shut down cleanly; take the speech Verbatim sent, until the
+/// speech connection ends after a clean quit, or what has arrived after a
+/// failed one. Then close everything the scenario opened; collect the
+/// logs, latency report, crash dumps, and the run's recording; write the
+/// summary and archive the run. Each step after the body runs whatever
+/// happened before it, and every problem it meets is a failure of the
+/// run, reported together with the body's own.
+fn run(def: &ScenarioDef) {
     let _run_lock = hold_run_lock(def.name);
     let dir = artifacts::scenario_dir(&artifacts::artifacts_root(), def.name);
     if dir.exists() {
@@ -342,10 +281,9 @@ fn run(def: &ScenarioDef, mode: Mode) {
         });
     }
 
-    let started = def.opened().and_then(|before| match mode {
-        Mode::Verbatim => Scenario::launch_with(None, before, def.lines()),
-        Mode::Compare => Scenario::compare_with(None, before),
-    });
+    let started = def
+        .opened()
+        .and_then(|before| Scenario::launch_with(None, before, def.lines()));
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
         panic!("scenario {:?}: starting the run failed: {error}", def.name)
@@ -357,7 +295,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
         // A scenario that starts the reader in its body hears its start
         // there.
         if !def.starts_in_body() {
-            hear_start(mode, &mut scenario);
+            hear_start(&mut scenario);
         }
         let mut created = def
             .set_up(&mut scenario)
@@ -415,24 +353,13 @@ fn run(def: &ScenarioDef, mode: Mode) {
     // with a modifier down.
     problems.extend(scenario.release_held_keys());
 
-    let steps = match mode {
-        Mode::Compare => Some(scenario.speech().take_steps()),
-        Mode::Verbatim => {
-            problems.extend(check_and_quit(&mut scenario));
-            None
-        }
-    };
+    problems.extend(check_and_quit(&mut scenario));
     problems.extend(scenario.clean_up());
     problems.extend(scenario.collect_run_artifacts(&dir));
-    if def.is_traced() && mode == Mode::Verbatim && body_outcome.is_ok() {
+    if def.is_traced() && body_outcome.is_ok() {
         problems.extend(artifacts::untraced(&dir, last_said));
     }
-    let outpost_crashes = if let Some(steps) = &steps {
-        problems.extend(write_comparison(def, &scenario, &dir, steps));
-        None
-    } else {
-        verbatim_artifacts(&mut scenario, &dir, body_end, &mut problems)
-    };
+    let outpost_crashes = verbatim_artifacts(&mut scenario, &dir, body_end, &mut problems);
     foreground.push(format!("after cleanup: {}", scenario.cleanup_report()));
     let optional_utterances: Vec<String> = scenario
         .speech()
@@ -442,7 +369,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
         .collect();
     // Every utterance of the run with its event's time, the rows
     // `latency.csv` holds.
-    let latency = (mode == Mode::Verbatim).then(|| scenario.speech().latency_rows());
+    let latency = Some(scenario.speech().latency_rows());
     // The failure's report, made once the logs holding its step's trace
     // and the flight recorder are collected, reads the timeline after the
     // scenario is gone.
@@ -480,11 +407,10 @@ fn run(def: &ScenarioDef, mode: Mode) {
     println!(
         "scenario {:?}: {}",
         def.name,
-        match (mode, body_outcome.is_ok() && problems.is_empty()) {
-            (Mode::Verbatim, true) => result.word(),
-            (Mode::Verbatim, false) => "fail",
-            (Mode::Compare, true) => "compared with NVDA",
-            (Mode::Compare, false) => "harness error in its comparison with NVDA",
+        if body_outcome.is_ok() && problems.is_empty() {
+            result.word()
+        } else {
+            "fail"
         }
     );
     let problems = problems.join("\n");
@@ -596,44 +522,6 @@ fn verbatim_artifacts(
         )),
     }
     outpost_crashes
-}
-
-/// In compare mode, writes the report of `steps` as `compare.txt` in
-/// `dir` and prints it. Returns the problems it met.
-fn write_comparison(
-    def: &ScenarioDef,
-    scenario: &Scenario,
-    dir: &std::path::Path,
-    steps: &[compare::CompareStep],
-) -> Vec<String> {
-    let (nvda_version, quiet) = scenario
-        .nvda_run()
-        .map(|(version, quiet)| (version.to_owned(), quiet))
-        .expect("compare mode runs against NVDA");
-    let (pin, pin_matches) =
-        compare::submodule_pin(&crate::scenario::workspace_root(), &nvda_version);
-    let header = ReportHeader {
-        scenario: def.name.to_owned(),
-        date: artifacts::utc_date(std::time::SystemTime::now()),
-        nvda_version,
-        pin,
-        pin_matches,
-        quiet,
-    };
-    // The run's token in the harness's window titles written as its
-    // label, so a report names it in the same way on both sides and in
-    // every run.
-    let report = compare::substituted(
-        &compare::render_report(&header, steps),
-        &[("run".to_owned(), crate::scenario::run_token().to_owned())],
-    );
-    // Written to the handle itself, past the test harness's capture, so
-    // the report shows for a run that passes.
-    let _ = io::stdout().write_all(format!("{report}\n").as_bytes());
-    match std::fs::write(dir.join(compare::REPORT_FILE_NAME), &report) {
-        Ok(()) => Vec::new(),
-        Err(error) => vec![format!("could not write the comparison: {error}")],
-    }
 }
 
 thread_local! {

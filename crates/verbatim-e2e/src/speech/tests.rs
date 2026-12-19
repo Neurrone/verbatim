@@ -1,6 +1,5 @@
 //! The collector over a scripted connection.
 
-mod comparing;
 mod optional;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -38,19 +37,15 @@ impl FrameSource for Scripted {
     }
 }
 
-/// Answers `AwaitIdle` at once, after the frames fed before it,
-/// counting the requests in `sent`.
+/// Answers `AwaitIdle` at once, after the frames fed before it.
 struct ScriptedSink {
     frames: mpsc::Sender<Option<Frame>>,
     next_id: u64,
-    sent: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl RequestSink for ScriptedSink {
     fn send(&mut self, _request: Request) -> io::Result<u64> {
         self.next_id += 1;
-        self.sent
-            .store(self.next_id, std::sync::atomic::Ordering::SeqCst);
         self.frames
             .send(Some(Frame::Reply {
                 to: self.next_id,
@@ -72,15 +67,9 @@ struct Script {
     feed: mpsc::Sender<Option<Frame>>,
     idle: mpsc::Receiver<usize>,
     fed: usize,
-    sent: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Script {
-    /// How many requests the collector has sent its sink.
-    fn requests_sent(&self) -> u64 {
-        self.sent.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
     /// Feeds `frames` and waits until the reader thread has passed
     /// every one on, so each is on the timeline and waiting for the
     /// collector.
@@ -105,7 +94,6 @@ const HANG: Duration = Duration::from_secs(60);
 fn scripted(timeline: Timeline, end: Duration) -> (SpeechCollector, Script) {
     let (feed, frames) = mpsc::channel();
     let (idle, handed) = mpsc::channel();
-    let sent = std::sync::Arc::default();
     let speech = SpeechCollector::from_source(
         Box::new(Scripted {
             frames,
@@ -115,7 +103,6 @@ fn scripted(timeline: Timeline, end: Duration) -> (SpeechCollector, Script) {
         Box::new(ScriptedSink {
             frames: feed.clone(),
             next_id: 0,
-            sent: std::sync::Arc::clone(&sent),
         }),
         timeline,
         end,
@@ -125,7 +112,6 @@ fn scripted(timeline: Timeline, end: Duration) -> (SpeechCollector, Script) {
         feed,
         idle: handed,
         fed: 0,
-        sent,
     };
     (speech, script)
 }

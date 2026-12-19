@@ -40,8 +40,8 @@ impl Scenario {
     /// every outpost given a process Verbatim was told to ignore
     /// ([`crate::artifacts::assigns`]), and every line saying a reader fell
     /// back from a remote operation
-    /// ([`crate::artifacts::fallback_lines`]), each a failure. In compare
-    /// mode, which has no Verbatim, only the timeline.
+    /// ([`crate::artifacts::fallback_lines`]), each a failure. In NVDA's
+    /// reference run, which has no Verbatim, only the timeline.
     pub fn collect_run_artifacts(&mut self, dir: &Path) -> Vec<String> {
         let mut problems = Vec::new();
         if let Err(error) = fs::create_dir_all(dir) {
@@ -91,7 +91,7 @@ impl Scenario {
         {
             problems.push(format!("could not write the machine's load: {error}"));
         }
-        if self.is_comparing() {
+        if self.is_nvda_run() {
             return problems;
         }
         if let Err(error) = fs::write(

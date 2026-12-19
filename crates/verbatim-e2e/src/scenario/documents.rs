@@ -103,10 +103,6 @@ impl Scenario {
         for file in files {
             self.agent.write_file(&format!(r"{folder}\{file}"), b"")?;
         }
-        self.begin_opening_action(
-            "open a folder in File Explorer, brought forward",
-            &format!("{marker:?}"),
-        );
         let open = ["url.dll,FileProtocolHandler".to_owned(), folder];
         let launch = self
             .agent
@@ -130,10 +126,6 @@ impl Scenario {
     /// fails, or the window does not take the foreground.
     pub fn open_settings_page(&mut self, uri: &str) -> io::Result<WindowInfo> {
         self.require_absent(SETTINGS_TITLE)?;
-        self.begin_opening_action(
-            "open a Settings page",
-            &launch_action("explorer.exe", SETTINGS_TITLE),
-        );
         let launch = self
             .agent
             .launch_minimized("explorer.exe", &[uri.to_owned()])?;
@@ -440,13 +432,6 @@ pub(super) fn close_opened(agent: &mut AgentClient, opened: &[Launched]) -> io::
     } else {
         Err(io::Error::other(problems.join("\n")))
     }
-}
-
-/// How compare mode's timeline names launching `command`, its window titled
-/// with `title` brought forward.
-pub(super) fn launch_action(command: &str, title: &str) -> String {
-    let program = command.rsplit(['\\', '/']).next().unwrap_or(command);
-    format!("{program}, its window titled {title:?} brought forward")
 }
 
 #[cfg(test)]

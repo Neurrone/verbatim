@@ -153,6 +153,7 @@ mod markers;
 mod matrix;
 mod ownership;
 mod parity;
+mod passed_trees;
 mod plan;
 mod port_list;
 // Every host checks the `runs` declarations; only `check`, on Windows,
@@ -365,7 +366,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  nvda  build the NVDA transcript add-on, capture what NVDA speaks, or compare a scenario with NVDA; run `cargo xtask nvda` alone for its verbs"
+        "  nvda  build the NVDA transcript add-on, or capture what NVDA speaks; run `cargo xtask nvda` alone for its verbs"
     );
     #[cfg(windows)]
     eprintln!(

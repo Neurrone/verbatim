@@ -47,9 +47,9 @@ this guide describes the code.
   empty, `0`, or `1`, anything else an error. Nothing detects the machine.
 - The workspace's run lock, `target/e2e-run.lock`, taken for each run,
   allows one live run at a time, in one test process or across several.
-- `registry::run` runs a scenario in either mode, against Verbatim or, in
-  compare mode, NVDA. `Scenario` holds what it runs against as one value,
-  the Verbatim it launched or NVDA, and the Verbatim's life as one state:
+- `registry::run` runs a scenario against Verbatim; `nvda_run` makes
+  NVDA's reference runs. `Scenario` holds what it runs against as one
+  value, the Verbatim it launched or NVDA's reference run, and the Verbatim's life as one state:
   connected, a second start not yet connected, asked to quit, or exited by
   itself at a step's keys.
 
@@ -182,9 +182,9 @@ played at once for an event, which reads as `sound:` and its indication
 (`sound: exit`); a sound inside an utterance is named in its text.
 
 - `expect(texts)`: each heard in full, queued and ended within
-  `REWRITE_BOUND` (40 seconds, a bound on a hang that covers the worst
-  step a slow application can make: three chains of asks under the
-  handling deadline, which a compile-time assertion states), the bound
+  `REWRITE_BOUND` (a bound on a hang that covers a step whose chain of
+  asks runs to the handling deadline, which a compile-time assertion
+  states), the bound
   Verbatim's becoming idle is waited for within too.
 - `expect_sequence(expected)`: the same, with each ending given:
   `heard(text)` or `cut_off(text)`, for a step whose speech is
@@ -226,8 +226,7 @@ played at once for an event, which reads as `sound:` and its indication
 - `await_next_queued()` waits, within the step's timeout, until an
   utterance no assertion has matched is queued, without matching it: the
   evidence a scenario waits for before the agent reads state the
-  scenario fixes that utterance's expectation from. In compare mode it returns at once, since the step before waited
-  for NVDA to be quiet.
+  scenario fixes that utterance's expectation from.
 - `expect_nothing_more(after_input)`: ends every scenario. The collector
   sends `AwaitIdle` with the number of the last key the scenario
   injected; Verbatim answers once it has handled that input and is idle,
@@ -283,97 +282,6 @@ as `latency.csv`. A row's step is the one its event came in: the event is
 placed on the harness's clock as long before the frame's arrival as it was
 before the utterance was queued on the run's, so the two clocks are never
 compared, whatever an agent on another machine reads. No latency budget is enforced (`books/dev/src/reference/testing.md`).
-
-## Compare mode
-
-Compare mode runs a scenario's own setup and body against NVDA instead of
-Verbatim, asserts nothing, and writes a report setting what the scenario
-expects Verbatim to say beside what NVDA said, step by step.
-[The NVDA guide](../../how-to/nvda.md), "Comparing a scenario", says what
-compare mode is for, how to run it, how steps are formed, the report's contents and verdicts, and
-which scenarios cannot be compared. `compare::ENV`
-(`VERBATIM_E2E_COMPARE`), set to a scenario's name, selects it for that
-scenario only: `registry::run_named` asks `compare::selects`, and a
-scenario run while the variable names another fails at once as a harness
-error naming both. `compare::QUIET_ENV` (`VERBATIM_E2E_QUIET_MS`) sets the
-quiet period (`nvda::DEFAULT_QUIET`, one second, by default), raised to
-`compare::QUIET_FLOOR`, 500 ms, NVDA's multi-press timeout, when it is
-shorter (`compare::QuietPeriod`).
-
-- The NVDA source and sink. `nvda::Transcript` is the add-on's client,
-  shared with `cargo xtask nvda capture`: `session_port`, `connect` with
-  its `Hello`, and `entries_after`, giving `TranscriptEntry`s.
-  `nvda::speech_source` makes the frame source and request sink the
-  collector reads a speech connection through, so the collector and the
-  scenarios need nothing of NVDA's own. A reader thread polls the
-  transcript every `POLL_INTERVAL` (50 ms). Each speech entry becomes
-  `Frame::SpeechQueued` with an utterance id of its own, the flattened text, a
-  trace ID of NVDA's own, such as `nvda:12`, and its time from the transcript's `Hello`, followed
-  at once by `Frame::SpeechEnded`, completed, since the add-on reports
-  only what NVDA queued. A cancel, or any other event, goes on the
-  timeline as `nvda cancel` and is no frame. The sink answers
-  `SubscribeSpeech` at once and refuses every other request but
-  `AwaitIdle`.
-- The barrier. The sink answers `AwaitIdle` once NVDA has queued nothing
-  for the quiet period since the request or its last entry, whichever is
-  later (`nvda::QuietWait`), or at the request's timeout, with a note that
-  NVDA's speech did not settle. A second `AwaitIdle` sent while one waits
-  is an error.
-- The collector (`SpeechCollector::compare_mode`). `expect`,
-  `expect_sequence` and `expect_within` record their texts against the
-  step under way, send `AwaitIdle` and read everything until its answer,
-  so the scenario's next action does not run ahead of NVDA, and mark how
-  many entries the timeline held then. `expect_started` and
-  `expect_queued` record their texts and wait only until NVDA has queued
-  speech in the step, since the next input interrupts it at once; the
-  assertions on endings, pauses and resumes return at once, and
-  `ending_of` answers `None`. `require_all_asserted` and
-  `expect_nothing_more` close the step: they wait for `AwaitIdle` the same
-  way unless the timeline holds no entry since that mark, and record a
-  `compare::CompareStep` from the timeline's entries since the step before
-  (`Timeline::step_since`) and the texts expected. A step that recorded
-  speech the next input interrupts stays open, and is recorded with the
-  next step's as one unit naming both inputs. `take_until`,
-  `take_until_idle` and `take_all_queued` cannot keep their promises
-  without Verbatim and fail as a harness error. An optional utterance is
-  left out of the texts recorded. `take_steps` hands the steps to
-  the registry.
-- The scenario. `Scenario::compare_with` does what `Scenario::launch_with`
-  does up to opening the document, building and staging included, then
-  connects to the transcript in the agent's session, before minimizing,
-  so NVDA's announcement of the desktop is heard; it launches no Verbatim,
-  records no video, and refuses a remote run. `is_comparing` says which
-  mode a run is in. Each action that changes what is in front
-  (`launch`, `bring_window_forward`, `bring_document_forward`,
-  `open_folder`, `open_settings_page`, `run_handing_off`,
-  `close_launched` and `focus_by_automation_id`) calls `Scenario::begin_action`, which in compare
-  mode closes the step under way and starts one with the action as its
-  input (`Timeline::push_action`), named by the action's kind with what
-  it acted on as its detail; a normal run is unchanged by it.
-  `send_gesture` presses a gesture's keys as in a normal run. What needs Verbatim itself (`status`,
-  `subscribe_events`, `verbatim_children`, `end_verbatim_process`,
-  `send_keys_from_verbatim`, and the checks after the body) is an error.
-- Declared differences. `Scenario::deviates_from_nvda(file, entry)`,
-  called after a step's input, records that the step deliberately differs
-  from NVDA, as the parity entry headed `entry` in `file` records, such as
-  `"docs/parity/review.md"` and `"Review cursor columns"`. In a normal run
-  it is a timeline note only.
-- `ScenarioDef::compare`: compare mode runs a scenario marked
-  `Compare::Runs`, and refuses one marked `Compare::Refused`, giving its
-  reason; every scenario file is refused.
-- The run (`registry::run`, in its compare mode). It hears the desktop as an ordinary
-  step, runs setup, the body and the end of the speech, the teardown and
-  the cleanup, writes the timeline, the report, the foreground record and
-  the summary, and archives the run; none of the checks on Verbatim after
-  the body runs. It passes unless the harness itself fails.
-- The report (`compare::render_report`, `compare.txt` in the run's
-  artifacts, also printed). The header's pin check is
-  `compare::submodule_pin`, comparing with the commit an alpha's version
-  ends with or a release's tag. A step's verdict is
-  `CompareStep::verdict`, judged on `CompareStep::compared`;
-  `CompareStep::new` gives `None` only for a step with no input and
-  nothing in it, and `CompareStep::start` marks the run's start, which is
-  not judged.
 
 ## Input
 
@@ -715,8 +623,7 @@ Tests of `nvda_run` play the plugin over a socket.
 
 `ScenarioDef` is one named scenario, made from its file: `name` (the
 file's stem: its test, its name on `cargo xtask e2e`, its artifacts
-directory and its recording's name), `compare` (`Compare::Refused` for
-every file, since its file drives NVDA's recording runs instead),
+directory and its recording's name),
 `local_only` (the reason it runs only off GitHub's runner) and `found`,
 what its file says. `find` looks one up by name.
 
@@ -801,7 +708,7 @@ what its file says. `find` looks one up by name.
   read, or that the agent closed the connection before answering, fails
   naming the request, its id and the read timeout, and an error the agent
   answers with reads as the agent's error, not as an unexpected reply. A tunnel reads with
-  `CONTROL_REPLY_TIMEOUT` (30 seconds, the agent's own hang bound), so a
+  `CONTROL_REPLY_TIMEOUT` (the agent's own hang bound), so a
   slow reply to a request such as `DumpRecorder` is not a failure; a
   tunnel subscribed to events reads with `CONTROL_POLL_INTERVAL` (2
   seconds) once its subscribe is answered, so its reader can check its own
@@ -811,10 +718,12 @@ what its file says. `find` looks one up by name.
   joins the thread.
 - `timeline`: gestures and keys pressed, typed text, and speech (queued,
   audio started, ended), saved whole in time order, and printed on
-  failure with each earlier step shortened to one line. It also holds the
-  declared differences from NVDA (`push_deviation`) and, in compare mode,
-  NVDA's other events, the harness's notes, and the steps.
-- `nvda` and `compare`: compare mode, above.
+  failure with each earlier step shortened to one line. It also holds
+  the harness's actions, NVDA's speech in its reference runs, and the
+  harness's notes.
+- `nvda`: the transcript add-on's client, for `cargo xtask nvda capture`.
+- `nvda_pin`: which NVDA build the `nvda` submodule pins, which NVDA's
+  reference runs and captures require.
 - `windows_terminal`: the Windows Terminal the terminal scenarios drive,
   kept apart from the machine's own. `prepare(stage_dir)` makes sure the
   official portable release, pinned to `VERSION`, is unpacked in `FOLDER`

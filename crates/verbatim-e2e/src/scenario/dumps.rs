@@ -16,7 +16,7 @@ use super::{
 use crate::agent_client::AgentClient;
 
 impl Scenario {
-    /// Verbatim's process id; `None` in compare mode. The processes to dump of
+    /// Verbatim's process id; `None` in NVDA's reference run. The processes to dump of
     /// the Verbatim launched as `launched`, in order: Core's, whose state holds
     /// the wait, then the listener and each outpost Core started, never the
     /// guardian, whose state says nothing of the wait
@@ -49,7 +49,7 @@ impl Scenario {
     /// step limit leaves for a failure's evidence; a process whose turn
     /// comes with less than [`MIN_DUMP_TIME`] left is not dumped, and a
     /// line names it ([`dump_time_left`]). Returns a note a process for
-    /// the failure's message; none in compare mode, which has no Verbatim.
+    /// the failure's message; none in NVDA's reference run, which has no Verbatim.
     pub fn record_dumps(&mut self, speech_waited_out: bool) -> Vec<String> {
         let to_dump = std::mem::take(&mut self.to_dump);
         let mut planned: Vec<(u32, DumpKind)> = Vec::new();

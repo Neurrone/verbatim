@@ -53,8 +53,7 @@ downstream.
   adds the end-to-end suite, its reports, and what the end-to-end level
   can and cannot show.
 - [Recording what NVDA says](nvda.md): the transcript add-on,
-  `cargo xtask nvda capture`, and `cargo xtask nvda compare`, which runs a
-  scenario against NVDA.
+  and `cargo xtask nvda capture`.
 - [The simulated terminal's conformance](../reference/crates/verbatim-term-sim.md),
   "Conformance": `cargo xtask regenerate-terminal-conformance-expectations`,
   run on demand on a desktop to record what the real console host and

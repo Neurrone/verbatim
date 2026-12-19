@@ -86,7 +86,7 @@ pub struct ScenarioSummary {
     /// ([`crate::speech::SpeechCollector::latency_rows`]), read once
     /// Verbatim has quit. It counts utterances, not traces, so one trace's
     /// several utterances count several times. `None` when the run read no
-    /// speech, as in compare mode.
+    /// speech.
     pub latency_records: Option<usize>,
     /// How many of those utterances started to play, the run's last one
     /// included.

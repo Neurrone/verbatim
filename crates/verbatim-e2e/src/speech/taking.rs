@@ -20,7 +20,6 @@ impl SpeechCollector {
     /// Panics if `until` is not queued, or a gap between utterances is
     /// longer than `timeout`.
     pub fn take_until(&mut self, until: &str, timeout: Duration) -> Vec<Heard> {
-        self.refuse_in_compare_mode("take_until");
         let mut taken = Vec::new();
         loop {
             let deadline = Instant::now() + timeout;
@@ -50,7 +49,6 @@ impl SpeechCollector {
     ///
     /// Panics if nothing is queued within `timeout`.
     pub fn take_next(&mut self, timeout: Duration) -> Heard {
-        self.refuse_in_compare_mode("take_next");
         let Some(got) = self.next_utterance(Instant::now() + timeout) else {
             self.fail_waited_out(&format!("nothing was queued for {timeout:?}"));
         };
@@ -63,17 +61,12 @@ impl SpeechCollector {
     /// Waits up to the reader's bound ([`Self::bound`]) until an utterance no assertion has
     /// matched yet is queued, without matching it: evidence that Verbatim
     /// has spoken for a change, after which the scenario reads state it
-    /// fixes its expectation from, then asserts the utterance exactly. In
-    /// compare mode it returns at once, since the step before waited for
-    /// NVDA to be quiet.
+    /// fixes its expectation from, then asserts the utterance exactly.
     ///
     /// # Panics
     ///
     /// Panics if nothing is queued in time.
     pub fn await_next_queued(&mut self) {
-        if self.mode == Mode::Compare {
-            return;
-        }
         let deadline = Instant::now() + self.step_timeout;
         while self.pending.is_empty() {
             if Instant::now() >= deadline {
@@ -88,9 +81,6 @@ impl SpeechCollector {
     /// How `heard` ended, waiting up to `timeout` for it to end; `None`
     /// when it had not.
     pub fn ending_of(&mut self, heard: &Heard, timeout: Duration) -> Option<UtteranceEnding> {
-        if self.mode == Mode::Compare {
-            return None;
-        }
         self.ending_by(heard.utterance, Instant::now() + timeout)
     }
 
@@ -106,10 +96,6 @@ impl SpeechCollector {
     /// Panics, naming the unexpected utterances, if anything was queued
     /// that no assertion matched, or if Verbatim does not become idle.
     pub fn expect_nothing_more(&mut self, after_input: Option<u64>) {
-        if self.mode == Mode::Compare {
-            self.close_step();
-            return;
-        }
         self.await_idle(after_input, self.step_timeout);
         if self.mode == Mode::CollectOnly {
             // Collected, never failed on: the timeline keeps every
@@ -146,7 +132,6 @@ impl SpeechCollector {
     ///
     /// Panics if Verbatim does not become idle.
     pub fn take_until_idle(&mut self, after_input: Option<u64>) -> Vec<Heard> {
-        self.refuse_in_compare_mode("take_until_idle");
         self.await_idle(after_input, self.step_timeout);
         let taken: Vec<Heard> = self
             .pending
@@ -187,7 +172,6 @@ impl SpeechCollector {
         after_input: Option<u64>,
         bound: Duration,
     ) -> Vec<Heard> {
-        self.refuse_in_compare_mode("take_all_queued");
         let mut taken = std::mem::take(&mut self.collected);
         self.await_idle(after_input, bound);
         self.read_arrived();
@@ -217,9 +201,8 @@ impl SpeechCollector {
 
     /// Absorbs every frame that has already reached the harness, without
     /// waiting for any and without failing on a connection that has gone,
-    /// since the run may have failed for that: for compare mode's report
-    /// ([`Self::take_steps`]), and once a run whose quit of Verbatim
-    /// failed has ended, when the connection's end may never come.
+    /// since the run may have failed for that: once a run whose quit of
+    /// Verbatim failed has ended, when the connection's end may never come.
     pub fn take_remaining(&mut self) {
         while let Ok(Ok(arrived)) = self.frames.try_recv() {
             self.absorb(arrived);
@@ -278,7 +261,6 @@ impl SpeechCollector {
     /// Panics if the connection does not end in time, or the last
     /// utterance is not `last`.
     pub fn expect_last_at_the_end(&mut self, last: &str) {
-        self.refuse_in_compare_mode("expect_last_at_the_end");
         let deadline = Instant::now() + self.step_timeout;
         loop {
             let wait = deadline.saturating_duration_since(Instant::now());
@@ -315,7 +297,6 @@ impl SpeechCollector {
     ///
     /// Returns the problem when the connection does not end in time.
     pub(crate) fn take_to_the_end(&mut self) -> Result<Vec<Heard>, String> {
-        self.refuse_in_compare_mode("take_to_the_end");
         let deadline = Instant::now() + self.step_timeout;
         loop {
             let wait = deadline.saturating_duration_since(Instant::now());
