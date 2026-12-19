@@ -48,6 +48,7 @@ pub fn run(rest: &[String]) -> ExitCode {
 /// Writes one file per crate, `target/map/<crate>.txt`, holding that crate's
 /// map, for `cargo xtask check` to leave where an agent reads it before
 /// searching; returns each file's name and line count.
+#[cfg(any(windows, test))]
 pub fn write_maps(root: &Path) -> Result<Vec<(String, usize)>, String> {
     let mut by_crate = std::collections::BTreeMap::<String, String>::new();
     for line in map(root, None)?.lines() {
