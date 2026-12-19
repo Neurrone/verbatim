@@ -10,5 +10,4 @@ The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, w
 
 ## What they rest on
 
-- [extensions-first.md](extensions-first.md): the line between Core and extensions, the hot path and the cost of crossing to an extension.
 - [extension-api-additions.md](extension-api-additions.md): the first draft of the interfaces built-in extensions need.

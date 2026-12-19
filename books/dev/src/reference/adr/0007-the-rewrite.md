@@ -178,13 +178,13 @@ Goals served: one way per pattern, extensions, size (a read adds no message), an
 
 ## What lives in Core and what in extensions
 
-These rulings stand (from [the extensions-first study](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-first.md)):
+These rulings stand ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md), "The line between Core and extensions"):
 
 - Anything an NVDA add-on could implement through Verbatim's extension API is an extension.
 - What add-ons build on stays in Core.
 - Anything on the hot path stays in Core.
 
-So commands such as Report title are extensions, and by the extensions-first study so are NVDA's app modules for the Windows inbox applications.
+So commands such as Report title are extensions, and by the same test so are NVDA's app modules for the Windows inbox applications.
 
 Two options for Core's size were weighed:
 

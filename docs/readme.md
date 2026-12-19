@@ -138,7 +138,6 @@ captures and troubleshooting.
     [rewrite/facts.md](design/rewrite/facts.md), the fact tables with
     their failing rows, and what they rest on,
     described in [rewrite/readme.md](design/rewrite/readme.md):
-    [extensions first](design/rewrite/extensions-first.md) and
     [the extension API draft](design/rewrite/extension-api-additions.md).
   - [security-model.md](design/security-model.md) — the threat model
     (assets, trust boundaries, adversaries and classes of threat), the

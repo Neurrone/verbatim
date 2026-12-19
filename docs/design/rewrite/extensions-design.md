@@ -80,9 +80,19 @@ From the rulings:
 
 ## 2. The line between Core and extensions
 
-The test (from `extensions-first.md`, section 1, with Dickson's rulings): a behaviour is an extension when NVDA implements it in an app module, or an add-on implements it, or it is a command that needs only the extension API's reads and effects. It stays in Core when it is on the hot path, when NVDA implements it in `eventHandler`, `api`, `NVDAObjects`, the API handlers, `review`, `speech`, `sayAll`, `braille` or the keyboard handler, or when it owns state that other features read. Reason: NVDA's own placement settles the doubtful cases, and what add-ons build on must be one owner's.
+The test, with Dickson's rulings ([ADR 0007](../../../books/dev/src/reference/adr/0007-the-rewrite.md)): a behaviour is an extension when NVDA implements it in an app module, or an add-on implements it, or it is a command that needs only the extension API's reads and effects. It stays in Core when it is on the hot path, when NVDA implements it in `eventHandler`, `api`, `NVDAObjects`, the API handlers, `review`, `speech`, `sayAll`, `braille` or the keyboard handler, or when it owns state that other features read. Reason: NVDA's own placement settles the doubtful cases, and what add-ons build on must be one owner's.
 
-The hot path is the five steps `extensions-first.md` defines ("The hot path, defined"). An extension changes it only by data: rules and declarations that Core and the listener apply as table lookups. A hook on a hot-path event is allowed where it is registered narrowly, and its cost is measured and charged to the events it handles (ruling above).
+The hot path, held to the architecture's D15 budget, is these five steps and nothing else:
+
+1. Key intake. The keyboard hook's judgement (hold, pass or swallow), the gesture's resolution against the published map, the multi-press stamp, Core's unsent keys (`Keys` in design-v2), the key fence that cuts speech, and cancel and pause.
+2. Caret and typing. A caret key held, passed after its read or at 150 ms, Core's caret wait, the caret read and the line, word or character spoken; selection with Shift; Backspace, Delete and Enter in a text field; typed character and word echo, terminals' typing echo included.
+3. Event intake. The listener's tell, coalescing and the window, the queue's placement and limiter, abort causes, and the foreground stop.
+4. Event speech. Focus judging (validity, duplicates, pending focus), the focus read with its ancestry and the ancestry join, the announcement's composition (role, states, position, name, value, description), and Core's generic handling of every event kind it speaks: name, value, state and selection changes, notifications, toasts, progress bars, menus, alerts and live output in terminals.
+5. The speech pipeline. `Say`, the speech manager, the synthesizer, the mixer and the audio device.
+
+Not on it: a command's own work after its key is resolved (step 1 is on it, the command's entry is not), the dialogs and lists a command shows, and reports the user asks for.
+
+An extension changes it only by data: rules and declarations that Core and the listener apply as table lookups. A hook on a hot-path event is allowed where it is registered narrowly, and its cost is measured and charged to the events it handles (ruling above).
 
 The synthesizer is an output driver on step 5 and stays an extension kind. Its host's asker is the speech reducer, not Core (`docs/roadmap.md`).
 
@@ -856,7 +866,7 @@ An illustration, not NVDA behaviour: a module for a music player, "Example Playe
 
 ## 20. The built-in modules
 
-From `extensions-first.md`, section 1, checked again against `explorer.py` [review S8].
+Checked against `explorer.py` [review S8].
 
 App modules (NVDA's `appModules/`):
 
