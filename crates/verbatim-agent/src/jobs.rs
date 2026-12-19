@@ -374,7 +374,7 @@ mod tests {
             exits,
             ..JobRecord::default()
         };
-        let mut set = |exits| {
+        let set = |exits| {
             JOBS.lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .insert(launched, record(exits));
