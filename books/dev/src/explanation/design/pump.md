@@ -92,22 +92,23 @@ A later pass is inside the bound to its 99th percentile. A key's first pass pass
 
 ### The Windows Forms text box
 
-2026-12-19, 10 runs of each size, all counted: lines of 78 characters, the caret at the end; Control+End, six rounds of Down Arrow that moves nothing, Up Arrow and Down Arrow, then Up Arrow held for 20 presses and Down Arrow held for 20 twice. Two sizes: 31,998 UTF-16 units, under a classic edit control's default limit of 32,767 characters, and 999,998 units. A pass and a starting read each read the caret's line by itself (`EM_GETLINE`), 9 sends and no whole text ([classic edit text](classic-edit.md)). The text box raises the system caret's event at every key, so almost every key is answered at its first pass.
+2026-12-19, 5 runs of each size, all counted, each key's step waiting until the caret is where the key puts it: lines of 78 characters, the caret at the end; Control+End, six rounds of Down Arrow that moves nothing, Up Arrow and Down Arrow, then Up Arrow held for 20 presses and Down Arrow held for 20 twice. Two sizes: 31,998 UTF-16 units, under a classic edit control's default limit of 32,767 characters, and 999,998 units. A pass and a starting read each read the caret's line by itself (`EM_GETLINE`), 9 sends and no whole text ([classic edit text](classic-edit.md)). The text box raises the system caret's event at every key, so almost every key is answered at its first pass: of 395 keys, 6 at 32,000 units and 10 at 1,000,000 took a second or third pass, all held but one.
 
 | Request | Size | Part | Min | P50 | P95 | P99 | Max |
 |---|---|---|---|---|---|---|---|
-| A starting read | 32,000 | Round trip (1,063) | 0.2 | 0.8 | 1.1 | 1.3 | 8.9 |
-| | | The worker's job | 0.1 | 0.6 | 0.8 | 0.9 | 8.0 |
-| A key's first pass | 32,000 | Round trip (789) | 0.5 | 1.8 | 5.1 | 5.6 | 18.0 |
-| | | The worker's job | 0.4 | 1.6 | 4.9 | 5.3 | 17.9 |
-| A later pass | 32,000 | Round trip (35) | 0.5 | 0.7 | 1.5 | 1.6 | 1.6 |
-| A starting read | 1,000,000 | Round trip (1,063) | 0.2 | 0.9 | 1.5 | 2.7 | 81.8 |
-| | | The worker's job | 0.1 | 0.6 | 1.1 | 1.7 | 64.3 |
-| A key's first pass | 1,000,000 | Round trip (782) | 0.5 | 3.0 | 5.8 | 8.4 | 14.9 |
-| | | The worker's job | 0.3 | 2.7 | 5.5 | 7.9 | 14.5 |
-| A later pass | 1,000,000 | Round trip (30) | 0.5 | 0.7 | 1.5 | 2.2 | 2.2 |
+| A starting read | 32,000 | Round trip (530) | 0.2 | 0.8 | 1.2 | 2.8 | 4.9 |
+| | | The worker's job | 0.1 | 0.6 | 0.8 | 1.3 | 2.1 |
+| A key's first pass | 32,000 | Round trip (395) | 0.5 | 1.8 | 5.1 | 5.5 | 6.0 |
+| | | The worker's job | 0.4 | 1.5 | 4.8 | 5.3 | 5.8 |
+| A later pass | 32,000 | Round trip (7) | 0.5 | 0.8 | 1.6 | 1.6 | 1.6 |
+| A starting read | 1,000,000 | Round trip (531) | 0.2 | 0.9 | 6.1 | 8.3 | 9.1 |
+| | | The worker's job | 0.1 | 0.6 | 2.3 | 4.1 | 4.2 |
+| A key's first pass | 1,000,000 | Round trip (395) | 0.5 | 2.2 | 5.2 | 5.5 | 8.9 |
+| | | The worker's job | 0.4 | 1.9 | 5.0 | 5.2 | 8.6 |
+| A later pass | 1,000,000 | Round trip (13) | 0.5 | 0.8 | 1.6 | 1.7 | 1.7 |
 
 - A later pass is inside the bound at both sizes. A key's first pass is sent as the text box handles the key, and its sends wait for it, as in Notepad.
-- Key to speech queued and to first sound, recorded `detailed`: at 32,000 units, 780 utterances, queued 3.3, 5.6, 7.5, 9.7, 21.3, first sound 4.9, 27.7, 31.8, 33.5, 42.7; at 1,000,000 units, 759 utterances, queued 3.3, 5.9, 9.8, 13.6, 19.4, first sound 4.6, 27.9, 32.2, 34.7, 43.1. Recorded `off`, 5 runs at 1,000,000 units, 393 utterances that reached audio: queued 2.7, 5.1, 6.8, 8.8, 10.8; first sound 4.5, 26.2, 31.8, 32.8, 41.9.
+- The 1,000,000-unit tails come from the harness, not from Verbatim's reads. After each single key the end-to-end agent checks the caret by reading the text before it with `WM_GETTEXT` (`crates/verbatim-agent/src/focus/edit.rs`), about 2 MB at this size, while Verbatim reads the same text box; a starting read's `EM_GETSEL` then waits up to 3.5 ms for a text box that has not yet been given the key. Held keys are checked only after their last press, and over the held keys alone both sizes match: a starting read 0.2, 0.9, 1.1, 1.2 and at most 1.3 at 32,000 units and 1,000,000 alike, a pass 0.5, 2.9, 5.2, 5.5, 6.0 at 32,000 and 0.5, 2.7, 5.3, 5.5, 5.8 at 1,000,000.
+- Key to speech queued and to first sound, recorded `detailed`: at 32,000 units, 392 utterances, queued 3.4, 5.7, 8.1, 11.5, 12.3, first sound 4.9, 27.9, 31.7, 33.3, 40.1; at 1,000,000 units, 390 utterances, queued 3.4, 6.1, 13.6, 14.7, 15.3, first sound 5.9, 27.9, 31.8, 33.1, 41.5. Recorded `off`, 5 runs at 1,000,000 units, 393 utterances that reached audio: queued 2.7, 5.4, 10.9, 15.4, 18.5; first sound 4.4, 26.2, 31.9, 32.9, 38.6. Over the held keys alone queued is 3.4, 5.4, 7.4, 7.9, 12.0 at 32,000 units and 3.4, 5.5, 7.5, 8.2, 11.5 at 1,000,000; the single keys' higher queued times at 1,000,000 are the harness's read above.
 
-NVDA's poll sends only `EM_GETSEL` (`editableText.py` 70 to 163, `edit.py` 422 to 432) and reads the whole text once per key, to say the line; Verbatim's starting read and pass each read the line alone, 9 sends, and no whole text, so their time stays the same at a million units.
+NVDA's poll sends only `EM_GETSEL` (`editableText.py` 70 to 163, `edit.py` 422 to 432) and reads the whole text once per key, to say the line; Verbatim's starting read and pass each read the line alone, 9 sends, and no whole text, so with no other reader of the text box their time stays the same at a million units.
