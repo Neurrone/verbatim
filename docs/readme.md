@@ -133,8 +133,6 @@ captures and troubleshooting.
     [rewrite/readme.md](design/rewrite/readme.md):
     [rewrite/extensions-design.md](design/rewrite/extensions-design.md),
     the extensions design,
-    [rewrite/scenarios.md](design/rewrite/scenarios.md), the scenario
-    format and the real-API matrix,
     [rewrite/text-interface.md](design/rewrite/text-interface.md), the
     text interface over the batch's text steps,
     [rewrite/facts.md](design/rewrite/facts.md), the fact tables with

@@ -1,4 +1,4 @@
-# The real-API matrix (docs/design/rewrite/scenarios.md, "The real-API matrix").
+# The real-API matrix (books/dev/src/explanation/design/e2e.md, "The real-API matrix").
 #
 # One row per batch step, ask, read, event and act, in the order of their lists
 # in verbatim-model: the steps (OpKind::ALL), the asks beside the batch that

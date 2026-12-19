@@ -17,7 +17,7 @@ desktop as every end-to-end run does, so run it on the console (`cargo
 xtask park`) or when the desktop is free, never during a build, and never
 with another run going. It does not build Verbatim: build what the run
 stages first, the debug binaries, or the release ones for `--release`
-("The staged copy of Verbatim" in [the end-to-end guide](e2e.md) lists
+("The desktop each run starts from" in [the end-to-end suite](../explanation/design/e2e.md) lists
 them). It writes under `target\perf\<label>`, which each run replaces
 when the label is the same.
 

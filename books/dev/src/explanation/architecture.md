@@ -315,7 +315,7 @@ decision without a name beside its date is listed for Dickson to credit.
 - **D16, recordings take their audio from Verbatim's own rendering.** A
   tee copies the mixer's output to a WAV muxed with the screen capture,
   and everything audible goes through the mixer
-  ([the end-to-end guide](../how-to/e2e.md)). Why: recordings then need no
+  ([the end-to-end suite](design/e2e.md)). Why: recordings then need no
   audio device and work while heard live. Decided 2026-10-04.
 - **D17, every utterance has one truthful ending, measured at playback.**
   Each utterance's speech sequence is plain data with an id, ending once,

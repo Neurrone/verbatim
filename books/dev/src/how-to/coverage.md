@@ -144,7 +144,7 @@ The run's jobs are the ordinary ones, run differently (the comments in
   instrumented build is never restored by a push run.
 - The `plan` job runs `cargo xtask e2e-plan --coverage`, which allows for
   the instrumented build's slowdown, so the run has more groups than a
-  push's (`books/dev/src/how-to/e2e.md`, "How CI runs the suite").
+  push's (`books/dev/src/explanation/design/e2e.md`, "How CI runs the suite").
 - Each `e2e` group builds with the environment `cargo llvm-cov show-env`
   prints, so the guardian, Core's shell, the readers, the synthesizer
   host and the recorder are all instrumented, and every process writes a profile of

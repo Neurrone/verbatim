@@ -11,7 +11,7 @@ The rewrite's foundation: the processes and their transport, Core's queue and re
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../../books/dev/src/explanation/design/e2e.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson:
 

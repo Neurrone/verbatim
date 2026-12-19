@@ -18,3 +18,4 @@ Records of work still being designed or built are kept in the repository and are
 - [Key holding](key-holding.md) — holding caret keys as NVDA does.
 - [Classic edit text](classic-edit.md) — how a classic edit control's text is read by window messages, with its decision in [ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md).
 - [Recording and replay](recording.md) — how Verbatim records every value that reaches it from outside and replays its own code over the recording, with its decisions in [ADR 0009](../../reference/adr/0009-recording-and-replay.md).
+- [The end-to-end suite](e2e.md) — how scenarios run against real applications, how a step ends, the files a scenario keeps and the real-API matrix.

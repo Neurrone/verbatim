@@ -44,10 +44,9 @@ downstream.
   its stdin commands.
 - [Measuring](measuring.md): "Measuring performance", with `cargo xtask
   trace`, and what every measurement reports.
-- [The end-to-end suite](e2e.md): test-audio mode, running the suite on
-  this machine, `cargo xtask park`, every environment variable, local-only
-  scenarios, what a run leaves behind and reading a failure, and hearing
-  and recording a run.
+- [The end-to-end suite](e2e.md): running scenarios here, on another
+  machine and on GitHub, `cargo xtask park`, every environment variable,
+  recording a video and reading a failure.
 - [Code coverage](coverage.md): `cargo xtask coverage` for the unit and
   fault tests on this machine, the CI workflow's coverage run, which
   adds the end-to-end suite, its reports, and what the end-to-end level

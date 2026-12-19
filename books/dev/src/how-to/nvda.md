@@ -23,7 +23,7 @@ There are two parts:
 Use a capture to explore: to find what NVDA says for keys you choose,
 before a scenario exists, or for a step a scenario cannot take.
 
-To make NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. It runs each scenario twice with NVDA alone and keeps both runs' speech in the scenario's `nvda.txt`; Verbatim's own runs are what is recorded and replayed. It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
+To make NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. It runs each scenario twice with NVDA alone and keeps both runs' speech in the scenario's `nvda.txt`; Verbatim's own runs are what is recorded and replayed. It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the end-to-end suite](../explanation/design/e2e.md)).
 
 ## Installing the add-on
 
@@ -199,7 +199,7 @@ The options are:
   not settle, which has no `ms`.
 
 To record NVDA reading Verbatim's own GUI, run Verbatim with test audio so
-that it is silent (see "Test-audio mode" in [the end-to-end guide](e2e.md)), open
+that it is silent (`VERBATIM_TEST_AUDIO=null`; see "The desktop each run starts from" in [the end-to-end suite](../explanation/design/e2e.md)), open
 its menu with `--open-menu`, and move through the menu with plain keys,
 which both screen readers let through.
 

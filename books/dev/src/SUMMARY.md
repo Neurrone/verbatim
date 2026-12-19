@@ -59,6 +59,7 @@
   - [Holding caret keys as NVDA does](explanation/design/key-holding.md)
   - [Classic edit text](explanation/design/classic-edit.md)
   - [Recording and replay](explanation/design/recording.md)
+  - [The end-to-end suite](explanation/design/e2e.md)
 - [Windows background explainers](explanation/windows/readme.md)
   - [The Windows accessibility landscape](explanation/windows/accessibility-landscape.md)
   - [COM for accessibility work](explanation/windows/com.md)

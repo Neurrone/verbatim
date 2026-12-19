@@ -260,7 +260,7 @@ jobs:
   # The suite is split into groups, one runner each, running in parallel
   # as NVDA's system tests do. The plan job chooses how many, every run;
   # each group's `cargo xtask e2e-group` names its scenarios, the share
-  # for that count (books/dev/src/how-to/e2e.md, "How CI runs the suite"). A run
+  # for that count (books/dev/src/explanation/design/e2e.md, "How CI runs the suite"). A run
   # started by hand repeats one scenario, so it is one job.
   # How many groups the e2e job runs the suite in, as its matrix
   # (`{"group":[1,2,...]}`): the fewest whose estimates from
@@ -391,7 +391,7 @@ jobs:
       # The Windows Terminal scenarios drive the harness's own portable copy
       # of Windows Terminal, at the release pinned in
       # crates/verbatim-e2e/src/windows_terminal.rs, never the runner's
-      # installed one (books/dev/src/how-to/e2e.md). This step downloads it, checks its
+      # installed one (books/dev/src/explanation/design/e2e.md). This step downloads it, checks its
       # pinned SHA-256, and unpacks it into target/e2e-stage, exactly as
       # the suite's first launch would, so the runner tests the same
       # version as a developer's machine and a failed download is reported
@@ -422,7 +422,7 @@ jobs:
       # cannot minimize it, and it takes the foreground whenever the window
       # in front closes, so it is closed before the suite. The suite's
       # starting-state check fails, naming it, if such a window is left
-      # (books/dev/src/how-to/e2e.md).
+      # (books/dev/src/explanation/design/e2e.md).
       - name: Close the runner image's paging-file message box
         shell: pwsh
         run: Get-Process SystemPropertiesPerformance -ErrorAction SilentlyContinue | Stop-Process
@@ -434,7 +434,7 @@ jobs:
       # local-only scenarios (the scenario file's local-only line), which
       # need a Windows 11 desktop
       # the runner's Windows Server is not; VERBATIM_E2E_SKIP_LOCAL_ONLY
-      # makes one that ran anyway fail (books/dev/src/how-to/e2e.md).
+      # makes one that ran anyway fail (books/dev/src/explanation/design/e2e.md).
       # A run started by hand for one scenario leaves it 0, since that run
       # is how a local-only scenario's reason is tested on the runner.
       # The agent is started in the same step as the suite: GitHub's Windows
@@ -446,7 +446,7 @@ jobs:
       # job's sizing meets by the table, a coverage run's included, with a
       # minute's margin and a minute for a failure's evidence: a minidump
       # the agent may wait up to a minute for while the runner stalls
-      # (books/dev/src/how-to/e2e.md, "The runner's load"); a run
+      # (books/dev/src/how-to/e2e.md, "Reading a failure"); a run
       # started by hand to repeat one scenario repeats it as often as
       # asked, so it has the job's limit instead.
       - name: Run the E2E suite against a local agent
@@ -554,7 +554,7 @@ jobs:
       # Only when a scenario dumped Verbatim (verbatim-<pid>.dmp in its
       # directory): the executable and PDB of this job's build, which a
       # debugger needs beside the minidump to walk and name Verbatim's own
-      # frames (books/dev/src/how-to/e2e.md, "Reading Verbatim's minidump").
+      # frames (books/dev/src/how-to/e2e.md, "Reading a minidump").
       # System DLLs' come from Microsoft's symbol server.
       # Every executable and symbol file named below must be there: the
       # upload's own check fails only when none matches.

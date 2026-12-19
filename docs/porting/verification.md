@@ -15,7 +15,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 ## What a ported item carries
 
 - Record tests beside the code, built from the record's one `fixture`, never a struct literal. Tests drive whole jobs, not their stages.
-- At least one scenario in the folder's `scenarios/` for each sequence the item changes, in [the scenario format](../design/rewrite/scenarios.md).
+- At least one scenario in the folder's `scenarios/` for each sequence the item changes, in [the scenario format](../../books/dev/src/explanation/design/e2e.md).
 - NVDA's speech from a live NVDA run of the scenario, taken before the expectation is written, in the batch's NVDA runs, with Verbatim not running ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)).
 - Verbatim's snapshot, its own expected speech, stored beside NVDA's. Each difference between the two is explained by a parity ledger entry, pending until Dickson approves it (CLAUDE.md, "Who decides").
 - A real-API matrix cell, supported, planned or not applicable, for every step, read, event and action the item adds, for each backend; a remote-program kind it adds gets a contract-suite case.
