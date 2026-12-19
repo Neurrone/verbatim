@@ -114,6 +114,6 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ## Progress
 
-Parity: 2 of 68 NVDA items in scope done, with 1 more ruled not applicable.
+Parity: 2 of 69 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.
