@@ -32,7 +32,7 @@ Each step comes before what is built on it, and everything that changes what a r
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests. The hook's changes are done: Core's hook view, published after every step (7994c040f).
 8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
 
-Next action (Claude, 2026-12-19): record the scenarios again in the current format, the skeleton's six first (the first item under "Recording and replay"), deleting each one's line from `crates/verbatim-scenario-replay/awaiting-recording.txt` as it is recorded; twelve await a recording.
+Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s check, the trace and the rest of containment, then step 8 in its order. The scenarios are recorded only after step 8's effects function, runner's markers and held-key replay, which change what a recording holds; twelve await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
