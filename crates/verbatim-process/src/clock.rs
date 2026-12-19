@@ -9,6 +9,11 @@
 //! the same clock, however the system's own clock is set meanwhile, and
 //! its times still name the moment they were taken closely enough for
 //! logs and for the end-to-end harness to match them with its own.
+//!
+//! For latency, a key's press is stamped at the hook procedure, a tell at
+//! the event's callback, a worker's job around it, Core's step once per
+//! step, `said` as the shell applies the `Say`, and the speech stamps as
+//! each callback arrives.
 
 use std::env::VarError;
 use std::fmt;

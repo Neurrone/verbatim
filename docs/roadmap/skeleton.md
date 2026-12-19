@@ -153,7 +153,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
 - [x] The guardian refuses a non-interactive session.
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
  - [ ] Core's one panic path releasing the keys the hook holds. Built: Core's end sends its unsent keys (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions" item 1). Left: the hook thread's panic path (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
- - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), section 10). Built: the harness launches the guardian with `--judge-steps` (`AgentClient::launch_verbatim`).
+ - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)). Built: the harness launches the guardian with `--judge-steps` (`AgentClient::launch_verbatim`).
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
  - [ ] The panicking input written as a one-line dump.

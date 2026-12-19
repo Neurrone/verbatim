@@ -20,26 +20,27 @@ A bug found in a live run, by a scenario or by a user, should reproduce without 
 
 ## Decisions
 
-- **What is recorded.** Every value that reaches Verbatim from outside, raw, below the parse; every hand-off between Verbatim's threads and processes, by its content once; every reducer's inputs in take order. The synthesizer's audio is not recorded, so the mixer is not re-rendered. (2026-12-09)
-- **One typed raw trait per boundary, recording a decorator, replay one implementation.** Each method is exactly one call and decides nothing; only `Recorded<A>` can write an input line. (Claude, 2026-12-11)
-- **Matching.** A call is answered by the recorded call of the same process, kind, arguments, epoch and maker, the k-th by the k-th; the epoch counts world inputs at arrival, so a change to filtering moves no epoch. A call with no answer is a miss, never a default. (Claude, 2026-12-09)
-- **One test replay that never stops early**, listing each miss, in place of a separate exploration mode; CI fails a scenario on any miss or speech difference. (Claude, 2026-12-09)
+How each works is [Recording and replay](../../explanation/design/recording.md).
+
+- **What is recorded**: every value that reaches Verbatim from outside, raw, below the parse; every hand-off between Verbatim's threads and processes, by its content once; every reducer's inputs in take order. The synthesizer's audio is not recorded. (2026-12-09)
+- **One typed raw trait per boundary**, recorded by a decorator and replayed by one implementation; only `Recorded<A>` can write an input line. (Claude, 2026-12-11)
+- **Matching** by process, kind, arguments, epoch and maker, the k-th by the k-th; a call with no answer is a miss, never a default. (Claude, 2026-12-09)
+- **One test replay that never stops early**, listing each miss; CI fails a scenario on any miss or speech difference. (Claude, 2026-12-09)
 - **Any speech difference, rewording included, forces a fresh recording**, and is reported. (2026-12-09)
-- **Remote programs** are re-run from their cutting to their decoding; a program the current build builds the same is answered by its recorded raw results, and one built otherwise is a miss, since a recording cannot answer a path its run did not take. (2026-12-09)
-- **The completeness check** replaces a world server's honesty check: the test replay over a live run's own recording, with the same build, must say exactly what the live run said. (Claude, 2026-12-09)
-- **Enabling.** `--record <level>` and `--record-folder <path>`, parsed once; no setting, no size cap, no default folder. Levels `detailed` and `video`; the suite runs at `video`. One live encoding for every run. (2026-12-09)
-- **Threads.** Each thread writes its own lines under one lock per process into memory-mapped segments; a segment thread per process makes and touches each segment before handing it over, so no root waits on I/O at a first touch; the hook's and the audio thread's records go through rings of their own, drained with no wake added. No other thread is added. (2026-12-09)
-- **One recording process**, `verbatim-recorder.exe`, started by the guardian only when recording is on, owns the whole recording at both levels and outlives the guardian until it is done; no separate screen-copying helper. (2026-12-09)
-- **Finalizing seals** every log into one database and deletes what it sealed, keeping every file and saying so if sealing fails; sound files are deleted once the join succeeds. (2026-12-09)
-- **The video's audio** is Core's tap writing a sound file per generation, joined at the end, over audio streamed to the recording process and over loopback capture, which hears nothing from the suite's null device. (Claude, 2026-12-09)
-- **The announcement.** Verbatim says the level at every Core generation's start, restarts included; the restart budget does not count it. (2026-12-09)
-- **How a process learns it records.** On its command line, as Core does, every argument quoted, so no message is added to Core's protocol and no second pipe read comes before a reader's first. (Claude, 2026-12-10)
-- **The synthesizer host records nothing**; Core's speech side records the link from its own side, so no protocol message is added. (Claude, 2026-12-10)
-- **The trace while recording** goes into the recording's log, not into its ring, so no line is held twice. (2026-12-09)
-- **No zip**: a recording is a folder, for the end-to-end suite; one file for users comes with the user-facing design. (Claude, 2026-12-09)
-- **Extension hosts** record into their own subfolder, which Core's shell lets the host's AppContainer write only in a recorded run, and each module's bytes are recorded. (2026-12-09)
+- **Remote programs** are re-run from their cutting to their decoding; one the current build builds otherwise is a miss. (2026-12-09)
+- **The completeness check**: the test replay over a live run's own recording, with the same build, says exactly what the live run said. (Claude, 2026-12-09)
+- **Enabling** by `--record <level>` and `--record-folder <path>` only, levels `detailed` and `video`, no size cap and no default folder; the suite runs at `video`. (2026-12-09)
+- **No thread is added** but one segment thread per process; the hook's and the audio thread's records go through rings of their own. (2026-12-09)
+- **One recording process**, `verbatim-recorder.exe`, started by the guardian only when recording is on, owns the recording and outlives the guardian until it is done; finalizing seals every log into one database. (2026-12-09)
+- **The video's audio** is Core's tap, a sound file per generation joined at the end, since loopback capture hears nothing from the suite's null device. (Claude, 2026-12-09)
+- **The announcement**: Verbatim says the level at every Core generation's start, uncounted by the restart budget. (2026-12-09)
+- **A process learns it records on its command line**, so no message is added to Core's protocol. (Claude, 2026-12-10)
+- **The synthesizer host records nothing**; Core's speech side records the link from its own side. (Claude, 2026-12-10)
+- **The trace while recording** goes into the recording's log, not its ring. (2026-12-09)
+- **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
+- **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
 - **The speech side and the mixer** are not re-run until the speech reducer makes them one; a stand-in answers Core's speech with Verbatim's recorded lengths. (Claude, 2026-12-11)
-- **No compatibility for old recordings**: the code reads only the current format, and a format change ships a one-way converter run once over the corpus. (2026-12-09)
+- **No compatibility for old recordings**: a format change ships a one-way converter run once over the corpus. (2026-12-09)
 
 ## Limits
 

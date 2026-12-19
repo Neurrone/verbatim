@@ -17,8 +17,8 @@ Every process must log without a thread on the event or speech path ever waiting
 
 ## Decisions
 
-- **One clock.** Every stamp is a `Time`, microseconds since the Unix epoch on the run's shared clock: `verbatim_process::clock::now_us`, the performance counter plus one offset the guardian takes and hands to every process in `VERBATIM_CLOCK_OFFSET_US`; the performance counter is the same in every process on Windows 10 and later. A key's press is stamped at the hook procedure, a tell at the event's callback, a worker's job around it, Core's step once per step, `said` as the shell applies the `Say`, the speech stamps as each callback arrives. No stamp is ever a default.
-- **One writer thread per process**, on `tracing-appender` in lossy mode with its bound in lines, and the trace in spans with one trace id from cause to speech.
+- **One clock.** Every stamp is a `Time`, microseconds since the Unix epoch on the run's shared clock: `verbatim_process::clock::now_us`, the performance counter plus one offset the guardian takes and hands to every process in `VERBATIM_CLOCK_OFFSET_US`; the performance counter is the same in every process on Windows 10 and later. No stamp is ever a default.
+- **One writer thread per process**, lossy, and the trace in spans with one trace id from cause to speech.
 - **The log folder** is `logs\<guardian's pid>` beside the executables, made by the guardian, which keeps the last ten launches, and handed to each process in `VERBATIM_LOG_FOLDER` as `folder:` and its path, or `unmade` (Claude, 2026-12-10). A process's log has no limit of size or age.
 - **Deliberate ends only** drain queued lines: `log::finish()` waits for them, at most 1.1 seconds (Claude, 2026-12-10).
 - **Latency stages**: the `LatencyStageKind`s with a count on a stage, in control protocol version 8 (2026-12-07 and 2026-12-17); the ledger keeps the last 100 finished records with no spoken text (2026-12-18); the control connection's own thread answers `Latency` (2026-12-17).
