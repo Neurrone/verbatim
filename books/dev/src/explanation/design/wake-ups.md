@@ -17,7 +17,7 @@ read as `books/dev/src/how-to/measuring.md`, "Measuring performance", describes.
 
 ## The sources and what was done about each
 
-The items keep their numbers, since code and the crate guides cite them.
+The items keep their numbers, since code cites them.
 
 1. The mixer's writer and audio thread woke each other every few frames
    while a synthesizer ran ahead of playback (about 75,000 synthesizer
@@ -32,7 +32,7 @@ The items keep their numbers, since code and the crate guides cite them.
    outpost what it would cost NVDA). The audio thread's one-second poll
    for a reopen request is gone: the idle mixer waits with no limit, and
    a failed open's retry time ends the device's wait
-   (`books/dev/src/reference/crates/verbatim-audio.md`). No WASAPI stream runs while
+   (`crates/verbatim-audio/src/lib.rs`). No WASAPI stream runs while
    Verbatim is silent, and no Verbatim process raises the global timer
    resolution, idle or speaking (15.625 ms throughout, read with
    `NtQueryTimerResolution`).
@@ -57,7 +57,7 @@ The items keep their numbers, since code and the crate guides cite them.
    speaking, through the whole of a OneCore utterance's synthesis.
    Fixed: a sink's `on_cancel` registers a waker the cancel calls, and
    the drivers wait on their replies and their cancel together
-   (`books/dev/src/reference/crates/verbatim-speech.md`, `crates/verbatim-synth-host/src/lib.rs`).
+   (`crates/verbatim-speech/src/lib.rs`, `crates/verbatim-synth-host/src/lib.rs`).
    Waking at once exposed an ordering the poll had hidden, so the speech
    manager cancels the mixer before the job.
 7. `WinEvent` hooks are out of context, so each wakes its thread for
@@ -73,7 +73,7 @@ The items keep their numbers, since code and the crate guides cite them.
    no Verbatim code on the stack. The threads that run Verbatim's
    handlers name themselves `verbatim-uia-callback`, so a trace tells
    them from UI Automation's other threads
-   (`books/dev/src/reference/crates/verbatim-uia.md`). The application's event rate decides
+   (`crates/verbatim-uia/src/lib.rs`). The application's event rate decides
    this cost; it remains (item 3 of "What remains").
 9. verbatim.exe's GUI thread wakes for messages Windows broadcasts to
    every top-level window, which its hidden frame and tray icon are,
@@ -85,7 +85,7 @@ The items keep their numbers, since code and the crate guides cite them.
     the background woke the thread Windows waits on for every key
     (47,061 times in 6 seconds). Fixed: the hook thread hooks no event;
     the focus listener learns the console's thread from its foreground
-    event and Core publishes it (`books/dev/src/reference/crates/verbatim-input-windows.md`).
+    event and Core publishes it (`crates/verbatim-input-windows/src/lib.rs`).
 11. Threads that exist only for the test harness (the WAV recorder, the
     control plane's speech writers) wake often and cost a user nothing;
     figures leave them out.
@@ -120,7 +120,7 @@ The items keep their numbers, since code and the crate guides cite them.
     every line. Decided with Dickson on condition of no regressions: the
     console host's text area takes the focus-following group without its
     text and caret events (`Group::ExtendedWithoutTextEvents`,
-    `books/dev/src/reference/crates/verbatim-uia.md`), its console updates drive its reads,
+    `crates/verbatim-uia/src/lib.rs`), its console updates drive its reads,
     and its console caret events are its caret events. NVDA, for a UIA
     console, listens to UIA text changes alone. Windows Terminal
     throttles its own UIA events and is unchanged.

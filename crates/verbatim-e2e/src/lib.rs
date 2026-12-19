@@ -36,6 +36,12 @@
 //! serially by design (documented on [`scenario::ScenarioRun`]): this suite
 //! launches a real Verbatim on the developer's live desktop, and
 //! `--test-threads=1` is how both a local run and CI honor that.
+//!
+//! Tier: tool; dev-only. The suite is one test binary, `tests/e2e.rs`, with its own `main`, which runs each scenario on a thread of its own. Start reading at `registry`, then `scenario`.
+//!
+//! - Every live test is ignored and fails when no endpoint is set, so a scenario that cannot reach an agent has not passed.
+//! - A scenario is taken off GitHub's runs only by its file's `local-only` line, which cannot be written without a reason.
+//! - The workspace's run lock, `target/e2e-run.lock`, allows one live run at a time.
 
 // A test-only crate, which may panic as test code does
 // (`docs/design/lints-and-unsafe.md`, section 1).

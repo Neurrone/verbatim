@@ -1,7 +1,6 @@
 //! The control plane's tree dump: the committed focus's top-level window,
 //! walked by its program's outpost and answered in the step the walk's
-//! ending arrives (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
-//! "The harness"). It holds no queue entry and no key, and no record of
+//! ending arrives. It holds no queue entry and no key, and no record of
 //! Core's keeps what it read: the walk's ids go with the answer at the end
 //! of that step. Its top-level window is walked through the API Core read
 //! the ancestry's outermost entry in that window with, as Core's own reads

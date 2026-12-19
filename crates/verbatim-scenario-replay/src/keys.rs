@@ -80,8 +80,7 @@ impl Keys {
             pressed: record.flags & UP == 0,
         };
         // Which Alt keys were down at a desktop switch is not recorded: the
-        // view's switch count is taken with none (the crate guide's
-        // "Limits").
+        // view's switch count is taken with none.
         if let Some(view) = read.view {
             self.machine.desktop(view.desktop_switches, Vec::new);
         }
@@ -92,8 +91,7 @@ impl Keys {
             (None, None) => HoldPermit::None,
             (Some(view), Some(window)) => {
                 WindowHandle::new(window).map_or(HoldPermit::None, |front| {
-                    // An input method's composition is not recorded (the
-                    // crate guide's "Limits").
+                    // An input method's composition is not recorded.
                     HoldPermit::for_window(view, front, vk, || false)
                 })
             }

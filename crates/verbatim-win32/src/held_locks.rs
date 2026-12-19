@@ -1,6 +1,5 @@
 //! The debug-build check that no call into an application is made while
-//! the calling thread holds one of the outpost's locks
-//! (`books/dev/src/reference/crates/verbatim-win32.md`, `held_locks`).
+//! the calling thread holds one of the outpost's locks.
 //!
 //! Each thread keeps a record of eight slots, each empty or holding the
 //! place a lock was taken. The outpost's lock wrapper fills the first empty

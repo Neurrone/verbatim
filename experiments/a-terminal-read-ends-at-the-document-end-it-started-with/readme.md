@@ -26,7 +26,7 @@ The console host, `plain` (`runs/conhost-plain-summary.txt`): 0 of 200 cut durin
 
 Windows Terminal, `region` (`runs/wt-region-summary.txt`): 130 of 200 cut, the end moved in all 130, by 16 to 21 rows; a second read to the moved end was still cut in 124 of 130. None before or after the flood. Windows Terminal raises no console WinEvents, so its timing columns are empty. `plain` (`runs/wt-plain-summary.txt`): 0 of 200.
 
-So, in both terminals: a read is cut only when output moves the document's end during the read, which a scroll region's flood does under nearly every read and a cursor-positioned footer over unscrolled rows never does; the caret's place does not matter; a document range taken after the text tells every cut read (325 of 325 across the runs); reading again does not catch up during a flood; and the first read after the output stops sees the whole document. The document's end, when taken, is where `docs/crates/verbatim-term-sim.md` says it is.
+So, in both terminals: a read is cut only when output moves the document's end during the read, which a scroll region's flood does under nearly every read and a cursor-positioned footer over unscrolled rows never does; the caret's place does not matter; a document range taken after the text tells every cut read (325 of 325 across the runs); reading again does not catch up during a flood; and the first read after the output stops sees the whole document. The document's end, when taken, is where `crates/verbatim-term-sim/src/lib.rs` says it is.
 
 ## Files
 

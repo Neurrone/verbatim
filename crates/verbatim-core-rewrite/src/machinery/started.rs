@@ -1,7 +1,6 @@
 //! What Core says of each entry of its queue as the entry's job starts
-//! running, for the control plane's event stream
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The event
-//! stream"). Nothing in Core decides from it.
+//! running, for the control plane's event stream.
+//! Nothing in Core decides from it.
 
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::{EventKind, NoAnswer, NodeRef, ProcessKey, ServedBy, Time};

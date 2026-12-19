@@ -1,6 +1,5 @@
 //! The focus job and the focus's record, one test per row of the core surface
-//! design's "Rules per input" and per cell where the states differ
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
+//! design's "Rules per input" and per cell where the states differ.
 
 mod detached;
 mod kept;

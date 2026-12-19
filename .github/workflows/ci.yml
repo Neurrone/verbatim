@@ -175,8 +175,7 @@ jobs:
     needs: changes
     if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.code == 'true'
     runs-on: windows-11-arm
-    # This image's shell refuses every tray icon (books/dev/src/reference/
-    # crates/verbatim-gui.md, "The tray icon"), so the guardian's GUI-loss
+    # This image's shell refuses every tray icon, so the guardian's GUI-loss
     # test expects the refusal instead of the icon.
     env:
       VERBATIM_SHELL_REFUSES_TRAY_ICONS: "1"

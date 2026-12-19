@@ -1,7 +1,5 @@
 //! What the control plane asks of the reducer: whether Core is idle, for
-//! the end-to-end harness, and its quit
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The
-//! harness").
+//! the end-to-end harness, and its quit.
 //!
 //! Idle is read from the reducer's records at the end of every step in
 //! which a waiter exists, never from a copy: the highest numbered key Core

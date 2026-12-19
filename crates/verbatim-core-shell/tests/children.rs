@@ -3,7 +3,7 @@
 //! outpost launched, a ping answered, a pipe closed and the child's exit
 //! told with its end; a launch that fails; a child ended; a program
 //! opened, or not, inline; a program's run watched for its exit; and a
-//! request whose window is hung refused unwritten (`books/dev/src/reference/crates/verbatim-core-shell.md`).
+//! request whose window is hung refused unwritten.
 //! The readers' executables must be built first:
 //! `cargo build -p verbatim-reader-windows --bins`.
 

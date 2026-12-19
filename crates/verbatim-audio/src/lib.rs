@@ -16,6 +16,13 @@
 //! sound card, for machines that have none and for test audio, and the mixer
 //! plays through one in the real device's place while that cannot be
 //! opened, until [`DeviceNotices`] report that an open could now succeed.
+//!
+//! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then `device.rs`.
+//!
+//! - The audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes.
+//! - Everything audible, speech and sounds alike, goes through the one mixer, so each utterance and index mark is reported as heard whichever synthesizer made it.
+//! - A device that fails to open is replaced by real-time silence until a notice says an open could succeed, so playback events still arrive.
+//! - `PcmFormat` refuses a zero sample rate or channel count where it is parsed, so no later code checks either.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -152,7 +159,7 @@ impl std::error::Error for AudioError {}
 
 /// Where a device's own clock had got to: how many frames it had played
 /// since it last started, and how long before the reading was returned
-/// that was so (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger).
+/// that was so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockReading {
     /// Frames played by the device's clock since it last started.

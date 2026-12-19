@@ -108,7 +108,7 @@ Vocabulary that matters when reading call sites:
   `Result` — the E2E registry uses it so a panicking scenario body
   still runs teardown before the panic is re-raised.
 - RAII guard structs (`Drop` impls) are the cleanup idiom
-  everywhere: `Scenario`'s Drop kills every launched process,
+  everywhere: `ScenarioRun`'s Drop kills every launched process,
   `InputHook`'s Drop uninstalls the hook, handle wrappers close
   their `HANDLE`s. In Rust code review, "what happens on early
   return or panic?" is answered by asking "what does Drop do?" —

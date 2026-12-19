@@ -1,6 +1,6 @@
 //! Verbatim's recording of its own runs, the run recording, designed in
-//! `books/dev/src/explanation/design/recording.md`
-//!: the line types
+//! `books/dev/src/explanation/design/recording.md`:
+//! the line types
 //! and their format ([`line`], [`raw`], [`ids`], [`utf16`]), the stamps
 //! hand-offs carry and the recorder neutral code appends through
 //! ([`recorder`]), the loader ([`load`]), finalizing a log once its process

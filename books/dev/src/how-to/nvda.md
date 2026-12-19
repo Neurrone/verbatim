@@ -77,13 +77,13 @@ A step is a key to press, or one of these:
   opens a page of the Settings app.
 - `--launch-without-foreground <program>`, with its `--arg`s, starts the
   program as the harness opens a File Explorer folder
-  (`Scenario::open_folder`, through the agent's
+  (`ScenarioRun::open_folder`, through the agent's
   `launch_without_foreground_right`): its window opens as the program
   opens it, with the agent's right to the foreground withheld, for a
   `--front` to bring it forward as the harness does.
 - `--launch-minimized <program>`, with its `--arg`s, starts the program
   exactly as the end-to-end harness starts a terminal
-  (`Scenario::launch`), through the agent's
+  (`ScenarioRun::launch`), through the agent's
   `launch_minimized_with_stdin`: its first window opens minimized and
   inactive (`SW_SHOWMINNOACTIVE`), the agent's right to the foreground is
   not withheld, and its standard input is a pipe the agent holds, so a

@@ -44,4 +44,4 @@ With them: a repeated focus is read in full and judged in Core; the outpost's re
 - Reads for a node Core no longer names cost calls until the next release.
 - A change to the settings is on disk one write after it is made; a commit unwritten by the exit bound is lost and logged.
 - After a driver refuses or clamps a value the control snaps back at once, where NVDA leaves it as set; Verbatim writes the settings file on every change, where NVDA writes on exit or its save command.
-- The races of the audio thread's wakes and cancels cannot be produced by a test; the crate guides state the rules for a reviewer.
+- The races of the audio thread's wakes and cancels cannot be produced by a test; the audio crate's root docs state the rules for a reviewer.

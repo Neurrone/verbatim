@@ -1,6 +1,5 @@
-//! The lists of an event and the three calls that run one inside another
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Handling an
-//! event"). A test has the probe's entry, last in each list, run its script.
+//! The lists of an event and the three calls that run one inside another.
+//! A test has the probe's entry, last in each list, run its script.
 
 mod lists;
 mod values;

@@ -2,8 +2,7 @@
 //! utterance is about, judged at each commit against the ancestry it writes, as
 //! NVDA's `FocusLossCancellableSpeechCommand` is (`eventHandler.py` 186 to
 //! 309 and 388 to 400). One test per rule and per row of Core's states for a
-//! sent utterance (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
-//! "Speech"). The default says each focus about itself; the probe's entry,
+//! sent utterance. The default says each focus about itself; the probe's entry,
 //! last in each list, says what each ancestor entered presents as its name,
 //! plain.
 

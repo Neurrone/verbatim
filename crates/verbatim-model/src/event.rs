@@ -240,15 +240,13 @@ pub struct HookForeground {
     pub focus_text: FocusTextKind,
     /// The thread whose keyboard layout translates the keys typed into
     /// this window, when it is not the thread Windows names as the
-    /// window's owner: a console host window's own thread
-    /// (`books/dev/src/reference/crates/verbatim-input-windows.md`, "Typed text").
+    /// window's owner: a console host window's own thread.
     pub keyboard_thread: Option<u32>,
     /// The view's desktop part: how many times Core has handled a switch
     /// away from the user's input desktop. The hook gets no release of a
     /// key down before such a switch, so when the number changes it
     /// clears its modifier record and its unsent keys, as Core drops its held
-    /// keys in the same step (`books/dev/src/reference/crates/verbatim-core.md`, "The secure
-    /// desktop and the lock state").
+    /// keys in the same step.
     #[serde(default)]
     pub desktop_switches: u32,
 }
@@ -444,7 +442,7 @@ pub enum ActionName {
 /// An event Verbatim indicates at once, outside the speech queue, named
 /// semantically so the active theme decides how it is reported: a sound
 /// played immediately on its own mixer source, words spoken, both, or
-/// nothing (`books/dev/src/reference/crates/verbatim-config.md`, "Themes"). Each is an indication of the
+/// nothing (`books/dev/src/reference/settings-format.md`, "Themes"). Each is an indication of the
 /// catalogue's Events category (`verbatim_config::Indication::of_earcon`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Earcon {

@@ -99,8 +99,7 @@ fn an_element_is_kept_until_core_has_its_id_and_names_it_no_more() {
 }
 
 /// A step whose call into the application failed is answered on the pipe
-/// with the failure's kind, which Core logs with the job that gives up
-/// (`books/dev/src/reference/crates/verbatim-model.md`, "The rewrite's messages").
+/// with the failure's kind, which Core logs with the job that gives up.
 #[test]
 fn a_failed_step_is_answered_with_its_kind() {
     let mut served = Served::new(0);

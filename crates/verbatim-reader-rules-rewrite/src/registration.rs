@@ -406,9 +406,8 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
     /// (`UIAHandler/__init__.py` 547 to 593): the desktop's root fetched
     /// first, then the focus handler on the client, then the global group
     /// on that root. A focus handler registered after the group receives
-    /// the second identity Windows Terminal raises focus from
-    /// (`books/dev/src/reference/crates/verbatim-uia.md`, "Event
-    /// registrations"). Each handler's invocations go to the sink `sink`
+    /// the second identity Windows Terminal raises focus from.
+    /// Each handler's invocations go to the sink `sink`
     /// makes for the kind it hears. A failure removes what it added.
     ///
     /// # Errors

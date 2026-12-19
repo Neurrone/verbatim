@@ -94,7 +94,7 @@ pub(super) fn catch_all_error_arm(code: &str) -> Option<String> {
 }
 
 /// Whether `file` may name the crates to be deleted: a file of one of them,
-/// a crate guide of one, the roadmap, which lists them, or a design, which
+/// the roadmap, which lists them, or a design, which
 /// says what its build replaces.
 pub(super) fn doomed_exempt(file: &str, doomed: &[String]) -> bool {
     file.starts_with("docs/roadmap")
@@ -103,7 +103,6 @@ pub(super) fn doomed_exempt(file: &str, doomed: &[String]) -> bool {
             crate::waits::CRATE_FOLDERS
                 .iter()
                 .any(|folder| file.starts_with(&format!("{folder}/{name}/")))
-                || file == format!("books/dev/src/reference/crates/{name}.md")
         })
 }
 

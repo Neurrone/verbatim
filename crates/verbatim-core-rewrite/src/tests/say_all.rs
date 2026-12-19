@@ -1,7 +1,6 @@
 //! Say-all's record and what stops it: its node kept past the focus's
 //! commits, a key's cut, the focus job's cut, the modifier's carry-over to
-//! the next key's stamp, and the profile stack told as it starts and stops
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Say-all").
+//! the next key's stamp, and the profile stack told as it starts and stops.
 
 use std::time::Duration;
 

@@ -1,5 +1,5 @@
-//! The check of the crate tiers, `cargo xtask ci`'s first step
-//! (`books/dev/src/reference/crates/readme.md`): every workspace
+//! The check of the crate tiers, `cargo xtask ci`'s first step:
+//! every workspace
 //! member is classed in one tier, and what each tier's crates may reach
 //! is read from the dependency graph, so the boundaries are facts of the
 //! graph rather than conventions.

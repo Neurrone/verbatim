@@ -36,7 +36,7 @@ pub enum Served {
     CommandsEnded,
 }
 
-/// A child's side of its two pipes (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"): one I/O thread, waiting only on a
+/// A child's side of its two pipes: one I/O thread, waiting only on a
 /// completion port, reads verbatim.exe's commands and finishes the writes
 /// to verbatim.exe that pended, while every thread that produces a message
 /// writes it itself through the [`Sender`] [`new`](Self::new) returns. A
@@ -128,7 +128,7 @@ impl ChildIo {
     /// Waits, serving the port, until `sender`, which the caller has
     /// closed, has written everything and closed its pipe: a child never
     /// exits with a write in flight, since its exit would cancel the write
-    /// and cut the frame (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
+    /// and cut the frame.
     /// Commands read meanwhile are not handed out. The wait is for the
     /// completions alone; verbatim.exe's time limit for the shutdown bounds
     /// it.

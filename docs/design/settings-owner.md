@@ -252,4 +252,4 @@ No recording is involved for the skeleton: unit tests and the harness's existing
 - `books/dev/src/reference/adr/0010-the-guardian.md` (the loss of sequence 6) and 174 (Core reads one file, starts tracing, then the saver's port and thread).
 - `docs/design/speech-reducer.md` section 7 and its message tables: `Profiles` becomes `ApplySpeech`, `SpeechApplied` added, `wanted`, `Commit`, `Revert` and the section writer removed (protocol change 11 already names the two messages).
 - `docs/porting/state.md` 103 and 274.
-- `books/dev/src/reference/crates/verbatim-core-shell.md`, `verbatim-config.md` and `verbatim-core-rewrite.md` ("Settings"); `books/dev/src/reference/test-coverage.md` rows "Settings persistence" and "A settings file that fails to load".
+- `crates/verbatim-core-shell/src/lib.rs`, `verbatim-config.md` and `verbatim-core-rewrite.md` ("Settings"); `books/dev/src/reference/test-coverage.md` rows "Settings persistence" and "A settings file that fails to load".

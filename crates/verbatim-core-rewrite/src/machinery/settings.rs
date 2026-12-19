@@ -1,8 +1,7 @@
 //! Settings: each key a type, the profiles, and the stack every read goes
 //! through, derived when it is read and never stored (NVDA's
 //! `config.conf`, `config/__init__.py` 1178 to 1240 for a read and 1355 to
-//! 1446 for a write; `books/dev/src/reference/crates/verbatim-core-rewrite.md`,
-//! "Settings").
+//! 1446 for a write).
 //!
 //! The stack is, newest first: the profile the user chose, say-all's
 //! trigger's, then each application profile named by the committed focus

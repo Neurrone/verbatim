@@ -287,7 +287,7 @@ pub struct PropertyEntry {
 
 /// A node detail a setting switches: a read leaves out the properties of
 /// one whose setting is off, so its call is not made
-/// (`books/dev/src/reference/crates/verbatim-config.md`, "Themes").
+/// (`books/dev/src/reference/settings-format.md`, "Themes").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum NodeDetail {
     /// The description.

@@ -310,8 +310,7 @@ impl Console {
     /// evidence that its client runs in it, and runs `test` with it on a
     /// thread of that desktop, returning what `test` returns. The evidence
     /// is the window's title changed by the client, raised as a `WinEvent`
-    /// from the console host, set by the crate's own client
-    ///.
+    /// from the console host, set by the crate's own client.
     ///
     /// # Panics
     ///

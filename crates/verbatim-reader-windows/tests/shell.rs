@@ -2,8 +2,7 @@
 //! from a test's end of Core's: its start, a ping its root answers, a watched
 //! run's exit, its
 //! clean end at the end of Core's pipe, and its end at a frame it cannot
-//! decode, each told by its exit code
-//!.
+//! decode, each told by its exit code.
 
 // Test code may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

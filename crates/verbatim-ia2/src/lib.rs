@@ -9,6 +9,10 @@
 //! `accessible`, the safe MSAA wrappers (an `IAccessible` with its child id,
 //! and the `oleacc` acquisition functions); `window`, the window messages;
 //! and [`sink_hook`], the `WinEvent` hooks and their message loop.
+//!
+//! Tier: Windows-specific. The wrappers run on the thread that calls them; the `WinEvent` hook's thread and message loop are `sink_hook`'s. Start reading at `accessible.rs`.
+//!
+//! - Of IAccessible2 it asks only whether an object has it (`Accessible::ia2`, a counted `QueryService`), and a result holds the interface as the `IUnknown` the service handed over, as NVDA's `QueryService` does, so no IAccessible2 method is bound.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

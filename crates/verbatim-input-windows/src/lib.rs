@@ -28,8 +28,7 @@
 //!   ring and posts to the speech queue's completion port, neither of
 //!   which waits or takes a lock; a backlog waits in memory in front of
 //!   Core, as the
-//!   communication design keeps every backlog
-//!   (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
+//!   communication design keeps every backlog.
 //! - It touches no lock, and makes no call that dispatches sent messages,
 //!   which would deliver the next key while this one is half handled.
 //!   `cargo xtask ci` checks the hook thread's modules for both
@@ -51,6 +50,8 @@
 //! NVDA, which queues a key's cancel in order behind the earlier keys'
 //! scripts, never speaks it (`docs/nvda/input.md`, "What a key press does
 //! to speech").
+//!
+//! Tier: Windows-specific. The hook thread is its one thread. Start reading at `hook`, then `ports`; the holding of caret keys is described in `books/dev/src/explanation/design/key-holding.md`.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -267,8 +268,7 @@ pub(crate) enum KeyReport {
     },
     /// Whether either Alt key is down changed, reported before anything
     /// else the transition caused, for Core's key state, which the task
-    /// switcher's item reads (`books/dev/src/reference/crates/verbatim-core.md`, "The caret key on
-    /// the event queue"). Repeats, and keys Verbatim
+    /// switcher's item reads. Repeats, and keys Verbatim
     /// passes on itself, change nothing and are not reported.
     Alt {
         /// Whether Alt is now down.
@@ -400,7 +400,7 @@ impl Drop for InputHook {
 
 /// The hook thread's priority: it decides each key and hands it on, for
 /// microseconds per key, and Windows removes a low-level hook that keeps a
-/// key waiting too long (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
+/// key waiting too long.
 const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// The body of the hook thread: install the hook, publish readiness, pump

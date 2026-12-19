@@ -14,8 +14,8 @@ use crate::overlapped::{EventFile, InFlight, PipeIo, Started, Writes};
 /// An overlapped end read by a thread that waits on its event together
 /// with other events ([`crate::event::wait_any`]), one read in flight, each
 /// frame's parts handed out whole and in order: how the synth thread reads
-/// its host's frames, and a synthesizer host Core's commands
-///. As a
+/// its host's frames, and a synthesizer host Core's commands.
+/// As a
 /// [`PortReader`](super::port_reader::PortReader) does, a read asks for `read_size` bytes while the next
 /// frame's length is unknown and for the whole rest of a frame once it is
 /// known; the end of the pipe between frames ends the reading, and inside a
@@ -174,8 +174,8 @@ impl Drop for EventReader {
 /// An overlapped end written one write at a time by a thread that waits
 /// for each write's completion, or on its event together with other
 /// events ([`crate::event::wait_any`]): a synthesizer host's paced writes
-/// to Core, and the synth thread's commands to its host
-/// (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"). A write once
+/// to Core, and the synth thread's commands to its host.
+/// A write once
 /// started is always finished: nothing here cancels one, and a writer
 /// dropped with a write in flight leaves its memory to the kernel rather
 /// than free it, as [`PipeIo`] does.

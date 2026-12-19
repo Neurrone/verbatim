@@ -1,8 +1,8 @@
 # UIA shapes: every cached read declared with the request that fills it
 
 Status: adopted and built. The mechanism, its types and the shapes that
-exist are described in `books/dev/src/reference/crates/verbatim-uia.md` ("Shapes"), the remote programs' side in
-`books/dev/src/reference/crates/verbatim-uia-rops.md`, and the theme's gates in
+exist are described in `crates/verbatim-uia/src/lib.rs` ("Shapes"), the remote programs' side in
+`crates/verbatim-uia-rops/src/lib.rs`, and the theme's gates in
 legacy:books/dev/src/reference/crates/verbatim-outpost.md. This document keeps the problem, the
 alternatives weighed, the reasons for the choices, and their limits.
 

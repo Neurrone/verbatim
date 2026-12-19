@@ -5,7 +5,7 @@ and to read `docs/nvda`. It is written for an experienced systems programmer
 who has not worked against the Win32 API before. Each file explains a Windows
 technology on its own terms; how NVDA drives that technology lives in
 `docs/nvda`, and how Verbatim uses it lives in [Architecture](../architecture.md) and
-[the crate guides](../../reference/crates/readme.md).
+each crate's root `//!` docs.
 
 These files describe Windows behavior that is documented, citing Microsoft
 Learn, or measured, citing the experiment under `experiments/` that observed

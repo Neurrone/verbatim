@@ -406,8 +406,7 @@ impl Operation {
     /// the provider supports every instruction it uses, executes it, and
     /// returns the requested results. Blocks for one cross-process round
     /// trip, which counts as one UIA call on this thread
-    /// (`verbatim_uia::calls`); the support check is answered locally (see
-    /// the crate guide).
+    /// (`verbatim_uia::calls`); the support check is answered locally.
     ///
     /// # Errors
     ///

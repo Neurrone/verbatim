@@ -1,7 +1,6 @@
 //! The control plane's tree dump: the committed focus's top-level window,
 //! walked as Core's navigation walks, each node by the API it was read
-//! through (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The
-//! harness").
+//! through.
 
 use std::sync::mpsc::{Receiver, channel};
 

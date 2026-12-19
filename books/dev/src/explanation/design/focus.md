@@ -86,7 +86,7 @@ When the outpost that read the focus ends while its application runs, Core keeps
 
 Inside a reader, a UI Automation call is bounded by its 10-second transaction timeout; a walk step that fails goes on from the parent window of the outermost entry's nearest window, by that window's own object, as NVDA's `Window._get_parent` does. An application whose abandoned listener reading threads reach the cap of two gets no new thread until one returns.
 
-Mechanisms: legacy:books/dev/src/reference/crates/verbatim-core.md, "Core's requests"; legacy:books/dev/src/reference/crates/verbatim-listener.md; `books/dev/src/reference/crates/verbatim-model.md` for the limits.
+Mechanisms: legacy:books/dev/src/reference/crates/verbatim-core.md, "Core's requests"; legacy:books/dev/src/reference/crates/verbatim-listener.md; `crates/verbatim-model/src/lib.rs` for the limits.
 
 ## A dialog read once it is shown
 

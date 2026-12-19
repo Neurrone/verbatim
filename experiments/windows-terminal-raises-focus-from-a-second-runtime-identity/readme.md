@@ -38,7 +38,7 @@ No test reproduces it; mockapp has no second identity. The identity judge in its
 
 ### Evidence
 
-[`experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/`](https://github.com/Neurrone/verbatim/blob/main/experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/readme.md): the identity judge and its three 150-round runs; the handler's registration order in [verbatim-uia](../../books/dev/src/reference/crates/verbatim-uia.md), "Event registrations".
+[`experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/`](https://github.com/Neurrone/verbatim/blob/main/experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/readme.md): the identity judge and its three 150-round runs; the handler's registration order in [verbatim-uia](../../crates/verbatim-uia/src/lib.rs), "Event registrations".
 
 ## The judge
 

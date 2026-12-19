@@ -71,8 +71,7 @@ pub const COMMANDS: &[Command] = &[
     ),
 ];
 
-/// An edit field's job: a caret key's, bound at the press to the focus then
-///.
+/// An edit field's job: a caret key's, bound at the press to the focus then.
 #[derive(Debug)]
 pub struct Job {
     on: FocusNode,

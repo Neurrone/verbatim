@@ -1,5 +1,4 @@
-//! The text a key types: the source of a typed key's press
-//! (`books/dev/src/reference/crates/verbatim-input-windows.md`, "Typed text").
+//! The text a key types: the source of a typed key's press.
 //!
 //! The hook translates each key it passes to the application with
 //! `ToUnicodeEx`, using the foreground thread's keyboard layout, before the
@@ -254,8 +253,8 @@ pub(crate) fn typed(units: &[u16]) -> Option<Typed> {
 /// Whether a key's UTF-16 output is control characters alone, none of them
 /// Backspace's, Control+Backspace's or Escape's: NVDA ends the word on any
 /// other control character the application receives
-/// (`nvda/source/speech/speech.py` 1457 to 1463). Escape never ends it
-///: a dialog's manager takes Escape before the field
+/// (`nvda/source/speech/speech.py` 1457 to 1463). Escape never ends it:
+/// a dialog's manager takes Escape before the field
 /// receives its character, so NVDA's word goes on there, and the hook
 /// cannot tell a dialog from a field that receives it.
 fn ends_word(units: &[u16]) -> bool {

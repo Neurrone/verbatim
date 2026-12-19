@@ -1,5 +1,5 @@
-//! The settings dialog's Terminal page (`books/dev/src/reference/crates/verbatim-gui.md`;
-//! `docs/parity/system.md`, "The terminal settings"): its model, pure apart from the
+//! The settings dialog's Terminal page (`docs/parity/system.md`,
+//! "The terminal settings"): its model, pure apart from the
 //! [`TerminalHost`] it reads and changes the settings through.
 //!
 //! The page has four controls, top to bottom: "Report new output", a check

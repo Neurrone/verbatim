@@ -1,7 +1,7 @@
 //! Every sequence of up to four keys, pass-ons, permit changes and pauses
 //! through the decision machine, from a view that lets keys be held,
-//! checked against invariants that need no model
-//! (`books/dev/src/reference/crates/verbatim-input.md`), for each keyboard
+//! checked against invariants that need no model,
+//! for each keyboard
 //! layout's gesture map, built from the one gesture table
 //! ([`verbatim_input::Tables`]).
 //!

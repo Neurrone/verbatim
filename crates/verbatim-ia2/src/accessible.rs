@@ -294,8 +294,7 @@ pub type Reached = verbatim_windows_calls::api::msaa::Reached<Accessible>;
 pub use verbatim_windows_calls::api::msaa::TextField;
 
 /// The rewrite's reads of an object, each its one call's answer with its
-/// error, so the Windows `Platform` tells a gone object from a failed read
-///.
+/// error, so the Windows `Platform` tells a gone object from a failed read.
 impl Accessible {
     /// The object a `WinEvent` names (`AccessibleObjectFromEvent`), at the
     /// child id it answers. Cross-process.

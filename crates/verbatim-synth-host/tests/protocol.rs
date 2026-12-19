@@ -628,8 +628,8 @@ fn a_frozen_host_is_ended_rather_than_waited_for_for_good() {
 /// longer than the scripted driver takes to its first chunk.
 const HANDSHAKES: usize = 20;
 
-/// The host's first-chunk stage runs from its taking the request in
-/// (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger), so the time a request
+/// The host's first-chunk stage runs from its taking the request in,
+/// so the time a request
 /// waits in the host behind a cancelled utterance is in it, and the stages
 /// before the first chunk leave no gap. The old utterance's second chunk
 /// holds the host at the gate, which the new utterance's sink opens once

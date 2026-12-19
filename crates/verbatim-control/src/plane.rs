@@ -2,8 +2,7 @@
 //! owns the pipe's instances and every connection, with its session,
 //! subscriptions and outgoing queue, and the startup speech history, and
 //! waits on one completion port where every pipe operation completes and
-//! other threads post (`books/dev/src/reference/crates/verbatim-control.md`,
-//! "The control plane").
+//! other threads post.
 //!
 //! It answers what needs nothing of Core's itself, and hands the rest to
 //! Core through a [`CoreSink`] with a [`Responder`] whose answer, or drop,

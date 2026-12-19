@@ -27,8 +27,7 @@ use crate::machinery::kinds::Kind;
 use crate::machinery::reducer::{Decision, Refusal, Shared};
 
 /// The last queued focus: `None` at start and after the listener whose
-/// token it held ended. A foreground never empties it, as NVDA's never does
-///.
+/// token it held ended. A foreground never empties it, as NVDA's never does.
 #[derive(Debug, Default)]
 pub(crate) struct LastQueuedFocus(Option<(QueuedFocus, FocusCommit)>);
 

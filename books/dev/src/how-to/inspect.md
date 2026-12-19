@@ -12,7 +12,7 @@ render as local wall-clock time with no zone suffix, such as
 `2026-07-14T10:42:32.158`, through the Win32 conversion that is correct
 across daylight-saving transitions. The crate itself is
 `crates/verbatim-inspect`; its connection goes through
-`verbatim-control`'s `Client` ([its guide](../reference/crates/verbatim-control.md)).
+`verbatim-control`'s `Client` ([its guide](../reference/control-protocol.md)).
 
 Build and start a Verbatim to inspect first:
 

@@ -6,8 +6,7 @@
 //! holds no job. Features never read, find, watch or keep a focus; their
 //! handlers are lent it as an [`On::Focus`], judge a kept one only through
 //! `Cx::is` and `Cx::still`, and keep a late result about it only through
-//! `UnkeptFocus::keep_for`
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
+//! `UnkeptFocus::keep_for`.
 
 mod candidate;
 mod dialogs;

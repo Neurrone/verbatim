@@ -30,8 +30,7 @@ pub struct Images {
     /// The level it logs at unless [`LOG_ENV`](super::LOG_ENV) says otherwise.
     pub(super) level: Level,
     /// How long a wait for its speech or its idle report may last: a bound on a
-    /// hang, chosen by the reader
-    /// (`books/dev/src/reference/crates/verbatim-e2e.md`, "Speech assertions").
+    /// hang, chosen by the reader.
     pub bound: Duration,
 }
 

@@ -1,5 +1,5 @@
 //! `verbatim-core-rewrite.exe`: the rewrite's Core, its reducer served by
-//! Core's shell (`books/dev/src/reference/crates/verbatim-core-shell.md`).
+//! Core's shell.
 //! It runs only under its guardian, which starts it with `--guardian`, the
 //! link's handles, and `--extensions-off` on its last restart
 //! (`books/dev/src/reference/adr/0010-the-guardian.md`); started any other way it tells

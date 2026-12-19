@@ -169,7 +169,7 @@ pub enum Subscription<E = IUIAutomationElement> {
     /// control (runtime ids starting 14, not 42), and UIA delivers those to
     /// a client whose focus handler is alone, or registered after its
     /// group, but not to one whose focus handler came first (measured
-    /// 2026-10-12, `books/dev/src/reference/crates/verbatim-uia.md`, "Event registrations").
+    /// 2026-10-12).
     Focus {
         /// Called for each focus change.
         callback: FocusCallback<E>,

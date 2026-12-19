@@ -159,7 +159,7 @@ its added hop no worse than the platform's floor for crossing processes.
 - The reducer parses every outpost frame on its own thread, with no
   wake-up of its own. A terminal read's answer carries its text and
   colours in the frame's raw section
-  ([verbatim-process](crates/verbatim-process.md)): a whole-document read
+  ([verbatim-process](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-process/src/lib.rs)): a whole-document read
   of 9,031 rows parses in 0.07 to 0.09 ms for 0.29 MB of Latin text and
   0.09 to 0.13 ms for 0.36 MB of Cyrillic, an ordinary read with 30 rows
   of 120 colour runs in 0.03 to 0.04 ms (release, the ignored
@@ -519,7 +519,7 @@ read only while the view says the focus has text in a window that may
 hold keys, while a key waits among the decision machine's unsent keys, or for a
 press that may type. Nothing on the hook thread waits or takes a lock:
 it posts each report to the reducer's completion port
-(`books/dev/src/reference/crates/verbatim-input-windows.md`), and a key
+(`crates/verbatim-input-windows/src/lib.rs`), and a key
 that cancels or pauses speech posts once to the speech queue's port. A
 bound gesture wakes the reducer once; a lock key wakes it for its press
 and for its deadline.
@@ -530,7 +530,7 @@ and for its deadline.
   console, a key to its sound has a median of 2.5 ms. Raising the
   reducer would need its own measurement, since raising the threads that
   compute made typed echoes slower
-  ([verbatim-process](crates/verbatim-process.md), `scheduling`);
+  ([verbatim-process](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-process/src/lib.rs), `scheduling`);
   accepted as it is.
 
 ### Window and progress events, UIA
@@ -550,7 +550,7 @@ and for its deadline.
 A reader's callback (`verbatim-live`) makes no call into an application:
 its sender's properties come from the event's cache, and a follow's
 window is the one its registration was given
-([verbatim-live](crates/verbatim-live.md), "Callbacks
+([verbatim-live](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-live/src/lib.rs), "Callbacks
 and hooks"). Each event of a followed element still makes these local
 calls, to Windows in this process or the kernel:
 
@@ -597,7 +597,7 @@ Each pass of the mixer's audio thread must fit one 10 ms device period.
 Its worst case, the largest format the mixer accepts with the speech
 source full, is measured in release by
 `the_audio_pass_fits_a_device_period_at_its_worst`
-([verbatim-audio](crates/verbatim-audio.md)), which pins the budget.
+([verbatim-audio](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/lib.rs)), which pins the budget.
 
 ### A flight-recorder dump
 
@@ -818,7 +818,7 @@ runs; `books/dev/src/reference/testing.md`). The bound is what the work
 must touch: hashing and copying every row's text once and comparing each
 of the last read's rows with each row sharing its text; no case
 allocates a block of a megabyte or more
-(`books/dev/src/reference/crates/verbatim-text.md`, "`Text`").
+(`crates/verbatim-text/src/lib.rs`, "`Text`").
 
 ### A terminal's count read
 
@@ -912,7 +912,7 @@ background (`books/dev/src/explanation/design/terminal-model.md`, "Lists
 and colours"). Each row is checked whole, a row of several colours in
 chunks of `verbatim_uia_rops::COLOUR_CHUNK` cells, the fastest of 8, 16,
 30 and 120 on Pi's screen, and a chunk of several cell by cell
-(`books/dev/src/reference/crates/verbatim-uia-rops.md`, "The colours").
+(`crates/verbatim-uia-rops/src/lib.rs`, "The colours").
 
 Measured on 2026-10-24, debug, 120 by 30, in the console host and
 Windows Terminal 1.24.12741, medians of 20 reads against the same read

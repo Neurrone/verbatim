@@ -196,8 +196,7 @@ pub enum Unanswered {
     /// Its condition does not hold, or tests a step that has no answer.
     Skipped,
     /// A call was refused, since its worker was abandoned: the run stops,
-    /// and no step answers it, since no message carries it
-    /// (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform").
+    /// and no step answers it, since no message carries it.
     Abandoned,
 }
 

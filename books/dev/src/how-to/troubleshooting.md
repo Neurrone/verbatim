@@ -53,7 +53,7 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
 2147483647 ms). The rules:
 
 - The harness never relies on that right for a window it needs in front.
-  `Scenario::launch` (the Windows Forms text box, Windows Terminal)
+  `ScenarioRun::launch` (the Windows Forms text box, Windows Terminal)
   opens the window
   minimized and inactive (`SW_SHOWMINNOACTIVE`) and then restores it and
   sets it as the foreground, which works whatever input came last.
@@ -61,7 +61,7 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   `withhold_foreground`), because with it a console window took the
   foreground by itself before its shell had started, and the harness's
   own bring-forward was then a repeat Verbatim did not announce.
-- File Explorer (`Scenario::open_folder`) is launched without it and is
+- File Explorer (`ScenarioRun::open_folder`) is launched without it and is
   not opened minimized, because a folder window the shell opens minimized
   has no keyboard focus in its file list once restored, so arrow keys say
   nothing in NVDA or Verbatim. One that had its focus loses it the same way
@@ -71,7 +71,7 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   It is opened through the running shell, because `explorer.exe <folder>`
   starts a process that answers no call for about a second, and NVDA then
   drops the focused item.
-- A Settings page (`Scenario::open_settings_page`) opens minimized and
+- A Settings page (`ScenarioRun::open_settings_page`) opens minimized and
   inactive and is brought forward like the harness's own windows.
 - A window that is restored and not in front, as msinfo32's opens
   whatever show state it is given, is brought forward by the agent's
@@ -210,7 +210,7 @@ sees them all.
 
 **Stray processes or windows survive a failed run.** Cleanup closes what
 a scenario opened, by process id or window, and fails the run when
-something will not close; `Scenario`'s `Drop` does the same after a
+something will not close; `ScenarioRun`'s `Drop` does the same after a
 panic, and ends Verbatim by its process id when it will not quit. The
 rules, each so that nothing of yours is touched, but for a Notepad the
 scenario opened that also holds your tabs, as above:
@@ -259,7 +259,7 @@ plane answers `Ok`.** The control plane starts before Core's GUI can
 act on gestures, and before the focus listener and the outpost reading
 Verbatim's own windows are ready, so an early gesture's menu is never
 shown or never seen. Wait for `ready` in
-`StatusInfo`: `Scenario::launch` passes a named event in
+`StatusInfo`: `ScenarioRun::launch` passes a named event in
 `VERBATIM_READY_EVENT`, which Verbatim sets once it is ready, and a
 hand-rolled script can do the same or check `Status`, rather than
 pausing for a fixed time, because a fixed pause is either too short or

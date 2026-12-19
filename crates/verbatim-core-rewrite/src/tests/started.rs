@@ -1,6 +1,5 @@
-//! What Core says of each entry as its job starts, for the event stream
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The event
-//! stream"). The rows a longer sequence gives are asserted in its own test:
+//! What Core says of each entry as its job starts, for the event stream.
+//! The rows a longer sequence gives are asserted in its own test:
 //! the drawn focuses in [`super::drain`] and [`super::startup`], the fake
 //! focus and the desktop's return in [`super::startup`].
 

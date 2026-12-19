@@ -14,6 +14,11 @@
 //! the whole of Verbatim's keyboard behaviour is testable with scripted key
 //! streams. The thin, never-blocking hook thread that installs the real
 //! `WH_KEYBOARD_LL` hook and drives the machine is `verbatim-input-windows`.
+//!
+//! Tier: logic. It has no thread: the decision machine is driven by the hook thread of `verbatim-input-windows`, and the gesture router and the reducer read its tables. Start reading at `state`, then `tables`.
+//!
+//! - The machine decides each key transition whole, from the key's own inputs and the gesture map it owns, with no I/O, so scripted key streams test all of Verbatim's keyboard behaviour.
+//! - One gesture table is built from the script and command tables, so a gesture has one binding in one place.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

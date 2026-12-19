@@ -580,8 +580,7 @@ fn a_state_change_between_two_focuses_ends_the_first_run_and_both_are_said() {
 
 /// A foreground of another window leaves the last queued focus as it was,
 /// as NVDA's does, so the focus that returns to the same object within one
-/// batch, as an Alt+Tab away and back, is a repeat and says nothing
-///.
+/// batch, as an Alt+Tab away and back, is a repeat and says nothing.
 #[test]
 fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     let mut rig = Rig::listening_with(&[APP]);

@@ -7,12 +7,12 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 
 - **Agent** — `verbatim-agent`, the end-to-end suite's test doorway: launches
   processes and tunnels the control plane over TCP for the E2E suite.
-  [verbatim-agent](crates/verbatim-agent.md).
+  [verbatim-agent](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-agent/src/lib.rs).
 - **Abandoned scenario** — an E2E scenario whose agent connection ended
   before its cleanup proved it left no window open, because its test
   process was killed or the check failed; the next scenario's start
   closes, by handle, the windows it left.
-  [verbatim-e2e](crates/verbatim-e2e.md).
+  [verbatim-e2e](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-e2e/src/lib.rs).
 - **Abandoned worker** — an outpost worker still inside a call when
   Core cancels its request because the foreground moved away from the
   request's window; the outpost's reducer starts a replacement, since a
@@ -80,15 +80,15 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   verbatim-model-old, "Tells, requests and batches".
 - **Control plane** — the one authenticated protocol (JSON over the
   control pipe) serving dev tooling now and remote support later
-  (D8). [verbatim-control](crates/verbatim-control.md).
+  (D8). [verbatim-control](control-protocol.md).
 - **Core's inbox** — the one place on Core's thread where everything arrives, in arrival order; nothing waits there.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
-- **Due time** — when Core stops waiting for a request's answer, counted from when Core decides to ask: `HANDLING_DEADLINE`, for one request or a job's whole chain of requests, a focus read's included ([verbatim-model](crates/verbatim-model.md)).
+- **Due time** — when Core stops waiting for a request's answer, counted from when Core decides to ask: `HANDLING_DEADLINE`, for one request or a job's whole chain of requests, a focus read's included ([verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs)).
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Earcon** — an event Verbatim reports at once, outside the speech
   queue (start, a mode switch, an application not responding), named
   semantically; the active theme decides whether it plays a sound, is
-  spoken, both, or neither. [verbatim-model](crates/verbatim-model.md).
+  spoken, both, or neither. [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs).
 - **Effect** — a reducer output: an instruction (Speak, Fetch,
   Activate…) the shell executes; the reducer itself does no I/O.
   verbatim-core.
@@ -128,7 +128,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Indication** — one entry of the catalogue of everything Verbatim
   can report (a role, a state, a description, a spelling error, an
   event), with a stable id and a category; a theme says how each is
-  reported. [verbatim-model](crates/verbatim-model.md).
+  reported. [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs).
 - **Lowest common ancestor** — the innermost ancestor a new focus
   answer shares with Core's focus ancestry, where Core joins the two.
   [How focus works](../explanation/design/focus.md).
@@ -158,19 +158,19 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Normalized model** — `verbatim-model`'s API-agnostic vocabulary
   of nodes, roles, states, and events that both backends map into.
-  [verbatim-model](crates/verbatim-model.md).
+  [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs).
 - **Object store** — the outpost's monitor that owns node identity,
   the application objects it keeps, and releases a node only between
   programs, when no program and no message can still name it. verbatim-outpost.
 - **Operation** — one kind of step of a batch, a variant of `Op`
   in `crates/verbatim-protocol/src/peer/batch.rs`. A new behaviour writes a
   batch of them and adds no kind of request (ADR 0003).
-  [verbatim-protocol](crates/verbatim-protocol.md).
+  [verbatim-protocol](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-protocol/src/lib.rs).
 - **Ordinary-calls executor** — `run_calls`: a batch's fusable
   operations run call by call through the backend's adapter, for the
   setting with remote operations off, a window marked for classic
   reading, a step no program can take, and a failed program's steps.
-  [verbatim-uia-rops](crates/verbatim-uia-rops.md), "The program builder and the ordinary-calls executor".
+  [verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/lib.rs), "The program builder and the ordinary-calls executor".
 - **Outpost** — the per-application process owning that app's event
   hooks, queries, and announcements (D9); also the binary
   `verbatim-outpost.exe` it runs. Each process generation has an
@@ -189,7 +189,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   programs from each operation's emitter, each step in its own try block
   with its own status. Not a call program, which is a worker's sequence
   of calls.
-  [verbatim-uia-rops](crates/verbatim-uia-rops.md), "The program builder and the ordinary-calls executor".
+  [verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/lib.rs), "The program builder and the ordinary-calls executor".
 - **Reader** — a process that calls into applications for Core and hears their events: the focus listener, which holds every desktop-wide registration, and one outpost per application.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Readers' last focus** — the newest focus a reader read that Core executed, NVDA's last queued focus; empty at startup and after the foreground leaves for an unrelated top-level window.
@@ -228,11 +228,11 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [Architecture](../explanation/architecture.md), "Where each area's detail lives".
 - **Scenario** — one named, registered E2E test: setup, body,
   teardown, artifacts, and a `#[test]` wrapper sharing its name.
-  [verbatim-e2e](crates/verbatim-e2e.md).
+  [verbatim-e2e](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-e2e/src/lib.rs).
 - **Span** — one typed piece of an utterance (label, role, value,
   state, text run) per D12; turned into words, a sound, both, or
   nothing by the active **theme** at the last pipeline stage.
-  [verbatim-speech](crates/verbatim-speech.md).
+  [verbatim-speech](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/lib.rs).
 - **Speech key** — the key whose trace a terminal read's speech goes out
   under: the newest key given to the reading rules whose window holds
   the read, so a later key's cut treats that speech as the key's.
@@ -264,7 +264,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   its own, on a text change or caret event; a whole read is the whole
   document, which the reading rules ask for after a lost read; a
   history-block read is a terminal's first read taken again with a
-  screen of rows above its screen. [verbatim-model](crates/verbatim-model.md);
+  screen of rows above its screen. [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs);
   [How Verbatim reads terminals](../explanation/design/terminal-model.md).
 - **Told, not yet read** — Core's fact, per terminal, that a change was
   told and no full read has begun since; the outpost keeps no such flag.
@@ -274,14 +274,14 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   replacement words, and voice styles; verbosity, speech, and sounds in
   one model. The built-in default theme is complete; every other theme
   holds only its differences.
-  [verbatim-config](crates/verbatim-config.md).
+  [verbatim-config](settings-format.md).
 - **Trace id** — the name of one event, key or input of Verbatim's own with
   everything it causes, in every process: who began it and its number there,
   `listener-1.2:481` (`verbatim_model::TraceId`). It only labels: no rule decides
   what is spoken by it.
 - **Tunnel** — the agent's byte relay that turns its TCP connection
   into a raw connection to Verbatim's control-plane pipe.
-  [verbatim-agent](crates/verbatim-agent.md).
+  [verbatim-agent](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-agent/src/lib.rs).
 - **Unsent keys** — the keys the hook held or deferred that have yet to
   be sent to the application, in the order pressed. Core keeps them and is
   the one that sends them; the hook keeps each one's place until it sees
@@ -293,14 +293,14 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   in the system's foreground window; the reducer
   classifies the event with them, against attention or, for a focus,
   against the foreground window.
-  [verbatim-model](crates/verbatim-model.md).
+  [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs).
 - **Worker** — the one thread per outpost that takes entries from the
   intake queue in order and is the only thread that calls into the
   application; the outpost abandons and replaces it when Core cancels
   its request for the foreground. verbatim-outpost.
 - **Utterance** — the structured unit of speech (a sequence of spans
   plus source metadata) emitted by the reducer (D12).
-  [verbatim-speech](crates/verbatim-speech.md).
+  [verbatim-speech](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/lib.rs).
 - **Caret pass** — one request of a caret key's wait, which Core runs as
   NVDA's loop until the key's effect shows or its bound passes: the
   outpost reads the caret and compares it with the key's starting point,

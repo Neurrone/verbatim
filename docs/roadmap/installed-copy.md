@@ -18,7 +18,7 @@ Waiting for Dickson: UIAccess, a trust boundary; capturing NVDA on an elevated c
 
 - [ ] UIAccess, with AT registration and test signing in the VM.
 - [ ] With UIAccess, caret keys are held in elevated windows as in any other; without it, none is held in a window of higher integrity ([holding caret keys](../../books/dev/src/explanation/design/key-holding.md), "Elevated windows").
-- [ ] A key's release whose press is still unsent waits behind it, whatever the permit, so no key is left down as a window Verbatim cannot hold keys in comes to the front; with UIAccess this holds in every window ([verbatim-input](../../books/dev/src/reference/crates/verbatim-input.md)).
+- [ ] A key's release whose press is still unsent waits behind it, whatever the permit, so no key is left down as a window Verbatim cannot hold keys in comes to the front; with UIAccess this holds in every window ([verbatim-input](../../crates/verbatim-input/src/lib.rs)).
 - [ ] An elevated console window is read with one name, "Administrator: <title>" or "<title>", matched to NVDA's capture.
 - [ ] The installer and updater.
 - [ ] The installed copy's folders, as designed above.

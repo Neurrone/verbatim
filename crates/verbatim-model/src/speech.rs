@@ -99,7 +99,7 @@ pub enum UtteranceEnding {
     Failed(String),
 }
 
-/// Priority lane for an utterance (`books/dev/src/reference/crates/verbatim-speech.md`).
+/// Priority lane for an utterance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpeechPriority {
     /// Cancel current and queued speech, then speak.
@@ -537,7 +537,7 @@ pub struct Utterance {
     pub source: Option<UtteranceSource>,
     /// Whether say-all is reading this utterance, so the theme's "play
     /// sounds during say all" setting decides whether its indications play
-    /// their sounds or are spoken instead (`books/dev/src/reference/crates/verbatim-config.md`,
+    /// their sounds or are spoken instead (`books/dev/src/reference/settings-format.md`,
     /// "Themes"). `false` for every other utterance.
     pub say_all: bool,
 }

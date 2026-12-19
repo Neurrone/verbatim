@@ -58,7 +58,7 @@ Everything must read well with a screen reader, rendered and as source: no ASCII
 - Documents describe the present; history is in git. A superseded design is deleted.
 - Keep new documents short: the current model, its rules with a brief reason, its limits and key figures.
 - Once built, a design becomes an explanation of how it works today in `books/dev/src/explanation/design/`. An ADR in `books/dev/src/reference/adr/` is written only where options were genuinely weighed and the choice was unclear: the problem, the options with their reasons, and the decisions with their dates and no amended-on line. Figures live in the tests that pin them and implementation limits in the code's docs. A narrow decision joins the existing ADR it belongs to as a decision bullet with its reason, instead of a new one.
-- Each rule, mechanism and figure lives in one place and others link to it: behaviour in its explanation page, NVDA differences in the parity entry, decisions in ADRs, mechanisms in crate guides, figures in the test that pins them, which `books/dev/src/reference/performance.md` names rather than copies.
+- Each rule, mechanism and figure lives in one place and others link to it: behaviour in its explanation page, NVDA differences in the parity entry, decisions in ADRs, mechanisms in crates' root `//!` docs, figures in the test that pins them, which `books/dev/src/reference/performance.md` names rather than copies.
 - A new rule replaces or merges an old one and names its incident in one clause.
 - Reports lead with decisions needed and define any invented term.
 
@@ -69,7 +69,7 @@ Everything must read well with a screen reader, rendered and as source: no ASCII
 - `docs/porting/readme.md`: how NVDA patterns are written in Verbatim; read before porting.
 - `books/dev/src/reference/testing.md`: the testing standard; read before writing a test.
 - `books/dev/src/reference/test-coverage.md`: every gesture and feature with its tests; update it with them.
-- `books/dev/src/reference/crates/`: one guide per crate; keep it current with the crate's public API. Where a list or macro declares a set of calls, kinds or shapes, the guide names that declaration, not its members, because the windows-calls guide's copied list of shapes drifted.
+- Each crate's root `//!` docs (`src/lib.rs` or `src/main.rs`): its purpose, tier, thread and cross-crate invariants; keep them current with the crate's public API. Where a list or macro declares a set of calls, kinds or shapes, the docs name that declaration, not its members, because a copied list of shapes drifted.
 - `books/dev/src/how-to/`: driving the project, mockapp, the end-to-end suite, NVDA captures, and `troubleshooting.md`.
 - `books/dev/src/reference/glossary.md`: Verbatim's invented vocabulary.
 - `docs/readme.md`: index of agent-only documents. `books/` is published; a page there joins its book's `SUMMARY.md` and names anything outside its book by full GitHub address.

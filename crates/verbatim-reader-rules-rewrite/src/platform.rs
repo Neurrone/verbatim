@@ -24,7 +24,7 @@ pub trait CallErrorExt: Sized {
     fn sendable(self) -> Result<NoAnswer, Abandoned>;
 
     /// Logs a failure once, as handled, by the place that takes it, which
-    /// `taken` names with what it did with it (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform"). Gone is a
+    /// `taken` names with what it did with it. Gone is a
     /// race and is not logged; a refusal is no fact
     /// about the application; a defect was logged where it was found.
     fn log_taken(self, taken: &'static str);

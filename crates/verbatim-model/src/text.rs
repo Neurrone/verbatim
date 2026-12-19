@@ -1,5 +1,5 @@
 //! The text protocol (milestone M4): how an outpost sends text to Core and
-//! how Core asks an outpost to read text, select, or move the caret (`books/dev/src/reference/crates/verbatim-model.md`, "The text protocol").
+//! how Core asks an outpost to read text, select, or move the caret.
 //!
 //! The rules the types follow:
 //!
@@ -269,7 +269,7 @@ pub struct TextMovement {
 }
 
 /// A formatting attribute a text read may fetch, one per attribute the
-/// theme switches (`books/dev/src/reference/crates/verbatim-core.md`, "Formatting").
+/// theme switches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum FormatAttribute {
     /// The font's name.
@@ -361,8 +361,7 @@ impl FormatSet {
 /// What a text read fetches beyond the text: the format attributes the
 /// settings ask for, spelling and grammar errors, and links. Core chooses
 /// it per request from its settings, the read's unit and its reason, and
-/// the outpost reads exactly what it names
-/// (`books/dev/src/reference/crates/verbatim-core.md`, "Formatting").
+/// the outpost reads exactly what it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TextDetails {
     /// The format attributes.

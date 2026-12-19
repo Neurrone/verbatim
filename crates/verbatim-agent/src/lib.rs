@@ -28,6 +28,12 @@
 //! accept loop. The crate is a lib, so tests (here and in the M2 E2E
 //! suite) can drive an agent in-process, plus a thin `verbatim-agent.exe`
 //! binary that the suite's runs start.
+//!
+//! Tier: tool. The agent runs in the interactive session of the machine Verbatim runs on, and is the only externally reachable doorway into it. It has no authentication: whoever reaches its port can launch and kill processes, read files and drive Verbatim as the signed-in user. It binds to loopback by default, and another bind address is given only on a network no one else shares, such as a VM's private virtual switch, an accepted risk. Stop it when the suite is done. Start reading at `protocol` and `server::serve`.
+//!
+//! - The agent's protocol is versioned apart from the control plane's, and `Hello` must come first and is refused on any version mismatch.
+//! - A pid in the agent's protocol is a raw OS process id naming a process a test drives, not a `verbatim_model::Pid`.
+//! - A process is ended only through the handles kept from its launch, never by image name, and a pid the agent holds no launch for is reported exited and never opened, since it may name another process by then.
 
 // A test-only crate, which may panic as test code does
 // (`docs/design/lints-and-unsafe.md`, section 1).

@@ -28,6 +28,10 @@
 //! (The generator's state, like the rest of eSpeak NG's, runs on from one
 //! utterance to the next and survives the driver, so an utterance spoken
 //! again later in the same process need not give the same samples.)
+//!
+//! Tier: Windows-specific, with eSpeak NG built from the vendored source and linked statically; the driver runs only inside the synthesizer host process (decision D18), on the host's one thread. Start reading at the driver's `speak`.
+//!
+//! - A process has one driver, because eSpeak NG keeps its state in globals; the driver refuses a second instance.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

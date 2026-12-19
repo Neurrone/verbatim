@@ -261,8 +261,7 @@ pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Reached) -> O
 /// desktop window's client object, which makes no call into mockapp; the
 /// second is `op` on `child`, and so are the eight after it. The first call
 /// after the held one is refused by the gate, which stops the run there,
-/// with no answer for the refusal
-///:
+/// with no answer for the refusal:
 /// the held
 /// step's outcome is `None` when that call was its own, and its answer
 /// when the held call was its last.

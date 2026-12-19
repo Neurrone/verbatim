@@ -1,4 +1,4 @@
-//! Normalized accessibility model (`books/dev/src/reference/crates/verbatim-model.md`).
+//! Normalized accessibility model.
 //!
 //! Verbatim's own vocabulary — roles, states, properties, node identity,
 //! events, reducer inputs and effects, structured utterances, and gesture
@@ -7,6 +7,14 @@
 //! speak this model only. This crate has no I/O dependencies by design;
 //! serde derives exist so the same types travel over the Core-outpost pipe,
 //! the control plane, and the flight recorder unchanged.
+//!
+//! Tier: vocabulary. It has no I/O and no thread; serde derives let the same types travel over the Core and reader pipes and the control plane unchanged. Start reading at `lib.rs`'s module list; `limits` and `responder` hold the two rules every process shares.
+//!
+//! - A number a window or a process is named by is parsed once into a type that refuses 0 (`Pid::known`), and `property::Number` refuses a value that is not finite, so no later code checks either.
+//! - `TraceId` has one text form, which serde writes too, so one search finds a trace in every log, message and recording.
+//! - A limit a slow application is waited for by lives in `limits`, each longer than everything inside it plus a margin, with a compile-time assertion for each nesting; the readers keep no deadline of their own.
+//! - A request answered in process is a `Responder`, whose drop answers "gone", so no request is lost; across processes a killed child runs no drop, so Core's request table answers.
+//! - A length of time a person reads is shown through `Tenths`; data keeps its microseconds.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

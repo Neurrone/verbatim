@@ -1,5 +1,4 @@
-//! The setup the terminal scenarios share (`books/dev/src/reference/crates/verbatim-e2e.md`,
-//! "Shared setups"), so their results depend neither on the user's
+//! The setup the terminal scenarios share, so their results depend neither on the user's
 //! own terminals and settings nor on timing.
 //!
 //! A scenario in Windows Terminal and its twin in the console host are

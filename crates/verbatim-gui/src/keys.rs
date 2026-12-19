@@ -14,8 +14,7 @@
 //! - Enter on the synthesizer's name opens the Select Synthesizer dialog,
 //!   as its Change button does.
 //! - Enter anywhere else activates OK.
-//! - Space on the Theme page's sound choice plays the sound it shows
-//!   (`books/dev/src/reference/crates/verbatim-gui.md`, the Theme page).
+//! - Space on the Theme page's sound choice plays the sound it shows.
 //! - Every other key is left to the focused control.
 
 /// A key the router distinguishes.

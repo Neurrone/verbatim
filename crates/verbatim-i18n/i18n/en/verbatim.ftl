@@ -42,7 +42,7 @@ button-apply = &Apply
 speech-synthesizer-group = Synthesizer
 speech-change-synth = C&hange...
 
-## The Theme settings page (books/dev/src/reference/crates/verbatim-gui.md). The
+## The Theme settings page. The
 ## dialog's own Categories and Apply take C and A, so the page avoids them.
 
 settings-category-theme = Theme
@@ -111,7 +111,7 @@ theme-save-failed = Failed to save theme
 theme-not-installed = { $id } (not installed)
 theme-not-installed-description = The configured theme { $id } is not installed, so the default theme is used in its place.
 
-## The Terminal settings page (books/dev/src/reference/crates/verbatim-gui.md). The dialog's own
+## The Terminal settings page. The dialog's own
 ## Categories and Apply take C and A.
 
 settings-category-terminal = Terminal
@@ -322,7 +322,7 @@ toggle-scroll-lock = scroll lock
 toggle-state-on = { $key } on
 toggle-state-off = { $key } off
 
-## Themes (books/dev/src/reference/crates/verbatim-config.md, "Themes"): the indication catalogue's
+## Themes (books/dev/src/reference/settings-format.md, "Themes"): the indication catalogue's
 ## categories and entries as the theme
 ## panel lists them, how each is reported, the words for formatting and
 ## events, and the problems found loading a theme.

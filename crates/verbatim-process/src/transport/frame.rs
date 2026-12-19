@@ -9,7 +9,7 @@ pub const MAX_FRAME_BYTES: usize = 32 * 1024 * 1024;
 
 /// The buffer of an event pipe in the direction its data flows, so a focus
 /// read with its ancestors, or a reply with a line of text, completes its
-/// write at once (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
+/// write at once.
 pub const EVENT_PIPE_BUFFER: u32 = 64 * 1024;
 
 /// What a header starts with, what starts its raw section's line, what

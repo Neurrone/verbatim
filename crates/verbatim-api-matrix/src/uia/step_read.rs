@@ -53,8 +53,8 @@ fn gone() {
 
 /// An element read with its class cached, whose window is then destroyed:
 /// a live read of it decodes to gone, and the cached class is still read
-/// from its cache, which the cached read's failure being a defect rests on
-/// (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform"). The element is a
+/// from its cache, which the cached read's failure being a defect rests on.
+/// The element is a
 /// window of the system's `STATIC` class, which UI Automation's own proxy
 /// reads from the window, in a process that goes on running.
 fn after_its_window_is_destroyed() {

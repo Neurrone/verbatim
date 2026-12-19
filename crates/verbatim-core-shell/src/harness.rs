@@ -1,6 +1,5 @@
 //! What the end-to-end harness gives Core through its environment, parsed
-//! once in `main` (`books/dev/src/reference/crates/verbatim-core-shell.md`,
-//! "The control plane").
+//! once in `main`.
 
 use std::ffi::OsString;
 

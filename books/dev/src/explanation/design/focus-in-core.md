@@ -1,6 +1,6 @@
 # Focus in Core: NVDA's focus rules ported
 
-Core judges and speaks every focus as NVDA does, from NVDA's own functions: which events are accepted, which focus is queued, what the foreground object is, and what is said. This page gives the shape and the reasons; the mechanism is in [the Core crate guide](../../reference/crates/verbatim-core-rewrite.md), "The focus" and "Speech", the pump that drains MSAA events in [Core's pump, drain and waits](pump.md), and the differences from NVDA in the parity entries for [focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) and [focus announcement](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-announcement.md).
+Core judges and speaks every focus as NVDA does, from NVDA's own functions: which events are accepted, which focus is queued, what the foreground object is, and what is said. This page gives the shape and the reasons; the mechanism is in [the Core crate guide](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-rewrite/src/lib.rs), "The focus" and "Speech", the pump that drains MSAA events in [Core's pump, drain and waits](pump.md), and the differences from NVDA in the parity entries for [focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) and [focus announcement](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-announcement.md).
 
 NVDA's citations here are to the pinned source under `nvda/source/`.
 

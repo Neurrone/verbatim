@@ -9,8 +9,8 @@
 //! as long as the driver: switching synthesizer drops the driver, which
 //! ends the process.
 //!
-//! The synth thread reads the host's pipe itself
-//!. While it waits
+//! The synth thread reads the host's pipe itself.
+//! While it waits
 //! for the host it waits on the pipe's read and on its utterance's cancel
 //! together, so a cancel is written to the host at once. Having written
 //! it, the driver returns: it does not wait for the host to end the
@@ -48,6 +48,11 @@
 //! frame only once the sink has taken the one before, and the pipe the
 //! host writes to has a small buffer, so the host's synthesizer waits when
 //! the audio device is behind.
+//!
+//! Tier: Windows-specific. `HostedSynth` runs on the speech manager's synth thread, which reads the host's pipe itself. Start reading at `HostedSynth`'s `speak`; the host's side is `verbatim-synth-host`.
+//!
+//! - A crashing, hanging or leaking synthesizer takes down only its host, and the next utterance starts a new one.
+//! - A cancel is written to the host at once and the driver does not wait for the host to end the utterance: it drops the draining utterance's frames the next time it reads, so the next utterance's `Speak` goes right behind the `Cancel`.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -749,8 +754,7 @@ fn set_value(values: &mut Vec<(SettingId, SettingValue)>, id: SettingId, value: 
 }
 
 /// Runs `write`, returning `now`'s stamp taken just before it begins, so
-/// the write's own time falls in the hop to the host
-/// (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger).
+/// the write's own time falls in the hop to the host.
 fn stamped(now: impl FnOnce() -> u64, write: impl FnOnce() -> io::Result<()>) -> io::Result<u64> {
     let sent_at_us = now();
     write()?;
@@ -769,7 +773,7 @@ struct DriverStamps {
 }
 
 /// Splits a hosted synthesizer's start into its stages from the driver's
-/// stamps and the host's (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger).
+/// stamps and the host's.
 fn split_synthesis(driver: &DriverStamps, host: HostTiming) -> SynthTiming {
     SynthTiming {
         request_us: driver.sent.saturating_sub(driver.asked),

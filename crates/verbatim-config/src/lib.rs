@@ -7,6 +7,14 @@
 //! the theme types, and [`themes`] the theme files.
 //!
 //! Writes are atomic: a temporary file, then a rename over the target.
+//!
+//! Tier: vocabulary. It has no thread: `ConfigStore::load` is the startup load and the file's format only, and the app's saver thread writes the file whole, each section handed to it by the one thread that owns it. The file's keys and the theme files are in `books/dev/src/reference/settings-format.md`. Start reading at `Settings`, then `theme.rs` and `themes.rs`.
+//!
+//! - A file that fails to load is an error from `load`, never defaults that look valid; the app keeps it as `settings.toml.corrupted.bak` and starts on the defaults, as NVDA does.
+//! - `ensure_files_exist` creates what is missing and never touches an existing file; a field added to the schema later reads as its default until the file is saved.
+//! - An installed theme's id has one source, its directory's name; a package's id is its manifest's, which `export_theme` writes from the directory's name.
+//! - A theme stores only where it differs from the built-in default, which cannot be changed; what loading a theme finds wrong is listed as `ThemeProblem`s, never refused, and an indication whose sound is unavailable is spoken instead.
+//! - `import_theme` takes only the manifest and WAV files with plain names, within fixed limits, unpacks into a staging directory beside the themes and renames it into place, so a failure installs nothing.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -151,7 +159,7 @@ pub struct SpeechConfig {
 }
 
 /// The theme in use and the settings that go with it, the `[theme]`
-/// section of `settings.toml` (`books/dev/src/reference/crates/verbatim-config.md`, "Themes"):
+/// section of `settings.toml` (`books/dev/src/reference/settings-format.md`, "Themes"):
 /// the id of a theme in the `themes` folder, or
 /// `default` for the built-in default theme, plus the sound volume and the
 /// say-all and learning checkboxes, which are ordinary settings.

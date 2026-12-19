@@ -38,7 +38,7 @@
 //! frame, cancelled by a raised generation or at shutdown, or failed by
 //! [`SpeechLane::fail`] or by the device changing format under it.
 //!
-//! Sounds (`books/dev/src/reference/crates/verbatim-audio.md`). A source also mixes sounds over
+//! Sounds. A source also mixes sounds over
 //! its own audio, each a *voice*: one placed in an utterance
 //! ([`SpeechLane::sound`]) starts when the source's audio reaches its place
 //! and plays on over what follows, and one played at once ([`Lane::play`])

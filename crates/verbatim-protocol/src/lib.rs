@@ -1,5 +1,5 @@
-//! The messages between Verbatim's processes
-//! (`books/dev/src/reference/crates/verbatim-protocol.md`): Core's with its
+//! The messages between Verbatim's processes:
+//! Core's with its
 //! readers, the steps a batch is made of and the references they name
 //! ([`peer`]) and a cause's provenance ([`cause`]). A recording's lines
 //! and ids are `verbatim-recording-line`'s, and the calls and values they
@@ -7,6 +7,12 @@
 //! out of `verbatim-model` so that a message change does not rebuild what
 //! depends on the model alone (`docs/roadmap/skeleton.md`, the protocol
 //! split).
+//!
+//! Tier: vocabulary; it depends on `verbatim-model`, `verbatim-names-ids` and `verbatim-windows-calls`. It has no thread and no I/O. Start reading at the `peer` module, then `batch.rs`, whose step list generates each step, its kind and its answer together.
+//!
+//! - A reference to an object a reader keeps is a `ReaderRef` on the wire and a `CoreRef` in Core, and only `IntoCore` makes the second from the first, so Core's copies share one record of what it holds.
+//! - A batch is a `Plan` of typed steps; a step's handle reads its answer once, of that step's type, so no step names another plan's handle or a step that does not exist.
+//! - A step's subject is typed by the reference type its slot takes, made only by the constructors that hold its form; the `compile_fail` examples on `Subject`, `BatchStep` and `TextNodeRef` pin the combinations that cannot be written.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

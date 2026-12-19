@@ -395,8 +395,8 @@ uia_shape! {
     /// inside a focused list or tab control, which it says as a focus: its
     /// value, states, description, keyboard shortcut, row and column in a
     /// grid, position in its set, and level. UIA fills them inside the
-    /// application with the event, so the item is reported with no call
-    ///. Not its [`Place`], which is in no other
+    /// application with the event, so the item is reported with no call.
+    /// Not its [`Place`], which is in no other
     /// event's cache (`books/dev/src/explanation/design/uia-shapes.md`,
     /// decision 9) and is not spoken, so a state set it carries is never
     /// off the screen.

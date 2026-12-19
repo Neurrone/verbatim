@@ -39,7 +39,7 @@ impl Default for ReportedDetails {
 
 /// Settings that go with the theme but are not part of it: ordinary
 /// settings that a configuration profile may change, like the theme's
-/// choice itself (`books/dev/src/reference/crates/verbatim-config.md`, "Themes").
+/// choice itself (`books/dev/src/reference/settings-format.md`, "Themes").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeOptions {

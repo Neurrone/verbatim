@@ -423,7 +423,7 @@ impl From<Unread> for CallError {
 
 /// Each property's value by `value`: a read that fails carries its
 /// failure, logged here with the property's id, its taker; one gone, not
-/// made, or a defect fails the whole (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform").
+/// made, or a defect fails the whole.
 fn answers<T>(
     items: impl IntoIterator<Item = (PropertyId, T)>,
     mut value: impl FnMut(T) -> Call<Option<PropertyValue>>,

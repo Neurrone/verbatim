@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Each decision is Dickson's unless marked as Claude's. The mechanism is in the [`verbatim-log`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-log/src/lib.rs) and [`verbatim-control`](../crates/verbatim-control.md) guides and the code.
+Accepted. Each decision is Dickson's unless marked as Claude's. The mechanism is in the [`verbatim-log`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-log/src/lib.rs) and [`verbatim-control`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-control/src/lib.rs) guides and the code.
 
 ## The problem
 

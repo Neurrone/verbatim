@@ -34,8 +34,8 @@ thread_local! {
     /// out by `WM_GETOBJECT`, `accParent`, `accChild`, `accFocus`, and
     /// `accSelection` alike, as a provider that keeps its objects does. A
     /// client in another process still meets a new object each time:
-    /// oleacc wraps every object it delivers in a wrapper of its own
-    /// (`books/dev/src/reference/crates/verbatim-ia2.md`). Objects live on the window thread
+    /// oleacc wraps every object it delivers in a wrapper of its own.
+    /// Objects live on the window thread
     /// that made them.
     static OBJECTS: std::cell::RefCell<std::collections::HashMap<(isize, usize), IAccessible>> =
         std::cell::RefCell::default();

@@ -1,8 +1,7 @@
 //! The review position in the committed focus's record: each commit starts
 //! it unset, a write for an older commit is dropped, the reader's end drops
 //! it, and a caret key's follow unsets it while the review cursor follows
-//! the caret (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
-//! "The focus").
+//! the caret.
 
 use verbatim_model::TextUnit;
 use verbatim_protocol::peer::step::Caret;

@@ -1,6 +1,6 @@
 //! A property read as the rewrite's messages carry it: each property's
 //! value, none, or why its call failed, so that Core treats a failure as
-//! empty explicitly where it uses the value (`books/dev/src/reference/crates/verbatim-model.md`, "The rewrite's messages").
+//! empty explicitly where it uses the value.
 
 use std::fmt;
 

@@ -1,7 +1,6 @@
 //! Commands: what a press finds, layer by layer with the user's map first at
 //! each, whether it may run, the press count, say-all's resume, and the
-//! requests a command makes (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
-//! "Commands").
+//! requests a command makes.
 
 use std::time::Duration;
 

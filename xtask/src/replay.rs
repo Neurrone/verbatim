@@ -1,5 +1,5 @@
-//! `cargo xtask scenario replay [<name>...]` runs `verbatim-scenario-replay`
-//!, and the
+//! `cargo xtask scenario replay [<name>...]` runs `verbatim-scenario-replay`,
+//! and the
 //! recording database's commands run `verbatim-recording-db`, each with the
 //! arguments given, so xtask itself builds none of Core, which keeps
 //! its own build, and the documentation job's, small.

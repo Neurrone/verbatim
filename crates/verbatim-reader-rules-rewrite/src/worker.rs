@@ -94,7 +94,7 @@ pub enum Outcome<E: Debug, M: Role<E>> {
     /// A batch stopped at a call its worker's gate refused, since the
     /// worker was abandoned: no step answers the refusal, and the crew
     /// drops an abandoned worker's outcome. A live worker's is a defect,
-    /// whose steps still to run the crew fails (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform").
+    /// whose steps still to run the crew fails.
     Abandoned(Run),
 }
 

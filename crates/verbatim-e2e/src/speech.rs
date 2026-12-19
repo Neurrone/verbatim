@@ -72,8 +72,7 @@ pub use failure::{FailurePoint, SpeechFailure};
 /// scenario comes within a few seconds, so the bound is 20 s: a step held up
 /// by one ask that runs to its handling deadline still passes, and a hang
 /// fails sooner. Each of the rewrite's jobs runs its asks as one chain under
-/// one handling deadline from its start (`books/dev/src/reference/crates/verbatim-e2e.md`,
-/// "Speech assertions"); a step whose application makes several chains reach
+/// one handling deadline from its start; a step whose application makes several chains reach
 /// their deadlines, as an MSAA step's three can, fails as a hang.
 pub const REWRITE_BOUND: Duration = Duration::from_secs(20);
 

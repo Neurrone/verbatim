@@ -1,6 +1,6 @@
 # The end-to-end suite
 
-How to run the end-to-end suite on this machine: the test-audio mode its runs use, the agent, `cargo xtask park`, the environment variables, what a run leaves behind, recording a test scenario's video, and how a run is heard and recorded, and how to run it against an agent on another machine. The suite's code, its scenario registry, `Scenario`, and the speech assertions, is described in [the verbatim-e2e guide](../reference/crates/verbatim-e2e.md).
+How to run the end-to-end suite on this machine: the test-audio mode its runs use, the agent, `cargo xtask park`, the environment variables, what a run leaves behind, recording a test scenario's video, and how a run is heard and recorded, and how to run it against an agent on another machine. The suite's code, its scenario registry, `ScenarioRun`, and the speech assertions, is described in [the verbatim-e2e guide](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-e2e/src/lib.rs).
 
 ## Test-audio mode
 
@@ -163,7 +163,7 @@ anyone who opens the machine's console.
 
 The suite always runs against a fixed, generated configuration, never
 whatever `settings.toml` a developer's own manual runs left behind.
-Concretely, in a local run, `Scenario::launch` first runs
+Concretely, in a local run, `ScenarioRun::launch` first runs
 `cargo build -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host`,
 once per test binary, so
 a run can never stage an executable older than the source under test
@@ -301,7 +301,7 @@ directly, never `wt.exe` from `PATH`, with `-w new --size 120,30 new-tab
 --title <title> --suppressApplicationTitle` and the shell, Windows
 PowerShell started with `-NonInteractive` so that it prints no notice
 that it leaves PSReadLine out, which Windows Terminal could show after
-its window is announced (`books/dev/src/reference/crates/verbatim-e2e.md`). Before it
+its window is announced (`crates/verbatim-e2e/src/lib.rs`). Before it
 drives the window, it asserts that the process the agent launched owns
 the window, and that no other Windows Terminal process opened a window
 meanwhile. At cleanup it closes the windows of that copy's process,
@@ -799,7 +799,7 @@ the run's length plus 120 seconds,
 the recording process's account of its finishing, before it waits for the
 launch's job to empty, since the recording process is in that job. At
 cleanup a guardian still running is ended alone first, so the recording
-process finishes the folder, and its job after. `Scenario::finish_recording`
+process finishes the folder, and its job after. `ScenarioRun::finish_recording`
 copies the folder into the scenario's artifacts and checks it: the
 account names no log left unfinalized, no failed seal and, at `video`, a
 join of at least one sound file; `recording.sqlite` loads; and at `video`,

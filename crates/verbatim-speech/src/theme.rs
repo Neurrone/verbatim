@@ -1,6 +1,6 @@
 //! The presentation stage (decision D12): the pipeline boundary where a
 //! [`ThemePresenter`] flattens a structured [`Utterance`](verbatim_model::Utterance) into a flat
-//! [`SpeechSequence`](crate::driver::SpeechSequence), as the active theme says (`books/dev/src/reference/crates/verbatim-config.md`,
+//! [`SpeechSequence`](crate::driver::SpeechSequence), as the active theme says (`books/dev/src/reference/settings-format.md`,
 //! "Themes").
 //!
 //! The reducer composes announcements from semantic spans, never display

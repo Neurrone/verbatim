@@ -1,5 +1,4 @@
-//! Text segmentation for Verbatim's text model (milestone M4;
-//! `books/dev/src/reference/crates/verbatim-text.md`).
+//! Text segmentation for Verbatim's text model (milestone M4).
 //!
 //! A vocabulary crate of original code: the rules are Unicode's (UAX 29 for
 //! characters, words, and sentences; UAX 11 for terminal cell widths), as
@@ -33,6 +32,11 @@
 //! Offsets are byte offsets into the UTF-8 string given. Positions in a
 //! provider's own units (UTF-16 code units, text ranges) are converted at
 //! the outpost, never here.
+//!
+//! Tier: vocabulary, of original code; it never touches a Windows API. Start reading at `lib.rs`'s module list, then `terminal_rows` and `terminal_reading`, whose design is `books/dev/src/explanation/design/terminal-model.md`.
+//!
+//! - ICU4X's compiled data is built into the binary; the jieba dictionary is loaded the first time Chinese text is segmented and kept for the life of the process.
+//! - The terminal reading rules are a state machine driven by inputs with times, so a replay reproduces every decision.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

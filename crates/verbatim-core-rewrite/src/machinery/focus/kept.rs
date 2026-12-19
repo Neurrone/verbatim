@@ -44,9 +44,7 @@ macro_rules! about_focus {
         impl $question {
             /// Adds a step about the focus: `step` is given a subject naming
             /// its node, a new one for each step. Moving that subject into
-            /// another question works against this, and no review allows it
-            /// (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
-            /// "The focus").
+            /// another question works against this, and no review allows it.
             pub fn about<S: Step>(
                 &mut self,
                 step: impl FnOnce(Subject<NodeRef>) -> S,

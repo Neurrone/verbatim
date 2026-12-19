@@ -1,10 +1,17 @@
 //! Core's shell in the rewrite (`docs/design/protocol.md`, change 1): the
 //! loop of Core's thread, which steps Core's reducer and applies its effects
 //! in order, the resource table of the children it launches, the launch
-//! threads, and the shell I/O thread that reads every child's pipe
-//! (`books/dev/src/reference/crates/verbatim-core-shell.md`). Its code is
+//! threads, and the shell I/O thread that reads every child's pipe.
+//! Its code is
 //! safe: every unsafe call is in the wrapper crates it calls, but for the
 //! executable's start.
+//!
+//! Tier: Windows-specific. Its threads are Core's thread, `verbatim-core`, which runs the loop; the shell I/O thread, `verbatim-core-io`, which reads every child's pipe; the keyboard hook's thread; the speech pipeline's threads; the control plane's thread; one launch thread per launch; and the pool callbacks that post each child's exit. Core's and the I/O thread run at `Highest`. Start reading at `shell`, then `main.rs`; the neutral half of the loop is `verbatim-core-shell-logic`'s `serve`, which the replay runs too.
+//!
+//! - Core runs only under the guardian: without the link it names, it reports that and ends with the start-failure code, and so does every failure before Core's thread runs.
+//! - The loop waits until the reducer's next due time, read before each wait, and steps a time input first when it is due, so no wake is timed that the reducer will not act on.
+//! - The resource table's entry for a child is one value, launched, closing, then waiting or exited, and it leaves only when both the writer's completion and the exit's post have come, since they arrive by different paths in either order.
+//! - It reaches Windows only through `verbatim-live`'s door, which names each item of `verbatim-process` and `verbatim-win32` it uses; the executable's start changes the environment before any thread runs.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

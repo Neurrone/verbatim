@@ -11,6 +11,10 @@
 //! It is `verbatim-guardian.exe` while `verbatim-app` builds
 //! `verbatim.exe` (Claude, 2026-12-09); its image check compares the
 //! launch's own path, so the name changes nothing in its rules.
+//!
+//! Tier: Windows-specific; it depends on `verbatim-log`, `verbatim-process`, `verbatim-win32` and `verbatim-i18n`, and holds no COM, UI Automation or third-party native code. It is the session's first process; Core is its child. Start reading at `run.rs`, with the judging in `logic.rs`, which has no Windows call and is tested over scripted events.
+//!
+//! - Every Windows call it makes is in `verbatim_process::guardian`, and the only unsafe code here is the clock's hand-on at the start of `main`.
 
 #![deny(unsafe_code)]
 

@@ -27,6 +27,11 @@
 //! itself: the exit-only menu calls its quit closure, and the full menu
 //! sends [`GuiEvent::QuitRequested`]; the app orchestrates shutdown, which
 //! comes back as [`MenuHandle::end`] or [`GuiCommand::Shutdown`].
+//!
+//! Tier: Windows-specific. The GUI runs on the process's main thread: wxWidgets objects live only there, and any thread posts to it through a handle. Start reading at `lib.rs`'s module list, then `lifecycle`, whose pure state machine decides what a request means for the menu, the dialogs and the hidden frame.
+//!
+//! - The Exit menu item does not tear the process down itself; the app orchestrates shutdown, which comes back as `MenuHandle::end` or `GuiCommand::Shutdown`.
+//! - Verbatim reads this GUI through a real outpost over ordinary UIA, with no self-voicing side channel.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

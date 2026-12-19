@@ -14,7 +14,7 @@ Verbatim speaks NVDA's English role and state names, messages and setting labels
 
 NVDA's `speakTypedCharacters` (`speech/speech.py` 1449 to 1472) takes each character as the application receives it, from inside the application, ends a typed word at any character that is not a letter, mark or number, and drops one UTF-16 unit for Backspace; it forgets the word when a terminal shows new lines of output (`NVDAObjects/behaviors.py` 568).
 
-Verbatim's characters come from the keyboard hook's own translation of each key ([verbatim-input-windows](../../books/dev/src/reference/crates/verbatim-input-windows.md)). What users hear:
+Verbatim's characters come from the keyboard hook's own translation of each key ([verbatim-input-windows](../../crates/verbatim-input-windows/src/lib.rs)). What users hear:
 
 - A dead key composes correctly, but a letter typed before the application has handled the dead key is echoed as the hook translated it. **Approved**.
 - Escape never ends the word, so "hel", Escape, "lo" and a space says "hello" at the space. NVDA says "hello" too in a dialog, whose manager takes Escape first, but "hel" at Escape in Notepad, which receives it (captured 2026-11-19, five runs each). The hook cannot tell the two apart; matching NVDA needs the character as the application receives it, which the browse phase's injection helper brings. **Approved**.

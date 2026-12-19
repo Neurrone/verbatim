@@ -707,6 +707,14 @@
 //!     let _ = AppOutpost::follow_event(AppOutpost::of(run), reducer, follow, tell);
 //! }
 //! ```
+//!
+//! Tier: logic. It has no thread: Core's shell steps it on Core's thread, and the replay steps the same reducer. Start reading at `machinery/`, then `features/`.
+//!
+//! - `Reducer::step` takes one input and returns the effects for the shell in order, so Core is a function of its inputs with the time given.
+//! - The reducer's records are borrowed for one call at a time, and no code that holds a `Cx` runs meanwhile, which the `compile_fail` examples above pin.
+//! - A request leaves the table of requests out to a peer once, by one of its endings, and each ending hands its owner the one answer.
+//! - An utterance whose key is older than the newest key is dropped, and so is its press's key if the hook held it.
+//! - A peer that goes silent is pinged and then ended, and one that ends is run again at once after its first failure and after a doubling wait after that.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

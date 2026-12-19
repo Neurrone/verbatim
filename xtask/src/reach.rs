@@ -350,7 +350,7 @@ mod tests {
             .to_vec();
         let documents = [
             "CLAUDE.md",
-            "books/dev/src/reference/crates/xtask.md",
+            "books/dev/src/reference/xtask.md",
             "books/dev/book.toml",
             "crates/core/README.md",
             "docs/parity/focus.md",

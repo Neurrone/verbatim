@@ -1,8 +1,8 @@
 //! A reader's shell's live half: the main thread's [`Link`] over Windows,
 //! which reads Core's command pipe, writes to Core, starts, feeds, abandons
 //! and ends workers, asks the registration thread for registrations, their
-//! ends and releases, without waiting
-//!. The turn that steps the root and
+//! ends and releases, without waiting.
+//! The turn that steps the root and
 //! makes its effects is the neutral half's
 //! (`verbatim_reader_rules_rewrite::shell`), which the replay runs too. At the end of Core's pipe, an
 //! undecodable frame or a failed write it stops stepping and ends cleanly:

@@ -7,7 +7,7 @@
 //! them touches application code, so the founding responsiveness rule
 //! holds: nothing here blocks on another app.
 //!
-//! Priority lanes follow `books/dev/src/reference/crates/verbatim-speech.md`. An `Interrupt` utterance
+//! Priority lanes: an `Interrupt` utterance
 //! cancels the current utterance and empties both lanes before it speaks; a
 //! `Next` utterance jumps ahead of the queue but behind the current one;
 //! `Queued` appends.

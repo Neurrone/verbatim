@@ -321,9 +321,8 @@ pub fn caret_bindings() -> Vec<(GestureId, CaretKey)> {
 /// alike: the Shift forms of [`caret_bindings`]' moves, and Control+A.
 /// They are observed, never held nor bound: each passes at once, deferred
 /// only behind a held key as every key is, and is reported so the reducer
-/// ends say-all at its turn (`books/dev/src/reference/crates/verbatim-core.md`, "The caret key on
-/// the event queue": NVDA binds them only in controls
-/// that do not detect selection changes, which Verbatim does not read).
+/// ends say-all at its turn: NVDA binds them only in controls
+/// that do not detect selection changes, which Verbatim does not read.
 /// The hook's map observes these gestures
 /// ([`crate::GestureMap::with_observed`]).
 ///

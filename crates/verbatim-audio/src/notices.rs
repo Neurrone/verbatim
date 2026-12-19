@@ -2,8 +2,7 @@
 //! requests to reopen that a device makes through
 //! [`AudioDevice::needs_reopen`](crate::AudioDevice::needs_reopen).
 //!
-//! The rule (`books/dev/src/reference/crates/verbatim-audio.md`, device
-//! recovery): a device that failed to open is opened again only on
+//! The rule: a device that failed to open is opened again only on
 //! evidence that an open could now succeed. That evidence is a
 //! notification: the default device changed, or a device arrived or became
 //! usable. An open device is reopened only when the default device

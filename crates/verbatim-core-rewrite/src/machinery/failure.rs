@@ -21,8 +21,7 @@ pub trait OrEmpty<T> {
     /// to 1087, 1174 to 1185) each answer empty when the call fails.
     /// Verbatim's reader carries the failure across the pipe, so that Core
     /// can log it with the job that used it, and this rule empties it where
-    /// the value is used; every such use calls it by name
-    /// (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "One step").
+    /// the value is used; every such use calls it by name.
     fn or_empty(self) -> Option<T>;
 }
 

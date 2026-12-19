@@ -1,6 +1,5 @@
 //! Overlapped pipes and an I/O completion port, for a thread that reads and
-//! writes many pipes without blocking on any of them
-//! (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
+//! writes many pipes without blocking on any of them.
 //!
 //! [`pipe`] makes a pipe as the standard library makes its child pipes:
 //! with `NtCreateNamedPipeFile` on the named pipe file system's root and an

@@ -41,7 +41,7 @@ Verbatim counts an unknown state as locked, a security mitigation ([the security
 
 NVDA reads each setting through its profile stack, the newest entered profile winning (`config/__init__.py` 895 to 902), and suspends its triggers only while one of its settings dialogs, its profiles dialog, the browse mode elements list and find dialog or its menu is open (`gui/settingsDialogs.py` 157, `gui/configProfiles.py` 20, `browseMode.py` 1482, `cursorManager.py` 56, `gui/__init__.py` 1015 to 1017, `appModuleHandler.py` 448 to 452).
 
-Verbatim, in the rewrite's Core, reads each setting through a stack derived at each read: the user's choice, say-all's trigger, then an application profile for each program on the focus ancestry, the focus's program first, then the base ([verbatim-core-rewrite](../../books/dev/src/reference/crates/verbatim-core-rewrite.md), "Settings"). What users hear:
+Verbatim, in the rewrite's Core, reads each setting through a stack derived at each read: the user's choice, say-all's trigger, then an application profile for each program on the focus ancestry, the focus's program first, then the base ([verbatim-core-rewrite](../../crates/verbatim-core-rewrite/src/lib.rs), "Settings"). What users hear:
 
 - Say-all's profile and a program's both set a key, and the program changes during say-all, so the program's trigger is entered after say-all's. NVDA: the newest entered wins, so a program setting rate 60 over say-all's 40 reads on at rate 60. Verbatim: say-all's always wins, so it reads on at rate 40. **Approved**.
 - Two programs on one focus ancestry both have profiles setting one key, and the outer was entered after the inner, as when a program's window comes to the focus ancestry inside another's after the inner's. NVDA: the outer, entered newest, wins, so the focus is read at the outer program's rate. Verbatim: the focus's program wins, the ancestry's order deciding, so it is read at the inner program's rate. **Pending** (Claude, 2026-12-05).
@@ -85,7 +85,7 @@ Verbatim: a Terminal page in the settings dialog, after Theme, with "Report new 
 
 NVDA's systrayList add-on clicks the center of the rectangle it recorded for the chosen icon when it made the list, so an icon that moved since, as tray icons do when another is added or removed, leaves a different icon, or none, under the click; it lists no button with no rectangle or an empty one.
 
-Verbatim records no rectangles; a click walks the tray or taskbar again, and the dialog takes the button with the chosen item's runtime id, or else the only one with its name ([verbatim-gui](../../books/dev/src/reference/crates/verbatim-gui.md), `refind`). What users hear:
+Verbatim records no rectangles; a click walks the tray or taskbar again, and the dialog takes the button with the chosen item's runtime id, or else the only one with its name ([verbatim-gui](../../crates/verbatim-gui/src/lib.rs), `refind`). What users hear:
 
 - An item that cannot be found this way, or is found off the screen since the list was made, is not clicked, and Verbatim says "is no longer there" after its name. **Approved**.
 - When the request for where it is fails, nothing is clicked and Verbatim says "Could not click Clock, try again", with the item's name; the add-on has no such case. **Approved**.

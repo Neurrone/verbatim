@@ -16,7 +16,7 @@
 //! the audio up to a mark, reports the mark, and carries on: marks are
 //! exact.
 //!
-//! Tier: Windows-specific. The driver runs inside the synthesizer host process (decision D18), on the host's one thread; `verbatim-synth-host` builds it when started with `--synth onecore`. Start reading at ``OneCore`Synth` and `wait_for_synthesis`.
+//! Tier: Windows-specific. The driver runs inside the synthesizer host process (decision D18), on the host's one thread; `verbatim-synth-host` builds it when started with `--synth onecore`. Start reading at `OneCoreSynth` and `wait_for_synthesis`.
 //!
 //! - `speak` waits on events, never a timer: the synthesis's completion, the waker it registers with the sink (`SynthSink::on_cancel`), and, when it has one, an interrupt event on which it asks the sink's `is_cancelled` and waits again if the answer is no.
 //! - On a cancel it cancels the operation, because `OneCore` produces no audio until it has synthesized the whole utterance, so there is no earlier push at which a cancel would be seen.

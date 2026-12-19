@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Each decision is Dickson's unless marked as Claude's. The mechanism is in the [`verbatim-guardian`](../crates/verbatim-guardian.md) guide and the code.
+Accepted. Each decision is Dickson's unless marked as Claude's. The mechanism is in the [`verbatim-guardian`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-guardian/src/main.rs) guide and the code.
 
 ## The problem
 

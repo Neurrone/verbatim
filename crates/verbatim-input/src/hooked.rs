@@ -1,8 +1,6 @@
 //! What the keyboard hook tells Core of a key, once it has decided the key
 //! and carried out its effect on speech: the rewrite's report, which Core
-//! resolves against its own records as it takes it
-//! (`books/dev/src/reference/crates/verbatim-input-windows.md`, "Core's
-//! ports").
+//! resolves against its own records as it takes it.
 
 use verbatim_model::KeySeq;
 

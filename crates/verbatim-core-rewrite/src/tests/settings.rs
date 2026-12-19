@@ -1,7 +1,6 @@
 //! Settings through the profile stack: the layers derived from the choice,
 //! say-all and the committed focus ancestry's program names, the write to the
-//! top, the hold in Verbatim's own windows, and the stack told to speech
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Settings").
+//! top, the hold in Verbatim's own windows, and the stack told to speech.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

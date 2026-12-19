@@ -11,6 +11,14 @@
 //! control; remote SMB clients are rejected, and the protocol itself carries
 //! no authentication. A Verbatim inside a VM is reached by a client running
 //! inside that VM, or through the test agent's control tunnel.
+//!
+//! Tier: Windows-specific. The protocol is described in `books/dev/src/reference/control-protocol.md`. The plane's one thread, `verbatim-control-plane`, owns the pipe's instances and every connection; Core's thread only posts to it, which takes no lock and waits on nothing, except that the plane holds the latency ledger's lock while it copies records out. Start reading at `plane.rs`, and at `protocol.rs` for the messages.
+//!
+//! - The plane makes the next pipe instance before it reads a connection, so a client opening its next connection on an answer never finds every instance busy.
+//! - A connection's requests are taken one at a time: while one is out to Core, its next line waits in its bytes and other connections go on.
+//! - A request handed to Core carries a `Responder` whose answer, or whose drop unanswered, posts the one reply back; a client reads `ABANDONED` for a drop.
+//! - A `Client` is single-threaded, so its synchronous pipe handle never has a read and a write at once; only a TCP client may `split` into a sender and a receiver for two threads.
+//! - `Hello` must name `PROTOCOL_VERSION`, and a connection that does not say it first is answered an error and closed.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

@@ -195,7 +195,7 @@ pub fn answer<A: Apis>(
         Some(Stopped::NotFound | Stopped::Missed(_)) | None => {}
     }
     // A `Select` the failed program ran is made again, accepted as rare
-    // (the crate guide's "Remote programs") (Claude, 2026-12-07).
+    // (Claude, 2026-12-07).
     segment.run_calls(platform, last)
 }
 

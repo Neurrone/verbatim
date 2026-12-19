@@ -81,7 +81,7 @@ Waiting for Dickson:
 
 ### Moved from the skeleton
 
-- [ ] Terminal reading moved from `verbatim-text` into Core, with `books/dev/src/reference/crates/verbatim-text.md` and `books/dev/src/explanation/design/terminal-model.md` rewritten.
+- [ ] Terminal reading moved from `verbatim-text` into Core, with `crates/verbatim-text/src/lib.rs` and `books/dev/src/explanation/design/terminal-model.md` rewritten.
 - [ ] The terminal monitor record.
 - [ ] `verbatim-term-sim` and `record-terminal-streams` kept until recordings cover them, their guide rewritten.
 - [ ] Terminal alignment in less than quadratic time.

@@ -283,8 +283,8 @@ impl fmt::Display for SynthError {
 impl std::error::Error for SynthError {}
 
 /// How long the parts of a synthesizer's start took, for a driver that can
-/// tell them apart, as a synthesizer host's driver can
-/// (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger): the request made and
+/// tell them apart, as a synthesizer host's driver can:
+/// the request made and
 /// written, its trip to the host, the host's synthesizer to its first
 /// chunk, and that chunk's trip back. Each in microseconds; together they
 /// are the span from synthesis started to the synthesizer's first audio.

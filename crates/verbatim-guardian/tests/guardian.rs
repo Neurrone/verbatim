@@ -513,8 +513,7 @@ fn find_window(pid: u32, title: &str) -> Option<windows::Win32::Foundation::HWND
 }
 
 /// Set by a CI job whose runner's shell refuses every tray icon, the
-/// `ci-arm64` job (`books/dev/src/reference/crates/verbatim-gui.md`, "The
-/// tray icon").
+/// `ci-arm64` job.
 const SHELL_REFUSES_TRAY_ICONS: &str = "VERBATIM_SHELL_REFUSES_TRAY_ICONS";
 
 /// Waits for the GUI's readiness and checks the tray icon's outcome: added,
@@ -730,8 +729,7 @@ fn a_fast_fail_as_core_exits_stops_verbatim() {
 
 /// A Verbatim stuck as it starts is replaced by a launch at once, not
 /// declined until its start is judged hung: its Core, which never reports
-/// its start, is ended with no dump, and the launch's Core runs
-///.
+/// its start, is ended with no dump, and the launch's Core runs.
 #[test]
 fn a_launch_replaces_a_verbatim_stuck_as_it_starts() {
     let names = Names::new("stuck-start");

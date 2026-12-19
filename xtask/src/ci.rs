@@ -20,8 +20,7 @@ use crate::{
 /// The crates `ci` lints and tests on a host other than Windows, each
 /// passed to cargo as `-p`: the vocabulary tier, the logic crates
 /// and xtask itself, so
-/// the unit tests of the documentation check and the scans run there too
-/// (`books/dev/src/reference/crates/readme.md`). Every crate here
+/// the unit tests of the documentation check and the scans run there too. Every crate here
 /// must build on Linux, which GitHub's `ci-linux` job proves.
 pub(super) const LINUX_CRATES: &[&str] = &[
     "verbatim-model",

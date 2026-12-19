@@ -1,7 +1,5 @@
 //! What the control plane asks of the reducer: whether Core is idle, its
-//! quit, and its focus and queue reports
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The
-//! harness").
+//! quit, and its focus and queue reports.
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;

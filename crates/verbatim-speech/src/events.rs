@@ -1,5 +1,4 @@
-//! The observability seam for the speech pipeline (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder",
-//! decision D17).
+//! The observability seam for the speech pipeline.
 //!
 //! The pipeline reports each utterance's life through a [`SpeechEvents`]
 //! observer: queued, its audio started, each index mark reached, and its one

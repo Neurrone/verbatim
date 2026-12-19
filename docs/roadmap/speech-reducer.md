@@ -64,7 +64,7 @@ Waiting for Dickson:
 
 ### Moved from the skeleton
 
-- [ ] `verbatim-speech`'s priority lanes and shared locks replaced by the reducer, and its guide, `books/dev/src/reference/crates/verbatim-speech.md`, rewritten.
+- [ ] `verbatim-speech`'s priority lanes and shared locks replaced by the reducer, and its guide, `crates/verbatim-speech/src/lib.rs`, rewritten.
 - [ ] The settings owner's apply step.
 - [ ] Audio-driver stalls measured on the reducer's audio thread.
 

@@ -445,8 +445,7 @@ impl DecisionMachine {
     /// Core dropped the keys it held: no release will come for a key down
     /// before the switch, so the machine forgets every key down, its
     /// modifiers among them, and its unsent keys, as NVDA clears its recorded
-    /// modifiers (`books/dev/src/reference/crates/verbatim-core.md`, "The
-    /// secure desktop and the lock state"). The Alt keys `alts_down` gives,
+    /// modifiers. The Alt keys `alts_down` gives,
     /// each a virtual-key code and extended flag, read only then, are the
     /// ones the keyboard's own state has physically down now; they stay
     /// down, their presses having reached the application, since NVDA
@@ -482,7 +481,7 @@ impl DecisionMachine {
     }
 
     /// Where a transition the rules above passed or swallowed goes,
-    /// recording what it did to its key (`books/dev/src/reference/crates/verbatim-input.md`): a caret key's press is held while the
+    /// recording what it did to its key: a caret key's press is held while the
     /// permit lets it be (`held`, its gesture and caret key); any other
     /// transition that would pass is deferred while a transition waits
     /// to be sent and the permit lets it be, unless it is a lock key or

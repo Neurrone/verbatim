@@ -98,7 +98,7 @@ impl Follower {
         // focus handler registered after the group receives the second
         // identity Windows Terminal raises focus from (NVDA itself does,
         // its handler registered again after its group: 55 times in 40
-        // openings; `books/dev/src/reference/crates/verbatim-uia.md`, "Event registrations").
+        // openings).
         let has_focus = built
             .iter()
             .any(|built| matches!(built.handler, Handler::Focus(_)));

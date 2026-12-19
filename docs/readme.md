@@ -48,8 +48,7 @@ ported; [the porting guide](porting/readme.md) says how each is written;
 differences from NVDA, each pending until Dickson approves it.
 
 **Building a feature.** [The roadmap](roadmap.md) and its phase files scope the work; the
-crate you change has a guide in
-[the crate guides](../books/dev/src/reference/crates/readme.md) that must
+crate you change has root `//!` docs that must
 be kept current; the design records below,
 [the decision records](../books/dev/src/reference/adr/readme.md) and
 [the finished designs](../books/dev/src/explanation/design/readme.md)

@@ -1,7 +1,6 @@
 //! A control's behaviours, chosen as the commit brings it into the focus
 //! ancestry and kept in its ancestry entry, and a behaviour's entry, which
-//! runs only on a control with that behaviour
-//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Behaviours").
+//! runs only on a control with that behaviour.
 
 use crate::tests::inputs::NodeRead;
 use verbatim_model::class::Class;

@@ -1,6 +1,5 @@
-//! The control plane's requests as Core's shell takes them
-//! (`books/dev/src/reference/crates/verbatim-core-shell.md`, "The control
-//! plane"): each forwarded request turned once into what Core's thread
+//! The control plane's requests as Core's shell takes them:
+//! each forwarded request turned once into what Core's thread
 //! does with it, and each of Core's answers into the protocol's reply.
 
 use verbatim_control::plane::{Answer, Broadcast, CoreStatus, Forwarded, Responder};

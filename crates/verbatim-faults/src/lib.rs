@@ -1,5 +1,4 @@
-//! Fault points: the hand-offs whose failure paths the tests run
-//!.
+//! Fault points: the hand-offs whose failure paths the tests run.
 //!
 //! A fault point is a call to [`hit`] placed immediately before the
 //! operation it stands for, with a subject naming that call: the item

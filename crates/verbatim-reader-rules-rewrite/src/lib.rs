@@ -2,6 +2,14 @@
 //! ([`platform::Platform`]), the step executor over them, the workers that
 //! run it, and the rules of their messages to Core
 //! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "The processes").
+//!
+//! Tier: logic. It runs on the listener's and the outposts' threads in their processes and in the replay, and has no thread of its own; the workers that make calls are started by `verbatim-live`. Start reading at `reader.rs`, then the `platform` and `execute` modules.
+//!
+//! - A reader is a pure reducer plus workers that make calls: the reducer answers `step(input, now)` with effects, gives each worker one job at a time, and is stepped with what the job gave.
+//! - `Crew` is the one owner of where a batch at a worker is, and a worker's id is never used twice; an abandoned worker is given no job again, and only the crew sees its outcome, so the roles see only completed workers.
+//! - An event's element is kept by the reducer and lent to whichever worker reads it, so no worker's end loses it, and a kept element's id is recorded only by sending the message that tells it, so no element is kept for a message not sent.
+//! - The outbox sends messages in order, a bounded number beyond what Core has stepped, and a newer event replaces an older one it merges with, by the kinds' table.
+//! - A handler that takes every failure alike takes a replay's `CallError::Missed` as a failure too, so the replay's judge lists each miss and fails it.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

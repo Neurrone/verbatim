@@ -11,8 +11,7 @@ use crate::locale::loader;
 /// for a space. `None` when the character has no name, as letters and
 /// digits have none, or when `character` is more than one code point. The
 /// table is the `character-name-` messages of each locale's Fluent file,
-/// keyed by code point, so another language's names are data, not code
-///.
+/// keyed by code point, so another language's names are data, not code.
 #[must_use]
 pub fn character_name(character: &str, language: Option<&str>) -> Option<String> {
     let code = single_code_point(character)?;

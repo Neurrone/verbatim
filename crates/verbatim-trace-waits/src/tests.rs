@@ -160,8 +160,7 @@ fn a_schedule_keeps_the_switches_and_readyings_in_its_window() {
 }
 
 /// `<process.exe>:*` takes every thread of a process of that image,
-/// named or not, as `--blocked notepad.exe:*` is used
-///.
+/// named or not, as `--blocked notepad.exe:*` is used.
 #[test]
 fn a_star_selector_takes_every_thread_of_that_image() {
     let mut waits = Waits::default();

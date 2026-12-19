@@ -386,9 +386,8 @@ unsafe extern "system" fn went_off(
 }
 
 /// Where one thread, which may not block, sends a [`RootPort`]'s thread
-/// items, each waking it: the keyboard hook's way to Core
-/// (`books/dev/src/reference/crates/verbatim-input-windows.md`, "Core's
-/// ports"). The items wait in a bounded ring with one writer, whose push
+/// items, each waking it: the keyboard hook's way to Core.
+/// The items wait in a bounded ring with one writer, whose push
 /// takes no lock and never waits (the `rtrb` crate's), and each push posts
 /// a wake with no pointer under a key of the ring's own, after which the
 /// port's thread drains the ring ([`RingTaker::take`]). It is not `Clone`:

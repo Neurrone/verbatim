@@ -34,7 +34,7 @@ Verbatim:
 
 NVDA reads a version 0 edit control (`EditTextInfo`, `NVDAObjects/window/edit.py`) by window messages and takes what each answers as a number.
 
-Verbatim reads each answer into a value that names its miss ([the reader's crate guide](../../books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md)), and a read with a miss fails its step. What users hear, for a caret key in a classic edit control:
+Verbatim reads each answer into a value that names its miss ([the reader's crate guide](../../crates/verbatim-reader-rules-rewrite/src/lib.rs)), and a read with a miss fails its step. What users hear, for a caret key in a classic edit control:
 
 - `EM_LINEINDEX` answering -1 while the text changes under the read: NVDA reads it unsigned (`watchdog.py` 429 to 443), so the line starts past the text and its slice is empty (`textUtils/__init__.py` 204 to 205), and it says "blank"; Verbatim says nothing.
 - `accState` failing on the edit control: NVDA reads states of 0 (`NVDAObjects/IAccessible/__init__.py` 1081 to 1086), so a protected field's text is read; Verbatim says nothing.

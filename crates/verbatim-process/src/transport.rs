@@ -1,5 +1,5 @@
 //! The transport for the pipes between verbatim.exe and its outposts,
-//! listener and synthesizer hosts (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"): how a message is framed, how a thread reads an overlapped end,
+//! listener and synthesizer hosts: how a message is framed, how a thread reads an overlapped end,
 //! blocking ([`BlockingReader`]), through a completion port
 //! ([`PortReader`]), or by waiting on its event with others
 //! ([`EventReader`], with [`EventWriter`] for its writes), and the

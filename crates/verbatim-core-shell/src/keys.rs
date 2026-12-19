@@ -1,9 +1,8 @@
 //! The keyboard hook in Core's process: `verbatim-input-windows`' hook
 //! thread, deciding every key against the gesture table and telling Core
 //! each key it takes something from through Core's ring, behind the key's
-//! effect on speech, which it posts to the speech queue's port itself
-//! (`books/dev/src/reference/crates/verbatim-input-windows.md`, "Core's
-//! ports"). Core resolves each key as it takes it
+//! effect on speech, which it posts to the speech queue's port itself.
+//! Core resolves each key as it takes it
 //! ([`crate::Steps::key`]).
 
 use std::sync::Arc;

@@ -21,7 +21,12 @@
 //!
 //! The crate is Windows-specific and GPL like NVDA, from which the
 //! instruction table and builder design are ported.
-//! `books/dev/src/reference/crates/verbatim-uia-rops.md` is the reviewer's guide.
+//!
+//! Tier: Windows-specific. It runs on whichever outpost worker executes a program, and a program is a blocking call, so it runs only on a deadline-guarded worker. The crate ports NVDA's framework (`nvda/source/UIAHandler/_remoteOps/`), with attribution in each file. Start reading at `Builder`, then `Operation`.
+//!
+//! - A program's register types are Rust types, and control flow computes its own jump offsets, so no program names a register of the wrong kind or a jump that lands off an instruction.
+//! - A failing instruction's index maps back to the Rust line that emitted it.
+//! - A program stays under the platform's limit on instructions executed in one run, which `counting` measures.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

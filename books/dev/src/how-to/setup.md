@@ -26,9 +26,9 @@ libraries with CMake, using Ninja on x64 when it is on `PATH`. That takes
 about a minute and a half on the development machine and happens once per
 architecture: the result is kept in the main tree's `target/wxwidgets`, or
 under `VERBATIM_WX_DIR` when that is set, and reused by every later build
-(`books/dev/src/reference/crates/verbatim-gui.md` has the details). eSpeak NG's own build
+(`crates/verbatim-gui/src/lib.rs` has the details). eSpeak NG's own build
 takes about a minute, once per submodule commit and architecture, and is
-kept beside it in `target/espeak-ng` or under `VERBATIM_ESPEAK_DIR` (`books/dev/src/reference/crates/verbatim-synth-espeak.md`). GitHub Actions fetches
+kept beside it in `target/espeak-ng` or under `VERBATIM_ESPEAK_DIR` (`crates/verbatim-synth-espeak/src/lib.rs`). GitHub Actions fetches
 the eSpeak NG submodule in every job and caches both builds.
 
 `cargo xtask ci` also needs `cargo-hakari`, which checks the workspace-hack

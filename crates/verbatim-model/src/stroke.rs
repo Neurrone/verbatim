@@ -1,6 +1,6 @@
 //! Key strokes the keyboard hook held or deferred, as Core's unsent
-//! keys keep them and name them to the shell to send
-//! (`books/dev/src/reference/crates/verbatim-core.md`, "The caret key on the event queue"). The
+//! keys keep them and name them to the shell to send.
+//! The
 //! shell keeps none of its own: it sends
 //! what Core names, with one `SendInput`, and at exit releases the keys
 //! Core lists that Windows still has down.

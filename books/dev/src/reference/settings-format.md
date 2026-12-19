@@ -1,22 +1,16 @@
-# verbatim-config
+# Settings file format
 
-Portable configuration next to `verbatim.exe`. `settings.toml` is the
-configuration, the base of Core's profile stack
-([verbatim-core-rewrite](verbatim-core-rewrite.md), "Settings"); profiles
-are not yet stored in it. The `themes` folder holds
-the user's themes, one directory each, and the `sounds` folder beside the
-program holds the shared sounds the built-in default theme plays.
+`settings.toml` sits next to `verbatim.exe` and is the base of Core's profile stack; profiles are not yet stored in it. The `themes` folder holds the user's themes, one directory each, and the `sounds` folder beside the program holds the shared sounds the built-in default theme plays. The keys below are read by `verbatim-config`'s `Settings`.
 
-Public API:
+## Sections
 
 - `Settings` — the `settings.toml` schema: `locale`, `log_level`,
   `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
   and `theme` (see "Themes" below).
 - `Level`, `LevelSetting` — re-exported from
-  [verbatim-log](verbatim-log.md): `log_level` is `"disabled"`, `"info"`, the
+  `verbatim-log`: `log_level` is `"disabled"`, `"info"`, the
   default, `"debug_warning"`, `"input_output"` or `"debug"`. Any other text is
   kept as it was written, and Core warns of it and logs at `info`.
-- `Theme`, `Indication` and the other theme types ("Theme types" below).
 - `ReaderSettings`, `TypingEcho`, `SayAllUnit` — re-exported from
   `verbatim-model`, which the reducer reads them from; the `[reader]`
   section, every key with NVDA's default:
@@ -78,24 +72,7 @@ Public API:
   never loses the other synth's values.
 - `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
   the built-in default theme, and the `ThemeOptions` flattened beside it).
-- `ConfigStore` — `load(root)`, `from_settings(root, settings)`,
-  `settings()`, `settings_mut()`, `save_settings()`,
-  `ensure_files_exist()`, `themes_dir()`, and `sounds_dir()`
-  (the `THEMES_DIR` and `SOUNDS_DIR` folders beside the executable). In
-  Verbatim it is the startup load and the file's format only: nothing
-  shares it while Verbatim runs, and the app's saver thread writes the
-  file whole with `from_settings` and `save_settings`, each section handed
-  to it by the one thread that owns it (verbatim-app).
 
-- `themes` (a public module) — theme files, described under "Theme
-  files" below: `LoadedTheme` (a theme, its directory, and its
-  problems; `builtin()` and `sound_path`), `ThemeError`, `MANIFEST`,
-  `parse_theme`, `theme_to_toml`, `is_valid_theme_id`, `sound_path`,
-  `validate_theme`, `find_theme`, `list_themes`,
-  `save_theme`, `theme_id_for_name`, `new_theme`, `rename_theme`,
-  `remove_theme`, `add_sound`, `import_theme`, and `export_theme`.
-
-## Themes
 
 One model for verbosity, speech, and sounds. A theme decides, for
 everything Verbatim can report (each an indication: a role such as "link", a state such as "checked", a
@@ -149,7 +126,7 @@ default theme, with `report` (`off`, `speech`, `sound`, or
 (percent, 100 by default), `words` (spoken in place of the indication's
 own words, or before them when it carries content of its own, such as a
 description), and `voice` (a voice style's name). Indication ids are
-listed in "Theme types" below. A sound file the
+listed by `Indication::catalogue()`; a role's or state's id is its variant name in kebab case (`role-link`, `state-checked`). A sound file the
 theme's directory does not have is looked for in the shared `sounds`
 folder. A theme is shared as a package, its directory zipped.
 
@@ -159,110 +136,7 @@ alone with no sound, a sound file that is missing or cannot be decoded,
 an unknown voice style, a gain above 400 percent. An indication whose
 sound is unavailable is spoken instead, so nothing is lost by accident.
 
-Theme files, implementation notes (`themes.rs` and `package.rs`). The
-manifest is parsed with indications keyed by id, so an unknown id is a
-problem rather than a parse error. An installed theme's id has one
-source, its directory's name, whatever its manifest says (each way in,
-listing, finding by id, making and importing, checks the name is a theme
-id before loading); a package's id is its
-manifest's, which `export_theme` writes from the directory's name, so a
-folder copied and renamed by hand exports and imports under its new
-name. `save_theme` writes the manifest atomically
-and refuses the built-in default theme, which has no directory.
-`new_theme` copies a theme's indications, voice styles, gain,
-description, and the sound files in its directory under an id made from
-the new name (numbered when taken); based on the default theme, it starts
-with no differences. `rename_theme` changes only the name, so every
-reference by id stays. `add_sound` copies a WAV file into a theme under
-its own name, numbered when the theme has a different file by that name.
-`export_theme` writes a zip of the manifest, its `id` set to the theme's
-through `toml_edit` so the rest, comments and key order included, stays
-as written (Claude, 2026-11-28), and the sound files in the theme's
-directory that it uses, deflated, through a temporary file renamed into
-place. `import_theme` reads a package whose manifest is at
-its top level or in its single top-level folder, takes only the manifest
-and WAV files with plain names there (at most 256 files, 16 MB each, and
-64 MB in all), refuses an id that is invalid, taken, or `default`,
-unpacks into a staging directory beside the themes, and renames it into
-place, so a failure leaves nothing installed. Packages are read and
-written with the `zip` crate, using a pure-Rust deflate. Unit tests round
-trip a theme through its manifest and through export and import (a
-folder renamed by hand included), parse
-the documented example, list problems, list and find themes, and check
-new, rename, remove, add-sound, a package zipped as a folder, and that
-stray paths in a package are left out.
 
-### Theme types
-
-The types are in `theme.rs` and its folder, over the names of
-[verbatim-model](verbatim-model.md). The reducer puts every fact into the
-utterance as a typed span and consults the theme only to skip fetching
-what is off; the presentation stage,
-[verbatim-speech](verbatim-speech.md)'s, turns each span into words, a
-sound, both, or nothing.
-
-- `Indication`: one entry of the catalogue of everything Verbatim can
-  report, with a stable id (`id`, `from_id`) that theme files use, and a
-  `category` (`IndicationCategory`: roles, states, properties, text
-  formatting, structure, events). `Indication::catalogue()` lists them all
-  in display order: every role of `Role::ALL` (`role-link`), the spoken
-  states (`state-checked`) and those spoken by their absence
-  (`state-not-checked`), the properties (`description`, `shortcut`,
-  `position`, `level`, `cell-coordinates`), text formatting
-  (`spelling-error`, `grammar-error`, `font-name`, `font-size`, `color`,
-  `background-color`, `font-attributes`, `strikethrough`,
-  `underline-style`, `bullet-style`, `link`, `capital`), structure
-  (`blank`, `skipped-lines`), and events (`app-not-responding`, `start`,
-  `exit`, `error`, `browse-mode`, `focus-mode`, `suggestions-opened`,
-  `suggestions-closed`, `progress`). A role's or state's id is its variant
-  name in kebab case, so variants are never renamed. `of_segment` finds
-  the indication a span reports, `None` for content, which is always
-  spoken; `of_earcon` finds an event's.
-- `Presentation`: `Off`, `Speech`, `Sound`, or `SpeechAndSound`; `speaks`
-  and `sounds` read it.
-- `IndicationSetting`: `report`, `sound` (a `SoundSource`, a WAV file name
-  or a generated `Tone` of a frequency and duration), `gain` in percent
-  (`DEFAULT_GAIN` 100, up to `MAX_GAIN` 400), replacement `words`, and a
-  `voice` style's name.
-- `VoiceStyle`: a named change of relative pitch, rate, and volume; only
-  the pitch is applied.
-- `Theme`: id, name, author, description, version, overall gain, voice
-  styles, and the indications where it differs from the default.
-  `builtin_default()` is the built-in default theme, id `default`, each
-  indication with `Indication::default_setting`; `setting(indication)`
-  falls back to the default for anything not mentioned (no chains);
-  `differs` says whether an indication is changed; `problems` finds what
-  is wrong without reading files; `reported` gives the details it reports
-  (`ReportedDetails`).
-- The default theme matches NVDA's defaults: everything spoken as NVDA
-  speaks it; sounds where NVDA plays them by default (NVDA's files in the
-  top-level `sounds` directory); Verbatim's own cues as tones (an
-  application not responding, skipped terminal lines, and progress bars
-  rising three octaves from 220 Hz, the pitch `verbatim-speech` computes);
-  font name, size, color, background color, font attributes, and
-  strikethrough off;
-  links in text spoken; the kind of underline and bullet style off; and a
-  capital raised in pitch.
-- `ThemeProblem` and `is_plain_file_name`: what loading a theme found
-  wrong (an unknown indication id, sound alone with no sound, a sound
-  missing or unreadable, a sound file name that is not a plain name, an
-  unknown voice style, a gain too high); a theme with problems still
-  loads.
-- `ThemeOptions`: the settings that go with a theme, the `[theme]` keys
-  above but its `id`.
-  `sound_gain(theme, setting, options)` is the gain a sound plays at: the
-  theme's, the indication's and the sound volume together, for speech and
-  the Theme page alike.
-- `ReportedDetails`: the details the theme reports, each unless its
-  indication is off: the node details (a `NodeDetailSet` of description,
-  keyboard shortcut, position, level and a cell's row and column) and the
-  text details (`TextDetails`). Core keeps it and chooses each request's
-  details from it; no reader holds a copy. The property table names the
-  setting that switches each property (`PropertyEntry::detail`), so a
-  property set names its details (`NodeDetailSet::named_by`) and the
-  settings choose a set (`NodeDetailSet::choose`).
-
-## Settings files
 
 Implementation notes: the settings file and a theme's manifest are
 written through one atomic write (a temporary file renamed over the

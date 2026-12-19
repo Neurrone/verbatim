@@ -1,6 +1,5 @@
 //! A queue whose every item is one packet posted to an I/O completion
-//! port: how verbatim.exe's reducer takes its inputs
-//! (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
+//! port: how verbatim.exe's reducer takes its inputs.
 //!
 //! Any thread posts an item with [`Poster::send`], one
 //! `PostQueuedCompletionStatus` that never waits, the item boxed and its

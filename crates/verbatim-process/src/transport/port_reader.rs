@@ -14,7 +14,7 @@ const READS_PER_TURN: usize = 16;
 
 /// An overlapped end read through a completion port by the thread serving
 /// the port, one read in flight, each frame's parts handed out whole and in
-/// order (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"). A read
+/// order. A read
 /// asks for the pipe's buffer while the next frame's length is unknown, and
 /// for the whole rest of a frame once it is known, so a large frame is read
 /// in one read into a buffer of its size, however the pipe driver splits

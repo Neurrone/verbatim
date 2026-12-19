@@ -346,7 +346,7 @@ impl Host {
 
 /// When a `Speak` was taken in: on the shared clock, for Core's trip to
 /// the host, and on this process's own clock, for the first chunk's time,
-/// which runs from here (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger), so
+/// which runs from here, so
 /// the time the request waits its turn behind an utterance still ending
 /// is counted in it.
 #[derive(Clone, Copy)]
