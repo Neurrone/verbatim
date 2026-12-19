@@ -1,6 +1,6 @@
 # Running mockapp by hand
 
-How to run `mockapp` on its own against a fixture, and the stdin commands that drive it. Its design, command line and fixture format are in [the mockapp crate guide](https://github.com/Neurrone/verbatim/blob/main/crates/mockapp/src/main.rs).
+How to run `mockapp` on its own against a fixture, and the stdin commands that drive it. Its design, command line and fixture format are in [mockapp's documentation](https://github.com/Neurrone/verbatim/blob/main/crates/mockapp/src/main.rs).
 
 Build it and run it against one of the matrix's fixtures, with the window shown so an inspection tool can find it:
 
@@ -26,4 +26,4 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 
 A blank line is ignored, and any other line, one that is not UTF-8 included, is rejected in its place. A failed read of stdin is reported on stderr, and no command is read after it.
 
-No mockapp test uses the interactive desktop: each runs on a desktop of its own (the crate guide's "The tests"). The real-API matrix's tests do use it, and run under the desktop rules ([verbatim-api-matrix](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-api-matrix/src/lib.rs)).
+No mockapp test uses the interactive desktop: each runs on a desktop of its own ([its test runner](https://github.com/Neurrone/verbatim/blob/main/crates/mockapp/tests/common/harness.rs)). The real-API matrix's tests do use it, and run under the desktop rules ([verbatim-api-matrix](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-api-matrix/src/lib.rs)).

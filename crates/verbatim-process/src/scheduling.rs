@@ -8,8 +8,7 @@
 //!   application is busy rather than waiting out their quantum. They do
 //!   microseconds of work per message and block between messages. Each
 //!   caller names its level in one constant of its own. Measured on
-//!   2026-10-13, this
-//!   took verbatim.exe's own stage's maximum from about 4 ms to under
+//!   2026-10-13, this took verbatim.exe's own stage's maximum from about 4 ms to under
 //!   half a millisecond, with no measurable change in processor time or
 //!   wake-ups; raising the threads that compute did not pay, and is not
 //!   done.

@@ -408,6 +408,13 @@ impl Operation {
     /// trip, which counts as one UIA call on this thread
     /// (`verbatim_uia::calls`); the support check is answered locally.
     ///
+    /// It blocks while the provider is stalled, as a classic call does, and
+    /// UIA's connection timeout does not bound it: the process's transaction
+    /// timeout (`verbatim_uia::UIA_TRANSACTION_TIMEOUT`) does, ending it with
+    /// `ExecutionFailure` and `UIA_E_TIMEOUT`, so a program is one wait where
+    /// a classic walk is one per remaining hop. A provider whose process has
+    /// exited fails it at once with `UIA_E_ELEMENTNOTAVAILABLE`.
+    ///
     /// # Errors
     ///
     /// [`Error::Unavailable`] when Windows lacks the API,

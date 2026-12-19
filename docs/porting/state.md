@@ -1,6 +1,6 @@
 # The state plan
 
-Part of [the porting guide](readme.md). Every record the rewrite plans, process by process, with its Rust shape, so a porter uses the planned record instead of inventing one (Claude, 2026-12-03, under Dickson's rules of that date). A planned shape changes here first, by a reviewed edit, and then in code; a built one is shown as built, and its crate guide says where it is kept.
+Part of [the porting guide](readme.md). Every record the rewrite plans, process by process, with its Rust shape, so a porter uses the planned record instead of inventing one (Claude, 2026-12-03, under Dickson's rules of that date). A planned shape changes here first, by a reviewed edit, and then in code; a built one is shown as built, and its module's documentation says where it is kept.
 
 Every fact's one owner, its writers and readers, in every process, and the decisions made outside Core's running job, are tabled in [the fact tables](../design/rewrite/facts.md); a record added here gets its row there.
 
@@ -43,7 +43,7 @@ The job of a record's answer moves the record on from the variant that holds the
 
 ## Core: the focus
 
-The committed focus and the last focus accepted, built as `core.focus` (`machinery/focus/record.rs`, the crate guide's ["The focus"](../../crates/verbatim-core-rewrite/src/lib.rs)):
+The committed focus and the last focus accepted, built as `core.focus` ([`machinery/focus/record.rs`](../../crates/verbatim-core-rewrite/src/machinery/focus/record.rs)):
 
 ```rust
 struct Focus { now: Now, generation: Generation<Focus>, accepted: LastAccepted }   // bumped by each commit and reattach, not by a detach
@@ -101,9 +101,9 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
-- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromAncestry, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are the crate guide's ["Settings"](../../crates/verbatim-core-rewrite/src/lib.rs). Per-profile speech values are the speech reducer's.
+- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromAncestry, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are in [`machinery/settings.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings.rs). Per-profile speech values are the speech reducer's.
 - Settings: the file parses into `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; a key absent from the file is the schema's stated default, chosen by the schema, never by the reader of the value.
-- The press tally: `core.presses`, a `Presses` holding a `Tally`, written only by the machinery (["Commands"](../../crates/verbatim-core-rewrite/src/lib.rs)); a command reads it as `Core::press_count`.
+- The press tally: `core.presses`, a `Presses` holding a `Tally`, written only by the machinery ([`machinery/commands.rs`](../../crates/verbatim-core-rewrite/src/machinery/commands.rs)); a command reads it as `Core::press_count`.
 - Extensions:
   ```rust
   enum Extension {
@@ -194,13 +194,13 @@ enum Role { Leader { control: Control, muted: Muted }, Follower }
 enum Control { Local, Remote }
 ```
 
-- The unsent keys, their `Stroke`s and say-all's modifier carry-over, are the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)). Built as `UnsentKeys` (`machinery/keys.rs`); its mechanism is the crate guide's ["The unsent keys"](../../crates/verbatim-core-rewrite/src/lib.rs).
+- The unsent keys, their `Stroke`s and say-all's modifier carry-over, are the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)). Built as `UnsentKeys` (`machinery/keys.rs`); its mechanism is in that module's documentation.
 - Core's own integrity level is read once at start, not per foreground. A program's level is read once per outpost, by Core's shell as it opens the program, and held in the program's record of whether Core serves it, which outlives the outpost's end and run again; the hook view's integrity part is derived from the foreground and that record at the end of every step.
 - The mouse: `LastReported<ScreenPoint>`. The hook view: derived from Core's records after every step and published whole, carrying no version, since the hook reads only the last.
 
 ## Core: the queue
 
-One front by construction, built in `machinery/queue.rs` (the crate guide's ["The queue"](../../crates/verbatim-core-rewrite/src/lib.rs)):
+One front by construction, built in `machinery/queue.rs` ([its documentation](../../crates/verbatim-core-rewrite/src/machinery/queue.rs)):
 
 ```rust
 struct Queue { last: EntryId, round: EntryId, waiting: VecDeque<Waiting>, front: Option<Front>, paused: Vec<Paused>, newest_key: KeySeq }

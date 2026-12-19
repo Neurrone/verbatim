@@ -20,6 +20,7 @@
 //! - Raw values keep the type they came as; a float is its IEEE 754 bits; a string from outside is `Utf16`, whose unpaired surrogates a buffered value would refuse, so no kind's content is decoded through one. A hand-off's item is the JSON text its own `Serialize` wrote (`line::Json`), never a `serde_json::Value`.
 //! - The loader owns the rules for what a log, a store file and a folder may hold: a store file is good when it exists and its bytes hash to its name; a torn line is accepted only as the last line before the trailing segments that hold no content. It refuses once, so a replay sees only loaded types.
 //! - `finalize::finalize` is idempotent. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
+//! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; sealing does not yet merge the runner's `markers.jsonl`, which comes with the runner's rewrite; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

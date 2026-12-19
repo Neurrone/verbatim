@@ -1,7 +1,19 @@
 //! Pairs each process's MSAA focus events with its UI Automation focus
 //! events, by window, to find a UI Automation focus that arrived late: a
 //! reducer the writer thread runs, the one place that sees both streams in
-//! arrival order. The rules are the table in the crate's guide.
+//! arrival order. An element with no window never pairs, and an MSAA event
+//! whose window has no provider writes no entry. The rules:
+//!
+//! - Every arrival first drops the entries older than the transaction
+//!   timeout (`UIA_TRANSACTION_TIMEOUT`).
+//! - With nothing waiting, an arrival becomes its side's one waiting entry.
+//! - An arrival of the side already waiting is queued, but an MSAA focus
+//!   repeating the newest entry's window, object and child is dropped.
+//! - An arrival of the other side for window W takes the oldest waiting
+//!   entry for W, dropping those older than it; a UI Automation focus that
+//!   takes an MSAA entry more than 100 ms after it writes `behind`. With no
+//!   entry for W, the arrival becomes its side's one waiting entry instead,
+//!   so the two sides never wait at once.
 
 use std::collections::{HashMap, VecDeque};
 

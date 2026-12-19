@@ -74,7 +74,7 @@
 //! - A citation of a crate to be deleted: a name of a crate that the
 //!   roadmap's "Replaced and removed" list deletes, read from that list
 //!   ([`doomed_crates`]), anywhere in an added line, outside that crate's
-//!   own folder and guide, the roadmap and the designs under
+//!   own folder, the roadmap and the designs under
 //!   `docs/design/`, which say what their builds replace.
 //! - A new defect log: a line of Rust code outside tests calling
 //!   `defect!`, a helper named for one or `Decision::Defect`, other than an

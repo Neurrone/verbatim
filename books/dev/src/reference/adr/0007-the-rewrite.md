@@ -2,7 +2,7 @@
 
 ## Status
 
-Decided on 2026-12-03 by Dickson, and the process layout on 2026-12-07. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
+Decided on 2026-12-03 by Dickson, and the process layout on 2026-12-07. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and the code's documentation describe them.
 
 This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: what Core's inbox handled at once is taken at once and applied in turn, so a desktop switch, a key's speech cut, answers, timers and the other inbox inputs no longer edit Core's records at once, and a window's destruction is no longer passed on to the outpost (see "Input handled out of turn" and "How Core asks the readers"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it. [ADR 0008](0008-verification-without-recordings-of-nvda.md) replaces the parts of "Verification" that recorded NVDA.
 

@@ -34,4 +34,4 @@ No test reproduces it yet; mockapp has no second identity. legacy:crates/mockapp
 
 ### Evidence
 
-[`experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/`](https://github.com/Neurrone/verbatim/blob/main/experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/readme.md); the handler's registration order in [verbatim-uia](../../crates/verbatim-uia/src/lib.rs), "Event registrations"; commit ab18245e.
+[`experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/`](https://github.com/Neurrone/verbatim/blob/main/experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/readme.md); the handler's registration order in [verbatim-uia](../../crates/verbatim-uia/src/subscribe/subscription.rs); commit ab18245e.

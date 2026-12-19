@@ -1,6 +1,6 @@
 # Classic edit text
 
-How Verbatim reads the text of a classic `Edit` control, such as a Windows Forms text box, by window messages, as NVDA's `EditTextInfo` reads a version 0 control (`nvda/source/NVDAObjects/window/edit.py` 1037 to 1045). Its decision is in [ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "Properties, event kinds and requests"; the mechanism is in [the reader's crate guide](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-rules-rewrite/src/lib.rs); the differences from NVDA are in [the text parity entries](https://github.com/Neurrone/verbatim/blob/main/docs/parity/text.md), "A classic edit control's failed reads".
+How Verbatim reads the text of a classic `Edit` control, such as a Windows Forms text box, by window messages, as NVDA's `EditTextInfo` reads a version 0 control (`nvda/source/NVDAObjects/window/edit.py` 1037 to 1045). Its decision is in [ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "Properties, event kinds and requests"; the mechanism is in [the readers' rules crate's documentation](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-rules-rewrite/src/lib.rs); the differences from NVDA are in [the text parity entries](https://github.com/Neurrone/verbatim/blob/main/docs/parity/text.md), "A classic edit control's failed reads".
 
 ## The model
 

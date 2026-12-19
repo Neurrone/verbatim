@@ -27,8 +27,7 @@
 //!   so no code that blocks can be handed to it: it puts keys in Core's
 //!   ring and posts to the speech queue's completion port, neither of
 //!   which waits or takes a lock; a backlog waits in memory in front of
-//!   Core, as the
-//!   communication design keeps every backlog.
+//!   Core, as every backlog between Verbatim's processes does.
 //! - It touches no lock, and makes no call that dispatches sent messages,
 //!   which would deliver the next key while this one is half handled.
 //!   `cargo xtask ci` checks the hook thread's modules for both

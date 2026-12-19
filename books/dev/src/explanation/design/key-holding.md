@@ -1,6 +1,6 @@
 # Holding caret keys as NVDA does
 
-Status: adopted and built, the one mechanism for caret keys in text fields and terminals. This document keeps the problem, the choices and their reasons, the costs and the limitations. The mechanism is described in the crate guides: the hook in `crates/verbatim-input-windows/src/lib.rs` ("Holding caret keys"), the caret table in `crates/verbatim-input/src/lib.rs`, Core's unsent keys and caret key entry in legacy:books/dev/src/reference/crates/verbatim-core.md, the shell's sending of strokes in legacy:books/dev/src/reference/crates/verbatim-app.md, the starting read in legacy:books/dev/src/reference/crates/verbatim-outpost.md, and Core's caret wait in [Core's pump, drain and waits](pump.md), "The caret wait". NVDA's behaviour for each key, with its source, is in `docs/parity/text.md`, and Core's mechanism in legacy:books/dev/src/reference/crates/verbatim-core.md, "The caret key on the event queue".
+Status: adopted and built, the one mechanism for caret keys in text fields and terminals. This document keeps the problem, the choices and their reasons, the costs and the limitations. The mechanism is described in the code's documentation: the hook in `crates/verbatim-input-windows/src/lib.rs` ("Holding caret keys"), the caret table in `crates/verbatim-input/src/lib.rs`, Core's unsent keys and caret key entry in legacy:books/dev/src/reference/crates/verbatim-core.md, the shell's sending of strokes in legacy:books/dev/src/reference/crates/verbatim-app.md, the starting read in legacy:books/dev/src/reference/crates/verbatim-outpost.md, and Core's caret wait in [Core's pump, drain and waits](pump.md), "The caret wait". NVDA's behaviour for each key, with its source, is in `docs/parity/text.md`, and Core's mechanism in legacy:books/dev/src/reference/crates/verbatim-core.md, "The caret key on the event queue".
 
 Terms used here:
 
@@ -65,7 +65,7 @@ The starting read is one remote-operations round trip through UIA where the wind
 
 The outpost keeps no wait of its own: it answers each pass of Core's caret wait as one request, the caret read and compared with the starting point, the selection's ends with the starting selection's, and the caret's line. Through UI Automation a pass is one program, one call into the application, the starting selection's ends having been kept as the starting read found them; an edit control reads it by its messages. NVDA's 1.5 multiplier of the bound for an older console host applies only where a user forces UI Automation onto it, a setting Verbatim does not have. Core's sleep between passes uses a high-resolution waitable timer, because at Windows' default 15.6 ms resolution a 10 ms sleep would miss most reads.
 
-Each pass is one round trip through UIA, and its program stays under UIA's limit of 10,000 executed instructions ([verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/lib.rs), "The instruction limit and counting").
+Each pass is one round trip through UIA, and its program stays under UIA's limit of 10,000 executed instructions ([verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/operation.rs), `counting`).
 
 ### The console host's caret poll
 

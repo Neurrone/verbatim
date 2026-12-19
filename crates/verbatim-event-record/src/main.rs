@@ -4,10 +4,11 @@
 //!
 //! Tier: tool, Windows-only. It runs beside Verbatim's own processes and changes nothing in them. Start reading at `hooks.rs` (MSAA, one `WINEVENTPROC` thread) and the UI Automation registrations.
 //!
-//! - Each callback stamps its line and sends it under one lock, so the file's order is the time order; one thread serializes and writes, so a slow disk delays no handler and nothing is dropped.
+//! - The file's order is the time order, and a slow disk delays no handler and nothing is dropped (`writer.rs`).
 //! - The writer pairs each process's MSAA and UI Automation focus events in one `Waiting` value per process, a queue of one side only, so that both sides waiting cannot be written.
 //! - Exit never waits on a hung application: main ends the Steps thread, joins the writer, then calls `end_without_detach`, removing no UI Automation handler and joining no other thread. The console control handler is installed before UI Automation is first used, so Ctrl+C never reaches the detach fault.
 //! - While recording, a second process holds a desktop-wide UI Automation focus handler, so Verbatim's own focus can arrive late and speech during a recording can be wrong.
+//! - What a file cannot show: a window UI Automation proxies raises some events only as MSAA lines, since `ignore_win_events` stays as every client sets it; a `registered` line says the registration was made, not that it holds, since `AddEventHandlerGroup` reports no failure per element; a focus event can come before the first `registered` line, raised by the handlers being added, not by the steps; a new window's events before its registration completes are lost, but for menu, window and tool tip openings; a provider that delivers through an owner's subtree can write an owned window's events twice, since the owned window is registered beside its owner; and without UIAccess an elevated target cannot be read.
 
 // This crate is deleted in the rewrite's deletion order
 // (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its

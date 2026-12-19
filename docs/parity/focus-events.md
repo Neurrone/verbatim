@@ -118,7 +118,7 @@ Verbatim:
 
 NVDA reads every object in its own process, so a focus its pump queued is always spoken when its turn comes: closing a dialog, NVDA says "Untitled - Notepad" then "Text editor document".
 
-Verbatim, in the rewrite's Core: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. A later foreground of the same window is refused as a focus within it, and an MSAA focus on the same object is a repeat, so the focus is said again only when the application raises one that is not a repeat or the user moves it ([the Core crate guide](../../crates/verbatim-core-rewrite/src/lib.rs)). **Pending** (Claude, 2026-12-11).
+Verbatim, in the rewrite's Core: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. A later foreground of the same window is refused as a focus within it, and an MSAA focus on the same object is a repeat, so the focus is said again only when the application raises one that is not a repeat or the user moves it ([Core's focus module](../../crates/verbatim-core-rewrite/src/machinery/focus.rs)). **Pending** (Claude, 2026-12-11).
 
 ### When speech is cut off, and cancellation of expired focus speech
 

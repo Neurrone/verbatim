@@ -13,7 +13,7 @@
 //!
 //! - A `SynthDriver` is synchronous and only produces PCM, so a Wasm component or the synthesizer host can implement it unchanged; Verbatim owns all threading and the mixer plays the audio. A driver that does not place marks never sees one, and one that does not change pitch never sees a pitch change.
 //! - Only the reducer speaks: `SpeakToken` is `Send` but not `Sync`, and its fields are private.
-//! - The inbox is first in, first out across posters, so a key's cancel and every utterance keep the one order the key fence depends on. Its post never waits; Verbatim's inbox is a completion port because the keyboard hook's thread cancels speech through it on every key.
+//! - Every event the queue thread takes comes through one first-in, first-out inbox, whose order the key fence depends on (`inbox.rs`).
 //! - An utterance the inbox gives back ends `Failed` on the caller's thread and is never reported queued, so say-all reads on past it and a waiter returns at once.
 //! - The rewrite's Core names its own utterances, and the manager's ids start in a range apart, so the two never meet.
 
