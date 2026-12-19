@@ -440,7 +440,7 @@ struct FocusChecked { probe: Option<Probe>, kept: Kept, keyboard_focus: Keyboard
 enum KeyboardFocus { Read(Result<bool, NoAnswer>), Placeholder, NoWindow }                      // change 16's, `Read` taking failed calls' type
 ```
 
-- These are the target shapes, change 16's with `worked`. Change 20 is built first, on today's one `Checked` in `Tell.checked` (`peer/tell.rs`), to which it adds `worked: Worked`; change 16's build then splits that `Checked` into the two above, each keeping `worked`, so one name keeps one shape at each commit. `keyboard_focus` takes the type `failed-calls.md` gives it.
+- These are the target shapes, change 16's with `worked`. Change 20 is built first, on today's one `Checked` in `Tell.checked` (`peer/tell.rs`), to which it adds `worked: Worked`; change 16's build then splits that `Checked` into the two above, each keeping `worked`, so one name keeps one shape at each commit. `keyboard_focus` takes the type `books/dev/src/reference/adr/0005-calls-that-reach-another-application.md` gives it.
 - One request is one worker job. Core's parse refuses a `Worked` whose `began + took_us` overflows, a malformed message (change 6). No message is added and nothing else on a pipe changes: `Tell.at` already exists.
 
 In Core's process:

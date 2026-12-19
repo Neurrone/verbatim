@@ -2,7 +2,7 @@
 //! and the callbacks their C++ dialogs make, which only the old app's GUI,
 //! [`run_gui`](crate::run_gui)'s, holds, so the exit-only menu of the
 //! rewrite's Core has no settings page by construction. It goes when the
-//! old app is deleted (`docs/design/shell-tray-and-sounds.md`, section 4.3).
+//! old app is deleted (`books/dev/src/reference/adr/0007-the-rewrite.md`).
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;

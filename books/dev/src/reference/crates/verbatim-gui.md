@@ -5,7 +5,7 @@ tray icon and Verbatim menu, the NVDA-style settings dialog, and the
 systrayList replica. It runs as one of two GUIs: the old app's, with the
 full menu (Settings, then Exit) and its pages, and the rewrite's Core's,
 with the exit-only menu, Exit alone, and no pages
-([the design](https://github.com/Neurrone/verbatim/blob/main/docs/design/shell-tray-and-sounds.md),
+([the design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
 section 4.3). The widgets are wxWidgets, built by a small C++ layer
 (`cpp/gui.cpp`) that the crate's build script compiles against static
 wxWidgets; Rust keeps `main`, the event loop's lifetime, and every

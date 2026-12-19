@@ -44,6 +44,14 @@ Above the process boundary nothing is read through the other process's accessibi
 - Decided: state them.
 - Reason: both need an application already busy, and both recover at the next event. Removing the first would move the wait to the host's outpost, and removing the second would leave the application with no outpost until its predecessor exits.
 
+### A failed call says why
+
+- How NVDA treats a failed call: a failed property read is read as empty by the getter itself, in the same process. UI Automation's cacheable reads return their `onError` value on a `COMError` (`nvda/source/NVDAObjects/UIA/__init__.py` 1155 to 1170), so a failed name, automation id, description or help text is `""`, a location `None`, focus false, and a failed focus check allows the focus (1632 to 1636); MSAA's name, value, description and shortcut give `None`, role and states 0 (`nvda/source/NVDAObjects/IAccessible/__init__.py` 973 to 1185). `_get_UIAValue` and UI Automation's `_get_keyboardShortcut` let a `COMError` escape, ending the event's handling with a log line (`nvda/source/eventHandler.py` 357 to 358); Verbatim reads both from the element's cache, filled by the one call that read the node. NVDA's log tells failures apart by HRESULT, the expected ones (`E_ACCESSDENIED`, `CO_E_OBJNOTCONNECTED`, `RPC_E_CALL_REJECTED`, `RPC_E_DISCONNECTED` and others) at debug-warning and every other at error (`nvda/source/logHandler.py` 333 to 380); two rules tell a code apart, `E_NOTIMPL` (`ia2Web.py` 411 to 414) and `E_INVALIDARG` (`gecko_ia2.py` 304 to 307), each added when ported.
+- Decided: a failure is decoded once, at the Windows boundary, and crosses to Core with its reason in three kinds: timed out, unreadable, and a code. Rejected, denied, not implemented and invalid argument are told apart only in the logs until a rule needs one. Gone is decided per API at that one decode, by the libraries' existing predicates, and one table of named codes serves the logs. A success or zero code inside an error is unreadable, never `Code(0)`. (Claude, 2026-12-10)
+- Decided: Verbatim's own refusal is a variant of its own, never decoded from a code, since an application may answer `E_ABORT`, and it stays off the wire: a refused run stops inside the reader (Claude, 2026-12-16).
+- Decided: a failure is logged once, by its taker, and a defect where it is found; a failed read from a filled cache is a defect, since it makes no call; the runtime id is read live as its own call, so a focus whose element closed mid-read is still spoken. A text subject with no pattern is refused as having no text, not failed, as an MSAA object without text already is. (Claude, 2026-12-10)
+- Limit: a failure's kind says what the application's call answered, not why the application failed.
+
 ## Limits accepted
 
 - Two Verbatim processes calling one busy application can fail a new connection, a replacement outpost's lookups included; the focus is then spoken at the application's next event.

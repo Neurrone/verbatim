@@ -161,14 +161,8 @@ captures and troubleshooting.
   - [protocol.md](design/protocol.md) — the skeleton phase: the messages between
     Core and the listener and outposts with no supervisor process, each child's
     states, programs named by their run, and how a child starts and ends.
-  - [failed-calls.md](design/failed-calls.md) — the skeleton phase: a failed
-    call into an application decoded once at the Windows boundary and carried
-    to Core with its reason, and the sweep of the protocol's misses.
   - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
     writes `settings.toml`, reviewed once, its saver thread approved.
-  - [shell-tray-and-sounds.md](design/shell-tray-and-sounds.md) — the skeleton
-    phase: the new shell's start and exit sounds, and the tray icon and menu
-    opened by Verbatim+V, holding Exit; reviewed once and fixed.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal

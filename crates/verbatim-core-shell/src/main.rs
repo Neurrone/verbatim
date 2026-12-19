@@ -12,7 +12,7 @@
 //! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, makes the GUI's
 //! channel, spawns Core's thread, waits once for Core's inbox, and then
 //! runs the GUI, Verbatim's tray icon and exit-only menu, on this thread
-//! for the process's life (`docs/design/protocol.md` 117; `docs/design/shell-tray-and-sounds.md`, section 4.3).
+//! for the process's life (`docs/design/protocol.md` 117; `books/dev/src/reference/adr/0007-the-rewrite.md`).
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

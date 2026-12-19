@@ -5,7 +5,7 @@
 //! both: a `VARIANT` into a [`Value`], a failed call's code and its gate's
 //! reading into a [`CallError`], and whether a code says a UI Automation
 //! element or an MSAA object is gone, each API by its own codes
-//! (`docs/design/failed-calls.md`, "The codes").
+//! (`books/dev/src/reference/adr/0005-calls-that-reach-another-application.md`, "A failed call says why").
 
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::AppFailure;

@@ -187,7 +187,7 @@ pub enum Lost {
     },
     /// The GUI's loop, on the process's main thread, ended without being
     /// asked, as on a `WM_QUIT` another program posted
-    /// (`docs/design/shell-tray-and-sounds.md`, section 4.6).
+    /// (`books/dev/src/reference/adr/0007-the-rewrite.md`).
     GuiLoopEnded,
 }
 

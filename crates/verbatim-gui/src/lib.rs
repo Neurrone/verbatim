@@ -9,7 +9,7 @@
 //! - [`menu`], the rewrite's: the exit-only menu, whose [`MenuHandle`] is
 //!   made before the GUI runs and can only show the menu or end the GUI, and
 //!   whose [`MenuLoop::run`] runs the loop, calling the quit closure it is
-//!   given when Exit is chosen (`docs/design/shell-tray-and-sounds.md`).
+//!   given when Exit is chosen (`books/dev/src/reference/adr/0007-the-rewrite.md`).
 //! - [`run_gui`], the old app's: the full menu, Settings and Exit, with the
 //!   settings pages and list dialogs, handing the app a [`GuiHandle`]
 //!   (through the `on_ready` callback) for posting commands back in.
