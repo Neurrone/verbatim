@@ -12,7 +12,7 @@ Verbatim: simple review is off by default, where NVDA's is on; both the full tre
 
 NVDA has no re-take: its navigator stays the same focus object, and its review position stays where it was.
 
-Verbatim: a silent re-take in a live outpost that reads the same focus under a new node keeps the navigator on the focus, but a review position in the old node's text starts again at the caret; flat review and review at the caret keep their place.
+Verbatim: a silent re-take in a live outpost that reads the same focus under a new node keeps the navigator on the focus, but a review position in the old node's text starts again at the caret; flat review and review at the caret keep their place. After the focused program's outpost ends, the review position is lost too, and review starts from the caret once the focus is attached again.
 
 **Pending** (Claude, 2026-11-27).
 
