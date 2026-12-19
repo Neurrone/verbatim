@@ -6,7 +6,7 @@ and `verbatim-model`, for `TraceId`. It holds the
 calls, the levels a user chooses among, the categories every call names and
 the form of a line; [verbatim-process](verbatim-process.md), `log`, writes
 the lines. What each level is for is in
-[the logging design](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+[the logging design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0011-logging-and-latency.md),
 section 3.2.
 
 ## The calls

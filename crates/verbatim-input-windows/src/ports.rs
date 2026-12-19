@@ -59,8 +59,7 @@ impl LastKey {
 
     /// The last key seen, parsed: the word is zero only before the first
     /// key, since the run's clock reads microseconds since the Unix epoch,
-    /// so no key's time is zero (`docs/design/logging-latency.md`, section
-    /// 4.4).
+    /// so no key's time is zero (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     #[must_use]
     pub fn read(&self) -> SeenKey {
         match self.get() {

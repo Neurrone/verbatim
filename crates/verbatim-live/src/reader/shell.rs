@@ -178,7 +178,7 @@ pub(crate) fn install_panic_hook() {
 }
 
 /// Starts the reader's log, whose lines name it `name`, on standard error, which Core made its log
-/// file (`docs/design/logging-latency.md`, section 3.1).
+/// file (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 pub(crate) fn start_log(name: &log::ProcessName) {
     log::start(name.clone(), None, log::Chosen::from_env());
 }

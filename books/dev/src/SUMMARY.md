@@ -38,6 +38,7 @@
   - [ADR 0008: Verification without recordings of NVDA](reference/adr/0008-verification-without-recordings-of-nvda.md)
   - [ADR 0009: Recording and replay](reference/adr/0009-recording-and-replay.md)
   - [ADR 0010: The guardian](reference/adr/0010-the-guardian.md)
+  - [ADR 0011: Logging and latency](reference/adr/0011-logging-and-latency.md)
 - [Crate guides](reference/crates/readme.md)
   - [verbatim-test-temp](reference/crates/verbatim-test-temp.md)
   - [verbatim-names-ids](reference/crates/verbatim-names-ids.md)

@@ -50,7 +50,7 @@ use verbatim_reader_rules_rewrite::worker::{
 #[derive(Debug)]
 pub enum Input<E: Debug> {
     /// What a worker's job gave, and the job's figures, which its thread
-    /// took around it (`docs/design/logging-latency.md`, section 5).
+    /// took around it (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     Completed(WorkerId, Outcome<E, FromOutpost>, Worked),
     /// Whether a follow's registration was made.
     Registered(FollowRegistered),

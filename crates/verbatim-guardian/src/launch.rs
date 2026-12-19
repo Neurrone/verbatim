@@ -4,8 +4,8 @@
 //! again from creating the pipe.
 //!
 //! A launch has no log until it is the guardian: only then is its folder
-//! made and an older launch's removed (`docs/design/logging-latency.md`,
-//! section 3.3). What it meets on the way goes to the standard error it was
+//! made and an older launch's removed (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
+//! "Decisions"). What it meets on the way goes to the standard error it was
 //! given as it happens, and is kept as [`Met`], which the guardian logs. One
 //! that fails says why there and in a message box, both from its
 //! [`Failure`], since a launch from a shortcut or at sign-in has no console

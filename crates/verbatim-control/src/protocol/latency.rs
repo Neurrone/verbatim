@@ -6,7 +6,7 @@ use verbatim_protocol::peer::Time;
 
 /// The latency of the first utterance of one trace, once it has played: its
 /// moments and its stages, and nothing of what it said
-/// (`docs/design/logging-latency.md`, section 4.5).
+/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LatencyRecord {
     /// The trace the utterance is the first of.
@@ -40,7 +40,7 @@ pub struct LatencyStage {
 }
 
 /// The stages of an announcement's latency, in pipeline order
-/// (`docs/design/logging-latency.md`, section 4.2). Time spent waiting
+/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). Time spent waiting
 /// behind earlier speech is not a stage but
 /// [`LatencyRecord::waited_us`]: it is the queue doing its job, not latency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

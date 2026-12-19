@@ -153,7 +153,7 @@ a step's effects are applied once it returns.
 ## Traces and paths
 
 Each input that queues work has a trace
-([logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+([logging and latency](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0011-logging-and-latency.md),
 sections 3.7 and 4): a tell brings its event's, which its reader began, and
 a key's press that queues something, a mark reached, a due and a late result
 each begin one of Core's (`Queue::begin_trace`), whose origin is the

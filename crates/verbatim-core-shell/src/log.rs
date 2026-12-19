@@ -1,6 +1,6 @@
 //! How Core's shell writes what a person reads of Core's work: the
 //! reducer's decisions, each as its severity says (`Decision::severity`),
-//! its children's ends (`docs/design/logging-latency.md`, section 3.4) and
+//! its children's ends (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions") and
 //! the gestures. A defect of Verbatim's own fails an end-to-end scenario.
 
 use verbatim_core_rewrite::{Decision, Severity};
@@ -51,7 +51,7 @@ pub fn child_end(generation: PeerGeneration, end: ChildEnd) {
 }
 
 /// Whether a reader that ended so wrote its log's closing line before it
-/// exited (`docs/design/logging-latency.md`, section 3.4): a panic never
+/// exited (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"): a panic never
 /// waits for the log's writer, and a failed start ends before its shell
 /// runs.
 const fn closes_its_log(end: ChildEnd) -> bool {

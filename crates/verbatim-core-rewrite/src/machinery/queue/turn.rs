@@ -34,13 +34,13 @@ pub(crate) struct Turn {
     pub(in crate::machinery) ran: Time,
     /// Its asks' figures, which the reducer alone writes as it delivers to
     /// the job; spoiled once two stamps came out of order
-    /// (`docs/design/logging-latency.md`, section 4.2).
+    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     pub(in crate::machinery) asks: Result<Asks, Backwards>,
 }
 
 /// The figures of a running job's asks and waits, each derived from a time
 /// the reducer holds already, so no time is held twice
-/// (`docs/design/logging-latency.md`, section 4.2). Only requests the job
+/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). Only requests the job
 /// awaits itself count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Asks {
@@ -294,7 +294,7 @@ impl Turn {
 /// What a saying job hands speech with its utterance: its cause, when it
 /// joined the queue and began running, and its figures so far. Only
 /// [`Unsaid::said`], called by Core's shell as it applies the `Say`, makes
-/// it a [`Path`] (`docs/design/logging-latency.md`, section 4.2).
+/// it a [`Path`] (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsaid {
     cause: Cause,

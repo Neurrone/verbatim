@@ -4,7 +4,7 @@ User-facing logging, the log viewer and its commands, the speech viewer, and the
 
 Rules: NVDA's behaviour in [logging](../nvda/logging.md); [the security model](../design/security-model.md), L3.
 
-Designs: [the levels, the categories and the line](../design/logging-latency.md), section 3.2; each launch's log files, section 3.3; to be written, the in-memory ring, and the tracing spans and panic dumps brought into one log.
+Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md) for the levels, the categories, the line and each launch's log files; to be written, the in-memory ring, and the tracing spans and panic dumps brought into one log.
 
 ## The work
 

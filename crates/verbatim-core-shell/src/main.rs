@@ -8,7 +8,7 @@
 //! run's clock on, reads `settings.toml` once, chooses the log filter and
 //! hands it to every child as `RUST_LOG`, parses the launch's log folder
 //! the guardian made, starts the log's writer
-//! (`docs/design/logging-latency.md`, section 3.1), holds the processes the
+//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"), holds the processes the
 //! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, makes the GUI's
 //! channel, spawns Core's thread, waits once for Core's inbox, and then
 //! runs the GUI, Verbatim's tray icon and exit-only menu, on this thread
@@ -124,7 +124,7 @@ fn main() -> ExitCode {
     )]
     // SAFETY: no thread has started yet: the log's writer starts below.
     // Every child inherits Core's filter, so one setting governs every
-    // process (`docs/design/logging-latency.md`, section 3.2).
+    // process (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     unsafe {
         std::env::set_var("RUST_LOG", chosen.text());
     };

@@ -234,7 +234,7 @@ pub struct Checked {
     /// Of the elements kept with the event's runtime id.
     pub kept: Kept,
     /// The one worker job that made the calls
-    /// (`docs/design/logging-latency.md`, section 5).
+    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     pub worked: Worked,
 }
 

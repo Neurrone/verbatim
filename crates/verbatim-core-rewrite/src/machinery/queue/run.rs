@@ -208,7 +208,7 @@ pub(in crate::machinery) enum Waits {
     /// `time.sleep` on its main thread: the job stays the front, and only
     /// its timer's firing ends the wait, which `due` holds, so dropping the
     /// job drops the timer. `slept_at` is the step it began sleeping, for
-    /// its figure (`docs/design/logging-latency.md`, section 4.2).
+    /// its figure (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     Sleep {
         due: Due,
         slept_at: Time,

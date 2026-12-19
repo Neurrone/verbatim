@@ -98,7 +98,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
 /// A worker job's figures decode once, at Core's boundary: one whose end
 /// passes the clock's last value is refused, a reader's defect; and an
 /// answer's account is about 71 bytes, as the design gives it
-/// (`docs/design/logging-latency.md`, section 5).
+/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 #[test]
 fn a_worker_jobs_figures_decode_only_within_the_clock() {
     let worked = fixtures::worked(1_733_560_000_123_456, 7_778, 36);

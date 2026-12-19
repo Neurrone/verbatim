@@ -236,7 +236,7 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - Each effect of one trace's is made under it (`trace_of`,
   `verbatim_log::under`), so every line its making writes shows it.
 - `Log(trace, decision)`: at the levels of
-  [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+  [logging and latency](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0011-logging-and-latency.md),
   section 3.4 (`Decision::severity`).
 - `Gesture(trace, gesture)`: the key's `input` line.
 - `Play(earcon, trace)`: the sound, or the theme's words for it, through
@@ -290,7 +290,7 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 
 `latency::Ledger` keeps one record per utterance Core says, from its
 `Say` until its line is written
-([logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+([logging and latency](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0011-logging-and-latency.md),
 section 4.4). The shell hands it each utterance's path before speech is
 given the utterance, so the record is there before any of speech's
 callbacks; those come on speech's threads, each a short lock, each

@@ -56,7 +56,7 @@ pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         // The panic line, written straight to standard error, so a
         // panic on the log's writer is still told
-        // (`docs/design/logging-latency.md`, section 3.1).
+        // (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
         verbatim_live::core_shell::door::run::write_panic_line(info);
         let current = std::thread::current();
         let thread = match current.name() {

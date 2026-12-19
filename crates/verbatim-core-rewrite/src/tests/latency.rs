@@ -1,6 +1,6 @@
 //! The trace and path an utterance is said with: its cause, when its job
 //! joined the queue and ran, and its asks' figures
-//! (`docs/design/logging-latency.md`, sections 4.1 and 4.2).
+//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 
 use std::time::Duration;
 

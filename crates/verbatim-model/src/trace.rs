@@ -1,6 +1,6 @@
 //! The id of a trace: one event, key or input of Verbatim's own, with
-//! everything it causes, in every process (`docs/design/logging-latency.md`,
-//! section 3.7). It only labels: no rule decides what is spoken by it.
+//! everything it causes, in every process (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
+//! "Decisions"). It only labels: no rule decides what is spoken by it.
 
 use std::fmt;
 use std::num::{NonZeroU32, NonZeroU64};

@@ -1,5 +1,5 @@
 //! The trace a thread's lines are about
-//! (`docs/design/logging-latency.md`, section 3.7): [`under`] runs a piece of
+//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"): [`under`] runs a piece of
 //! work inside a `tracing` span that holds its id, and each line written in
 //! it shows the id in its head.
 

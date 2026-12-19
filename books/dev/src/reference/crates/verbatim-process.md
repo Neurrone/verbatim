@@ -422,8 +422,8 @@ Public API:
   only once it is signalled), which `Contained`, `Kept`, `Target` and the
   guardian's `ProcessHandle` read.
 - `log` — the rewrite's one logging setup, in the guardian, Core, the
-  readers and the synthesizer host (`docs/design/logging-latency.md`,
-  section 3). `start(process, handed, chosen)` installs the subscriber, whose
+  readers and the synthesizer host (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
+  "Decisions"). `start(process, handed, chosen)` installs the subscriber, whose
   every line is `process`'s in the one form of
   [verbatim-log](verbatim-log.md), and starts
   the writer thread `verbatim-log`, after every change to the

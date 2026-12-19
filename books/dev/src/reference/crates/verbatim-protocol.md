@@ -134,7 +134,7 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   `Cached`, made by `Cached::new` in the reader and as Core decodes the tell,
   which refuses a value of another kind than its property's.
 - Every tell, `Ask` and `Ping` carries a required `TraceId`
-  ([logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+  ([logging and latency](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0011-logging-and-latency.md),
   section 3.7): the event's, or the asking job's.
 - A tell is one of the listener's `ListenerTell` or an outpost's
   `ReaderOutpostTell`, whose variants are the kinds each tells, so a reader writes only its own kinds (`tell.rs`). A

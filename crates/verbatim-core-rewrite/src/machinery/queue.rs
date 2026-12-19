@@ -93,7 +93,7 @@ enum Direct {
 pub struct Queue {
     last: EntryId,
     /// The ids of the traces Core begins
-    /// (`docs/design/logging-latency.md`, section 4.1).
+    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     traces: TraceIds,
     /// The round: none of it is replaced, and a paused job waits for all
     /// of it.

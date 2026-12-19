@@ -191,8 +191,7 @@ fn main() -> ExitCode {
 
 /// Starts the guardian's log, in the launch's folder beside the executables
 /// in `own_folder`, made and pruned here, once, before any Core starts, and
-/// handed to each Core generation (`docs/design/logging-latency.md`, section
-/// 3.3). From here the guardian's standard error is the launch's
+/// handed to each Core generation (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). From here the guardian's standard error is the launch's
 /// `verbatim.log`, which Core and the recording process inherit, or still
 /// the one it was given when the folder or the file could not be made.
 fn start_log(own_folder: &Path) {

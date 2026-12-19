@@ -133,7 +133,7 @@ pub enum SpeechProgress {
         /// The mark, as it went out in the utterance.
         mark: SpeechMark,
         /// When speech reached it, which begins the trace of what its job
-        /// says (`docs/design/logging-latency.md`, section 4.1).
+        /// says (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
         reached: Time,
     },
     /// An utterance was spoken to its end or dropped, once for every
@@ -166,7 +166,7 @@ pub enum Effect {
     EndChild(PeerGeneration),
     /// Speak, with what the saying job hands speech: its cause, times and
     /// figures, which Core's shell completes as it applies this
-    /// (`docs/design/logging-latency.md`, section 4.2).
+    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     Say(CallerUtteranceId, KeySeq, Speech, Unsaid),
     /// Tell the speech root the profile stack, which changed here, in order
     /// with speech.

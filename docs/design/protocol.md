@@ -63,7 +63,7 @@ Each row says what the item becomes.
 | `Outcome { Result, Refused, NotThere, NotResponding, Ended }` | the same five (ADR 0003), with no reason in `Refused` (Core reads none, `ending` in `reducer/launches.rs`) or `Ended` |
 | `Refusal { NotFocused, ReadThroughUia, ReadThroughMsaa, Unsupported, Malformed }` | removed |
 | old `batch::Op` (21 kinds) | the rewrite's step list, narrowed (change 7) |
-| `tell::Event.trace_id`, `EventTiming`, `hop_us`, `protocol::Urgent` | `trace: TraceId` on every tell, which the reader that heard the event began, and on every `Ask` and `Ping`, the asking job's (`logging-latency.md`, section 3.7); pipes are first in, first out |
+| `tell::Event.trace_id`, `EventTiming`, `hop_us`, `protocol::Urgent` | `trace: TraceId` on every tell, which the reader that heard the event began, and on every `Ask` and `Ping`, the asking job's (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"); pipes are first in, first out |
 | `tell::Event.application` | `FromListener::Process { pid, running }` |
 | `tell::EventObject` | `Told { Element, Msaa, Followed, Node }` |
 | `UiaSnapshotFact`, `DumpedTree` | the event's cached values and kept token; the control plane's `DumpTree` |
@@ -427,7 +427,7 @@ What relied on the old code: `with_programs` in `tests/settings.rs` and the focu
 
 ### Change 20: each answer and check carries its reader's time, and each queue entry its cause
 
-The latency record follows one trace from its cause to the first audio frame, so the messages that cross a pipe carry the reader's own time, and Core's queue entries carry the cause they serve. The reasons, the stages these figures make, the clock of each stamp and their cost are in `logging-latency.md`, beside this file, sections 4 to 8.
+The latency record follows one trace from its cause to the first audio frame, so the messages that cross a pipe carry the reader's own time, and Core's queue entries carry the cause they serve. The reasons, the stages these figures make, the clock of each stamp and their cost are in `books/dev/src/reference/adr/0011-logging-and-latency.md`, beside this file, sections 4 to 8.
 
 On the pipes:
 

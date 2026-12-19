@@ -27,7 +27,7 @@ impl Time {
     /// The microseconds from `earlier` to this time, or [`Backwards`] when
     /// `earlier` is later: two stamps on the run's one clock taken out of
     /// order, which breaks the clock's contract
-    /// (`docs/design/logging-latency.md`, section 4.2). Nothing is clamped
+    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). Nothing is clamped
     /// to zero.
     ///
     /// # Errors
@@ -56,7 +56,7 @@ pub struct Backwards {
 
 /// One worker job's account, as a reader's worker thread takes it around
 /// the job: when it began, how long it ran and the calls into applications
-/// it made (`docs/design/logging-latency.md`, section 5). It carries a
+/// it made (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). It carries a
 /// length, not an end, so no end comes before its start; one whose end
 /// would pass the clock's last value does not decode, a reader's defect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +155,7 @@ impl Worked {
 }
 
 /// What a reader spent on one answer: the one worker job behind it, or none
-/// (`docs/design/logging-latency.md`, section 5).
+/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Spent {
     /// The worker job that answered it.

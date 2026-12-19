@@ -95,7 +95,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     }
 
     /// Gives a request of steps its one ending, with what was spent on it
-    /// (`docs/design/logging-latency.md`, section 5).
+    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     pub fn end(&mut self, number: RequestNumber, outcome: Ending<Results>, spent: Spent) {
         self.send(M::steps(number, outcome, spent));
     }

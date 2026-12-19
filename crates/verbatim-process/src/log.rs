@@ -1,5 +1,5 @@
 //! One logging setup in every process of the rewrite
-//! (`docs/design/logging-latency.md`, section 3): the filter, the launch's
+//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"): the filter, the launch's
 //! log folder, the writer thread `verbatim-log`, the end that writes what
 //! is queued ([`finish`]), and the panic line ([`write_panic_line`]).
 //!
@@ -43,7 +43,7 @@ mod name;
 pub const LINES: usize = 16_384;
 
 /// The environment variable the guardian hands Core the launch's log
-/// folder in (`docs/design/logging-latency.md`, section 3.3).
+/// folder in (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 pub const FOLDER_VARIABLE: &str = "VERBATIM_LOG_FOLDER";
 
 /// The writer's thread's name.

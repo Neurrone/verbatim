@@ -11,7 +11,7 @@ The rewrite's foundation: the processes and their transport, Core's queue and re
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson:
 
@@ -87,7 +87,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
 
 ### Logging and latency
 
-- [x] Logging and latency ([its design](../design/logging-latency.md)), with the fourteen new latency stages in control protocol version 8 and `Latency` answered by the control connection's own thread. Built (Claude, 2026-12-18).
+- [x] Logging and latency ([its design](../../books/dev/src/reference/adr/0011-logging-and-latency.md)), with the fourteen new latency stages in control protocol version 8 and `Latency` answered by the control connection's own thread. Built (Claude, 2026-12-18).
  - [x] Logging on `tracing-appender`, with one file for the guardian, Core and the recording process; a run whose logs lost lines or were not closed fails end to end (sections 3.3, 3.4 and 3.6). Built (Claude, 2026-12-17).
  - [x] The trace in spans (section 3.7). Built (Claude, 2026-12-17).
  - [x] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7). Built (Claude, 2026-12-17).

@@ -293,7 +293,7 @@ pub fn fallback_lines(file: &str, text: &str) -> Vec<String> {
 /// holds `token`, the run's own random text in its documents' and windows'
 /// names, at the default level, prefixed with the file's name. A log holds
 /// no text a user typed, read or heard at that level
-/// (`docs/design/logging-latency.md`, section 3.2), so a run whose logs
+/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"), so a run whose logs
 /// hold one fails (section 3.6).
 #[must_use]
 pub fn content_lines(file: &str, text: &str, token: &str) -> Vec<String> {
@@ -306,7 +306,7 @@ pub fn content_lines(file: &str, text: &str, token: &str) -> Vec<String> {
 /// What the ends of a launch's processes say against its `logs`, each a
 /// file's name and its text: a closing line whose count of lines lost is not
 /// zero, and a process that ended deliberately whose log has no closing line
-/// for that end (`docs/design/logging-latency.md`, section 3.4): each a line
+/// for that end (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"): each a line
 /// says ended so, and those of `known`, which have no parent to say it. A
 /// process ended by force is asked for none.
 #[must_use]

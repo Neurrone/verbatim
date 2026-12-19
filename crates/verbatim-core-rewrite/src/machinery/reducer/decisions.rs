@@ -31,7 +31,7 @@ pub enum Decision {
     Untaken(RequestNumber),
     /// This trace goes on from these: a job or an utterance of theirs asked
     /// for what began it, or its drain took their events
-    /// (`docs/design/logging-latency.md`, section 4.1).
+    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
     Joined(Vec<TraceId>),
     /// A newer event of this teller's replaced a waiting one.
     Replaced(Teller),
@@ -144,8 +144,8 @@ pub enum Decision {
     Defect(Defect),
 }
 
-/// What a decision is in Core's log (`docs/design/logging-latency.md`,
-/// section 3.4).
+/// What a decision is in Core's log (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
+/// "Decisions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
     /// A defect of Verbatim's own.

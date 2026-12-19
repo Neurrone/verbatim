@@ -26,8 +26,8 @@ use crate::reader::shell::Served;
 #[derive(Debug)]
 pub enum Done<R: Served> {
     /// A job's outcome, and its figures: when it began on the run's clock,
-    /// how long it ran and its calls (`docs/design/logging-latency.md`,
-    /// section 5).
+    /// how long it ran and its calls (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
+    /// "Decisions").
     Ran(Outcome<Element, R>, Worked),
     /// The worker could not start, with why: its first and only word, after
     /// which its thread ends.

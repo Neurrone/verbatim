@@ -51,7 +51,7 @@ What the speech reducer takes and gives. The four of Core's that were walked thr
 | Device-events thread | `Played { generation, event, at }` and `Writable` | the events section 9 keeps |
 | GUI thread | `Describe`, `Switch(SynthId)`, `Commit { from: Dialog }`, `Revert`, each with its `Responder` | the settings dialog (section 7) |
 | Core's shell | `Commit { from: Configuration }` | the configuration's save writes the applied values (section 7) |
-| Control plane | `Latency(Reply)` | answered from its records ([logging and latency](logging-latency.md), section 6) |
+| Control plane | `Latency(Reply)` | answered from its records ([logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), section 6) |
 
 | To | Item |
 |---|---|
@@ -153,7 +153,7 @@ Each event the audio thread and the device-events thread could send, with the sp
 | Event | Speech decision that reads it | Kept or removed |
 |---|---|---|
 | `Played::Started` | whether this is the utterance's first audio across its handings-on, for `SpeechStarted` once and the latency record's first-audio stage (section 5) | kept: only the reducer maps a generation to its utterance |
-| `Played::Heard` | none: the device clock's report for the latency record's heard stage, which Dickson placed in the speech reducer (2026-12-07; [logging and latency](logging-latency.md), section 6) | kept, for that ruling alone; it goes if the records move |
+| `Played::Heard` | none: the device clock's report for the latency record's heard stage, which Dickson placed in the speech reducer (2026-12-07; [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), section 6) | kept, for that ruling alone; it goes if the records move |
 | `Played::Mark` | the mark posted to Core and the utterance's `resume_at` (sections 4 and 5) | kept |
 | `Played::Finished` | the playing utterance completed, its last mark and `Ended` posted, and the next handed on (section 5) | kept |
 | `Played::Unplayable` | requeue after the device's format change (section 8) | kept |
@@ -263,7 +263,7 @@ enum From { Key { utterance: UtteranceEnd, latest_key: KeySeq }, Dialog(Responde
 | A host's process and job | Core's shell thread, as one `Kept` per child | never | Core's shell thread, at its `Exited` |
 | A dialog request's `Responder`, `Latency`'s `Reply` | made on the asking thread, answered on the reducer's | never | the reducer's thread |
 | The exit sound's reply | made on Core's thread, answered on the device-events thread | Core's shell at exit only | the device-events thread |
-| The last key | the hook thread writes it; the reducer reads it for its latency records ([logging and latency](logging-latency.md), section 6) | never | at Core's end |
+| The last key | the hook thread writes it; the reducer reads it for its latency records ([logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), section 6) | never | at Core's end |
 
 ### Lifetimes
 
@@ -276,7 +276,7 @@ enum From { Key { utterance: UtteranceEnd, latest_key: KeySeq }, Dialog(Responde
 | A host process | Core's shell, as a child of the reducer | at its exit, or with Core |
 | The mixer and its threads | the reducer, from its start | at Core's end |
 | A sound outside an utterance | the sounds lane | at its end, its failure, or Core's end, when an unanswered reply answers "not heard" |
-| The latency records | the reducer ([logging and latency](logging-latency.md), section 6) | at each record's end, or the ring's bound |
+| The latency records | the reducer ([logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), section 6) | at each record's end, or the ring's bound |
 
 ### Failures
 
@@ -349,7 +349,7 @@ Read from the public items of `crates/verbatim-speech`, `crates/verbatim-audio`,
 
 | What the old code gives | Who relies on it | Maps to |
 |---|---|---|
-| `SpeechEvents::utterance_queued(text)`, `audio_started`, `audio_heard`, `synthesis_started`, `synthesizer_audio`, `synth_timing`, `audio_to_mixer` | the latency ledger (legacy:old/verbatim-app/src/latency.rs) | the reducer's latency records, from its own inputs ([logging and latency](logging-latency.md), section 6) |
+| `SpeechEvents::utterance_queued(text)`, `audio_started`, `audio_heard`, `synthesis_started`, `synthesizer_audio`, `synth_timing`, `audio_to_mixer` | the latency ledger (legacy:old/verbatim-app/src/latency.rs) | the reducer's latency records, from its own inputs ([logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), section 6) |
 | `mark_reached` | old Core's say-all, as `QueueInput::MarkReached` | `SpeechProgress::Mark` |
 | `marks_cancelled`, `marks_failed` | old Core, as `UtteranceCancelled` and `UtteranceFailed` | `Ended` alone, for a stopped and a failed utterance alike (section 5) |
 | `utterance_ended(UtteranceEnding)` | the ledger; the control plane's `SpeechEnded` | the control plane frame, posted by the reducer with how it ended; `Ended` to Core |

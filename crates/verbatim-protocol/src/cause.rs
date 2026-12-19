@@ -1,5 +1,5 @@
 //! What began a chain of Core's work, and when: its trace and its cause
-//! (`docs/design/logging-latency.md`, section 4.1).
+//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
 
 use verbatim_model::TraceId;
 

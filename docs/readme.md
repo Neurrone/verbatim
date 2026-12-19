@@ -152,9 +152,6 @@ captures and troubleshooting.
     native crash ends in each process and thread, the GUI thread's
     rules, the hook's pass-through and the count of its removal, what judges a reader's threads and
     the containment scan.
-  - [logging-latency.md](design/logging-latency.md) — the skeleton phase: one logging
-    setup for every process, and the trace id and stage times that follow an
-    announcement from its cause to its first audio frame.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
