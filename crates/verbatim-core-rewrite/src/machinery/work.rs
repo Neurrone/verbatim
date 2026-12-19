@@ -1,5 +1,5 @@
 //! The blocking work a job may wait for on Core's own side, a closed list
-//! (ADR 0007, "The rewrite").
+//! (ADR 0007, "The rewrite", "How a feature's control flow is written").
 //! Core's shell runs it on a worker.
 
 use std::marker::PhantomData;

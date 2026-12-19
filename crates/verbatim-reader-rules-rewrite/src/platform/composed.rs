@@ -1,5 +1,4 @@
-//! The deciding layer over the readers' API traits:
-//! every
+//! The deciding layer over the readers' API traits: every
 //! composition of calls, every parse of a raw answer and every
 //! classification of a failure, written once, so that the live readers,
 //! the replay and the logic tests run the same code over
@@ -141,7 +140,8 @@ impl<A: CallbackApis, C> CallbackApis for Gated<A, C> {
 pub enum Runs {
     /// The listener's and a root's: every step by calls, and
     /// no new connection to an application, since only an application's
-    /// outpost connects to it anew.
+    /// outpost connects to it anew: a new connection fails while another
+    /// process's remote operation is queued.
     Listener,
     /// An outpost's worker's: it connects to its own application, and
     /// reads as `ReadsBy` says.

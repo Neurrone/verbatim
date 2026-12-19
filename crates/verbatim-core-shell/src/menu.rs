@@ -1,7 +1,6 @@
 //! The GUI's menu as Core's shell calls it: [`MenuApi`] over the GUI's
 //! handle, so that each post and the wait for the GUI's end is recorded
-//! through `Recorded` and answered by the replay from the log.
-//! The GUI's
+//! through `Recorded` and answered by the replay from the log. The GUI's
 //! own drawing is not replayed.
 
 use std::convert::Infallible;

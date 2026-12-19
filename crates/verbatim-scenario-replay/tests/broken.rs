@@ -1,7 +1,7 @@
 //! Each of the replay's checks, shown failing on a copy of a committed
 //! recording broken in the test, and holding on the recording as it was made. Each is
 //! ignored until the scenarios are recorded in the current format, a sealed
-//! `recording.sqlite` of compact lines (section 6.5).
+//! `recording.sqlite` of compact lines.
 
 #![allow(
     clippy::expect_used,

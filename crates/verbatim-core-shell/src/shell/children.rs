@@ -27,8 +27,7 @@ use crate::table::Closed;
 use crate::windows::Windows;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's
-/// thread, and the exiting event (ADR 0010, "The guardian"
-/// and 6).
+/// thread, and the exiting event (ADR 0010, "The guardian").
 #[derive(Debug)]
 pub struct Watched {
     pub(super) stamp: StampWriter,

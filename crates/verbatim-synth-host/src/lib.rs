@@ -20,7 +20,7 @@
 //! is waited for together with the command event, so commands are read
 //! while it waits. The write is never cancelled, whatever comes: the frame
 //! is finished whole, and only then is a cancelled utterance stopped, so
-//! the pipe never holds part of a frame (section 4.3).
+//! the pipe never holds part of a frame.
 //!
 //! Tier: Windows-specific. `verbatim-synth-host.exe` runs one synthesizer in its own process (decision D18); the speech manager starts one per hosted synthesizer through `verbatim-synth-hosted`, contained in a kill-on-close job, and the two talk over a pair of inherited overlapped pipes, each message a frame of `verbatim_process::transport`, with the protocol in `verbatim_speech::hosting`. The host renders nothing: Core's mixer plays the audio, so recording, device recovery and mixing stay in one place (decision D17). It must sit next to `verbatim.exe` and, for eSpeak NG, `espeak-ng-data`. Start reading at `serve`; the library lets a test run the host with a scripted driver through the same code.
 //!
@@ -47,8 +47,7 @@
         clippy::unwrap_used
     )
 )]
-// Its Windows calls are made here until the shared safe wrappers take them,
-// which is
+// Its Windows calls are made here until the shared safe wrappers take them, which is
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 

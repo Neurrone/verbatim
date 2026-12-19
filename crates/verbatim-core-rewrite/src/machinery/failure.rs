@@ -1,7 +1,7 @@
 //! Why a call of a job's has no answer: one small type per call, each holding
 //! only what that call can produce, and [`GaveUp`], which each converts into,
 //! so that `?` works in every job and the log carries the reason
-//! (ADR 0007, "The rewrite"). The
+//! (ADR 0007, "The rewrite", "How Core asks the readers"). The
 //! request's and the step's own types are the model's. [`OrEmpty`] is the
 //! one way a property read that failed in its application is used.
 

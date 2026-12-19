@@ -15,7 +15,7 @@
 //! the utterance's own ending on the pipe can never cancel the next one;
 //! and everything the host says about an utterance names it, so Core can
 //! ask for the next utterance right behind a cancel and drop the cancelled
-//! one's last frames as they come (section 7.2).
+//! one's last frames as they come.
 
 use std::io;
 

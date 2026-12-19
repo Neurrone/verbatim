@@ -14,8 +14,8 @@
 //!
 //! Its life is `Recording`, then `Stopped` only when its sink fails, a
 //! line cannot be encoded, a count runs out, or its process quits, never
-//! left; every stop writes a `stopped` line with why, as the log's last
-//! (section 8.2). Every line, written or lost, takes the next number. Lines
+//! left; every stop writes a `stopped` line with why, as the log's last.
+//! Every line, written or lost, takes the next number. Lines
 //! a sink could not take while its next segment was not ready are lost and
 //! counted, and a `gap` line with their count is written before the next
 //! line that is taken; a lost `gap` line is counted too, and the line it
@@ -77,7 +77,7 @@ pub trait Sink: Send {
     fn abandon(&mut self);
 }
 
-/// Where a log's blobs go (section 6.6): the recording's `blobs` folder,
+/// Where a log's blobs go: the recording's `blobs` folder,
 /// or a test's map. It is called on the writing thread with no lock held,
 /// so a store blocks no other thread.
 pub trait Store: Send + Sync {
@@ -123,7 +123,7 @@ pub enum Appended {
 /// The run's shared clock, read under the recorder's lock.
 pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 
-/// A hand-off's stamp (section 3.3).
+/// A hand-off's stamp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stamp {
     /// Its process does not record.
@@ -520,8 +520,7 @@ impl Recorder {
 
     /// Writes an observation, built only when the process records: a
     /// key, a speech, synthesizer link, device or pass line, or the
-    /// guardian's `generation` and `exit` lines (sections 3.4, 3.6 and
-    /// 6.2).
+    /// guardian's `generation` and `exit` lines.
     pub fn observe(&self, line: impl FnOnce() -> Observed) {
         if let Self::On(log) = self {
             log.write(&line().into_kind());
@@ -562,7 +561,7 @@ impl Recorder {
     }
 
     /// Writes a `due` line: the reducer's own timer step about to be
-    /// stepped (section 3.5).
+    /// stepped.
     pub fn due(&self) {
         if let Self::On(log) = self {
             log.write(&Kind::Due(crate::line::Due {}));
@@ -570,7 +569,7 @@ impl Recorder {
     }
 
     /// Reads the clock with `read` for a reducer's time, writing the
-    /// reading as a `clock` line (section 3.1), and gives it.
+    /// reading as a `clock` line, and gives it.
     pub fn now(&self, read: impl FnOnce() -> u64) -> u64 {
         let us = read();
         self.clock(us);
@@ -757,8 +756,8 @@ static NOT_INSTALLED: Recorder = Recorder::Off;
 /// Installs `recorder` as the process's one recorder, and hands it out:
 /// the process's start (`verbatim_live::Live::start`) installs it before
 /// any thread but its log writer and its segment thread, and passes it to
-/// every writer, `Recorded` and the shells' neutral halves (section 3.10;
-/// "The replay build's amendment"). Only [`quit`], at the process's
+/// every writer, `Recorded` and the shells' neutral halves. Only [`quit`],
+/// at the process's
 /// deliberate end, reads it without being handed it; no other crate can:
 ///
 /// ```compile_fail
@@ -793,8 +792,7 @@ pub(crate) fn get() -> &'static Recorder {
 
 /// The token a deliberate end hands `verbatim_process::log::finish`, made
 /// only by [`quit`] once the installed recorder has stopped with its
-/// `stopped` line, so that the line is written before the log's end
-/// (section 8.2).
+/// `stopped` line, so that the line is written before the log's end.
 #[derive(Debug)]
 #[must_use]
 pub struct Quit(());

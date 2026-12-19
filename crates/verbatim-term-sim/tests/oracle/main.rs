@@ -1,5 +1,4 @@
-//! The oracle checked against readers whose faults are known:
-//! deliberately flawed
+//! The oracle checked against readers whose faults are known: deliberately flawed
 //! readers, a silent one, ones that miscount or misplace, and ones that
 //! withhold lines for reasons whose premise is false, are caught on fixed
 //! streams, with exactly the violations their faults cause; readers whose

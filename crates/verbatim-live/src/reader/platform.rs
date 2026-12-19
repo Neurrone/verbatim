@@ -1,5 +1,4 @@
-//! The readers' platform on Windows: `Platform` over `Recorded<Live>`.
-//! Every
+//! The readers' platform on Windows: `Platform` over `Recorded<Live>`. Every
 //! composition, parse and classification is `Platform`'s; `Live` makes each
 //! call and `Recorded` writes its lines.
 

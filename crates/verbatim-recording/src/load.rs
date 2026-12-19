@@ -27,7 +27,7 @@
 //! `stopped` line may be written by a thread before its `thread` line,
 //! since it is written by whichever thread writes next.
 //!
-//! It owns the rule for a blob's store file too (section 6.6): a store file
+//! It owns the rule for a blob's store file too: a store file
 //! is good when it exists and its bytes hash to its name. An unfinalized log
 //! is read up to, not including, the first line that names a blob whose file
 //! is not good, and ends there, as at a torn line; finalizing cuts it there.
@@ -116,8 +116,7 @@ enum Cuts {
 }
 
 /// A segment file's name parsed: its log and its place among the log's
-/// segments, `<log>-<segment>.jsonl`, the log named as [`LogId`] writes it
-/// (section 6.1).
+/// segments, `<log>-<segment>.jsonl`, the log named as [`LogId`] writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SegmentName {
     /// Its log.
@@ -151,7 +150,7 @@ impl SegmentName {
 /// The files of a recording's folder that are not segments, by name: the
 /// runner's markers, the recording process's record, the sealed recording
 /// and the file it is written under until it is whole, and the video
-/// level's files (section 6.1).
+/// level's files.
 const NAMED_ENTRIES: [&str; 11] = [
     "markers.jsonl",
     "recorder.jsonl",

@@ -1,6 +1,6 @@
 //! What an event's handlers are given: the control it is about, [`On`], and
 //! its kind with the data its handlers need, [`What`], which only Core makes
-//! (ADR 0007, "The rewrite"). A change is
+//! (ADR 0007, "The rewrite", "How Core asks the readers"). A change is
 //! diffed against what was last said of the control as its event starts.
 
 mod run;

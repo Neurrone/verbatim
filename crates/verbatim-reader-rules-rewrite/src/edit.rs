@@ -24,7 +24,7 @@
 //! - A send NVDA reads as 0 when it fails (`watchdog.py` 435 to 445) fails
 //!   the step here, and an `EM_LINEINDEX` answer that names no line
 //!   (`LineStart::NoSuchLine`) fails it as no unit, the differences
-//!   `docs/parity/text.md` approves ("A classic edit's failed reads").
+//!   `docs/parity/text.md` approves ("A classic edit control's failed reads").
 
 mod offsets;
 #[cfg(test)]
@@ -156,7 +156,7 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// Whether the control is protected, a password field, by MSAA's
     /// states. A state that is not a number is one the reader cannot use,
     /// where NVDA reads states of 0 (`docs/parity/text.md`, "A classic
-    /// edit's failed reads").
+    /// edit control's failed reads").
     fn protected(&mut self) -> Call<bool> {
         if let States::Unread = self.read.states {
             let states = match self.platform.field(self.object, Field::State)? {

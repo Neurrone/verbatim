@@ -1,8 +1,7 @@
 //! NVDA's `objectWithFocus` (`NVDAObjects/__init__.py` 351 to 368), which the
 //! startup focus and the return to the user's desktop read the focus by, and
 //! the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422 to 435).
-//! Each reads the object alone; its ancestors are read at its job's turn
-//! (section 13.2).
+//! Each reads the object alone; its ancestors are read at its job's turn.
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Backend, WindowHandle};

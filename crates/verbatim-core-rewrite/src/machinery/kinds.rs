@@ -1,6 +1,5 @@
 //! The kinds of job: what one that arrives does to those already there
-//! (ADR 0007, "The rewrite",
-//! rule 7). The reducer gives a job its kind by how it arrived.
+//! (ADR 0007, "The rewrite", "How a feature's control flow is written"). The reducer gives a job its kind by how it arrived.
 
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber};

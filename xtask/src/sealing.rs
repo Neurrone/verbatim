@@ -1,5 +1,5 @@
 //! The `cargo xtask ci` check that the rewrite's records are sealed
-//! (ADR 0007, "The rewrite"), in
+//! (ADR 0007, "The rewrite", "Verification"), in
 //! the sources of each crate [`SEALED`] names, tests left out:
 //!
 //! - A struct's fields are private. The fields of Core's two roots are
@@ -186,8 +186,7 @@ const OPEN: &[(&str, &[&str])] = &[
 ];
 
 /// The record modules of the owners of kept facts, each its file and the folder
-/// of its parts, and the one module that names its owner's `Seal`:
-/// privacy
+/// of its parts, and the one module that names its owner's `Seal`: privacy
 /// stops a `Seal` being made elsewhere, not its module lending one.
 const RECORDS: &[&str] = &["/src/machinery/focus/record"];
 

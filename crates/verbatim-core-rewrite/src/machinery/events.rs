@@ -1,6 +1,6 @@
 //! Handling an event: one list of entries for each kind, run top to bottom
 //! inside the event's job, each answering a [`Verdict`]
-//! (ADR 0007, "The rewrite"; the lists are in
+//! (ADR 0007, "The rewrite", "How the source is organized"; the lists are in
 //! `features/events.rs`). A handler that must have another event handled
 //! runs it itself, with [`Cx::run_control_handlers`], [`Cx::run_event`] or
 //! [`Cx::focus_now`], as NVDA's handlers call it.
@@ -284,7 +284,7 @@ pub(crate) enum Hooked {
     },
 }
 
-/// What cancels a holding hook (`extensions-design.md`, section 11).
+/// What cancels a holding hook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
     /// A key pressed after the event.

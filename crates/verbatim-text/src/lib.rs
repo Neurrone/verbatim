@@ -78,7 +78,7 @@ pub mod terminal_rows;
 /// The characters just before and at the byte offset `offset` of `line`,
 /// each a grapheme cluster: what a caret key's wait compares before and
 /// after the key, so that a key that changes only the characters beside the
-/// caret counts as its effect (`docs/parity/text.md`).
+/// caret counts as its effect (`docs/parity/text.md`, "What counts as a caret key's evidence").
 #[must_use]
 pub fn beside(line: &str, offset: u32) -> (Option<&str>, Option<&str>) {
     // An offset past what a string can hold is past the line's end.

@@ -242,7 +242,7 @@ fn the_segment_thread_makes_refuses_retires_and_ends() {
     }
 }
 
-/// Section 8.3's per-line figures over the real sink and segment thread:
+/// The per-line figures over the real sink and segment thread:
 /// the time per line on the writing thread, encode and copy under the lock,
 /// for lines of the sizes the five scenarios write, and the process's page
 /// faults per line, the segment thread's touch included. A measurement, run

@@ -296,7 +296,7 @@ fn a_quit_cuts_speech_then_exits_with_the_exit_sound() {
 }
 
 /// A replaced Core cuts nothing and exits silently: the new Verbatim's
-/// start sound is the next heard (`docs/parity/system.md` 12).
+/// start sound is the next heard (`docs/parity/system.md`, "Replacing a running instance").
 #[test]
 fn a_replacement_exits_with_no_sound() {
     let mut rig = Rig::listening_with(&[APP]);

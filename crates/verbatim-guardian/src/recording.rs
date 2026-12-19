@@ -22,8 +22,7 @@ const RECORDER: &str = "verbatim-recorder.exe";
 
 /// How long the guardian waits for the recording process's `ready` before
 /// Core's first generation: the token's creation with its margin at
-/// `detailed`, and the first frame's 30 s with 5 s of margin at `video`
-/// (section 7.3).
+/// `detailed`, and the first frame's 30 s with 5 s of margin at `video`.
 pub fn ready_limit(level: Level) -> std::time::Duration {
     match level {
         Level::Detailed => std::time::Duration::from_secs(5),

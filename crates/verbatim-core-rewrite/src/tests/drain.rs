@@ -403,7 +403,7 @@ fn a_deferral_is_counted_alike_by_a_jobs_drain_and_the_pumps() {
     assert_eq!(rig.decided(), ["skipped"]);
 }
 
-/// Section 6.8: an MSAA focus, then another top-level window's foreground,
+/// An MSAA focus, then another top-level window's foreground,
 /// in one batch: the foreground is tried first and taken, and the focus,
 /// now in a window behind, is skipped.
 #[test]
@@ -433,7 +433,7 @@ fn a_focus_then_another_windows_foreground_takes_only_the_window() {
     assert_eq!(rig.decided(), [refused, "skipped"]);
 }
 
-/// Section 6.8: two MSAA focuses, the newer a repeat of the last queued
+/// Two MSAA focuses, the newer a repeat of the last queued
 /// focus: the run ends at the repeat with nothing queued, and the older is
 /// skipped.
 #[test]
@@ -458,7 +458,7 @@ fn a_repeat_of_the_last_queued_focus_ends_its_run_with_nothing_queued() {
     assert_eq!(rig.decided(), ["repeat", "skipped"]);
 }
 
-/// Section 6.8: a newer foreground of a window not in front, though
+/// A newer foreground of a window not in front, though
 /// accepted as one under the window in front, is refused, and the older
 /// focus taken, after the foreground's two deferrals
 /// (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py` 832 to
@@ -485,7 +485,7 @@ fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     assert_eq!(rig.decided(), [refused, refused]);
 }
 
-/// Section 6.8 and D1's change: the newer focus,
+/// The newer focus,
 /// refused at its object's read, leaves the older to be tried, and taken.
 #[test]
 fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
@@ -512,7 +512,7 @@ fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
     assert_eq!(rig.decided(), ["refused NotFocused"]);
 }
 
-/// Section 6.8: a UI Automation focus is queued as it arrives, never among
+/// A UI Automation focus is queued as it arrives, never among
 /// the unsorted events, so no drain reads its window.
 #[test]
 fn a_ui_automation_focus_is_never_among_the_unsorted_events() {
@@ -524,7 +524,7 @@ fn a_ui_automation_focus_is_never_among_the_unsorted_events() {
     assert_eq!(did, ["say Ok(None)", "ask Listener Read Ancestors"]);
 }
 
-/// Section 6.8: a desktop switch between two MSAA focuses closes the run of
+/// A desktop switch between two MSAA focuses closes the run of
 /// the first, which is tried; the switch joins at the front; and the second
 /// is judged by facts read after the first's calls.
 #[test]

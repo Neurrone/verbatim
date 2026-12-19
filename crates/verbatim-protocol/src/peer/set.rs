@@ -1,5 +1,5 @@
 //! Sets of properties fixed at compile time: what a read asks, and the one
-//! type its answer parses into (ADR 0007, "The rewrite").
+//! type its answer parses into (ADR 0007, "The rewrite", "How the source is organized").
 
 pub use super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
 pub use crate::peer_property_set as property_set;

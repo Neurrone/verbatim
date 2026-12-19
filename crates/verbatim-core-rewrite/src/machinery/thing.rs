@@ -1,5 +1,5 @@
 //! What a question is about, which says which reader is asked, and in which
-//! window (ADR 0007, "The rewrite").
+//! window (ADR 0007, "The rewrite", "Where state lives").
 
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;

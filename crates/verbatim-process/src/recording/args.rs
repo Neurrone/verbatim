@@ -180,8 +180,7 @@ pub fn check_folder(folder: &Path) -> Result<(), FolderRefused> {
     }
 }
 
-/// What a recording generation records and says at its start (section
-/// 7.6).
+/// What a recording generation records and says at its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recorded {
     /// `--record detailed`, the recording process running: "Recording

@@ -111,7 +111,7 @@ pub enum Decision {
     /// with the focus is read 50 ms later unless another control is
     /// committed first, NVDA's fake focus.
     Faked,
-    /// A dialog the commit enters is said without its text, so.
+    /// A dialog the commit enters is said without its text, for this reason.
     NoDialogText(NoDialogText),
     /// The walk of a dialog's descendants ended before its tree did, so, at
     /// a tree that loops or is too deep: the text read before it is said.

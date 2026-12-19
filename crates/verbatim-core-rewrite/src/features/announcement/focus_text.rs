@@ -30,7 +30,7 @@ pub(crate) fn is_blank(text: &str) -> bool {
 /// `getTextInfoSpeech` says a line for the reason of the caret (1936 to
 /// 1940).
 // TODO(port): the placeholder before an empty text's line (834 to 848),
-// pending in `docs/parity/focus-announcement.md`.
+// pending in `docs/parity/focus-announcement.md`, "Focus announcement content and property order".
 pub(super) fn speech(text: &FocusText) -> Span {
     match text {
         FocusText::Selected { text, code_points } => {

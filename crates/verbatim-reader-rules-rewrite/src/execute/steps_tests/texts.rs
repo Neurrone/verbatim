@@ -154,7 +154,7 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
 }
 
 /// A terminal's line is read without the spaces at its end, with its
-/// length padded, as the terminal reading compares rows by.
+/// length padded, as the terminal reading compares rows by their padded length.
 #[test]
 fn a_trimmed_read_takes_the_spaces_from_its_lines_ends() {
     let mut reader = Reader::new();

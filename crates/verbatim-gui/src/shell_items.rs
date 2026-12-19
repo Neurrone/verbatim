@@ -6,8 +6,7 @@
 //! [`ShellItemsHost`], which the app implements by sending File Explorer's
 //! outpost a query; the outpost reads the items, or the positions of the
 //! buttons that may be the one item clicked, which no list carries, within
-//! its own application
-//! and the
+//! its own application and the
 //! answer comes back through the host's delivery callback, on another
 //! thread, which the GUI uses to send it down the same channel
 //! [`GuiHandle`](crate::GuiHandle) posts commands through. The GUI thread

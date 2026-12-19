@@ -207,7 +207,7 @@ struct Pass {
 
 /// Reads the caret of `on` and compares it with `start`: the caret's move,
 /// NVDA's bookmark compare (127 to 137), and Verbatim's further evidence,
-/// the selection's far end and the characters beside the caret (`docs/parity/text.md`). A read that finds no caret finds
+/// the selection's far end and the characters beside the caret (`docs/parity/text.md`, "What counts as a caret key's evidence"). A read that finds no caret finds
 /// nothing, and the loop goes on (121 to 126).
 ///
 /// # Errors

@@ -330,8 +330,7 @@ impl Cx {
     /// Decides from the fact of Core's records that `of` names, at the job's
     /// first turn, before any wait: what it gives is the job's own input from
     /// then on, as its entry's data is, so the world-change check
-    /// does not log it (ADR 0007, "The rewrite", rule
-    /// 4). A decision after a wait is a defect.
+    /// does not log it (ADR 0007, "The rewrite", "How a feature's control flow is written"). A decision after a wait is a defect.
     #[track_caller]
     pub fn decide<A, T, F>(&self, read: F, of: &A) -> T
     where

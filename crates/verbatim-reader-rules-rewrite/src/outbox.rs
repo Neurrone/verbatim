@@ -1,5 +1,5 @@
 //! What a reader has to tell Core, in order, within the window over what
-//! Core has stepped (ADR 0007, "The rewrite").
+//! Core has stepped (ADR 0007, "The rewrite", "How Core asks the readers").
 
 use std::collections::VecDeque;
 

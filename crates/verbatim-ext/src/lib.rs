@@ -7,8 +7,7 @@
 //!
 //! Skeleton only in M0.
 
-// This crate is deleted in the rewrite's deletion order,
-// so its
+// This crate is deleted in the rewrite's deletion order, so its
 // violations of the panic-free lints are not fixed.
 #![allow(
     clippy::arithmetic_side_effects,

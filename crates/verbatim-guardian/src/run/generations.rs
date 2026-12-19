@@ -372,7 +372,7 @@ impl Guardian<'_> {
         next
     }
 
-    /// The one rule with the old generation gone (section 3.3): a launch
+    /// The one rule with the old generation gone: a launch
     /// taking over makes the guardian exit; else `then` decides, a restart
     /// held while the session may be ending.
     pub(super) fn after_gone(

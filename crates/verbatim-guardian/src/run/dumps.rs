@@ -15,7 +15,7 @@ use verbatim_win32::threads::MayBlock;
 
 use super::Guardian;
 
-/// How many dumps of Core are kept (section 9).
+/// How many dumps of Core are kept.
 const DUMPS_KEPT: usize = 10;
 
 /// A snapshot of Core, kept until its dump is written. Its clone of Core's

@@ -1,8 +1,7 @@
 //! The mixer (decision D17): one audio thread that sums every source into
 //! the device and reports when each utterance and index mark is heard.
 //!
-//! Ownership. The
-//! audio thread owns the mixer's state, and nothing outside it reads or
+//! The audio thread owns the mixer's state, and nothing outside it reads or
 //! writes that state. Everything it takes in comes through queues built
 //! before it starts: each producing thread has a lane of its own, a
 //! single-producer, single-consumer ring of [records](records::Record),

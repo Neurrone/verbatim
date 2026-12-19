@@ -156,8 +156,7 @@ impl ProviderAnswer {
 }
 
 /// How long a probe's answer stands from the probe's start, in
-/// microseconds: NVDA's half-second cache period.
-/// Core's backend
+/// microseconds: NVDA's half-second cache period. Core's backend
 /// cache keeps a verdict this long, and a listener's check thread makes
 /// no second probe of a window within it.
 pub const PROBE_LIFE_US: u64 = 500_000;

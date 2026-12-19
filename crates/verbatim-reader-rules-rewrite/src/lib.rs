@@ -1,7 +1,7 @@
 //! What the rewrite's readers share: the calls they make
 //! ([`platform::Platform`]), the step executor over them, the workers that
 //! run it, and the rules of their messages to Core
-//! (ADR 0007, "The rewrite").
+//! (ADR 0007, "The rewrite", "The processes").
 //!
 //! Tier: logic. It runs on the listener's and the outposts' threads in their processes and in the replay, and has no thread of its own; the workers that make calls are started by `verbatim-live`. Start reading at `reader.rs`, then the `platform` and `execute` modules.
 //!

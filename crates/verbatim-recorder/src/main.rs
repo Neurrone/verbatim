@@ -30,7 +30,7 @@ use verbatim_recording::recorder;
 
 fn main() -> ExitCode {
     // A panic on any thread ends the process: a frame thread that died
-    // would leave `video_running` set with no video (section 7.3).
+    // would leave `video_running` set with no video.
     std::panic::set_hook(Box::new(|info| {
         log::write_panic_line(info);
         std::process::abort();

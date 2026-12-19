@@ -310,7 +310,7 @@ impl Log {
 
     /// Stops recording for `why`, writing the `stopped` line. Stopped is
     /// never left.
-    /// Stores `bytes` (section 6.6), with no lock held but the brief one
+    /// Stores `bytes`, with no lock held but the brief one
     /// that reads whether the log still records: [`BlobRef::Off`] once it
     /// stopped, or when the store fails, which stops it.
     pub(super) fn store(&self, bytes: &[u8]) -> BlobRef {

@@ -125,7 +125,7 @@ pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
 /// The outposts make it on their own application's windows
 /// and the focus listener on the windows of the focuses it reads. The
 /// window is asked once and its answer is the answer, as NVDA asks
-/// (`docs/parity/backends.md`); a window too busy to answer in time is a
+/// (`docs/parity/backends.md`, "The UIA provider probe"); a window too busy to answer in time is a
 /// "no" for this call, which the arbitrator does not keep.
 /// `UiaHasServerSideProvider`, which NVDA calls, sends two `WM_GETOBJECT`s, first with a
 /// nonzero wParam and then with wParam 0, and then connects (experiment
@@ -163,8 +163,7 @@ pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
     verdict
 }
 
-/// [`raw_probe`]'s message, raw, deciding nothing:
-/// one call,
+/// [`raw_probe`]'s message, raw, deciding nothing: one call,
 /// what `SendMessageTimeoutW` gave. Its caller counts it.
 #[must_use]
 pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {

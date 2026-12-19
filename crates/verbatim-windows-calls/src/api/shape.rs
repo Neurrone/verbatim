@@ -32,7 +32,7 @@ pub trait Shape {
     fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId));
 
     /// Adds the blobs it names to `out`: the loader's enumerator, which
-    /// finds each store file a line needs (section 6.6).
+    /// finds each store file a line needs.
     fn blobs(at: &Self::At<Ids>, out: &mut Vec<Hash>);
 
     /// Its form in a replay, each blob given its bytes by `blob`; none when
@@ -464,7 +464,7 @@ impl Shape for Reach {
     }
 }
 
-/// A blob (section 6.6): its bytes in a live API, the bytes with what the
+/// A blob: its bytes in a live API, the bytes with what the
 /// recorder made of them in a recorded one, its hash in a line, and the
 /// bytes the store gave back in a replay. It is an answer's shape only: no
 /// call sends a blob out today.

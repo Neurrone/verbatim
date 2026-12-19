@@ -1,5 +1,4 @@
-//! The answering side of a request within one process:
-//! a
+//! The answering side of a request within one process: a
 //! [`Responder`] answers its asker once, and a responder dropped unanswered
 //! answers "gone", so no path that loses a request leaves its asker
 //! waiting. Across processes a killed child runs no `Drop`, so there the

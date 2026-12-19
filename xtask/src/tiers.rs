@@ -671,7 +671,7 @@ const TEST_FEATURES: &[&str] = &["sim", "fixtures"];
 
 /// Each product crate of `metadata` that turns a test feature on for the
 /// product, by a dependency or by default
-/// (ADR 0007, "The rewrite").
+/// (ADR 0007, "The rewrite", "Verification").
 fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<String> {
     let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
     let test = |value: &Value| {

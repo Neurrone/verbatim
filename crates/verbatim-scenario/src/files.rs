@@ -1,5 +1,4 @@
-//! The walk that finds every scenario, and the checks on the files beside
-//! it, which
+//! The walk that finds every scenario, and the checks on the files beside it, which
 //! `cargo xtask ci` runs on every host.
 
 use std::collections::BTreeMap;

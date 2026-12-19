@@ -1,6 +1,6 @@
 //! An event as Core's jobs see it: a tell parsed once, as it becomes an
 //! entry, so that its element is a value only the reads of `Cx` take
-//! (ADR 0007, "The rewrite").
+//! (ADR 0007, "The rewrite", "How Core asks the readers").
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};

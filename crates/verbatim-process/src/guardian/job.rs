@@ -1,6 +1,5 @@
 //! The generation job, Core's start inside it, and the process handles the
-//! guardian and a launch hold (ADR 0010, "The guardian"
-//! and 7).
+//! guardian and a launch hold (ADR 0010, "The guardian").
 //!
 //! Every exit is learnt from a process handle, never from a job's
 //! messages, whose delivery Windows does not guarantee; the job is read

@@ -36,8 +36,7 @@ pub struct Uia {
 /// lookup, the first call on an element, a new connection, and the
 /// window-message wait inside a search, and which UIA's own focus tracking
 /// waits on twice for a hung window named in a focus `WinEvent`. Two
-/// seconds, UIA's own default and NVDA's:
-/// a hung
+/// seconds, UIA's own default and NVDA's: a hung
 /// window named in a focus `WinEvent` holds every UIA event of the
 /// listener for twice it. Like [`UIA_TRANSACTION_TIMEOUT`] it is a setting
 /// of the process, not of a client, so it is set once per process, by

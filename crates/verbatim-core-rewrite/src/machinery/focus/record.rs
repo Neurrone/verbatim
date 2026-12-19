@@ -1,7 +1,6 @@
 //! The focus's record: the committed focus's lifecycle and its generation, and
 //! the named transitions that write them. It holds no job. It is the focus's
-//! record module for kept facts:
-//! only it
+//! record module for kept facts: only it
 //! makes a [`Seal`], so only it stamps, opens and judges an [`AsOf<Focus, T>`].
 //! The focus job, its walk and its commit's other steps are the focus module's.
 

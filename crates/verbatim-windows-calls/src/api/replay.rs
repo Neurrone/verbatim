@@ -13,7 +13,7 @@ use crate::json::Json;
 use crate::object::ObjectId;
 
 /// Where a replayed call finds its recorded answer: the recording's lines
-/// of the turn being replayed (section 5.1).
+/// of the turn being replayed.
 pub trait Source {
     /// The recorded answer to `call`, made now; none for a miss, which the
     /// source lists.

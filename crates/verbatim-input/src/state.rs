@@ -9,10 +9,9 @@
 //! of Verbatim's keyboard behaviour be exercised by ordinary unit tests with
 //! scripted key streams and scripted time.
 //!
-//! `docs/parity/input.md` is the behavioural record: which of
-//! these rules exist for parity with other screen readers, and which
-//! behaviours Verbatim has decided not to have. [`DecisionMachine`] carries
-//! the summary of both.
+//! [`DecisionMachine`] lists which of these rules exist for parity with
+//! other screen readers, and which behaviours Verbatim has decided not to
+//! have.
 
 mod decision;
 
@@ -253,9 +252,6 @@ impl LoneModifier {
 ///   press that started the hold: auto-repeat is not a multi-press, a
 ///   deliberate difference from NVDA, which counts it. A key other than a
 ///   modifier that completes no bound gesture ends the streak, as in NVDA.
-///
-/// `docs/parity/input.md` records which of these match other
-/// screen readers and how far that has been verified.
 ///
 /// # Behaviours Verbatim deliberately does not have
 ///
@@ -530,8 +526,8 @@ impl DecisionMachine {
         self.last_place
     }
 
-    /// What a key-down does to speech, as NVDA decides it:
-    /// the
+    /// What a key-down does to speech, as NVDA decides it
+    /// (`keyboardHandler.py` 719 to 738): the
     /// volume keys and a key Windows does not know leave speech alone; with
     /// speech interrupt for typed characters off, so do a typed character
     /// and Shift; with speech interrupt for Enter off, so does Enter; Shift
@@ -701,7 +697,7 @@ impl DecisionMachine {
 
     /// The repeat count this emission carries, advancing the multi-press
     /// streak: an auto-repeat of a held key counts as a press, measured
-    /// from the previous one, as NVDA counts it.
+    /// from the previous one, as NVDA counts it (`scriptHandler.py` 286 to 290).
     fn count_press(&mut self, gesture: &GestureId, now: u64) -> u8 {
         self.repeat_count = match &self.last_gesture {
             Some((last, at))

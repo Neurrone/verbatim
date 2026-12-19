@@ -169,7 +169,7 @@ impl Call {
     }
 
     /// The blobs `answer`, its recorded answer, names: the loader's
-    /// enumerator (section 6.6). A registration's answer names none.
+    /// enumerator. A registration's answer names none.
     ///
     /// # Errors
     ///

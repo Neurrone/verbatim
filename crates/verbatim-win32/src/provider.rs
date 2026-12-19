@@ -1,5 +1,4 @@
-//! The process that serves a window's UI Automation, read with local calls
-//! only: its
+//! The process that serves a window's UI Automation, read with local calls only: its
 //! owner by `GetWindowThreadProcessId`, except a console window, whose owner
 //! by that call is the console's client and whose provider is its console
 //! host. Also where a window's process ends: its parent window, or a

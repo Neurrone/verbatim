@@ -1,11 +1,10 @@
 //! Core's shell's platform-neutral half: its loop ([`serve`]), which the live
 //! shell and the replay both run, and what Core's thread reads of Windows'
 //! windows for the reducer, inline, at the moment the reducer asks
-//! (ADR 0007, "The rewrite"): whether a request's
+//! (ADR 0007, "The rewrite", "How a feature's control flow is written"): whether a request's
 //! window is hung, before it is sent, what is in use, at a check, and the facts
-//! acceptance judges a window by,
-//! and the
-//! window NVDA's `objectWithFocus` starts from (section 6.9). Every read is a
+//! acceptance judges a window by, and the
+//! window NVDA's `objectWithFocus` starts from. Every read is a
 //! local call that sends no application a message, so a hung application cannot
 //! hold Core's thread. A ghost window, which Windows shows in place of a hung
 //! one and which belongs to another process, is judged as the hung window it

@@ -1,6 +1,6 @@
 //! The peers Core asks: the reducer's link to each, with the requests out to
 //! it, and Core's own view of which are served
-//! (ADR 0007, "The rewrite").
+//! (ADR 0007, "The rewrite", "Where state lives").
 
 mod open;
 mod out;

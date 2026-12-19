@@ -1,5 +1,5 @@
 //! The rewrite's outpost: the reader of one application, as one reducer
-//! (ADR 0007, "The rewrite"). It answers Core's
+//! (ADR 0007, "The rewrite", "Where state lives"). It answers Core's
 //! batches in the order they arrive, and follows the objects Core names.
 //!
 //! Tier: logic. The rewrite's outpost, one application's reader as one reducer, whose parts are `verbatim-reader-rules-rewrite`'s. It runs as `Outpost::step` in the outpost process's reducer thread, beside one reading worker; the process's registration thread registers a follow (`OutpostAsks::Register`), so a registration never holds up a read. Start reading at `Outpost::step` and `root::OutpostRoot`, the outpost as the shell's neutral half steps it, live and in the replay alike.

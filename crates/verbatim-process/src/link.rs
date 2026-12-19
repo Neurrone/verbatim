@@ -1,5 +1,5 @@
 //! The rewrite's transport between Core and its readers
-//! (ADR 0007, "The rewrite"): one completion port per
+//! (ADR 0007, "The rewrite", "How Core asks the readers"): one completion port per
 //! thread with an inbox ([`RootPort`]), a pipe's writing end owned by one
 //! thread ([`PipeWriter`]), the codec of the peer messages ([`encode`],
 //! [`decode`]), and the set of message pipes Core's I/O thread reads

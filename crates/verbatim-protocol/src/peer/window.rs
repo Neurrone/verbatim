@@ -1,5 +1,5 @@
-//! The window a tell is judged by, with the facts the acceptance test reads,
-//! each miss a variant of
+//! The window a tell is judged by, with the facts the acceptance test reads
+//! (`eventHandler.py` 481 to 599), each miss a variant of
 //! its own: Windows' null handle and an empty class are parsed once, at the
 //! reader, into `None`.
 

@@ -1,5 +1,4 @@
-//! The names a recording gives its processes, threads, objects and pipes,
-//! each parsed
+//! The names a recording gives its processes, threads, objects and pipes, each parsed
 //! once from its text into a type that holds only a valid name.
 
 use std::fmt;
@@ -36,7 +35,7 @@ impl ReaderRole {
     }
 }
 
-/// One process's log in one recording (section 6.1), named so that no two
+/// One process's log in one recording, named so that no two
 /// logs of a folder share a name: the guardian, one per folder; Core, one
 /// per generation, which the guardian numbers; and a reader, which Core's
 /// reducer numbers once per launch by its peer generation, since Windows
@@ -142,7 +141,7 @@ pub enum Dir {
 }
 
 /// One direction of the pipe between Core's process and a child, named
-/// alike by both ends: the child's log and the direction (section 3.12).
+/// alike by both ends: the child's log and the direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PipeId {
     /// The child at the pipe's other end from Core.
@@ -152,7 +151,7 @@ pub struct PipeId {
 }
 
 /// A message's place on one direction of a pipe, counted from 1 by the
-/// thread that writes it and by the thread that reads it (section 3.10).
+/// thread that writes it and by the thread that reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PipePlace {
     /// The pipe's direction.
@@ -162,8 +161,7 @@ pub struct PipePlace {
 }
 
 /// The places of one direction of a pipe, counted from 1 by its one
-/// writer or its one reader as each message is written or read
-/// (section 3.10).
+/// writer or its one reader as each message is written or read.
 #[derive(Debug)]
 pub struct Places {
     pipe: PipeId,

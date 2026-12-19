@@ -306,8 +306,7 @@ pub enum NotificationProcessing {
 }
 
 /// A progress bar's percentage, 0 to 100, kept in hundredths of a percent
-/// and always in range: made only by parsing a bar's value at the boundary,
-/// so what
+/// and always in range: made only by parsing a bar's value at the boundary, so what
 /// receives one has nothing left to check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u16", into = "u16")]

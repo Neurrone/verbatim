@@ -1,6 +1,6 @@
 //! Commands: what a key press runs, found as the key arrives, in Core's
 //! thread, against the focus committed then (ADR 0003, "Keys and commands";
-//! ADR 0007, "The rewrite"). Each feature lists
+//! ADR 0007, "The rewrite", "How the source is organized"). Each feature lists
 //! its commands, and [`resolve`] walks NVDA's layers in NVDA's order
 //! (`scriptHandler.py` 161 to 211), checking the user's map at each layer
 //! before the layer's own bindings (53 to 81). A

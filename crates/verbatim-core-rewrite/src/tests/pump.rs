@@ -1,5 +1,5 @@
 //! The watch pump of the narrow ordering rule, and the executed focus
-//! (ADR 0007, "The rewrite"). A test has the probe's entry, last in each list, run its
+//! (ADR 0007, "The rewrite", "How Core asks the readers"). A test has the probe's entry, last in each list, run its
 //! script.
 
 use crate::Drain;
@@ -528,8 +528,7 @@ fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {
 /// A drawn focus whose ancestry meets the committed focus pumps that focus's
 /// watch at its turn, as the UI Automation focus job does: a pumped item that
 /// executes another focus has its ancestry read again, with no second pump, and
-/// the executed focus, NVDA's `executeEvent`, pumps nothing.
-/// The
+/// the executed focus, NVDA's `executeEvent`, pumps nothing. The
 /// watched focuses are UI Automation elements, since only an element's follow
 /// is sent and tells its items.
 #[test]

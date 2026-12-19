@@ -18,22 +18,22 @@ pub const STEP_LIMIT: Duration = Duration::from_secs(1);
 pub const BREAKER_WINDOW: Duration = Duration::from_secs(120);
 
 /// Core not `started` within this of its creation is a hung start, until
-/// the longest start is measured (section 6).
+/// the longest start is measured.
 pub const STARTUP_LIMIT: Duration = Duration::from_secs(14);
 
 /// Core not exited within this of `exiting`, or of a stop the guardian
-/// set, is hung (section 6).
+/// set, is hung.
 pub const EXITING_LIMIT: Duration = Duration::from_secs(15);
 
 /// How long a Core that asked for a crash snapshot has to exit once it is
-/// taken, before the guardian ends it (section 9).
+/// taken, before the guardian ends it.
 pub const CRASH_EXIT_BOUND: Duration = Duration::from_secs(2);
 
-/// A launch's request: from its connection to its close (section 3.2).
+/// A launch's request: from its connection to its close.
 pub const CONNECTION_DEADLINE: Duration = Duration::from_secs(1);
 
 /// The most processes of a dead generation in the guardian's wait at once,
-/// leaving the rest of its 63 handles for its own (section 5).
+/// leaving the rest of its 63 handles for its own.
 pub const MOST_WATCHED: usize = 56;
 
 /// What the guardian does at a generation's end if no launch is taking
@@ -46,7 +46,7 @@ pub enum Then {
     Exit,
 }
 
-/// The session mark: whether the session may be ending (section 3.5).
+/// The session mark: whether the session may be ending.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Session {
     /// It is not ending.
@@ -55,7 +55,7 @@ pub enum Session {
     MayEnd,
 }
 
-/// Whether the next Core starts with its extensions (section 8).
+/// Whether the next Core starts with its extensions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extensions {
     /// As usual.
@@ -122,7 +122,7 @@ pub enum Confirm {
 }
 
 /// The watch of `reducer_busy`, moved by one periodic read a step limit
-/// apart (section 6).
+/// apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StampWatch {
     /// Core's thread was waiting at the last read.
@@ -180,7 +180,7 @@ impl StampWatch {
 }
 
 /// Whether the step-limit judgement is on for this Core: only with
-/// `--judge-steps` (section 6).
+/// `--judge-steps`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Judging {
     /// Off: no reads and no reading timer.
@@ -248,7 +248,7 @@ pub enum Asked {
     Stop(Then),
 }
 
-/// What Core's exit leads to (section 8): a stop's `then` whatever the
+/// What Core's exit leads to: a stop's `then` whatever the
 /// code; a quit or a failed start exits; any other exit is counted in the
 /// breaker while the session is going, and restarts uncounted while it may
 /// be ending.
@@ -280,7 +280,7 @@ pub enum After {
     AwaitSession,
 }
 
-/// The one rule at a generation's end (section 3.3): a launch taking over
+/// The one rule at a generation's end: a launch taking over
 /// makes the guardian exit; else `then` decides, a restart held while the
 /// session may be ending.
 #[must_use]
@@ -419,7 +419,7 @@ pub enum Remaining<P> {
     Unlisted,
 }
 
-/// The wait for a dead Core's generation (section 7), moving only forward.
+/// The wait for a dead Core's generation, moving only forward.
 #[derive(Debug)]
 pub enum GenerationWait<P> {
     /// The guardian ended Core at a hang, and waits for its exit.

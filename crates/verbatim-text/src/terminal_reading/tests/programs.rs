@@ -307,7 +307,7 @@ fn a_typed_lines_wrap_shown_over_two_reads_says_nothing_for_the_empty_row() {
 #[test]
 fn a_row_added_between_a_reads_text_and_its_caret_puts_the_caret_one_row_short() {
     // The limit "a read's text and its caret's count of rows to the
-    // document's end are two calls" (terminal-model.md, "Limits"): a program
+    // document's end are two calls": a program
     // writes a line break between them, so the caret's rows are counted from
     // a document end one row lower than the text's. The caret lands on
     // "status: done", one row short of "footer gone", and that older row is

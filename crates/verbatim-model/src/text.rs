@@ -249,7 +249,7 @@ pub struct Compared {
 /// test `effect`: the caret having left where it was, the characters
 /// beside it changing, the selection changing, and where the test counts
 /// them, the unit at the caret changing (Delete) and the caret's line
-/// changing (a key that deletes) (`docs/parity/text.md`).
+/// changing (a key that deletes) (`docs/parity/text.md`, "What counts as a caret key's evidence").
 #[must_use]
 pub fn had_effect(compared: Compared, effect: crate::steps::EffectTest) -> bool {
     compared.caret_moved

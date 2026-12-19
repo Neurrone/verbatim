@@ -1,5 +1,4 @@
-//! Sealing: every
-//! log of a recording merged into one JSON Lines file with one header.
+//! Sealing: every log of a recording merged into one JSON Lines file with one header.
 //!
 //! Lines of different processes are ordered by one rule: the pipes' edges
 //! first, then the shared clock, then the process. A message's `send` line
@@ -11,7 +10,7 @@
 //! its log did.
 //!
 //! `verbatim-recording-db`'s `seal_folder` writes a folder's database in
-//! this order, as each line's merged place (section 6.5).
+//! this order, as each line's merged place.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

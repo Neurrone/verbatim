@@ -10,7 +10,7 @@
 //! `{"hd":{...}}`, which carries no envelope. Lines are numbered in
 //! their process's log from 1, the header unnumbered; every line, written
 //! or lost, takes the next number, and a `gap` line's lost lines took the
-//! numbers before its own (section 8.2).
+//! numbers before its own.
 //!
 //! Every kind is decoded straight from the text, never through a buffered
 //! value such as `serde_json::Value`, since a buffered string refuses the
@@ -35,7 +35,7 @@ use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
-/// kind changes it and ships a one-way converter (section 6.4).
+/// kind changes it and ships a one-way converter.
 pub const VERSION: u32 = 4;
 
 /// The header: what made the recording, and the clock its times are on.
@@ -57,7 +57,7 @@ pub struct Header {
     pub offset: u64,
     /// Where the video starts: in a sealed recording of the `video` level,
     /// the shared clock's reading at its first frame, so that a line at
-    /// time t is at t minus it in the video (section 7.5).
+    /// time t is at t minus it in the video.
     pub video: VideoStart,
 }
 
@@ -106,7 +106,7 @@ pub struct HeaderLine {
 }
 
 /// Who wrote a line: a thread of its process, or the recording process's
-/// finalizing of the log after the process ended (section 7.3).
+/// finalizing of the log after the process ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
     /// The process's thread.
@@ -150,7 +150,7 @@ pub enum Kind {
     /// A clock read a reducer is given.
     Clock(Clock),
     /// A step of a reducer's own timer, written by the stepping thread
-    /// before it steps (section 3.5).
+    /// before it steps.
     Due(Due),
     /// A panic.
     Panic(Panic),
@@ -163,10 +163,10 @@ pub enum Kind {
     /// The process's exit code, written by finalizing.
     End(End),
     /// A key the keyboard hook received, with its decision and what the
-    /// decision read (section 3.4).
+    /// decision read.
     Key(KeyRecord),
     /// An utterance's start, mark, end or cut, as the speech side reports
-    /// it (section 3.6).
+    /// it.
     Speech(Recorded),
     /// The synthesizer link: a command as written, or an answer as read.
     Synth(Synth),
@@ -174,7 +174,7 @@ pub enum Kind {
     Device(Recorded),
     /// An audio pass that wrote frames or found an underrun.
     Pass(Pass),
-    /// The guardian's: a Core generation's start or end (section 6.2).
+    /// The guardian's: a Core generation's start or end.
     Generation(GenerationLine),
     /// The guardian's: the exit code of a process it learnt of.
     Exit(ExitLine),
@@ -190,7 +190,7 @@ pub enum Kind {
     /// abandoned, written in place of the call.
     Refused(Refused),
     /// A reader's write to Core that failed, written by its main thread
-    /// where it learnt of the failure (section 3.3).
+    /// where it learnt of the failure.
     Unwritten(Unwritten),
 }
 
@@ -344,7 +344,7 @@ pub struct ProcessStart<C = verbatim_windows_calls::blob::Hash> {
     /// Its creation time, raw, as `GetProcessTimes` gives it of the
     /// process itself: with the process id in the log's name, what the
     /// recording process checks to know the process has ended, since
-    /// Windows reuses a process id (section 7.3).
+    /// Windows reuses a process id.
     pub created: u64,
     /// What it read of its surroundings at its start.
     pub start: verbatim_windows_calls::start::Start<C>,
@@ -419,7 +419,7 @@ pub struct Release {
 #[serde(rename_all = "snake_case")]
 pub enum Sent {
     /// An item handed to another thread of the process; its line number is
-    /// its stamp (section 3.3).
+    /// its stamp.
     Hand(Json),
     /// A message to be written on a pipe, named by its place; the receiver
     /// writes its content.
@@ -453,7 +453,7 @@ pub enum Take {
     /// An item stamped by a recorder that did not record, with its
     /// content, so that none is taken unrecorded: it can come only from a
     /// hand-off made before its process started recording, which the
-    /// order of a process's start rules out (section 3.10).
+    /// order of a process's start rules out.
     Off {
         /// The item.
         item: Json,
@@ -546,8 +546,8 @@ pub enum StopWhy {
 pub enum Cut {
     /// It ended mid-line: the bytes of the torn line, cut off.
     Torn(NonZeroU64),
-    /// A line named a blob whose store file is missing or not whole
-    /// (section 6.6): that line and every one after it, cut off.
+    /// A line named a blob whose store file is missing or not whole:
+    /// that line and every one after it, cut off.
     Unstored(verbatim_windows_calls::blob::Hash),
 }
 
@@ -561,7 +561,7 @@ pub struct End {
 
 /// A process's exit code as finalizing learnt it: from the guardian's log
 /// or Core's, from the guardian's handle, or not at all where neither log
-/// holds it (section 7.3).
+/// holds it.
 /// Written as the number, or as `"unknown"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -612,7 +612,7 @@ impl Visitor<'_> for ExitVisitor {
     }
 }
 
-/// A key the keyboard hook received (section 3.4): its raw
+/// A key the keyboard hook received: its raw
 /// `KBDLLHOOKSTRUCT`, the key number it minted, its decision and the
 /// shared facts the decision read, written by Core's shell as it drains
 /// the hook's own ring.
@@ -666,7 +666,7 @@ impl Recorded {
     }
 }
 
-/// The synthesizer link, recorded by Core's speech side (section 3.6).
+/// The synthesizer link, recorded by Core's speech side.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Synth {
@@ -677,7 +677,7 @@ pub enum Synth {
     Answer(Json),
 }
 
-/// An audio pass that wrote frames or found an underrun (section 3.6).
+/// An audio pass that wrote frames or found an underrun.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pass {

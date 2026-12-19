@@ -1014,7 +1014,7 @@ uia_shape! {
     /// selected (`verbatim_uia::map::value_from_selection`): its name,
     /// the combo box's new value, and whether it has the keyboard focus,
     /// as NVDA reads both live when it handles the item's selection
-    /// (`docs/parity/changes-and-selection.md`).
+    /// (`docs/parity/changes-and-selection.md`, "Two quick arrows on a collapsed combo box").
     pub struct SelectedItem {
         gates: none;
         groups {}

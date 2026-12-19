@@ -794,7 +794,7 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
     let mut new = Guardian::start(&names, &[], None);
     old.expect("passed its deadline");
     // A client's handle keeps the instance past its holder's end
-    // (section 3.3's limitation), so this one closes before the old
+    // (a limit ADR 0010, "The guardian", accepts), so this one closes before the old
     // guardian exits.
     drop(held);
     old.expect("a launch replaces Verbatim");

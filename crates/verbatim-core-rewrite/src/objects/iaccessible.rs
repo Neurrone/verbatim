@@ -139,7 +139,7 @@ pub(super) fn generic_client(presented: &mut Presented) {
 /// not (753 to 754, 2300 to 2306); `None` where neither decides. Verbatim's
 /// role map merges MSAA's client and pane into the pane role, so an MSAA
 /// pane at the client's place is taken for the client
-/// (`docs/parity/focus-context.md`).
+/// (`docs/parity/focus-announcement.md`, "Entered containers").
 pub(crate) fn presentable(role: Option<Role>, at: EventIds, system_menu: bool) -> Option<bool> {
     let client = role == Some(Role::Pane) && at.object == objid::CLIENT && at.child == 0;
     if client && system_menu {

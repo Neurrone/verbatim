@@ -1,5 +1,5 @@
 //! The [`Ticket`] a record holds for a result that is to come
-//! (ADR 0007, "The rewrite"), and the timers.
+//! (ADR 0007, "The rewrite", "How a feature's control flow is written"), and the timers.
 //! Dropping a ticket ends what it stands for.
 
 use std::collections::BTreeMap;

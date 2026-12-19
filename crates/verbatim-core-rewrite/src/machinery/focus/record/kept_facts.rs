@@ -1,5 +1,4 @@
-//! The kinds of kept focus,
-//! and
+//! The kinds of kept focus, and
 //! what judges each.
 
 use verbatim_protocol::peer::batch::{Known, Subject};

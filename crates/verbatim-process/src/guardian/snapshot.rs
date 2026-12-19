@@ -234,7 +234,7 @@ mod tests {
 
     /// A process in a generation job, started as the guardian starts Core
     /// and so held with the rights its creation gave, is snapshotted, and
-    /// its dump written from the snapshot (ADR 0010, "The guardian": the page names neither the rights nor whether the target
+    /// its dump written from the snapshot (ADR 0010, "The guardian": the ADR names neither the rights nor whether the target
     /// is suspended, so this test reads both).
     #[test]
     fn a_process_in_its_job_is_snapshotted_and_dumped() {

@@ -248,7 +248,7 @@ fn a_fresh_read_of_an_ia2_object_chooses_no_classic_edit() {
 
 /// Each kind of evidence ends the wait alone: the caret's move, the
 /// selection's far end, and the characters beside the caret, which a line
-/// that changed elsewhere does not change (`docs/parity/text.md`).
+/// that changed elsewhere does not change (`docs/parity/text.md`, "What counts as a caret key's evidence").
 #[test]
 fn each_kind_of_evidence_ends_the_wait() {
     for (answer, ends) in [

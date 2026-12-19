@@ -9,7 +9,7 @@
 //! Output is plain text, one fact per line: no tables, no spinners, no
 //! ASCII art, so it reads well piped, redirected, or through a screen
 //! reader. These are developer-facing strings, not user-facing Verbatim
-//! output, so the workspace's no-hardcoded-strings rule (D10) does not
+//! output, so the workspace's no-hardcoded-strings rule does not
 //! apply to them.
 //!
 //! Tier: tool. It runs in its own process, on its main thread, as a client of `verbatim-control`'s `Client`; it is no child of Core and is in no job object. Its subcommands are those its argument parsing declares.
@@ -31,8 +31,7 @@
         clippy::unwrap_used
     )
 )]
-// Its Windows calls are made here until the shared safe wrappers take them,
-// which is
+// Its Windows calls are made here until the shared safe wrappers take them, which is
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 

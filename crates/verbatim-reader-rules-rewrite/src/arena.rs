@@ -1,6 +1,6 @@
 //! What a worker keeps: the objects it read, each by the id it gave it.
 //! Nothing else of a worker outlives its job, and only its own jobs release
-//! them (ADR 0007, "The rewrite").
+//! them (ADR 0007, "The rewrite", "The processes").
 
 use std::collections::BTreeMap;
 

@@ -115,7 +115,7 @@ fn an_unbound_key_between_presses_resets_the_streak_but_a_modifier_does_not() {
 /// Holding the gesture's own key down auto-repeats its key-down with
 /// no intervening key-up: each auto-repeat within the multi-press
 /// timeout of the one before counts as a further press, as NVDA counts
-/// it. Derived from
+/// it (`scriptHandler.py` 286 to 290). Derived from
 /// NVDA's pinned source, since injected key downs do not auto-repeat
 /// and no capture could be made (Dickson's ruling of 2026-11-20 for
 /// captures that cannot be made).

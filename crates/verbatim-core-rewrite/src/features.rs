@@ -1,5 +1,5 @@
 //! The one list of what features add to Core
-//! (ADR 0007, "The rewrite"). The probe,
+//! (ADR 0007, "The rewrite", "How the source is organized"). The probe,
 //! compiled only for the tests and the replay, is their stand-in for a
 //! feature beside the built ones.
 

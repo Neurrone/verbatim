@@ -8,7 +8,7 @@
 //! finalized, which it then leaves as it is but for any empty segment
 //! still there.
 //!
-//! It applies the loader's rule for a blob's store file too (section 6.6):
+//! It applies the loader's rule for a blob's store file too:
 //! a log whose line names a blob the store does not hold whole is cut
 //! before that line, with a `cut` line naming the blob. It deletes the part
 //! files the log's process left in the store, which a writer that died

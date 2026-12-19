@@ -1,5 +1,5 @@
 //! The messages between Core and its peers, the processes it asks
-//! (ADR 0007, "The rewrite"): one set for each pair
+//! (ADR 0007, "The rewrite", "How Core asks the readers"): one set for each pair
 //! and state, the steps a batch is
 //! made of, and the references to the objects they name.
 

@@ -296,8 +296,8 @@ fn invalid_line_info_finds_the_line_in_the_text() {
 
 /// A line the control names no start for (`EM_LINEINDEX`'s -1) is no
 /// unit, where NVDA reads the -1 unsigned (`watchdog.py` 429 to 443), a
-/// start past the text (`docs/parity/text.md`, "A classic edit's failed
-/// reads").
+/// start past the text (`docs/parity/text.md`, "A classic edit control's
+/// failed reads").
 #[test]
 fn a_line_with_no_start_is_no_unit() {
     let (mut platform, object) = bare();

@@ -1,5 +1,5 @@
 //! The rewrite's focus listener: what hears the events of every
-//! application, as one reducer (ADR 0007, "The rewrite"). It makes the calls NVDA's handlers make as each event is
+//! application, as one reducer (ADR 0007, "The rewrite", "Where state lives"). It makes the calls NVDA's handlers make as each event is
 //! delivered, on a worker of the event's application, and tells Core.
 //!
 //! Tier: logic. The rewrite's listener, which hears the events of every application, as one reducer whose parts are `verbatim-reader-rules-rewrite`'s. `Listener::step` runs in the listener process's reducer thread; its workers read and its registration thread registers. Start reading at `Listener::step` and `root::ListenerRoot`, the listener as the shell's neutral half steps it, live and in the replay alike.
@@ -132,7 +132,7 @@ fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
 pub struct Listener<E: Debug> {
     reader: Reader<E, FromListener>,
     /// The processes whose events and programs are never told, from the
-    /// launch line, the same for the whole run (change 5).
+    /// launch line, the same for the whole run.
     ignored: BTreeSet<Pid>,
     desktop: Desktop,
     /// The `Barrier`s, each answered once no work is left.

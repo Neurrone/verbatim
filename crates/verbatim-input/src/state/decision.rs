@@ -56,12 +56,12 @@ pub struct RaisedGesture {
     /// and show tray list (tray, then taskbar). An auto-repeat (holding the
     /// gesture's key down, which re-fires the gesture on every OS
     /// auto-repeat tick with no intervening key-up) counts as a further
-    /// press, as NVDA counts it. Any key other than a modifier that completes no bound
+    /// press, as NVDA counts it (`scriptHandler.py` 286 to 290). Any key other than a modifier that completes no bound
     /// gesture ends the streak, as in NVDA.
     pub repeat: u8,
 }
 
-/// What a key press does to speech.
+/// What a key press does to speech, as NVDA decides it (`keyboardHandler.py` 719 to 738).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeySpeechEffect {
     /// Cancel current and queued speech.
@@ -133,8 +133,7 @@ impl HoldPermit {
     /// front and lets keys be held there: a caret key is held in a text
     /// field or a terminal, and Enter only in a text field, and there not
     /// while an input method or a keyboard text service composes in that
-    /// window (`composes`, asked only then), where it may only be deferred.
-    /// A
+    /// window (`composes`, asked only then), where it may only be deferred. A
     /// focus with no text holds nothing. The hook applies this
     /// and the replay of recordings applies it too, so the two cannot
     /// differ.

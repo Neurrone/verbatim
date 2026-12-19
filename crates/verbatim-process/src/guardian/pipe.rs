@@ -137,7 +137,7 @@ impl Drop for Descriptor {
     }
 }
 
-/// What creating the instance pipe gave (ADR 0010, "The guardian", step 1).
+/// What creating the instance pipe gave (ADR 0010, "The guardian").
 #[derive(Debug)]
 pub enum Created {
     /// This process holds the instance: it is the guardian.
@@ -504,7 +504,7 @@ fn write_one(file: &OwnedHandle, operation: &mut Operation, within: Duration) ->
     }
 }
 
-/// What opening the instance pipe as a launch gave (section 3.3, step 2).
+/// What opening the instance pipe as a launch gave.
 #[derive(Debug)]
 pub enum Opened {
     /// Connected.

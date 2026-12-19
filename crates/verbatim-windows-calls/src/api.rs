@@ -100,7 +100,7 @@ pub trait Writes: Debug + Sync {
     /// Stores `bytes` once in the recording's blob store, on the calling
     /// thread, and gives what it made of them: [`BlobRef::Off`] when
     /// nothing is recorded or the store failed, which stops recording, so
-    /// that no line names a blob not stored (section 6.6).
+    /// that no line names a blob not stored.
     fn store(&self, bytes: &[u8], only: Only) -> BlobRef;
 }
 
@@ -145,7 +145,7 @@ pub trait Objects {
     /// wait can be written without its end.
     type Ending: Debug;
     /// A blob: a large value the recording keeps once, by its hash, in its
-    /// blob store (section 6.6), such as a file's bytes.
+    /// blob store, such as a file's bytes.
     type Blob: Debug;
     /// What a call that cannot be answered gives: nothing a live call can
     /// ([`std::convert::Infallible`]), and the replay's [`Missed`].
@@ -178,7 +178,7 @@ pub trait Live: Objects<Blob = Vec<u8>> {}
 impl<T: Objects<Blob = Vec<u8>>> Live for T {}
 
 /// A live object with its own recording id: each reference its own, so
-/// that a clone's release never ends another reference's id (section 3.2).
+/// that a clone's release never ends another reference's id.
 pub struct Held<T> {
     inner: T,
     id: ObjectRef,
@@ -224,8 +224,7 @@ impl<T> Drop for Held<T> {
     }
 }
 
-/// A held object is written in a hand-off's content as its recording id
-/// (section 3.3).
+/// A held object is written in a hand-off's content as its recording id.
 impl<T> Serialize for Held<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.id().serialize(serializer)

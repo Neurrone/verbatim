@@ -289,7 +289,7 @@ pub fn fallback_lines(file: &str, text: &str) -> Vec<String> {
 /// names, at the default level, prefixed with the file's name. A log holds
 /// no text a user typed, read or heard at that level
 /// (ADR 0011, "Logging and latency"), so a run whose logs
-/// hold one fails (section 3.6).
+/// hold one fails.
 #[must_use]
 pub fn content_lines(file: &str, text: &str, token: &str) -> Vec<String> {
     lines_where(file, text, |line| {

@@ -12,7 +12,7 @@ use crate::machinery::queue::{Entry, Running};
 use crate::machinery::started::StartedPlace;
 
 /// The gesture that opens Verbatim's menu, NVDA+N's place in Verbatim
-/// (`docs/parity/input.md` 9), written as gestures are normalized. The
+/// (`docs/parity/input.md`, "Spoken vocabulary and key layouts"), written as gestures are normalized. The
 /// hook's table takes it from here.
 pub const SHOW_GUI: &str = "kb:v+verbatim";
 

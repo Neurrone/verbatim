@@ -14,8 +14,7 @@ use super::{Cuts, Ending, LoadError};
 use crate::blob::Hash;
 use crate::line::{Kind, Line, Origin};
 
-/// The name of a recording's blob store, the folder beside its logs
-/// (section 6.6).
+/// The name of a recording's blob store, the folder beside its logs.
 pub const BLOBS: &str = "blobs";
 
 /// Where the loader reads a recording's blobs: its `blobs` folder, or a

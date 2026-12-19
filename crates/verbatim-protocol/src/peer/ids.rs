@@ -1,6 +1,6 @@
 //! The ids a reader gives its objects, who keeps each, and [`NamesIds`],
 //! which says what references a message holds
-//! (ADR 0007, "The rewrite").
+//! (ADR 0007, "The rewrite", "Where state lives").
 
 use serde::{Deserialize, Serialize};
 

@@ -20,7 +20,7 @@ pub(in crate::machinery) fn judge_event(
     requested: &Requested,
 ) -> Result<(), Decision> {
     // A UI Automation window's facts, as the listener read them: a walk
-    // with no answer gives no window (section 6.1's table).
+    // with no answer gives no window.
     let facts = match &tell.window {
         Ok(Some(facts)) => Some(facts.as_ref()),
         // The reader broke its own rule reading the window: nothing of it

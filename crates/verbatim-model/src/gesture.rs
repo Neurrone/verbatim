@@ -5,7 +5,7 @@
 //! others join later) and the parts name keys or actions joined by plus
 //! signs. Identifiers are normalized so binding lookups are order- and
 //! case-insensitive: the whole identifier is lowercased and the parts are
-//! sorted, exactly as NVDA normalizes them — so `kb:Verbatim+V` and `kb:v+verbatim` are
+//! sorted, exactly as NVDA normalizes them (`normalizeGestureIdentifier`, `inputCore.py` 976) — so `kb:Verbatim+V` and `kb:v+verbatim` are
 //! the same gesture.
 
 use std::fmt;

@@ -215,7 +215,7 @@ fn a_generations_end_exits_while_a_launch_takes_over() {
 
 #[test]
 fn a_crash_before_a_sign_out_awaits_the_session() {
-    // Section 3.5: a crash counted while going, then the query, then the
+    // A crash counted while going, then the query, then the
     // generation's end.
     let mut breaker = Breaker::default();
     let then = judge_exit(

@@ -1,6 +1,6 @@
 //! A control's behaviours: NVDA's overlay classes that define handlers,
 //! scripts or property overrides, as named values
-//! (ADR 0007, "The rewrite"). The general
+//! (ADR 0007, "The rewrite", "How the source is organized"). The general
 //! ones are here, as `NVDAObjects/behaviors.py` holds them; each API's
 //! overlays and its part of the choice are in its own module, as NVDA's
 //! `NVDAObjects/IAccessible/`, `UIA/` and `window/` hold theirs

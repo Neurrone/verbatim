@@ -32,7 +32,7 @@ pub struct RecorderLink {
     /// The guardian's own process, to be waited on.
     guardian: ProcessHandle,
     /// Set by the recording process once it holds its token, and its video
-    /// runs or failed (section 7.3); manual-reset, never consumed by a
+    /// runs or failed; manual-reset, never consumed by a
     /// read.
     pub ready: Signal,
     /// Set by the recording process while its video runs; manual-reset.

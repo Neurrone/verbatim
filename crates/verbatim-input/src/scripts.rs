@@ -1,7 +1,7 @@
 //! The script vocabulary and binding tables: M3's object navigation and
 //! review (NVDA's bindings for them, transcribed exactly), and M4's review, say-all, select-then-copy, and
-//! typing commands (`docs/parity/review.md`, with NVDA's desktop and
-//! laptop keys), plus the caret keys the hook
+//! typing commands (with NVDA's desktop and laptop keys, `docs/parity/input.md`,
+//! "Spoken vocabulary and key layouts"), plus the caret keys the hook
 //! observes on their way to the application ([`caret_bindings`],
 //! [`selection_bindings`]).
 //!

@@ -1,6 +1,6 @@
 //! The reducer: Core's one step, which takes an input at once, on the
 //! reducer's own records, and then runs the queue's jobs until each waits
-//! (ADR 0007, "The rewrite").
+//! (ADR 0007, "The rewrite", "How a feature's control flow is written").
 
 mod arrivals;
 mod calls;
@@ -156,7 +156,7 @@ pub enum Leaving {
     /// Asked to quit: by the menu's Exit, the control plane or the guardian.
     Quit,
     /// A new Verbatim replaces this one, which stops at once and plays
-    /// nothing (`docs/parity/system.md` 12).
+    /// nothing (`docs/parity/system.md`, "Replacing a running instance").
     Replaced,
 }
 

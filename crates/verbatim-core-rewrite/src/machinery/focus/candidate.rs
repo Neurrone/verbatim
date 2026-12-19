@@ -172,8 +172,8 @@ pub(super) async fn gain_drawn(mut cx: Cx, node: NodeRef) -> Result<(), GaveUp> 
 /// first that is, as `shouldAllowIAccessibleFocusEvent` walks its parents,
 /// by `parent` and not `container`
 /// (`NVDAObjects/IAccessible/__init__.py` 874 to 892). NVDA's walk has no
-/// limit; this one ends where a focus's ancestry does, since each walk up
-/// names its most.
+/// limit; this one ends where a focus's ancestry does, at the most nodes its
+/// request names, the focus ancestry's 99, NVDA's limit.
 async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
     let walk = Ancestors::<()> {
         start: Subject::from(node),

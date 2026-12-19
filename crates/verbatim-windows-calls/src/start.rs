@@ -4,7 +4,7 @@
 //! the live process and the replay parse alike; a reader's is what it
 //! parsed of its command line, which holds handles only it can take.
 //!
-//! A file's bytes in it are a blob (section 6.6), of the type `C`: the
+//! A file's bytes in it are a blob, of the type `C`: the
 //! bytes in the live process, their hash in the line, and the bytes the
 //! store gave back in a replay.
 

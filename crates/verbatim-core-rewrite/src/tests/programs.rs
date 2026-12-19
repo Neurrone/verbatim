@@ -38,7 +38,7 @@ fn records(rig: &mut Rig) -> Vec<String> {
 }
 
 /// A job's request about run 1 after it exited, and its id went to run 2,
-/// is asked of run 1's outpost, never of run 2's (sequence 18). The old code
+/// is asked of run 1's outpost, never of run 2's. The old code
 /// asked the outpost of the id, run 2's.
 #[test]
 fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
@@ -54,7 +54,7 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
 
 /// A listener restarts while run 1 exits and its id goes to run 2: the new
 /// listener tells of run 2 before or after its watch tells run 1's exit,
-/// and in either order Core holds run 2's record alone (sequence 16).
+/// and in either order Core holds run 2's record alone.
 #[test]
 fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new_one() {
     // What each pass logs, in order.
@@ -115,7 +115,7 @@ fn a_runs_exit_is_told_to_no_listener_whose_pipe_is_not_open() {
 }
 
 /// The first focus in a program the listener has not yet told of is named
-/// from its answer (sequence 17). The old code named it from the listener's
+/// from its answer. The old code named it from the listener's
 /// record, and so named none.
 #[test]
 fn the_first_focus_of_a_new_program_names_it_from_the_answer() {

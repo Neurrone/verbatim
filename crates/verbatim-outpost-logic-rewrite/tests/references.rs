@@ -1,5 +1,5 @@
 //! What ends each object an outpost keeps, and how each is numbered
-//! (ADR 0007, "The rewrite"): the
+//! (ADR 0007, "The rewrite", "Where state lives"): the
 //! test is its Core and its workers.
 
 // Test code may panic, index, cast and compute freely.

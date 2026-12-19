@@ -1,5 +1,5 @@
 //! The world-change check: what the running job read, and
-//! whether it has changed since (ADR 0007, "The rewrite", rule 4).
+//! whether it has changed since (ADR 0007, "The rewrite", "How a feature's control flow is written").
 
 use std::any::TypeId;
 use std::fmt::Debug;

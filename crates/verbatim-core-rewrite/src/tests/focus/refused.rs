@@ -193,8 +193,7 @@ pub(in crate::tests) fn reads_no_ancestry(rig: &mut Rig, failed: StepOutcome) ->
     rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
 }
 
-/// A walk that read no ancestry is resolved by its failure:
-/// the
+/// A walk that read no ancestry is resolved by its failure: the
 /// parent read with nothing found commits the focus with no ancestors, as
 /// NVDA's chain goes on to the desktop; a due passed ends the job with nothing
 /// committed; a broken rule ends it logged.
@@ -241,7 +240,7 @@ fn a_walk_that_read_no_ancestry_commits_by_its_failure() {
 
 /// A slider whose value is not a finite number, which its reader answers as
 /// failed, is said without its value, where NVDA's `round` raises and NVDA
-/// says nothing of it (`docs/parity/focus-announcement.md`).
+/// says nothing of it (`docs/parity/focus-announcement.md`, "A value that is not a finite number").
 #[test]
 fn a_focused_slider_whose_value_failed_is_said_without_it() {
     let mut rig = Rig::listening_with(&[APP]);

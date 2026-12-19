@@ -13,8 +13,7 @@ use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 
 use verbatim_model::{OutpostId, Pid};
 
-/// `argument` quoted by Windows' command-line rules, the inverse of
-/// `CommandLineToArgvW`: one
+/// `argument` quoted by Windows' command-line rules, the inverse of `CommandLineToArgvW`: one
 /// that is empty or holds a space, a tab, a newline or a quote is enclosed
 /// in quotes; a quote inside it is preceded by a backslash; backslashes
 /// before a quote, or before the closing quote, are doubled. Any other is

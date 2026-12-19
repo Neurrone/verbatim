@@ -1,6 +1,6 @@
 //! The tells: the events a reader heard, one type per source and kind,
 //! as items of the follow
-//! they were heard under (ADR 0007, "The rewrite"). Each
+//! they were heard under (ADR 0007, "The rewrite", "How Core asks the readers"). Each
 //! kind's payload is in its variant, so a kind cannot come with another's
 //! payload, and the kind of each tell is the generated [`EventKind`], which
 //! is never sent. A tell that holds references is declared again as Core

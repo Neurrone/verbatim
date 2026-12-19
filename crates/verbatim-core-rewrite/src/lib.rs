@@ -1,4 +1,4 @@
-//! The rewrite's Core (ADR 0007, "The rewrite"): one queue of jobs, run one at a time, and the records
+//! The rewrite's Core (ADR 0007, "The rewrite", "How a feature's control flow is written"): one queue of jobs, run one at a time, and the records
 //! they write. It replaces `verbatim-core`.
 //!
 //! A job is an async function. It waits only through [`Cx::ask`],
@@ -91,8 +91,7 @@
 //! }
 //! ```
 //!
-//! A fact a job keeps across a wait is kept as of its owner's generation,
-//! and
+//! A fact a job keeps across a wait is kept as of its owner's generation, and
 //! judged after the wait only by its owner, as a read of the job's:
 //!
 //! ```

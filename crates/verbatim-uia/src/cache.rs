@@ -1,6 +1,5 @@
 //! Building a cache request from a list of properties, for the shape
-//! module's requests ([`crate::Request`]) and a registration's parts.
-//! The lists
+//! module's requests ([`crate::Request`]) and a registration's parts. The lists
 //! themselves come from the shapes, so a
 //! request and the read of the elements it fills cannot disagree.
 

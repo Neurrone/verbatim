@@ -1,5 +1,4 @@
-//! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window:
-//! each one
+//! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window: each one
 //! call, answered raw.
 
 use serde::{Deserialize, Serialize};

@@ -50,7 +50,7 @@ pub struct Options {
 /// recording's `stopped` line and the log's last lines are written, and the
 /// process ends; kill-on-close ends the generation. The log's end waits at
 /// most 1.1 seconds of the 5 that Windows gives this message, and gives up
-/// saying nothing (section 3.5).
+/// saying nothing.
 fn session_ended() -> ! {
     log::info!(Category::Processes, "the session is ending; Verbatim exits");
     clear_flag();
@@ -86,7 +86,7 @@ struct Process {
     handle: ProcessHandle,
 }
 
-/// The guardian's phase (section 8).
+/// The guardian's phase.
 #[derive(Debug)]
 enum Phase {
     /// Before Core's first generation, the recording process is waited
@@ -129,7 +129,7 @@ impl Phase {
     }
 }
 
-/// The instance pipe's state (section 3.2).
+/// The instance pipe's state.
 #[derive(Debug)]
 enum Instance {
     /// A connect is pending.

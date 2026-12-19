@@ -1,6 +1,6 @@
 //! A batch as it travels: steps from the one shared list, and each step's
 //! outcome
-//! (ADR 0007, "The rewrite"). Core writes one
+//! (ADR 0007, "The rewrite", "How Core asks the readers"). Core writes one
 //! through a [`Plan`](super::plan::Plan) of typed steps.
 //!
 //! Each step is declared once, with its answer, so a batch and the parse of
@@ -57,8 +57,8 @@ pub enum Redirect {
     No,
     /// A focus event's: a list at child 0, or a client of a window whose
     /// class contains `SysListView32`, is taken as its focused child, when
-    /// that is an integer child above 0 other than the event's.
-    /// The object read is
+    /// that is an integer child above 0 other than the event's
+    /// (`IAccessibleHandler/__init__.py` 741 to 758). The object read is
     /// held by the event's window and object with that child.
     ListChild,
     /// NVDA's `objectWithFocus` in an MSAA window: the client object's

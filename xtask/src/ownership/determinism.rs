@@ -101,8 +101,7 @@ const LINT_FLAGS: [&str; 8] = [
 ];
 
 /// Runs the determinism rule over the `covered` crates, each in
-/// `crates/<name>`, from the workspace root `root`,
-/// returning the
+/// `crates/<name>`, from the workspace root `root`, returning the
 /// findings as the error.
 pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String> {
     let mut report = String::new();

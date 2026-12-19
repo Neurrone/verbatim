@@ -148,8 +148,7 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 
 /// The speech every scenario starts with: Verbatim's start sound, heard in
 /// full, then, for a recorded run on the rewrite, the recording's
-/// announcement of its level, heard in full before the focus, as ruled,
-/// which
+/// announcement of its level, heard in full before the focus, as ruled, which
 /// NVDA has none of (NVDA's `core.py` 739). The announcement of the
 /// desktop, which has the focus once every window is minimized
 /// (`ScenarioRun::launch`), follows; no scenario asserts it

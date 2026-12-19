@@ -39,7 +39,7 @@ api! {
 }
 
 /// The clock: a read written as the `clock` line every read of the time
-/// writes (section 3.5), which the replay answers from the turn it replays
+/// writes, which the replay answers from the turn it replays
 /// and so never misses.
 pub trait ClockApi {
     /// The time, in microseconds on the run's clock.
@@ -102,7 +102,7 @@ api! {
     /// The files a process reads while it runs, beside those its start
     /// reads (`Start`): a file's bytes and a folder's list.
     pub trait FilesApi, calls FilesCall, kinds FilesKind, in Files, open {
-        /// Reads the file at `path`, whole: its bytes a blob (section 6.6).
+        /// Reads the file at `path`, whole: its bytes a blob.
         Read => fn read(path: P<Utf16>) -> Rd;
         /// Lists the folder at `folder`.
         List => fn list(folder: P<Utf16>) -> P<FolderRead>;

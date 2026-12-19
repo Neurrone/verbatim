@@ -11,14 +11,14 @@ use serde::{Deserialize, Serialize, Serializer};
 
 /// A process's own number for one of its threads, given in the order its
 /// threads first record, counted from 1; never Windows' thread id, which
-/// Windows reuses (section 3.1).
+/// Windows reuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ThreadNo(pub NonZeroU32);
 
 /// An object's recording id, `o<thread>.<n>`: given by the thread that
 /// received the object from a call, from its own counter, so no id is
-/// shared between threads (section 3.1).
+/// shared between threads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectId {
     /// The thread that received it.

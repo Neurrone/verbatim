@@ -2,7 +2,7 @@
 //! Core judges by it alone, as NVDA's watchdog does (`watchdog.py` 206 to
 //! 232): which windows are hung, whether the user has left what the running
 //! job waits for, and which calls are in the way of a newer one
-//! (ADR 0007, "The rewrite").
+//! (ADR 0007, "The rewrite", "How a feature's control flow is written").
 
 use verbatim_model::{HANDLING_DEADLINE, ThreadId, TraceId, WindowHandle};
 use verbatim_protocol::peer::NodeWindow;

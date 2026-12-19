@@ -34,7 +34,7 @@ pub const REPLACING: u8 = 3;
 
 /// The old guardian's longest path after it answers `Replacing`: the
 /// exiting limit, Core's termination bound, the clean wait and the
-/// generation's bound, plus a margin of 5 seconds (section 12).
+/// generation's bound, plus a margin of 5 seconds.
 pub const REPLACING_LIMIT: Duration = Duration::from_secs(45);
 
 /// What a launch came to.
@@ -343,7 +343,7 @@ fn take_instance(name: &str, own: &Path, mut met: Met) -> Result<Launch, Failure
         };
         match check(&client, opened_at, own) {
             // One replacing limit bounds both the answer and the holder's
-            // exit after it (section 3.3, step 5).
+            // exit after it.
             Holder::Verbatim(holder) => match ask(client, Instant::now()) {
                 (_, Answer::Declined) => return Err(Failure::Declined),
                 (left, Answer::Replacing) => match holder.wait_exit(left) {
