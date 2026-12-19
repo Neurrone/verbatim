@@ -112,7 +112,7 @@ fn record_passed(root: &Path, before: Result<String, String>) {
                 file.display()
             ),
             Err(error) => {
-                eprintln!("xtask ci: tree {after} could not be recorded as passed: {error}")
+                eprintln!("xtask ci: tree {after} could not be recorded as passed: {error}");
             }
         },
         (Ok(_), Ok(_)) => eprintln!(

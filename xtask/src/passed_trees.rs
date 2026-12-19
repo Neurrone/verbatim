@@ -86,7 +86,13 @@ fn with_tree(listed: &str, tree: &str) -> String {
 /// directory.
 pub(crate) fn record(root: &Path, tree: &str) -> Result<PathBuf, String> {
     let file = git_path(root, &["rev-parse", "--git-common-dir"])?.join(FILE);
-    let listed = std::fs::read_to_string(&file).unwrap_or_default();
+    // No file yet is the first pass; any other failure is reported, so a
+    // file that cannot be read is never overwritten as if empty.
+    let listed = match std::fs::read_to_string(&file) {
+        Ok(listed) => listed,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("{}: {error}", file.display())),
+    };
     std::fs::write(&file, with_tree(&listed, tree))
         .map_err(|error| format!("{}: {error}", file.display()))?;
     Ok(file)
