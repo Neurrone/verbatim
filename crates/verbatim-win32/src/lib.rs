@@ -25,8 +25,7 @@
 //!
 //! Tier: Windows-specific, with no thread of its own. Every query is local and none waits on an application, so it is safe on any thread, a hung application's windows included, and none is counted as a call. A query that may find no window, thread or process answers `None`; a `ThreadId` and a `Pid` are never 0.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -44,8 +43,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 pub mod calls;

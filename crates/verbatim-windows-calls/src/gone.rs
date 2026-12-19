@@ -1,5 +1,5 @@
 //! Which of Windows' failure codes say a call's subject has gone, by the
-//! API that answered (`books/dev/src/reference/adr/0005-calls-that-reach-another-application.md`, "A failed call says why"): Windows'
+//! API that answered (ADR 0005, "Calls that reach another application"): Windows'
 //! meaning of its codes, which the readers' rules read.
 
 /// `UIA_E_ELEMENTNOTAVAILABLE`.
@@ -42,7 +42,7 @@ pub fn uia_gone(code: i32) -> bool {
 
 /// Whether a failed MSAA call's `code` says the object's process or the
 /// object itself has gone. MSAA's `RPC_S_SERVER_UNAVAILABLE` is a failure
-/// and not gone (`books/dev/src/reference/adr/0005-calls-that-reach-another-application.md`, "A failed call says why").
+/// and not gone (ADR 0005, "Calls that reach another application").
 #[must_use]
 pub fn msaa_gone(code: i32) -> bool {
     [

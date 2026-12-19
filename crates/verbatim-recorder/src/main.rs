@@ -1,5 +1,4 @@
-//! `verbatim-recorder.exe`, the recording process (`books/dev/src/explanation/design/recording.md`,
-//! "The recording process"): started by the guardian, only when a run records, outside
+//! `verbatim-recorder.exe`, the recording process: started by the guardian, only when a run records, outside
 //! any job of the guardian's, it holds the folder's token, copies the
 //! screen into ffmpeg at the `video` level, waits for the guardian's end,
 //! then finalizes and seals every log, joins the video with Core's sound

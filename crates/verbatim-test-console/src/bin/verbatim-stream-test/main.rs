@@ -1,7 +1,7 @@
 //! `verbatim-stream-test`: a program of Verbatim's own that streams text
 //! into the terminal it runs in, each way programs stream it, at up to 60
 //! frames a second, beside a redrawn status row with a spinner and a timer
-//! and a prompt that takes typing (`docs/roadmap/terminals.md`). Its phases are named
+//! and a prompt that takes typing. Its phases are named
 //! `<way>:<placement>` and driven by its command line.
 //!
 //! `verbatim-stream-test [--run <phase>]... [--fps <n>] [--write-log
@@ -14,8 +14,7 @@
 //! frame while a phase runs, and at once between phases; Control+C ends
 //! the program.
 
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

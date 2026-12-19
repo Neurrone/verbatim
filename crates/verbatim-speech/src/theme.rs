@@ -1,7 +1,6 @@
 //! The presentation stage (decision D12): the pipeline boundary where a
 //! [`ThemePresenter`] flattens a structured [`Utterance`](verbatim_model::Utterance) into a flat
-//! [`SpeechSequence`](crate::driver::SpeechSequence), as the active theme says (`books/dev/src/reference/settings-format.md`,
-//! "Themes").
+//! [`SpeechSequence`](crate::driver::SpeechSequence), as the active theme says.
 //!
 //! The reducer composes announcements from semantic spans, never display
 //! text, so localization and presentation both happen here. Each span that
@@ -31,8 +30,7 @@ pub use presenter::ThemePresenter;
 use presenter::words_with;
 
 /// How far the pitch setting is raised for a capital letter spelled out:
-/// NVDA's default capital pitch change (`docs/nvda/speech.md`, "Capitals
-/// when spelling"), which is not yet configurable here.
+/// NVDA's default capital pitch change, which is not yet configurable here.
 pub const CAPITAL_PITCH_OFFSET: i32 = 30;
 
 /// A theme ready to present with: every indication's setting resolved

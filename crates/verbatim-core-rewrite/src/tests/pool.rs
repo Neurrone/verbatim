@@ -1,5 +1,4 @@
-//! The outposts Core keeps ready with no program, and Core's readiness
-//! (`docs/design/protocol.md`, change 2).
+//! The outposts Core keeps ready with no program, and Core's readiness.
 
 use std::time::Duration;
 
@@ -165,7 +164,7 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
 /// A `Ping` asked of an outpost of the pool and still unanswered when the
 /// outpost is given its program is answered after its `Assign`, and Core
 /// takes the answer as the assigned outpost's: the outpost is heard, and
-/// what waited is asked of it (`docs/design/protocol.md`, change 3).
+/// what waited is asked of it.
 #[test]
 fn a_ping_unanswered_at_assign_is_taken_after_it() {
     let mut rig = Rig::pooled();

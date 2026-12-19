@@ -1,6 +1,5 @@
 //! Core's status for the control plane, read from its records, and the end
-//! of a program's outpost told at its exit (`docs/design/protocol.md`,
-//! change 9).
+//! of a program's outpost told at its exit.
 
 use std::time::Duration;
 

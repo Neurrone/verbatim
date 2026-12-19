@@ -1,6 +1,5 @@
 //! The walk kinds: what their requests refuse, and what Core's parse of each
-//! answer checks, one test for each place it names and each end
-//! (`docs/design/typed-protocol.md`, sections 4.4 and 17).
+//! answer checks, one test for each place it names and each end.
 
 use std::marker::PhantomData;
 

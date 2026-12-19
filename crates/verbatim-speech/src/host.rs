@@ -1,6 +1,5 @@
 //! The [`SpeechSettingsHost`] implementation backed by the running
-//! [`SpeechManager`](crate::SpeechManager), and the mirror it reads
-//! (`books/dev/src/explanation/design/ownership.md`).
+//! [`SpeechManager`](crate::SpeechManager), and the mirror it reads.
 //!
 //! The synth thread owns the driver's setting values, the committed values
 //! and whether the active synthesizer is the user's choice, and it alone
@@ -22,8 +21,8 @@ use crate::manager::QueueEvent;
 use crate::settings::{Setting, SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthId};
 use crate::{SettingsAnswer, SettingsAnswered, SpeechSettingsHost, SwitchDone};
 
-/// The speech section of the settings, owned by the synth thread
-/// (`books/dev/src/explanation/design/ownership.md`): what a synthesizer starts with, and where a commit saves.
+/// The speech section of the settings, owned by the synth thread:
+/// what a synthesizer starts with, and where a commit saves.
 pub trait SpeechSettingsStore: Send {
     /// The saved setting values of `synth`, applied whenever it starts, at
     /// startup or on a switch. A value the synthesizer refuses is skipped

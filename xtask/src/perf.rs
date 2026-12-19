@@ -1,5 +1,5 @@
 //! Performance measurement on this machine, against a locally running
-//! agent (`books/dev/src/how-to/measuring.md`, "Measuring performance"):
+//! agent:
 //! `cargo xtask trace scenario` runs one scenario with a CPU trace of a
 //! window inside it, read with `verbatim-trace-waits` (each thread's
 //! wake-ups, processor time and ready waits; their totals by thread name;
@@ -7,8 +7,7 @@
 //! trace then deleted unless `--keep` is given.
 //!
 //! It takes over the desktop, as every end-to-end run does, and leaves its
-//! output under `target\perf`. It does not build Verbatim: build first
-//! (`books/dev/src/how-to/measuring.md`).
+//! output under `target\perf`. It does not build Verbatim: build first.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -170,7 +169,7 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
     let mut test = scenario(name, &options, &folder)?;
     // The window is time inside the scenario, chosen by the caller: a
     // trace that covers a scenario's start or end can leave File Explorer
-    // stuck putting the focus on the Start button (`books/dev/src/how-to/measuring.md`).
+    // stuck putting the focus on the Start button.
     thread::sleep(Duration::from_secs(after));
     crate::trace::start()?;
     thread::sleep(Duration::from_secs(seconds));

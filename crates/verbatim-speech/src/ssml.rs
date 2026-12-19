@@ -4,7 +4,7 @@
 //! U+0001 is deleted from all text, as NVDA's eSpeak NG driver deletes it:
 //! eSpeak NG reads U+0001 as the start of an embedded command, so text
 //! such as a window title holding it followed by a V would switch the
-//! voice mid-utterance (`docs/nvda/synth-drivers.md`).
+//! voice mid-utterance.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;

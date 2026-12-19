@@ -1,8 +1,7 @@
 //! Compiles the suite's Windows Forms window, `fixtures/text_box_form.cs`,
 //! next to the executables, where the suite's staging copies it from.
 
-// A build script reports a failure by panicking, which fails the build
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A build script reports a failure by panicking, which fails the build.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

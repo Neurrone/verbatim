@@ -17,8 +17,7 @@
 //! - The client, `verbatim-console-client`, is compiled by the build script, since a library cannot name a binary of its own package; why it is native is in its own documentation.
 //! - The crate's other binary, `verbatim-stream-test`, is a console program that streams text into its terminal each way programs do, beside a redrawn status row and a prompt; its phases are named `<way>:<placement>`, declared in `src/bin/verbatim-stream-test`. Its frames depend only on their number and what has been typed, so a phase writes the same bytes at any pace; `--write-log` feeds `cargo xtask record-terminal-streams`.
 
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

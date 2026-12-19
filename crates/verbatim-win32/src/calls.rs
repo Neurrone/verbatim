@@ -1,5 +1,4 @@
-//! The one per-thread count of the cross-process calls the backends make
-//! (`books/dev/src/reference/performance.md`, "What counts as a call"),
+//! The one per-thread count of the cross-process calls the backends make,
 //! each counted by [`count`] as it is made. `verbatim-uia` counts a UIA
 //! client method that the application's provider answers and the raw
 //! probe's window message; `verbatim-ia2` an `IAccessible` method,
@@ -10,8 +9,7 @@
 //! inside it.
 //!
 //! Nothing here refuses a call. The gate that refuses an abandoned
-//! worker's, and the count a reader reports, are its `Platform`'s
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+//! worker's, and the count a reader reports, are its `Platform`'s.
 //!
 //! Beside the count is [`forbid_com`], which the readers mark their main
 //! and hook threads with.

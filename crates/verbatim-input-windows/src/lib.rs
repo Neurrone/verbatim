@@ -30,8 +30,7 @@
 //!   Core, as every backlog between Verbatim's processes does.
 //! - It touches no lock, and makes no call that dispatches sent messages,
 //!   which would deliver the next key while this one is half handled.
-//!   `cargo xtask ci` checks the hook thread's modules for both
-//!   (`books/dev/src/explanation/design/ownership.md`).
+//!   `cargo xtask ci` checks the hook thread's modules for both.
 //!
 //! Besides bound gestures the hook reports what a passed key did that the
 //! reducer needs to know: an observed gesture (a caret key) and the text a
@@ -47,13 +46,11 @@
 //! cancel therefore names its press's number, and the speech manager drops
 //! speech caused by an earlier press that reaches it after the cancel, as
 //! NVDA, which queues a key's cancel in order behind the earlier keys'
-//! scripts, never speaks it (`docs/nvda/input.md`, "What a key press does
-//! to speech").
+//! scripts, never speaks it.
 //!
-//! Tier: Windows-specific. The hook thread is its one thread. Start reading at `hook`, then `ports`; the holding of caret keys is described in `books/dev/src/explanation/design/key-holding.md`.
+//! Tier: Windows-specific. The hook thread is its one thread. Start reading at `hook`, then `ports`.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -71,8 +68,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 mod hook;
@@ -107,11 +103,11 @@ use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 
 pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
 
-/// Core's view of the foreground window, as the keyboard hook needs it
-/// (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): Core decides from its
+/// Core's view of the foreground window, as the keyboard hook needs it:
+/// Core decides from its
 /// records whether keys may be held back for the window in front,
-/// whether the focus has text whose caret keys are held
-/// (`books/dev/src/explanation/design/key-holding.md`), and which thread's keyboard layout
+/// whether the focus has text whose caret keys are held,
+/// and which thread's keyboard layout
 /// translates its keys, and Core's shell publishes that here after each
 /// step, on Core's thread, through the one [`ViewPublisher`]. The hook
 /// reads it with one lock-free load per key and applies it only while the
@@ -212,8 +208,7 @@ pub(crate) enum KeyReport {
     /// A key transition the hook would have passed to the application but
     /// held back, because a held key ahead of it has not reached the
     /// application yet: it is passed on after the keys ahead of it, in the
-    /// order pressed, never read (`books/dev/src/explanation/design/key-holding.md`, "Keys
-    /// behind a held key"). What the key did is reported as for a key
+    /// order pressed, never read. What the key did is reported as for a key
     /// passed at once, by the other reports, which come before this one.
     Deferred {
         /// The transition to send again.
@@ -316,8 +311,7 @@ impl InputHook {
 
     /// [`InputHook::start`], recording each key the hook receives through
     /// `recorder` while it records: the hook pushes each key's record into
-    /// a ring of its own, whose other end, given back, writes them
-    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+    /// a ring of its own, whose other end, given back, writes them.
     ///
     /// # Errors
     ///

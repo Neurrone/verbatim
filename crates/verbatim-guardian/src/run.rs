@@ -1,4 +1,4 @@
-//! The guardian's one thread (`books/dev/src/reference/adr/0010-the-guardian.md`): its phase, its
+//! The guardian's one thread (ADR 0010, "The guardian"): its phase, its
 //! instance pipe, the session mark, the breaker, and its one wait over its
 //! handles and its hidden window's messages.
 
@@ -90,7 +90,7 @@ struct Process {
 #[derive(Debug)]
 enum Phase {
     /// Before Core's first generation, the recording process is waited
-    /// for: its `ready`, its exit or the deadline (`books/dev/src/explanation/design/recording.md`, "The recording process").
+    /// for: its `ready`, its exit or the deadline.
     AwaitingRecorder {
         deadline: Duration,
         gone: GenerationGone,

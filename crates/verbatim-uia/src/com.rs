@@ -294,8 +294,8 @@ impl Variant {
 /// `value` as Windows gave it, for a recording's `answer` line: its type
 /// tag and its payload, a string as its UTF-16 code units, UI
 /// Automation's two sentinels named apart from another object, and an
-/// object or a type the readers do not read as its tag alone
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). Local, as [`Variant::of`].
+/// object or a type the readers do not read as its tag alone.
+/// Local, as [`Variant::of`].
 #[must_use]
 pub fn raw_variant(value: &VARIANT) -> Raw {
     use verbatim_recording::raw::{F64Bits, RawAnswer};
@@ -379,8 +379,7 @@ pub(crate) fn log_no_sender(arrival: &Arrival) {
 
 /// The name the threads UI Automation runs Verbatim's event handlers on
 /// are given, when they have none, so a trace of the CPU's scheduling
-/// tells them from UI Automation's other threads
-/// (`books/dev/src/explanation/design/wake-ups.md`).
+/// tells them from UI Automation's other threads.
 const CALLBACK_THREAD_NAME: &str = "verbatim-uia-callback";
 
 thread_local! {

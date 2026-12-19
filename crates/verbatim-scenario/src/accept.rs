@@ -1,6 +1,5 @@
 //! A snapshot written from what Verbatim said, and what its author and its
-//! reviewer read of it (`docs/design/rewrite/scenarios.md`, "How the runner
-//! finds scenarios").
+//! reviewer read of it.
 
 use std::fmt::Write as _;
 

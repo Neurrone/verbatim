@@ -1,4 +1,4 @@
-//! The walk kinds (`docs/design/typed-protocol.md`, section 4): a path from
+//! The walk kinds: a path from
 //! a start, a start's ancestors, and the nodes below it, whose walk pauses
 //! with its state kept until Core resumes it.
 
@@ -628,7 +628,7 @@ impl<P: Apis> SubtreeWalk<P> {
     }
 
     /// Whether the walk has reached `node` already, which ends it: a guard
-    /// against a tree that loops (`docs/design/security-model.md`, U2),
+    /// against a tree that loops,
     /// where NVDA's recursion has none. It makes no call into the
     /// application.
     fn has_reached(&mut self, finder: &mut Finder<'_, P>, node: &Node<P>) -> bool {

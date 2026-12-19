@@ -62,7 +62,7 @@ const INTEGRITY: u32 = 0x2000;
 const OWN: ProcessRun = run(7);
 
 /// Core's shell watches Core's own process, the one program Core knows
-/// from its start (`docs/design/protocol.md`, change 4).
+/// from its start.
 const WATCHES_OWN: &str = "watch 7 created 1";
 
 /// The application the tests read, and another, each by its outpost.

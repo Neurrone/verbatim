@@ -1,4 +1,4 @@
-//! The keyboard hook's stand-in (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer"):
+//! The keyboard hook's stand-in:
 //! each recorded key decided again by the product's `DecisionMachine` from
 //! what its decision read, its decision held against the recorded one,
 //! and what reaches Core kept for Core's `take` of it.

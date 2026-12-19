@@ -4,8 +4,7 @@
 //! clean end at the end of Core's pipe, and its end at a frame it cannot
 //! decode, each told by its exit code.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -233,8 +232,7 @@ fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
 }
 
 /// An outpost with no program answers a `Ping`, takes its program, and then
-/// answers a `Ping` asked of an outpost with one
-/// (`docs/design/protocol.md`, change 3).
+/// answers a `Ping` asked of an outpost with one.
 #[test]
 fn an_outpost_answers_pings_before_and_after_its_program() {
     let mut started = start(Reader::Outpost);
@@ -262,7 +260,7 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
 /// An outpost assigned a run whose id now names a process created at
 /// another time, as when its program exits and the id is given to another
 /// process while the outpost starts, ends `ProgramGone` before it answers
-/// anything (`docs/design/protocol.md`, change 6, sequence 22).
+/// anything.
 #[test]
 fn an_outpost_whose_programs_id_names_another_run_ends_program_gone() {
     let mut started = start(Reader::Outpost);
@@ -277,8 +275,8 @@ fn an_outpost_whose_programs_id_names_another_run_ends_program_gone() {
     assert!(written.is_empty(), "{written:?}");
 }
 
-/// An outpost assigned a run that has exited ends `ProgramGone`
-/// (`docs/design/protocol.md`, change 6): the child, Windows' `sort`, ends
+/// An outpost assigned a run that has exited ends `ProgramGone`:
+/// the child, Windows' `sort`, ends
 /// as the test closes its input, and the test holds no handle to it.
 #[test]
 fn an_outpost_whose_program_has_exited_ends_program_gone() {
@@ -318,7 +316,7 @@ fn assign(program: ProcessRun) -> ToUnassignedOutpost {
 }
 
 /// A request written to an outpost before its program, which its state
-/// cannot take, ends it `Malformed` (`docs/design/protocol.md`, change 3).
+/// cannot take, ends it `Malformed`.
 #[test]
 fn a_request_before_an_outposts_program_ends_it_as_malformed() {
     let mut started = start(Reader::Outpost);
@@ -327,8 +325,7 @@ fn a_request_before_an_outposts_program_ends_it_as_malformed() {
 }
 
 /// A frame of Core's that does not decode ends the listener with its one end
-/// report, its exit code, which Core parses as `Malformed`
-/// (`docs/design/protocol.md`, change 6).
+/// report, its exit code, which Core parses as `Malformed`.
 #[test]
 fn an_undecodable_frame_ends_the_listener_as_malformed() {
     let mut started = start(Reader::Listener);
@@ -343,8 +340,8 @@ fn an_undecodable_frame_ends_the_listener_as_malformed() {
 }
 
 /// A recording reader's log begins with its process line and then its
-/// starting thread's, the main thread's, before any other thread's line
-/// (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"); its header comes first.
+/// starting thread's, the main thread's, before any other thread's line;
+/// its header comes first.
 #[test]
 fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
     let folder = TempFolder::new("reader-start-order");

@@ -270,8 +270,7 @@ fn capital_of(content: &SegmentContent, language: Option<&str>) -> Option<String
 /// variant until it is given a spoken form here (`SegmentContent` is
 /// non-exhaustive). `language` is the segment's language, for the
 /// character table. A line break, or a null character, inside the text is
-/// spoken as a space, as NVDA speaks it (`docs/nvda/speech.md`, "Line
-/// breaks in spoken text"), so the last word of one line never runs into
+/// spoken as a space, as NVDA speaks it, so the last word of one line never runs into
 /// the first of the next.
 fn spoken_form(content: &SegmentContent, language: Option<&str>) -> Option<String> {
     let mut text = words_of(content, language)?;

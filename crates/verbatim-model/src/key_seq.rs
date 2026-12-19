@@ -1,5 +1,4 @@
-//! The key number: the order of the user's inputs, which fences speech
-//! (`books/dev/src/explanation/design/ownership.md`).
+//! The key number: the order of the user's inputs, which fences speech.
 
 use serde::{Deserialize, Serialize};
 

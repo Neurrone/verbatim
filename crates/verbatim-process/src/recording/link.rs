@@ -1,5 +1,5 @@
-//! What joins the guardian to the recording process
-//! (`books/dev/src/explanation/design/recording.md`, "The recording process"): the recording process's
+//! What joins the guardian to the recording process:
+//! the recording process's
 //! internal command line, `--folder <path> --level <level> --handles
 //! <guardian>,<ready>,<video_running>`, with the three handles it
 //! inherits, made by the guardian ([`RecorderLink`]) and taken once by the

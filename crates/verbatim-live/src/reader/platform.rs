@@ -1,5 +1,5 @@
-//! The readers' platform on Windows: `Platform` over `Recorded<Live>`
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). Every
+//! The readers' platform on Windows: `Platform` over `Recorded<Live>`.
+//! Every
 //! composition, parse and classification is `Platform`'s; `Live` makes each
 //! call and `Recorded` writes its lines.
 

@@ -1,4 +1,4 @@
-//! The guardian's pure rules (`books/dev/src/reference/adr/0010-the-guardian.md`): what a Core's
+//! The guardian's pure rules (ADR 0010, "The guardian"): what a Core's
 //! exit means, the restart breaker, the busy stamp's reads, what a launch's
 //! request is answered, what a generation's end leads to, and the wait for
 //! a dead Core's generation. Nothing here calls Windows; the generation's
@@ -11,7 +11,7 @@ use std::time::Duration;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
 
 /// Core's step limit: a turn of Core's thread longer than it is a defect
-/// (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
+/// (ADR 0010, "The guardian").
 pub const STEP_LIMIT: Duration = Duration::from_secs(1);
 
 /// How long the breaker remembers an abnormal exit: NVDA's window.

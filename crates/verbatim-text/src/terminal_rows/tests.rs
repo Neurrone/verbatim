@@ -1,6 +1,5 @@
-//! The memory and the alignment, one case of `books/dev/src/explanation/design/terminal-model.md`,
-//! "The read", "The alignment", "Lingering", "Screens" and "Starting
-//! again", each: a stream written into the simulated terminal, read as the
+//! The memory and the alignment, one case of the read, the alignment, lingering, screens and starting
+//! again, each: a stream written into the simulated terminal, read as the
 //! outpost reads it, and what the memory made of the read asserted whole.
 
 mod lost;

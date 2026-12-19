@@ -1,4 +1,4 @@
-//! The oracle (`books/dev/src/explanation/design/terminal-model.md`, "Testing"): invariants over
+//! The oracle: invariants over
 //! the simulated terminal's ground truth that any reader of terminals must
 //! keep, whatever the stream did, checked over random streams, every short
 //! stream of a small alphabet, and the recorded corpus. The oracle judges;
@@ -201,8 +201,7 @@ pub enum Spoken {
     },
 }
 
-/// Why a reader withholds a new line, each the silence of a reading rule
-/// of `books/dev/src/explanation/design/terminal-model.md`, with the premise the oracle checks,
+/// Why a reader withholds a new line, each the silence of one of the terminal reading's rules, with the premise the oracle checks,
 /// accepted when some explanation consistent with the reads makes it true
 /// (see the module's documentation). Two are holds, which the same or a
 /// later read must resolve, the last read, taken after the quiet period,
@@ -254,7 +253,7 @@ pub enum Reason {
     WrittenBack,
 }
 
-/// A case `books/dev/src/explanation/design/terminal-model.md` lists under "Limits", which a
+/// A case among the terminal reading's limits, which a
 /// reader states at a read for the oracle to accept what it causes there,
 /// and only when the limit's precondition holds in the ground truth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,8 +331,7 @@ pub enum Reply {
     Heard(Heard),
     /// Read again at once with this query, before anything more is
     /// written, as a reader takes a count read when a read after a start
-    /// that shrank keeps no row of its last read
-    /// (`books/dev/src/explanation/design/terminal-model.md`, "A lost read").
+    /// that shrank keeps no row of its last read.
     Again(Query),
 }
 
@@ -423,8 +421,7 @@ pub fn observe(terminal: &mut Terminal, stream: &Stream, reader: &mut dyn Reader
 
 /// The most times a reader may ask to read again at one point: a change
 /// costs at most two reads, the second a count read, or, for a first
-/// read, of its screen and the screen above it
-/// (`books/dev/src/explanation/design/terminal-model.md`, "The read").
+/// read, of its screen and the screen above it.
 pub const AGAIN_LIMIT: usize = 1;
 
 /// One read of `terminal` by `reader`, taken again as often as the reader asks;

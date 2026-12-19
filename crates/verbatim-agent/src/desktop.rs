@@ -371,8 +371,7 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
 /// afresh before doing anything. A restored window that is not already in
 /// front is set as the foreground as it is, which `SetForegroundWindow`
 /// accepts while the agent may set the foreground: only after it injected
-/// the last input (`books/dev/src/how-to/troubleshooting.md`, "Windows'
-/// foreground lock keeps launched applications behind"). Minimizing it
+/// the last input. Minimizing it
 /// first held Notepad's interface thread for about 0.8 s, long enough that
 /// NVDA's watchdog cancelled its calls and NVDA read the document through
 /// MSAA, as "edit" (Claude, 2026-12-06). Refused, the window is minimized

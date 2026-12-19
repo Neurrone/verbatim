@@ -546,8 +546,7 @@ impl Drop for Rig {
 }
 
 /// The effects of a step of the [`Rig`], each as a line, in order, which a
-/// test asserts (`books/dev/src/reference/testing.md`, "Reducer tests
-/// assert every effect an input produces"). A step dropped with effects no
+/// test asserts. A step dropped with effects no
 /// assertion read is noted in the rig's [`Ledger`], which fails the test
 /// at the rig's end.
 #[must_use = "a step's effects are asserted"]

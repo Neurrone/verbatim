@@ -82,8 +82,7 @@ impl ScenarioRun {
     /// inactive and is brought forward. It is not opened minimized: a
     /// folder window the shell opens minimized takes the foreground while
     /// minimized, and once restored its file list has no keyboard focus,
-    /// in NVDA as in Verbatim (measured 2026-10-09;
-    /// `books/dev/src/how-to/troubleshooting.md`). The window is closed at cleanup by
+    /// in NVDA as in Verbatim (measured 2026-10-09). The window is closed at cleanup by
     /// its handle, recorded as it opened, since File Explorer retitles it
     /// as it navigates.
     ///
@@ -159,8 +158,7 @@ pub enum Opened {
     /// The harness's text box, brought to the front once the starting state
     /// has minimized every window, its box focused, so the reader starts
     /// with its focus there: a `start body` scenario's fixture, so that the
-    /// startup speech it asserts is the same on every machine
-    /// (`books/dev/src/reference/testing.md`, "Exact assertions").
+    /// startup speech it asserts is the same on every machine.
     InFront(TextBox),
 }
 

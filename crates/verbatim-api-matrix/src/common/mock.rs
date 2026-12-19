@@ -42,8 +42,7 @@ impl MockApp {
 
     /// The same over a host whose client area answers MSAA's client role and
     /// has no children (`fixtures/client.json`), as a generic client such as a
-    /// hidden frame does (`books/dev/src/explanation/design/focus-in-core.md`,
-    /// "Verbatim's own program").
+    /// hidden frame does.
     pub fn start_client() -> Self {
         Self::start_over(Api::Msaa, "client.json")
     }

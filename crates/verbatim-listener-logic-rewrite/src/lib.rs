@@ -1,5 +1,5 @@
 //! The rewrite's focus listener: what hears the events of every
-//! application, as one reducer (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives"). It makes the calls NVDA's handlers make as each event is
+//! application, as one reducer (ADR 0007, "The rewrite"). It makes the calls NVDA's handlers make as each event is
 //! delivered, on a worker of the event's application, and tells Core.
 //!
 //! Tier: logic. The rewrite's listener, which hears the events of every application, as one reducer whose parts are `verbatim-reader-rules-rewrite`'s. `Listener::step` runs in the listener process's reducer thread; its workers read and its registration thread registers. Start reading at `Listener::step` and `root::ListenerRoot`, the listener as the shell's neutral half steps it, live and in the replay alike.
@@ -10,8 +10,7 @@
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -66,7 +65,7 @@ pub enum Input<E: Debug> {
     /// A message from Core.
     Core(ToListener),
     /// What a worker's job gave, and the job's figures, which its thread
-    /// took around it (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// took around it (ADR 0011, "Logging and latency").
     Completed(WorkerId, Outcome<E, FromListener>, Worked),
     /// Whether a registration was made.
     Registered(Call<()>),
@@ -77,8 +76,7 @@ pub enum Input<E: Debug> {
     WinEvent(WinEventTell),
 }
 
-/// The listener's desktop registration, made at its start
-/// (`docs/design/protocol.md`, change 4).
+/// The listener's desktop registration, made at its start.
 #[derive(Debug)]
 enum Desktop {
     /// The registration thread makes it: a `Barrier` waits for it as for
@@ -91,8 +89,7 @@ enum Desktop {
 
 /// The listener's desktop registration failed, so it cannot hear what it
 /// is for: the shell ends the process with `ReaderEnd::StartFailed`, whose
-/// pipe's end answers every request it holds, and steps it no more
-/// (`docs/design/protocol.md`, change 4).
+/// pipe's end answers every request it holds, and steps it no more.
 #[derive(Debug, PartialEq, Eq)]
 pub struct StartFailed;
 
@@ -112,7 +109,7 @@ struct Workers {
 /// that was of the earlier run. It ends, with its workers, at Core's
 /// `Exited` of its run, which Core's shell watches, or the listener's end;
 /// an unopenable run's exit is never told, so its record ends only at a
-/// read of an opened run of its id (`docs/design/protocol.md`, change 4).
+/// read of an opened run of its id.
 #[derive(Debug)]
 struct ListenedApp {
     /// The run, as every message names it.
@@ -130,8 +127,7 @@ fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
     }
 }
 
-/// The listener's root: always listening, from its start to its end
-/// (`docs/design/protocol.md`, change 4).
+/// The listener's root: always listening, from its start to its end.
 #[derive(Debug)]
 pub struct Listener<E: Debug> {
     reader: Reader<E, FromListener>,
@@ -144,9 +140,7 @@ pub struct Listener<E: Debug> {
     /// By the id Windows names in an event.
     apps: BTreeMap<Pid, ListenedApp>,
     /// The worker that reads windows as NVDA's plain `Window`, tied to no
-    /// application and never closed, so a hung application cannot hold it
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-    /// application serves").
+    /// application and never closed, so a hung application cannot hold it.
     plain: Slot,
 }
 
@@ -154,8 +148,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// A listener that never tells of the processes `ignored`, its launch
     /// line's `--ignore-pids`, with what it does at its start: it has its
     /// desktop handlers registered before it answers anything, the
-    /// registration thread's first command (`docs/design/protocol.md`,
-    /// changes 4 and 10).
+    /// registration thread's first command.
     #[must_use]
     pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
@@ -203,8 +196,7 @@ impl<E: Clone + Debug> Listener<E> {
             }
             Input::Heard(heard) => self.heard(heard),
             // Every `WinEvent` the hook keeps is told, its window's facts,
-            // run, hang and ignored process Core's drain's to read
-            // (`docs/design/typed-protocol.md`, section 7.2).
+            // run, hang and ignored process Core's drain's to read.
             Input::WinEvent(tell) => {
                 let tell = Box::new(ListenerTell::WinEvent(tell));
                 self.reader.send(FromListener::Event(tell));
@@ -360,8 +352,8 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// The program a UI Automation event is told of, `None` when Core is
-    /// not told of it: never one of an ignored process
-    /// (`docs/design/protocol.md`, change 5). Its process is known first, by
+    /// not told of it: never one of an ignored process.
+    /// Its process is known first, by
     /// the run read as it arrived; one that had ended by then is named by
     /// the record of its id.
     fn awaits(&mut self, about: &About) -> Option<ProcessKey> {
@@ -576,8 +568,7 @@ impl<E: Clone + Debug> Listener<E> {
 
     /// Tells Core that a UI Automation event's window is hung, unless the
     /// run it names is no longer the one its id is recorded as, since it
-    /// has exited, or its window's top-level window is an ignored process's
-    /// (`docs/design/protocol.md`, change 5).
+    /// has exited, or its window's top-level window is an ignored process's.
     fn tell_hung(&mut self, hung: HungTell) {
         let pid = hung.process.pid();
         let current = self

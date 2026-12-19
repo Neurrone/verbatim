@@ -1,5 +1,4 @@
-//! Themes: one model for verbosity, speech, and sounds
-//! (`books/dev/src/reference/settings-format.md`, "Themes").
+//! Themes: one model for verbosity, speech, and sounds.
 //!
 //! The indication catalogue names every kind of thing Verbatim can report,
 //! each with a stable id and a category. A [`Theme`] says, for each

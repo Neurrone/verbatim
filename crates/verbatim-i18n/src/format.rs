@@ -9,7 +9,7 @@ use crate::names::indication_name;
 /// bold" and the other font attributes, "strikethrough", "link" and "out
 /// of link", a background color as "light grey background" or, after a
 /// color, "on light grey", and a font name, size, or color as the
-/// application words it (`docs/nvda/document-formatting.md`). The kind of
+/// application words it. The kind of
 /// an underline is named as Microsoft Word names it ("double underline",
 /// "wave underline"), a single one as NVDA's "underlined"; a bullet as
 /// NVDA names its character ("bullet", "white bullet", "black square").

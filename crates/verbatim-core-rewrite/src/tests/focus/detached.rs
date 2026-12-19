@@ -138,8 +138,7 @@ fn rerun(rig: &mut Rig) {
 
 /// The user stays in one field across its outpost's end: the new outpost
 /// reports it focused, and the focus is live again under a new commit's
-/// number, watched, with nothing said (`docs/design/protocol.md`, change 1,
-/// sequence 23).
+/// number, watched, with nothing said.
 #[test]
 fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     let mut rig = Rig::listening_with(&[APP]);

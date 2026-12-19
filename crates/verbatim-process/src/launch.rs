@@ -92,7 +92,7 @@ impl Kept {
 /// Launches a child as [`launch_with_ends`] does, but in a job that does
 /// not kill on close, so that the child outlives the handles its launcher
 /// holds: Core's shell ends a child by closing its pipe, or by
-/// [`Kept::terminate`] (`docs/design/protocol.md`, change 1).
+/// [`Kept::terminate`].
 ///
 /// # Errors
 ///
@@ -120,7 +120,7 @@ pub(super) enum JobEnd {
     /// Kills every process of a generation, and lets a process break away
     /// only when it asks to: the guardian's snapshot of Core asks, so that
     /// its clone of Core's address space is no process of the generation
-    /// (`books/dev/src/reference/adr/0010-the-guardian.md`).
+    /// (ADR 0010, "The guardian").
     Generation,
 }
 
@@ -178,8 +178,7 @@ fn spawn_contained(
 }
 
 /// A job that ends every process in it once its handle closes: the
-/// recording process's for its ffmpeg, so that ffmpeg never outlives it
-/// (`books/dev/src/explanation/design/recording.md`, "The recording process").
+/// recording process's for its ffmpeg, so that ffmpeg never outlives it.
 #[derive(Debug)]
 pub struct KillOnClose(OwnedHandle);
 
@@ -230,7 +229,7 @@ pub(super) fn create_job(end: JobEnd) -> io::Result<OwnedHandle> {
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     // In a build instrumented for coverage a closed job kills nothing, so
     // the children Verbatim leaves running as it exits end when their
-    // pipes close, and write their profiles (`books/dev/src/how-to/coverage.md`);
+    // pipes close, and write their profiles;
     // every drop of a `Contained` still ends its child.
     let kill = if cfg!(coverage) {
         JOB_OBJECT_LIMIT(0)

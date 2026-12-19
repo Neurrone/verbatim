@@ -60,9 +60,8 @@ impl Owner {
     /// is its client and whose provider its console host: by `raised_by`,
     /// the caller's event on the window, the most direct evidence, when it
     /// has one ([`Raised`]); and only with none, the host read from the
-    /// client through `reads`
-    /// (`books/dev/src/explanation/design/listener-without-connections.md`,
-    /// section 4.3). A console window whose host cannot be read is
+    /// client through `reads`.
+    /// A console window whose host cannot be read is
     /// [`Serving::UnreadConsole`], never the client, which would then
     /// connect into the console host. The one rule of the process serving
     /// a window, which every reader and the shell decide it by

@@ -1,5 +1,5 @@
 //! The walk that finds every scenario, and the checks on the files beside
-//! it (`docs/design/rewrite/scenarios.md`, "Checks on the files"), which
+//! it, which
 //! `cargo xtask ci` runs on every host.
 
 use std::collections::BTreeMap;
@@ -311,7 +311,7 @@ press a
     }
 
     /// Nothing said before the first step is compared, so a snapshot holds
-    /// no opening (`docs/design/rewrite/scenarios.md`).
+    /// no opening.
     #[test]
     fn a_snapshot_holds_no_opening() {
         let mut files = folder("say a", "say a");

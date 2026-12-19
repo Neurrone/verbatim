@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// The value of Core's verdict on the API a window is read through: UI
 /// Automation or MSAA, never `IAccessible2`, which is a fact of each object,
-/// not of a window (ADR 0001, `books/dev/src/reference/adr/0001-focus.md`;
-/// `books/dev/src/explanation/architecture.md`, decision D1). Core branches
+/// not of a window (ADR 0001, "Focus"). Core branches
 /// on it: a window subject is read through the API its verdict names, and a
 /// walk is sent Core's standing verdicts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -319,7 +318,7 @@ pub enum State {
     /// was the focus; a window that exists, read from Windows' own state,
     /// never carries it. Spoken only for a query (Insert+Tab, report
     /// navigator object); an invisible ancestor is not presented as an
-    /// entered container (`docs/nvda/events.md`, "What a focus event actually does (doPreGainFocus)"). UI Automation's `IsOffscreen` is [`State::Offscreen`],
+    /// entered container. UI Automation's `IsOffscreen` is [`State::Offscreen`],
     /// not this.
     Invisible,
     /// A toggle button in its indeterminate state, spoken "half pressed"
@@ -556,13 +555,12 @@ pub struct NodeDetails {
     /// window's own, or an MSAA window or client object. `None` on every
     /// other node; never the nearest window of a node inside one. Core
     /// takes two nodes with the same window as one container, whichever
-    /// outposts read them (`docs/nvda/events.md`, "What a focus event actually does (doPreGainFocus)"). Left out of the message when `None`.
+    /// outposts read them. Left out of the message when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<crate::WindowHandle>,
     /// Whether the node is a window above the process boundary described
     /// from Windows' own state, with no call into the application that
-    /// serves it (`books/dev/src/explanation/design/listener-without-connections.md`,
-    /// section 4.3): a stand-in for whatever object that application's own
+    /// serves it: a stand-in for whatever object that application's own
     /// API gives the window, so it is the same object as any node of its
     /// window. Set only by the
     /// outpost's description of such a window; `false` on every other node,

@@ -1,6 +1,5 @@
 //! Every item of Windows' surroundings Core's shell names, each by name,
-//! so that its door to Windows is this one list (`books/dev/src/explanation/design/recording.md`,
-//! "What is recorded, and where"; the tier
+//! so that its door to Windows is this one list (the tier
 //! check's `DOORS`). None is a recorded call, each for its reason, item by
 //! item in that design's table of the door's items: a read whose answer
 //! Core decides on, such as a reader's exit code, is a recorded call of

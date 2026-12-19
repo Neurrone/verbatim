@@ -1,8 +1,6 @@
 //! Verbatim's own program's built-in module, NVDA's own app module
 //! (`appModules/nvda.py`), for Core's own process: chosen by that one test, as
-//! NVDA loads the module for its own process
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
-//! program").
+//! NVDA loads the module for its own process.
 // TODO(port): the extensions phase's program-rule layer (`Rules::loaded`)
 // takes this file as its first module.
 

@@ -1,6 +1,6 @@
 //! What a key's `dwExtraInfo` says of who sent it: the tags Verbatim puts
 //! on the keys it sends itself, read by the keyboard hook live and by the
-//! replay from a key's record (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer").
+//! replay from a key's record.
 
 use crate::state::KeySource;
 
@@ -12,7 +12,7 @@ use crate::state::KeySource;
 pub const OWN_INPUT_TAG: usize = 0x5642_544D;
 
 /// The high half of the `dwExtraInfo` Verbatim puts on a key it held back
-/// and now passes on to the application (`books/dev/src/explanation/design/key-holding.md`);
+/// and now passes on to the application;
 /// the low half is the key's place among the unsent keys
 /// ([`Stroke::sequence`]), or 0 on the modifiers and releases sent around a
 /// held key. The hook passes these keys straight down the hook chain, deciding

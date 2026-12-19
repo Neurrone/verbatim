@@ -550,8 +550,7 @@ pub(super) fn nextest_step(
 /// clippy and unit tests for the whole workspace. The workspace-hack crate
 /// must match what cargo-hakari would generate, and every package must
 /// depend on it, or commands that select different packages build
-/// dependencies apart again (`books/dev/src/how-to/setup.md`, "The workspace-hack
-/// crate"). The unit tests run under cargo-nextest, many at once, but for
+/// dependencies apart again. The unit tests run under cargo-nextest, many at once, but for
 /// [`SERIAL_TESTS`], which run after them, one at a time; then the
 /// doctests, which nextest does not run.
 pub(super) fn windows_steps() -> Vec<Step> {

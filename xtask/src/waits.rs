@@ -1,5 +1,5 @@
 //! The `cargo xtask ci` check that test code waits for evidence, never for
-//! time (`books/dev/src/reference/testing.md`, "Waits are for evidence"): it fails on a fixed
+//! time: it fails on a fixed
 //! sleep or a retry loop anywhere in test code.
 //!
 //! Test code is every file under a folder named `tests` or `*_tests`, every

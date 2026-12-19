@@ -16,8 +16,7 @@ use crate::windows::IgnoredProcesses;
 /// What Core's reducer starts from: the `[reader]` settings, Core's own
 /// process and integrity level, and the recording's announcement. It is a hand-off like any
 /// other, written in a `send` line by the thread that builds Core's start
-/// and named by Core's thread's `take` before the reducer's first step
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// and named by Core's thread's `take` before the reducer's first step.
 #[derive(Debug, serde::Serialize)]
 pub struct Reducing {
     /// The `[reader]` settings.
@@ -25,7 +24,7 @@ pub struct Reducing {
     /// Core's own process, whose outpost the reducer opens.
     pub(super) own: ProcessRun,
     /// Core's own integrity level, read once at its start, against which
-    /// the hook's view holds keys (`docs/porting/state.md`).
+    /// the hook's view holds keys.
     pub(super) own_integrity: Integrity,
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.

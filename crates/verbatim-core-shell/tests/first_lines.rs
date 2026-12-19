@@ -1,11 +1,10 @@
 //! Core's start and first lines, over a recorder handed to what writes
-//! them (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): its reads at its start are one
+//! them: its reads at its start are one
 //! `Start`, which its `process` line holds, so its first line after its
 //! threads' is the reducer's start, sent by the main thread and taken by
 //! Core's thread.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::expect_used,
     clippy::indexing_slicing,

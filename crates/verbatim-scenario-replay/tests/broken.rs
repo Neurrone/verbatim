@@ -1,5 +1,5 @@
 //! Each of the replay's checks, shown failing on a copy of a committed
-//! recording broken in the test (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), and holding on the recording as it was made. Each is
+//! recording broken in the test, and holding on the recording as it was made. Each is
 //! ignored until the scenarios are recorded in the current format, a sealed
 //! `recording.sqlite` of compact lines (section 6.5).
 
@@ -106,7 +106,7 @@ fn broken(change: impl Fn(usize, &str) -> Option<String>) -> String {
 /// The recording as made replays with its speech, no miss and no
 /// departure.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format (books/dev/src/explanation/design/recording.md, \"The format\"); unskipped when they are recorded after the typed protocol's parts 2 and 3"]
+#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
 fn the_recording_as_made_replays_exactly() {
     let replayed = replay_text(&RECORDING).expect("it loads");
     assert_eq!(verdict(&replayed), Verdict::Same);
@@ -116,7 +116,7 @@ fn the_recording_as_made_replays_exactly() {
 /// An answer changed, a button's name read as another, changes what Core
 /// says.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format (books/dev/src/explanation/design/recording.md, \"The format\"); unskipped when they are recorded after the typed protocol's parts 2 and 3"]
+#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
 fn a_changed_answer_fails_on_speech() {
     let text = broken(|_, line| {
         (line.contains(r#","a":"#) && line.contains(r#""Cancel""#))
@@ -132,7 +132,7 @@ fn a_changed_answer_fails_on_speech() {
 /// A call made with arguments the recording never saw is a miss: Core's
 /// read of a window's class, recorded of another window.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format (books/dev/src/explanation/design/recording.md, \"The format\"); unskipped when they are recorded after the typed protocol's parts 2 and 3"]
+#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
 fn a_call_the_recording_lacks_is_a_miss() {
     let text = broken(|_, line| {
         if !line.contains(r#""p":"core"#) || !line.contains(r#""c":["windows class_name","#) {
@@ -159,7 +159,7 @@ fn a_call_the_recording_lacks_is_a_miss() {
 /// A line dropped shifts every later line's number, so the recording no
 /// longer loads.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format (books/dev/src/explanation/design/recording.md, \"The format\"); unskipped when they are recorded after the typed protocol's parts 2 and 3"]
+#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
 fn a_dropped_line_fails_to_load() {
     let dropped = RECORDING
         .split('\n')
@@ -177,7 +177,7 @@ fn a_dropped_line_fails_to_load() {
 /// Two items Core took swapped, out of the order it took them, depart from
 /// the recording, though the speech may stay the same.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format (books/dev/src/explanation/design/recording.md, \"The format\"); unskipped when they are recorded after the typed protocol's parts 2 and 3"]
+#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
 fn items_out_of_order_depart() {
     let lines: Vec<&str> = RECORDING.split('\n').collect();
     let is_core_take = |line: &str| line.contains(r#""p":"core"#) && line.contains(r#","tk":"#);
@@ -208,7 +208,7 @@ static MENU: LazyLock<Folder> = LazyLock::new(|| sealed("gui/scenarios/verbatim_
 /// The settings are a blob, so the test stores the changed bytes and names
 /// their hash in Core's start in place of the recorded one.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format (books/dev/src/explanation/design/recording.md, \"The format\"); unskipped when they are recorded after the typed protocol's parts 2 and 3"]
+#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
 fn the_hook_decides_by_the_recorded_settings() {
     let on = "caps_lock = true\ninsert = true\nnumpad_insert = true\n";
     let off = "caps_lock = false\ninsert = false\nnumpad_insert = false\n";
@@ -241,7 +241,7 @@ fn the_hook_decides_by_the_recorded_settings() {
 /// does: a key whose record names a window its view gave no reason to
 /// read is a miss.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format (books/dev/src/explanation/design/recording.md, \"The format\"); unskipped when they are recorded after the typed protocol's parts 2 and 3"]
+#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
 fn a_window_read_the_gate_does_not_make_is_a_miss() {
     let text = broken(|_, line| {
         (line.contains(r#""ky":{"seq":1,"#) && line.contains(r#""flags":16,"#)).then(|| {

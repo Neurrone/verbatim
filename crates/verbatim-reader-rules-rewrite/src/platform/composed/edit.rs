@@ -4,7 +4,7 @@
 //! 400 to 432, 507 to 514, 617 to 644) and of its window's text
 //! (`nvda/source/NVDAObjects/window/__init__.py` 234 to 241), and
 //! `EM_GETLINE`, which reads a line's text by itself where NVDA slices it
-//! from the whole text (`books/dev/src/explanation/design/classic-edit.md`).
+//! from the whole text.
 //!
 //! The answers to `EM_LINEFROMCHAR`, `EM_LINEINDEX` and `EM_GETLINECOUNT`
 //! are C `int`s in the result's low 32 bits: the classic edit control

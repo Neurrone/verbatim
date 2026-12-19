@@ -1,8 +1,7 @@
 //! How an outpost tells an event of a follow's text: the test is its Core
 //! and its workers.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

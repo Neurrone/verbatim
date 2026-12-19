@@ -3,8 +3,7 @@
 //! from: a library cannot name a binary of its own package, and the crates
 //! whose tests use the console do not build this package's binaries.
 
-// A build script reports a failure by panicking, which fails the build
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A build script reports a failure by panicking, which fails the build.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

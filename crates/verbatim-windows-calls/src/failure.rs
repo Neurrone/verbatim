@@ -2,7 +2,7 @@
 //! once, where the call was made, from the code it failed with: the one
 //! error of the wrapper crates and the readers, so that the gate's refusal,
 //! a subject gone and a failure are apart from the start and no caller
-//! compares a code to tell them apart (`books/dev/src/reference/adr/0005-calls-that-reach-another-application.md`).
+//! compares a code to tell them apart (ADR 0005, "Calls that reach another application").
 
 use std::fmt;
 use std::num::NonZeroI32;

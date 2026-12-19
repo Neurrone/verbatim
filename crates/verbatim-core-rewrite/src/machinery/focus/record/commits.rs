@@ -185,8 +185,7 @@ impl Focus {
 
     /// NVDA's focus difference level for the commit of `focus`, whose walk took
     /// `walked` and met the ancestry held at `met`, ending at `end`, as far as
-    /// the foreground steps need it
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"):
+    /// the foreground steps need it:
     /// 1 when the walk met nothing and NVDA's chain would go on to the desktop,
     /// or the top-level window changed.
     fn level(

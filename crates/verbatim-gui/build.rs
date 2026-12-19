@@ -2,8 +2,7 @@
 //! cxx bridge (`src/bridge.rs`) and `cpp/gui.cpp` compiled against it, and
 //! the link lines for both.
 
-// A build script reports a failure by panicking, which fails the build
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A build script reports a failure by panicking, which fails the build.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

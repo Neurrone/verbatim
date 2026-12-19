@@ -1,5 +1,5 @@
-//! An object's recording id and the thread number in it
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), and the parse of a
+//! An object's recording id and the thread number in it,
+//! and the parse of a
 //! recording's names they share with the recording's other ids.
 
 use std::fmt;

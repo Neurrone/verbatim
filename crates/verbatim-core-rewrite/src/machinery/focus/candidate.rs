@@ -53,8 +53,7 @@ pub(in crate::machinery) enum Candidate {
 /// a focus's, the repeat of the last queued focus and
 /// `shouldAllowIAccessibleFocusEvent`, as `tests` says. Only what those
 /// judgements read is read, the object with no walk, so the last queued focus
-/// is written as soon as the object is identified
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
+/// is written as soon as the object is identified.
 /// Each read is a machinery read, kept out of the running job's reads.
 pub(in crate::machinery) async fn candidate(
     cx: &mut Cx,
@@ -174,7 +173,7 @@ pub(super) async fn gain_drawn(mut cx: Cx, node: NodeRef) -> Result<(), GaveUp> 
 /// by `parent` and not `container`
 /// (`NVDAObjects/IAccessible/__init__.py` 874 to 892). NVDA's walk has no
 /// limit; this one ends where a focus's ancestry does, since each walk up
-/// names its most (`docs/design/security-model.md`, U2).
+/// names its most.
 async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
     let walk = Ancestors::<()> {
         start: Subject::from(node),

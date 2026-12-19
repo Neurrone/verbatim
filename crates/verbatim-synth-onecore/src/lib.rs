@@ -23,8 +23,7 @@
 //! - The sequence is sent as SSML written by `verbatim_speech::ssml`, so a window title cannot make the utterance fail to parse. `places_marks` and `changes_pitch` are both true; marks come from `SpeechSynthesisStream.Markers()`.
 //! - Rate, pitch and volume are NVDA-convention numerics mapped onto the `WinRT` options; `rate-boost` mirrors NVDA's `_set_rateBoost` (`nvda/source/synthDrivers/oneCore.py`).
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -42,8 +41,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 use std::ops::ControlFlow;

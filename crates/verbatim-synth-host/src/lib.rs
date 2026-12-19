@@ -30,8 +30,7 @@
 //! - The executable embeds a manifest making UTF-8 the process's code page, since eSpeak NG opens its data with the C runtime's narrow file functions and an install folder whose name the ANSI code page cannot represent would otherwise keep the default synthesizer from starting.
 //! - Core redirects the host's standard output and error to `logs\<Verbatim's pid>\synth-<id>.log`, in append mode.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -48,8 +47,8 @@
         clippy::unwrap_used
     )
 )]
-// Its Windows calls are made here until the shared safe wrappers take them
-// (`docs/design/lints-and-unsafe.md`, section 5, "Safe wrappers"), which is
+// Its Windows calls are made here until the shared safe wrappers take them,
+// which is
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 

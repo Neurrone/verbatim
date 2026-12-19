@@ -1,6 +1,6 @@
 //! A batch as it travels: steps from the one shared list, and each step's
 //! outcome
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). Core writes one
+//! (ADR 0007, "The rewrite"). Core writes one
 //! through a [`Plan`](super::plan::Plan) of typed steps.
 //!
 //! Each step is declared once, with its answer, so a batch and the parse of
@@ -57,8 +57,8 @@ pub enum Redirect {
     No,
     /// A focus event's: a list at child 0, or a client of a window whose
     /// class contains `SysListView32`, is taken as its focused child, when
-    /// that is an integer child above 0 other than the event's
-    /// (`docs/nvda/msaa.md`, "Pump-time processing"). The object read is
+    /// that is an integer child above 0 other than the event's.
+    /// The object read is
     /// held by the event's window and object with that child.
     ListChild,
     /// NVDA's `objectWithFocus` in an MSAA window: the client object's
@@ -471,7 +471,7 @@ steps! {
 }
 
 /// The nodes an [`IsOneOf`] names, at least one, so that it cannot ask about
-/// none (`docs/design/protocol.md`, change 7):
+/// none:
 ///
 /// ```compile_fail,E0560
 /// use verbatim_protocol::peer::batch::{IsOneOf, Subject};
@@ -624,7 +624,7 @@ impl Batch {
 }
 
 /// A batch sent to the listener, which takes every step since no step is
-/// an outpost's alone (`docs/design/protocol.md`, change 3).
+/// an outpost's alone.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 #[serde(transparent)]
 pub struct ListenerBatch {

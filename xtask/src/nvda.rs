@@ -1,5 +1,4 @@
-//! `cargo xtask nvda`: the NVDA transcript add-on and its client
-//! (`books/dev/src/how-to/nvda.md`).
+//! `cargo xtask nvda`: the NVDA transcript add-on and its client.
 //!
 //! `build` packs `nvda-addon/src` into the committed
 //! `nvda-addon/verbatimTranscript.nvda-addon`, and a unit test, so part of

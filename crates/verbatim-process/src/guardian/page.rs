@@ -1,5 +1,4 @@
-//! The link between the guardian and one Core (`books/dev/src/reference/adr/0010-the-guardian.md`,
-//! "Decisions"): the Core page, one small unnamed section the
+//! The link between the guardian and one Core (ADR 0010, "The guardian"): the Core page, one small unnamed section the
 //! guardian creates for each Core and Core inherits, holding Core's busy
 //! stamp and its crash record; the events of each Core's run; and the
 //! `--guardian` argument that hands them to Core.
@@ -33,7 +32,7 @@ use crate::overlapped::win32_error;
 use verbatim_model::ThreadId;
 
 /// The Core page's layout: each field has one writer
-/// (`books/dev/src/reference/adr/0010-the-guardian.md`). Zeroed memory, as a new section
+/// (ADR 0010, "The guardian"). Zeroed memory, as a new section
 /// is, is a valid page: an idle stamp and no crash.
 #[repr(C)]
 struct Page {
@@ -152,8 +151,7 @@ impl Signal {
 }
 
 /// The guardian's side of one Core's link: the Core page and the events of
-/// its run, all made anew for each Core (`books/dev/src/reference/adr/0010-the-guardian.md`,
-/// "Decisions").
+/// its run, all made anew for each Core (ADR 0010, "The guardian").
 pub struct CoreLink {
     section: OwnedHandle,
     view: View,
@@ -254,7 +252,7 @@ impl CoreLink {
     #[must_use]
     pub fn stamp(&self) -> u64 {
         // Relaxed: the guardian acts on the value alone
-        // (`books/dev/src/reference/adr/0010-the-guardian.md`).
+        // (ADR 0010, "The guardian").
         self.view.page().reducer_busy.load(Ordering::Relaxed)
     }
 
@@ -328,8 +326,7 @@ impl std::fmt::Display for LinkMiss {
     }
 }
 
-/// Core's one writer of its busy stamp (`books/dev/src/reference/adr/0010-the-guardian.md`,
-/// "Decisions"): neither `Clone` nor `Copy`, moved to Core's thread.
+/// Core's one writer of its busy stamp (ADR 0010, "The guardian"): neither `Clone` nor `Copy`, moved to Core's thread.
 #[derive(Debug)]
 pub struct StampWriter(&'static AtomicU64);
 
@@ -529,7 +526,7 @@ impl CrashReason {
     }
 }
 
-/// The crash handshake on Core's side (`books/dev/src/reference/adr/0010-the-guardian.md`): the thread that claims the record writes it, sets
+/// The crash handshake on Core's side (ADR 0010, "The guardian"): the thread that claims the record writes it, sets
 /// `snapshot_wanted` and waits up to 2 seconds for `snapshot_taken`.
 pub mod crash {
     use super::{
@@ -569,7 +566,7 @@ pub mod crash {
     /// Installs the process's unhandled-exception filter: a native
     /// exception runs the handshake, then ends the process with the
     /// exception's code, so the guardian reads it as a crash; a second
-    /// crashing thread parks (`books/dev/src/reference/adr/0010-the-guardian.md`).
+    /// crashing thread parks (ADR 0010, "The guardian").
     pub fn install_exception_filter() {
         use windows::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
         // SAFETY: a filter of the right signature that lives for the

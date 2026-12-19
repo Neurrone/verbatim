@@ -109,8 +109,7 @@ impl Text {
     /// The text.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        // `Text`'s one checked slice (`docs/design/lints-and-unsafe.md`,
-        // section 3): a string and a range into it cannot be one type in
+        // `Text`'s one checked slice: a string and a range into it cannot be one type in
         // safe Rust, so each constructor makes `start..end` a range of
         // `whole` on character boundaries instead, and none is changed
         // after.

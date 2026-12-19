@@ -1,5 +1,5 @@
 //! What Windows says of a process by its id, and whether a run has ended,
-//! by the readers' one rule for "ended" (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where") over `verbatim_win32::process::Live`'s local calls, unrecorded:
+//! by the readers' one rule for "ended" over `verbatim_win32::process::Live`'s local calls, unrecorded:
 //! for the guardian's held processes, Core's shell and the readers' exit
 //! waits.
 

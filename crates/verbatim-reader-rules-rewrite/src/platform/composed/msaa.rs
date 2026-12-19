@@ -196,8 +196,7 @@ impl<A: Objects> Debug for MsaaObject<A> {
     }
 }
 
-/// An MSAA object is written in a hand-off's content as its API object
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// An MSAA object is written in a hand-off's content as its API object.
 impl<A: Objects> serde::Serialize for MsaaObject<A>
 where
     A::Object: serde::Serialize,

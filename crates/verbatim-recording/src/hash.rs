@@ -1,6 +1,5 @@
 //! The hash a recording keeps of content it does not keep, such as an
-//! audio chunk's samples or a pass's frames (`books/dev/src/explanation/design/recording.md`,
-//! "What is recorded, and where"): 64-bit FNV-1a, which a replay recomputes over the same
+//! audio chunk's samples or a pass's frames: 64-bit FNV-1a, which a replay recomputes over the same
 //! bytes.
 
 /// FNV-1a over `bytes`.

@@ -6,12 +6,11 @@
 //! target directory cargo builds into (`CARGO_TARGET_DIR` when set), runs the
 //! scenario the way the end-to-end suite does, at the recording's `video`
 //! level, the same live encoding as every run, and copies the scenario's
-//! `recording/video.mp4`, which Verbatim's own recording joined
-//! (`books/dev/src/explanation/design/recording.md`, "The recording process"), to `videos/tests/<name>.mp4`.
+//! `recording/video.mp4`, which Verbatim's own recording joined,
+//! to `videos/tests/<name>.mp4`.
 //! The name defaults to the scenario's with hyphens for underscores. A
 //! scenario that fails leaves `videos` untouched. Like any local run, it takes over
-//! the desktop while it runs and needs an unlocked one
-//! (`books/dev/src/how-to/e2e.md`).
+//! the desktop while it runs and needs an unlocked one.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};

@@ -226,8 +226,8 @@ enum Asked<S: Registers> {
 /// makes runs there as work of that thread's, after everything asked of it
 /// before, through the recorded API with the plan
 /// (`registration::Registrar`), so that every handler is added and removed
-/// on one thread and no worker waits for a registration
-/// (`docs/design/protocol.md`, change 10). The registrar and its API live
+/// on one thread and no worker waits for a registration.
+/// The registrar and its API live
 /// in that thread's [`SERVED`], under the registrations' id, from the
 /// start's work to the end's: a reader has one, a test process several.
 pub struct Registering<S: Registers> {
@@ -265,8 +265,8 @@ thread_local! {
 
 impl<S: Registers> Registering<S> {
     /// Has the registration thread make its client, and waits until it is
-    /// made, so that the root's first registration waits for no start
-    /// (`docs/design/protocol.md`, change 10); each answer goes to
+    /// made, so that the root's first registration waits for no start;
+    /// each answer goes to
     /// `answer`, from the thread.
     ///
     /// # Errors
@@ -422,7 +422,7 @@ fn take<S: Registers>(
 /// callback's reads alone, over [`System`], which has no call into an
 /// application to make. Dropping it ends the
 /// thread, which removes the hooks. An outpost has none: the listener alone
-/// watches a window's destruction (`docs/design/protocol.md`, change 8).
+/// watches a window's destruction.
 pub struct Hooks {
     _thread: verbatim_ia2::sink_hook::HookThread,
 }

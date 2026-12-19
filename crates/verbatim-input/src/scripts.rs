@@ -287,7 +287,7 @@ pub fn bindings_for(layout: KeyboardLayout) -> Vec<(GestureId, ScriptAction)> {
 /// Down Arrow, and Enter (the numpad's too). They are observed and held,
 /// never bound: the hook holds each while Core's view lets keys be held,
 /// and reports it so the reducer can read the caret, send it and speak the
-/// result (`docs/nvda/editable-text-and-terminals.md`). Build the hook's
+/// result. Build the hook's
 /// map holds these gestures but Enter ([`crate::Tables::gesture_map`]),
 /// and Enter's only when held ([`CaretMotion::NewLine`]), which is held
 /// only in a text field other than a terminal and is otherwise typed text;

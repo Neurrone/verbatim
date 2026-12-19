@@ -1,7 +1,6 @@
 //! Verbatim's own windows opened by a command: NVDA's `script_showGui`
 //! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu. It lives
-//! here until the extensions phase places NVDA's global commands
-//! (`docs/porting/map.md` 37 to 38).
+//! here until the extensions phase places NVDA's global commands.
 
 use verbatim_protocol::peer::EventKind;
 

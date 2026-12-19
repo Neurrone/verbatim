@@ -1,5 +1,5 @@
 //! Scripted tests of the guardian's pure rules, each step's postcondition
-//! exact (`books/dev/src/reference/adr/0010-the-guardian.md`).
+//! exact (ADR 0010, "The guardian").
 
 use std::cell::RefCell;
 use std::collections::VecDeque;

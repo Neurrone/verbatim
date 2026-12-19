@@ -1,6 +1,6 @@
 //! `cargo xtask e2e-plan`: decides how many groups GitHub's `e2e` job runs
 //! the end-to-end suite in, and prints the job's matrix as JSON,
-//! `{"group":[1,2,...]}` (`books/dev/src/how-to/e2e.md`, "How CI runs the suite").
+//! `{"group":[1,2,...]}`.
 //! It runs on every host, since the `plan` job runs it on Linux, where
 //! xtask builds neither the registry crate nor the test binary.
 //!
@@ -25,7 +25,7 @@
 //! single scenario estimated over the budget, which no count can place.
 //!
 //! With `--coverage`, for a coverage run's groups, which run an instrumented
-//! build (`books/dev/src/how-to/coverage.md`), every estimate is multiplied by
+//! build, every estimate is multiplied by
 //! [`COVERAGE_SLOWDOWN`] before it is held against the budget, so the run
 //! gets more groups rather than longer ones. Only the count changes: the
 //! split for a count is the same, so `cargo xtask e2e-group` needs no flag.
@@ -48,8 +48,7 @@ pub const BUDGET_SECONDS: f64 = 540.0;
 
 /// How much longer a scenario takes against the instrumented build of a
 /// coverage run than the table says: the instrumented unit tests'
-/// measured slowdown, at most 1.17, with a margin
-/// (`books/dev/src/how-to/e2e.md`, "How CI runs the suite").
+/// measured slowdown, at most 1.17, with a margin.
 pub const COVERAGE_SLOWDOWN: f64 = 1.25;
 
 /// The test the binary adds outside the registry: the agent's session

@@ -36,7 +36,7 @@ pub enum Holds {
 
 /// What must hold, or when `negated` must not, for a step with no text to
 /// run: only what an earlier step found, since it has no text to compare
-/// points in (`docs/design/protocol.md`, change 7).
+/// points in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Condition {
     /// The test.

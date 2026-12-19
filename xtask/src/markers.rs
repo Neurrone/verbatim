@@ -1,5 +1,4 @@
-//! The `cargo xtask ci` count of the port markers (`docs/porting/markers.md`,
-//! "Markers"), on every host: it reports how many `TODO(port)` and
+//! The `cargo xtask ci` count of the port markers, on every host: it reports how many `TODO(port)` and
 //! `PERF(port)` markers each crate under `crates/` holds, the total on its
 //! step's line and each crate's in its log, and fails on a malformed one.
 //!

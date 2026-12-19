@@ -2,8 +2,8 @@
 //!
 //! A vocabulary crate of original code: the rules are Unicode's (UAX 29 for
 //! characters, words, and sentences; UAX 11 for terminal cell widths), as
-//! ICU4X implements them, and the behaviors chosen on top follow the
-//! prose in `docs/nvda/text-infos.md` rather than NVDA's source.
+//! ICU4X implements them, and the behaviors chosen on top follow
+//! NVDA's behaviour rather than its source.
 //!
 //! - A character is a grapheme cluster ([`graphemes`]): an emoji sequence,
 //!   a letter with combining accents, a Hangul syllable, or an Indic
@@ -33,7 +33,7 @@
 //! provider's own units (UTF-16 code units, text ranges) are converted at
 //! the outpost, never here.
 //!
-//! Tier: vocabulary, of original code; it never touches a Windows API. Start reading at `lib.rs`'s module list, then `terminal_rows` and `terminal_reading`, whose design is `books/dev/src/explanation/design/terminal-model.md`.
+//! Tier: vocabulary, of original code; it never touches a Windows API. Start reading at `lib.rs`'s module list, then `terminal_rows` and `terminal_reading`.
 //!
 //! - ICU4X's compiled data is built into the binary; the jieba dictionary is loaded the first time Chinese text is segmented and kept for the life of the process.
 //! - The terminal reading rules are a state machine driven by inputs with times, so a replay reproduces every decision.
@@ -147,8 +147,7 @@ pub(crate) fn squeezed(text: &str) -> String {
 }
 
 /// Whether a terminal line `new` only lost text from `old`: compared
-/// without spaces, `old` contains it and is longer
-/// (`books/dev/src/explanation/design/terminal-model.md`, "Rows the keys own" and "The alignment").
+/// without spaces, `old` contains it and is longer.
 pub(crate) fn lost_text(old: &str, new: &str) -> bool {
     let (old, new) = (squeezed(old), squeezed(new));
     old.len() > new.len() && old.contains(&new)
@@ -395,8 +394,7 @@ impl Segmenter {
 
 /// Where `text` splits for speech without pauses: the byte offset just
 /// past its last sentence end and the white space after it, or `None` when
-/// it has no sentence end (`docs/nvda/speech.md`, "Say-all speaks without
-/// pauses"). Say-all speaks the text before the offset now and holds back
+/// it has no sentence end. Say-all speaks the text before the offset now and holds back
 /// the rest to speak with what follows it.
 ///
 /// A sentence end is a full stop, exclamation mark or question mark that

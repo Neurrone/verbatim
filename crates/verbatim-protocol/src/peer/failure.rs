@@ -1,6 +1,6 @@
 //! Why a request, or one step of it, has no answer: one small type per
 //! question, each holding only what that question can produce
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). Why a call
+//! (ADR 0007, "The rewrite"). Why a call
 //! into an application failed is `verbatim_windows_calls::failure`'s, where
 //! the calls are.
 
@@ -31,8 +31,7 @@ pub enum Failure {
     Call(AppFailure),
     /// An act was not made: its request's deadline had passed.
     PastDue,
-    /// A text read the application answered with no unit
-    /// (`docs/design/protocol.md`, the text read's units).
+    /// A text read the application answered with no unit.
     NoUnit,
     /// Verbatim broke its own rule, logged as a defect where it
     /// was found.

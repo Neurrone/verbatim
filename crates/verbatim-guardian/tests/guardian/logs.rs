@@ -1,6 +1,6 @@
 //! The launch's logs: its folder, the launches that make none, the filter,
 //! and the lines the guardian's ends write
-//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+//! (ADR 0011, "Logging and latency").
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};

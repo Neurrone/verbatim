@@ -1,5 +1,4 @@
-//! The text of a dialog a focus enters, read before the focus is committed
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "A dialog's text"):
+//! The text of a dialog a focus enters, read before the focus is committed:
 //! the requests that `features::announcement::dialog`'s rules need.
 
 use verbatim_model::Role;

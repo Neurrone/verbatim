@@ -1,5 +1,4 @@
-//! The scenario file (`docs/design/rewrite/scenarios.md`, "The scenario
-//! file"): one statement per line, parsed once into [`Scenario`], which
+//! The scenario file: one statement per line, parsed once into [`Scenario`], which
 //! holds only a scenario the runner can drive.
 
 use std::fmt;
@@ -585,8 +584,7 @@ impl Scenario {
 
     /// Refuses a step that waits for the focus File Explorer does not take:
     /// its window is minimized and restored to bring it forward, after which
-    /// none of its items has the focus
-    /// (`books/dev/src/how-to/troubleshooting.md`).
+    /// none of its items has the focus.
     fn focuses_no_item_by_front(&self) -> Result<(), String> {
         let waits = |step: &&Step| {
             step.actions().last() == Some(&Action::Front("explorer-folder"))

@@ -1,6 +1,5 @@
 //! The keyboard hook's view of the window in front, derived from Core's
-//! records after each step ([`crate::Reducer::hook_view`];
-//! `docs/design/protocol.md`, change 5): its window from the foreground
+//! records after each step ([`crate::Reducer::hook_view`]): its window from the foreground
 //! object, whether keys are held there from its program's level against
 //! Core's own, its focus text from the committed focus while it is watched,
 //! and the switches away Core handled.
@@ -88,8 +87,7 @@ fn an_edit_field_at_cores_level_holds_its_keys() {
 }
 
 /// Keys are held only where the program's level is no higher than Core's,
-/// and neither is unreadable (`books/dev/src/explanation/design/key-holding.md`,
-/// "Elevated windows"; the old app's
+/// and neither is unreadable (the old app's
 /// `keys_are_held_only_for_a_window_of_no_higher_integrity`).
 #[test]
 fn keys_are_held_only_for_a_window_of_no_higher_integrity() {
@@ -170,11 +168,10 @@ fn a_switch_away_counts_with_the_dropping_of_the_held_keys() {
 /// A key held as the focus's outpost ends keeps the view holding keys,
 /// since whether Windows drops a key Core sends depends on the program's
 /// level, not on its outpost: were the view to stop holding, keys typed
-/// next would reach the application before the held one
-/// (`books/dev/src/explanation/design/key-holding.md`, "Elevated
-/// windows"). The program's record keeps the level through the outpost's
+/// next would reach the application before the held one.
+/// The program's record keeps the level through the outpost's
 /// end and run again; the focus's text goes with its watch until the
-/// reattach (`docs/design/protocol.md`, sequence 23).
+/// reattach.
 #[test]
 fn a_key_held_as_the_focuss_outpost_ends_keeps_keys_held() {
     let mut rig = edit_field_at(MEDIUM, MEDIUM);
@@ -210,9 +207,7 @@ fn a_key_held_as_the_focuss_outpost_ends_keeps_keys_held() {
 /// A key held but still queued behind another job as the focus's outpost
 /// ends keeps the view holding keys too: with a key outstanding the hook
 /// defers what is typed next behind it, so nothing overtakes it, and its
-/// 150 ms release sends it with those keys behind it, in order
-/// (`books/dev/src/explanation/design/key-holding.md`, "Keys behind a held
-/// key").
+/// 150 ms release sends it with those keys behind it, in order.
 #[test]
 fn a_key_queued_as_the_focuss_outpost_ends_goes_by_its_release_with_the_keys_behind_it() {
     let mut rig = edit_field_at(MEDIUM, MEDIUM);

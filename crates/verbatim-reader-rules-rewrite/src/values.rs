@@ -349,9 +349,8 @@ pub fn read_element<A: CallbackApis>(
 
 /// The runtime id of an event's sender, as its key, from the event's cache,
 /// whose request always holds it ([`crate::event::uia_cache`]): what
-/// `GetRuntimeId` answers, with no call
-/// (`books/dev/src/reference/uia-bugs.md`, "UI Automation's copy of an
-/// element's runtime id lapses"). `None` for a sender that has none, as a
+/// `GetRuntimeId` answers, with no call.
+/// `None` for a sender that has none, as a
 /// simple MSAA child whose parent cannot be read has none.
 ///
 /// # Errors

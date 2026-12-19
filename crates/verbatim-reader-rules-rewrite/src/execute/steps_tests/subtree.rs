@@ -392,7 +392,7 @@ fn a_walk_down_enters_the_nodes_its_matcher_holds_of_above_its_deepest_level() {
 }
 
 /// A walk ends whole at an element it has reached already, its start
-/// included, what it read kept (`docs/design/security-model.md`, U2): the
+/// included, what it read kept: the
 /// group's child is the pane again, or the label's sibling the label again.
 #[test]
 fn a_walk_down_ends_at_an_element_it_has_reached() {
@@ -434,8 +434,7 @@ fn chain(count: usize) -> Vec<&'static str> {
 
 /// A tree exactly 100 levels deep is walked whole, and a deeper one ends the
 /// whole walk at its 101st level, what it read kept: a limit of Verbatim's
-/// own, which NVDA's recursion does not have
-/// (`docs/design/security-model.md`, U2).
+/// own, which NVDA's recursion does not have.
 #[test]
 fn a_walk_down_reads_a_hundred_levels_and_ends_whole_past_them() {
     for tree in Tree::BOTH {

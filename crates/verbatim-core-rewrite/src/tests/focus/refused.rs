@@ -193,8 +193,8 @@ pub(in crate::tests) fn reads_no_ancestry(rig: &mut Rig, failed: StepOutcome) ->
     rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
 }
 
-/// A walk that read no ancestry is resolved by its failure
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"): the
+/// A walk that read no ancestry is resolved by its failure:
+/// the
 /// parent read with nothing found commits the focus with no ancestors, as
 /// NVDA's chain goes on to the desktop; a due passed ends the job with nothing
 /// committed; a broken rule ends it logged.

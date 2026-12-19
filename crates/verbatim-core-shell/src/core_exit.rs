@@ -1,4 +1,4 @@
-//! Core's one panic path (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"): a panic
+//! Core's one panic path (ADR 0010, "The guardian"): a panic
 //! anywhere in Core ends Core, and the guardian restarts it.
 //!
 //! - On Core's thread, the panic hook runs the crash handshake and returns,
@@ -12,8 +12,7 @@
 //!   when the GUI's loop it runs ends without being asked.
 //! - On the keyboard hook's thread, inside a hook procedure that must not
 //!   wait, the panic hook ends the process at once, as before: the hook's
-//!   own path to a restart is containment's (`docs/design/containment.md`,
-//!   section 3.3).
+//!   own path to a restart is containment's.
 
 use std::sync::OnceLock;
 
@@ -56,7 +55,7 @@ pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         // The panic line, written straight to standard error, so a
         // panic on the log's writer is still told
-        // (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+        // (ADR 0011, "Logging and latency").
         verbatim_live::core_shell::door::run::write_panic_line(info);
         let current = std::thread::current();
         let thread = match current.name() {
@@ -73,7 +72,7 @@ pub fn install_panic_hook() {
     }));
 }
 
-/// Runs the crash handshake (`books/dev/src/reference/adr/0010-the-guardian.md`): the
+/// Runs the crash handshake (ADR 0010, "The guardian"): the
 /// first crashing thread writes the crash record and waits up to 2 seconds
 /// for the guardian's snapshot; a second parks for good.
 pub fn handshake(reason: CrashReason) {

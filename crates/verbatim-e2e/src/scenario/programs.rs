@@ -141,9 +141,8 @@ impl ScenarioRun {
     /// fields adds). The launched process must have exited at cleanup.
     ///
     /// A window opened in front is refused the foreground unless the agent
-    /// may allow it, which it may only while it injected the last input
-    /// (`books/dev/src/how-to/troubleshooting.md`, "Windows' foreground lock keeps launched
-    /// applications behind"); a minimized window restored and set as the
+    /// may allow it, which it may only while it injected the last input;
+    /// a minimized window restored and set as the
     /// foreground, as Notepad's documents are brought forward, takes it
     /// whatever input came last. A program that ignores the minimized show
     /// state, as msinfo32 does, is minimized by the agent before it is

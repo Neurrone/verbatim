@@ -1,4 +1,4 @@
-//! Programs keyed by their run (`docs/design/protocol.md`, change 19): what
+//! Programs keyed by their run: what
 //! a reused process id does to Core's records, its outposts and the names a
 //! focus is committed under. Each was first run against the pid-keyed code,
 //! where it failed.

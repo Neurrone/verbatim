@@ -65,7 +65,7 @@ fn endings() -> [Outcome<Results>; 4] {
 
 /// A listener that does not answer its first `Barrier` `Idle` is ended,
 /// as one whose desktop registration failed is: nothing is heard without
-/// it (`docs/design/protocol.md`, change 4).
+/// it.
 #[test]
 fn a_listener_whose_registration_is_not_answered_is_run_again_once() {
     let missing = vec![StepOutcome::NotThere(Missing::Object)];
@@ -122,7 +122,7 @@ fn tells_of(rig: &mut Rig, pid: u32) {
 
 /// A run is watched once, by Core's shell, whatever listener told of it:
 /// a new listener is asked no watch, and a run's exit is stepped as it
-/// comes (`docs/design/protocol.md`, change 4).
+/// comes.
 #[test]
 fn a_new_listener_is_asked_no_watch_of_the_programs_core_holds() {
     let mut rig = Rig::new();
@@ -179,8 +179,7 @@ fn a_program_told_of_as_its_listener_ends_is_watched_as_its_record_is_made() {
 }
 
 /// The listener's message that is no answer is taken while its child
-/// starts, before its first `Ping`'s answer, and counted
-/// (`docs/design/protocol.md`, sequence 14).
+/// starts, before its first `Ping`'s answer, and counted.
 #[test]
 fn a_starting_listeners_process_is_taken_and_counted() {
     let mut rig = Rig::new();

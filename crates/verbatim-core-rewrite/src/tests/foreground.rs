@@ -1,6 +1,5 @@
 //! The commit's foreground steps, NVDA's `doPreGainFocus` at a focus difference
-//! level of 1 or less (`eventHandler.py` 395 to 413;
-//! `books/dev/src/explanation/design/focus-in-core.md`, "The foreground"): the
+//! level of 1 or less (`eventHandler.py` 395 to 413): the
 //! window in front read as the foreground object, then speech cut, and the
 //! foreground object's speech kept as current.
 

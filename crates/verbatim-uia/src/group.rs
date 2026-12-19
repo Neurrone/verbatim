@@ -1,6 +1,6 @@
 //! UI Automation's registration calls, one call each, for a caller that
 //! keeps what it registered itself: the readers' registration thread, whose
-//! plan is the readers' own (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). An event handler
+//! plan is the readers' own. An event handler
 //! group is built locally, a handler at a time, each with its cache request,
 //! and registered on an element in one call, as [`crate::Registration`]
 //! registers its groups; the focus handler goes on the client.

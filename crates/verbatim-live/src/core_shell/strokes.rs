@@ -4,8 +4,7 @@
 // Used under the GNU General Public License, version 2 or later.
 
 //! The stroke sender: the keys Core's unsent keys name, sent with one
-//! `SendInput` (`books/dev/src/explanation/design/key-holding.md`, "The
-//! shell"). The shell keeps no line of its own: the hook reports a held
+//! `SendInput`. The shell keeps no line of its own: the hook reports a held
 //! caret key with its stroke and every transition it deferred behind one,
 //! Core keeps them among its unsent keys and names what goes, in order, as
 //! `Effect::SendKeys`, which is sent here, each input carrying its place

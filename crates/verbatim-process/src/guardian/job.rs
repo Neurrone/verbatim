@@ -1,5 +1,5 @@
 //! The generation job, Core's start inside it, and the process handles the
-//! guardian and a launch hold (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"
+//! guardian and a launch hold (ADR 0010, "The guardian"
 //! and 7).
 //!
 //! Every exit is learnt from a process handle, never from a job's
@@ -45,7 +45,7 @@ use crate::overlapped::win32_error;
 /// The system's time now, as a `FILETIME`'s 100-nanosecond count, the unit
 /// of a process's creation time: what a launch records just before it
 /// opens the instance pipe, to check that the holder it then names was
-/// created before (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
+/// created before (ADR 0010, "The guardian").
 #[must_use]
 pub fn system_time() -> u64 {
     // SAFETY: no arguments; reads the system's clock.
@@ -86,7 +86,7 @@ pub struct ProcessHandle(QueryHandle);
 
 impl ProcessHandle {
     /// This process, opened to be watched by a process it starts, which
-    /// inherits the handle (`books/dev/src/explanation/design/recording.md`, "The recording process").
+    /// inherits the handle.
     ///
     /// # Errors
     ///
@@ -270,7 +270,7 @@ pub enum Child {
 /// now: what a launch waits for after it ends a holder, since the holder's
 /// kill-on-close job ends its Core only as the holder's handles close, and
 /// that Core exits after it, still serving the control pipe a new Core
-/// needs (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"). A process naming
+/// needs (ADR 0010, "The guardian"). A process naming
 /// `parent`'s pid is kept only if it was created after `parent` and before
 /// the snapshot: the pid is unique while `parent`'s handle is held, so an
 /// earlier process of that pid made none of them, and a process made after
@@ -355,7 +355,7 @@ pub enum JobList {
 }
 
 /// A generation's job: kill-on-close, so the guardian's death ends every
-/// process of its generation (`books/dev/src/reference/adr/0010-the-guardian.md`).
+/// process of its generation (ADR 0010, "The guardian").
 #[derive(Debug)]
 pub struct GenerationJob(OwnedHandle);
 
@@ -450,7 +450,7 @@ impl GenerationJob {
     /// Starts `exe` with `arguments` inside this job, inheriting exactly
     /// `inherited` and this process's standard handles, which it is given
     /// as its own, so its log goes where the guardian's does with no pipe
-    /// between them (`books/dev/src/reference/adr/0010-the-guardian.md`).
+    /// between them (ADR 0010, "The guardian").
     ///
     /// # Errors
     ///
@@ -469,8 +469,7 @@ impl GenerationJob {
 /// Starts `exe` with `arguments` in no job of its own, only those this
 /// process is in, inheriting exactly `inherited` and this process's
 /// standard handles, as [`GenerationJob::start`] does: the recording
-/// process, which must outlive the guardian (`books/dev/src/explanation/design/recording.md`,
-/// "The recording process").
+/// process, which must outlive the guardian.
 ///
 /// # Errors
 ///

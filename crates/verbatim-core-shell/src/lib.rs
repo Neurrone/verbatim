@@ -1,4 +1,4 @@
-//! Core's shell in the rewrite (`docs/design/protocol.md`, change 1): the
+//! Core's shell in the rewrite: the
 //! loop of Core's thread, which steps Core's reducer and applies its effects
 //! in order, the resource table of the children it launches, the launch
 //! threads, and the shell I/O thread that reads every child's pipe.
@@ -13,8 +13,7 @@
 //! - The resource table's entry for a child is one value, launched, closing, then waiting or exited, and it leaves only when both the writer's completion and the exit's post have come, since they arrive by different paths in either order.
 //! - It reaches Windows only through `verbatim-live`'s door, which names each item of `verbatim-process` and `verbatim-win32` it uses; the executable's start changes the environment before any thread runs.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(

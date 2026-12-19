@@ -1,9 +1,9 @@
 //! The matcher a step tests one node with, typed by the API of each property
-//! it reads (`docs/design/typed-protocol.md`, section 3.2): its own forms
+//! it reads: its own forms
 //! test the common properties, and a branch per API, which holds of a node
 //! of that API alone, tests that API's, as NVDA's class-specific tests run
-//! only on their class. The node subset of the extension matcher grammar
-//! (`books/extensions/src/reference/matchers.md`); an extension's matcher
+//! only on their class. The node subset of the extension matcher grammar;
+//! an extension's matcher
 //! decodes through the same parse as the wire's.
 //!
 //! The evaluator reads lazily, through a callback, in the matcher's order,

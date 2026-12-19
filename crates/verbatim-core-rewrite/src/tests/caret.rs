@@ -162,7 +162,7 @@ pub(super) fn classic_edit(ia2: bool) -> Rig {
 }
 
 /// A classic edit control's caret key reads its MSAA object's text as an
-/// element's is read (`books/dev/src/explanation/design/classic-edit.md`):
+/// element's is read:
 /// its line before the key, the passes, and the line it moved to, said; one
 /// that moved nothing in an empty control says "Blank" once the wait has
 /// timed out.
@@ -463,8 +463,7 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
 
 /// A caret key's wait keeps idle back through its sleeps and its passes, since
 /// its job is the queue's front and no outpost holds a wait: the round starts
-/// once the job has ended (`books/dev/src/explanation/design/pump.md`, "The
-/// caret wait").
+/// once the job has ended.
 #[test]
 fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
     let mut rig = sleeping();
@@ -481,8 +480,7 @@ fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
 
 /// Control pressed during the caret key's wait queues its cut, which is no
 /// command, so the pass goes on and the key's line is said after it
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The desktop switch";
-/// NVDA's `isScriptWaiting` counts scripts only).
+/// (NVDA's `isScriptWaiting` counts scripts only).
 #[test]
 fn control_pressed_during_the_wait_queues_a_cut_and_ends_nothing() {
     let mut rig = waiting();

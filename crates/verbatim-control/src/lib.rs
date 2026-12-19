@@ -1,4 +1,4 @@
-//! Control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number").
+//! Control plane.
 //!
 //! One protocol fronting Core for dev tooling and, later, remote support:
 //! event and speech streams, key injection, status, latency timelines and
@@ -12,7 +12,7 @@
 //! no authentication. A Verbatim inside a VM is reached by a client running
 //! inside that VM, or through the test agent's control tunnel.
 //!
-//! Tier: Windows-specific. The protocol is described in `books/dev/src/reference/control-protocol.md`. The plane's one thread, `verbatim-control-plane`, owns the pipe's instances and every connection; Core's thread only posts to it, which takes no lock and waits on nothing, except that the plane holds the latency ledger's lock while it copies records out. Start reading at `plane.rs`, and at `protocol.rs` for the messages.
+//! Tier: Windows-specific. The plane's one thread, `verbatim-control-plane`, owns the pipe's instances and every connection; Core's thread only posts to it, which takes no lock and waits on nothing, except that the plane holds the latency ledger's lock while it copies records out. Start reading at `plane.rs`, and at `protocol.rs` for the messages.
 //!
 //! - The plane makes the next pipe instance before it reads a connection, so a client opening its next connection on an answer never finds every instance busy.
 //! - A connection's requests are taken one at a time: while one is out to Core, its next line waits in its bytes and other connections go on.
@@ -20,8 +20,7 @@
 //! - A `Client` is single-threaded, so its synchronous pipe handle never has a read and a write at once; only a TCP client may `split` into a sender and a receiver for two threads.
 //! - `Hello` must name `PROTOCOL_VERSION`, and a connection that does not say it first is answered an error and closed.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -39,8 +38,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 pub mod client;

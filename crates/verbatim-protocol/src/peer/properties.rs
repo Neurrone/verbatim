@@ -1,6 +1,5 @@
 //! Properties by the API that reads them, and what a step reads of a node
-//! by the type of reference it answers (`docs/design/typed-protocol.md`,
-//! section 3.2). The one table stays the model's
+//! by the type of reference it answers. The one table stays the model's
 //! ([`verbatim_model::property`]); each newtype here is made only from an id
 //! whose entry names its API among the APIs that read it, so a reader is
 //! never asked a property its API has no read of, and `Ok(None)` means only

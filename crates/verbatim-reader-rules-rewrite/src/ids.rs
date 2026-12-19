@@ -1,5 +1,5 @@
 //! The objects Core holds references to: what each is behind, and when it is
-//! released (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives").
+//! released (ADR 0007, "The rewrite").
 
 use std::collections::BTreeMap;
 

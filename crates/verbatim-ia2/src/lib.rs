@@ -14,8 +14,7 @@
 //!
 //! - Of `IAccessible2` it asks only whether an object has it (`Accessible::ia2`, a counted `QueryService`), and a result holds the interface as the `IUnknown` the service handed over, as NVDA's `QueryService` does, so no `IAccessible2` method is bound.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -33,8 +32,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 mod accessible;

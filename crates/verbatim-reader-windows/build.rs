@@ -1,8 +1,7 @@
 //! Records the commit the readers are built from, which their
-//! recordings' headers name (`books/dev/src/explanation/design/recording.md`, "The format").
+//! recordings' headers name.
 
-// A build script reports a failure by panicking, which fails the build
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A build script reports a failure by panicking, which fails the build.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,

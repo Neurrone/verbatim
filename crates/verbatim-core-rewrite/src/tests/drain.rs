@@ -1,5 +1,5 @@
 //! NVDA's pump as Core's: when a pump runs, and the drain of the MSAA events it
-//! sorts (`books/dev/src/explanation/design/pump.md`, "The drain"). Each test
+//! sorts. Each test
 //! asserts the commits and each event's fate as logged on its own trace, never
 //! speech, but in `foregrounds`, whose rule is what is said.
 
@@ -550,7 +550,7 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// Section 10 of `docs/design/typed-protocol.md`: focus A, a state change
+/// Focus A, a state change
 /// and focus B in one pump. The state change, which the hook now tells,
 /// ends A's run, so A is tried and committed before B, and both are said,
 /// "A, B", as NVDA's pump says them (`IAccessibleHandler/__init__.py` 1061
@@ -614,8 +614,7 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
 }
 
 /// A drained MSAA focus whose walk read no ancestry is committed with no
-/// ancestors (`books/dev/src/explanation/design/focus-in-core.md`, "The
-/// foreground").
+/// ancestors.
 #[test]
 fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -639,8 +638,7 @@ fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
 
 /// A desktop switch drained in a job's flush joins at the front and runs first
 /// in that flush, ahead of the entries that waited for it, as NVDA handles it
-/// inside the drain, before the queue
-/// (`books/dev/src/explanation/design/pump.md`, "The drain").
+/// inside the drain, before the queue.
 #[test]
 fn a_switch_drained_in_a_flush_runs_ahead_of_what_waited() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -666,8 +664,7 @@ fn a_switch_drained_in_a_flush_runs_ahead_of_what_waited() {
 
 /// A desktop switch drained by a job's nested drain joins at the front and
 /// runs next, as the job ends, inside its round, where an event that joined
-/// at the back after the round began waits for the next pump
-/// (`books/dev/src/explanation/design/pump.md`, "The drain").
+/// at the back after the round began waits for the next pump.
 #[test]
 fn a_switch_drained_in_a_nested_drain_runs_next_and_begins_no_round() {
     let mut rig = Rig::listening_with(&[APP]);

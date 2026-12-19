@@ -231,8 +231,7 @@ impl LoneModifier {
 ///   is left down.
 /// - While Core's view lets keys be held ([`HoldPermit`]), a caret key's
 ///   press is held back for its caret to be read and sent again by Core,
-///   and every later transition that would pass waits behind it
-///   (`books/dev/src/explanation/design/key-holding.md`).
+///   and every later transition that would pass waits behind it.
 /// - A bound gesture swallowed while Alt, a Windows key, or Control and
 ///   Shift together are down in the application puts a mask behind it,
 ///   the unknown key pressed and released ([`Decision::mask`]), so
@@ -450,8 +449,7 @@ impl DecisionMachine {
     /// ones the keyboard's own state has physically down now; they stay
     /// down, their presses having reached the application, since NVDA
     /// judges a held Alt, the task switcher's, from the keyboard's
-    /// physical state (`docs/nvda/app-modules-mechanism.md`, "App
-    /// modules"). The count and the forgetting are one step, so that
+    /// physical state. The count and the forgetting are one step, so that
     /// neither is held without the other.
     pub fn desktop(&mut self, switches: u32, alts_down: impl FnOnce() -> Vec<(u16, bool)>) {
         if switches == self.desktop_switches {
@@ -532,8 +530,8 @@ impl DecisionMachine {
         self.last_place
     }
 
-    /// What a key-down does to speech, as NVDA decides it
-    /// (`docs/nvda/input.md`, "What a key press does to speech"): the
+    /// What a key-down does to speech, as NVDA decides it:
+    /// the
     /// volume keys and a key Windows does not know leave speech alone; with
     /// speech interrupt for typed characters off, so do a typed character
     /// and Shift; with speech interrupt for Enter off, so does Enter; Shift
@@ -703,7 +701,7 @@ impl DecisionMachine {
 
     /// The repeat count this emission carries, advancing the multi-press
     /// streak: an auto-repeat of a held key counts as a press, measured
-    /// from the previous one, as NVDA counts it (`docs/nvda/input.md`, "Script resolution").
+    /// from the previous one, as NVDA counts it.
     fn count_press(&mut self, gesture: &GestureId, now: u64) -> u8 {
         self.repeat_count = match &self.last_gesture {
             Some((last, at))

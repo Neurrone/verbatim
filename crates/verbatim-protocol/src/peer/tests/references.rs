@@ -1,5 +1,4 @@
-//! A message's references become Core's, and Core's a question's
-//! (`docs/design/typed-protocol.md`, section 3.1).
+//! A message's references become Core's, and Core's a question's.
 
 use std::collections::BTreeSet;
 

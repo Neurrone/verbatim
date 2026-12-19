@@ -1,6 +1,6 @@
 //! The replay's side of a reader over a recording: its workers, run one
 //! job at a time when the replay says, its registration thread's stand-in,
-//! and the messages of its Core (`books/dev/src/explanation/design/recording.md`, "The replay").
+//! and the messages of its Core.
 
 // The one module-level exemption: this module is the replay's side of a
 // reader, and a failed expectation fails the replay by panicking.
@@ -360,9 +360,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         std::mem::take(&mut self.did)
     }
 
-    /// The effects not yet taken, which a test's end checks are none
-    /// (`books/dev/src/reference/testing.md`, "Reducer tests assert every
-    /// effect an input produces").
+    /// The effects not yet taken, which a test's end checks are none.
     #[must_use]
     pub fn untaken(&self) -> &[Did<M>] {
         &self.did

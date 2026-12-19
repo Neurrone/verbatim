@@ -245,7 +245,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
 
 /// A condition its step's kind does not take, a comparison of points on a
 /// step with no text or any condition on a step that stands alone, does not
-/// decode, as it cannot be written (`docs/design/protocol.md`, change 7).
+/// decode, as it cannot be written.
 #[test]
 fn a_condition_its_step_does_not_take_does_not_decode() {
     const EMPTY: &str = r#"{"common":[],"uia":[],"msaa":[],"ia2":[]}"#;
@@ -304,7 +304,7 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
 }
 
 /// A text read answers at least one unit: one with none does not decode,
-/// and one with a unit does (`docs/design/protocol.md`, change 16).
+/// and one with a unit does.
 #[test]
 fn a_text_read_of_no_unit_does_not_decode() {
     let chunk = r#"{"unit":"Line","text":"a","start":{"id":{"keeper":"Root","number":1}},"offset":0,"languages":[],"formats":[],"first":true,"last":true,"truncated":false}"#;

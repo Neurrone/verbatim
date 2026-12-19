@@ -1,5 +1,5 @@
-//! The walk kinds' answers as they travel
-//! (`docs/design/typed-protocol.md`, section 4.4), and the parts of them
+//! The walk kinds' answers as they travel,
+//! and the parts of them
 //! that Core's forms share. A place in an answer is an index here, checked
 //! once as Core's step takes it ([`super::walk_steps`]).
 

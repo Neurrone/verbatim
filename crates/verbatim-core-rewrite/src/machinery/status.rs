@@ -1,5 +1,5 @@
 //! Core's status for the control plane, read from the reducer's records with
-//! no copy (`docs/design/protocol.md`, change 9).
+//! no copy.
 
 use std::collections::BTreeMap;
 
@@ -41,8 +41,7 @@ impl Status {
         &self.outposts
     }
 
-    /// Whether Core has said it is ready (`docs/design/protocol.md`,
-    /// change 2).
+    /// Whether Core has said it is ready.
     #[must_use]
     pub const fn ready(&self) -> bool {
         self.ready

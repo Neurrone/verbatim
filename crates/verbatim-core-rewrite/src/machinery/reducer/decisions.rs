@@ -31,7 +31,7 @@ pub enum Decision {
     Untaken(RequestNumber),
     /// This trace goes on from these: a job or an utterance of theirs asked
     /// for what began it, or its drain took their events
-    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// (ADR 0011, "Logging and latency").
     Joined(Vec<TraceId>),
     /// A newer event of this teller's replaced a waiting one.
     Replaced(Teller),
@@ -111,16 +111,13 @@ pub enum Decision {
     /// with the focus is read 50 ms later unless another control is
     /// committed first, NVDA's fake focus.
     Faked,
-    /// A dialog the commit enters is said without its text, so
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "A dialog's
-    /// text").
+    /// A dialog the commit enters is said without its text, so.
     NoDialogText(NoDialogText),
     /// The walk of a dialog's descendants ended before its tree did, so, at
-    /// a tree that loops or is too deep: the text read before it is said
-    /// (`docs/design/security-model.md`, U2).
+    /// a tree that loops or is too deep: the text read before it is said.
     DialogTextCut(StopWhy),
     /// One of a dialog's texts is longer than a step answers: its start is
-    /// said (`docs/design/security-model.md`, U4).
+    /// said.
     DialogTextTooLong,
     /// A focus's ancestry took the most ancestors it may, so the desktop is
     /// taken as the topmost, NVDA's "Never ending focus ancestry" (`api.py`
@@ -137,8 +134,7 @@ pub enum Decision {
     Defect(Defect),
 }
 
-/// What a decision is in Core's log (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
-/// "Decisions").
+/// What a decision is in Core's log (ADR 0011, "Logging and latency").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
     /// A defect of Verbatim's own.
@@ -229,8 +225,7 @@ pub enum NoDialogText {
     NotTheWindows,
 }
 
-/// Why NVDA's `objectWithFocus` gave no object to queue
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The startup focus").
+/// Why NVDA's `objectWithFocus` gave no object to queue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoObject {
     /// A hung window, which is not asked (ADR 0003, "A frozen window").
@@ -246,8 +241,7 @@ pub enum NoObject {
     Unread(NotRead),
 }
 
-/// Why an event was refused (`books/dev/src/explanation/design/pump.md`, "The
-/// drain").
+/// Why an event was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// A focus on a menu bar's own object, at the limiter's add.
@@ -291,7 +285,7 @@ pub enum Refusal {
     /// makes its object (`IAccessibleHandler/__init__.py` 545 to 575).
     Hung,
     /// An event of a window an ignored process serves, or under a top-level
-    /// window of one (`docs/design/protocol.md`, change 5).
+    /// window of one.
     Ignored,
     /// An event of a window no program Core can name serves.
     Unserved,
@@ -359,7 +353,7 @@ enum Fault {
     /// sent.
     Unsent(RequestNumber, Unsendable),
     /// A step named a handle that names none of its steps, so its job gave
-    /// up before it asked (`docs/design/protocol.md`, change 16).
+    /// up before it asked.
     NoPlace(NoPlace),
 }
 

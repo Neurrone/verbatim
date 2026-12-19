@@ -1,11 +1,10 @@
-//! A launch's steps (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"): create the
+//! A launch's steps (ADR 0010, "The guardian"): create the
 //! instance pipe, or open it, check its holder, and ask it to hand over.
 //! Each step's result names every outcome, and the launch exits or starts
 //! again from creating the pipe.
 //!
 //! A launch has no log until it is the guardian: only then is its folder
-//! made and an older launch's removed (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
-//! "Decisions"). What it meets on the way goes to the standard error it was
+//! made and an older launch's removed (ADR 0011, "Logging and latency"). What it meets on the way goes to the standard error it was
 //! given as it happens, and is kept as [`Met`], which the guardian logs. One
 //! that fails says why there and in a message box, both from its
 //! [`Failure`], since a launch from a shortcut or at sign-in has no console
@@ -432,7 +431,7 @@ fn ask(client: Client, asked: Instant) -> (Duration, Answer) {
 /// then for the processes it started, which its kill-on-close job ends as its
 /// handles close and which exit after it. So the old Core is gone, and with it
 /// the control pipe it served, before a new Core starts
-/// (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"). What it meets is added to `met`.
+/// (ADR 0010, "The guardian"). What it meets is added to `met`.
 fn end(holder: &ProcessHandle, cause: Cause, met: &mut Met) -> Result<(), Failure> {
     let ended = Instant::now();
     let exited = match holder.terminate(ENDED_BY_GUARDIAN) {

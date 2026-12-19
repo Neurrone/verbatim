@@ -1,5 +1,5 @@
 //! Core's one queue: the waiting entries, the one at the front, and the
-//! jobs paused under it (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"). Core's records change only in a job at the front.
+//! jobs paused under it (ADR 0007, "The rewrite"). Core's records change only in a job at the front.
 
 pub(crate) mod last_focus;
 mod run;
@@ -72,8 +72,7 @@ pub(super) struct Resume(pub(super) Sender<()>);
 
 /// A job of [`Cx::run_ahead_after`](super::cx::Cx::run_ahead_after), NVDA's
 /// `wx.CallLater`, in the direct table: it runs at its time, at the next
-/// point where no job runs, ahead of the waiting entries
-/// (`books/dev/src/explanation/design/pump.md`, "Waits and delayed work").
+/// point where no job runs, ahead of the waiting entries.
 #[derive(Debug)]
 enum Direct {
     /// Before its time, which `due` holds, put there by the trace `asked`.
@@ -93,7 +92,7 @@ enum Direct {
 pub struct Queue {
     last: EntryId,
     /// The ids of the traces Core begins
-    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// (ADR 0011, "Logging and latency").
     traces: TraceIds,
     /// The round: none of it is replaced, and a paused job waits for all
     /// of it.

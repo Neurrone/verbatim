@@ -154,8 +154,7 @@ pub struct MoveRead<R> {
 pub(super) enum Unassembled {
     /// A caret read found no caret: its object is not there.
     NotThere(Missing),
-    /// A text read found no unit (`docs/design/protocol.md`, the text
-    /// read's units), or a read was of another step's kind, a defect
+    /// A text read found no unit, or a read was of another step's kind, a defect
     /// logged where it was found.
     Failed(Failure),
 }
@@ -340,8 +339,7 @@ impl<P: Apis> Segment<'_, P> {
                 Done::Caret(self.caret_at::<K>(window, read, found))
             }
             (Op::ReadText(step), Raw::ReadText(read)) => {
-                // A read that found no unit fails (`docs/design/protocol.md`, the
-                // text read's units).
+                // A read that found no unit fails.
                 let mut units =
                     NonEmpty::new(read.units).ok_or(Unassembled::Failed(Failure::NoUnit))?;
                 let start = units.first().start.clone();

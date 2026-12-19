@@ -150,8 +150,8 @@ fn a_failed_buffer_send_is_gone_only_when_its_window_is() {
     assert_eq!(platform.take_counts().window_messages, 5);
 }
 
-/// A replay with no answer for a line's send misses the call
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the read is that miss, never an
+/// A replay with no answer for a line's send misses the call:
+/// the read is that miss, never an
 /// application's failure.
 #[test]
 fn a_replays_missing_line_is_a_miss() {

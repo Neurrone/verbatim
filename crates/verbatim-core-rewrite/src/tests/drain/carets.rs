@@ -155,8 +155,7 @@ fn an_msaa_caret_show_goes_to_the_focus_as_a_caret_event() {
 /// last queued focus at its answer, with no walk, so a UI Automation focus U
 /// told while F's job reads its ancestry at its turn joins behind it. F is
 /// committed and said, then U, each once, as NVDA's pump queues F before its UI
-/// Automation thread queues U
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
+/// Automation thread queues U.
 #[test]
 fn a_ui_automation_focus_told_during_a_drawn_focuss_turn_read_is_committed_after_it() {
     let mut rig = Rig::listening_with(&[APP]);

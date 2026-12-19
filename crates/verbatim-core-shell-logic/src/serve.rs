@@ -1,5 +1,5 @@
 //! Core's loop, the shell's neutral half that the live shell and the replay
-//! both run (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the wait, the check of the reducer's due
+//! both run: the wait, the check of the reducer's due
 //! before each thing a wait brought, its take, and the steps, each step's
 //! effects applied in order. What a shell waits on, takes and applies is
 //! its own ([`Shell`]); the order is this module's alone.
@@ -26,7 +26,7 @@ pub trait Steps {
 
     /// The keyboard hook's view of the window in front, derived from its
     /// records as they are now: read after each step, never copied, as
-    /// [`Steps::next_due`] is (`docs/design/protocol.md`, change 5).
+    /// [`Steps::next_due`] is.
     fn hook_view(&self) -> Option<HookForeground>;
 
     /// What a key the keyboard hook decided comes to in inputs, its gesture
@@ -90,8 +90,7 @@ pub trait Shell {
     fn now(&mut self) -> Time;
 
     /// Tells that the reducer's own timer is stepped, from a check that
-    /// found it due: the recording's `due` line (`books/dev/src/explanation/design/recording.md`,
-    /// "What is recorded, and where").
+    /// found it due: the recording's `due` line.
     fn due(&mut self);
 
     /// Publishes the keyboard hook's view after a step, before that
@@ -129,7 +128,7 @@ pub trait Waits: Shell {
 
 /// What a thing a wait brought comes to: inputs to step, or a thread of
 /// Core's lost, which Core's loop takes between turns as a shell command,
-/// never as an input of the reducer's (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
+/// never as an input of the reducer's (ADR 0010, "The guardian").
 #[derive(Debug)]
 pub enum Taken {
     /// Inputs to step, in order.
@@ -176,8 +175,7 @@ impl std::fmt::Display for ThreadName {
 }
 
 /// A thread of Core's that Core cannot trust any more, as its
-/// `ReleaseHeldKeys` carries it: Core ends on the restart path
-/// (`docs/design/containment.md`, section 1.1).
+/// `ReleaseHeldKeys` carries it: Core ends on the restart path.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Lost {
     /// This thread panicked.
@@ -187,11 +185,11 @@ pub enum Lost {
     },
     /// The GUI's loop, on the process's main thread, ended without being
     /// asked, as on a `WM_QUIT` another program posted
-    /// (`books/dev/src/reference/adr/0007-the-rewrite.md`).
+    /// (ADR 0007, "The rewrite").
     GuiLoopEnded,
 }
 
-/// Why Core's loop stopped (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"), handed
+/// Why Core's loop stopped (ADR 0010, "The guardian"), handed
 /// with the reducer to Core's end.
 #[derive(Debug)]
 pub enum Ended<X> {
@@ -270,8 +268,7 @@ pub fn turn<D: Steps, S: Shell>(
             .is_some_and(|due| due.at() <= shell.now())
         {
             // A step of the reducer's own timer, told in the recording
-            // from a wake that steps nothing (`books/dev/src/explanation/design/recording.md`,
-            // "What is recorded, and where").
+            // from a wake that steps nothing.
             shell.due();
             steps(reducer, shell, vec![Input::Time]).map_err(Stop::Exited)?;
         }
@@ -306,7 +303,7 @@ pub fn serve_to_end<D: Steps, S: Waits, R>(
 /// inputs an effect gives at once are stepped only after the whole list
 /// that made them, in the order made, each one's own effects applied the
 /// same way, so that no job's effects come between two of an earlier
-/// step's (`docs/design/protocol.md`, change 1, "the shell's next input").
+/// step's.
 /// An exit ends the steps: no effect after it is applied.
 ///
 /// # Errors

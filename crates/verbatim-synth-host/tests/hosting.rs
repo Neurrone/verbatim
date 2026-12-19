@@ -12,8 +12,7 @@
 
 // These tests call Windows directly to drive and observe the program under
 // test.
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     unsafe_code,
     clippy::arithmetic_side_effects,

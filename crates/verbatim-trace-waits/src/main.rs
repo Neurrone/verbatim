@@ -2,7 +2,7 @@
 //! of the CPU's scheduling (`cargo xtask trace start|stop`), run by `cargo
 //! xtask trace waits <trace.etl> [process.exe ...]`.
 //!
-//! A change's measurement (`books/dev/src/how-to/measuring.md`) asks, for
+//! A change's measurement asks, for
 //! each slow hand-off, whether the thread that should have taken it was ready
 //! and not run, and checks that raised thread priorities never keep
 //! Verbatim's own GUI thread, or the foreground application's, waiting.
@@ -79,7 +79,7 @@
 //! - The event layouts it reads are the kernel's documented ones on 64-bit Windows, written as offsets in the code.
 
 // A developer's tool, never shipped or run by Verbatim, held to the
-// test code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+// test code's rules.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

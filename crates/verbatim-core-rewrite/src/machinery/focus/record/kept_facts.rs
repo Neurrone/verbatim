@@ -1,5 +1,5 @@
-//! The kinds of kept focus
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"), and
+//! The kinds of kept focus,
+//! and
 //! what judges each.
 
 use verbatim_protocol::peer::batch::{Known, Subject};

@@ -20,7 +20,7 @@
 //! only while a place waits. The permit never falls to `None` while a
 //! deferred press or a mask waits: a release would then pass at
 //! once, ahead of its press or of the mask, the known limitation of "The
-//! hook's hold decision" (`books/dev/src/explanation/design/key-holding.md`, "Limitations").
+//! hook's hold decision".
 //! The walk's `None` stands for a view that lets no key be held, so no
 //! mask is due for a gesture made with it; the hook's
 //! other `None`, a view that lets keys be held with no text and nothing
@@ -37,8 +37,7 @@
 //! the double tap are stated by `state.rs`'s unit tests and the examples
 //! here.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

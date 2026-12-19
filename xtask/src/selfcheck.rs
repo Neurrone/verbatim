@@ -1,5 +1,5 @@
 //! `cargo xtask selfcheck`: the builder's self-check, run over a branch's
-//! change before it is handed back (`books/dev/src/how-to/setup.md`). It
+//! change before it is handed back. It
 //! finds the patterns the rules name that no Clippy lint catches, and ends
 //! with the builder's checklist ([`CHECKLIST`]): the faults no pattern can
 //! find, which the builder answers in its report's evidence.

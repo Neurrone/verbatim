@@ -1,4 +1,4 @@
-//! Say-all's record (`docs/porting/state.md`, "Core: feature records"): the
+//! Say-all's record: the
 //! node it reads, NVDA's `self.reader.obj`, its reader position, and the
 //! tickets of its utterances not yet spoken, inside the state that awaits
 //! them, so that leaving it drops them (`speech/sayAll.py` 217 to 446).

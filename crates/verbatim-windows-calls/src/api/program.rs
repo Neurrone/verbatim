@@ -1,4 +1,4 @@
-//! A remote program's typed call (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the program as
+//! A remote program's typed call: the program as
 //! its typed steps, never its bytecode, and its answer as each register's
 //! value read raw, or its failure as its kind with its code.
 //!

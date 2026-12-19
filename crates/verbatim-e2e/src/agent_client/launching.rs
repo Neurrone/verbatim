@@ -13,8 +13,7 @@ use crate::run_recording::RunFolder;
 
 /// Verbatim's launch arguments, which only [`AgentClient::launch_verbatim`]
 /// makes, so that no launch leaves a part out: `--judge-steps`, so that the
-/// guardian ends a Core stuck in one step (`books/dev/src/reference/adr/0010-the-guardian.md`,
-/// "Decisions"), and the recording's folder when the run is recorded.
+/// guardian ends a Core stuck in one step (ADR 0010, "The guardian"), and the recording's folder when the run is recorded.
 fn verbatim_arguments(folder: Option<&RunFolder>) -> Vec<String> {
     let mut arguments = vec!["--judge-steps".to_owned()];
     if let Some(folder) = folder {

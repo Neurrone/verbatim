@@ -20,8 +20,8 @@ property_set! {
     pub(super) struct ProviderRead, ProviderReadFields { provider: props::UiaProvider }
 }
 
-/// The ancestry a walk that read none commits, by its failure, one arm each
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"): the
+/// The ancestry a walk that read none commits, by its failure, one arm each:
+/// the
 /// focus's own parent read with no window to go on from, as NVDA's chain goes
 /// on to the desktop, commits no ancestors; a due passed ends the job with
 /// nothing committed, `None`; anything else is a broken rule, which ends it

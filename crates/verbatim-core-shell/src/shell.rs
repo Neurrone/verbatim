@@ -1,5 +1,4 @@
-//! Core's shell as Core's thread runs it (`docs/design/protocol.md`,
-//! change 1): one completion port, whose inbox brings what the I/O thread
+//! Core's shell as Core's thread runs it: one completion port, whose inbox brings what the I/O thread
 //! read, each launch's answer and each exit, and whose completions are the
 //! children's writes; the resource table, which only this thread writes;
 //! and the effects the reducer gives, applied in order.
@@ -98,15 +97,13 @@ pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
 pub struct CoreShell<W, D> {
     port: RootPort<ToCore>,
     /// The high-resolution timer a job's sleep is timed on, used for that wait
-    /// only (`books/dev/src/explanation/design/pump.md`, "Waits and delayed
-    /// work").
+    /// only.
     sleep: SleepTimer,
     inbox: CoreInbox,
     /// The I/O thread's inbox.
     io: Inbox<ReadControl<FromChild>>,
     table: Table<Writer, Kept, ExitWait>,
-    /// The runs Core has the shell watch, each until its exit is stepped
-    /// (`docs/design/protocol.md`, change 4).
+    /// The runs Core has the shell watch, each until its exit is stepped.
     programs: std::collections::BTreeMap<ProcessRun, ProgramWatch>,
     /// The waits of the exits taken for the last step, each holding its
     /// process open until that step is made, so that no other process
@@ -238,7 +235,7 @@ fn watch_stops(stops: Stops, inbox: &CoreInbox) -> std::io::Result<[ExitWait; 2]
     Ok([wait(quit, Stop::Quit)?, wait(replaced, Stop::Replaced)?])
 }
 
-/// Core's end (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"), on Core's thread,
+/// Core's end (ADR 0010, "The guardian"), on Core's thread,
 /// taking the reducer by value so no step can follow it: its unsent keys
 /// sent, in order, with one `SendInput` through `acts`, none when a panic
 /// tore them; then the process ended with the reason's code, its records
@@ -337,7 +334,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     }
 
     /// Marks Core's thread busy for its first turn and tells the guardian
-    /// Core has started (`books/dev/src/reference/adr/0010-the-guardian.md`).
+    /// Core has started (ADR 0010, "The guardian").
     ///
     /// # Errors
     ///
@@ -482,7 +479,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
             Duration::from_micros(at.0.saturating_sub(now))
         };
         // The stamp covers the whole turn: 0 just before the wait, busy as
-        // it returns (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"). This is the
+        // it returns (ADR 0010, "The guardian"). This is the
         // one place Core's thread waits.
         self.watched.stamp.idle();
         // A sleep's end is timed on its own high-resolution timer; every

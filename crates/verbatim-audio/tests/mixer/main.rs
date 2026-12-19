@@ -3,8 +3,7 @@
 //! exactly how much audio has played.
 
 #![expect(unsafe_code, reason = "a counting global allocator wraps the system's")]
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -179,7 +178,7 @@ fn cancelling_ends_every_unheard_utterance_and_spares_later_ones() {
 /// An utterance handed on before a cancel and registered after it, under
 /// the generation before the cancel, ends cancelled with nothing of it
 /// written; one handed on after the cancel, under its generation, plays in
-/// full (`books/dev/src/explanation/design/ownership.md`).
+/// full.
 #[test]
 fn an_utterance_registered_under_a_generation_before_a_cancel_ends_cancelled_unheard() {
     let mut harness = harness();
@@ -430,8 +429,8 @@ fn exercise(harness: &mut Harness, first: u64) {
     );
 }
 
-/// The audio thread allocates and frees nothing once the device is open
-/// (`books/dev/src/explanation/design/ownership.md`): after a warm-up
+/// The audio thread allocates and frees nothing once the device is open:
+/// after a warm-up
 /// that plays everything once, 200 more passes that play speech with marks,
 /// a sound in an utterance, an earcon, a cancel, a pause and a resume, all
 /// recorded by the WAV tap, add no allocation and no free on it.
@@ -460,8 +459,7 @@ fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
 
 /// While the run is recorded, the device's opening is written as a
 /// `device` line, and each pass that wrote frames as a `pass` line whose
-/// frames add up to what the device was given, numbered in turn
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// frames add up to what the device was given, numbered in turn.
 #[test]
 fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
     let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {

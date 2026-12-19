@@ -12,8 +12,7 @@ use verbatim_model::property::NodeDetailSet;
 /// settings for what its reads fetch beyond what each always takes. The
 /// shell gives it to the reducer at startup and whenever the theme in use
 /// changes, and Core chooses from it, per request, the property set of a
-/// node read and the details of a text read; no reader holds a copy
-/// (legacy:books/dev/src/reference/crates/verbatim-core.md, "Formatting").
+/// node read and the details of a text read; no reader holds a copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReportedDetails {
     /// The node details reported.
@@ -39,7 +38,7 @@ impl Default for ReportedDetails {
 
 /// Settings that go with the theme but are not part of it: ordinary
 /// settings that a configuration profile may change, like the theme's
-/// choice itself (`books/dev/src/reference/settings-format.md`, "Themes").
+/// choice itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeOptions {

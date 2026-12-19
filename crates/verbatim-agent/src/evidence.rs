@@ -1,7 +1,6 @@
 //! What a scenario's step waits for in the application itself, read through
 //! UI Automation whichever screen reader runs: where the caret is, and
-//! which element has the focus (`docs/design/rewrite/scenarios.md`, "How a
-//! step ends"). Each is read at once and again at each event that may have
+//! which element has the focus. Each is read at once and again at each event that may have
 //! changed it.
 
 use std::io;

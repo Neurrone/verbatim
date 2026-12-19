@@ -1,6 +1,5 @@
 //! A child's launch, on a short-lived thread of its own, so that a launch
-//! stuck in `CreateProcess` holds no other (`docs/design/protocol.md`,
-//! change 1): it makes the child's two pipes, its job and its log file,
+//! stuck in `CreateProcess` holds no other: it makes the child's two pipes, its job and its log file,
 //! starts it, hands Core's thread the resources in `Launched`, and ends.
 //! Its one answer is its reply token: posted as `Launched` when the launch
 //! hands it its resources, and as `LaunchFailed` when it is dropped
@@ -116,7 +115,7 @@ impl Launcher {
     }
 
     /// What Core says of its recording at its start, from the level it was
-    /// handed (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"); nothing when the
+    /// handed; nothing when the
     /// run is not recorded.
     #[must_use]
     pub fn announcement(&self) -> Option<verbatim_model::Message> {

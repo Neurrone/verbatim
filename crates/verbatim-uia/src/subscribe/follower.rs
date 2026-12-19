@@ -302,8 +302,7 @@ impl Follower {
     /// Removes from each of `registered` the group added there, once each,
     /// and answers those whose removal failed, which stay live on the
     /// client (a removal made in the gap after a registration that timed
-    /// out fails and leaves the group live; `books/dev/src/reference/uia-bugs.md`, "A
-    /// registration that times out reports success").
+    /// out fails and leaves the group live).
     fn remove(&self, client: &Client, registered: Vec<Registered>) -> Vec<Registered> {
         let mut failed = Vec::new();
         for registered in registered {
@@ -508,8 +507,8 @@ impl Follower {
 }
 
 /// Whether `a` and `b` are the same element, by UIA's own comparison,
-/// which compares their runtime ids, kept with each element
-/// (`books/dev/src/reference/performance.md`, "What counts as a call"). NVDA tests whether
+/// which compares their runtime ids, kept with each element.
+/// NVDA tests whether
 /// an element has its group by membership of a set of the element
 /// pointers it added the group to, not by `CompareElements`, so it
 /// removes and adds the group again for a new pointer to the same

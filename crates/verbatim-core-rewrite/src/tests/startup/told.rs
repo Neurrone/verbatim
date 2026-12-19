@@ -1,6 +1,5 @@
 //! A UI Automation focus told around a read of the focus Core makes itself, the
-//! startup focus's or the fake focus's
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "The startup focus"):
+//! startup focus's or the fake focus's:
 //! one told before the read is the only one said, one told during it is said
 //! before the object read, and one told after that joined is said after it.
 

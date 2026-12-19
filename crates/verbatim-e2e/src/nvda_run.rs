@@ -1,4 +1,4 @@
-//! One of NVDA's runs of a scenario file (`docs/design/rewrite/scenarios.md`):
+//! One of NVDA's runs of a scenario file:
 //! the pinned NVDA starts, alone, the scenario's steps run, and it exits.
 //! NVDA's speech is left in its artifacts, and [`keep`] takes the two runs'
 //! into the scenario's folder as `nvda.txt`.

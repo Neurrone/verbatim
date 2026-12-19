@@ -43,8 +43,7 @@ mod tests {
     /// The facts acceptance judges a window by are read from Windows alone: a
     /// console's window is read with its class, the console host that serves
     /// it, itself as its root and root owner, and no topmost style; a window
-    /// that does not exist is gone
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Acceptance").
+    /// that does not exist is gone.
     #[test]
     fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
         let none = |_| false;

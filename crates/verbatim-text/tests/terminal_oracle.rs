@@ -1,6 +1,6 @@
 //! The terminal reading rules (`verbatim_text::terminal_reading`, on the
 //! row memory of `verbatim_text::terminal_rows`) checked by the simulated
-//! terminal's oracle (`books/dev/src/explanation/design/terminal-model.md`, "Testing"). The
+//! terminal's oracle. The
 //! reader under test is the real rules: every read is given to a
 //! `TerminalReader` at the stream's times (a recorded stream's, or 10
 //! milliseconds apart for one written by hand, the last read 10 seconds
@@ -16,8 +16,7 @@
 //! explanation the oracle accepts, a listed limit through its own reason,
 //! or a defect in the code.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

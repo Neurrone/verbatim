@@ -1,5 +1,5 @@
 //! What a question is about, which says which reader is asked, and in which
-//! window (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives").
+//! window (ADR 0007, "The rewrite").
 
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;
@@ -37,12 +37,10 @@ pub struct Thing {
 pub(super) enum Reader {
     /// This run of one, which keeps the thing.
     Run(PeerGeneration),
-    /// The program's, by the key the job's input carried
-    /// (`docs/design/protocol.md`, change 19).
+    /// The program's, by the key the job's input carried.
     Program(ProcessKey),
     /// The focus listener's plain worker, which reads a window as NVDA's plain
-    /// `Window` (`books/dev/src/explanation/design/focus-in-core.md`, "Objects
-    /// no application serves").
+    /// `Window`.
     Plain,
     /// None reads it.
     None,

@@ -1,7 +1,7 @@
 //! Core's inbox items as the hand-off lines write them: one type, which
 //! Core's shell fills with its live parts and the replay with what a line
 //! holds of them, so that the form Core writes and the form the replay
-//! reads cannot differ (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+//! reads cannot differ.
 
 use std::fmt::Debug;
 use std::time::Duration;
@@ -71,7 +71,7 @@ pub enum Item<P: Parts> {
     /// A stop event of the guardian's was set, told by its pool wait.
     Stop(Stop),
     /// Another thread of Core's is lost: Core releases its held keys and
-    /// ends (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"). Taken between turns,
+    /// ends (ADR 0010, "The guardian"). Taken between turns,
     /// never stepped.
     ReleaseHeldKeys(P::Lost),
     /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim

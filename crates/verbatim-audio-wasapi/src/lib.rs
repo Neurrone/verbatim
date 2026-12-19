@@ -26,8 +26,7 @@
 //! - A reopen is asked only by a notice (default device changed, a device available, a device's property changed), never at a deadline, except after a failure that can come from a device still there, since Windows sends no notification when such a failure clears: `open_failure` decides, and a missing render device waits for a notification with no timer.
 //! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -45,8 +44,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 use std::marker::PhantomData;

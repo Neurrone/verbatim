@@ -1,8 +1,7 @@
 //! The rewrite's cached reads by property id: a request of the ids a step
 //! asks ([`IdRequest`]), and an element it filled ([`ById`]), which reads
 //! only the ids its request held, so that no read takes UI Automation's
-//! expensive path for a property not cached (section 2.1 of
-//! `books/dev/src/explanation/design/uia-shapes.md`). The ids are the
+//! expensive path for a property not cached. The ids are the
 //! reader logic's, chosen per step, where a shape's are fixed at compile
 //! time; the guarantee is the same, checked as each read is made.
 

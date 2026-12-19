@@ -1,5 +1,4 @@
-//! A job's timed wait, its clock, and the direct jobs
-//! (`books/dev/src/explanation/design/pump.md`, "Waits and delayed work").
+//! A job's timed wait, its clock, and the direct jobs.
 
 use std::future::Future;
 use std::pin::pin;

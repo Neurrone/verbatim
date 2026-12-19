@@ -1,5 +1,5 @@
-//! `WinEvent` hooks one per call, each delivering to its own sink
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), and the thread whose message loop they arrive on.
+//! `WinEvent` hooks one per call, each delivering to its own sink,
+//! and the thread whose message loop they arrive on.
 //!
 //! Each hook is set out of context on the calling thread, so its events
 //! arrive through that thread's message loop, never during another call.

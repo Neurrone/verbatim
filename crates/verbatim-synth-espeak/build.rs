@@ -22,8 +22,7 @@
 //! CI caches it, keyed on the submodule's commit. Otherwise the build goes
 //! to this crate's own output directory, rebuilt as its sources change.
 
-// A build script reports a failure by panicking, which fails the build
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A build script reports a failure by panicking, which fails the build.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

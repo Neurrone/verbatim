@@ -1,5 +1,4 @@
-//! References to a reader's objects (`docs/design/typed-protocol.md`,
-//! section 3.1): [`CoreRef`], which Core holds, and [`ReaderRef`], which
+//! References to a reader's objects: [`CoreRef`], which Core holds, and [`ReaderRef`], which
 //! travels in a message, both typed by the kind of object they name.
 //!
 //! An answer's references are turned into Core's once, as Core's step takes

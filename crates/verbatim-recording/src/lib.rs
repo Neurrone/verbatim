@@ -1,5 +1,4 @@
-//! Verbatim's recording of its own runs, the run recording, designed in
-//! `books/dev/src/explanation/design/recording.md`:
+//! Verbatim's recording of its own runs, the run recording:
 //! the line types
 //! and their format ([`line`], [`raw`], [`ids`], [`utf16`]), the stamps
 //! hand-offs carry and the recorder neutral code appends through
@@ -22,8 +21,7 @@
 //! - `finalize::finalize` is idempotent. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
 //! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; sealing does not yet merge the runner's `markers.jsonl`, which comes with the runner's rewrite; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(

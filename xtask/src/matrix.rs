@@ -1,5 +1,5 @@
-//! The `cargo xtask ci` scan of the real-API matrix
-//! (`docs/design/rewrite/scenarios.md`, "Its build check"), on every host:
+//! The `cargo xtask ci` scan of the real-API matrix,
+//! on every host:
 //!
 //! - Each `supported <module>` cell names a module of the matrix crate
 //!   holding a test for each outcome its row's kind requires

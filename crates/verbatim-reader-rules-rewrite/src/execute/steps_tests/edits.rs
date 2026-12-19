@@ -340,7 +340,7 @@ fn an_ia2_client_object_takes_no_window_class_behaviour() {
 }
 
 /// A send the gate refuses, its worker abandoned, ends the run with no
-/// answer for its step (`books/dev/src/reference/adr/0005-calls-that-reach-another-application.md`, "A failed call says why"); a send
+/// answer for its step (ADR 0005, "Calls that reach another application"); a send
 /// that fails in the application fails its step with the code.
 #[test]
 fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {

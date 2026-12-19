@@ -190,7 +190,7 @@ fn conditions_calls(script: &mut Script) {
 /// answer of a step not run is not there; and a text step's condition
 /// that compares two points tests their order, a comparison that fails
 /// failing the step whatever its negation. Core's conditions are the
-/// protocol's (`docs/design/protocol.md`), not NVDA's.
+/// protocol's, not NVDA's.
 #[test]
 fn a_step_is_skipped_for_its_condition_alone() {
     let when = |step: Read, test, negated| {
@@ -440,8 +440,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
 /// A caret pass after a key, its caret read and the selection's two ends
 /// compared with the baseline the read before the key held, is one call
 /// into the application, its remote program: the baseline's ends were
-/// held as that read found them, so no call makes them again
-/// (`books/dev/src/explanation/design/pump.md`, "The caret wait").
+/// held as that read found them, so no call makes them again.
 #[test]
 fn a_caret_pass_is_one_call_into_the_application() {
     use verbatim_protocol::peer::Time;

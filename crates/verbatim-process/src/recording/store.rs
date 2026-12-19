@@ -1,4 +1,4 @@
-//! A recording's blob store on disk (`books/dev/src/explanation/design/recording.md`, "The format"): the `blobs` folder beside a log's segments, each distinct content
+//! A recording's blob store on disk: the `blobs` folder beside a log's segments, each distinct content
 //! one file named by its hash. A store runs on the calling thread with no
 //! lock held: its bytes are written under a part file's name no other
 //! writer uses, then renamed to the hash without replacing, so a hash's

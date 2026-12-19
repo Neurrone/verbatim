@@ -69,8 +69,7 @@ impl UiaRead {
 
     /// Whether the read can find no value while its element is there:
     /// false for a read of the nearest window's facts from Windows, absent
-    /// only when that window is gone (`docs/design/rewrite/scenarios.md`,
-    /// "How each supported cell is tested").
+    /// only when that window is gone.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         !matches!(
@@ -274,8 +273,7 @@ impl MsaaRead {
     /// Whether the read can find no value while its object is there: false
     /// for a read of the object's window from Windows or of the ids it was
     /// reached at, so that each is absent only when its object or window is
-    /// gone (`docs/design/rewrite/scenarios.md`, "How each supported cell
-    /// is tested"). The provider probe can miss: its window may not answer
+    /// gone. The provider probe can miss: its window may not answer
     /// in time.
     #[must_use]
     pub const fn can_miss(self) -> bool {

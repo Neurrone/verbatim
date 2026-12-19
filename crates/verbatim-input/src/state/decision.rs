@@ -56,13 +56,12 @@ pub struct RaisedGesture {
     /// and show tray list (tray, then taskbar). An auto-repeat (holding the
     /// gesture's key down, which re-fires the gesture on every OS
     /// auto-repeat tick with no intervening key-up) counts as a further
-    /// press, as NVDA counts it (`docs/nvda/input.md`, "Script resolution"). Any key other than a modifier that completes no bound
+    /// press, as NVDA counts it. Any key other than a modifier that completes no bound
     /// gesture ends the streak, as in NVDA.
     pub repeat: u8,
 }
 
-/// What a key press does to speech (`docs/nvda/input.md`, "What a key
-/// press does to speech").
+/// What a key press does to speech.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeySpeechEffect {
     /// Cancel current and queued speech.
@@ -84,7 +83,7 @@ pub enum KeySource {
 }
 
 /// What Core's view of the window in front lets the machine do with a key
-/// that would reach the application (`books/dev/src/explanation/design/key-holding.md`). One
+/// that would reach the application. One
 /// value, so that a focus with text in a window that may not hold keys
 /// cannot be given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,8 +133,8 @@ impl HoldPermit {
     /// front and lets keys be held there: a caret key is held in a text
     /// field or a terminal, and Enter only in a text field, and there not
     /// while an input method or a keyboard text service composes in that
-    /// window (`composes`, asked only then), where it may only be deferred
-    /// (`books/dev/src/explanation/design/key-holding.md`, "The hook"). A
+    /// window (`composes`, asked only then), where it may only be deferred.
+    /// A
     /// focus with no text holds nothing. The hook applies this
     /// and the replay of recordings applies it too, so the two cannot
     /// differ.
@@ -214,8 +213,7 @@ impl KeyInput {
 }
 
 /// What the hook does with a key transition: pass it, or swallow it, for
-/// good or to be sent again from its place among the unsent keys
-/// (`books/dev/src/explanation/design/key-holding.md`, "Keys behind a held key").
+/// good or to be sent again from its place among the unsent keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     /// Pass it to the application now.
@@ -282,7 +280,7 @@ pub enum Act {
         /// Windows key, or Control and Shift together are down in it, so that
         /// the modifier does not act alone when released: Alt opening the menu
         /// bar, the Windows key Start, or Control+Shift switching the keyboard
-        /// layout (`docs/nvda/input.md`, "What a key press does to speech").
+        /// layout.
         /// Only the user's gestures get one, while [`KeyInput::may_mask`] is
         /// set, and only modifiers whose press reached the application count,
         /// since a swallowed press has its release swallowed.

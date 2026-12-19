@@ -1,12 +1,11 @@
-//! Pipeline tests (`books/dev/src/reference/testing.md`, "Three kinds of test"): priority lanes,
+//! Pipeline tests: priority lanes,
 //! cancellation, and each utterance's single ending (decision D17), driven
 //! by a step-controlled synth through the real mixer on a silent real-time
 //! device; token rendering and the mark fallback asserted through the
 //! capture synth; and the settings host round-tripped, its changes answered
 //! and its commits saved on the synth thread.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

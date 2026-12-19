@@ -1,5 +1,5 @@
 //! A process's start, the one door that reads its command line and hands
-//! out its recorder (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the line is parsed once, by [`Live::arguments`], and the
+//! out its recorder: the line is parsed once, by [`Live::arguments`], and the
 //! recorder is started and installed once, by [`Live::start`], before any
 //! thread but its log's writer and its segment thread, its `process` line
 //! holding the process's `Start`, then given to `Recorded` and the shells'

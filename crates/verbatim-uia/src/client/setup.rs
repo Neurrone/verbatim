@@ -76,8 +76,7 @@ fn give_back_mta_usage(cookie: usize) {
 /// whichever thread happens to be in it. Every use of UIA in the crate
 /// calls this first, the provider probe included, because while one
 /// thread is still setting UIA up, another thread's `CreateCacheRequest`
-/// fails (`books/dev/src/reference/uia-bugs.md`, "A cache request fails while UIA's
-/// first-time setup runs on another thread"), and an outpost starts
+/// fails, and an outpost starts
 /// several UIA threads at once.
 ///
 /// # Errors
@@ -187,8 +186,7 @@ fn enable_recovery_and_coalescing(client: &IUIAutomation6) -> windows::core::Res
 /// Sets the process's connection and transaction timeouts to
 /// [`UIA_CONNECTION_TIMEOUT`] and [`UIA_TRANSACTION_TIMEOUT`] through `client`:
 /// process-wide settings, though made
-/// through a client (`books/dev/src/reference/uia-bugs.md`, "The connection timeout applies
-/// to the whole process").
+/// through a client.
 fn set_process_timeouts(client: &IUIAutomation2) -> windows::core::Result<()> {
     let milliseconds =
         |timeout: std::time::Duration| u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);

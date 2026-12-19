@@ -1,5 +1,5 @@
-//! What a walk reads of each node it reaches
-//! (`docs/design/typed-protocol.md`, section 4.3): its `always` set in one
+//! What a walk reads of each node it reaches:
+//! its `always` set in one
 //! read, then each property a matcher asks for and the read did not give,
 //! one at a time as the matcher comes to it, then the sets of the matchers
 //! that hold. No property is read twice of a node.

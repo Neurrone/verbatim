@@ -200,7 +200,7 @@ impl Guardian<'_> {
                 phase
             }
             // The guardian exits at its next pass, once the launch is
-            // answered (`books/dev/src/explanation/design/recording.md`, "The recording process").
+            // answered.
             phase @ Phase::AwaitingRecorder { .. } => {
                 log::info!(
                     Category::Processes,

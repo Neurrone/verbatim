@@ -1,8 +1,7 @@
 //! The protocol's rules for an outpost, each effect asserted: the test is
 //! its Core, its workers and its registration thread.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -456,8 +455,7 @@ fn a_follow_that_cannot_be_registered_ends() {
 }
 
 /// A follow lasts until Core withdraws it, as Core's next focus does: the
-/// outpost hears nothing of its window's end (`docs/design/protocol.md`,
-/// change 8).
+/// outpost hears nothing of its window's end.
 #[test]
 fn a_follow_lasts_until_it_is_withdrawn() {
     let (mut served, _) = following();
@@ -656,8 +654,7 @@ fn an_ask_never_taken_fails_the_test() {
 
 /// An unassigned outpost answers more `Ping`s than its outbox's window of
 /// 64 holds, as Core tells it how far it has handled its answers, since a
-/// pool outpost waits for its program the whole run
-/// (`docs/design/protocol.md`, change 3).
+/// pool outpost waits for its program the whole run.
 #[test]
 fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
     use std::num::NonZeroU64;
@@ -692,7 +689,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
 }
 
 /// An outpost takes each message by its state, and none its state cannot
-/// take (`docs/design/protocol.md`, change 3): before its program only a
+/// take: before its program only a
 /// `Ping`, the window's acknowledgement and `Assign`, once; after it, only
 /// requests, cancels and held views.
 #[test]

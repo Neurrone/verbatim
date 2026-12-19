@@ -15,7 +15,7 @@ use crate::{Decision, Defect, Input};
 
 /// A peer's end has two halves: its pipe's end answers its requests at
 /// once, and its run again waits for its child's exit, so the address is
-/// empty when the next child starts (`docs/design/protocol.md`, change 1).
+/// empty when the next child starts.
 #[test]
 fn a_peers_run_again_waits_for_its_childs_exit() {
     let mut rig = Rig::listening_with(&[APP]);

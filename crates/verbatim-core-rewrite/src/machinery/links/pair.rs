@@ -14,7 +14,7 @@ use super::open::Open;
 use crate::machinery::reducer::Effect;
 
 /// A child's facts, its typestate: what Core may write to it, and what it
-/// has written (`docs/design/protocol.md`, change 2).
+/// has written.
 #[derive(Debug)]
 pub(crate) enum ChildFacts {
     /// The listener.
@@ -54,8 +54,8 @@ impl Question {
 }
 
 /// A [`Question`] turned to the run it goes to, then into its pair's
-/// message, by the pair the reader's address names
-/// (`docs/design/protocol.md`, change 3). Core's own asks, a `Ping` and a
+/// message, by the pair the reader's address names.
+/// Core's own asks, a `Ping` and a
 /// `Barrier`, are made as their pair's message from the start, so that none
 /// can name a pair that does not take it.
 #[derive(Debug)]
@@ -187,8 +187,7 @@ impl Paired {
     }
 }
 
-/// A message of Core's to a child, of the pair its typestate names
-/// (`docs/design/protocol.md`, change 3).
+/// A message of Core's to a child, of the pair its typestate names.
 #[derive(Debug)]
 pub enum ToChild {
     /// To the listener.
@@ -315,7 +314,7 @@ mod pair_tests {
 
     /// An outpost with no program is asked only its `Ping`s, each ended
     /// with it, so it is sent no cancel, and what Core holds of its goes as
-    /// how far Core has stepped alone (`docs/design/protocol.md`, change 3).
+    /// how far Core has stepped alone.
     #[test]
     fn an_unassigned_outpost_is_sent_no_cancel_and_its_held_view_as_handled() {
         let cancel = || Cancel {

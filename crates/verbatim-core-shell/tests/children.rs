@@ -7,8 +7,7 @@
 //! The readers' executables must be built first:
 //! `cargo build -p verbatim-reader-windows --bins`.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -546,7 +545,7 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
 
 /// A watched run is told exited once its process exits, through the
 /// shell's wait on it: the child, Windows' `sort`, runs until the test
-/// closes its input (`docs/design/protocol.md`, change 4).
+/// closes its input.
 #[test]
 fn a_watched_programs_exit_is_told_once_it_exits() {
     let (mut running, run) = sort();
@@ -566,8 +565,7 @@ fn a_watched_programs_exit_is_told_once_it_exits() {
 }
 
 /// A run gone as its watch opens, or whose id names a later process, is
-/// told exited at once, through Core's inbox (`docs/design/protocol.md`,
-/// change 4).
+/// told exited at once, through Core's inbox.
 #[test]
 fn a_run_gone_at_its_watch_is_told_exited_at_once() {
     let (mut running, run) = sort();

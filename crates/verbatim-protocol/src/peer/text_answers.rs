@@ -1,6 +1,6 @@
 //! The answers that hold references to a text's positions and selections,
-//! each as a message has it and as Core holds it
-//! (`docs/design/typed-protocol.md`, section 3.1). A field added to one
+//! each as a message has it and as Core holds it.
+//! A field added to one
 //! does not compile until the other, and the turn between them, has it.
 
 use serde::{Deserialize, Serialize};

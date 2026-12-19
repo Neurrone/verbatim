@@ -1,6 +1,6 @@
 //! The peers Core asks: the reducer's link to each, with the requests out to
 //! it, and Core's own view of which are served
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives").
+//! (ADR 0007, "The rewrite").
 
 mod open;
 mod out;
@@ -28,8 +28,7 @@ pub(crate) use pair::{Asking, AssignedOutpost, ChildFacts, Replied, UnassignedOu
 pub(super) use pair::{Pair, Paired};
 pub use serving::{Peers, Serving};
 
-/// A process Core asks, one of the children its shell launches
-/// (`docs/design/protocol.md`, changes 1 and 2).
+/// A process Core asks, one of the children its shell launches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Peer {
     /// The focus listener.

@@ -1,6 +1,6 @@
 //! What a control is presented as, and what was last said of it: NVDA's
 //! output reasons, the properties an announcement speaks, and its
-//! `_speakObjectPropertiesCache` (`docs/porting/speech.md`). The default's
+//! `_speakObjectPropertiesCache`. The default's
 //! handlers are in [`default`].
 
 pub mod default;

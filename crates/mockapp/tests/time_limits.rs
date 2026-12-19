@@ -1,5 +1,5 @@
 //! UIA's time limits against a provider that never answers
-//! (`books/dev/src/reference/adr/0001-focus.md`, "Time limits"): mockapp holds the next
+//! (ADR 0001, "Focus"): mockapp holds the next
 //! provider call (`hold`) until the test releases it, and each limit is
 //! shown to end the wait while the call is still held.
 //!
@@ -19,8 +19,7 @@
 // The scripted provider sleeps to stand in for a slow application.
 // These tests call Windows directly to drive and observe the program under
 // test.
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     unsafe_code,
     clippy::arithmetic_side_effects,

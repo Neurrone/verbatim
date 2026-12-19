@@ -384,8 +384,8 @@ impl Indication {
     /// background color, the font attributes, strikethrough, and the kind
     /// of underline are off, as NVDA's font and color reporting is by
     /// default; links are spoken, as NVDA reports them by default; bullets
-    /// are off, since NVDA does not report UIA's bullet style
-    /// (`docs/nvda/document-formatting.md`). A capital is raised in pitch.
+    /// are off, since NVDA does not report UIA's bullet style.
+    /// A capital is raised in pitch.
     #[must_use]
     pub fn default_setting(self) -> IndicationSetting {
         let file = |name: &str| Some(SoundSource::File(name.to_owned()));

@@ -158,8 +158,7 @@ impl std::error::Error for LocaleError {
 
 /// A locale folder's files: one subfolder per language, each holding that
 /// language's Fluent resources — for example `locale/de/verbatim.ftl` —
-/// read whole through a [`FilesApi`] as the load starts
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// read whole through a [`FilesApi`] as the load starts.
 ///
 /// Every language's files are read, not only the negotiated languages':
 /// the loader's callbacks return no error, and a negotiated language whose

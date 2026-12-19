@@ -273,7 +273,7 @@ fn an_inline_result_is_stepped_after_its_list() {
 
 /// Each step's view is published after the step and before its effects,
 /// an inline step's too, so the hook holds no key by a view older than
-/// the effects it sees applied (`docs/design/protocol.md`, change 5).
+/// the effects it sees applied.
 #[test]
 fn each_steps_view_is_published_before_its_effects() {
     let mut reducer = Scripted {
@@ -529,8 +529,7 @@ impl Waits for PanicsAtTheErrorSound {
 /// A panic in an effect's apply, with Down held by a job that waits and
 /// Control pressed and released behind it, hands Core's end the reducer
 /// with its unsent keys whole: Down's stroke, then Control's press and
-/// release, so Control is not left down (`books/dev/src/reference/adr/0010-the-guardian.md`,
-/// "Decisions").
+/// release, so Control is not left down (ADR 0010, "The guardian").
 #[test]
 fn a_panic_with_controls_release_deferred_sends_it() {
     use verbatim_core_rewrite::commands::Resolved;

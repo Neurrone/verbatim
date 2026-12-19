@@ -1,6 +1,5 @@
-//! A UI Automation focus judged as it arrives
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "The last queued
-//! focus"). Only the join calls it, so no answer of it outlives the step that
+//! A UI Automation focus judged as it arrives.
+//! Only the join calls it, so no answer of it outlives the step that
 //! writes the focus.
 
 use verbatim_model::Backend;

@@ -45,7 +45,7 @@
 
 // The measurement calls Windows directly and paces its producer.
 // An example is a developer's tool, never shipped, held to the test
-// code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+// code's rules.
 #![allow(
     unsafe_code,
     clippy::arithmetic_side_effects,

@@ -1,7 +1,7 @@
 //! What the rewrite's readers share: the calls they make
 //! ([`platform::Platform`]), the step executor over them, the workers that
 //! run it, and the rules of their messages to Core
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "The processes").
+//! (ADR 0007, "The rewrite").
 //!
 //! Tier: logic. It runs on the listener's and the outposts' threads in their processes and in the replay, and has no thread of its own; the workers that make calls are started by `verbatim-live`. Start reading at `reader.rs`, then the `platform` and `execute` modules.
 //!
@@ -11,8 +11,7 @@
 //! - The outbox sends messages in order, a bounded number beyond what Core has stepped, and a newer event replaces an older one it merges with, by the kinds' table.
 //! - A handler that takes every failure alike takes a replay's `CallError::Missed` as a failure too, so the replay's judge lists each miss and fails it.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(

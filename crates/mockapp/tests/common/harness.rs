@@ -12,10 +12,9 @@
 //! client threads connecting at once, the records show faults only with
 //! three or more, and it is inferred to be a race on that map, which nothing
 //! is seen to lock. Making one connection at a time prevented it in 0 of
-//! 1,050 runs, and releasing everything first does not (`books/dev/src/reference/uia-bugs.md`,
-//! "A process that used UIA can hang or crash as it exits"). Verbatim's own processes are not affected, because outposts and
+//! 1,050 runs, and releasing everything first does not. Verbatim's own processes are not affected, because outposts and
 //! the listener end themselves with `TerminateProcess` once they have shut
-//! down, and never run that code (`books/dev/src/explanation/architecture.md`, "Containment and ending"); these test binaries are the only processes
+//! down, and never run that code; these test binaries are the only processes
 //! that use UIA as a client and exit normally.
 //!
 //! So, once the results are printed and flushed, the runner ends its own

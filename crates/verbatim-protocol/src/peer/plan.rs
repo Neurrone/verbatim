@@ -1,6 +1,6 @@
 //! How Core writes a batch and reads its answers: a [`Plan`] of typed
 //! steps, each read back through the [`Handle`] adding it gave
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers").
+//! (ADR 0007, "The rewrite").
 
 use std::any::Any;
 use std::fmt;
@@ -96,7 +96,7 @@ impl Plan {
     /// # Errors
     ///
     /// [`NoPlace`] for another plan's handle, or one past the last place a
-    /// step can have (`docs/design/protocol.md`, change 16).
+    /// step can have.
     pub fn place<S>(&self, handle: &Handle<S>) -> Result<StepPlace, NoPlace> {
         if !Arc::ptr_eq(&self.mark, &handle.mark) {
             return Err(NoPlace::OtherPlan);
@@ -481,8 +481,7 @@ pub fn completion<S: PropertySet, A: PropertySet>(
 /// `redirect` says (a focus's to a list's focused child, as NVDA's focus
 /// handler redirects it; a foreground's and a menu start's not), with its node
 /// and no walk: what the candidate's judgements read before it is queued, its
-/// ancestors read at its job's turn, as NVDA's `doPreGainFocus` reads them
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
+/// ancestors read at its job's turn, as NVDA's `doPreGainFocus` reads them.
 #[must_use]
 pub fn of_msaa_event<S: PropertySet>(
     ids: MsaaIds,
@@ -494,9 +493,7 @@ pub fn of_msaa_event<S: PropertySet>(
 }
 
 /// The read of `window` as NVDA's plain `Window`, with its node and no walk, by
-/// the focus listener's plain slot
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-/// application serves").
+/// the focus listener's plain slot.
 #[must_use]
 pub fn of_plain<S: PropertySet>(window: WindowHandle) -> Prepared<Found<S>, NotRead> {
     Read::<S>::of(Subject::<CoreRef<PlainWindow>>::plain(window))

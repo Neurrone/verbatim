@@ -1,4 +1,4 @@
-//! A scripted world for the logic tests (`books/dev/src/reference/testing.md`):
+//! A scripted world for the logic tests:
 //! the API traits answered by key, a call's kind and arguments, never by
 //! sequence, from facts a test writes at the level it thinks in. Each
 //! helper of [`Script`] writes one fact and expands it once into the raw
@@ -151,8 +151,7 @@ struct Entry {
 /// The scripted world: each call's answer by its key.
 pub(crate) struct Script {
     /// Each call's answers by its key: the k-th call so keyed takes the
-    /// k-th, as the replay matches a recorded call (`books/dev/src/explanation/design/recording.md`,
-    /// "Matching a call to its answer"), and the last answers every call after it.
+    /// k-th, as the replay matches a recorded call, and the last answers every call after it.
     answers: BTreeMap<String, VecDeque<Entry>>,
     facts: Vec<Fact>,
     /// The local objects made, by their calls' keys.

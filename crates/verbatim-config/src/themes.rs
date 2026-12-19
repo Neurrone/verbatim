@@ -1,4 +1,4 @@
-//! Theme files (`books/dev/src/reference/settings-format.md`, "Themes").
+//! Theme files.
 //!
 //! A theme is a directory in the user's themes folder, named by the
 //! theme's id: a TOML manifest, `theme.toml`, holding the theme's name,

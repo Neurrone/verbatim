@@ -1,6 +1,6 @@
 //! DXGI Desktop Duplication of the first output, read into a buffer of
 //! raw BGRA frames: the screen copy the recording process's video and the
-//! agent's `capture-desktop` take (`books/dev/src/explanation/design/recording.md`, "The recording process"). Duplication takes the frames the compositor presents and never
+//! agent's `capture-desktop` take. Duplication takes the frames the compositor presents and never
 //! waits on a GDI copy, which on a machine whose compositor renders in
 //! software held a GDI blit for seconds through a console flood; ffmpeg's
 //! own duplication sources need a device with video support, which the

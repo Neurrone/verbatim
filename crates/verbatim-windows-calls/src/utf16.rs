@@ -1,7 +1,6 @@
 //! A string from outside Verbatim kept as the UTF-16 code units it was:
 //! a `BSTR`, a `WinRT` string or a window's text, which may hold an
-//! unpaired surrogate that no Rust string can (`books/dev/src/explanation/design/recording.md`,
-//! "The format").
+//! unpaired surrogate that no Rust string can.
 //!
 //! It is written as a JSON string in which each unpaired surrogate is the
 //! `\uD800` to `\uDFFF` escape it is, which JSON's grammar allows

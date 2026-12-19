@@ -1,8 +1,7 @@
 //! What one reader does that the other never does: the jobs its workers
 //! run beside a batch's steps and releases, what they give, and what it
 //! asks of its process and is answered. A reader's role is its message to
-//! Core, as its message set is its pair's (`docs/design/protocol.md`,
-//! change 3), so the listener's root cannot be given what only an outpost's
+//! Core, as its message set is its pair's, so the listener's root cannot be given what only an outpost's
 //! workers find, nor an outpost's what only the listener's do.
 
 use std::fmt::Debug;

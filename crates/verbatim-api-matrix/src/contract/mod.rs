@@ -1,4 +1,4 @@
-//! The remote-program contract suite (`books/dev/src/reference/adr/0007-the-rewrite.md`): for each kind of program the
+//! The remote-program contract suite (ADR 0007, "The rewrite"): for each kind of program the
 //! outposts' emitter table allows
 //! (`crates/verbatim-reader-rules-rewrite/src/programs/table.rs`), a case that
 //! runs its steps as a program against the real UI Automation core and

@@ -1,7 +1,6 @@
 //! Each phase's parity with NVDA as one number, computed from its phase
 //! file's NVDA entries under `docs/roadmap/`, by the rule
-//! `docs/porting/port-list/readme.md` states ("A phase file's NVDA
-//! entries"), which the port list's `phases.py` reads by too: which lines
+//! the port list's `phases.py` reads by too: which lines
 //! are entries, which are done, and which are ruled not applicable. Parity
 //! is the done entries in scope against all of them.
 //!

@@ -1,6 +1,6 @@
 //! What a worker keeps: the objects it read, each by the id it gave it.
 //! Nothing else of a worker outlives its job, and only its own jobs release
-//! them (`books/dev/src/reference/adr/0007-the-rewrite.md`, "The processes").
+//! them (ADR 0007, "The rewrite").
 
 use std::collections::BTreeMap;
 
@@ -183,8 +183,7 @@ pub(crate) enum Held<P: Apis> {
     Point { at: P::Range, text: String },
     /// A selection, as its two ends, each a collapsed range made as the caret
     /// was read, so that a later read compares with them by no call of the
-    /// application's (`books/dev/src/explanation/design/pump.md`, "The caret
-    /// wait").
+    /// application's.
     Selection { start: P::Range, end: P::Range },
     /// The start of an edit control's text that was read: its UTF-16
     /// offset, and the text read from it, as NVDA's offsets name a place
@@ -203,9 +202,7 @@ pub(crate) enum HeldObject<P: Apis> {
     /// A window's own MSAA object, not fetched.
     Window(WindowNode),
     /// A window as NVDA's plain `Window`, which holds no object, so no step
-    /// calls an application through it
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-    /// application serves").
+    /// calls an application through it.
     Plain(NodeWindow),
 }
 

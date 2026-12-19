@@ -1,5 +1,5 @@
 //! One logging setup in every process of the rewrite
-//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"): the filter, the launch's
+//! (ADR 0011, "Logging and latency"): the filter, the launch's
 //! log folder, the writer thread `verbatim-log`, the end that writes what
 //! is queued ([`finish`]), and the panic line ([`write_panic_line`]).
 //!
@@ -43,7 +43,7 @@ mod name;
 pub const LINES: usize = 16_384;
 
 /// The environment variable the guardian hands Core the launch's log
-/// folder in (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+/// folder in (ADR 0011, "Logging and latency").
 pub const FOLDER_VARIABLE: &str = "VERBATIM_LOG_FOLDER";
 
 /// The writer's thread's name.
@@ -423,7 +423,7 @@ pub fn ended(process: &ProcessName) {
 /// end alone, on the thread that decides it: never in a panic hook or on
 /// the writer. It takes the token `recorder::quit` gives once the process's
 /// recording has written its `stopped` line, so that the line comes before
-/// the log's end (`books/dev/src/explanation/design/recording.md`, "The format").
+/// the log's end.
 ///
 /// It waits at most 1.1 seconds, the bounds of `tracing-appender`'s guard:
 /// 0.1 for a full queue to take the guard's shutdown, then 1 for the writer.

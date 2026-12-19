@@ -1,9 +1,8 @@
 //! What ends each object an outpost keeps, and how each is numbered
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives"): the
+//! (ADR 0007, "The rewrite"): the
 //! test is its Core and its workers.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

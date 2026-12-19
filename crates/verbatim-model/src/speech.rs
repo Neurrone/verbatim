@@ -161,8 +161,7 @@ pub enum SegmentContent {
     /// pre-flattening text.
     Message(Message),
     /// An uppercase character spoken while spelling, or while reading a
-    /// single character: a theme speaks it at a raised pitch, as NVDA does
-    /// (`docs/nvda/speech.md`, "Capitals when spelling").
+    /// single character: a theme speaks it at a raised pitch, as NVDA does.
     SpelledCapital(String),
     /// One character spoken on its own, as caret and review movement by
     /// character and spelling speak it: by its name from the character
@@ -177,7 +176,7 @@ pub enum SegmentContent {
     /// [`Character`](Self::Character) is.
     CharacterDescription(String),
     /// A point in the utterance to report when playback reaches it, which
-    /// say-all moves its position by (`docs/nvda/speech.md`, "Say-all").
+    /// say-all moves its position by.
     /// Says nothing.
     Mark(SpeechMark),
     /// A reader message with values in it, rendered to its localized
@@ -191,8 +190,7 @@ pub enum SegmentContent {
 }
 
 /// A formatting fact at a point in text, named by
-/// [`SegmentContent::Format`]. Formatting is reported as it changes, as
-/// `docs/nvda/document-formatting.md` describes: "spelling error" where an
+/// [`SegmentContent::Format`]. Formatting is reported as it changes, as NVDA does: "spelling error" where an
 /// error starts and "out of spelling error" where it ends.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextFormat {
@@ -455,7 +453,7 @@ pub enum Message {
     /// response".
     DialogRequiresResponse,
     /// Core's start, recording at the `detailed` level: "Recording
-    /// enabled" (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"). NVDA has none.
+    /// enabled". NVDA has none.
     RecordingEnabled,
     /// Core's start, recording at the `video` level: "Recording with
     /// screen and audio capture enabled".
@@ -537,8 +535,7 @@ pub struct Utterance {
     pub source: Option<UtteranceSource>,
     /// Whether say-all is reading this utterance, so the theme's "play
     /// sounds during say all" setting decides whether its indications play
-    /// their sounds or are spoken instead (`books/dev/src/reference/settings-format.md`,
-    /// "Themes"). `false` for every other utterance.
+    /// their sounds or are spoken instead. `false` for every other utterance.
     pub say_all: bool,
 }
 

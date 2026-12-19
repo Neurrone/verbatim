@@ -300,9 +300,7 @@ impl Shared {
     /// is followed, since a follow registers handlers on elements alone and the
     /// listener hears an MSAA object's events; an MSAA object's watch, and a
     /// plain window's node's, which no program serves, send no follow, and such
-    /// a ticket ends with its holder as any
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-    /// application serves"; `docs/design/typed-protocol.md`, section 9).
+    /// a ticket ends with its holder as any.
     pub(in crate::machinery) fn watch(
         &mut self,
         trace: TraceId,
@@ -330,8 +328,7 @@ impl Shared {
 
     /// Asks the listener up, `listener`, for a `Barrier`, which it answers
     /// once its desktop registration is made and no work is left: a fact
-    /// of Core's readiness, and one it is ended without
-    /// (`docs/design/protocol.md`, change 4).
+    /// of Core's readiness, and one it is ended without.
     pub(super) fn ask_registration(&mut self, listener: PeerGeneration) {
         let at = after(self.core.now, HANDLING_DEADLINE);
         let barrier = Paired::Listener(ListenerAsk::Barrier);

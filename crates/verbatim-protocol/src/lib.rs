@@ -5,8 +5,7 @@
 //! and ids are `verbatim-recording-line`'s, and the calls and values they
 //! carry `verbatim-windows-calls`'. Split
 //! out of `verbatim-model` so that a message change does not rebuild what
-//! depends on the model alone (`docs/roadmap/skeleton.md`, the protocol
-//! split).
+//! depends on the model alone.
 //!
 //! Tier: vocabulary; it depends on `verbatim-model`, `verbatim-names-ids` and `verbatim-windows-calls`. It has no thread and no I/O. Start reading at the `peer` module, then `batch.rs`, whose step list generates each step, its kind and its answer together.
 //!

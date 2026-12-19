@@ -1,6 +1,6 @@
 //! The reducer: Core's one step, which takes an input at once, on the
 //! reducer's own records, and then runs the queue's jobs until each waits
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written").
+//! (ADR 0007, "The rewrite").
 
 mod arrivals;
 mod calls;
@@ -98,9 +98,8 @@ pub(super) struct Shared {
     /// speaks.
     pub(super) recording: Announcement,
     /// Core's own integrity level, read by its shell once at its start: no
-    /// key is held for a window whose program's level is higher
-    /// (`books/dev/src/explanation/design/key-holding.md`, "Elevated
-    /// windows"). The reducer's, beside Core's records, as only its view
+    /// key is held for a window whose program's level is higher.
+    /// The reducer's, beside Core's records, as only its view
     /// reads it (Claude, 2026-12-18).
     own_integrity: Integrity,
     /// How many calls jobs have made in this step.
@@ -112,7 +111,7 @@ pub(super) struct Shared {
 /// outposts").
 const POOL: usize = 2;
 
-/// Whether Core has said it is ready (`docs/design/protocol.md`, change 2).
+/// Whether Core has said it is ready.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Readiness {
     /// Not yet: whether its keyboard hook is installed, and whether a
@@ -121,16 +120,14 @@ enum Readiness {
     /// checked.
     Waiting { hooked: bool, registered: bool },
     /// Every fact but the committed focus has held, so the startup focus job
-    /// was queued, once (`books/dev/src/explanation/design/focus-in-core.md`,
-    /// "The startup focus"). Its other facts are read from Core's records as it
+    /// was queued, once. Its other facts are read from Core's records as it
     /// is checked.
     Focusing,
     /// It has.
     Said,
 }
 
-/// The recording's announcement of its level (`books/dev/src/explanation/design/recording.md`,
-/// "Enabling a recording"): owed from Core's start until the first focus it commits,
+/// The recording's announcement of its level: owed from Core's start until the first focus it commits,
 /// which says it after that focus's cancel and before its own speech, so
 /// nothing cuts it; Core's startup always commits a focus before it says
 /// it is ready.
@@ -179,7 +176,7 @@ impl Shared {
     /// Quits, once: every child's pipe is closed, and Core exits at the
     /// end of the step, stepping none of its children's exits: its shell
     /// waits for them within its exit's bound, to record them, and its
-    /// guardian waits out the rest (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"); a
+    /// guardian waits out the rest (ADR 0010, "The guardian"); a
     /// child still launching ends as its pipe to Core closes with Core's
     /// process.
     fn quit(&mut self, leaving: Leaving) {
@@ -239,7 +236,7 @@ impl Shared {
     }
 
     /// Has Core's shell watch `runs` for their exits, which it tells as
-    /// [`Input::ProgramExited`] (`docs/design/protocol.md`, change 4).
+    /// [`Input::ProgramExited`].
     pub(super) fn watch_runs(&mut self, runs: NonEmpty<ProcessRun>) {
         self.effects.push(Effect::Watch(runs));
     }
@@ -256,8 +253,7 @@ impl Reducer {
     /// as `generation`, its own integrity level as its shell read it at its
     /// start `own_integrity`: it plays the start sound, before anything
     /// else it plays or says, launches the listener, and opens its own
-    /// program's outpost, which is recorded as any other
-    /// (`docs/design/protocol.md`, changes 2 and 4).
+    /// program's outpost, which is recorded as any other.
     #[must_use]
     pub fn new(
         now: Time,
@@ -329,7 +325,7 @@ impl Reducer {
 
     /// The keyboard hook's view of the window in front, derived from Core's
     /// records as they are now, which Core's shell publishes after every
-    /// step (`docs/design/protocol.md`, change 5): `None` until the first
+    /// step: `None` until the first
     /// foreground steps wrote the foreground object. Its window is that
     /// object's top-level window; keys are held there only while the
     /// program serving it opened at a level no higher than Core's own;
@@ -393,7 +389,7 @@ impl Reducer {
         self.core().timers.next()
     }
 
-    /// Core's end (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"): its unsent keys,
+    /// Core's end (ADR 0010, "The guardian"): its unsent keys,
     /// every held stroke and deferred transition in order, none when a panic
     /// inside a change of them tore them; and its records, held so that no
     /// live child's open pipe is dropped before the process ends. It takes

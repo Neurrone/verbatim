@@ -558,7 +558,7 @@ impl SpeechCollector {
     /// utterances ([`optional`]) may have arrived before the input: the
     /// unmatched utterances may be exactly those, in order, each up to the
     /// times it declares, and are then left for the step's assertion of
-    /// `expected` to match (`books/dev/src/reference/testing.md`, "Optional utterances").
+    /// `expected` to match.
     /// Any other unmatched utterance fails as it does there.
     ///
     /// # Panics

@@ -1,4 +1,4 @@
-//! A sealed run recording (`books/dev/src/explanation/design/recording.md`, "The format"): the
+//! A sealed run recording: the
 //! SQLite database `recording.sqlite` that sealing writes from a folder's
 //! finalized logs, and its reader, which reads it back into the same
 //! [`Folder`] the live loader gives.
@@ -16,8 +16,7 @@
 //! - `seal_folder` seals only a folder whose logs are all finalized, and refuses one holding `markers.jsonl`, for which the database has no table. It writes `recording.sqlite.part` in one transaction, closes the connection, renames it, and only then deletes the logs' segments, `video.jsonl` and the `blobs` folder; a seal that fails keeps every file but the part file.
 //! - `load` rebuilds the same `verbatim_recording::load::Folder` the live loader gives, checking each log by the loader's own rules, so the replay replays alike from either.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(

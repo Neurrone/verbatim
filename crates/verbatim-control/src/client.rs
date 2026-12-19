@@ -1,4 +1,4 @@
-//! A client connection to Verbatim's control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the `Hello` handshake, correlation-id reply matching, and a
+//! A client connection to Verbatim's control plane: the `Hello` handshake, correlation-id reply matching, and a
 //! transport that is either the well-known named pipe or a TCP socket.
 //!
 //! Single-threaded by design — one call to [`Client::request`] or

@@ -1,9 +1,8 @@
 //! A test's side of a reader's root with no world: it takes the root's
 //! effects for the test to assert, and holds the jobs the root gives its
 //! workers and what it asks of its process, for the test to answer with the
-//! messages a worker or the registration thread would send
-//! (`books/dev/src/reference/testing.md`, "Reducer tests assert every effect
-//! an input produces"). No call is made: a reducer test feeds the root its
+//! messages a worker or the registration thread would send.
+//! No call is made: a reducer test feeds the root its
 //! messages.
 
 // The one module-level exemption: this module is a test's side of a reader,

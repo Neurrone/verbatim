@@ -141,8 +141,7 @@ pub struct ReaderSettings {
     /// "skipped N lines" and this many of the newest are kept (default 30).
     pub terminal_last_lines: TerminalLines,
     /// Indicate a progress bar in a background window as well as one in the
-    /// foreground (NVDA's `reportBackgroundProgressBars`, default off;
-    /// `docs/nvda/object-model.md`, "How a progress bar reports its value"). Core alone
+    /// foreground (NVDA's `reportBackgroundProgressBars`, default off). Core alone
     /// reads it: no reader is told it.
     pub report_background_progress_bars: bool,
 }

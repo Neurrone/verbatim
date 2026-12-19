@@ -602,8 +602,7 @@ fn a_time_that_has_come_is_asked_for_again() {
 }
 
 /// What a listener is asked as it starts: at its first `Ping`'s answer,
-/// the `Barrier` that follows its desktop registration
-/// (`docs/design/protocol.md`, change 4).
+/// the `Barrier` that follows its desktop registration.
 pub(super) fn opening() -> Vec<String> {
     vec!["ask Listener Barrier".to_owned()]
 }
@@ -619,7 +618,7 @@ pub(super) fn starts(rig: &mut Rig) -> Did {
 /// Each pair writes its own messages, and an outpost's events name a
 /// follow: a listener's message from an outpost, or an event naming a
 /// request that is no follow, is a broken message, logged and taken by
-/// nothing (`docs/design/protocol.md`, change 3).
+/// nothing.
 #[test]
 fn a_message_its_pair_or_request_does_not_carry_is_refused() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -662,12 +661,10 @@ fn a_starting_childs_answer_to_another_request_is_malformed() {
     assert_eq!(rig.decided(), super::effects::lines(&[malformed]));
 }
 
-/// The listener takes no follow, which is the outposts' alone
-/// (`docs/design/protocol.md`, change 3): a watch of a plain window's node,
+/// The listener takes no follow, which is the outposts' alone:
+/// a watch of a plain window's node,
 /// which no program serves, registers nothing and is never sent, so nothing is
-/// refused or logged, and its ticket's end cancels nothing
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-/// application serves").
+/// refused or logged, and its ticket's end cancels nothing.
 #[test]
 fn a_watch_of_a_plain_windows_node_is_never_sent() {
     let mut rig = Rig::listening_with(&[]);
@@ -700,9 +697,7 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
 /// The listener ending under a plain focus detaches it, and nothing re-takes
 /// it: the listener's next start has no reattach, and an outpost starting later
 /// has none either, since its window is served by no program, as NVDA's plain
-/// object has no reader that ended
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-/// application serves").
+/// object has no reader that ended.
 #[test]
 fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     let mut rig = Rig::listening_with(&[APP]);

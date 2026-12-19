@@ -1,5 +1,5 @@
 //! The guardian's hidden top-level window and its one wait
-//! (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"), and the system calls
+//! (ADR 0010, "The guardian"), and the system calls
 //! the guardian makes once: the screen reader flag, the error mode, the
 //! console's control handler, the clock it judges hangs by and NVDA's
 //! message box.
@@ -300,8 +300,7 @@ pub fn keep_error_reporting_away() {
 }
 
 /// The interrupt time, which leaves out sleep and hibernation, as the
-/// guardian's judgement times its reads (`books/dev/src/reference/adr/0010-the-guardian.md`,
-/// "Decisions").
+/// guardian's judgement times its reads (ADR 0010, "The guardian").
 ///
 /// # Errors
 ///

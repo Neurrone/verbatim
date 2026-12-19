@@ -45,8 +45,7 @@ impl Registration {
     /// every move and close asked for before it, and this waits for it
     /// however long it takes, with no deadline of its own: UIA ends a
     /// registration on an application that does not answer at its
-    /// connection timeout ([`crate::UIA_CONNECTION_TIMEOUT`]; `books/dev/src/reference/uia-bugs.md`,
-    /// "A registration that times out reports success"), so a desktop-wide
+    /// connection timeout ([`crate::UIA_CONNECTION_TIMEOUT`]), so a desktop-wide
     /// registration that advises several such applications waits that
     /// long for each. The time it took is logged, as handled
     /// when it passed the connection timeout.

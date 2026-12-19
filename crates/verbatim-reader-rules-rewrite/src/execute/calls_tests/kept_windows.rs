@@ -23,7 +23,7 @@ use crate::worker::Outcome;
 /// A window kept with an empty read makes no call into its application:
 /// its client object is fetched only by a step that compares it, and an
 /// answer reads its process's program once however many of its windows it
-/// places (`docs/design/protocol.md`, change 19).
+/// places.
 #[test]
 fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     let mut reader = Reader::new();

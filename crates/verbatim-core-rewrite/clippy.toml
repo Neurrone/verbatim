@@ -1,12 +1,11 @@
-# The determinism rule for the crates on a reducer's path
-# (books/dev/src/reference/testing.md, "The crates on a reducer's path"): no hash collection, no
+# The determinism rule for the crates on a reducer's path:
+# no hash collection, no
 # clock, no file, process, network, thread or environment, no trace id
 # minted, and no floating-point function from the platform's library. Each
 # covered crate keeps an identical copy of this file, which `cargo xtask ci`
 # checks, since Clippy has no include.
 
-# Tests may panic, since a panic is how a test fails
-# (`docs/design/lints-and-unsafe.md`, section 1).
+# Tests may panic, since a panic is how a test fails.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true

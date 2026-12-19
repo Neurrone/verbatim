@@ -3,8 +3,7 @@
 //! listener steps it, each of the shell's inputs stepped as the listener's,
 //! a failed start ending it, and a due as the shell's defect.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::collections::BTreeSet;

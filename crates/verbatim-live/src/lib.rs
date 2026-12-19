@@ -1,4 +1,4 @@
-//! The readers' API traits over Windows (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): [`Live`], whose every method is one call into
+//! The readers' API traits over Windows: [`Live`], whose every method is one call into
 //! Windows or an application, answered raw, deciding nothing. Every
 //! composition, parse and classification is `Platform`'s, in the logic tier,
 //! which the live readers run over `Recorded<Live>` and the replay over
@@ -10,8 +10,7 @@
 //!
 //! Tier: Windows-specific, in no role. Only the readers' binaries, Core's shell and the API matrix may depend on it, so the readers' logic crates never reach Windows. Start reading at `lib.rs` for `Live`, then the `reader` module for the readers' Windows half; its threads are the readers' workers, the registration thread and the callback and hook threads described in their modules.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -358,7 +357,7 @@ forward!(ClockApi {
 });
 
 /// What a thread's counted calls are charged to, which its gate asks
-/// before each (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// before each.
 #[derive(Debug)]
 pub enum Charge {
     /// A worker's lease: its calls are made while the root holds it.

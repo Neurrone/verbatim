@@ -1,7 +1,7 @@
 //! Core in the replay: its real reducer, stepped as its shell steps it,
 //! with each recorded item it took read back into the input the shell
 //! makes of it, and its shell's effects done by the shell's neutral half
-//! over the recording's answers (`books/dev/src/explanation/design/recording.md`, "The replay").
+//! over the recording's answers.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,5 +1,5 @@
 //! Each way Core drops a reference unread, after which its reader is told
-//! to let go of the object (`docs/design/typed-protocol.md`, section 3.1).
+//! to let go of the object.
 //! A late answer and a frame that does not decode are
 //! [`a_message_that_is_late_or_does_not_decode_is_counted`](super::a_message_that_is_late_or_does_not_decode_is_counted).
 

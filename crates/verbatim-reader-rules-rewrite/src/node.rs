@@ -135,9 +135,8 @@ pub(crate) fn top<P: Windows>(
 }
 
 /// The programs one answer has read, by process id, so that it reads each
-/// process at most once however many of its windows it places
-/// (`docs/design/protocol.md`, change 19, "Read once, by the reader that
-/// names it"). It is the answer's own scratch, made with the answer and
+/// process at most once however many of its windows it places.
+/// It is the answer's own scratch, made with the answer and
 /// dropped with it, never a record of a program: no later answer meets it,
 /// so a process id used again is read afresh. A read that found the process
 /// ended is kept as `None` for the rest of the answer.
@@ -280,8 +279,8 @@ fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Read<boo
     }
     Ok(match platform.runs() {
         Runs::Outpost(_) => console_formatted(platform, window)?,
-        // The listener makes no connection to an application
-        // (`books/dev/src/explanation/design/focus.md`), which the check
+        // The listener makes no connection to an application,
+        // which the check
         // needs, so it counts a console's provider unchecked: every console
         // of Windows 11 reports its formatting, so the two agree there.
         Runs::Listener => true,

@@ -7,8 +7,7 @@
 //! the timer is set to the reducer's next timer, a program's deadline, a
 //! walk's bound or a caret key's watch, at a
 //! resolution finer than the system's 15.6 ms timer, so the thread wakes
-//! only when a timer is due or something is appended
-//! (`books/dev/src/explanation/design/wake-ups.md`, item 3).
+//! only when a timer is due or something is appended.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

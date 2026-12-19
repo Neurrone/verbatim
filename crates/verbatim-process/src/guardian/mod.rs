@@ -1,5 +1,5 @@
 //! The Windows calls of the guardian and of Core's side of its link
-//! (`books/dev/src/reference/adr/0010-the-guardian.md`), wrapped behind safe types so that neither
+//! (ADR 0010, "The guardian"), wrapped behind safe types so that neither
 //! the guardian's crate nor Core's shell holds unsafe code.
 //!
 //! - [`page`]: the Core page, its busy stamp and crash record, the events

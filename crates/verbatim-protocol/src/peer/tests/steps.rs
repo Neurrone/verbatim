@@ -400,8 +400,7 @@ fn a_step_past_a_bound_is_refused() {
     }
 }
 
-/// A listener's batch travels as the batch it holds (`docs/design/protocol.md`,
-/// change 3).
+/// A listener's batch travels as the batch it holds.
 #[test]
 fn a_listeners_batch_travels_as_its_batch() {
     let read = Batch::new(vec![Visible { subject: element() }.into()], Vec::new()).unwrap();

@@ -222,8 +222,7 @@ impl<T> RootPort<T> {
 
     /// Waits as [`RootPort::wait`] does, but till `sleep` goes off `after` from
     /// now in place of a timeout, at its high-resolution timer's resolution
-    /// rather than the port's whole milliseconds: Core's wait for a job's sleep
-    /// (`books/dev/src/explanation/design/pump.md`, "Waits and delayed work").
+    /// rather than the port's whole milliseconds: Core's wait for a job's sleep.
     ///
     /// # Errors
     ///

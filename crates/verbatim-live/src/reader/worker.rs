@@ -25,8 +25,7 @@ use crate::reader::shell::Served;
 #[derive(Debug)]
 pub enum Done<R: Served> {
     /// A job's outcome, and its figures: when it began on the run's clock,
-    /// how long it ran and its calls (`books/dev/src/reference/adr/0011-logging-and-latency.md`,
-    /// "Decisions").
+    /// how long it ran and its calls (ADR 0011, "Logging and latency").
     Ran(Outcome<Element, R>, Worked),
     /// The worker could not start, with why: its first and only word, after
     /// which its thread ends.
@@ -70,8 +69,7 @@ pub fn spawn<R: Served>(
 }
 
 /// The worker's thread. One that cannot join UI Automation tells the root
-/// so as its first word, and the shell ends the reader with `StartFailed`
-/// (`docs/design/protocol.md`, change 6).
+/// so as its first word, and the shell ends the reader with `StartFailed`.
 fn run<R: Served>(
     id: WorkerId,
     (runs, leased): (Runs, Leased),
@@ -96,7 +94,7 @@ fn run<R: Served>(
                 // The job's figures are the root's input: each clock
                 // reading is recorded, and its calls are those its
                 // platform's gate let through, which the replay counts
-                // alike (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+                // alike.
                 let trace = job.trace();
                 let (outcome, [began, ended], counts) = log::under(SpanKind::Job, trace, || {
                     let began = worker.platform.now();

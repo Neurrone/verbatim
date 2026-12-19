@@ -1,5 +1,4 @@
-//! The typed subjects, read sets and matcher (`docs/design/typed-protocol.md`,
-//! sections 3.2, 3.3 and 8): each of today's forms maps to one constructor
+//! The typed subjects, read sets and matcher: each of today's forms maps to one constructor
 //! and travels as itself, and a form or a property a type cannot take does
 //! not decode.
 

@@ -1,5 +1,5 @@
-//! The real-API matrix's file, `crates/verbatim-protocol/matrix.txt`
-//! (`docs/design/rewrite/scenarios.md`, "The real-API matrix"): a row per
+//! The real-API matrix's file, `crates/verbatim-protocol/matrix.txt`:
+//! a row per
 //! batch step, ask, read, event and act, each with one cell per interface.
 //!
 //! [`parse`] turns the file into [`Row`]s once; `check`, built for the unit
@@ -70,9 +70,8 @@ impl RowKind {
             .find(|kind| kind.word() == word)
     }
 
-    /// The outcomes a supported cell's test module holds one test of each
-    /// (`docs/design/rewrite/scenarios.md`, "How each supported cell is
-    /// tested"), but for a read that cannot miss or whose `gone` is its
+    /// The outcomes a supported cell's test module holds one test of each,
+    /// but for a read that cannot miss or whose `gone` is its
     /// column's `step Read`'s ([`Row::outcomes`]).
     #[must_use]
     pub const fn outcomes(self) -> &'static [&'static str] {
@@ -191,8 +190,7 @@ impl Row {
 
 /// The asks of a pair beside the batch that call into an application: an
 /// outpost's `Follow`, which registers for its node's events. A `Ping` and
-/// a `Barrier` make no call
-/// (`docs/design/protocol.md`, change 3).
+/// a `Barrier` make no call.
 #[cfg(test)]
 pub const ASKS: &[&str] = &["Follow"];
 

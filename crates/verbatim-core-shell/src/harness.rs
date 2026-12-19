@@ -110,7 +110,7 @@ impl Audio {
 
 /// `none` installs no keyboard hook: a test's Core beside the end-to-end
 /// suite, which a test may suspend, so that its hook stalls no key sent to
-/// the Verbatim under test (`docs/design/containment.md`, section 4).
+/// the Verbatim under test.
 pub const TEST_HOOK: &str = "VERBATIM_TEST_HOOK";
 
 /// Whether Core installs its keyboard hook.
@@ -171,7 +171,7 @@ pub fn control_pipe(value: Option<OsString>) -> Result<String, String> {
 }
 
 /// A fault a debug build's Core injects as its first wait returns, for the
-/// guardian's tests of each way Core ends (`books/dev/src/reference/adr/0010-the-guardian.md`); a release build reads no fault.
+/// guardian's tests of each way Core ends (ADR 0010, "The guardian"); a release build reads no fault.
 pub const TEST_FAULT: &str = "VERBATIM_TEST_FAULT";
 
 /// A fault Core injects as its first wait returns, so that a hang starts

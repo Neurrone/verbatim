@@ -19,8 +19,8 @@ use verbatim_model::{CaretKey, GestureId};
 /// the application as usual and reported as well, so the reducer can speak
 /// what the application did with it. Some observed gestures are held
 /// ([`GestureMap::holds`]): while Core's view lets keys be held, their key
-/// is held back for its caret to be read and sent again
-/// (`books/dev/src/explanation/design/key-holding.md`). Identifiers are already normalized by
+/// is held back for its caret to be read and sent again.
+/// Identifiers are already normalized by
 /// [`GestureId`], so lookup is order- and case-insensitive.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GestureMap {
@@ -67,8 +67,7 @@ impl GestureMap {
 
     /// This map, also holding `gestures` while Core's view lets them be
     /// held, and neither observing nor reporting them as gestures when it
-    /// does not: Enter, which then passes as typed text
-    /// (`books/dev/src/explanation/design/key-holding.md`).
+    /// does not: Enter, which then passes as typed text.
     #[must_use]
     pub fn with_held_only(
         mut self,

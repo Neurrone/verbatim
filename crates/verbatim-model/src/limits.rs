@@ -3,7 +3,7 @@
 //! longer than everything inside it, plus a margin, and each nesting is
 //! stated by a compile-time assertion, so a later change cannot break one
 //! silently. A slow application is waited for, as NVDA's watchdog waits
-//! for its core (`docs/nvda/main-loop-and-watchdog.md`), rather than cut
+//! for its core, rather than cut
 //! off.
 
 use std::time::Duration;
@@ -26,7 +26,7 @@ const MARGIN: Duration = Duration::from_secs(1);
 /// bound, since a window found hung while one waits on it is told of and
 /// waited for, never abandoned for its hang. A task of several slow
 /// calls can still pass it, as a core cycle of several slow calls passes
-/// NVDA's watchdog (`docs/nvda/main-loop-and-watchdog.md`); only one
+/// NVDA's watchdog; only one
 /// request is promised to end by its own timeout.
 pub const HANDLING_DEADLINE: Duration = READER_CALL_LIMIT.saturating_add(MARGIN);
 

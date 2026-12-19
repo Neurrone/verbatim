@@ -1,6 +1,6 @@
 //! A control's behaviours: NVDA's overlay classes that define handlers,
 //! scripts or property overrides, as named values
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How the source is organized"). The general
+//! (ADR 0007, "The rewrite"). The general
 //! ones are here, as `NVDAObjects/behaviors.py` holds them; each API's
 //! overlays and its part of the choice are in its own module, as NVDA's
 //! `NVDAObjects/IAccessible/`, `UIA/` and `window/` hold theirs
@@ -357,8 +357,7 @@ fn needs_by(chosen: Behaviours, needs: fn(Is) -> &'static [Is]) -> Behaviours {
 }
 
 /// One layer's `behaviours` rule for a program: the behaviours it removes,
-/// then those it adds (`docs/design/rewrite/extensions-design.md`,
-/// section 8).
+/// then those it adds.
 #[derive(Clone, Copy, Debug)]
 pub struct BehaviourRule {
     remove: Behaviours,
@@ -395,8 +394,7 @@ impl<'a> Rules<'a> {
     }
 
     /// The rules in force.
-    // TODO(port): the modules loaded for the control's program
-    // (`docs/design/rewrite/extensions-design.md`, sections 7 and 8).
+    // TODO(port): the modules loaded for the control's program.
     #[must_use]
     pub const fn loaded() -> Rules<'static> {
         Rules::NONE

@@ -422,7 +422,7 @@ fn a_held_keys_release_is_swallowed_after_its_pass_on() {
 /// pressed, and Right's auto-repeat completing the gesture: that
 /// auto-repeat is a fresh press, counted 0 rather than carrying the
 /// streak's 1, and each auto-repeat after it counts as a further press,
-/// as NVDA counts it (`docs/nvda/input.md`, "Script resolution").
+/// as NVDA counts it.
 #[test]
 fn a_held_keys_auto_repeat_completing_a_gesture_counts_as_a_fresh_press() {
     let mut m = holding_machine();

@@ -210,8 +210,7 @@ impl ScenarioRun {
     /// the Exit item of its menu: waits on its process handle for it to
     /// exit with code 0, then takes its speech to the connection's end,
     /// whose last utterance must be exactly `last`; what was said between
-    /// the keys and it is not asserted (`books/dev/src/reference/testing.md`, "Exact
-    /// assertions"). The run then asks Verbatim for nothing more and does
+    /// the keys and it is not asserted. The run then asks Verbatim for nothing more and does
     /// not quit it ([`ScenarioRun::quit_verbatim`]).
     ///
     /// # Errors

@@ -14,7 +14,7 @@ use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use verbatim_model::{OutpostId, Pid};
 
 /// `argument` quoted by Windows' command-line rules, the inverse of
-/// `CommandLineToArgvW` (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"): one
+/// `CommandLineToArgvW`: one
 /// that is empty or holds a space, a tab, a newline or a quote is enclosed
 /// in quotes; a quote inside it is preceded by a backslash; backslashes
 /// before a quote, or before the closing quote, are doubled. Any other is
@@ -113,7 +113,7 @@ pub enum OutpostTarget {
     /// One application, by its process id (`--target-pid`).
     Application(Pid),
     /// None yet: a spare, by the supervisor's number for its launch, which
-    /// names its log (`--spare`; `books/dev/src/reference/adr/0001-focus.md`, "Spare outposts").
+    /// names its log (`--spare`; ADR 0001, "Focus").
     Spare(OutpostId),
 }
 
@@ -265,8 +265,7 @@ impl ListenerArguments {
 
 /// The rewrite's readers' launch lines, which Core's shell writes: each
 /// executable has one role, so neither line names its role, and an outpost
-/// starts with no program, so its line names none
-/// (`docs/design/protocol.md`, section 1, "Launch lines and environment").
+/// starts with no program, so its line names none.
 pub mod rewrite {
     use std::ffi::{OsStr, OsString};
 

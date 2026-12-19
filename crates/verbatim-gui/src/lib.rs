@@ -9,7 +9,7 @@
 //! - [`menu`], the rewrite's: the exit-only menu, whose [`MenuHandle`] is
 //!   made before the GUI runs and can only show the menu or end the GUI, and
 //!   whose [`MenuLoop::run`] runs the loop, calling the quit closure it is
-//!   given when Exit is chosen (`books/dev/src/reference/adr/0007-the-rewrite.md`).
+//!   given when Exit is chosen (ADR 0007, "The rewrite").
 //! - [`run_gui`], the old app's: the full menu, Settings and Exit, with the
 //!   settings pages and list dialogs, handing the app a [`GuiHandle`]
 //!   (through the `on_ready` callback) for posting commands back in.
@@ -33,8 +33,7 @@
 //! - The Exit menu item does not tear the process down itself; the app orchestrates shutdown, which comes back as `MenuHandle::end` or `GuiCommand::Shutdown`.
 //! - Verbatim reads this GUI through a real outpost over ordinary UIA, with no self-voicing side channel.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -51,8 +50,8 @@
         clippy::unwrap_used
     )
 )]
-// Its Windows calls are made here until the shared safe wrappers take them
-// (`docs/design/lints-and-unsafe.md`, section 5, "Safe wrappers"), which is
+// Its Windows calls are made here until the shared safe wrappers take them,
+// which is
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 

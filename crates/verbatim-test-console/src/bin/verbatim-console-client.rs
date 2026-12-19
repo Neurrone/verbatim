@@ -10,8 +10,7 @@
 //! Windows PowerShell did not set the title in time under load, and
 //! `cmd.exe`'s `title` prefixes "Administrator: " when elevated.
 
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -1,11 +1,9 @@
-//! The thread a reader's registrations and stray releases are made on
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where":
-//! one registration thread): an element dropped on its way is released on
+//! The thread a reader's registrations and stray releases are made on:
+//! an element dropped on its way is released on
 //! that thread, never the dropping one, and a follow's registration and its
 //! removal are made there, in the order the root asked.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::expect_used,
     clippy::indexing_slicing,

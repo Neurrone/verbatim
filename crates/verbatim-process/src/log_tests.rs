@@ -1,4 +1,4 @@
-//! The log's setup and writer (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). A test of a whole process runs this test binary again as
+//! The log's setup and writer (ADR 0011, "Logging and latency"). A test of a whole process runs this test binary again as
 //! the child, naming its case in `CHILD`.
 
 use std::ffi::OsString;

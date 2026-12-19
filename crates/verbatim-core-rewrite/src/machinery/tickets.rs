@@ -1,5 +1,5 @@
 //! The [`Ticket`] a record holds for a result that is to come
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"), and the timers.
+//! (ADR 0007, "The rewrite"), and the timers.
 //! Dropping a ticket ends what it stands for.
 
 use std::collections::BTreeMap;
@@ -139,8 +139,7 @@ pub(crate) enum Timed {
 
 /// The reducer's next wake, and whether it ends a job's sleep, which Core's
 /// shell times on a high-resolution timer of its own, where every other
-/// wake keeps the port's whole milliseconds
-/// (`books/dev/src/explanation/design/pump.md`, "Waits and delayed work").
+/// wake keeps the port's whole milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wake {
     /// A sleep ends at this time.

@@ -1,6 +1,6 @@
 //! The resource table: Core's thread's record of each launched child's
-//! handles, by its generation, which Core's thread alone writes
-//! (`docs/design/protocol.md`, change 1). It holds no fact about the child:
+//! handles, by its generation, which Core's thread alone writes.
+//! It holds no fact about the child:
 //! its lifecycle, pid, run and level are the reducer's.
 //!
 //! An entry is one value: `Launched` from the launch's hand-over until

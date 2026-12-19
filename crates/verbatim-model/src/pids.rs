@@ -1,5 +1,5 @@
 //! A list of process ids, as the end-to-end harness names the processes
-//! Verbatim ignores (`books/dev/src/how-to/e2e.md`): one parse, shared by
+//! Verbatim ignores: one parse, shared by
 //! Core, the listener and the replay.
 
 use crate::Pid;

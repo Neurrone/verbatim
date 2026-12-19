@@ -1,6 +1,5 @@
 //! `cargo xtask scenario`: NVDA's reference runs of a scenario file, and the
-//! snapshot written from what Verbatim said
-//! (`docs/design/rewrite/scenarios.md`).
+//! snapshot written from what Verbatim said.
 
 use std::fs;
 use std::path::{Path, PathBuf};

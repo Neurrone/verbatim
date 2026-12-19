@@ -1,5 +1,5 @@
 //! The `cargo xtask ci` check that the rewrite's records are sealed
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Verification"), in
+//! (ADR 0007, "The rewrite"), in
 //! the sources of each crate [`SEALED`] names, tests left out:
 //!
 //! - A struct's fields are private. The fields of Core's two roots are
@@ -29,7 +29,7 @@
 //!
 //! Across the rewrite's crates ([`MINTING`]), only the reader's crew
 //! ([`CREW`]) mints a worker's id, so that no worker is numbered twice in a
-//! reader's life (`docs/design/protocol.md`, change 16).
+//! reader's life.
 //!
 //! In Core's product code ([`JOBS`]), only a job's context ([`CONTEXT`])
 //! makes a future: no other file implements `Future` or `IntoFuture` or
@@ -186,8 +186,8 @@ const OPEN: &[(&str, &[&str])] = &[
 ];
 
 /// The record modules of the owners of kept facts, each its file and the folder
-/// of its parts, and the one module that names its owner's `Seal`
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"): privacy
+/// of its parts, and the one module that names its owner's `Seal`:
+/// privacy
 /// stops a `Seal` being made elsewhere, not its module lending one.
 const RECORDS: &[&str] = &["/src/machinery/focus/record"];
 

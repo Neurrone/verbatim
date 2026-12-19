@@ -1,6 +1,6 @@
 //! The Notepad processes alive now. A new `notepad.exe` hands its window to
-//! a Notepad already running and opens none while that one does not answer
-//! (`books/dev/src/how-to/troubleshooting.md`), so a scenario with a Notepad
+//! a Notepad already running and opens none while that one does not answer,
+//! so a scenario with a Notepad
 //! fixture names them rather than only timing out. Every session's are
 //! named: Microsoft documents no scope for Notepad's hand-off, and a
 //! refusal over another session's Notepad costs a run, where a missed one

@@ -5,8 +5,7 @@ use crate::collect::{CSWITCH, READY_THREAD, THREAD_END, THREAD_START};
 use crate::report::{adjust_reason, thread_state, wait_reason, woken_by};
 
 /// `--wakers verbatim-outpost.exe:<name>` takes that process's threads
-/// of that name, and an empty name its unnamed threads, as
-/// `books/dev/src/how-to/measuring.md` ("Measuring performance") documents.
+/// of that name, and an empty name its unnamed threads, as the measuring guide's "Measuring performance" documents.
 #[test]
 fn a_process_waker_selector_takes_that_process_named_and_unnamed_threads() {
     let mut waits = Waits::default();
@@ -39,8 +38,7 @@ fn a_process_waker_selector_takes_that_process_named_and_unnamed_threads() {
 }
 
 /// `<process.exe>:#<thread id>` takes the one thread of that id in a
-/// process of that image, unnamed threads included, as
-/// `books/dev/src/how-to/measuring.md` ("Measuring performance") documents.
+/// process of that image, unnamed threads included, as the measuring guide's "Measuring performance" documents.
 #[test]
 fn a_thread_id_selector_takes_that_thread_alone() {
     let mut waits = Waits::default();

@@ -278,8 +278,7 @@ impl Shared {
                 };
                 self.post(generation, unsent);
             }
-            // As the reader would refuse it (`docs/design/protocol.md`,
-            // change 3).
+            // As the reader would refuse it.
             Ok((_, Err(Asking::Steps(_) | Asking::Follow(_)))) => {
                 let unsent = PlanFault::unsent(posed.number, Unsendable::Unpaired);
                 self.log_of(trace, Decision::Defect(Defect::Plan(unsent)));
@@ -344,8 +343,7 @@ impl Shared {
 
     /// Sends a request to the linked child `generation` as its pair's
     /// message, the one place an ask becomes one; ends it as one whose
-    /// reader ended when the child has no pipe
-    /// (`docs/design/protocol.md`, change 3).
+    /// reader ended when the child has no pipe.
     pub(super) fn send(&mut self, generation: PeerGeneration, unsent: Unsent) {
         let Unsent {
             number,

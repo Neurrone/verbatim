@@ -1,6 +1,6 @@
-//! The tells: the events a reader heard, one type per source and kind
-//! (`docs/design/typed-protocol.md`, section 7.1), as items of the follow
-//! they were heard under (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). Each
+//! The tells: the events a reader heard, one type per source and kind,
+//! as items of the follow
+//! they were heard under (ADR 0007, "The rewrite"). Each
 //! kind's payload is in its variant, so a kind cannot come with another's
 //! payload, and the kind of each tell is the generated [`EventKind`], which
 //! is never sent. A tell that holds references is declared again as Core
@@ -478,7 +478,7 @@ pub struct ReaderChecked {
     /// Of the elements kept with the event's runtime id.
     pub kept: ReaderKept,
     /// The one worker job that made the calls
-    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// (ADR 0011, "Logging and latency").
     pub worked: Worked,
 }
 

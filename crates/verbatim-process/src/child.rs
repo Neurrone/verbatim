@@ -21,8 +21,7 @@ macro_rules! report_error {
 /// Ends this process with `code` at once, with `TerminateProcess` rather
 /// than by returning from `main`, so no DLL's process-detach code runs:
 /// `UIAutomationCore.dll`'s sometimes hangs or crashes in a process that has
-/// used UIA as a client (`books/dev/src/explanation/architecture.md`, "Process
-/// lifetime"). The caller decides what is done first: a reader's clean end
+/// used UIA as a client. The caller decides what is done first: a reader's clean end
 /// finishes every call and removes every handler and hook, but leaves the
 /// objects its root holds unreleased and the apartment unleft, since the
 /// process's end frees them; a defect or a panic ends the process with
@@ -48,7 +47,7 @@ pub fn end_without_detach(code: u32) -> ! {
 /// coverage (`cfg(coverage)`, which cargo-llvm-cov sets), and does nothing
 /// in any other build. The profile runtime writes it at exit, which a
 /// process ending with `TerminateProcess` never reaches, so such a process
-/// calls this first (`books/dev/src/how-to/coverage.md`).
+/// calls this first.
 pub fn write_coverage_profile() {
     #[cfg(coverage)]
     {

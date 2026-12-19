@@ -1,5 +1,5 @@
-//! What a step is about, typed by the reference type of the slot it fills
-//! (`docs/design/typed-protocol.md`, section 3.3): a node Core holds, an
+//! What a step is about, typed by the reference type of the slot it fills:
+//! a node Core holds, an
 //! earlier step's answer, or a sealed form that only Core's own
 //! constructors for that reference type write.
 
@@ -425,9 +425,7 @@ impl Subject<MsaaNodeRef> {
 
 impl Subject<CoreRef<PlainWindow>> {
     /// `window` as NVDA's plain `Window`, read with calls to Windows alone, by
-    /// the focus listener's plain slot
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-    /// application serves").
+    /// the focus listener's plain slot.
     #[must_use]
     pub const fn plain(window: WindowHandle) -> Self {
         Self(SubjectOf::Sealed(Sealed::Plain(window)))

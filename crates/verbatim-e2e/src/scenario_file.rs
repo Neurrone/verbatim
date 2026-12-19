@@ -1,4 +1,4 @@
-//! Scenario files run (`docs/design/rewrite/scenarios.md`): their fixtures,
+//! Scenario files run: their fixtures,
 //! their steps and the application's evidence, the same whichever reader
 //! runs, and Verbatim's live run ([`Live`]), each step of which is held to
 //! the snapshot. NVDA's recording runs are in [`crate::nvda_run`].
@@ -70,7 +70,7 @@ fn text_of(found: &Found, text: &Text) -> io::Result<String> {
 /// fixture's document, which the start minimizes and the fixture brings
 /// forward once the reader has started; or, in a `start body` scenario, its
 /// one fixture, a text box, brought to the front for the reader to start
-/// on (`docs/design/rewrite/scenarios.md`, "Header fields").
+/// on.
 pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
     let fixtures = &found.scenario.fixtures;
     if found.scenario.start == Start::InBody {
@@ -402,7 +402,7 @@ impl Live {
         // Each fixture's opening is waited for by the line that says it is
         // open, then for Core to be idle; nothing said before the first step
         // is compared, so no race of the start's or the fixtures' speech is
-        // part of the snapshot (`docs/design/rewrite/scenarios.md`).
+        // part of the snapshot.
         let windows = open(found, scenario, &mut |scenario, _, text| {
             loop {
                 let _ = scenario.speech().take_collected();
@@ -644,7 +644,7 @@ fn left(expected: &[Line], lines: &[Line]) -> Option<usize> {
 /// Takes the recording's announcement, `announcement`, out of the first
 /// step's `lines`, since it is the run's level and not the scenario's
 /// speech, after holding it to its rule: heard in full, right after the
-/// start sound and before the focus (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
+/// start sound and before the focus.
 fn take_announcement(lines: &mut Vec<Line>, announcement: &str) -> Result<(), String> {
     let said = |line: &Line| match line {
         Line::Say(text) | Line::Cut(text) => text == announcement,

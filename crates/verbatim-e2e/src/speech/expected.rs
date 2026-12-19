@@ -57,7 +57,7 @@ pub fn cut_off(text: &str) -> Expected {
 /// whose presence the application decides by its own timing, accepted at
 /// this place in the sequence heard in full, cut off, whatever cut it
 /// off, or not said at all, and nothing else in its place. Each use is approved
-/// and listed in `books/dev/src/reference/testing.md` ("Optional utterances"), and what
+/// and listed in the testing standard's "Optional utterances", and what
 /// became of it is reported with the run ([`OptionalOutcome`]). It must be
 /// followed in the same sequence by an utterance of other text, which
 /// shows that it was not said.

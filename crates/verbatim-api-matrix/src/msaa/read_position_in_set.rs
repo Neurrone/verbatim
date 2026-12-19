@@ -10,8 +10,7 @@ use crate::common::{
 };
 
 /// A real list view's item is placed by its child id, and a real tree
-/// view's item among its siblings by the control's messages
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The reader rules").
+/// view's item among its siblings by the control's messages.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {

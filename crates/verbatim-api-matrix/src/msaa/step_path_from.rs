@@ -1,7 +1,6 @@
 //! `step PathFrom` through MSAA: each relation from mockapp's objects, and from
 //! a real list view's simple children, whose sibling is one `accNavigate` from
-//! the child id and whose list's first child is `AccessibleChildren`'s first
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "The reader rules").
+//! the child id and whose list's first child is `AccessibleChildren`'s first.
 
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::Op;

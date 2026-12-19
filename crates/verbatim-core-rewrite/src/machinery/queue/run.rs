@@ -129,16 +129,14 @@ pub(crate) struct Waiting {
 }
 
 /// Where an entry joined: behind every entry, or, a desktop switch, ahead
-/// of them, where NVDA handles it inside its drain
-/// (`books/dev/src/explanation/design/pump.md`, "The drain").
+/// of them, where NVDA handles it inside its drain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Placed {
     Back,
     Front,
 }
 
-/// The round: the entries one pump runs, none of which is replaced
-/// (`books/dev/src/explanation/design/pump.md`, "The pump").
+/// The round: the entries one pump runs, none of which is replaced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Round {
     /// The round that runs, to its last entry: none past it runs before a
@@ -208,7 +206,7 @@ pub(in crate::machinery) enum Waits {
     /// `time.sleep` on its main thread: the job stays the front, and only
     /// its timer's firing ends the wait, which `due` holds, so dropping the
     /// job drops the timer. `slept_at` is the step it began sleeping, for
-    /// its figure (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// its figure (ADR 0011, "Logging and latency").
     Sleep {
         due: Due,
         slept_at: Time,

@@ -6,8 +6,7 @@ use super::Objects;
 use super::others::LinkApi;
 use super::replay::Replayed;
 
-/// What a counted call counts as (`books/dev/src/reference/performance.md`,
-/// "What counts as a call"): each gated API's kinds say it, by one
+/// What a counted call counts as: each gated API's kinds say it, by one
 /// exhaustive match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Counted {
@@ -28,7 +27,7 @@ pub trait Count {
 }
 
 /// The gate's state: open until its worker is abandoned, and never open
-/// again after (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// again after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
     /// Calls are made.

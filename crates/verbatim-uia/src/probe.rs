@@ -1,13 +1,11 @@
 //! The UIA arbitration probe: the raw probe, one `WM_GETOBJECT` with
 //! `UiaRootObjectId`, which the outposts make on their own application's
-//! windows and the focus listener on the windows of the focuses it reads
-//! (`books/dev/src/explanation/design/listener-without-connections.md`, decision 2).
+//! windows and the focus listener on the windows of the focuses it reads.
 //!
 //! It replaces `UiaHasServerSideProvider`, the call NVDA makes, because
 //! that call answers "no" after about 3 seconds for a new console window
-//! while another process has a UI Automation event handler
-//! (`books/dev/src/reference/uia-bugs.md`, the fault named after that
-//! call). The question asked stays NVDA's, asked once, with a "no" for
+//! while another process has a UI Automation event handler.
+//! The question asked stays NVDA's, asked once, with a "no" for
 //! a window that does not answer within about 3 seconds; the class lists
 //! and the console and Windows Forms checks after a "yes" are unchanged.
 //! A failed, timed-out or refused message is a "no"; an answer of 0, which
@@ -123,17 +121,15 @@ pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
 
 /// The raw probe: asks a window whether it has a native UIA server-side
 /// provider with one `WM_GETOBJECT` for `UiaRootObjectId`, sign-extended
-/// as UIA sends it, rather than with a UIA connection
-/// (`books/dev/src/explanation/design/listener-without-connections.md`, section 3, step 4, and
-/// decision 2). The outposts make it on their own application's windows
+/// as UIA sends it, rather than with a UIA connection.
+/// The outposts make it on their own application's windows
 /// and the focus listener on the windows of the focuses it reads. The
 /// window is asked once and its answer is the answer, as NVDA asks
 /// (`docs/parity/backends.md`); a window too busy to answer in time is a
 /// "no" for this call, which the arbitrator does not keep.
 /// `UiaHasServerSideProvider`, which NVDA calls, sends two `WM_GETOBJECT`s, first with a
 /// nonzero wParam and then with wParam 0, and then connects (experiment
-/// `e39`; `books/dev/src/explanation/design/listener-without-connections.md`, the raw probe
-/// in its terms); the raw probe sends
+/// `e39`); the raw probe sends
 /// only the second, with wParam 0, and nothing more. It answers correctly
 /// where a new connection would meet another process's queued remote
 /// operation.
@@ -167,8 +163,8 @@ pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
     verdict
 }
 
-/// [`raw_probe`]'s message, raw, deciding nothing
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): one call,
+/// [`raw_probe`]'s message, raw, deciding nothing:
+/// one call,
 /// what `SendMessageTimeoutW` gave. Its caller counts it.
 #[must_use]
 pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {

@@ -2,8 +2,7 @@
 //! 194): a dialog with no description of its own is described by the text
 //! of its children, gathered by `getDialogText` (93 to 182). The reader
 //! walks the dialog's descendants, entering only NVDA's container roles;
-//! Core judges what of them is text, rule for rule
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "A dialog's text").
+//! Core judges what of them is text, rule for rule.
 
 use std::marker::PhantomData;
 

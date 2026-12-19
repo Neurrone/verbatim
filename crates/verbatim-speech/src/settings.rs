@@ -1,6 +1,5 @@
 //! Data-driven synthesizer settings, mirroring NVDA's driver-setting model
-//! (`docs/nvda/gui-and-settings.md`, "Driver settings: GUI from
-//! descriptors") so the settings GUI
+//! so the settings GUI
 //! generates its controls from descriptors and future synths get controls
 //! for free.
 

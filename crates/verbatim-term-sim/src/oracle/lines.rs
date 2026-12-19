@@ -272,7 +272,7 @@ pub(super) fn smallest_rotation(last: &Observation, read: &Observation) -> usize
 
 /// The text of row `row` of `rows`: padding, the spaces after its line's
 /// last character, left out, so a row that wraps onto a row with text
-/// keeps the spaces at its end (`books/dev/src/explanation/design/terminal-model.md`, "Rows");
+/// keeps the spaces at its end;
 /// empty for a row that shows nothing.
 pub(super) fn row_text(rows: &[Seen], row: usize) -> &str {
     let seen = &rows[row];

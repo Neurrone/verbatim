@@ -381,8 +381,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
 }
 
 /// A step naming another plan's step cannot be written: its job gives up
-/// before it asks, and Core logs the defect (`docs/design/protocol.md`,
-/// change 16).
+/// before it asks, and Core logs the defect.
 #[test]
 fn a_step_naming_another_plans_is_never_sent() {
     let mut rig = Rig::with(&[APP]);

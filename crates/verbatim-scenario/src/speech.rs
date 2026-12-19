@@ -1,5 +1,4 @@
-//! The speech files (`docs/design/rewrite/scenarios.md`, "The speech
-//! files"): `nvda.txt`, what NVDA said in its two runs, and `snapshot.txt`,
+//! The speech files: `nvda.txt`, what NVDA said in its two runs, and `snapshot.txt`,
 //! what Verbatim says on each of their worlds, in one layout.
 
 use std::fmt::Write as _;

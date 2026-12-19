@@ -1,7 +1,6 @@
-//! Speech in Core's process (`docs/design/protocol.md`, change 11): today's
+//! Speech in Core's process: today's
 //! `verbatim-speech` pipeline, run until the speech reducer replaces it in
-//! the product phase (`docs/roadmap/skeleton.md`, the keyboard hook and
-//! today's speech wired into the shells). Core's speech effects are carried
+//! the product phase. Core's speech effects are carried
 //! out on Core's thread, each a post to the speech queue's completion port,
 //! and what speech reaches comes back to Core's inbox as
 //! `Input::SpeechProgress`.
@@ -199,8 +198,8 @@ impl Speech {
                 MixerBuilder::silent()
             }
         };
-        // Records everything played, as heard, for the recording's video
-        // (`books/dev/src/explanation/design/recording.md`, "The recording process"), its start read on the
+        // Records everything played, as heard, for the recording's video,
+        // its start read on the
         // run's clock as the device first opens; a file that cannot be made
         // is logged, and the join names the missing sound.
         mixer.record(recorder, |at| placed(at, "an audio pass").0);
@@ -386,7 +385,7 @@ struct ToCoreEvents<S = Shell> {
     /// The latency ledger, which keeps only Core's utterances.
     ledger: Arc<Ledger>,
     /// The process's recorder, which writes each utterance's queueing,
-    /// start, marks and end (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+    /// start, marks and end.
     recorder: &'static Recorder,
 }
 

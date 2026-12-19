@@ -1,6 +1,6 @@
 //! `cargo xtask clean-targets [--dry-run]`: deletes the build folder,
 //! `target`, of every git worktree whose work is on main, and says how much
-//! space each freed (`books/dev/src/how-to/setup.md`, "Worktrees").
+//! space each freed.
 //!
 //! A worktree's work is on main when its branch's tip, or its HEAD when
 //! it has no branch, is an ancestor of `main` or of `origin/main`; a

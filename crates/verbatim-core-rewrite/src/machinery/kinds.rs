@@ -1,12 +1,12 @@
 //! The kinds of job: what one that arrives does to those already there
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written",
+//! (ADR 0007, "The rewrite",
 //! rule 7). The reducer gives a job its kind by how it arrived.
 
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber};
 
-/// Who told an event: the listener, of the desktop, or a watch's follow
-/// (`docs/design/protocol.md`, changes 3 and 4). Only events of one teller
+/// Who told an event: the listener, of the desktop, or a watch's follow.
+/// Only events of one teller
 /// are merged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Teller {

@@ -1,5 +1,5 @@
-//! Text a record keeps: a range whose two ends are positions a reader holds
-//! (`docs/design/rewrite/text-interface.md`, "The types"). A range keeps no
+//! Text a record keeps: a range whose two ends are positions a reader holds.
+//! A range keeps no
 //! node: the record that keeps it names its node beside it, so the node is
 //! not held twice.
 

@@ -1,5 +1,5 @@
-//! The deciding layer over the readers' API traits
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): every
+//! The deciding layer over the readers' API traits:
+//! every
 //! composition of calls, every parse of a raw answer and every
 //! classification of a failure, written once, so that the live readers,
 //! the replay and the logic tests run the same code over
@@ -141,9 +141,7 @@ impl<A: CallbackApis, C> CallbackApis for Gated<A, C> {
 pub enum Runs {
     /// The listener's and a root's: every step by calls, and
     /// no new connection to an application, since only an application's
-    /// outpost connects to it anew (`books/dev/src/reference/uia-bugs.md`,
-    /// "A new connection fails while another process's remote operation is
-    /// queued").
+    /// outpost connects to it anew.
     Listener,
     /// An outpost's worker's: it connects to its own application, and
     /// reads as `ReadsBy` says.
@@ -180,8 +178,7 @@ impl ReadsBy {
 // TODO(port): the default action (the commands phase).
 pub struct Platform<A: Apis> {
     /// Its APIs behind its gate, which asks the worker's charge before each
-    /// counted call and counts each it lets through
-    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+    /// counted call and counts each it lets through.
     api: Gated<A, Tally>,
     runs: Runs,
     /// The cache requests made, by the property ids they ask, so that a

@@ -2,8 +2,7 @@
 //! outpost's stage, its program's run held at its assignment through the
 //! process calls, and the end it gives when the run cannot be held.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::expect_used,
     clippy::panic,

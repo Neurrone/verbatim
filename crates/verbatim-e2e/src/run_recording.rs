@@ -1,5 +1,5 @@
-//! A run on the rewrite, recorded by Verbatim itself
-//! (`books/dev/src/explanation/design/recording.md`, "Enabling a recording" and "The recording process"): the harness
+//! A run on the rewrite, recorded by Verbatim itself:
+//! the harness
 //! asks for a level and a folder on the launch's command line, waits for
 //! the recording process's `recorder.jsonl` before it judges the launch's
 //! job, copies the folder into the scenario's artifacts, and checks it: the

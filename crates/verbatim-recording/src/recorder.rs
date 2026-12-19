@@ -1,5 +1,5 @@
-//! The recorder a process appends its lines through
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where" and "The format"), and the stamps
+//! The recorder a process appends its lines through,
+//! and the stamps
 //! its hand-offs carry.
 //!
 //! A process's recorder is fixed at its start: [`Recorder::off`], which

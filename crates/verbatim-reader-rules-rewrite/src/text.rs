@@ -1,5 +1,5 @@
 //! Reading a UI Automation element's text: the caret, units from a point,
-//! and the text between points (`docs/design/rewrite/text-interface.md`).
+//! and the text between points.
 //! A point is a collapsed range.
 
 use std::cmp::Ordering;

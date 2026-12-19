@@ -2,20 +2,19 @@
 //! Core's shell.
 //! It runs only under its guardian, which starts it with `--guardian`, the
 //! link's handles, and `--extensions-off` on its last restart
-//! (`books/dev/src/reference/adr/0010-the-guardian.md`); started any other way it tells
+//! (ADR 0010, "The guardian"); started any other way it tells
 //! the user to run the guardian and ends. The main thread installs the
 //! panic hook, takes the link and installs the exception filter, hands the
 //! run's clock on, reads `settings.toml` once, chooses the log filter and
 //! hands it to every child as `RUST_LOG`, parses the launch's log folder
 //! the guardian made, starts the log's writer
-//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"), holds the processes the
+//! (ADR 0011, "Logging and latency"), holds the processes the
 //! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, makes the GUI's
 //! channel, spawns Core's thread, waits once for Core's inbox, and then
 //! runs the GUI, Verbatim's tray icon and exit-only menu, on this thread
-//! for the process's life (`docs/design/protocol.md` 117; `books/dev/src/reference/adr/0007-the-rewrite.md`).
+//! for the process's life (ADR 0007, "The rewrite").
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -66,7 +65,7 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_windows_calls::api::Recorded;
 
-/// The guardian's executable, which a user runs (`books/dev/src/reference/adr/0010-the-guardian.md`), `verbatim-guardian.exe` while `verbatim-app` holds
+/// The guardian's executable, which a user runs (ADR 0010, "The guardian"), `verbatim-guardian.exe` while `verbatim-app` holds
 /// `verbatim.exe` (Claude, 2026-12-09).
 const GUARDIAN: &str = "verbatim-guardian";
 
@@ -124,7 +123,7 @@ fn main() -> ExitCode {
     )]
     // SAFETY: no thread has started yet: the log's writer starts below.
     // Every child inherits Core's filter, so one setting governs every
-    // process (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    // process (ADR 0011, "Logging and latency").
     unsafe {
         std::env::set_var("RUST_LOG", chosen.text());
     };
@@ -198,7 +197,7 @@ fn main() -> ExitCode {
         Err(error) => cannot_start(&error),
     };
     if arguments.extensions_off {
-        // The breaker's last restart (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"):
+        // The breaker's last restart (ADR 0010, "The guardian"):
         // the rewrite has no extension host yet, so there is nothing to
         // leave off.
         verbatim_log::warning!(
@@ -250,7 +249,7 @@ fn main() -> ExitCode {
         Ok(LoopEnd::Asked) => park_forever(),
         Ok(LoopEnd::Unasked) => core_exit::restart(Lost::GuiLoopEnded),
         // wxWidgets failing to start fails Verbatim's start, with no
-        // restart (`docs/design/containment.md`, section 1.4).
+        // restart.
         Err(error) => {
             verbatim_log::error!(
                 Category::Processes,
@@ -264,7 +263,7 @@ fn main() -> ExitCode {
 
 /// Loads the settings' language, then reads what speech starts with: the
 /// locale folder and the theme's sounds, read through the recorder, so each
-/// read is an input line (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// read is an input line.
 fn language_and_speech(
     settings: &verbatim_config::Settings,
     folder: &Path,
@@ -303,11 +302,11 @@ fn core_unstarted(
 ) -> ! {
     match ran {
         // A port or a thread that could not be made before Core ran: the
-        // restart path, as at a panic (`books/dev/src/reference/adr/0010-the-guardian.md`). A failed
+        // restart path, as at a panic (ADR 0010, "The guardian"). A failed
         // wait ends the process on Core's thread (`run_core`).
         // A control pipe another process holds, or that could not be made:
         // a start that failed, so that the harness's ready wait sees it
-        // (`books/dev/src/reference/adr/0010-the-guardian.md`).
+        // (ADR 0010, "The guardian").
         Ok(Err(Unstarted::ControlPipe(error))) => {
             verbatim_log::error!(
                 Category::Processes,
@@ -451,8 +450,7 @@ fn start_log(
 }
 
 /// Starts Core's recorder through `verbatim_live::Live::start`, after its
-/// log's writer and before any other thread (`books/dev/src/explanation/design/recording.md`,
-/// "Enabling a recording"), and hands it out: `Recorder::Off` when the generation
+/// log's writer and before any other thread, and hands it out: `Recorder::Off` when the generation
 /// does not record.
 fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static Recorder {
     Live::start(
@@ -471,8 +469,7 @@ fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static 
 
 /// The sound file the speech side's tap writes when the generation
 /// records at the `video` level, `speech-core-<pid>-<generation>.wav` in
-/// the recording's folder; none at any other level, where no tap runs
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// the recording's folder; none at any other level, where no tap runs.
 fn sound_file(generation: NonZeroU32, recording: &CoreRecording) -> Option<PathBuf> {
     match recording {
         CoreRecording::On { folder, recorded } if recorded.taps_sound() => Some(folder.join(

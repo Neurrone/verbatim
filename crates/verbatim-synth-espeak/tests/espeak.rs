@@ -16,8 +16,7 @@
 //! after another on the main thread, so cargo-nextest can list them and run
 //! each in a process of its own.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

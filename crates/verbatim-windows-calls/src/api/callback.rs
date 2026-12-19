@@ -1,4 +1,4 @@
-//! Callbacks (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): a registration takes a sink for its callbacks, and the sink
+//! Callbacks: a registration takes a sink for its callbacks, and the sink
 //! receives each as a typed value. [`Recorded`] wraps the sink, so that each
 //! delivery writes its `delivered` line, naming the registration, before it
 //! is handed on; [`Replayed`] keeps the sink by the registration's recording

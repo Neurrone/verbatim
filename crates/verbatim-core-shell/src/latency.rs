@@ -1,4 +1,4 @@
-//! The latency ledger (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"): the
+//! The latency ledger (ADR 0011, "Logging and latency"): the
 //! one record of each utterance Core says, from its `Say` until its line is
 //! written or it ends.
 //!
@@ -448,7 +448,7 @@ fn listed(stages: &[LatencyStage]) -> String {
 
 /// The event side's stages, from the cause to speech's queue, each a
 /// difference of two stamps on the run's one clock
-/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+/// (ADR 0011, "Logging and latency").
 fn event_stages(heard: &Heard) -> Result<Vec<LatencyStage>, Backwards> {
     let path = &heard.path;
     let cause = path.cause();

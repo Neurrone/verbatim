@@ -1,4 +1,4 @@
-//! Capture synth (`books/dev/src/reference/testing.md`, "Three kinds of test").
+//! Capture synth.
 //!
 //! A [`SynthDriver`] that records every [`SpeechSequence`] with a timestamp
 //! instead of producing speech, so pipeline tests and the E2E harness can
@@ -17,8 +17,7 @@
 //!
 //! Tier: Windows-specific by the tier list, though it touches no Windows API. The driver runs on the speech manager's synth thread. Its `places_marks` is `false`; its tone is 100 samples at 22050 Hz, about -30 dBFS. `verbatim-speech`'s unit tests use it, and `verbatim-core-shell` registers it under `VERBATIM_TEST_AUDIO=null`; the end-to-end suite speaks through eSpeak NG.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -72,7 +71,7 @@ pub struct CaptureRecord {
 /// A shared, cloneable handle to a capture synth's recording log.
 pub type CaptureLog = Arc<Mutex<Vec<CaptureRecord>>>;
 
-/// A recording synth driver for tests (`books/dev/src/reference/testing.md`, "Three kinds of test").
+/// A recording synth driver for tests.
 pub struct CaptureSynth {
     log: CaptureLog,
     rate: i32,

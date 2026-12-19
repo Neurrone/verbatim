@@ -2,8 +2,7 @@
 //! 1180 to 1199) and the unsorted events, the MSAA events Core has heard and
 //! no pump has yet sorted, in NVDA's limiter with #3831's deferral, both
 //! `IAccessibleHandler`'s
-//! ([`iaccessible_handler`](crate::handlers::iaccessible_handler));
-//! `books/dev/src/explanation/design/pump.md`, "The pump".
+//! ([`iaccessible_handler`](crate::handlers::iaccessible_handler)).
 
 use std::time::Duration;
 
@@ -44,8 +43,7 @@ pub(crate) enum By {
 }
 
 /// The order in which Core's inputs asked for a pump or made a direct job
-/// ready, by which the two are run (`books/dev/src/explanation/design/pump.md`,
-/// "Waits and delayed work").
+/// ready, by which the two are run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Order(u64);
 

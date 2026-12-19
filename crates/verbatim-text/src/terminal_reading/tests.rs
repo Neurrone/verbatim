@@ -1,5 +1,4 @@
-//! The reading rules, one rule of `books/dev/src/explanation/design/terminal-model.md`, "Reading
-//! rules", or one case of "Evidence", each: a stream written into the
+//! The reading rules, one of the terminal reading's rules or one case of its evidence, each: a stream written into the
 //! simulated terminal, read as the outpost reads it at the times given,
 //! with keys as they reach the program, and the speech, the lines withheld
 //! and the timer asserted whole.

@@ -190,8 +190,7 @@ impl QueueThread {
         // The generation first, so an utterance it ends is ended cancelled
         // even when the synthesizer's driver, woken by the cancel, returns
         // and has it finished: the synth thread's records after it saw the
-        // token are ordered after the raised generation
-        // (`books/dev/src/explanation/design/ownership.md`).
+        // token are ordered after the raised generation.
         self.control.cancel();
         if let Some(cancel) = &self.in_flight {
             cancel.cancel();

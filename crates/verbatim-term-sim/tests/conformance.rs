@@ -2,10 +2,9 @@
 //! the corpus replayed and read as the real console host and Windows
 //! Terminal were, their answers compared field by field with the
 //! expectations `cargo xtask regenerate-terminal-conformance-expectations`
-//! recorded (`books/dev/src/explanation/design/terminal-model.md`, "Testing").
+//! recorded.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

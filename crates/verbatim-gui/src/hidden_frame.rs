@@ -1,6 +1,5 @@
-//! Marks Core's hidden 1x1 main frame with a window property
-//! (`books/dev/src/explanation/architecture.md`, "The processes and what
-//! each owns", decision D9), which nothing reads: Core's rule for its own
+//! Marks Core's hidden 1x1 main frame with a window property,
+//! which nothing reads: Core's rule for its own
 //! program's invisible windows silences the frame as it transits real focus
 //! around the Verbatim menu and the settings dialog (see
 //! [`crate::pre_popup`] and [`crate::post_popup`]). `mark` is

@@ -1,12 +1,10 @@
 //! The protocol's rules for the listener, as reducer tests: each test plays
 //! Core, the callbacks, the registration thread and the workers, feeding the
-//! listener their messages and asserting every effect whole
-//! (`books/dev/src/reference/testing.md`, "Reducer tests assert every effect
-//! an input produces"). No call is made and no world is read: what a worker's
+//! listener their messages and asserting every effect whole.
+//! No call is made and no world is read: what a worker's
 //! calls find is the answer the test gives its job.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -1,11 +1,11 @@
 //! Contained child processes: what Core launches outposts, the focus
-//! listener, and synthesizer hosts with (`books/dev/src/explanation/architecture.md`, "The processes and what each owns").
+//! listener, and synthesizer hosts with.
 //!
 //! A child is created inside a kill-on-close job object
 //! (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so it is contained from its first
 //! instruction, and dies when Core's job handle closes, whatever ends Core;
 //! in a build instrumented for coverage it ends instead when its pipes
-//! close, so it writes its profile (`books/dev/src/how-to/coverage.md`).
+//! close, so it writes its profile.
 //! Creation and containment are one step: a Core that dies while
 //! launching a child cannot leave it outside a job, running or suspended.
 //! It talks to Core over two pipes the caller makes, typically with
@@ -40,8 +40,7 @@
 //! - A thread that only moves messages, microseconds per wake, runs at `Highest` (`scheduling`), since a thread made ready at normal priority waits out a running normal-priority thread's quantum.
 //! - A launch's log folder keeps the newest ten launches; each child appends to one file named for it, so a crashed child and its replacement share it.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -59,8 +58,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 pub mod alarm;
@@ -258,7 +256,7 @@ impl Contained {
     /// itself once its command pipe closes, such as a synthesizer host. In
     /// a build instrumented for coverage nothing kills it, so it exits on
     /// its own once the caller has closed its ends of the pipes, and writes
-    /// its profile (`books/dev/src/how-to/coverage.md`); its ending follows the
+    /// its profile; its ending follows the
     /// pipes' closing whatever the timing, since nothing else ends it. In
     /// every other build this is a drop, which kills it.
     pub fn end_when_pipes_close(self) {

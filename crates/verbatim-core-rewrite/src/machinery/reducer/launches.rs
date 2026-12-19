@@ -78,8 +78,7 @@ impl Shared {
 
     /// The pool's rule, run at the end of every step: while Verbatim's own
     /// outpost is up and the pool waits out no failure, it holds two
-    /// outposts with no program, an ending one counted until its exit
-    /// (`docs/design/protocol.md`, change 2).
+    /// outposts with no program, an ending one counted until its exit.
     pub(super) fn fill_pool(&mut self) {
         if !self.core.links.is_up(Peer::Outpost(self.core.own)) || self.quitting() {
             return;
@@ -379,8 +378,7 @@ impl Shared {
     /// The listener told that `run` exited: its outpost is forgotten, so
     /// that its exit counts no failure and runs none again, and its child,
     /// in any state but ending, is ended with its requests answered as
-    /// asking of a program that is not there (`docs/design/protocol.md`,
-    /// change 1, sequence 8).
+    /// asking of a program that is not there.
     pub(super) fn program_exited(&mut self, run: ProcessRun) {
         let peer = Peer::Outpost(run);
         self.queue(peers::Job(Became::Gone(run)).into());

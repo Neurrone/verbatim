@@ -1,5 +1,5 @@
 //! The Windows [`Sink`]: a log's memory-mapped segments, and the segment
-//! thread that makes and retires them (`books/dev/src/explanation/design/recording.md`, "The format"). The sink lives inside the recorder's lock and never waits: it
+//! thread that makes and retires them. The sink lives inside the recorder's lock and never waits: it
 //! copies a line into the current segment, asks the segment thread for the
 //! next once the current is half used, takes the answer with `try_recv`
 //! when a line does not fit, and hands every segment it is done with back

@@ -1,5 +1,5 @@
 //! The `cargo xtask ci` check that every cached read of a UIA element goes
-//! through a shape (`books/dev/src/explanation/design/uia-shapes.md`, section 3.5, item 7).
+//! through a shape.
 //!
 //! Inside `verbatim-uia` the compiler confines Verbatim's own cached
 //! readers to the shape module, but `Live` hands out the raw element, whose

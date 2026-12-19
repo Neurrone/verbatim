@@ -1,4 +1,4 @@
-//! Extension API (decision D6; `docs/design/rewrite/extensions-design.md`).
+//! Extension API.
 //!
 //! The WIT-defined `verbatim:ext` worlds are the durable contract between
 //! Verbatim and extensions, plus the guest SDK that app modules and global

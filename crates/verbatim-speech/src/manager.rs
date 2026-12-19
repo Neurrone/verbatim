@@ -21,17 +21,17 @@
 //! job it takes under that generation, a cancelled one too, and the mixer
 //! reports it completed when its last frame has played, cancelled when the
 //! generation has been raised since, or failed when synthesis or audio
-//! fails. A cancel raises the generation before it cancels the job's token
-//! (`books/dev/src/explanation/design/ownership.md`), so an utterance
+//! fails. A cancel raises the generation before it cancels the job's token,
+//! so an utterance
 //! the cancel cut never ends completed.
 //!
-//! Settings (`books/dev/src/explanation/design/ownership.md`). The synth thread owns the driver's values, the committed
+//! Settings. The synth thread owns the driver's values, the committed
 //! values and whether the active synthesizer is the user's choice, and it
 //! alone writes the settings host's mirror; changes, commits, reverts and
 //! switches reach it in order through the queue thread, and it saves
 //! through the [`SpeechSettingsStore`].
 //!
-//! When speech is cut off (`docs/nvda/speech.md`, "Cancellation"). Besides
+//! When speech is cut off. Besides
 //! an `Interrupt` utterance, three things end speech early:
 //! [`SpeechControl::cancel`], which a key press calls; speaking while
 //! paused, which cancels first, as a key press would have; and
@@ -102,7 +102,7 @@ fn snapshot_values(driver: &dyn SynthDriver) -> Vec<(SettingId, SettingValue)> {
 /// The registry's choice for the running `driver`, so the name the
 /// settings show is the one the Select Synthesizer list shows, in
 /// Verbatim's own language: a synthesizer host never loads the user's
-/// locale (`books/dev/src/explanation/design/ownership.md`). A driver
+/// locale. A driver
 /// built from the registry that names itself otherwise is an error.
 fn choice_of(
     registry: &SynthRegistry,
@@ -149,8 +149,7 @@ pub struct SpeechManagerConfig {
 
 /// The right to speak: [`SpeechManager::new`] makes the only one, and every
 /// function that speaks or plays an event takes it, so only the thread
-/// holding it, the reducer's, speaks ("Only the reducer speaks",
-/// `books/dev/src/explanation/architecture.md`, "Standing rules without a number"). It can be sent to another thread
+/// holding it, the reducer's, speaks. It can be sent to another thread
 /// but not shared or cloned. It holds that thread's lane to the mixer's
 /// events' source, which its earcons play through.
 pub struct SpeakToken {
@@ -195,7 +194,7 @@ impl SpeechManager {
     ///
     /// When the initial synthesizer cannot start, the other registered
     /// synthesizers are tried in registration order and the first that
-    /// starts becomes active, as NVDA falls back (docs/nvda/synth-drivers.md).
+    /// starts becomes active, as NVDA falls back.
     ///
     /// # Errors
     ///
@@ -525,7 +524,7 @@ impl SpeechManager {
         SettingsHost::new(Arc::clone(&self.inbox), Arc::clone(&self.mirror))
     }
 
-    /// Settles the pipeline for exit (`books/dev/src/explanation/design/ownership.md`): cancels speech, as a key does,
+    /// Settles the pipeline for exit: cancels speech, as a key does,
     /// so nothing waits behind a playing utterance, then waits until the
     /// synth thread has carried out everything posted before, a commit
     /// included, or until `deadline`. Returns `false` when the deadline

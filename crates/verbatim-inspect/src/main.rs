@@ -4,7 +4,7 @@
 //! Live event stream, gesture and key injection, speech capture, and
 //! latency timelines against a running Verbatim instance. Deliberately not
 //! a child of Core and not in any job object; it attaches through the named
-//! pipe like any control-plane client (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number").
+//! pipe like any control-plane client.
 //!
 //! Output is plain text, one fact per line: no tables, no spinners, no
 //! ASCII art, so it reads well piped, redirected, or through a screen
@@ -14,8 +14,7 @@
 //!
 //! Tier: tool. It runs in its own process, on its main thread, as a client of `verbatim-control`'s `Client`; it is no child of Core and is in no job object. Its subcommands are those its argument parsing declares.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -32,8 +31,8 @@
         clippy::unwrap_used
     )
 )]
-// Its Windows calls are made here until the shared safe wrappers take them
-// (`docs/design/lints-and-unsafe.md`, section 5, "Safe wrappers"), which is
+// Its Windows calls are made here until the shared safe wrappers take them,
+// which is
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 

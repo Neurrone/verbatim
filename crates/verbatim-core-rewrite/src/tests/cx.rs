@@ -246,8 +246,7 @@ mod sim {
     }
 
     /// The defects found of a job that keeps the focus, reads with `judge`,
-    /// waits while another control is committed, and then acts
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts").
+    /// waits while another control is committed, and then acts.
     fn across_a_commit(judge: fn(&Cx, &FocusHandle)) -> Vec<Defect> {
         let mut rig = Rig::listening_with(&[APP]);
         crate::tests::inputs::first(&mut rig);

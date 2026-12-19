@@ -70,8 +70,7 @@ pub const CLIENT: i32 = -4;
 
 /// Held by each test for its whole run, so that the tests run one at a
 /// time: a process whose threads connect to UI Automation providers at
-/// once can hang or crash as it exits (`books/dev/src/reference/uia-bugs.md`,
-/// "A process that used UIA can hang or crash as it exits"), and mockapp's
+/// once can hang or crash as it exits, and mockapp's
 /// `hold` holds the next call of any client, which another test's would be.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 

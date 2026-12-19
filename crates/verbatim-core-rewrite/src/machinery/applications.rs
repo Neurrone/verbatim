@@ -1,7 +1,5 @@
 //! The applications Core knows of: one record per program the listener
-//! told of, by its key, made and dropped in turn (`docs/porting/state.md`,
-//! "Core: `Application`, one per process"; `docs/design/protocol.md`, change
-//! 19).
+//! told of, by its key, made and dropped in turn.
 
 use std::collections::BTreeSet;
 
@@ -43,8 +41,7 @@ pub struct Job(pub(super) Told);
 pub(super) enum Told {
     /// The program runs: its record is made unless it is held, and an
     /// opened run is watched. A record of its id as unopenable ends, as its
-    /// exit is never told and an id names one process at once
-    /// (`docs/design/protocol.md`, change 4).
+    /// exit is never told and an id names one process at once.
     Started(ProcessKey),
     /// It exited: its record is dropped.
     Exited(ProcessKey),
@@ -82,8 +79,7 @@ impl Entry for Job {
 impl Shared {
     /// The program `key` runs: its record is made unless it is held, and an
     /// opened run is watched. A record of its id as unopenable ends, as its
-    /// exit is never told and an id names one process at once
-    /// (`docs/design/protocol.md`, change 4).
+    /// exit is never told and an id names one process at once.
     fn started(&mut self, key: ProcessKey) {
         let records = &mut self.core.applications;
         if let ProcessKey::Run(run) = key {
@@ -97,8 +93,8 @@ impl Shared {
     }
 
     /// The program a drain's read of a window names, as Core records it,
-    /// the record made as the listener's `Process` makes it
-    /// (`docs/design/typed-protocol.md`, section 7.2): an unopenable read of
+    /// the record made as the listener's `Process` makes it:
+    /// an unopenable read of
     /// an id whose opened run Core holds names that run, as a failed read
     /// cannot show it to have exited.
     pub(super) fn program_read(&mut self, read: ProcessKey) -> ProcessKey {

@@ -17,13 +17,12 @@
 //!
 //! Tier: Windows-specific by the tier list; it depends only on `workspace-hack`, and only tests build it: every point is compiled under `cfg(any(test, feature = "faults"))` in the crate that places it, so a release build and the end-to-end build carry none. Start reading at `Fault`, which declares every point, and `arm`.
 //!
-//! - A fault point stands for the operation's failure, not for the system's state behind it (`books/dev/src/reference/testing.md`).
+//! - A fault point stands for the operation's failure, not for the system's state behind it.
 //! - `arm` returns a `Guard` whose drop disarms the point and asserts it fired exactly the times armed, since a fault that never fired proves nothing. An observation point, `reach`, counts as a firing where nothing fails, so a test can wait for evidence that the code got there.
 //! - One process-wide table of armed points sits under one lock; tests that arm points run one at a time in their binary or select subjects no other test of the binary makes.
 //! - Nothing turns a `faults` feature on but `cargo xtask faults`, which `cargo xtask ci` runs (`FAULT_CRATES` and `FAULT_TESTS` in `xtask/src/ci.rs`). `verbatim-audio` is a vocabulary crate and cannot depend on this one, so its `faults` feature compiles its own observation point.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(

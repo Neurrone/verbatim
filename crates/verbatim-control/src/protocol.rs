@@ -145,8 +145,8 @@ pub enum Request {
         locations: bool,
     },
     /// Asks Verbatim to write its trace of inputs to disk. Refused with
-    /// [`Frame::Error`] until the roadmap's "The trace" rebuilds it
-    /// (`docs/roadmap/logging-tools.md`); its reply is then
+    /// [`Frame::Error`] until the roadmap's "The trace" rebuilds it;
+    /// its reply is then
     /// [`ReplyPayload::DumpRecorder`].
     DumpRecorder,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is

@@ -8,7 +8,7 @@
 //!
 //! Writes are atomic: a temporary file, then a rename over the target.
 //!
-//! Tier: vocabulary. It has no thread: `ConfigStore::load` is the startup load and the file's format only, and the app's saver thread writes the file whole, each section handed to it by the one thread that owns it. The file's keys and the theme files are in `books/dev/src/reference/settings-format.md`. Start reading at `Settings`, then `theme.rs` and `themes.rs`.
+//! Tier: vocabulary. It has no thread: `ConfigStore::load` is the startup load and the file's format only, and the app's saver thread writes the file whole, each section handed to it by the one thread that owns it. Start reading at `Settings`, then `theme.rs` and `themes.rs`.
 //!
 //! - A file that fails to load is an error from `load`, never defaults that look valid; the app keeps it as `settings.toml.corrupted.bak` and starts on the defaults, as NVDA does.
 //! - `ensure_files_exist` creates what is missing and never touches an existing file; a field added to the schema later reads as its default until the file is saved.
@@ -65,8 +65,7 @@ pub struct KeyboardConfig {
     pub layout: KeyboardLayout,
     /// NVDA's "Speech interrupt for typed characters", on by default: a
     /// typed character, or Shift, cuts speech off. Off, typing leaves speech
-    /// alone and Shift no longer pauses it (`docs/nvda/input.md`, "What a
-    /// key press does to speech").
+    /// alone and Shift no longer pauses it.
     pub speech_interrupt_for_characters: bool,
     /// NVDA's "Speech interrupt for Enter key", on by default: Enter cuts
     /// speech off. Off, Enter leaves speech alone.
@@ -159,7 +158,7 @@ pub struct SpeechConfig {
 }
 
 /// The theme in use and the settings that go with it, the `[theme]`
-/// section of `settings.toml` (`books/dev/src/reference/settings-format.md`, "Themes"):
+/// section of `settings.toml`:
 /// the id of a theme in the `themes` folder, or
 /// `default` for the built-in default theme, plus the sound volume and the
 /// say-all and learning checkboxes, which are ordinary settings.

@@ -227,7 +227,7 @@ fn mean(mut work: impl FnMut()) -> std::time::Duration {
 /// focus window, or else the foreground window. They are making the
 /// callback's API, the follow's window's acceptance facts, the
 /// sender's own window's hang check and its process's read.
-/// `books/dev/src/reference/performance.md` holds the figures. It needs the
+/// It needs the
 /// desktop, with another process's window in front, so it is ignored; run
 /// it in a release build with `cargo test --release -p
 /// verbatim-reader-windows --lib -- --ignored --nocapture
@@ -324,9 +324,7 @@ fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
         // the application, then its string, then the ask for its
         // `IAccessible2`, as NVDA's `normalizeIAccessible` asks of an object
         // at child 0: one call each. The query for `IAccessible` on the
-        // parent `accParent` answered is local
-        // (`books/dev/src/reference/performance.md`, "What counts as a
-        // call").
+        // parent `accParent` answered is local.
         assert_eq!(
             platform.take_counts().msaa,
             4,

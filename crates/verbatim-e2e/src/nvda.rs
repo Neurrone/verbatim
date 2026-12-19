@@ -1,4 +1,4 @@
-//! The NVDA transcript add-on's client (`books/dev/src/how-to/nvda.md`), used
+//! The NVDA transcript add-on's client, used
 //! by `cargo xtask nvda capture`.
 //!
 //! The add-on, installed into NVDA, records each speech sequence NVDA

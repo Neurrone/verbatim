@@ -1,6 +1,6 @@
 //! What a root has registered for events: made on the process's
 //! registration thread, which waits on each call, so that no worker waits
-//! for a registration (`docs/design/protocol.md`, change 10). The root asks
+//! for a registration. The root asks
 //! with an effect of its role's and takes the answer as an input; each
 //! registration has the one answer, which its process gives even when the
 //! registration thread ends before it. The listener registers for the
@@ -11,8 +11,7 @@
 //! through the API ([`Registrar`]), and the routing of each handler's
 //! invocation to what its callback hands the root ([`Of`], [`heard`]) are
 //! here, so that the replay makes the registrations and routes each
-//! recorded invocation as the live registration thread and callbacks do
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+//! recorded invocation as the live registration thread and callbacks do.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;

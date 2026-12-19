@@ -1,5 +1,5 @@
 //! The unsent keys: the keys the keyboard hook held or deferred that Core has
-//! yet to send, in the hook's order (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). It is the reducer's own, written as keys arrive, as a job
+//! yet to send, in the hook's order (ADR 0007, "The rewrite"). It is the reducer's own, written as keys arrive, as a job
 //! passes its key or ends, and as a held key's time runs out.
 
 use std::collections::VecDeque;
@@ -161,8 +161,7 @@ enum Place {
 }
 
 /// The places of the unsent keys: whole, or taken out by a change that a
-/// panic unwound through, so torn and never sent (`books/dev/src/reference/adr/0010-the-guardian.md`,
-/// "Decisions").
+/// panic unwound through, so torn and never sent (ADR 0010, "The guardian").
 #[derive(Debug)]
 enum Unsent {
     /// The places, in order.
@@ -432,8 +431,7 @@ fn ready(places: &mut VecDeque<Place>) -> Vec<SentTransition> {
 /// (`commands::unmapped`), or as passing when it is the Verbatim modifier
 /// swallowed alone; then the transition deferred behind a held key, or a
 /// gesture's mask, the unknown key pressed and released, as the hook passes
-/// it on behind the gesture (`docs/nvda/input.md`, "What a key press does
-/// to speech"). The hook has carried out the press's effect on speech.
+/// it on behind the gesture. The hook has carried out the press's effect on speech.
 pub fn hooked(
     core: &Core,
     hooked: &HookedKey,

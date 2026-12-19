@@ -156,8 +156,8 @@ impl ProviderAnswer {
 }
 
 /// How long a probe's answer stands from the probe's start, in
-/// microseconds: NVDA's half-second cache period
-/// (`docs/nvda/uia.md`, "The per-window UIA decision"). Core's backend
+/// microseconds: NVDA's half-second cache period.
+/// Core's backend
 /// cache keeps a verdict this long, and a listener's check thread makes
 /// no second probe of a window within it.
 pub const PROBE_LIFE_US: u64 = 500_000;
@@ -175,8 +175,7 @@ pub enum FollowGroup {
     /// The base group: property changes and the caret event, for every
     /// focus but those below, text fields included.
     Base,
-    /// The extended group, adding text changes, for Word's document alone
-    /// (`docs/nvda/uia.md`, "Event registration: global plus focus-local").
+    /// The extended group, adding text changes, for Word's document alone.
     Extended,
     /// A terminal: the extended group, but a console host's terminal
     /// without its text and caret events, which its console's own events

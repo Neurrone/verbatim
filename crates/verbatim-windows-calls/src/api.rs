@@ -1,6 +1,6 @@
 //! The API traits at Verbatim's boundary with Windows and applications,
 //! each declared once, so that every call is recorded and replayed by
-//! construction (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+//! construction.
 //!
 //! `api!`, this module's own macro, declares an API from one list of its
 //! methods. From
@@ -294,8 +294,7 @@ macro_rules! gate {
     ) => {
         impl $kinds {
             /// What a call of this kind counts as, none for one made in
-            /// this process (`books/dev/src/reference/performance.md`,
-            /// "What counts as a call"). One call counts once, however
+            /// this process. One call counts once, however
             /// many round trips it makes inside it.
             #[must_use]
             pub const fn counted(self) -> Option<$crate::api::Counted> {
@@ -428,7 +427,7 @@ macro_rules! api {
 
         impl $calls {
             /// The method's name, which a line's call writes after its
-            /// API's (`books/dev/src/explanation/design/recording.md`, "The format").
+            /// API's.
             #[must_use]
             pub fn method(&self) -> &'static str {
                 match self {

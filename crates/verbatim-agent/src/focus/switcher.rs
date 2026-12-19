@@ -24,8 +24,7 @@ use crate::protocol::SwitcherItem;
 /// list, an element whose raw-view parent has the automation id
 /// `SwitchItemListControl`: the focus Verbatim says the item from. The
 /// items, that parent's children, are then read one property at a time:
-/// the agent is the harness's own reader, apart from Verbatim's shapes
-/// (`books/dev/src/explanation/design/uia-shapes.md`).
+/// the agent is the harness's own reader, apart from Verbatim's shapes.
 ///
 /// # Errors
 ///

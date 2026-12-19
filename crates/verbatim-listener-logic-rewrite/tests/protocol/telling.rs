@@ -20,8 +20,8 @@ use crate::{
 
 /// Every `WinEvent` the hook keeps is told as it heard it, with no read of
 /// its window and no program: a foreground whose window is not in front
-/// yet among them, which Core's drain defers as NVDA does
-/// (`docs/design/typed-protocol.md`, section 7.2). A `Barrier` waits for
+/// yet among them, which Core's drain defers as NVDA does.
+/// A `Barrier` waits for
 /// none of them.
 #[test]
 fn every_win_event_the_hook_keeps_is_told_as_it_heard_it() {
@@ -112,7 +112,7 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
 /// events and exit. One created before it has exited, as Windows gives an
 /// ended process's id to a later one: the root replaces the known one and
 /// tells the new one, before the event that names its window, and leaves the
-/// known one's exit to Core's shell's wait (`docs/design/protocol.md`, change 4).
+/// known one's exit to Core's shell's wait.
 #[test]
 fn an_owners_read_replaces_only_a_process_known_by_its_id_created_before_it() {
     for (created, replaces) in [(2, false), (0, true)] {
@@ -257,8 +257,8 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     assert_eq!(listening.did(), [results(2, vec![done])]);
 }
 
-/// A listener restarts and the old program's id is reused
-/// (`docs/design/protocol.md`, sequence 16): the new run is told and
+/// A listener restarts and the old program's id is reused:
+/// the new run is told and
 /// recorded, and its events are told as its.
 #[test]
 fn a_run_whose_id_is_reused_is_told_as_the_new_run() {
@@ -270,8 +270,7 @@ fn a_run_whose_id_is_reused_is_told_as_the_new_run() {
 }
 
 /// A read of a later run of an id replaces its record and is told, with no
-/// exit, and an event read of the old run is dropped
-/// (`docs/design/protocol.md`, change 4).
+/// exit, and an event read of the old run is dropped.
 #[test]
 fn a_process_with_a_reused_id_replaces_the_one_before() {
     let mut listening = Listening::started(&[]);
@@ -287,8 +286,7 @@ fn a_process_with_a_reused_id_replaces_the_one_before() {
 }
 
 /// An unopenable record names an event whose read failed while it holds an
-/// opened run of its id, and ends at an opened run's read, with no exit
-/// (`docs/design/protocol.md`, changes 4 and 19).
+/// opened run of its id, and ends at an opened run's read, with no exit.
 #[test]
 fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     let unopenable = Program {
@@ -309,8 +307,7 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
 /// Core's `Exited` of the recorded run drops it: the request running on its
 /// reading worker and the one waiting there are each answered `NotThere`
 /// once, the running one's late completion answers nothing, its workers
-/// end, and its next event makes the record and its workers again
-/// (`docs/design/protocol.md`, change 4).
+/// end, and its next event makes the record and its workers again.
 #[test]
 fn an_exited_run_is_forgotten_and_its_requests_answered_not_there_once() {
     let mut listening = focused();
@@ -355,7 +352,7 @@ fn an_exited_run_is_forgotten_and_its_requests_answered_not_there_once() {
 
 /// `Exited` drops only the run it names: one never recorded, or an earlier
 /// run of an id recorded as a later one, changes nothing, and the later
-/// run's own exit drops it (`docs/design/protocol.md`, change 4).
+/// run's own exit drops it.
 #[test]
 fn an_exit_of_a_run_not_recorded_changes_nothing() {
     let mut listening = Listening::started(&[]);

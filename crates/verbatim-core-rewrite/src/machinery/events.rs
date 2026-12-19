@@ -1,6 +1,6 @@
 //! Handling an event: one list of entries for each kind, run top to bottom
 //! inside the event's job, each answering a [`Verdict`]
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How the source is organized"; the lists are in
+//! (ADR 0007, "The rewrite"; the lists are in
 //! `features/events.rs`). A handler that must have another event handled
 //! runs it itself, with [`Cx::run_control_handlers`], [`Cx::run_event`] or
 //! [`Cx::focus_now`], as NVDA's handlers call it.
@@ -116,15 +116,13 @@ impl<E: Carried> Entry<E> {
 }
 
 /// No module's rules are loaded yet.
-// TODO(port): the modules' `drop` rules (`docs/design/rewrite/extensions-design.md`,
-// section 8), applied lowest layer first.
+// TODO(port): the modules' `drop` rules, applied lowest layer first.
 const fn no_rules<E>(_core: &Core, _on: &On, _event: &E) -> Option<RuleId> {
     None
 }
 
 /// No extension host runs yet.
-// TODO(port): the hosts' hooks (`docs/design/rewrite/extensions-design.md`,
-// sections 8, 9 and 11), each a call that waits.
+// TODO(port): the hosts' hooks, each a call that waits.
 const fn no_hooks<E>(_core: &Core, _on: &On, _event: &E) -> Vec<(HookId, Hooked)> {
     Vec::new()
 }

@@ -1,5 +1,4 @@
-//! The video's own file, `video.jsonl` (`books/dev/src/explanation/design/recording.md`,
-//! "The format" and "The recording process"): written by the recording process's frame thread
+//! The video's own file, `video.jsonl`: written by the recording process's frame thread
 //! alone, one JSON object a line, appended as the video runs. A crash
 //! during a write leaves at most one torn line, its last, which the loader
 //! reads by the same rule as a log's.

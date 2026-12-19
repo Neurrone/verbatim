@@ -11,7 +11,7 @@
 //! ```
 
 // An example is a developer's tool, never shipped, held to the test
-// code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+// code's rules.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -1,7 +1,7 @@
 //! Window queries made with local calls only: none of them sends the
 //! window a message or calls into another process, so they are safe on any
-//! thread and cannot block on a hung application, and they are not counted
-//! (`books/dev/src/reference/performance.md`, "What counts as a call"). Window handles are
+//! thread and cannot block on a hung application, and they are not counted.
+//! Window handles are
 //! `isize`, and every function tolerates any handle value, failing on one
 //! that names no window. A function that may find no window or thread
 //! answers `None`; only [`window_class_name`], which the old crates alone

@@ -3,7 +3,7 @@
 //! in the caret job: each pass tests for a waiting command, drains the MSAA
 //! events, tests for a waiting focus and the caret events, then asks the
 //! outpost for one read of the caret, compared with the read before the
-//! key (`books/dev/src/explanation/design/pump.md`, "The caret wait").
+//! key.
 
 use std::time::Duration;
 

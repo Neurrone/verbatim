@@ -291,9 +291,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
 
 /// The desktop window and a ghost, read as NVDA's plain `Window` with calls to
 /// Windows alone: no element is fetched, its text is its name, its role the
-/// window's, its window served by no program, and its walk ends at the top
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-/// application serves").
+/// window's, its window served by no program, and its walk ends at the top.
 #[test]
 fn a_plain_window_is_read_with_calls_to_windows_alone() {
     use crate::platform::{PlainFacts, PlainRead};
@@ -352,9 +350,8 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
     }
 }
 
-/// A plain window's steps end as NVDA's plain `Window` ends them
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-/// application serves"): a handle gone before its first read is not there; one
+/// A plain window's steps end as NVDA's plain `Window` ends them:
+/// a handle gone before its first read is not there; one
 /// gone after it reads as NVDA reads a dead handle; it has no child, descendant
 /// or related object it reads, is one of no node Core names, its walk ends at a
 /// parent that is not the desktop, and a step that needs an object is refused.

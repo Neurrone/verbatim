@@ -1,7 +1,5 @@
 //! The startup focus job and the return to the user's desktop, each reading the
-//! focus as NVDA's `objectWithFocus`
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "The desktop switch"
-//! and "The startup focus").
+//! focus as NVDA's `objectWithFocus`.
 
 mod told;
 
@@ -158,7 +156,7 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
 
 /// A recorded run's announcement is owed to the first focus: said after
 /// that focus's cancel and before its speech, so nothing cuts it, and
-/// owed no more (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
+/// owed no more.
 #[test]
 fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_its_speech() {
     let mut rig = Rig::pooled();
@@ -388,8 +386,7 @@ fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
 /// The desktop window and a ghost in front are read plain by the focus
 /// listener, no program asked, and committed as NVDA's plain `Window`: the
 /// desktop as its `Desktop`, "Desktop window", a ghost by its text; then Core
-/// is ready (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-/// application serves").
+/// is ready.
 #[test]
 fn the_desktop_window_and_a_ghost_in_front_are_read_plain_and_said() {
     let ghost = FocusWindowRead::Ghost {
@@ -582,9 +579,7 @@ fn a_menu_end_with_no_focus_committed_reads_no_fake_focus() {
 }
 
 /// The fake focus finding a ghost in front reads it plain and queues it with no
-/// MSAA test, since NVDA's `processFocusNVDAEvent` tests only an `IAccessible`
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-/// application serves").
+/// MSAA test, since NVDA's `processFocusNVDAEvent` tests only an `IAccessible`.
 #[test]
 fn the_fake_focus_on_a_plain_object_runs_no_msaa_test() {
     let mut rig = menu_ended();

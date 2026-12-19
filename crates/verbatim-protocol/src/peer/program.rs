@@ -1,5 +1,5 @@
 //! A program as every message names it: by its run, read once by the reader
-//! that names it (`docs/design/protocol.md`, change 19).
+//! that names it.
 
 use std::num::NonZeroUsize;
 
@@ -120,9 +120,8 @@ pub enum ServedBy {
     /// or one that has ended: no reader serves a request on the node.
     Unreadable,
     /// No program serves it: a window read as NVDA's plain `Window`, from
-    /// Windows' facts alone, by the focus listener's plain slot
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Objects no
-    /// application serves"). Whether it is the desktop's is its class's,
+    /// Windows' facts alone, by the focus listener's plain slot.
+    /// Whether it is the desktop's is its class's,
     /// `#32769`, which its read gives.
     Plain,
 }
@@ -217,7 +216,7 @@ pub struct NodeWindow {
 names_no_ids!(NodeWindow);
 
 /// A list with at least one item. On the wire it is a list, whose empty form
-/// does not decode (`docs/design/protocol.md`, change 16).
+/// does not decode.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<T>")]
 pub struct NonEmpty<T> {

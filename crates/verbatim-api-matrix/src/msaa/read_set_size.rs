@@ -10,8 +10,7 @@ use crate::common::{
 };
 
 /// A real list view's items are counted by `LVM_GETITEMCOUNT`, and a real
-/// tree view's item's siblings by the control's messages
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The reader rules").
+/// tree view's item's siblings by the control's messages.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {

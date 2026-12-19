@@ -31,7 +31,7 @@ pub enum FromChild {
 
 impl FromChild {
     /// How a child of `kind` has its frames decoded, as its pair's, on the
-    /// I/O thread as each is read (`docs/design/protocol.md`, change 16).
+    /// I/O thread as each is read.
     pub(super) fn decode(kind: ChildKind) -> Decode<Self> {
         match kind {
             ChildKind::Listener => |parts| decode(parts).map(Self::Listener),
@@ -50,7 +50,7 @@ impl FromChild {
 
 /// What other threads send Core's thread, with its live parts. Each but
 /// `Arrived` crosses stamped by the `send` line its sender writes, which
-/// Core's `take` names (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"); a
+/// Core's `take` names; a
 /// message the I/O thread read is stamped by its `receive` line instead.
 /// Its form is the one the replay reads ([`inbox::Item`]).
 pub type Item = inbox::Item<Live>;
@@ -83,7 +83,7 @@ pub enum ToCore {
     Arrived(Arrived<FromChild>),
     /// The shell I/O thread's wait failed, and nothing reads the children's
     /// pipes: Core's wait fails with it, so that both failed waits end the
-    /// process on one path (`books/dev/src/reference/adr/0010-the-guardian.md`).
+    /// process on one path (ADR 0010, "The guardian").
     IoFailed(std::io::Error),
     /// The control plane's wait failed, and nothing serves the control
     /// pipe: Core's wait fails with it, as at the I/O thread's.
@@ -92,8 +92,7 @@ pub enum ToCore {
 
 /// Core's inbox with the process's recorder, which writes each item's
 /// `send` line on the sending thread and stamps it, so that no item is
-/// posted unrecorded and no sender reads a process-wide recorder
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// posted unrecorded and no sender reads a process-wide recorder.
 #[derive(Clone, Debug)]
 pub struct CoreInbox {
     inbox: Inbox<ToCore>,
@@ -204,7 +203,7 @@ impl Settles for Writer {
 
 /// The places of each direction of the pipe of the child of `generation`,
 /// a `kind` with process `pid`, Core's own then the child's, while Core
-/// records (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// records.
 pub(super) fn pipe_places(
     recorder: &Recorder,
     kind: ChildKind,

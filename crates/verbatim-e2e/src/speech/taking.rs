@@ -124,8 +124,7 @@ impl SpeechCollector {
     /// Every utterance not yet matched that was queued before Verbatim
     /// reports it has handled the input numbered `after_input` and
     /// everything before it, and is idle, in order: for the one step whose
-    /// speech cannot be known before it runs (`books/dev/src/reference/testing.md`, "Exact
-    /// assertions"). The caller asserts on every one returned; each counts
+    /// speech cannot be known before it runs. The caller asserts on every one returned; each counts
     /// as matched.
     ///
     /// # Panics
@@ -253,8 +252,7 @@ impl SpeechCollector {
     /// most the step timeout, and asserts that the last utterance is
     /// exactly `last`. The utterances before it, said between the step's
     /// input and the exit, are taken unasserted: which come depends on when
-    /// the exit overtakes the application's events (`books/dev/src/reference/testing.md`,
-    /// "Exact assertions").
+    /// the exit overtakes the application's events.
     ///
     /// # Panics
     ///

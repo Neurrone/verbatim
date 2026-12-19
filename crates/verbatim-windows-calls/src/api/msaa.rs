@@ -1,5 +1,5 @@
-//! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): each one
+//! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window:
+//! each one
 //! call, answered raw.
 
 use serde::{Deserialize, Serialize};
@@ -129,9 +129,7 @@ api! {
         Parent => fn parent(object: Ob) -> Result<Option<Ob>, P<i32>>, counts Msaa;
         /// `AccessibleChildren` of up to `count` children from place
         /// `start`, each object of its own asked for `IAccessible`, a query
-        /// the call's answer brings with it, in this process
-        /// (`books/dev/src/reference/performance.md`, "What counts as a
-        /// call").
+        /// the call's answer brings with it, in this process.
         Children => fn children(object: Ob, start: P<i32>, count: P<usize>) -> Result<Vec<Reach>, P<i32>>, counts Msaa;
         /// The object's `IAccessible2`, as NVDA asks for it as it makes an
         /// MSAA object at `CHILDID_SELF` (`normalizeIAccessible`,

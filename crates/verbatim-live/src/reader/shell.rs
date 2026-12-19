@@ -11,8 +11,7 @@
 //! ended without running DLLs' detach code.
 //!
 //! The main thread holds no fact but the root: the worker table holds only
-//! each live worker's channel, lease and thread (`docs/design/protocol.md`,
-//! change 17).
+//! each live worker's channel, lease and thread.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -94,7 +93,7 @@ impl Served for FromOutpost {
 
 /// The main thread's inbox: each item is written in a `send` line by the
 /// thread that sends it, and stamped by that line, which the main thread's
-/// `take` names (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// `take` names.
 struct Posts<S: Served>(Inbox<Posting<S>>, &'static Recorder);
 
 impl<S: Served> Clone for Posts<S> {
@@ -176,7 +175,7 @@ pub(crate) fn install_panic_hook() {
 }
 
 /// Starts the reader's log, whose lines name it `name`, on standard error, which Core made its log
-/// file (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+/// file (ADR 0011, "Logging and latency").
 pub(crate) fn start_log(name: &log::ProcessName) {
     log::start(name.clone(), None, log::Chosen::from_env());
 }
@@ -192,8 +191,7 @@ pub(crate) fn start_failed() -> ! {
 /// clean end, which ends the process. Its workers run their steps as `runs`
 /// says. It installs no hooks: the outpost's. Its lines are written
 /// through the recorder `started` holds, which the reader's start handed out,
-/// and the root is made with it, so that the calls it makes are recorded
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// and the root is made with it, so that the calls it makes are recorded.
 pub fn run<R: Root<Element, Sent: Served>>(
     make: impl FnOnce(&'static Recorder) -> R,
     started: Started,
@@ -235,7 +233,7 @@ struct Shell<S: Served> {
     reader: PortReader,
     writer: PipeWriter,
     /// The places of Core's messages and of the reader's own, while it
-    /// records (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+    /// records.
     places: Option<PipePlaces>,
     workers: BTreeMap<WorkerId, Live<S>>,
     /// The threads of workers sent their end and not yet joined.
@@ -280,7 +278,7 @@ impl<S: Served> Shell<S> {
         // registrations and releases what a thread that must stay
         // responsive dropped (`CallbackApis::blocking`), running with its client
         // made before the root, so that its first registration waits for no
-        // start (`docs/design/protocol.md`, change 10).
+        // start.
         verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
         let answering = inbox.clone();
         let registering = Registering::start(&hearing, move |answer| {

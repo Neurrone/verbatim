@@ -1,6 +1,5 @@
 //! `mockapp` — the scripted UIA and MSAA provider test host (the scripted
-//! provider of the real-API matrix and of recordings,
-//! `books/dev/src/reference/testing.md`, "Three kinds of test").
+//! provider of the real-API matrix and of recordings).
 //!
 //! Loads a JSON fixture tree, creates one real top-level Win32 window, and
 //! answers `WM_GETOBJECT` as either a genuine out-of-process UIA provider
@@ -14,8 +13,7 @@
 //! Tier: tool. A real, separate-process Win32 application: its window runs on a single-threaded apartment whose message loop must keep pumping, since every provider object is apartment-bound; a stdin thread reads commands. `mockapp --fixture <path.json> --backend <uia|msaa> [--title <title>] [--show] [--count-registrations]` prints `ready` once the provider answers, then applies each stdin command until `quit`, acknowledging it with `applied` or `rejected: <reason>` once it has taken effect. The fixture's fields are documented on `RawNode` in `fixture.rs`, and each command in `stdin.rs`. Used by `verbatim-api-matrix` and by `verbatim-uia`'s failure-path tests, which arm fault points and so need the `faults` feature.
 
 // The scripted provider sleeps to stand in for a slow application.
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     unsafe_code,
     clippy::arithmetic_side_effects,

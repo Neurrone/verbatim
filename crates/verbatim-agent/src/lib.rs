@@ -1,7 +1,7 @@
 //! `verbatim-agent`: the end-to-end suite's test agent.
 //!
 //! The suite drives the machine Verbatim runs on, this one over loopback
-//! or another one (`books/dev/src/how-to/e2e.md`, "Running against another machine"), only through this agent. It runs inside the interactive user
+//! or another one, only through this agent. It runs inside the interactive user
 //! session and does jobs a host-side E2E test cannot do any other way:
 //!
 //! - Manages processes on the suite's behalf — launching and killing
@@ -19,8 +19,8 @@
 //! - Numbers every key it injects, so Verbatim can say when it has handled
 //!   it (`verbatim_input::harness`).
 //! - Tunnels a connection through to Verbatim's own control-plane named
-//!   pipe, which deliberately never listens on the network itself
-//!   (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): a Verbatim on another
+//!   pipe, which deliberately never listens on the network itself:
+//!   a Verbatim on another
 //!   machine is driven by a client on that machine, and this agent is that
 //!   client's only way in from the suite.
 //!
@@ -35,8 +35,7 @@
 //! - A pid in the agent's protocol is a raw OS process id naming a process a test drives, not a `verbatim_model::Pid`.
 //! - A process is ended only through the handles kept from its launch, never by image name, and a pid the agent holds no launch for is reported exited and never opened, since it may name another process by then.
 
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

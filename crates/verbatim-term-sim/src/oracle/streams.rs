@@ -55,8 +55,8 @@ pub const STATUSES: [&str; 3] = ["\u{280b} 1s", "\u{2819} 1s", "\u{2819} 2s"];
 /// mark split after its second byte.
 pub const PIECES: [&[u8]; 4] = [b"caf\xc3", b"\xa9", b"ok \xe2\x9c", b"\x93"];
 
-/// One of the operations programs do to a terminal
-/// (`books/dev/src/explanation/design/terminal-model.md`, "The model"), as the oracle's streams
+/// One of the operations programs do to a terminal,
+/// as the oracle's streams
 /// write them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {

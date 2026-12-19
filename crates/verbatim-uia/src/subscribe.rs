@@ -66,14 +66,12 @@
 //! closed registration's callbacks, until the registering thread ends, as
 //! does a focus handler of a registration whose setting up failed after
 //! it was added, if its removal fails. Whether the close's second try at a
-//! group can succeed is not tested (`books/dev/src/reference/uia-bugs.md`, "A registration
-//! that times out reports success").
+//! group can succeed is not tested.
 //! `RemoveAllEventHandlers` is called only then, once the process has
 //! finished with UIA ([`crate::release_mta_usage`]), and removes it.
 //!
 //! No call is given a deadline or abandoned: UIA ends a registration call
-//! into an application that does not answer at its connection timeout
-//! (`books/dev/src/reference/uia-bugs.md`, "A registration that times out reports success"),
+//! into an application that does not answer at its connection timeout,
 //! and the next move waits for it.
 
 mod follower;

@@ -8,8 +8,7 @@
 //!
 //! The scenarios share one binary rather than having one each because every
 //! test binary links the whole harness with its own debug information:
-//! a binary per scenario made the suite most of a build's size on disk
-//! (`books/dev/src/how-to/setup.md`, "Build disk use").
+//! a binary per scenario made the suite most of a build's size on disk.
 //!
 //! Every test here is ignored, so a workspace test run, and `cargo xtask
 //! ci`, lists them as ignored rather than running them; the end-to-end job
@@ -25,8 +24,7 @@
 //! names, each on a thread of its own, and each failure's whole report in
 //! the `failures:` section at the end.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -61,7 +59,7 @@ use verbatim_e2e::run_summary::RunSummary;
 /// the first thing worth checking when the suite behaves strangely. It
 /// fails when no agent is named.
 /// It is ignored like the scenarios: it needs a running agent, and the
-/// end-to-end job runs it with `--ignored` (books/dev/src/how-to/e2e.md).
+/// end-to-end job runs it with `--ignored`.
 fn agent_reports_an_interactive_window_station() {
     let endpoint = verbatim_e2e::endpoint().unwrap_or_else(|| {
         panic!(

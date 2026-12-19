@@ -1,6 +1,5 @@
 //! What this crate counts as a cross-process call, in the one per-thread
-//! count `verbatim_win32::calls` keeps
-//! (`books/dev/src/reference/performance.md`, "What counts as a call"),
+//! count `verbatim_win32::calls` keeps,
 //! and this crate's own count of failed cached reads.
 //!
 //! A call counts when it reaches the application's process: a UIA client
@@ -23,8 +22,7 @@
 //! Beside the calls, each thread counts its failed cached reads: a
 //! `Cached*` read that UIA answers with a failure, which it does for a
 //! property or pattern the element's cache request did not hold, raising
-//! and reporting an error inside itself (`books/dev/src/explanation/design/uia-shapes.md`,
-//! section 3.6). A failed read is not a call, so it is counted apart from
+//! and reporting an error inside itself. A failed read is not a call, so it is counted apart from
 //! `CallCounts`, and kept in every build profile. Its readers gather it
 //! per thread into counters they own: a [`Registration`] for UIA's
 //! callback threads, the listener's reader, and the outpost's worker.
@@ -32,8 +30,7 @@
 //! Of those calls, each thread also counts the ones that connect to a
 //! window by its handle (`ElementFromHandle`, `ElementFromHandleBuildCache`,
 //! `GetFocusedElementBuildCache`), in
-//! `CallCounts::connections`, which the focus listener must keep at zero
-//! (`books/dev/src/explanation/design/listener-without-connections.md`, section 2).
+//! `CallCounts::connections`, which the focus listener must keep at zero.
 //!
 //! [`Registration`]: crate::Registration
 

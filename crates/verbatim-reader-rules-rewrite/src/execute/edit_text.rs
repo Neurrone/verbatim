@@ -43,8 +43,7 @@ const OUTSIDE: Unanswered = Unanswered::Refused(StepRefusal::OutsideText);
 
 impl<P: Apis> Segment<'_, P> {
     /// Reads by window messages what a text step needs of an edit
-    /// control's text (`books/dev/src/explanation/design/classic-edit.md`,
-    /// "The model").
+    /// control's text.
     pub(super) fn gather_edit(
         &mut self,
         platform: &mut Platform<P>,
@@ -185,8 +184,7 @@ impl<P: Apis> Segment<'_, P> {
     /// `POSITION_FIRST` is, and its end is the length; a held point is its
     /// chunk's start and the length of the chunk's text before the byte
     /// offset, which must be on a character's boundary; a baseline's end is
-    /// the held selection's, compared with no message
-    /// (`books/dev/src/explanation/design/classic-edit.md`, "The model").
+    /// the held selection's, compared with no message.
     fn edit_point(&mut self, text: &mut EditText<'_, P>, point: &Point) -> Answered<u32> {
         Ok(match point {
             Point::Start => 0,

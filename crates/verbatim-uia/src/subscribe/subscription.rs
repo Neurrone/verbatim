@@ -258,7 +258,7 @@ pub struct Part {
 impl Part {
     /// A part every group holds for shape `S`: each event's element arrives
     /// with `S`'s request filled, and the subscription's callbacks receive
-    /// it as a [`Cached<S>`] (`books/dev/src/explanation/design/uia-shapes.md`).
+    /// it as a [`Cached<S>`].
     #[must_use]
     pub fn shaped<S: Ungated>(subscription: Subscription<Cached<S>>) -> Self {
         Self {

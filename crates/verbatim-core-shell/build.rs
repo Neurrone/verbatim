@@ -15,8 +15,7 @@
 //! loads the theme's sounds from its folder, and records the commit Core
 //! is built from, which its recording's header names.
 
-// A build script reports a failure by panicking, which fails the build
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A build script reports a failure by panicking, which fails the build.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,

@@ -78,8 +78,7 @@ impl MixerBuilder {
 
     /// Records each pass that writes frames or finds an underrun, and each
     /// opening of the device, through `recorder`, placing each pass's time
-    /// on the run's clock with `clock` (`books/dev/src/explanation/design/recording.md`,
-    /// "What is recorded, and where"). A recorder that is off records nothing, and no ring
+    /// on the run's clock with `clock`. A recorder that is off records nothing, and no ring
     /// is made.
     pub fn record(&mut self, recorder: &'static Recorder, clock: fn(Instant) -> u64) {
         self.recording = passes::ends(recorder, clock);

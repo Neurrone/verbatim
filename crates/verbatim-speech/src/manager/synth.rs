@@ -207,8 +207,8 @@ fn describe(registry: &SynthRegistry, driver: &dyn SynthDriver) -> Result<Descri
 }
 
 /// Starts `preferred`, or when it cannot start, the first other registered
-/// synthesizer that can, in registration order: NVDA's fallback
-/// (docs/nvda/synth-drivers.md), less its silent last resort.
+/// synthesizer that can, in registration order: NVDA's fallback,
+/// less its silent last resort.
 fn start_first_available(
     registry: &SynthRegistry,
     preferred: &SynthId,
@@ -264,8 +264,8 @@ fn start_synth(
 /// Applies saved values in the driver's descriptor order, which puts the
 /// voice first. A value the descriptors or the driver refuse, such as a
 /// voice no longer installed, is skipped with a warning and the driver
-/// keeps its own value, so one stale setting never costs speech
-/// (docs/nvda/synth-drivers.md). Saved values for settings the driver does
+/// keeps its own value, so one stale setting never costs speech.
+/// Saved values for settings the driver does
 /// not have are ignored.
 fn apply_saved_settings(driver: &mut dyn SynthDriver, saved: &[(SettingId, SettingValue)]) {
     for descriptor in driver.supported_settings() {

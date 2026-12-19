@@ -1,7 +1,7 @@
 //! The `WinEvent` hook's filter, in neutral code: which kind a raw
 //! `WinEvent` is to an install, which events NVDA's early filters drop,
-//! the object an event is delivered on, and the kind a tell names
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), and the listener's hooks,
+//! the object an event is delivered on, and the kind a tell names,
+//! and the listener's hooks,
 //! each set through the recorded API with a sink that runs the filter
 //! there. The filter's reads go through `WindowsApi`, recorded live and
 //! answered from a recording in replay, so one copy of each rule runs live
@@ -187,7 +187,7 @@ pub enum WinEventKind {
     /// drops it, as NVDA does) but is still the window in front: only an
     /// install that asks for this kind receives it, as this kind, so that
     /// the focus listener can tell Core which window is in front for the
-    /// keyboard hook (`books/dev/src/explanation/architecture.md`, "Standing rules without a number").
+    /// keyboard hook.
     ShellForeground,
     /// `EVENT_CONSOLE_CARET`: the console host's cursor moved, or the moving
     /// end of a selection did. Its `idObject` holds flags
@@ -207,7 +207,7 @@ pub enum WinEventKind {
     /// desktop's name changed. An install that asks for this kind hooks the
     /// name change scoped to csrss's process alone, the process that owns
     /// the desktop window, so that no other application's name change
-    /// wakes the thread (`books/dev/src/reference/adr/0001-focus.md`, "The desktop's return and
+    /// wakes the thread (ADR 0001, "Focus", "The desktop's return and
     /// name"); every other
     /// window's is dropped at the hook. It is never [`WinEventKind::NameChange`].
     DesktopName,
@@ -275,7 +275,7 @@ pub const CONSOLE_SUBSCRIPTIONS: &[WinEventKind] =
 /// `idProcess` zero: every kind it tells Core of, each event a tell
 /// ([`tell_kind`]), the shows of every class NVDA accepts and the system
 /// caret's show among them. The console host's five events are in the set
-/// only for the keyboard hook's view of the foreground (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the listener keeps them unhooked ([`suspend_kinds`]) except
+/// only for the keyboard hook's view of the foreground: the listener keeps them unhooked ([`suspend_kinds`]) except
 /// while a console window in front has not yet named its thread through
 /// one of them, and tells none of them, since the console host's outpost
 /// keeps them. The desktop window's name change is hooked again scoped to

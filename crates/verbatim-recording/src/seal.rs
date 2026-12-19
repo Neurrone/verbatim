@@ -1,4 +1,4 @@
-//! Sealing (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where", "The format" and "The recording process"): every
+//! Sealing: every
 //! log of a recording merged into one JSON Lines file with one header.
 //!
 //! Lines of different processes are ordered by one rule: the pipes' edges

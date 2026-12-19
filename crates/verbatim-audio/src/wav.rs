@@ -10,7 +10,7 @@
 //! start beside the file (`<file>.start`, Unix time in milliseconds), for
 //! the old app's harness to line it up with a screen capture made by
 //! another program. One made with [`WavRecorder::stamped`], a run
-//! recording's at the `video` level (`books/dev/src/explanation/design/recording.md`, "The recording process"), starts its clock as the device first opens, reading the run's
+//! recording's at the `video` level, starts its clock as the device first opens, reading the run's
 //! clock at the same moment, and creates the file then, holding that
 //! reading in a chunk of its own, `vbst`, between `fmt ` and `data`, so the
 //! file names its own start.
@@ -23,7 +23,7 @@
 //! headers, allocated when the device first opens and holding a second of
 //! its audio; a block that finds them full is dropped and counted, its time
 //! becomes silence in the file as any gap does, and the writer logs the
-//! count (`books/dev/src/explanation/design/ownership.md`).
+//! count.
 
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};

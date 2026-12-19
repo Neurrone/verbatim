@@ -1,7 +1,6 @@
 //! The sink's tests, over a real temporary folder, with a test segment
 //! server on the test's thread in place of the segment thread; and the
-//! segment thread's own, over real files (`books/dev/src/explanation/design/recording.md`,
-//! "The format", the tools table).
+//! segment thread's own, over real files.
 
 use std::num::{NonZeroU32, NonZeroU64};
 

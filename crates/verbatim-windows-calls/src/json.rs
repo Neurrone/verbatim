@@ -1,6 +1,5 @@
 //! A value as the JSON text its own `Serialize` wrote: a call's answer in
-//! a recording's `returned` line, and a hand-off's item in its lines
-//! (`books/dev/src/explanation/design/recording.md`, "The format").
+//! a recording's `returned` line, and a hand-off's item in its lines.
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;

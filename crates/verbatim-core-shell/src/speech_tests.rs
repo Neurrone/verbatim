@@ -282,7 +282,7 @@ fn a_saved_number_out_of_range_is_left_out() {
 
 /// Each utterance's queueing, start, mark and end is written as a
 /// `speech` line while the process records, its time aside, and a cut
-/// is written as one (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// is written as one.
 #[test]
 fn an_utterances_progress_is_written_as_speech_lines() {
     let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {

@@ -36,8 +36,7 @@ fn said(spoken: &[Spoken]) -> Vec<(u64, &serde_json::Value)> {
 
 /// The verdict on `replayed`: its speech and its misses. A departure is
 /// listed but fails nothing, since the code may order its hand-offs
-/// otherwise than the recorded build did (`books/dev/src/explanation/design/recording.md`,
-/// "The replay").
+/// otherwise than the recorded build did.
 #[must_use]
 pub fn verdict(replayed: &Replayed) -> Verdict {
     let mut out = String::new();

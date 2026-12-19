@@ -11,8 +11,7 @@
 //! - `start-reader`, `quit-reader` and `until exit` are refused out of their place.
 //! - A `start body` scenario says `reference none` and opens at most one fixture, a text box, the one its reader starts on.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(

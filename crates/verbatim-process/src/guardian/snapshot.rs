@@ -1,5 +1,5 @@
 //! A snapshot of Core's process, taken in milliseconds, and the minidump
-//! written from it later on a dump thread (`books/dev/src/reference/adr/0010-the-guardian.md`), so a dump's hundreds of milliseconds come after the next
+//! written from it later on a dump thread (ADR 0010, "The guardian"), so a dump's hundreds of milliseconds come after the next
 //! Core has started.
 
 use std::io;
@@ -234,7 +234,7 @@ mod tests {
 
     /// A process in a generation job, started as the guardian starts Core
     /// and so held with the rights its creation gave, is snapshotted, and
-    /// its dump written from the snapshot (`books/dev/src/reference/adr/0010-the-guardian.md`: the page names neither the rights nor whether the target
+    /// its dump written from the snapshot (ADR 0010, "The guardian": the page names neither the rights nor whether the target
     /// is suspended, so this test reads both).
     #[test]
     fn a_process_in_its_job_is_snapshotted_and_dumped() {

@@ -1,12 +1,11 @@
-//! `verbatim-guardian.exe`: Verbatim's guardian (`books/dev/src/reference/adr/0010-the-guardian.md`).
+//! `verbatim-guardian.exe`: Verbatim's guardian (ADR 0010, "The guardian").
 //! It holds the session's single instance, starts the rewrite's Core
 //! (`verbatim-core-rewrite.exe`, beside it) in a kill-on-close generation
 //! job, judges Core's exits and hangs, restarts it under the restart
 //! breaker, writes Core's dumps from outside, and follows the end of the
 //! session. It takes `--judge-steps`, which turns on the step-limit
 //! judgement of Core's thread, and `--record <detailed|video>
-//! --record-folder <folder>`, which records the run
-//! (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
+//! --record-folder <folder>`, which records the run.
 //!
 //! It is `verbatim-guardian.exe` while `verbatim-app` builds
 //! `verbatim.exe` (Claude, 2026-12-09); its image check compares the
@@ -195,7 +194,7 @@ fn main() -> ExitCode {
 
 /// Starts the guardian's log, in the launch's folder beside the executables
 /// in `own_folder`, made and pruned here, once, before any Core starts, and
-/// handed to each Core generation (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). From here the guardian's standard error is the launch's
+/// handed to each Core generation (ADR 0011, "Logging and latency"). From here the guardian's standard error is the launch's
 /// `verbatim.log`, which Core and the recording process inherit, or still
 /// the one it was given when the folder or the file could not be made.
 fn start_log(own_folder: &Path) {

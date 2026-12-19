@@ -1,4 +1,4 @@
-//! A terminal's reads (`books/dev/src/explanation/design/terminal-model.md`, "Where it runs"):
+//! A terminal's reads:
 //! Core asks the outpost for the reads it needs, aligns them in its terminal
 //! model and applies the reading rules.
 

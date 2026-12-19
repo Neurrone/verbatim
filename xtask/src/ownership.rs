@@ -1,7 +1,7 @@
 //! The `cargo xtask ci` checks that the owners keep their rules, by rules
 //! over named modules:
 //!
-//! - The hook rule (`books/dev/src/explanation/design/ownership.md`): the modules whose code runs on the keyboard hook's
+//! - The hook rule: the modules whose code runs on the keyboard hook's
 //!   thread may name nothing that takes a lock, waits, logs, does I/O or
 //!   dispatches sent messages, and nothing that would have the thread take
 //!   work from another thread as a message: the hook thread takes only
@@ -9,13 +9,13 @@
 //!   skipped. The hook thread's start-up in `lib.rs`, `hook_thread`, is
 //!   read alone by the same rule, but may report on a channel and log once
 //!   before the loop, and may not run a message loop of its own.
-//! - The audio rule (`books/dev/src/explanation/design/ownership.md`): the module of the audio thread's pass may
+//! - The audio rule: the module of the audio thread's pass may
 //!   name nothing that takes a lock, waits, allocates, formats or logs, and
 //!   may use only atomics, `Arc`, time, `VecDeque`, `rtrb` and the audio
 //!   crate's own device, record and store types. A method that allocates
 //!   inside an allowed type is a review rule, held by the mixer's
 //!   allocation test.
-//! - The determinism rule (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"), over every crate on a reducer's path, which the tier
+//! - The determinism rule, over every crate on a reducer's path, which the tier
 //!   check derives from the dependency graph ([`determinism`](fn@determinism)): each keeps
 //!   a `clippy.toml` identical to `verbatim-core-rewrite`'s, with which Clippy
 //!   rejects hash collections, clocks, files, processes, the network, threads, the environment, a

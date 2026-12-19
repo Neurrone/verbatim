@@ -315,9 +315,7 @@ fn the_history_blocks_text_printed_lower_while_the_screen_went_up_is_new() {
 fn a_stream_through_a_full_history_takes_no_vote_on_the_screens_shift() {
     // A stream through a full history moves every row up, so each read is
     // found by text and no row of the history block has its text lower
-    // than its place: the vote on the screen rows' shift is never taken
-    // ("The alignment"; `books/dev/src/reference/performance.md`, "The terminal memory's
-    // cost, estimated").
+    // than its place: the vote on the screen rows' shift is never taken.
     let mut watch = Watch::console(10, 3, 3);
     watch.write("s1\r\ns2\r\ns3\r\ns4\r\ns5\r\ns6\r\ns7");
     crate::terminal_rows::matching::VOTES.with(|votes| votes.set(0));

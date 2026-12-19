@@ -79,8 +79,7 @@ impl std::fmt::Display for Pid {
 }
 
 /// A thread Windows names, never 0, which Windows gives for none: a window
-/// whose owner thread it does not name is a window not found
-/// (`docs/design/protocol.md`, change 16).
+/// whose owner thread it does not name is a window not found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub struct ThreadId(NonZeroU32);
@@ -222,7 +221,7 @@ pub(crate) mod window_or_zero {
 
 /// What the keyboard hook needs to know of the foreground window, decided
 /// by Core from the foreground report the focus listener sent, and
-/// read by the hook from a lock-free snapshot (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"). The
+/// read by the hook from a lock-free snapshot. The
 /// hook applies it only while `window` is still the foreground window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookForeground {
@@ -231,12 +230,11 @@ pub struct HookForeground {
     /// Whether the hook may hold keys back for this window: not when its
     /// process has higher integrity than Verbatim's, or either cannot be
     /// read, since Windows drops a key Verbatim sends again to such a
-    /// window (`books/dev/src/explanation/design/key-holding.md`, "Elevated windows").
+    /// window.
     pub holds_keys: bool,
     /// Whether the focus has text whose caret Verbatim reads, and whether
     /// that is a terminal's, so that the hook holds its caret keys back
-    /// while `holds_keys` lets it, and Enter outside a terminal
-    /// (`books/dev/src/explanation/design/key-holding.md`).
+    /// while `holds_keys` lets it, and Enter outside a terminal.
     pub focus_text: FocusTextKind,
     /// The thread whose keyboard layout translates the keys typed into
     /// this window, when it is not the thread Windows names as the
@@ -308,8 +306,8 @@ pub enum NotificationProcessing {
 }
 
 /// A progress bar's percentage, 0 to 100, kept in hundredths of a percent
-/// and always in range: made only by parsing a bar's value at the boundary
-/// (`docs/nvda/object-model.md`, "How a progress bar reports its value"), so what
+/// and always in range: made only by parsing a bar's value at the boundary,
+/// so what
 /// receives one has nothing left to check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u16", into = "u16")]
@@ -442,13 +440,13 @@ pub enum ActionName {
 /// An event Verbatim indicates at once, outside the speech queue, named
 /// semantically so the active theme decides how it is reported: a sound
 /// played immediately on its own mixer source, words spoken, both, or
-/// nothing (`books/dev/src/reference/settings-format.md`, "Themes"). Each is an indication of the
+/// nothing. Each is an indication of the
 /// catalogue's Events category (`verbatim_config::Indication::of_earcon`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Earcon {
     /// A deadline expired inside a cross-process accessibility call: the
     /// application is not responding and the reducer proceeded with stale
-    /// data (`books/dev/src/explanation/architecture.md`, "Recovery", recovery ladder rung one).
+    /// data.
     AppNotResponding,
     /// Verbatim has started.
     Start,

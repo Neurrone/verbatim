@@ -1,7 +1,7 @@
 //! `step ReadText` as a remote program: units from the caret, after a
 //! caret read in the same program, a span, and units after a movement;
 //! and the program's typed call and its answer, as the recording writes
-//! them (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+//! them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};

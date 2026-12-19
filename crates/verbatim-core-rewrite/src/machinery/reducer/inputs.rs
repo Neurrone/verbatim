@@ -30,7 +30,7 @@ use crate::machinery::work::{Work, WorkAnswered};
 /// What Core's shell hands the reducer.
 #[derive(Debug)]
 pub enum Input {
-    /// The listener's message (`docs/design/protocol.md`, change 3).
+    /// The listener's message.
     Listener(PeerGeneration, FromListener),
     /// An outpost's message, in either of its states.
     Outpost(PeerGeneration, FromOutpost),
@@ -54,8 +54,7 @@ pub enum Input {
     /// A program's run that Core had its shell watch ([`Effect::Watch`])
     /// exited, or was gone as its watch opened.
     ProgramExited(ProcessRun),
-    /// The keyboard hook is installed, a fact of Core's readiness
-    /// (`docs/design/protocol.md`, change 2).
+    /// The keyboard hook is installed, a fact of Core's readiness.
     Hooked,
     /// A key was pressed, and this is what it comes to, found as it arrived
     /// ([`commands::resolve`](crate::commands::resolve)). A command's job
@@ -78,8 +77,7 @@ pub enum Input {
     Worked(WorkAnswered),
     /// The reducer's next wake, [`Reducer::next_due`](super::Reducer::next_due), came.
     Time,
-    /// What speech reached, posted by the speech root
-    /// (`docs/design/protocol.md`, change 11).
+    /// What speech reached, posted by the speech root.
     SpeechProgress(SpeechProgress),
     /// The harness's key of this number reached Core, after every
     /// transition of its stroke.
@@ -133,7 +131,7 @@ pub enum SpeechProgress {
         /// The mark, as it went out in the utterance.
         mark: SpeechMark,
         /// When speech reached it, which begins the trace of what its job
-        /// says (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+        /// says (ADR 0011, "Logging and latency").
         reached: Time,
     },
     /// An utterance was spoken to its end or dropped, once for every
@@ -154,7 +152,7 @@ pub enum Effect {
     /// Watch each of these runs for its exit, told as
     /// [`Input::ProgramExited`], at once for one already gone; a run
     /// watched already is not watched twice, and one that cannot be opened
-    /// is not watched (`docs/design/protocol.md`, change 4).
+    /// is not watched.
     Watch(NonEmpty<ProcessRun>),
     /// Close a child's pipe, and wait for its exit.
     ClosePipe(Open),
@@ -166,7 +164,7 @@ pub enum Effect {
     EndChild(PeerGeneration),
     /// Speak, with what the saying job hands speech: its cause, times and
     /// figures, which Core's shell completes as it applies this
-    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// (ADR 0011, "Logging and latency").
     Say(CallerUtteranceId, KeySeq, Speech, Unsaid),
     /// Tell the speech root the profile stack, which changed here, in order
     /// with speech.
@@ -195,12 +193,10 @@ pub enum Effect {
     AbandonWork(RequestNumber),
     /// Core is ready, said once: its keyboard hook is installed, its
     /// listener's desktop registration is made, its first focus is committed, and
-    /// Verbatim's own outpost and two unassigned outposts are up
-    /// (`docs/design/protocol.md`, change 2).
+    /// Verbatim's own outpost and two unassigned outposts are up.
     Ready,
     /// The outpost of this program exited, for this reason, and Core has
-    /// handled its end: sent to the control plane's event subscribers
-    /// (`docs/design/protocol.md`, change 9).
+    /// handled its end: sent to the control plane's event subscribers.
     OutpostEnded(ProcessRun, ChildEnd),
     /// An entry's job starts running: sent to the control plane's event
     /// subscribers, ahead of every other effect of the job's.

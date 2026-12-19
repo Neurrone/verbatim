@@ -197,7 +197,7 @@ fn a_question_about_a_window_that_hangs_ends() {
 /// the listener tells of the exit before the step `told`. An exit told
 /// first closes the pipe itself; an exit told before the child's exits
 /// runs it no more; one told after finds it run again, its program gone as
-/// the shell opens it (`docs/design/protocol.md`, change 1, sequence 8).
+/// the shell opens it.
 fn closes(told: usize) -> Rig {
     let steps: [fn(&mut Rig) -> Did; 3] = [
         |rig| {

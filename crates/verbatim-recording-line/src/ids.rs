@@ -1,5 +1,5 @@
-//! The names a recording gives its processes, threads, objects and pipes
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where" and "The format"), each parsed
+//! The names a recording gives its processes, threads, objects and pipes,
+//! each parsed
 //! once from its text into a type that holds only a valid name.
 
 use std::fmt;

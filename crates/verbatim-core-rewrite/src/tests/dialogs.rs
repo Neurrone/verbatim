@@ -1,5 +1,4 @@
-//! The text of a dialog a focus enters, read before the focus is committed
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "A dialog's text").
+//! The text of a dialog a focus enters, read before the focus is committed.
 //! What of a dialog is text is `features::announcement::dialog`'s tests'; here
 //! are the requests.
 
@@ -316,8 +315,7 @@ fn a_dialogs_text_cut_by_its_read_is_said_and_logged() {
 
 /// Every request of a dialog's text shares the due of the focus's job, so a
 /// dialog that takes longer, as one that gives new children without end,
-/// gives the focus up: neither it nor the text read is said
-/// (`docs/design/security-model.md`, U2).
+/// gives the focus up: neither it nor the text read is said.
 #[test]
 fn a_dialog_whose_text_takes_longer_than_the_focuss_due_gives_the_focus_up() {
     let mut rig = enters_a_dialog();

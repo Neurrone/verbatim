@@ -36,8 +36,8 @@ pub struct Uia {
 /// lookup, the first call on an element, a new connection, and the
 /// window-message wait inside a search, and which UIA's own focus tracking
 /// waits on twice for a hung window named in a focus `WinEvent`. Two
-/// seconds, UIA's own default and NVDA's
-/// (`books/dev/src/explanation/design/listener-without-connections.md`, section 5): a hung
+/// seconds, UIA's own default and NVDA's:
+/// a hung
 /// window named in a focus `WinEvent` holds every UIA event of the
 /// listener for twice it. Like [`UIA_TRANSACTION_TIMEOUT`] it is a setting
 /// of the process, not of a client, so it is set once per process, by
@@ -73,8 +73,8 @@ impl Uia {
         &self.client
     }
 
-    /// The cache request of `S`, a shape with no gates
-    /// (`books/dev/src/explanation/design/uia-shapes.md`). Local.
+    /// The cache request of `S`, a shape with no gates.
+    /// Local.
     ///
     /// # Errors
     ///
@@ -84,7 +84,7 @@ impl Uia {
     }
 
     /// The cache request of `S` for `gates`, which every element it fills
-    /// carries (`books/dev/src/explanation/design/uia-shapes.md`). Local.
+    /// carries. Local.
     ///
     /// # Errors
     ///
@@ -179,8 +179,7 @@ impl Uia {
         count(CallKind::Uia);
         verbatim_win32::calls::count_connection();
         // A new connection to the focused application, made only by that
-        // application's outpost (`books/dev/src/explanation/design/listener-without-connections.md`,
-        // section 2).
+        // application's outpost.
         // SAFETY: `cache` is a live cache request from this client; the
         // call is a normal cross-process fetch.
         let element = unsafe { self.client.GetFocusedElementBuildCache(cache) }.called()?;
@@ -282,8 +281,7 @@ impl Uia {
         // client-side window proxy in place of the application's element
         // when it arrives while a remote operation from another process
         // waits to be evaluated there; only the window's own application's
-        // outpost makes it (`books/dev/src/explanation/design/listener-without-connections.md`,
-        // section 2).
+        // outpost makes it.
         // SAFETY: HWND wraps a caller-supplied handle;
         // ElementFromHandleBuildCache tolerates an invalid handle by
         // returning an error.

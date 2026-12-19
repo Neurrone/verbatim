@@ -1,6 +1,5 @@
 //! The calls of a process's surroundings beside an application's: its
-//! processes, its clock, its worker's charge and its files
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+//! processes, its clock, its worker's charge and its files.
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
@@ -65,8 +64,7 @@ impl<S: Source> ClockApi for Replayed<S> {
 /// The calling thread's link to its shell. Its one read, whether the
 /// worker was abandoned, is asked by the gate before each counted call
 /// ([`super::Gated`]), and is written only when it refuses, as a `refused`
-/// line, so that a call let through writes nothing more
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// line, so that a call let through writes nothing more.
 pub trait LinkApi: Objects {
     /// Whether the calling worker was abandoned, so that it makes no
     /// further call into an application.
@@ -207,8 +205,8 @@ api! {
 
 api! {
     /// Core's shell's acts on its own process and on its harness that no
-    /// hand-off line holds, each recorded where it is made
-    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). What Core's link reads and launches
+    /// hand-off line holds, each recorded where it is made.
+    /// What Core's link reads and launches
     /// reaches Core's thread as stamped hand-off lines, so it is no call
     /// here, and no fact is written twice.
     pub trait ShellApi, calls ShellCall, kinds ShellKind, in Shell, open {
@@ -259,7 +257,7 @@ pub enum Signalled {
 }
 
 /// A fault a debug build's Core acts for the guardian's tests of each way
-/// Core ends (`books/dev/src/reference/adr/0010-the-guardian.md`), as its start's
+/// Core ends (ADR 0010, "The guardian"), as its start's
 /// `VERBATIM_TEST_FAULT` named it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

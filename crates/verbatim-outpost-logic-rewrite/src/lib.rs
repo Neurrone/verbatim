@@ -1,5 +1,5 @@
 //! The rewrite's outpost: the reader of one application, as one reducer
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives"). It answers Core's
+//! (ADR 0007, "The rewrite"). It answers Core's
 //! batches in the order they arrive, and follows the objects Core names.
 //!
 //! Tier: logic. The rewrite's outpost, one application's reader as one reducer, whose parts are `verbatim-reader-rules-rewrite`'s. It runs as `Outpost::step` in the outpost process's reducer thread, beside one reading worker; the process's registration thread registers a follow (`OutpostAsks::Register`), so a registration never holds up a read. Start reading at `Outpost::step` and `root::OutpostRoot`, the outpost as the shell's neutral half steps it, live and in the replay alike.
@@ -10,8 +10,7 @@
 //! - The outpost hears nothing of a window's end: the listener alone watches it, and Core withdraws the follow. The elements of the events it tells are released on the reading worker, which also keeps the caret's element.
 //! - An event is told under its program's key, read as it is heard; one whose program had ended by then is dropped and logged.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -58,7 +57,7 @@ use verbatim_reader_rules_rewrite::worker::{
 #[derive(Debug)]
 pub enum Input<E: Debug> {
     /// What a worker's job gave, and the job's figures, which its thread
-    /// took around it (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// took around it (ADR 0011, "Logging and latency").
     Completed(WorkerId, Outcome<E, FromOutpost>, Worked),
     /// Whether a follow's registration was made.
     Registered(FollowRegistered),
@@ -90,8 +89,7 @@ enum Follow {
     Registered,
 }
 
-/// Whether an outpost has its program, which decides the messages it takes
-/// (`docs/design/protocol.md`, change 3).
+/// Whether an outpost has its program, which decides the messages it takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     /// It has none: it is asked how it is, and given one.

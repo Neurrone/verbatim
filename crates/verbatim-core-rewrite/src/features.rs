@@ -1,5 +1,5 @@
 //! The one list of what features add to Core
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How the source is organized"). The probe,
+//! (ADR 0007, "The rewrite"). The probe,
 //! compiled only for the tests and the replay, is their stand-in for a
 //! feature beside the built ones.
 
@@ -87,8 +87,7 @@ enum Place {
     },
     /// An entered ancestor, whose speech says no level and no shortcut but a
     /// list's (`speech/speech.py` 969 to 976): a list's shortcut, none for
-    /// another role's, and no level
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech").
+    /// another role's, and no level.
     Entered {
         /// Its keyboard shortcut when it is a list, else none.
         list_shortcut: Result<Option<String>, AppFailure>,
@@ -143,8 +142,7 @@ pub trait AncestryRead: verbatim_protocol::peer::PropertySet {
 property_set! {
     /// What Core reads of each ancestor a focus's ancestry walks: what an
     /// entered ancestor's speech, its presentation, its behaviours and the
-    /// control report read, with a list's shortcut alone of the shortcuts
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech").
+    /// control report read, with a list's shortcut alone of the shortcuts.
     pub struct EnteredRead, EnteredReadFields {
         name: props::Name,
         role: props::Role,
@@ -202,8 +200,7 @@ property_set! {
 
 property_set! {
     /// What a candidate's judgements read before it is queued, its ancestors
-    /// read at its job's turn
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground"):
+    /// read at its job's turn:
     /// the role (a menu start's test, the queued focus's role), the states
     /// (`shouldAllowIAccessibleFocusEvent`) and the caret target's set.
     pub struct CandidateRead, CandidateReadFields {
@@ -267,9 +264,7 @@ impl AncestryRead for ControlRead {
     ) -> (FocusRead, Placed, behaviours::ClassRead) {
         let (kept, class) = kept!(self, identity, api);
         // Only the focus's count is read: a generic client has no children, so
-        // it is never an entered ancestor
-        // (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
-        // program").
+        // it is never an entered ancestor.
         let class = class.with_client_children(self.client_children().or_empty().copied());
         let placed = Placed(Place::Focus {
             keyboard_shortcut: self.keyboard_shortcut().map(<Option<&_>>::cloned),

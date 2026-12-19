@@ -1,7 +1,7 @@
 //! The mixer (decision D17): one audio thread that sums every source into
 //! the device and reports when each utterance and index mark is heard.
 //!
-//! Ownership (`books/dev/src/explanation/design/ownership.md`). The
+//! Ownership. The
 //! audio thread owns the mixer's state, and nothing outside it reads or
 //! writes that state. Everything it takes in comes through queues built
 //! before it starts: each producing thread has a lane of its own, a
@@ -194,8 +194,7 @@ pub(crate) struct SourceShared {
     /// Frames of the source's lane the audio thread has let go of, played
     /// or discarded, in the lane's count.
     released: AtomicU64,
-    /// Set when the source or its lane has room again
-    /// (`books/dev/src/explanation/design/ownership.md`).
+    /// Set when the source or its lane has room again.
     room: Arc<dyn Signal>,
     /// The producers' waits for room begun, for tests.
     #[cfg(feature = "faults")]

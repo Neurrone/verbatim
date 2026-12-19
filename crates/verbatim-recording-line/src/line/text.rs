@@ -46,8 +46,8 @@ impl Kind {
         }
     }
 
-    /// The kind's key in its line: short, since every line names one
-    /// (`books/dev/src/explanation/design/recording.md`, "The format"); the kind keeps its full
+    /// The kind's key in its line: short, since every line names one;
+    /// the kind keeps its full
     /// name, [`Kind::name`], in the code and in a sealed recording.
     #[must_use]
     pub fn key(&self) -> &'static str {

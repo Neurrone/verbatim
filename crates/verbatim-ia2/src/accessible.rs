@@ -241,8 +241,7 @@ impl Accessible {
     /// Whether the object has an `IAccIdentity` interface: the
     /// `QueryInterface` alone, which crosses into the object's process the
     /// first time its proxy is asked, as `GetIdentityString` does, and is
-    /// answered by the proxy after that
-    /// (`books/dev/src/reference/performance.md`, "What counts as a call").
+    /// answered by the proxy after that.
     ///
     /// # Errors
     ///

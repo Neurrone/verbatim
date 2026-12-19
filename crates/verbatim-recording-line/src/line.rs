@@ -1,4 +1,4 @@
-//! The lines of a recording (`books/dev/src/explanation/design/recording.md`, "The format"): one
+//! The lines of a recording: one
 //! JSON object a line, each carrying `p` (its process's log), `h` (its
 //! thread, or the finalizing that wrote it), `t` (its time on the run's
 //! shared clock, in microseconds) and one key naming its kind, whose value
@@ -187,8 +187,7 @@ pub enum Kind {
     /// A typed callback, as its registration's sink received it.
     Delivered(Delivered),
     /// A counted call the worker's gate refused, since its worker was
-    /// abandoned, written in place of the call (`books/dev/src/explanation/design/recording.md`,
-    /// "What is recorded, and where").
+    /// abandoned, written in place of the call.
     Refused(Refused),
     /// A reader's write to Core that failed, written by its main thread
     /// where it learnt of the failure (section 3.3).

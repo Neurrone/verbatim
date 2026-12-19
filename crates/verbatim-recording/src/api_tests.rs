@@ -120,8 +120,7 @@ fn the_loader_reads_each_answer_as_its_calls_type() {
 /// A reader's exit code is found in Core's log from the calls that read
 /// it, keyed by the id its `open` named and the creation time read on the
 /// process it opened; a code with no creation time read keys nothing, and
-/// the guardian's `exit` line keys its own (`books/dev/src/explanation/design/recording.md`,
-/// "The recording process").
+/// the guardian's `exit` line keys its own.
 #[test]
 fn exit_codes_are_read_from_cores_calls_and_the_guardians_lines() {
     let core = memory();

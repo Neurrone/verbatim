@@ -329,8 +329,7 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
 
 /// A process the harness names to ignore is never opened: its `Open`
 /// steps `Unopened` as ignored, while the same process not
-/// ignored is opened with its integrity level
-/// (`docs/design/protocol.md`, change 5).
+/// ignored is opened with its integrity level.
 #[test]
 fn an_ignored_programs_open_is_unopened() {
     let ignored = crate::windows::hold_ignored(

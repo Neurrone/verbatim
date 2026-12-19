@@ -1,11 +1,10 @@
-//! The parse half of every call a reader makes (`books/dev/src/explanation/design/recording.md`,
-//! "What is recorded, and where"): what a raw answer, as the Windows platform's raw half
+//! The parse half of every call a reader makes: what a raw answer, as the Windows platform's raw half
 //! receives it and a recording holds it, means. The live platform and the
 //! replay's both parse through here, so one function per rule decides for
 //! both: a `VARIANT` into a [`Value`], a failed call's code and its gate's
 //! reading into a [`CallError`], and whether a code says a UI Automation
 //! element or an MSAA object is gone, each API by its own codes
-//! (`books/dev/src/reference/adr/0005-calls-that-reach-another-application.md`, "A failed call says why").
+//! (ADR 0005, "Calls that reach another application").
 
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::AppFailure;
@@ -143,8 +142,7 @@ impl Unheld {
     /// How the outpost ends: `ProgramGone` for a run that has ended, as when
     /// the program exits and its id is given to another process while the
     /// outpost starts; `StartFailed` otherwise, since Core opened the same
-    /// run just before and it may still run (`docs/design/protocol.md`,
-    /// change 6).
+    /// run just before and it may still run.
     #[must_use]
     pub const fn end(self) -> verbatim_protocol::peer::end::ReaderEnd {
         match self {

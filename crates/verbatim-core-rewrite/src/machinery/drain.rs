@@ -1,7 +1,6 @@
 //! NVDA's drain of the MSAA events, `IAccessibleHandler.pumpAll`
 //! (`IAccessibleHandler/__init__.py` 1019 to 1103), as a wait of the running
-//! job, and the pump job whose body it is
-//! (`books/dev/src/explanation/design/pump.md`, "The drain").
+//! job, and the pump job whose body it is.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
@@ -67,7 +66,7 @@ impl MayFlush {
 }
 
 /// What a drain chose but a focus, which the reducer joins with its kind: a
-/// job does not know its kind (`books/dev/src/reference/adr/0007-the-rewrite.md`, rule 7). A
+/// job does not know its kind (ADR 0007, "The rewrite", rule 7). A
 /// focus joins by [`Shared::join_focus`].
 #[derive(Debug)]
 pub(super) enum Drained {
@@ -350,7 +349,7 @@ async fn read_windows(
     let failed = match read {
         Ok(read) => {
             // Each program a window names is recorded as the listener's
-            // `Process` is (`docs/design/protocol.md`, change 4).
+            // `Process` is.
             let named = |read| match read {
                 WindowRead::Found { facts, program } => {
                     let program = cx.with(true, |shared| shared.program_read(program));

@@ -1,5 +1,5 @@
 //! The process that serves a window's UI Automation, read with local calls
-//! only (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.3): its
+//! only: its
 //! owner by `GetWindowThreadProcessId`, except a console window, whose owner
 //! by that call is the console's client and whose provider is its console
 //! host. Also where a window's process ends: its parent window, or a
@@ -117,8 +117,7 @@ fn threads_own_window(pid: u32, hwnd: isize) -> bool {
 /// is owned by the window that opened it; UIA's raw view puts an owned
 /// window under a visible owner and under the desktop when the owner is
 /// hidden. That window is answered when its [`serving`] is not
-/// `hwnd`'s, so a console window above counts as its console host's
-/// (`books/dev/src/explanation/design/listener-without-connections.md`, "The process boundary").
+/// `hwnd`'s, so a console window above counts as its console host's.
 /// `None` for a top-level window with no visible owner, for a window above
 /// served by the same process, and for a window that no longer exists. A
 /// walk up stops at `hwnd` when this answers a window. Local calls only; a
@@ -173,7 +172,7 @@ pub fn parent_window(hwnd: isize) -> Option<isize> {
 }
 
 /// The nearest window of the outermost element of a walk up the raw view,
-/// by local calls (`books/dev/src/reference/adr/0001-focus.md`, "When an application's call
+/// by local calls (ADR 0001, "Focus", "When an application's call
 /// fails"): a walk whose step to a parent failed goes on
 /// from its parent window, as NVDA's parent read falls back to the window
 /// hierarchy (`NVDAObjects/UIA/__init__.py` 2142 to 2145,
@@ -193,7 +192,7 @@ pub fn outermost_nearest_window(
 
 /// The window plain windows, it included, complete a walk up the raw view
 /// from when the walk is cut short, by its bound or its depth limit, by
-/// local calls (`books/dev/src/reference/adr/0001-focus.md`, "When an application's call fails"):
+/// local calls (ADR 0001, "Focus"):
 /// the outermost element's nearest window
 /// ([`outermost_nearest_window`]), or that window's parent window when the
 /// outermost element is the window's own element, which the walk has

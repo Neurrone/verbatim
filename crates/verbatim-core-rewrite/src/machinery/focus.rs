@@ -153,7 +153,7 @@ impl Commit<Unnamed> {
     /// most ancestors it may. NVDA logs the object one above it, the 100th
     /// ancestor, which it reads and then drops for the desktop (`api.py` 111
     /// to 124); the walk here does not read that one. The entry's name is left
-    /// out: a log carries no content (`docs/design/security-model.md`, L3).
+    /// out: a log carries no content.
     fn never_ending(&self) -> Option<Decision> {
         if self.end != CrossingWalkEnd::Most {
             return None;
@@ -166,8 +166,7 @@ impl Commit<Unnamed> {
         })
     }
 
-    /// Names each entry's program as its answer read it
-    /// (`docs/design/protocol.md`, change 19).
+    /// Names each entry's program as its answer read it.
     fn named(self, own: ProcessRun) -> Commit {
         let Self {
             focus,
@@ -211,8 +210,7 @@ struct Lent {
 }
 
 /// NVDA's focus difference level (`api.py` 120 to 139), as far as the
-/// foreground steps need it
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
+/// foreground steps need it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Level {
     /// 1 or less: the new focus's ancestry shares nothing with the old below
@@ -445,8 +443,7 @@ enum Kind {
     Gain(Box<Event<EventElement>>),
     /// An MSAA object, or the object with the focus, that a path queued as NVDA
     /// queues `gainFocus` on an object it built: its node, read with its
-    /// ancestors at the job's turn
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "The foreground").
+    /// ancestors at the job's turn.
     /// With the kind of the event it was chosen from, `None` for the object
     /// with the focus.
     Drawn(NodeRef, Option<EventKind>),
@@ -470,7 +467,7 @@ impl Job {
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
-    /// up (`docs/design/protocol.md`, change 1).
+    /// up.
     pub(in crate::machinery) const fn reattach(run: ProcessRun) -> Self {
         Self(Kind::Reattach(run))
     }
@@ -485,9 +482,7 @@ impl Job {
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
-    /// queues once as it starts
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "The startup
-    /// focus").
+    /// queues once as it starts.
     pub(in crate::machinery) const fn initial() -> Self {
         Self(Kind::Initial)
     }
@@ -740,7 +735,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) 
         foreground_steps(cx, outermost).await;
     }
     // The recording's announcement, owed to the first focus, after its
-    // cancel and before its speech (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
+    // cancel and before its speech.
     if let Some(said) = cx.with(false, |shared| shared.recording.take()) {
         cx.say([crate::machinery::speech::Span::message(said)]);
     }

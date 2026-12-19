@@ -1,6 +1,5 @@
 //! The scenario registry: every live scenario as one named definition,
-//! [`ScenarioDef`], made from a scenario file
-//! (`docs/design/rewrite/scenarios.md`, "The scenario file").
+//! [`ScenarioDef`], made from a scenario file.
 //!
 //! One identifier, [`ScenarioDef::name`], the scenario file's stem, is used
 //! everywhere a scenario needs naming: the test in `tests/e2e.rs` wrapping
@@ -149,8 +148,8 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 
 /// The speech every scenario starts with: Verbatim's start sound, heard in
 /// full, then, for a recorded run on the rewrite, the recording's
-/// announcement of its level, heard in full before the focus, as ruled
-/// (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"), which
+/// announcement of its level, heard in full before the focus, as ruled,
+/// which
 /// NVDA has none of (NVDA's `core.py` 739). The announcement of the
 /// desktop, which has the focus once every window is minimized
 /// (`ScenarioRun::launch`), follows; no scenario asserts it
@@ -201,7 +200,7 @@ pub fn run_named(name: &str) {
     }
     assert!(
         crate::endpoint().is_some(),
-        "{} is not set: a live scenario needs a running agent (books/dev/src/how-to/e2e.md)",
+        "{} is not set: a live scenario needs a running agent",
         crate::ENDPOINT_ENV
     );
     if let Some(run) = nvda_run::asked() {
@@ -305,7 +304,7 @@ fn run(def: &ScenarioDef) {
     });
     // When the body ended, so the recording's check can tell that the video
     // reaches it: on the performance counter, which the run's recording
-    // places on its clock (`books/dev/src/explanation/design/recording.md`, "The recording process").
+    // places on its clock.
     let body_end = verbatim_process::clock::counter();
     let last_said = FailurePoint::now(scenario.timeline()).trace;
     // Where the body failed, with what it failed with: a failed speech

@@ -60,8 +60,7 @@ pub(crate) enum ControlChange {
 
 /// The Speech page's current controls: the settings they were built from, so
 /// a change reported by index becomes a setting value, and each change
-/// sent and not yet answered by the synth thread
-/// (`books/dev/src/explanation/design/ownership.md`).
+/// sent and not yet answered by the synth thread.
 #[derive(Debug, Default)]
 pub(crate) struct SpeechControls {
     generation: u32,

@@ -1,5 +1,5 @@
 //! The tells that hold references, as Core holds them, each turned once
-//! from its message's form (`docs/design/typed-protocol.md`, section 3.1).
+//! from its message's form.
 //! Each turn takes the message apart field by field, so a field added to
 //! one does not compile until it is placed or left out here.
 
@@ -234,7 +234,7 @@ pub struct Checked {
     /// Of the elements kept with the event's runtime id.
     pub kept: Kept,
     /// The one worker job that made the calls
-    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// (ADR 0011, "Logging and latency").
     pub worked: Worked,
 }
 

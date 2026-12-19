@@ -232,9 +232,7 @@ impl<P: Apis> Msaa<'_, P> {
     /// unknown role when it has none (`ContentGenericClient`,
     /// `NVDAObjects/IAccessible/__init__.py` 760 to 777): read only of a client
     /// object whose MSAA role is client, its role read first, and none of any
-    /// other, so no other object pays the call
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
-    /// program").
+    /// other, so no other object pays the call.
     // TODO(port): the editable state that only `IAccessible2` gives an MSAA
     // object (`IAccessibleHandler` `__init__.py` 246), once Verbatim reads
     // any object through it.

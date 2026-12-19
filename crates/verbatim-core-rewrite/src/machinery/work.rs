@@ -1,5 +1,5 @@
 //! The blocking work a job may wait for on Core's own side, a closed list
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written").
+//! (ADR 0007, "The rewrite").
 //! Core's shell runs it on a worker.
 
 use std::marker::PhantomData;
@@ -207,8 +207,7 @@ pub enum ShellWork {
     Hung(Vec<WindowHandle>),
     /// Move the mouse pointer.
     MovePointer(PointerMove),
-    /// Read the acceptance facts of these windows
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Acceptance").
+    /// Read the acceptance facts of these windows.
     Acceptance(Vec<WindowHandle>),
     /// Find the window NVDA's `objectWithFocus` starts from, or its
     /// `objectInForeground`.
@@ -264,8 +263,7 @@ pub enum FocusWindowRead {
 
 /// A `WinEvent`'s window as Core's shell read it for the drain: its facts,
 /// with how it stands to the foreground window and the foreground thread's
-/// active window, and the program that serves it; or why it has none
-/// (`docs/design/typed-protocol.md`, section 7.2).
+/// active window, and the program that serves it; or why it has none.
 #[derive(Clone, Debug)]
 pub enum WindowRead {
     /// A window of a program.
@@ -285,7 +283,7 @@ pub enum WindowRead {
         program: ProcessKey,
     },
     /// A window served by a process Core ignores, or under a top-level
-    /// window of one (`docs/design/protocol.md`, change 5).
+    /// window of one.
     Ignored,
     /// A window no program Core can name serves: a console whose host
     /// could not be read, or a program that had ended as it was read.

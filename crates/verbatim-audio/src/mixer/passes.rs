@@ -1,5 +1,5 @@
-//! The audio thread's records for a run's recording
-//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): each pass that wrote frames
+//! The audio thread's records for a run's recording:
+//! each pass that wrote frames
 //! or found an underrun, and each opening of the device. The audio thread
 //! may neither block nor take a lock, and its outbound ring is not to be
 //! shared, so with recording on it pushes these into a ring of their own,

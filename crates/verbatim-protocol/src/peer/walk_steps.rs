@@ -1,7 +1,6 @@
 //! Core's typed walk kinds: the steps that walk from a start and read the
 //! set `S` of each node they answer, and their answers as Core holds them,
-//! every place in one checked as it is parsed
-//! (`docs/design/typed-protocol.md`, section 4.4).
+//! every place in one checked as it is parsed.
 
 use std::marker::PhantomData;
 

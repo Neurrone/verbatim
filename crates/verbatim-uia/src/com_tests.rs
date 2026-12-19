@@ -229,7 +229,7 @@ fn an_array_of_the_wrong_shape_is_malformed_never_empty() {
 
 /// Each `VARIANT` is written raw with its type tag, the two sentinels and
 /// another object named apart, and the shared parse reads back what
-/// `Variant::of` reads (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// `Variant::of` reads.
 #[test]
 fn a_variant_is_written_raw_and_parsed_back_by_the_shared_parse() {
     use verbatim_reader_rules_rewrite::answers;

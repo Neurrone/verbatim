@@ -1,6 +1,5 @@
 //! NVDA's `processDesktopSwitchWinEvent` (`IAccessibleHandler/__init__.py` 786
-//! to 813), the job a drained desktop switch becomes, joined at the front
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "The desktop switch").
+//! to 813), the job a drained desktop switch becomes, joined at the front.
 
 use std::time::Duration;
 

@@ -1,5 +1,5 @@
-//! The recording process's run under its guardian
-//! (`books/dev/src/explanation/design/recording.md`, "The recording process"): its token, its `ready`, the
+//! The recording process's run under its guardian:
+//! its token, its `ready`, the
 //! video at its level, the wait for the guardian's end, and finishing in
 //! one path for every end.
 

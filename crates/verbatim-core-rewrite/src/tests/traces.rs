@@ -1,5 +1,5 @@
 //! Which trace each piece of Core's work is on
-//! (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"): its lines, its requests,
+//! (ADR 0011, "Logging and latency"): its lines, its requests,
 //! its sounds, and how a chain of traces is followed.
 
 use std::collections::BTreeSet;

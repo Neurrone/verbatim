@@ -25,7 +25,7 @@
 //! - [`map`] â€” control-type, role, and state mapping into the model.
 //! - The shape module ([`Shape`], [`Cached`], [`Request`], [`Live`]) â€” every
 //!   cached read of an element, declared together with the cache request
-//!   that fills it (`books/dev/src/explanation/design/uia-shapes.md`): the only cached reads in
+//!   that fills it: the only cached reads in
 //!   the workspace.
 //! - [`calls`] â€” what this crate counts as a cross-process call, in the
 //!   per-thread count `verbatim_win32::calls` keeps, and its count of
@@ -48,8 +48,7 @@
 //! - Every call that reaches the application is counted where it is made, in `verbatim_win32::calls`' per-thread count; the calls that connect to a window by its handle also count as connections, which the focus listener keeps at zero.
 //! - A cached read is declared by a shape together with the request that fills it, and each shape's unit test asserts that the request holds exactly the reads the shape makes, so a missing read and an over-fetch both fail.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -67,8 +66,7 @@
     )
 )]
 // A wrapper crate: it wraps a Windows or C interface behind a safe API, so
-// its unsafe code is allowed here and denied in every crate that uses it
-// (`docs/design/lints-and-unsafe.md`, section 5).
+// its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
 mod answered;

@@ -1,6 +1,6 @@
 //! What crosses into and out of the audio thread: the records a lane
 //! carries in, and the records the outbound ring carries out to the
-//! delivery thread (`books/dev/src/explanation/design/ownership.md`).
+//! delivery thread.
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;

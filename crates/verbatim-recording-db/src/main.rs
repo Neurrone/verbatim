@@ -1,5 +1,5 @@
 //! `cargo xtask recording print <path>`: writes a sealed recording's view
-//! `lines` as JSON Lines, for jq (`books/dev/src/explanation/design/recording.md`, "The format").
+//! `lines` as JSON Lines, for jq.
 //! The path is the database, or the folder that holds it.
 
 use std::io::Write;

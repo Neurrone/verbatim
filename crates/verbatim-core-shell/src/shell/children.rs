@@ -27,7 +27,7 @@ use crate::table::Closed;
 use crate::windows::Windows;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's
-/// thread, and the exiting event (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"
+/// thread, and the exiting event (ADR 0010, "The guardian"
 /// and 6).
 #[derive(Debug)]
 pub struct Watched {
@@ -148,7 +148,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// recording holds every reader's exit code.
     /// Anything else Core's inbox brings now is too late to step, and is
     /// taken and dropped; a reader still running at the deadline is left to its
-    /// guardian, as before (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
+    /// guardian, as before (ADR 0010, "The guardian").
     fn await_exits(&mut self, deadline: Instant) {
         while self.table.awaiting() {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -396,7 +396,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// id names a later process; otherwise by a wait on Windows' thread
     /// pool. A run watched already is not watched again; one that cannot be
     /// opened is not watched, and its exit is never told, as an
-    /// `Unopenable` program's is not (`docs/design/protocol.md`, change 4).
+    /// `Unopenable` program's is not.
     pub(super) fn watch(&mut self, run: ProcessRun) {
         if self.programs.contains_key(&run) {
             return;

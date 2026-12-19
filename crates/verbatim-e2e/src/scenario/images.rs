@@ -45,7 +45,7 @@ pub(super) const REWRITE_OUTPOST: &str = "verbatim-outpost-rewrite.exe";
 /// and Core's outposts and listener, under Core. Core counts as one of the
 /// guardian's children, so it must exit with code 0 before the guardian
 /// does. It logs its gestures, what it speaks and its latency lines
-/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+/// (ADR 0011, "Logging and latency").
 pub const REWRITE: Images = Images {
     launched: "verbatim-guardian.exe",
     children: &[REWRITE_CORE, REWRITE_OUTPOST, REWRITE_LISTENER],

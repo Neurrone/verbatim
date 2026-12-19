@@ -1,6 +1,6 @@
 //! What becomes of a peer that ended, in turn: it is run again, or forgotten
 //! with its program. A peer's end has two halves, each queued at its own
-//! time (`docs/design/protocol.md`, change 1).
+//! time.
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{EventKind, PeerGeneration, ProcessKey, ProcessRun, Time};

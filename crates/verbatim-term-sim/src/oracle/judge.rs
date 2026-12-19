@@ -32,7 +32,7 @@ pub(super) struct Check<'a> {
     pub(super) reads: &'a [Observation],
     /// Whether the main screen's history went away, as when the alternate
     /// screen opens or the history is erased, which a reader cannot tell
-    /// apart (`books/dev/src/explanation/design/terminal-model.md`, "Screens"), and has not
+    /// apart, and has not
     /// come back.
     aside: bool,
     /// Each read's lines; `None` for a read on the alternate screen.

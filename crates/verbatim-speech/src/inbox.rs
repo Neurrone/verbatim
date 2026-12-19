@@ -1,4 +1,4 @@
-//! The speech queue thread's inbox (`books/dev/src/explanation/design/ownership.md`): every event the queue thread takes, from the
+//! The speech queue thread's inbox: every event the queue thread takes, from the
 //! manager, [`SpeechControl`](crate::SpeechControl), the settings host,
 //! the synth thread and the mixer's playback listener, is posted to one
 //! inbox, first in, first out across posters, so a key's cancel and every
@@ -20,7 +20,7 @@ use crate::manager::QueueEvent;
 /// One event for the speech queue thread, opaque outside this crate,
 /// stamped: by the `send` line its poster writes, or, from the keyboard
 /// hook, which writes no line, by its key's number and its place among
-/// that key's posts (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// that key's posts.
 pub struct QueueItem(pub(crate) Stamped<QueueEvent>);
 
 impl QueueItem {
@@ -30,8 +30,7 @@ impl QueueItem {
     /// after this cancel ends cancelled, unspoken, as it would have had it
     /// come first. A key press cancels at once, while what the press
     /// before it caused may still be on its way; NVDA runs a key's cancel
-    /// in order behind the earlier keys' scripts (`docs/nvda/input.md`,
-    /// "What a key press does to speech"), and this keeps that order
+    /// in order behind the earlier keys' scripts, and this keeps that order
     /// without making the cancel wait. The keyboard hook posts it to the
     /// queue's completion port itself.
     /// It is the hook's post number `place` of the key.
@@ -113,8 +112,7 @@ pub trait SpeechInbox: Send + Sync {
     fn is_open(&self) -> bool;
 
     /// The process's recorder, which each post is written to as a `send`
-    /// line and the queue thread's take as its `take` line
-    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+    /// line and the queue thread's take as its `take` line.
     fn recorder(&self) -> &'static Recorder;
 }
 

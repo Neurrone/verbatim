@@ -2,8 +2,7 @@
 //! ends: `cargo xtask e2e`, `cargo xtask nvda`, `cargo xtask measure`,
 //! `cargo xtask trace scenario` and `cargo xtask demo` run their scenarios
 //! and captures through one, so no agent started by hand or by a script is
-//! left listening (`books/dev/src/how-to/e2e.md`, "Running scenarios
-//! locally"). The agent is the command's child, inside its job
+//! left listening. The agent is the command's child, inside its job
 //! (`crate::contain`), so ending the command by any means ends it.
 
 use std::ffi::OsStr;
@@ -13,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Where the agent listens: the endpoint `books/dev/src/how-to/e2e.md` names.
+/// Where the agent listens: the endpoint the end-to-end suite connects to.
 pub const ENDPOINT: &str = "127.0.0.1:44001";
 
 /// [`ENDPOINT`]'s port.

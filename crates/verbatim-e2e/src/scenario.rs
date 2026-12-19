@@ -25,8 +25,7 @@
 //! [`verbatim_config::Settings::for_e2e`]'s fixed settings there, then
 //! launches that staged copy. In remote mode the same settings are written
 //! through the agent beside the `verbatim.exe` [`VERBATIM_EXE_ENV`] names
-//! on the agent's machine, where the developer copied the stage
-//! (`books/dev/src/how-to/e2e.md`, "Running against another machine").
+//! on the agent's machine, where the developer copied the stage.
 //!
 //! The harness waits for evidence, never for time: Verbatim sets an event
 //! the agent created when it is ready for input, windows are waited for on
@@ -131,7 +130,7 @@ const RUNNER_LOAD_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the agent may take to read a process's facts and write its
 /// minidump, and how long all of a failed body's dumps may take together
 /// ([`ScenarioRun::record_dumps`]): longer than the runner's stalls, which
-/// have lasted up to 55 seconds (`docs/flaky-tests.md`), since a dump
+/// have lasted up to 55 seconds, since a dump
 /// given up within 10 seconds once named nothing. Only a failure waits for
 /// it, and the e2e job's step limit leaves one such minute for it.
 const PROCESS_DUMP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -163,8 +162,7 @@ const MINIMIZE_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long it waits for a recorded run on the rewrite, whose guardian
-/// waits up to 35 s for its recording process before it starts Core
-/// (`books/dev/src/explanation/design/recording.md`, "The recording process").
+/// waits up to 35 s for its recording process before it starts Core.
 const RECORDED_READY_TIMEOUT: Duration = Duration::from_secs(65);
 
 /// How long [`ScenarioRun::quit_verbatim`] waits for the process to exit: a
@@ -276,7 +274,7 @@ pub struct ScenarioRun {
     stderr_log_path: String,
     run_dir: String,
     /// Each recorded launch's folder, by the guardian's process id, in
-    /// launch order (`books/dev/src/explanation/design/recording.md`, "The recording process").
+    /// launch order.
     run_folders: Vec<(u32, RunFolder)>,
     /// The number of the last key or character the scenario injected.
     last_input: Option<u64>,
@@ -566,7 +564,7 @@ impl ScenarioRun {
     }
 
     /// What a recorded run says of its recording at each start, after the
-    /// start sound (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"); nothing for
+    /// start sound; nothing for
     /// an unrecorded one.
     #[must_use]
     pub fn recording_announcement(&self) -> Option<&'static str> {

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 pub use text::{MARKDOWN, PLAIN, token_ends};
 use text::{cells, common, markdown, prelude, to, wrapped};
 
-/// A way a program streams text (`docs/roadmap/terminals.md`).
+/// A way a program streams text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     /// Each token appended to the last line where it ends, split anywhere,

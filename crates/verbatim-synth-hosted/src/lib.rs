@@ -54,8 +54,7 @@
 //! - A crashing, hanging or leaking synthesizer takes down only its host, and the next utterance starts a new one.
 //! - A cancel is written to the host at once and the driver does not wait for the host to end the utterance: it drops the draining utterance's frames the next time it reads, so the next utterance's `Speak` goes right behind the `Cancel`.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -281,7 +280,7 @@ impl HostedSynth {
 /// leaves the host to exit by itself on its closed command pipe, as
 /// Verbatim's exit does, so it writes its profile; a host lost to a
 /// failure is still ended ([`HostedSynth::lose_host`]). Every other build
-/// ends it by dropping its [`Contained`] (`books/dev/src/how-to/coverage.md`).
+/// ends it by dropping its [`Contained`].
 #[cfg(coverage)]
 impl Drop for HostedSynth {
     fn drop(&mut self) {
@@ -719,8 +718,7 @@ fn write_by(
     }
 }
 
-/// What the recording keeps of a host's answer (`books/dev/src/explanation/design/recording.md`,
-/// "What is recorded, and where"): an audio chunk's sample count, format and a hash of its
+/// What the recording keeps of a host's answer: an audio chunk's sample count, format and a hash of its
 /// samples, never its audio, and every other answer whole.
 fn answer(message: &FromHost) -> serde_json::Value {
     match message {
@@ -800,8 +798,7 @@ mod tests {
     use super::*;
 
     /// An audio chunk is recorded by its sample count, format and hash,
-    /// never its samples; a mark and an end whole
-    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+    /// never its samples; a mark and an end whole.
     #[test]
     fn an_answer_keeps_a_chunks_length_and_hash_not_its_audio() {
         let format = verbatim_audio::PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());

@@ -47,8 +47,8 @@ fn a_read_of_the_window_in_front_not_started_is_no_defect() {
     assert_eq!(rig.decided(), ["skipped"]);
 }
 
-/// The drain's failures, each a fate logged on the event's trace
-/// (`books/dev/src/explanation/design/pump.md`, "The drain"): a window gone
+/// The drain's failures, each a fate logged on the event's trace:
+/// a window gone
 /// by its read drops its event.
 #[test]
 fn an_event_whose_window_is_gone_is_dropped() {
@@ -74,8 +74,7 @@ fn read_as(rig: &mut Rig, read: crate::WindowRead) -> Did {
 }
 
 /// A window of an ignored process, or one whose program cannot be named,
-/// refuses its event: the drain reads what the listener once read
-/// (`docs/design/typed-protocol.md`, section 7.2).
+/// refuses its event: the drain reads what the listener once read.
 #[test]
 fn an_event_of_an_ignored_or_unserved_window_is_refused() {
     for (read, refused) in [

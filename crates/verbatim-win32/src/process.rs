@@ -1,8 +1,7 @@
 //! What Windows says of a process by its id, read with local calls, deciding
 //! nothing: the process opened for limited query ([`QueryHandle`]), its
 //! calls as the recorded API names them ([`Live`]), and a wait for its exit
-//! on Windows' thread pool ([`ExitWait`]; `docs/design/protocol.md`, change
-//! 17). Whether a run has ended is the readers' one rule over these calls
+//! on Windows' thread pool ([`ExitWait`]). Whether a run has ended is the readers' one rule over these calls
 //! (`verbatim_process::run`).
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -270,7 +269,7 @@ type Told = Box<dyn Fn() + Send + Sync>;
 /// exit, its `told` is called once, on a pool thread. Its drop cancels the
 /// wait and returns only once no call of `told` runs or can start, so that
 /// what `told` holds is freed with the wait and nothing is told after the
-/// drop (`docs/design/protocol.md`, change 17).
+/// drop.
 pub struct ExitWait {
     wait: PTP_WAIT,
     /// The boxed [`Told`], read by the callback through the pointer the

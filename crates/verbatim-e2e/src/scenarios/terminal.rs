@@ -2,7 +2,7 @@
 //! own terminals and settings nor on timing.
 //!
 //! A scenario in Windows Terminal and its twin in the console host are
-//! separate code, each with its own expectations (`books/dev/src/reference/testing.md`): the
+//! separate code, each with its own expectations: the
 //! helpers here open a terminal and drive the shell, and every expectation
 //! is the caller's.
 //!

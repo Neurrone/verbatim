@@ -103,14 +103,11 @@ pub enum PropertyId {
     /// Automation focus tell carries for the task switcher's item alone:
     /// no cache holds a parent's property, so the listener's check thread
     /// reads it with one call, as NVDA's File Explorer module reads the
-    /// item's parent when it chooses the item's class
-    /// (`docs/nvda/app-modules-mechanism.md`).
+    /// item's parent when it chooses the item's class.
     ParentAutomationId,
     /// How many children an expanded tree view item holds, which Core says
     /// as the focus newly expands, as NVDA's `SysTreeView32` item counts
-    /// its children with the control's messages
-    /// (`docs/nvda/speech.md`, "How many items an expanded tree view item
-    /// holds").
+    /// its children with the control's messages.
     ChildCount,
     /// The MSAA ids an object was reached at after NVDA's focus redirect,
     /// with the child id the reader holds it by; read with no call. This
@@ -127,8 +124,7 @@ pub enum PropertyId {
     /// Whether the object's own window, or its nearest ancestor's, has a
     /// system menu (`WS_SYSMENU`), read from Windows with no call into the
     /// application; absent for a UI Automation object. NVDA's MSAA
-    /// top-level client is presentable by it
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech").
+    /// top-level client is presentable by it.
     SystemMenu,
     /// The provider probe of the object's window, timed from its start:
     /// whether the window has a UI Automation provider NVDA uses
@@ -139,13 +135,11 @@ pub enum PropertyId {
     UiaProvider,
     /// The keyboard shortcut of an object whose role is a list, and none for
     /// any other: what an entered ancestor's speech says of a shortcut
-    /// (`speech/speech.py` 969 to 976), read without a call for any other role
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech").
+    /// (`speech/speech.py` 969 to 976), read without a call for any other role.
     ListShortcut,
     /// The child count of a generic client: an MSAA client object at child 0
-    /// whose MSAA role is client, which NVDA classes by its child count
-    /// (`books/dev/src/explanation/design/focus-in-core.md`, "Verbatim's own
-    /// program"); absent for any other object, and for a UI Automation element.
+    /// whose MSAA role is client, which NVDA classes by its child count;
+    /// absent for any other object, and for a UI Automation element.
     ClientChildCount,
 }
 
@@ -286,8 +280,7 @@ pub struct PropertyEntry {
 }
 
 /// A node detail a setting switches: a read leaves out the properties of
-/// one whose setting is off, so its call is not made
-/// (`books/dev/src/reference/settings-format.md`, "Themes").
+/// one whose setting is off, so its call is not made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum NodeDetail {
     /// The description.

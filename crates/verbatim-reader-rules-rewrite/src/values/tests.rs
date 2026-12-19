@@ -304,8 +304,8 @@ fn a_progress_bars_value_is_its_range_as_a_percentage() {
 }
 
 /// A list's shortcut is read only of a list, its role read first in the same
-/// read, as an entered ancestor's speech says no other's
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech"): UI
+/// read, as an entered ancestor's speech says no other's:
+/// UI
 /// Automation's from its cache, MSAA's by one `accKeyboardShortcut` call made
 /// only for a list.
 #[test]

@@ -1,4 +1,4 @@
-//! Wasm extension host (decision D6; `docs/design/rewrite/extensions-design.md`).
+//! Wasm extension host.
 //!
 //! Runs extensions as Wasm components under wasmtime, in a contained host
 //! process of its own, so no Wasm runtime is in Core. Capabilities are
@@ -7,10 +7,9 @@
 //!
 //! Skeleton only in M0.
 
-// This crate is deleted in the rewrite's deletion order
-// (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its
-// violations of the panic-free lints are not fixed
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// This crate is deleted in the rewrite's deletion order,
+// so its
+// violations of the panic-free lints are not fixed.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

@@ -1,10 +1,10 @@
 //! Core's shell's platform-neutral half: its loop ([`serve`]), which the live
 //! shell and the replay both run, and what Core's thread reads of Windows'
 //! windows for the reducer, inline, at the moment the reducer asks
-//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"): whether a request's
+//! (ADR 0007, "The rewrite"): whether a request's
 //! window is hung, before it is sent, what is in use, at a check, and the facts
-//! acceptance judges a window by
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "Acceptance"), and the
+//! acceptance judges a window by,
+//! and the
 //! window NVDA's `objectWithFocus` starts from (section 6.9). Every read is a
 //! local call that sends no application a message, so a hung application cannot
 //! hold Core's thread. A ghost window, which Windows shows in place of a hung
@@ -20,8 +20,7 @@
 //! - `work` names each kind of inline work, so a new kind fails to compile until the shell answers it.
 //! - `RunOpened` and `ExitRead` give what opening a run and reading a child's exit code came to, over the recorded process calls by the one rule for "ended", live and in the replay alike.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -108,8 +107,7 @@ pub trait Windows {
     /// Its miss.
     fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Self::Miss>;
 
-    /// Opens a program's run for its outpost (`docs/design/protocol.md`,
-    /// change 1, `Open`): by the one rule for "ended", then its integrity
+    /// Opens a program's run for its outpost: by the one rule for "ended", then its integrity
     /// level read on the same process.
     ///
     /// # Errors
@@ -120,8 +118,7 @@ pub trait Windows {
     /// Reads the exit code of Core's child `pid`, whose exit Core's wait
     /// saw and whose handle Core still holds, so that its id names no
     /// other process: opened by its id, its creation time read, which
-    /// with the id keys the code in the recording, then its code read
-    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+    /// with the id keys the code in the recording, then its code read.
     ///
     /// # Errors
     ///
@@ -130,8 +127,7 @@ pub trait Windows {
 }
 
 /// The reads composed over Windows' raw answers, each made by `A`:
-/// Windows' own, recorded, live, and a recording's in the replay
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// Windows' own, recorded, live, and a recording's in the replay.
 #[derive(Debug)]
 pub struct Composing<A>(A);
 
@@ -231,7 +227,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
         };
         // Read for the recording alone: the finalizer keys this child's
         // code by its id and this creation time, from these calls' lines,
-        // to the child's own log (`books/dev/src/explanation/design/recording.md`, "The recording process").
+        // to the child's own log.
         // Core needs no check of it, since its held handle keeps the id
         // from reuse; a failed read leaves the child's end unknown there.
         let _created = self.0.created(&process)?;
@@ -330,7 +326,7 @@ impl<A: WindowsApi> verbatim_reader_rules_rewrite::platform::Windows for Composi
 }
 
 /// What Core's shell found of a program's run it was asked to open for an
-/// outpost (`docs/design/protocol.md`, change 1, `Open`).
+/// outpost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunOpened {
     /// The harness names its process to be ignored, and it was not opened.

@@ -29,8 +29,8 @@
 //! - An input method composes keys into text the hook cannot know (Chinese,
 //!   Japanese, and Korean input), so with an input method's layout active
 //!   nothing is translated. Its committed text is not echoed; announcing
-//!   compositions is the input composition piece's
-//!   (`docs/roadmap/ime.md`), and NVDA reads them from
+//!   compositions is the input composition piece's,
+//!   and NVDA reads them from
 //!   inside the application, which Verbatim's injection helper (decision
 //!   D2) will do.
 //! - A keyboard text service outside those languages (Vietnamese Telex and
@@ -40,8 +40,7 @@
 //!   for the foreground layout's language, nothing is translated, so
 //!   Verbatim stays silent rather than echoing the raw keys (decided
 //!   2026-10-08). Echoing the composed text needs the injection helper and
-//!   is planned in the input composition piece (`docs/roadmap/ime.md`,
-//!   "Typed-character echo of composed text").
+//!   is planned in the input composition piece.
 //!
 //! Keys typed with `KEYEVENTF_UNICODE` (an on-screen keyboard, the
 //! end-to-end harness) arrive as `VK_PACKET` carrying the UTF-16 unit

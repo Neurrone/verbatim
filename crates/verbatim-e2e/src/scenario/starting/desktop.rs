@@ -80,8 +80,8 @@ pub(in crate::scenario) fn minimize_failure(
 /// starts the app ahead of use and keeps it suspended with its window
 /// cloaked, and keeps a Settings a scenario opened so once its window
 /// closes, so it is Windows' prelaunch or a Settings left suspended by this
-/// or an earlier scenario, and no window a scenario left
-/// (`books/dev/src/how-to/e2e.md`, on `foreground.txt`). Which it is cannot be
+/// or an earlier scenario, and no window a scenario left.
+/// Which it is cannot be
 /// told: a scenario
 /// opens Settings through `explorer.exe`, and the window it waits for is
 /// the frame host's, so no `SystemSettings.exe` is among the processes it

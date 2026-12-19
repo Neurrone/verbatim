@@ -29,10 +29,10 @@
 //! - A door ([`DOORS`]), the readers' binaries or Core's shell, depends
 //!   directly on no Windows-tier crate and no Windows binding but
 //!   [`LIVE`] and those it names with a reason, and no other crate depends
-//!   on [`LIVE`] (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+//!   on [`LIVE`].
 //!
-//! It also derives the crates the determinism rule covers
-//! (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"), from the graph with
+//! It also derives the crates the determinism rule covers,
+//! from the graph with
 //! its development edges ([`covered`]), and holds each of their direct
 //! third-party dependencies to [`DETERMINISTIC_THIRD_PARTY`].
 
@@ -75,8 +75,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-text",
             "verbatim-recording",
             // The sealed recording's database, which only the recording
-            // process and the tools link (`books/dev/src/explanation/design/recording.md`,
-            // "The format").
+            // process and the tools link.
             "verbatim-recording-db",
             // Original code, so an extension need not be GPL.
             "verbatim-ext-api",
@@ -126,7 +125,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-input-windows",
             // The one door to Windows of the readers and Core's shell: the
             // API traits over Windows, the readers' Windows half and the
-            // processes' starts (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), in no role, as the readers' binaries.
+            // processes' starts, in no role, as the readers' binaries.
             "verbatim-live",
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
@@ -134,7 +133,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // neither reaches it.
             "verbatim-reader-windows",
             // The recording process: a run recording's folder, its video,
-            // finalizing and sealing (`books/dev/src/explanation/design/recording.md`, "The recording process").
+            // finalizing and sealing.
             "verbatim-recorder",
             "verbatim-synth-capture",
             "verbatim-synth-espeak",
@@ -172,8 +171,7 @@ pub const ROLES: &[&[&str]] = &[
     &["verbatim-listener-logic-rewrite"],
 ];
 
-/// The crate that is the readers' and Core's shell's only door to Windows
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// The crate that is the readers' and Core's shell's only door to Windows.
 pub const LIVE: &str = "verbatim-live";
 
 /// A crate whose calls into Windows go through [`LIVE`] alone: it depends
@@ -300,8 +298,7 @@ pub const REDUCERS: &[&str] = &[
 ];
 
 /// The third-party crates a crate on a reducer's path may depend on
-/// directly, by a normal, build or development edge
-/// (`books/dev/src/reference/testing.md`, "The crates on a reducer's path").
+/// directly, by a normal, build or development edge.
 ///
 /// The rule for adding one: the functions called from the path, and the
 /// crate's own dependencies they reach, are checked from its source for a
@@ -324,7 +321,7 @@ pub const DETERMINISTIC_THIRD_PARTY: &[&str] = &[
 ];
 
 /// The generated crate that unifies third-party features across the
-/// workspace (`books/dev/src/how-to/setup.md`), exempt from
+/// workspace, exempt from
 /// [`is_raw_windows_binding`].
 pub const WORKSPACE_HACK: &str = "workspace-hack";
 
@@ -674,7 +671,7 @@ const TEST_FEATURES: &[&str] = &["sim", "fixtures"];
 
 /// Each product crate of `metadata` that turns a test feature on for the
 /// product, by a dependency or by default
-/// (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Verification").
+/// (ADR 0007, "The rewrite").
 fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<String> {
     let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
     let test = |value: &Value| {

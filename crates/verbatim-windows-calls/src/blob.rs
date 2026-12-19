@@ -1,5 +1,5 @@
 //! A large value a recording keeps once, by its hash, in its folder's blob
-//! store, never in a line (`books/dev/src/explanation/design/recording.md`, "The format"): a
+//! store, never in a line: a
 //! file's bytes today. A line names a blob by its [`Hash`]; the live run
 //! holds its bytes with what the recorder made of them, a [`Kept`]; and a
 //! replay holds the bytes the store gave back.

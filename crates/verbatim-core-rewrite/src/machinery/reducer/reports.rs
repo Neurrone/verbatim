@@ -197,7 +197,7 @@ impl Reducer {
     }
 
     /// Core's status for the control plane's `Status`, read from its
-    /// records between two steps (`docs/design/protocol.md`, change 9).
+    /// records between two steps.
     #[must_use]
     pub fn status(&self) -> Status {
         let shared = self.shared.borrow();

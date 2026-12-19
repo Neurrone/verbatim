@@ -29,7 +29,7 @@ pub enum FromHook {
 /// decision. That line comes first: the hook pushes a key's record before
 /// it posts anything of the key, and Core's shell writes the records it
 /// finds after taking the hook's ring and before writing the ring's
-/// `take` lines (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// `take` lines.
 impl serde::Serialize for FromHook {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(serde::Serialize)]

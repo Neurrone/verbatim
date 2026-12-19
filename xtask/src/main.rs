@@ -37,8 +37,8 @@
 //! `xtask/src/plan.rs`.
 //!
 //! `coverage`, on every host, measures line coverage per test level with
-//! cargo-llvm-cov, and reports and merges a coverage run's levels
-//! (`books/dev/src/how-to/coverage.md`). See `xtask/src/coverage.rs`.
+//! cargo-llvm-cov, and reports and merges a coverage run's levels.
+//! See `xtask/src/coverage.rs`.
 //!
 //! `parity`, on every host, prints each phase's parity with NVDA, computed
 //! from its phase file's checklist, and with `--write` writes each phase
@@ -69,7 +69,7 @@
 //! markers in every tracked file, and the builder's checklist to answer.
 //! See `xtask/src/selfcheck.rs`.
 //!
-//! `faults` builds and runs the fault tests (`books/dev/src/reference/testing.md`): clippy
+//! `faults` builds and runs the fault tests: clippy
 //! of every crate with a `faults` feature with that feature on, one package
 //! at a time, then each fault test target, into `target/debug`. No other
 //! command turns a `faults` feature on, so the ordinary steps build and
@@ -79,11 +79,11 @@
 //! the repository's `videos/tests` folder. See `xtask/src/demo.rs`.
 //!
 //! `nvda` builds the NVDA transcript add-on, captures what NVDA speaks, and
-//! compares an end-to-end scenario with NVDA (`books/dev/src/how-to/nvda.md`).
+//! compares an end-to-end scenario with NVDA.
 //! See `xtask/src/nvda.rs`.
 //!
 //! `scenario nvda` records NVDA's two runs of a scenario file, and `scenario
-//! accept` writes a scenario's snapshot (`docs/design/rewrite/scenarios.md`).
+//! accept` writes a scenario's snapshot.
 //! See `xtask/src/scenario.rs`. `scenario replay` replays the recordings
 //! headless, and compares what Verbatim says with NVDA's speech
 //! (`xtask/src/replay.rs`).
@@ -114,7 +114,7 @@
 
 // Its commands poll external processes and pace measurements.
 // A developer's tool, never shipped or run by Verbatim, held to the
-// test code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+// test code's rules.
 #![allow(
     unsafe_code,
     clippy::arithmetic_side_effects,

@@ -320,8 +320,7 @@ fn hidden_note(what: &str, target: u64, after: Option<&WindowInfo>) -> String {
 }
 
 /// Fails, just before one key or character of `step` is sent, unless the
-/// capture's window, `target` by its handle, is in front and responding
-/// (`books/dev/src/how-to/nvda.md`, "Keeping keys in the capture's window");
+/// capture's window, `target` by its handle, is in front and responding;
 /// the window, as it is then, otherwise.
 fn require_in_front(
     agent: &mut AgentClient,

@@ -28,8 +28,7 @@
 //! - A failing instruction's index maps back to the Rust line that emitted it.
 //! - A program stays under the platform's limit on instructions executed in one run, which `counting` measures.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(

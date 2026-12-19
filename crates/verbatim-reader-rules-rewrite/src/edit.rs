@@ -217,7 +217,7 @@ impl<'a, P: Apis> EditText<'a, P> {
 
     /// The code points before UTF-16 offset `offset`, the character offset
     /// a text step answers, counted as UI Automation's source counts it
-    /// (`docs/design/rewrite/text-interface.md`, `Rebuild`) and as NVDA's
+    /// and as NVDA's
     /// character offsets step over a surrogate pair whole
     /// (`_getCharacterOffsets`, `textInfos/offsets.py` 480 to 500). The
     /// whole text is read, as UI Automation's source reads the text before
@@ -269,8 +269,7 @@ impl<'a, P: Apis> EditText<'a, P> {
     /// when protected, with no text sent, else by `EM_GETLINE` with no
     /// whole read. What lies past the counted units up to the next line's
     /// start is the control's line break, which `EM_GETLINE` leaves out: 2
-    /// units are its `\r\n` (`books/dev/src/explanation/design/classic-edit.md`,
-    /// "Rules"). A line past `EM_GETLINE`'s 65,535 units, a break
+    /// units are its `\r\n`. A line past `EM_GETLINE`'s 65,535 units, a break
     /// of another length (`EM_FMTLINES`' soft break, or a single `\r` or
     /// `\n` the control was told to break at), a text that ends inside the
     /// counted units or a copy shorter than asked holds no line, so its

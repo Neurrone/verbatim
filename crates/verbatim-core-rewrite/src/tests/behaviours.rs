@@ -354,8 +354,8 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
 }
 
 /// A focus's ancestry is read with a list's shortcut alone of an ancestor's
-/// shortcuts, and no level, as an entered ancestor's speech says no other
-/// (`books/dev/src/explanation/design/focus-in-core.md`, "Focus speech"): an
+/// shortcuts, and no level, as an entered ancestor's speech says no other:
+/// an
 /// entered list keeps its shortcut for its speech (which `speech_tests.rs`
 /// checks), and the focus says its own shortcut, read as the focus.
 #[test]

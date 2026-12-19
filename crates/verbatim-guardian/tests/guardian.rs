@@ -1,15 +1,13 @@
-//! The guardian over real processes (`books/dev/src/reference/adr/0010-the-guardian.md`): a real `verbatim-guardian.exe` and the rewrite's real Core,
+//! The guardian over real processes (ADR 0010, "The guardian"): a real `verbatim-guardian.exe` and the rewrite's real Core,
 //! each test on an instance pipe and a control pipe of its own, its Core
 //! silent and with no keyboard hook, which a suspended or dumped Core would
-//! stall for every key on the desktop (`docs/design/containment.md`,
-//! section 4), and the screen reader flag left alone. Each waits only for the
+//! stall for every key on the desktop, and the screen reader flag left alone. Each waits only for the
 //! guardian's and Core's own log lines and process exits, up to a bound.
 //! Core's executable and its readers' must be built first:
 //! `cargo build -p verbatim-core-shell -p verbatim-reader-windows --bins`.
 
 // One test calls Windows directly to end Core's GUI loop from outside.
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     unsafe_code,
     clippy::arithmetic_side_effects,

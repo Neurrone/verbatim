@@ -1,8 +1,7 @@
 //! `cargo xtask scenario replay [<name>...]`: replays scenarios' recordings,
 //! and fails where Verbatim does not say what its recording said.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -53,8 +52,7 @@ fn watchdog() {
 fn main() -> ExitCode {
     thread::spawn(watchdog);
     let mut names: Vec<String> = std::env::args().skip(1).collect();
-    // The completeness check's: a departure fails too (`books/dev/src/explanation/design/recording.md`,
-    // "The replay").
+    // The completeness check's: a departure fails too.
     let exact = names.iter().any(|name| name == "--exact");
     names.retain(|name| name != "--exact");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

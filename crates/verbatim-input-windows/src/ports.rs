@@ -59,7 +59,7 @@ impl LastKey {
 
     /// The last key seen, parsed: the word is zero only before the first
     /// key, since the run's clock reads microseconds since the Unix epoch,
-    /// so no key's time is zero (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+    /// so no key's time is zero (ADR 0011, "Logging and latency").
     #[must_use]
     pub fn read(&self) -> SeenKey {
         match self.get() {
@@ -230,8 +230,7 @@ impl CorePort for RingPoster<Stamped<FromHook>> {
 
 /// A post's place in the recording: the key it is of, or, for a report
 /// of no key, the last key the hook posted for, and its number among that
-/// key's posts. The hook writes no line, so its posts are named by these
-/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
+/// key's posts. The hook writes no line, so its posts are named by these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Place {
     key: KeySeq,

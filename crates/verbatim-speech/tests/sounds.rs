@@ -3,8 +3,7 @@
 //! the words around it, without the synthesizer ever seeing it; the queued
 //! text names it; and an event with no sound to play is spoken instead.
 
-// Test code may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

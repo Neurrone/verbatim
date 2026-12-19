@@ -331,8 +331,7 @@ mod tests {
     /// A condition runs its step only when its test is known: done and
     /// holding, done and not holding, or not there, which does not hold,
     /// each against its negation; a step refused, failed or skipped is
-    /// known neither way, so neither runs (`docs/design/protocol.md`, a
-    /// step's condition).
+    /// known neither way, so neither runs.
     #[test]
     fn a_step_runs_only_for_a_condition_known_to_hold() {
         let done = StepOutcome::Done(Done::IsOneOf(None));

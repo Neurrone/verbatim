@@ -291,8 +291,7 @@ macro_rules! __line {
 }
 
 /// Logs a defect of Verbatim's own: an end-to-end scenario whose logs hold
-/// one fails (`books/dev/src/reference/testing.md`, "Failures are never
-/// hidden"). An application that misbehaves, or a call the system refused,
+/// one fails. An application that misbehaves, or a call the system refused,
 /// is none.
 #[macro_export]
 macro_rules! defect {
@@ -344,9 +343,8 @@ macro_rules! handled {
 
 /// Logs a UI Automation remote operation that fell back to classic calls,
 /// or a window marked for classic reading, at `debug_warning`: an
-/// end-to-end scenario whose logs hold one fails
-/// (`books/dev/src/how-to/e2e.md`, "Remote-operation fallbacks fail a
-/// scenario"). It is about UI Automation, so it names no category.
+/// end-to-end scenario whose logs hold one fails.
+/// It is about UI Automation, so it names no category.
 #[macro_export]
 macro_rules! uia_classic_fallback {
     ($($line:tt)+) => { $crate::__line!(UiaClassicFallback, $crate::Category::Uia, $($line)+) };

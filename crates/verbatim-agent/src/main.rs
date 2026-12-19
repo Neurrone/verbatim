@@ -12,8 +12,7 @@
 //! Output is plain text, one fact per line, matching `verbatim-inspect`'s
 //! convention.
 
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -49,7 +48,7 @@ struct Cli {
     /// Address to bind, loopback by default. Another address exposes an
     /// agent with no authentication, which injects real input and launches
     /// programs, to that network, so it is given only on a network no one
-    /// else shares (`books/dev/src/how-to/e2e.md`, "Running against another machine").
+    /// else shares.
     #[arg(long, default_value = "127.0.0.1")]
     bind_address: String,
     /// Overrides the control-plane pipe name this agent tunnels

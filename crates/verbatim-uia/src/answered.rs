@@ -1,5 +1,4 @@
-//! The proxy rule (`books/dev/src/explanation/design/listener-without-connections.md`, section
-//! 5): an outpost's lookup by handle, or of the focused element, in a
+//! The proxy rule: an outpost's lookup by handle, or of the focused element, in a
 //! window whose verdict says it has a provider is not answered when the
 //! element it returns is served only by `UIAutomationCore.dll`'s own proxies,
 //! as a lookup of an application busy past the connection timeout returns

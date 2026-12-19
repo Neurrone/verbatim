@@ -114,7 +114,7 @@ impl ScenarioRun {
         env.extend(run.env.iter().cloned());
         let stderr_path = replacement_stderr_path(&self.stderr_log_path);
         // Its own empty folder, which its guardian checks before it asks
-        // the first to replace itself (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
+        // the first to replace itself.
         let folder = if self.run_folders.is_empty() {
             None
         } else {
@@ -222,8 +222,7 @@ impl ScenarioRun {
         for pid in pids {
             // A recorded run's guardian is ended alone first, so its
             // generation ends with its own job and its recording process,
-            // in the launch's job, finishes the folder before the job ends
-            // (`books/dev/src/explanation/design/recording.md`, "The recording process").
+            // in the launch's job, finishes the folder before the job ends.
             if let Some(folder) = self.run_folder(pid) {
                 match self.agent.kill_process_alone(pid) {
                     Ok(_) => {

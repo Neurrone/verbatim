@@ -33,8 +33,7 @@ use crate::machinery::what::On;
 
 impl Shared {
     /// Takes a message of the listener's: an answer, or what it tells
-    /// whatever it is asked, from its launch on (`docs/design/protocol.md`,
-    /// change 4).
+    /// whatever it is asked, from its launch on.
     pub(super) fn listener_said(&mut self, from: PeerGeneration, message: FromListener) {
         let of = match &message {
             FromListener::Answer(answer) => Some(answer.number),
@@ -181,8 +180,7 @@ impl Shared {
     }
 
     /// Ends a listener whose first `Barrier` was not answered `Idle`, as
-    /// its desktop registration was not made (`docs/design/protocol.md`,
-    /// change 4).
+    /// its desktop registration was not made.
     pub(super) fn registration_failed(
         &mut self,
         listener: PeerGeneration,
@@ -268,8 +266,7 @@ impl Shared {
 
     /// Queues the job of an event the listener told: a `WinEvent` into the
     /// unsorted events, which the drain judges; a UI Automation event as the
-    /// arrival judges it (`books/dev/src/explanation/design/focus-in-core.md`,
-    /// "The last queued focus").
+    /// arrival judges it.
     fn listener_event(&mut self, from: PeerGeneration, tell: ListenerTell) {
         let teller = Teller::Listener(from);
         let background = if self.core.setting::<ReportBackgroundProgressBars>() {

@@ -1,4 +1,4 @@
-//! The walk kinds' requests (`docs/design/typed-protocol.md`, section 4.2):
+//! The walk kinds' requests:
 //! each walk is one kind, a variant per tree it can walk. `Raw` walks NVDA's
 //! relations, each object in its window's API (`correctAPIForRelation`,
 //! `NVDAObjects/window/__init__.py` 319 to 330); `Uia` walks a UI Automation

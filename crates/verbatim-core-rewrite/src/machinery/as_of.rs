@@ -1,7 +1,7 @@
 //! Kept facts: a fact one record of Core's owns that other code keeps, across a
 //! wait or in a record of its own, is handed out only as an [`AsOf`], the value
-//! stamped with its owner's [`Generation`]
-//! (`books/dev/src/explanation/design/focus-in-core.md`, "Kept facts"). NVDA
+//! stamped with its owner's [`Generation`].
+//! NVDA
 //! keeps the object and compares it with `==` when it decides
 //! (`NVDAObjects/__init__.py` 397 to 411; an event is handed the focus's own
 //! instance whenever its object equals it, `IAccessibleHandler/__init__.py` 678

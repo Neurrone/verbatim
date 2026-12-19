@@ -1,5 +1,5 @@
 //! A process's recorder, started once, before any thread but its log's
-//! writer and its segment thread (`books/dev/src/explanation/design/recording.md`, "Enabling a recording", the start order): its first segment, the sink over it, the
+//! writer and its segment thread: its first segment, the sink over it, the
 //! header, the `process` line and the starting thread's line, then the
 //! install every writer reads.
 

@@ -13,8 +13,7 @@
 //!
 //! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs.
 
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

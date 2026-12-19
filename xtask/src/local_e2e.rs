@@ -1,18 +1,16 @@
 //! `cargo xtask e2e <scenario>... [--local-only] [--runs <n>]`: runs end-to-end scenarios
 //! against this machine, each `n` times, with an agent this command starts
-//! and ends (`books/dev/src/how-to/e2e.md`, "Running the suite on this machine"). The
+//! and ends. The
 //! agent is this command's child, inside its job (`crate::contain`), so
 //! stopping the command, by any means, ends the agent, and the agent's
 //! launches end with it; no agent is left listening for the next run.
 //!
 //! With `--endpoint <host:port> --verbatim-dir <folder>`, the scenarios run
 //! instead against an agent already started on another machine, launching
-//! the Verbatim in that machine's folder (`books/dev/src/explanation/architecture.md`,
-//! section 14); no agent is built or started here.
+//! the Verbatim in that machine's folder; no agent is built or started here.
 //!
 //! `--local-only` adds every scenario of the suite the registry marks
-//! local-only, those GitHub's runner leaves out
-//! (`books/dev/src/how-to/e2e.md`, "Local-only scenarios").
+//! local-only, those GitHub's runner leaves out.
 //!
 //! Each run is its own `cargo test` of the one scenario, so each has its
 //! own log, `target/e2e-runs/<scenario>-<run>.log`. The suite writes a

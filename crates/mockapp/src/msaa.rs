@@ -1,4 +1,4 @@
-//! The scripted MSAA provider (the scripted provider of the real-API matrix and of recordings, `books/dev/src/reference/testing.md`, "Three kinds of test").
+//! The scripted MSAA provider (the scripted provider of the real-API matrix and of recordings).
 //!
 //! Every node gets its own `IAccessible` COM object on demand, addressed
 //! two ways: the window's default client object (`OBJID_CLIENT`) is always

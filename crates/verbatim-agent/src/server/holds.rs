@@ -6,9 +6,7 @@
 //! A process that holds an element of a window is spared, in its later
 //! lookups of that window, the Windows fault in which a new connection
 //! waits about 3 seconds while another process's remote operation is
-//! queued in the application (`books/dev/src/reference/uia-bugs.md`, "A
-//! new connection fails while another process's remote operation is
-//! queued"). Verbatim's outposts send remote operations into the
+//! queued in the application. Verbatim's outposts send remote operations into the
 //! scenario's applications, and each of the agent's UI Automation requests
 //! makes a client of its own, so without the holds the agent's evidence
 //! waited 3 seconds in most `notepad_caret` runs.
@@ -28,8 +26,7 @@
 //! connection timeout, where the older `CUIAutomation` of the agent's
 //! requests waits for a hung window until it answers. The timeouts are
 //! left at UI Automation's defaults, since they are settings of the whole
-//! process (`books/dev/src/reference/uia-bugs.md`, "The connection timeout
-//! applies to the whole process"), and setting them would change every
+//! process, and setting them would change every
 //! request's.
 
 use std::io;

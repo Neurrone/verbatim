@@ -43,8 +43,7 @@
 //! - A scenario is taken off GitHub's runs only by its file's `local-only` line, which cannot be written without a reason.
 //! - The workspace's run lock, `target/e2e-run.lock`, allows one live run at a time.
 
-// A test-only crate, which may panic as test code does
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

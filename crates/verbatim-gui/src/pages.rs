@@ -2,7 +2,7 @@
 //! and the callbacks their C++ dialogs make, which only the old app's GUI,
 //! [`run_gui`](crate::run_gui)'s, holds, so the exit-only menu of the
 //! rewrite's Core has no settings page by construction. It goes when the
-//! old app is deleted (`books/dev/src/reference/adr/0007-the-rewrite.md`).
+//! old app is deleted (ADR 0007, "The rewrite").
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
@@ -175,7 +175,7 @@ impl Pages {
 
     /// The synth thread answered: each control whose change it answered
     /// and whose value the driver refused or clamped snaps back to the
-    /// driver's value (`books/dev/src/explanation/design/ownership.md`).
+    /// driver's value.
     pub(crate) fn settings_answered(&self, answer: &verbatim_speech::SettingsAnswer) {
         let snaps = self.speech.borrow_mut().answered(answer);
         for snap in snaps {

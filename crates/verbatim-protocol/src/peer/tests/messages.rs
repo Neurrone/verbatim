@@ -13,8 +13,7 @@ use crate::peer::fixtures::{ended, focus_subject, node, request, result, sent, t
 use crate::peer::*;
 
 /// Each message Core writes, to the listener and to an outpost in each of
-/// its states, travels and returns the same (`docs/design/protocol.md`,
-/// change 3).
+/// its states, travels and returns the same.
 #[test]
 fn each_message_core_sends_travels_and_returns_the_same() {
     let held = HeldView {
@@ -98,7 +97,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
 /// A worker job's figures decode once, at Core's boundary: one whose end
 /// passes the clock's last value is refused, a reader's defect; and an
 /// answer's account is about 71 bytes, as the design gives it
-/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+/// (ADR 0011, "Logging and latency").
 #[test]
 fn a_worker_jobs_figures_decode_only_within_the_clock() {
     let worked = fixtures::worked(1_733_560_000_123_456, 7_778, 36);
@@ -121,7 +120,7 @@ fn a_worker_jobs_figures_decode_only_within_the_clock() {
 
 /// A message an outpost's state cannot take does not decode in it: a
 /// request or a held view before its program, a second program, and a
-/// barrier while it has none (`docs/design/protocol.md`, change 3).
+/// barrier while it has none.
 #[test]
 fn a_message_an_outposts_state_cannot_take_does_not_decode() {
     let held = HeldView {
@@ -346,8 +345,7 @@ fn a_sealed_subject_travels_and_returns_the_same() {
 }
 
 /// A list of no run, and a program named by an empty name, are refused as
-/// they are read, so no later code meets them (`docs/design/protocol.md`,
-/// changes 4 and 19).
+/// they are read, so no later code meets them.
 #[test]
 fn an_empty_list_or_name_is_refused_as_it_is_read() {
     let runs: Result<NonEmpty<ProcessRun>, _> = serde_json::from_str("[]");

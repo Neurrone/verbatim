@@ -532,8 +532,7 @@ fn serve(
 
 /// Whether registration `registration`'s call into an application, which
 /// took `elapsed`, ended by UIA's connection timeout: such a call reports
-/// success (`books/dev/src/reference/uia-bugs.md`, "A registration that times out reports
-/// success"), so its time past the timeout is the only sign. Each one is
+/// success, so its time past the timeout is the only sign. Each one is
 /// an observation point for a test that counts them.
 pub(super) fn timed_out(registration: u64, elapsed: Duration) -> bool {
     let timed_out = elapsed > crate::UIA_CONNECTION_TIMEOUT;

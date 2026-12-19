@@ -1,6 +1,6 @@
 //! The messages between Core and its children: one set for each pair and,
 //! for an outpost, for each of its states, so that a message a state cannot
-//! take cannot be written to it (`docs/design/protocol.md`, change 3).
+//! take cannot be written to it.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
@@ -27,7 +27,7 @@ impl Time {
     /// The microseconds from `earlier` to this time, or [`Backwards`] when
     /// `earlier` is later: two stamps on the run's one clock taken out of
     /// order, which breaks the clock's contract
-    /// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). Nothing is clamped
+    /// (ADR 0011, "Logging and latency"). Nothing is clamped
     /// to zero.
     ///
     /// # Errors
@@ -56,7 +56,7 @@ pub struct Backwards {
 
 /// One worker job's account, as a reader's worker thread takes it around
 /// the job: when it began, how long it ran and the calls into applications
-/// it made (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions"). It carries a
+/// it made (ADR 0011, "Logging and latency"). It carries a
 /// length, not an end, so no end comes before its start; one whose end
 /// would pass the clock's last value does not decode, a reader's defect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +155,7 @@ impl Worked {
 }
 
 /// What a reader spent on one answer: the one worker job behind it, or none
-/// (`books/dev/src/reference/adr/0011-logging-and-latency.md`, "Decisions").
+/// (ADR 0011, "Logging and latency").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Spent {
     /// The worker job that answered it.
@@ -240,7 +240,7 @@ impl<R: NamesIds> NamesIds for Outcome<R> {
 }
 
 /// What Core writes the listener, which has one state: it is always
-/// listening (`docs/design/protocol.md`, change 4).
+/// listening.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToListener {
     /// A request.
@@ -251,8 +251,7 @@ pub enum ToListener {
     HeldView(HeldView),
     /// A run Core's shell saw exit: the listener drops its record of the
     /// run's id if the record is that run, with its workers, what they keep
-    /// and the requests waiting on them, each answered `NotThere`
-    /// (`docs/design/protocol.md`, change 4).
+    /// and the requests waiting on them, each answered `NotThere`.
     Exited(ProcessRun),
 }
 
@@ -264,8 +263,7 @@ pub enum ListenerAsk {
     /// Answer at once how it is.
     Ping,
     /// Answer once it has no work left: never before the desktop
-    /// registration of its start is made (`docs/design/protocol.md`, change
-    /// 4).
+    /// registration of its start is made.
     Barrier,
 }
 
@@ -293,7 +291,7 @@ pub enum FromListener {
 }
 
 /// What Core writes an outpost with no program, which may only be asked how
-/// it is and given one (`docs/design/protocol.md`, change 2).
+/// it is and given one.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToUnassignedOutpost {
     /// Its program, which it takes before any request.

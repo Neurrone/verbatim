@@ -11,7 +11,7 @@ use crate::waits::{collect_rust_files, strip_comments, strip_strings};
 
 /// The files that may `expect` `clippy::disallowed_types` and
 /// `clippy::disallowed_methods`, with a reason, and no other file of a
-/// covered crate may (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"): the
+/// covered crate may: the
 /// cost measurement, which times with `Instant`; the mint's own test;
 /// and the conformance corpus's reader and its test. The rule of whole
 /// modules excepts them too, but for the mint's test, which names no module.
@@ -75,8 +75,7 @@ const FORBIDDEN_MODULES: [&str; 5] = [
 /// macro and default configuration, which read `PROPTEST_` environment
 /// variables, seed at random and persist failures to files; the prelude's
 /// `ProptestConfig` is listed by name, since a match after a letter is not
-/// a match
-/// (`books/dev/src/reference/testing.md`, "The crates on a reducer's path").
+/// a match.
 const FORBIDDEN_CALLS: [&str; 9] = [
     "enabled!",
     "event_enabled!",
@@ -102,8 +101,8 @@ const LINT_FLAGS: [&str; 8] = [
 ];
 
 /// Runs the determinism rule over the `covered` crates, each in
-/// `crates/<name>`, from the workspace root `root`
-/// (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"), returning the
+/// `crates/<name>`, from the workspace root `root`,
+/// returning the
 /// findings as the error.
 pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String> {
     let mut report = String::new();

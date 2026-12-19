@@ -11,8 +11,7 @@
 //! The host renders nothing: it only synthesizes, and Core's mixer plays
 //! the audio, so recording, device recovery, and mixing stay in one place.
 
-// Unit tests may panic, index, cast and compute freely
-// (`docs/design/lints-and-unsafe.md`, section 1).
+// Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
     test,
     allow(
@@ -29,8 +28,8 @@
         clippy::unwrap_used
     )
 )]
-// Its Windows calls are made here until the shared safe wrappers take them
-// (`docs/design/lints-and-unsafe.md`, section 5, "Safe wrappers"), which is
+// Its Windows calls are made here until the shared safe wrappers take them,
+// which is
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 
