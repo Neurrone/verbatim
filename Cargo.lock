@@ -2014,6 +2014,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-test-temp",
  "verbatim-win32",
+ "verbatim-window-classes",
  "windows",
  "windows-core",
  "workspace-hack",

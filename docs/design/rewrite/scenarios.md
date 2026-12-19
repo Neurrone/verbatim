@@ -66,7 +66,7 @@ A step ends as the design's "Scenarios and recordings" rules: on the application
 
 The application's evidence is read by the agent, independently of either screen reader, so it is the same in every run. Every body step names its evidence with `until`; the checker refuses a body step without one. The kinds:
 
-- `until caret <offset>`, or `until caret +<n>` and `-<n>` (planned): the focused edit's caret, by character offset, absolute or relative to before the step (the agent's `CaretOffset`, through UI Automation).
+- `until caret <offset>`, or `until caret +<n>` and `-<n>` (planned): the focused edit's caret, by character offset, absolute or relative to before the step (the agent's `CaretOffset`: a classic edit by its own messages, any other text through UI Automation).
 - `until focus <name>`: the focused element's name (`FocusNamed`).
 - `until front <image>=<title>` (planned): the foreground window (`WaitForWindow`).
 - `until gone <title>` (planned): a window the scenario opened has closed.

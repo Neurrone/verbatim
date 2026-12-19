@@ -7,6 +7,7 @@
 //! [`controlled_items`], and [`name_by_automation_id`]
 //! (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.5).
 
+mod edit;
 mod facts;
 mod switcher;
 mod text;
@@ -35,6 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BSTR, Interface};
 
 use crate::protocol::{FocusedElement, ListPosition};
+pub(crate) use edit::ClassicEdit;
 pub(crate) use facts::ElementFacts;
 pub use switcher::switcher_items;
 pub use text::{edit_character_position, uia_character_position, wait_for_last_shown_line};
@@ -406,6 +408,11 @@ fn class_name(window: HWND) -> String {
         |_| String::new(),
         |length| String::from_utf16_lossy(&class[..length]),
     )
+}
+
+/// The focused window, when it is a classic edit control.
+pub(crate) fn focused_edit() -> Option<ClassicEdit> {
+    focused_window().and_then(ClassicEdit::of)
 }
 
 /// The window with the keyboard focus of the thread in the foreground,

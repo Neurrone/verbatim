@@ -91,9 +91,14 @@ Public API:
     name, each waited for on UI Automation's events until it is the one a
     scenario's step names; an element that has gone is waited past. The
     caret's focus is read once, since the step's input went to a text
-    the reader reported focused: a focus with no text pattern fails at
-    once, and so does the text's process ending during the wait
-    (`focus::ProcessWatch`). A wait that ends unmet, or fails on an
+    the reader reported focused. A classic edit control, `Edit` or a
+    class that normalizes to it such as a Windows Forms text box, is read
+    by its own messages, `EM_GETSEL` and `WM_GETTEXT`, waking on its
+    thread's `WinEvent`s (`focus::ClassicEdit`), since the agent's UI
+    Automation client is served such an edit by the MSAA proxy, with no
+    text pattern; any other focus with no text pattern fails at once.
+    Either way the text's process ending during the wait fails it
+    (`focus::ProcessWatch`, or the edit's process handle). A wait that ends unmet, or fails on an
     element, names the element's facts, `focus::ElementFacts`: control
     type, framework, class, name, process, window and the patterns it
     reports),

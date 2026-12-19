@@ -134,10 +134,12 @@ pub use window::{
 /// [`Request::CaretOffset`](request::Request::CaretOffset) at once on a focus with no text pattern or a
 /// text whose process ended, gives the element's facts with every wait on
 /// an element that ends unmet, and ends [`Request::WaitForEvent`](request::Request::WaitForEvent) on
-/// [`EventOutcome::JobProcessFailed`]. A test run
+/// [`EventOutcome::JobProcessFailed`]; version 48 reads a focused
+/// classic edit's caret for [`Request::CaretOffset`](request::Request::CaretOffset) by the edit's own
+/// messages. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 47;
+pub const AGENT_PROTOCOL_VERSION: u32 = 48;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).

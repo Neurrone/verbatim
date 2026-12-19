@@ -18,8 +18,8 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::HRESULT;
 
 use crate::focus::{
-    ElementFacts, FocusHandler, ProcessWatch, focus_wake, focused_text_now, found, process_of,
-    text_handlers, through_uia, until_found,
+    ElementFacts, FocusHandler, ProcessWatch, focus_wake, focused_edit, focused_text_now, found,
+    process_of, text_handlers, through_uia, until_found,
 };
 
 pub(crate) fn automation() -> io::Result<IUIAutomation> {
@@ -35,14 +35,20 @@ pub(crate) fn automation() -> io::Result<IUIAutomation> {
 /// text, in characters from 0, a line's end as one, to be `want`, and returns
 /// the last one read, with the text's facts when it was not `want`. The
 /// step's input went to a text the reader already reported focused, so the
-/// focus is read once: one with no text pattern fails at once, naming the
-/// element, and so does the text's process ending during the wait.
+/// focus is read once. A focused classic edit control is read by its own
+/// messages ([`ClassicEdit`](crate::focus::ClassicEdit)), whichever UI Automation provider serves it;
+/// any other focus through UI Automation, where one with no text pattern
+/// fails at once, naming the element. Either way the text's process ending
+/// during the wait fails it.
 ///
 /// # Errors
 ///
 /// Returns an error if UI Automation cannot be reached, the focus has no
 /// text or no caret, its process ended, or a read fails.
 pub fn caret_offset(want: u32, timeout: Duration) -> io::Result<(u32, Option<String>)> {
+    if let Some(edit) = focused_edit() {
+        return edit.caret_offset(want, timeout);
+    }
     through_uia("CaretOffset", || {
         let automation = automation()?;
         let (focus, pattern) = focused_text_now(&automation)?;
@@ -94,7 +100,7 @@ fn read_caret(pattern: &IUIAutomationTextPattern) -> io::Result<u32> {
 }
 
 /// How many characters `text` has, a line's end as one.
-fn characters(text: &str) -> io::Result<u32> {
+pub(crate) fn characters(text: &str) -> io::Result<u32> {
     let count = text.chars().count() - text.matches("\r\n").count();
     u32::try_from(count).map_err(io::Error::other)
 }

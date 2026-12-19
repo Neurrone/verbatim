@@ -348,8 +348,11 @@ pub enum Request {
     },
     /// Waits up to `timeout_us` for the caret's offset in the focused
     /// element's text, in characters from 0, a line's end as one, to be
-    /// `want`. The focus is read once: one with no text pattern, or a text
-    /// whose process ends, fails the wait at once, naming the element. Answered by [`ReplyPayload::CaretOffset`](super::reply::ReplyPayload::CaretOffset).
+    /// `want`. The focus is read once: a classic edit control by its own
+    /// messages (`EM_GETSEL`, `WM_GETTEXT`), whichever UI Automation
+    /// provider serves it, and any other focus through UI Automation, where
+    /// one with no text pattern fails the wait at once, naming the element;
+    /// so does a text whose process ends. Answered by [`ReplyPayload::CaretOffset`](super::reply::ReplyPayload::CaretOffset).
     CaretOffset {
         /// The offset waited for.
         want: u32,
