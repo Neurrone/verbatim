@@ -778,8 +778,7 @@ impl Shell for Replaying {
                 let now = self.world.borrow_mut().now();
                 let _ = unsaid.said(Time(now));
                 let content = serde_json::json!([utterance.id().0, speech.segments(), key.get()]);
-                self.spoken
-                    .push(Spoken::Say(utterance.id().0, content));
+                self.spoken.push(Spoken::Say(utterance.id().0, content));
             }
             Effect::StopAllSpeech => self.spoken.push(Spoken::StopAll),
             Effect::DropStaleSpeech(utterances) => self.spoken.push(Spoken::DropStale(

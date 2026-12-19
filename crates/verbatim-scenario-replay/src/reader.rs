@@ -381,10 +381,7 @@ where
                 return;
             }
         };
-        let matched = self
-            .world
-            .borrow_mut()
-            .match_send(thread, &content);
+        let matched = self.world.borrow_mut().match_send(thread, &content);
         match matched {
             Some(place) => {
                 self.given.insert(place, item);
