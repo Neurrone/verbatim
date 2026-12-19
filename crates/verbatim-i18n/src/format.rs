@@ -8,11 +8,18 @@ use crate::names::indication_name;
 /// NVDA's "spelling error" and "out of spelling error", "bold" and "no
 /// bold" and the other font attributes, "strikethrough", "link" and "out
 /// of link", a background color as "light grey background" or, after a
-/// color, "on light grey", and a font name, size, or color as the
-/// application words it. The kind of
+/// color, "on light grey", and a font name, size, or color as the text
+/// the span holds, which NVDA forms from the application's font name, the
+/// size in points ("11.0 pt") and its own name for the color ("dark red")
+/// (`nvda/source/speech/speech.py` 2620 to 3120, `getFormatFieldSpeech`;
+/// `nvda/source/NVDAObjects/UIA/__init__.py` 193 to 202 and 282 to 288).
+/// The kind of
 /// an underline is named as Microsoft Word names it ("double underline",
-/// "wave underline"), a single one as NVDA's "underlined"; a bullet as
-/// NVDA names its character ("bullet", "white bullet", "black square").
+/// "wave underline"), a single one as NVDA's "underlined"
+/// (`nvda/source/NVDAObjects/window/winword.py` 111 to 147,
+/// `WdUnderline._displayStringLabels`); a bullet as NVDA names its
+/// character ("bullet", "white bullet", "black square";
+/// `nvda/source/locale/en/symbols.dic` 102 to 126).
 #[must_use]
 pub fn format_text(format: &verbatim_model::TextFormat) -> String {
     use verbatim_model::{LineStyle, TextFormat};

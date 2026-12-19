@@ -2,8 +2,7 @@
 //!
 //! A vocabulary crate of original code: the rules are Unicode's (UAX 29 for
 //! characters, words, and sentences; UAX 11 for terminal cell widths), as
-//! ICU4X implements them, and the behaviors chosen on top follow
-//! NVDA's behaviour rather than its source.
+//! ICU4X implements them.
 //!
 //! - A character is a grapheme cluster ([`graphemes`]): an emoji sequence,
 //!   a letter with combining accents, a Hangul syllable, or an Indic
@@ -11,7 +10,9 @@
 //! - Words ([`Segmenter::words`]) follow Unicode's word rules with ICU's
 //!   dictionaries for scripts that do not separate words with spaces
 //!   (Chinese, Japanese, Thai, Lao, Khmer, Burmese); Chinese text uses the
-//!   jieba dictionary segmenter, as NVDA uses cppjieba. A run of spaces and
+//!   jieba dictionary segmenter, as NVDA uses cppjieba
+//!   (`nvda/source/textUtils/_wordSeg/wordSegStrategy.py` 67 to 95,
+//!   `_loadCppJiebaLib`). A run of spaces and
 //!   tabs is one segment, so a position anywhere in it belongs to the same
 //!   word, as in NVDA.
 //! - Sentences ([`Segmenter::sentences`]) follow Unicode's sentence rules.
@@ -395,7 +396,9 @@ impl Segmenter {
 /// Where `text` splits for speech without pauses: the byte offset just
 /// past its last sentence end and the white space after it, or `None` when
 /// it has no sentence end. Say-all speaks the text before the offset now and holds back
-/// the rest to speak with what follows it.
+/// the rest to speak with what follows it, as NVDA's say-all does
+/// (`nvda/source/speech/speechWithoutPauses.py` 32 to 35, `re_last_pause`,
+/// and 139 to 178, `SpeechWithoutPauses._getSpeech`).
 ///
 /// A sentence end is a full stop, exclamation mark or question mark that
 /// directly follows a character that is neither white space nor one of

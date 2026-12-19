@@ -46,7 +46,9 @@
 //! cancel therefore names its press's number, and the speech manager drops
 //! speech caused by an earlier press that reaches it after the cancel, as
 //! NVDA, which queues a key's cancel in order behind the earlier keys'
-//! scripts, never speaks it.
+//! scripts, never speaks it (`nvda/source/inputCore.py` 584 to 612,
+//! `executeGesture`; `nvda/source/scriptHandler.py` 242 to 253,
+//! `queueScript`).
 //!
 //! Tier: Windows-specific. The hook thread is its one thread. Start reading at `hook`, then `ports`.
 

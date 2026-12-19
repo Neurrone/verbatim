@@ -1,7 +1,8 @@
 //! The text and SSML Verbatim's synthesizers are given: one escape and one
 //! writer, each driver passing how it gives a pitch change.
 //!
-//! U+0001 is deleted from all text, as NVDA's eSpeak NG driver deletes it:
+//! U+0001 is deleted from all text, as NVDA's eSpeak NG driver deletes it
+//! (`nvda/source/synthDrivers/espeak.py` 104 to 113, `_processText`):
 //! eSpeak NG reads U+0001 as the start of an embedded command, so text
 //! such as a window title holding it followed by a V would switch the
 //! voice mid-utterance.

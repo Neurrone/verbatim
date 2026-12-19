@@ -41,8 +41,9 @@ pub const MAX_RANGE_BYTES: usize = 1024 * 1024;
 /// bounded; it always carries at least one.
 pub const MAX_READ_AHEAD_TEXT: usize = 32 * 1024;
 
-/// A text unit, of the units NVDA's text ranges move and expand by,
-/// as far as M4 uses them.
+/// A text unit, of the units NVDA's text ranges move and expand by
+/// (`nvda/source/textInfos/__init__.py` 311 to 326, its document being
+/// NVDA's story), as far as M4 uses them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TextUnit {
     /// One character: a grapheme cluster, whatever the provider's own
@@ -427,7 +428,9 @@ pub struct CaretKey {
     pub select: bool,
 }
 
-/// The caret motions of NVDA's editable-text commands.
+/// The caret motions of NVDA's editable-text commands
+/// (`nvda/source/editableText.py` 387 to 413, `EditableText`'s gestures;
+/// `nvda/source/NVDAObjects/behaviors.py` 247 to 253, for Enter).
 /// The key is always passed
 /// to the application, which moves the caret; Core only reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

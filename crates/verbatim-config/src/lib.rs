@@ -64,8 +64,10 @@ pub struct KeyboardConfig {
     /// The active gesture-binding layout.
     pub layout: KeyboardLayout,
     /// NVDA's "Speech interrupt for typed characters", on by default: a
-    /// typed character, or Shift, cuts speech off. Off, typing leaves speech
-    /// alone and Shift no longer pauses it.
+    /// typed character cuts speech off and Shift pauses it. Off, typing
+    /// leaves speech alone and Shift no longer pauses it
+    /// (`nvda/source/keyboardHandler.py` 719 to 738,
+    /// `_get_speechEffectWhenExecuted`).
     pub speech_interrupt_for_characters: bool,
     /// NVDA's "Speech interrupt for Enter key", on by default: Enter cuts
     /// speech off. Off, Enter leaves speech alone.

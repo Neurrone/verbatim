@@ -30,7 +30,10 @@ impl QueueItem {
     /// after this cancel ends cancelled, unspoken, as it would have had it
     /// come first. A key press cancels at once, while what the press
     /// before it caused may still be on its way; NVDA runs a key's cancel
-    /// in order behind the earlier keys' scripts, and this keeps that order
+    /// in order behind the earlier keys' scripts
+    /// (`nvda/source/inputCore.py` 584 to 612, `executeGesture`;
+    /// `nvda/source/scriptHandler.py` 242 to 253, `queueScript`), and this
+    /// keeps that order
     /// without making the cancel wait. The keyboard hook posts it to the
     /// queue's completion port itself.
     /// It is the hook's post number `place` of the key.

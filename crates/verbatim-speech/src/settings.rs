@@ -1,5 +1,7 @@
 //! Data-driven synthesizer settings, mirroring NVDA's driver-setting model
-//! so the settings GUI
+//! (`nvda/source/autoSettingsUtils/driverSetting.py` 15 to 152,
+//! `DriverSetting` and its kinds; `nvda/source/gui/settingsDialogs.py` 1546 to 1576,
+//! `AutoSettingsMixin.updateDriverSettings`) so the settings GUI
 //! generates its controls from descriptors and future synths get controls
 //! for free.
 

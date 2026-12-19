@@ -440,12 +440,15 @@ impl DecisionMachine {
     /// Core dropped the keys it held: no release will come for a key down
     /// before the switch, so the machine forgets every key down, its
     /// modifiers among them, and its unsent keys, as NVDA clears its recorded
-    /// modifiers. The Alt keys `alts_down` gives,
+    /// modifiers (`nvda/source/winAPI/secureDesktop.py` 43 to 45,
+    /// `_handleSecureDesktopChange`). The Alt keys `alts_down` gives,
     /// each a virtual-key code and extended flag, read only then, are the
     /// ones the keyboard's own state has physically down now; they stay
     /// down, their presses having reached the application, since NVDA
     /// judges a held Alt, the task switcher's, from the keyboard's
-    /// physical state. The count and the forgetting are one step, so that
+    /// physical state (`nvda/source/appModules/explorer.py` 39 to 45,
+    /// `MultitaskingViewFrameListItem._get_container`). The count and the
+    /// forgetting are one step, so that
     /// neither is held without the other.
     pub fn desktop(&mut self, switches: u32, alts_down: impl FnOnce() -> Vec<(u16, bool)>) {
         if switches == self.desktop_switches {

@@ -2,9 +2,12 @@
 //! outposts, their logic crate, the focus listener and Core: each limit is
 //! longer than everything inside it, plus a margin, and each nesting is
 //! stated by a compile-time assertion, so a later change cannot break one
-//! silently. A slow application is waited for, as NVDA's watchdog waits
-//! for its core, rather than cut
-//! off.
+//! silently. A slow application is waited for up to these limits rather
+//! than cut off at once. NVDA's watchdog waits up to 10 seconds for one
+//! item of its core's queue, and half a second when the foreground has
+//! moved on, before it cancels the core's calls
+//! (`nvda/source/watchdog.py` 47 to 50, 151 to 203 and 206 to 232,
+//! `_watcher`, `waitForFreezeRecovery`, `_shouldRecoverAfterMinTimeout`).
 
 use std::time::Duration;
 
@@ -25,9 +28,12 @@ const MARGIN: Duration = Duration::from_secs(1);
 /// which have no time limit of their own: the deadline is their only
 /// bound, since a window found hung while one waits on it is told of and
 /// waited for, never abandoned for its hang. A task of several slow
-/// calls can still pass it, as a core cycle of several slow calls passes
-/// NVDA's watchdog; only one
-/// request is promised to end by its own timeout.
+/// calls can still pass it; only one
+/// request is promised to end by its own timeout. NVDA's watchdog, by
+/// contrast, restarts its timer as each item of its core's queue starts,
+/// not at each call (`nvda/source/queueHandler.py` 60 to 68,
+/// `flushQueue`), so one item's slow calls are cancelled once together
+/// they pass its wait.
 pub const HANDLING_DEADLINE: Duration = READER_CALL_LIMIT.saturating_add(MARGIN);
 
 // A task holds one request and the margin.

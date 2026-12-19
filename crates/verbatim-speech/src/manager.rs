@@ -34,14 +34,16 @@
 //! When speech is cut off. Besides
 //! an `Interrupt` utterance, three things end speech early:
 //! [`SpeechControl::cancel`], which a key press calls; speaking while
-//! paused, which cancels first, as a key press would have; and
+//! paused, which cancels first, as a key press would have, as NVDA's
+//! `speak` does (`nvda/source/speech/speech.py` 1159 to 1160); and
 //! [`SpeechControl::drop_utterances`], with which Core drops the speech it
 //! judged stale: one waiting ends on its own, and one handed to the
 //! synthesizer and the mixer stops everything handed on, since audio cannot
 //! be taken out of the middle of the mixer's buffer.
 //! [`SpeechControl::toggle_pause`], which Shift calls,
 //! holds the speech where it is until it is called again or speech is
-//! cancelled.
+//! cancelled, as NVDA's `cancelSpeech` ends a pause
+//! (`nvda/source/speech/speech.py` 217 to 233).
 
 mod control;
 mod observer;
@@ -194,7 +196,11 @@ impl SpeechManager {
     ///
     /// When the initial synthesizer cannot start, the other registered
     /// synthesizers are tried in registration order and the first that
-    /// starts becomes active, as NVDA falls back.
+    /// starts becomes active. NVDA falls back too, but through its fixed
+    /// list, OneCore, eSpeak, then silence
+    /// (`nvda/source/synthDriverHandler.py` 501 to 579, `setSynth` and
+    /// `findAndSetNextSynth`; `docs/parity/speech-audio.md`, "Speech
+    /// settings model").
     ///
     /// # Errors
     ///

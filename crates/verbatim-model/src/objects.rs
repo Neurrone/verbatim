@@ -156,7 +156,9 @@ impl ProviderAnswer {
 }
 
 /// How long a probe's answer stands from the probe's start, in
-/// microseconds: NVDA's half-second cache period. Core's backend
+/// microseconds: NVDA's half-second cache period, timed from the probe's
+/// start (`nvda/source/UIAHandler/__init__.py` 1368 to 1381,
+/// `isUIAWindow`). Core's backend
 /// cache keeps a verdict this long, and a listener's check thread makes
 /// no second probe of a window within it.
 pub const PROBE_LIFE_US: u64 = 500_000;
@@ -174,7 +176,9 @@ pub enum FollowGroup {
     /// The base group: property changes and the caret event, for every
     /// focus but those below, text fields included.
     Base,
-    /// The extended group, adding text changes, for Word's document alone.
+    /// The extended group, adding text changes, for Word's document alone
+    /// (`nvda/source/UIAHandler/__init__.py` 145 to 151 and 697 to 724,
+    /// `addLocalEventHandlerGroupToElement`).
     Extended,
     /// A terminal: the extended group, but a console host's terminal
     /// without its text and caret events, which its console's own events

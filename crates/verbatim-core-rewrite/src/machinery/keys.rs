@@ -431,7 +431,9 @@ fn ready(places: &mut VecDeque<Place>) -> Vec<SentTransition> {
 /// (`commands::unmapped`), or as passing when it is the Verbatim modifier
 /// swallowed alone; then the transition deferred behind a held key, or a
 /// gesture's mask, the unknown key pressed and released, as the hook passes
-/// it on behind the gesture. The hook has carried out the press's effect on speech.
+/// it on behind the gesture, as NVDA sends the unknown key before a
+/// gesture's script (`nvda/source/keyboardHandler.py` 755 to 769,
+/// `executeScript`). The hook has carried out the press's effect on speech.
 pub fn hooked(
     core: &Core,
     hooked: &HookedKey,

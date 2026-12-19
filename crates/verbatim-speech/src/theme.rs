@@ -30,7 +30,8 @@ pub use presenter::ThemePresenter;
 use presenter::words_with;
 
 /// How far the pitch setting is raised for a capital letter spelled out:
-/// NVDA's default capital pitch change, which is not yet configurable here.
+/// NVDA's default capital pitch change (`nvda/source/config/configSpec.py`
+/// 56, `capPitchChange`), which is not yet configurable here.
 pub const CAPITAL_PITCH_OFFSET: i32 = 30;
 
 /// A theme ready to present with: every indication's setting resolved

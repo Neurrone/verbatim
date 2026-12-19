@@ -383,8 +383,11 @@ impl Indication {
     /// lines, and tones for progress bars. Font name, size, color,
     /// background color, the font attributes, strikethrough, and the kind
     /// of underline are off, as NVDA's font and color reporting is by
-    /// default; links are spoken, as NVDA reports them by default; bullets
-    /// are off, since NVDA does not report UIA's bullet style.
+    /// default; links are spoken, as NVDA reports them by default
+    /// (`nvda/source/config/configSpec.py` 243 to 274, `documentFormatting`);
+    /// bullets are off, since NVDA does not report UIA's bullet style
+    /// (`nvda/source/NVDAObjects/UIA/__init__.py` 357 to 451,
+    /// `_getFormatFieldAtRange`, which asks for no bullet style).
     /// A capital is raised in pitch.
     #[must_use]
     pub fn default_setting(self) -> IndicationSetting {

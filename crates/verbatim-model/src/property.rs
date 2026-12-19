@@ -103,11 +103,15 @@ pub enum PropertyId {
     /// Automation focus tell carries for the task switcher's item alone:
     /// no cache holds a parent's property, so the listener's check thread
     /// reads it with one call, as NVDA's File Explorer module reads the
-    /// item's parent when it chooses the item's class.
+    /// item's parent when it chooses the item's class
+    /// (`nvda/source/appModules/explorer.py` 303 to 311,
+    /// `chooseNVDAObjectOverlayClasses`).
     ParentAutomationId,
     /// How many children an expanded tree view item holds, which Core says
     /// as the focus newly expands, as NVDA's `SysTreeView32` item counts
-    /// its children with the control's messages.
+    /// its children with the control's messages
+    /// (`nvda/source/NVDAObjects/IAccessible/sysTreeView32.py` 171 to 187,
+    /// `TreeViewItem._get_childCount`, and 216 to 226, `event_stateChange`).
     ChildCount,
     /// The MSAA ids an object was reached at after NVDA's focus redirect,
     /// with the child id the reader holds it by; read with no call. This

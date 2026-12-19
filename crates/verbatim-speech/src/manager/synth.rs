@@ -207,8 +207,11 @@ fn describe(registry: &SynthRegistry, driver: &dyn SynthDriver) -> Result<Descri
 }
 
 /// Starts `preferred`, or when it cannot start, the first other registered
-/// synthesizer that can, in registration order: NVDA's fallback,
-/// less its silent last resort.
+/// synthesizer that can, in registration order. NVDA's fallback tries its
+/// fixed list, OneCore, eSpeak, then silence, instead
+/// (`nvda/source/synthDriverHandler.py` 501 to 579, `setSynth` and
+/// `findAndSetNextSynth`; `docs/parity/speech-audio.md`, "Speech settings
+/// model").
 fn start_first_available(
     registry: &SynthRegistry,
     preferred: &SynthId,
@@ -264,7 +267,9 @@ fn start_synth(
 /// Applies saved values in the driver's descriptor order, which puts the
 /// voice first. A value the descriptors or the driver refuse, such as a
 /// voice no longer installed, is skipped with a warning and the driver
-/// keeps its own value, so one stale setting never costs speech.
+/// keeps its own value, so one stale setting never costs speech, which
+/// NVDA does for the voice alone (`docs/parity/speech-audio.md`, "Speech
+/// settings model").
 /// Saved values for settings the driver does
 /// not have are ignored.
 fn apply_saved_settings(driver: &mut dyn SynthDriver, saved: &[(SettingId, SettingValue)]) {

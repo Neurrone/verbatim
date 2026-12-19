@@ -318,7 +318,9 @@ pub enum State {
     /// was the focus; a window that exists, read from Windows' own state,
     /// never carries it. Spoken only for a query (Insert+Tab, report
     /// navigator object); an invisible ancestor is not presented as an
-    /// entered container. UI Automation's `IsOffscreen` is [`State::Offscreen`],
+    /// entered container, as in NVDA (`nvda/source/NVDAObjects/__init__.py`
+    /// 910 to 913, `_get_presentationType`, and 1164 to 1170,
+    /// `_get_isPresentableFocusAncestor`). UI Automation's `IsOffscreen` is [`State::Offscreen`],
     /// not this.
     Invisible,
     /// A toggle button in its indeterminate state, spoken "half pressed"

@@ -161,7 +161,9 @@ pub enum SegmentContent {
     /// pre-flattening text.
     Message(Message),
     /// An uppercase character spoken while spelling, or while reading a
-    /// single character: a theme speaks it at a raised pitch, as NVDA does.
+    /// single character: a theme speaks it at a raised pitch, as NVDA does
+    /// (`nvda/source/speech/speech.py` 389 to 434,
+    /// `_getSpellingCharAddCapNotification`).
     SpelledCapital(String),
     /// One character spoken on its own, as caret and review movement by
     /// character and spelling speak it: by its name from the character
@@ -176,7 +178,9 @@ pub enum SegmentContent {
     /// [`Character`](Self::Character) is.
     CharacterDescription(String),
     /// A point in the utterance to report when playback reaches it, which
-    /// say-all moves its position by.
+    /// say-all moves its position by, as NVDA's say-all moves the caret
+    /// when a line's callback is reached (`nvda/source/speech/sayAll.py`
+    /// 330 to 336 and 372 to 376, `_TextReader.nextLine` and `lineReached`).
     /// Says nothing.
     Mark(SpeechMark),
     /// A reader message with values in it, rendered to its localized
@@ -190,8 +194,10 @@ pub enum SegmentContent {
 }
 
 /// A formatting fact at a point in text, named by
-/// [`SegmentContent::Format`]. Formatting is reported as it changes, as NVDA does: "spelling error" where an
-/// error starts and "out of spelling error" where it ends.
+/// [`SegmentContent::Format`]. Formatting is reported as it changes, as
+/// NVDA does: "spelling error" where an error starts and "out of spelling
+/// error" where it ends (`nvda/source/speech/speech.py` 2620 to 3120,
+/// `getFormatFieldSpeech`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextFormat {
     /// A spelling error starts here.

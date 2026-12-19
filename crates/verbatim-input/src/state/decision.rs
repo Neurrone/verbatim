@@ -279,7 +279,9 @@ pub enum Act {
         /// Windows key, or Control and Shift together are down in it, so that
         /// the modifier does not act alone when released: Alt opening the menu
         /// bar, the Windows key Start, or Control+Shift switching the keyboard
-        /// layout.
+        /// layout, as NVDA sends its unknown key
+        /// (`nvda/source/keyboardHandler.py` 446 to 468,
+        /// `canModifiersPerformAction`, and 755 to 769, `executeScript`).
         /// Only the user's gestures get one, while [`KeyInput::may_mask`] is
         /// set, and only modifiers whose press reached the application count,
         /// since a swallowed press has its release swallowed.

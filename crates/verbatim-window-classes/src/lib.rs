@@ -1,7 +1,8 @@
 //! NVDA's window-class rules that Core and the readers both apply: its
 //! normalization of a class name, its tree view test, its verdict on
-//! whether a window is read through UI Automation or MSAA before any probe,
-//! and the classes
+//! whether a window is read through UI Automation or MSAA before any probe
+//! (`nvda/source/UIAHandler/__init__.py` 1206 to 1244,
+//! `_isUIAWindowHelper`), and the classes
 //! whose shows it accepts. Each is written once here, so Core and the
 //! readers cannot judge one window two ways. Strings and pure functions
 //! only, with no Windows bindings, so the replay runs them.
@@ -202,7 +203,8 @@ pub fn normalize(class: &str) -> &str {
 
 /// Whether a window of `class` is a Win32 tree view, whose outline and menu
 /// items are tree view items to NVDA's static map: its class normalized is
-/// `SysTreeView32`. Core's choice of a control's
+/// `SysTreeView32` (`nvda/source/NVDAObjects/IAccessible/__init__.py`
+/// 2866 to 2868, `_staticMap`). Core's choice of a control's
 /// behaviours and the reader's reads of such an item both judge by it.
 #[must_use]
 pub fn is_tree_view(class: &str) -> bool {
