@@ -151,7 +151,7 @@ Limits: Verbatim does not keep content from an extension the user installed, and
 
 ### Processes
 
-- Every host is launched, held and ended by Core's shell, as a reader is ([the protocol's design](../protocol.md), change 1), and speaks `ToHost { Ask, Cancel, HeldView }` and `FromHost { Answer, Effect, Wants }` (change 3), with an unassigned state if it is launched before its extension is known. Its readiness is the answer to its first `Ping`; its end is its exit code (change 6); its liveness is probed by `Ping` as every peer's is (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"). Its life is its child's life, and its generation is the child's. A synthesizer's host is the speech reducer's: Core's shell launches it for the speech reducer, which holds its link (change 11).
+- Every host is launched, held and ended by Core's shell, as a reader is ([`verbatim-core-shell`](../../../crates/verbatim-core-shell/src/lib.rs)), and speaks `ToHost { Ask, Cancel, HeldView }` and `FromHost { Answer, Effect, Wants }`, with an unassigned state if it is launched before its extension is known. Its readiness is the answer to its first `Ping`; its end is its exit code (change 6); its liveness is probed by `Ping` as every peer's is (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"). Its life is its child's life, and its generation is the child's. A synthesizer's host is the speech reducer's: Core's shell launches it for the speech reducer, which holds its link (change 11).
 - The built-in host is started with Verbatim and always runs, since global modules and the first focus need it. An installed extension's host is started when the extension is first needed: an instance due, or a compile at load. It is ended when no instance remains open and no compile is running (Claude, 2026-11-28, from security model X4).
 - Host and lane are the reader shape (`books/dev/src/reference/adr/0007-the-rewrite.md`, "The processes"): the host's reducer holds a `Lane` per open instance. Each lane is a worker whose arena holds the Wasm store, so no store crosses threads.
 - Core runs no module code and links no Wasm runtime; neither do the listener and the outposts. Only the host program and scenario replay link Wasmtime.
@@ -224,7 +224,7 @@ Lifecycle states this adds to Core: the instance record's four variants, the lan
 
 - The host is not a reader of application objects: it holds no COM object, and the ids it holds are the outposts'. So the held-view rule applies between Core and each outpost unchanged, computed from Core's records, the instance records among them.
 - What an instance holds is the host's fact, reported whole in each `Holding` item, and `held` is written only by those reports; Core judges nothing from it but the held view [review M5]. The ids a call's reads return are a fact of that call, kept by the call's owner, a holding call's by its job and any other call's in its lane's `Running { call, returned }`, until the call's `Final`, which follows its `Holding` item, so the report that covers them is taken before they are dropped (Claude, 2026-12-04). A cancelled call's handles go at its `Holding` item, and every handle goes at the instance's end. Reason: `held` written by both the reports and the reads had two writers.
-- The 2026-11-09 design's "generation" of rule tables is Core's own data, which needs no publication: the listener holds no rules ([the typed protocol's design](../typed-protocol.md), section 7.2). The gesture map is published to the hook thread at a version, as today.
+- The 2026-11-09 design's "generation" of rule tables is Core's own data, which needs no publication: the listener holds no rules ([the listener's guide](../../../crates/verbatim-listener-logic-rewrite/src/lib.rs)). The gesture map is published to the hook thread at a version, as today.
 
 ## 7. Loading, the lifecycle and reload
 
@@ -398,7 +398,7 @@ Recommended behaviour per hook (question 5):
 
 ## 12. Reads and text
 
-The interfaces are `extension-api-additions.md`'s sections 1 to 3, summarised here with the decisions they rest on.
+The read interface is below; text and the rest are `extension-api-additions.md`'s sections 2 and 3, summarised here with the decisions they rest on.
 
 ### The context
 
@@ -408,26 +408,305 @@ Every node field is filled only within the instance's scope, by the rule of sect
 
 ### Typed reads in one request
 
+The read interface replaces section 1 of `extension-api-additions.md`, and its kinds are the typed protocol's walk kinds, so a read adds no kind of request. It uses the package's existing `types` interface for `property-id`, `property-value`, `refusal` and `window-path`, and the `text` interface's `anchor`, unchanged; the `text` interface's `text-step` takes `subject: borrow<uia-node>` in place of `borrow<node>`. Handles in a `borrow` appear only in what a guest sends, and owned handles only in what it receives, as the component model requires.
+
 ```wit
+/// The nodes a module holds, one resource per API, so an operation can name
+/// the one kind it takes.
+interface nodes {
+  /// A UI Automation element.
+  resource uia-node;
+  /// An MSAA object that is not IAccessible2.
+  resource plain-msaa-node;
+  /// An MSAA object proven IAccessible2.
+  resource ia2-node;
+  /// A window read as NVDA's plain Window, by calls to Windows alone.
+  resource window-node;
+
+  /// An MSAA node of either kind, owned.
+  variant msaa-node { plain(plain-msaa-node), ia2(ia2-node) }
+  /// Any node, owned, by its API.
+  variant node { uia(uia-node), msaa(msaa-node), window(window-node) }
+}
+
 interface read {
-  variant subject { node(borrow<node>), focus, foreground, window(window-path), earlier(u8), item(earlier-item) }
-  variant op {
-    properties(subject),
-    related(tuple<subject, relation>),
-    ancestors(tuple<subject, u32>),
-    descendants(tuple<subject, walk>),
-    test(tuple<subject, string>),
+  use types.{property-id, property-value, refusal, window-path};
+  use nodes.{uia-node, plain-msaa-node, ia2-node, window-node, msaa-node, node};
+  use text.{anchor};
+
+  /// A paused subtree walk along NVDA's relations; moved into resume.
+  resource paused-tree;
+  /// A paused subtree walk along a UI Automation walker; moved into resume.
+  resource paused-uia-tree;
+  /// A paused find-all; moved into resume.
+  resource paused-find-all;
+
+  /// An earlier step's answer, or one node of its list.
+  record earlier { place: u8, item: option<u32> }
+
+  /// Any node as a subject, or Core's committed focus or foreground.
+  variant subject {
+    uia(borrow<uia-node>),
+    plain-msaa(borrow<plain-msaa-node>),
+    ia2(borrow<ia2-node>),
+    window(borrow<window-node>),
+    focus,
+    foreground,
+    earlier(earlier),
   }
-  record step { op: op, set: list<property-id>, only-if: option<condition> }
+  /// A UI Automation node as a subject, or a window's element by its class path.
+  variant uia-subject { node(borrow<uia-node>), window(window-path), earlier(earlier) }
+  /// An MSAA node of either kind as a subject, or a window's client object.
+  variant msaa-subject { plain(borrow<plain-msaa-node>), ia2(borrow<ia2-node>), window(window-path), earlier(earlier) }
+  /// An IAccessible2 node as a subject.
+  variant ia2-subject { node(borrow<ia2-node>), earlier(earlier) }
+  /// A node a walk stops before or within, compared by NVDA's equality.
+  variant known { uia(borrow<uia-node>), plain-msaa(borrow<plain-msaa-node>), ia2(borrow<ia2-node>), window(borrow<window-node>) }
+
+  /// The five moves with simple forms.
+  enum step-move { parent, next, previous, first-child, last-child }
+  /// A relation NVDA's base object defines, valid in every API.
+  variant relation { move(step-move), container, child(u16), labelled-by, active-child }
+  /// A relation NVDA defines only on an MSAA class.
+  enum msaa-relation { next-skip-windows }
+  /// A UI Automation walker; a condition is TOML text, parsed by Core.
+  variant uia-walker { raw, control, where(string) }
+
+  /// Properties read of a node only when its matcher, TOML text, holds.
+  record reads-when { matcher: string, set: list<property-id> }
+  /// What a walk reads of each node it answers.
+  record node-reads { always: list<property-id>, when: list<reads-when> }
+  /// How a walk ends: before a known node, at a matching node, or after a count.
+  record walk-stop { before: list<known>, at: option<string>, most: option<u8> }
+  /// Forward or back along siblings or flows.
+  enum direction { forward, back }
+  /// Forward with whether the start lies past, or back with whether it lies before.
+  variant order-direction { forward(bool), back(bool) }
+  /// Pause a subtree at a matching node at this depth or deeper.
+  record pause { at: string, from-depth: u8 }
+  /// How deep a subtree goes and where it pauses.
+  record depth-and-pause { depth: option<u8>, pause: option<pause> }
+  /// Depth-first or breadth-first.
+  enum walk-order { depth, breadth }
+  /// The edge of a text range a child is sought at.
+  enum text-edge { start, end }
+  /// A position in a text, as the text interface's points are.
+  variant text-point { caret, start, end, held(tuple<borrow<anchor>, u32>) }
+
+  /// Along NVDA's relations, each node in its window's API.
+  record raw-from { start: subject }
+  /// Along NVDA's simple view, Core's presentation rules applied.
+  record simple-from { start: subject }
+  /// Along a UI Automation walker, from a UI Automation node only.
+  record uia-from { start: uia-subject, walker: uia-walker }
+  /// The tree a walk follows.
+  variant along { raw(raw-from), simple(simple-from), uia(uia-from) }
+
+  /// Properties of one node.
+  record read-node { subject: subject, set: list<property-id> }
+  /// Whether one node matches a matcher, TOML text.
+  record test { subject: subject, matcher: string }
+  /// A chain of up to ten relations along NVDA's relations.
+  record path-raw { start: subject, path: list<relation>, reads: node-reads }
+  /// A chain of up to ten simple moves.
+  record path-simple { start: subject, path: list<step-move>, reads: node-reads }
+  /// A fixed chain from a node.
+  variant path-from { raw(path-raw), simple(path-simple) }
+  /// One MSAA-only relation from an MSAA node.
+  record msaa-related { start: msaa-subject, relation: msaa-relation, reads: node-reads }
+  /// UI Automation's controller-for targets.
+  record uia-controller-for { start: uia-subject, reads: node-reads }
+  /// IAccessible2's first controller-for target.
+  record ia2-controller-for { start: ia2-subject, reads: node-reads }
+  /// IAccessible2's first error-message target.
+  record ia2-error-message { start: ia2-subject, reads: node-reads }
+  /// IAccessible2's details targets.
+  record ia2-details { start: ia2-subject, reads: node-reads }
+  /// Parent or container, along NVDA's relations only.
+  enum up-by { parent, container }
+  /// Ancestors along NVDA's relations.
+  record ancestors-raw { start: subject, up: up-by, include-start: bool, stop: walk-stop, reads: node-reads }
+  /// Ancestors along the simple view.
+  record ancestors-simple { start: subject, include-start: bool, stop: walk-stop, reads: node-reads }
+  /// Ancestors along a walker.
+  record ancestors-uia { start: uia-from, include-start: bool, stop: walk-stop, reads: node-reads }
+  /// A loop over parent or container, one way per tree.
+  variant ancestors { raw(ancestors-raw), simple(ancestors-simple), uia(ancestors-uia) }
+  /// A loop over next or previous siblings.
+  record siblings { along: along, direction: direction, stop: walk-stop, reads: node-reads }
+  /// A loop over first children.
+  record first-children { along: along, stop: walk-stop, reads: node-reads }
+  /// NVDA's flattened document order.
+  record document-order { along: along, way: order-direction, within: option<known>, stop: walk-stop, reads: node-reads }
+  /// A loop over IAccessible2's flows-to or flows-from.
+  record flow { start: ia2-subject, direction: direction, stop: walk-stop, reads: node-reads }
+  /// A subtree, entering nodes that match `enter`, TOML text.
+  record subtree { along: along, enter: string, levels: depth-and-pause, order: walk-order, reads: node-reads, budget: u16 }
+  /// UI Automation's FindFirst over descendants.
+  record uia-find-first { start: uia-subject, condition: string, reads: node-reads }
+  /// UI Automation's FindAll over descendants, paused past its budget.
+  record uia-find-all { start: uia-subject, condition: string, reads: node-reads, budget: u16 }
+  /// A find over descendants.
+  variant uia-find { first(uia-find-first), all(uia-find-all) }
+  /// UI Automation's NormalizeElement.
+  record uia-normalize { start: uia-subject, walker: uia-walker, reads: node-reads }
+  /// The child of a text range at a position, NVDA's narrowing loop.
+  record child-at { subject: uia-subject, at: text-point, edge: text-edge, root: known, reads: node-reads }
+  /// Resume a paused subtree along NVDA's relations.
+  record resume-tree { paused: paused-tree, budget: u16 }
+  /// Resume a paused subtree along a walker.
+  record resume-uia-tree { paused: paused-uia-tree, budget: u16 }
+  /// Resume a paused find-all.
+  record resume-find-all { paused: paused-find-all, budget: u16 }
+  /// Resume a paused walk, which the call consumes.
+  variant resume { tree(resume-tree), uia-tree(resume-uia-tree), find-all(resume-find-all) }
+
+  /// One operation of a read.
+  variant op {
+    read-node(read-node),
+    test(test),
+    path-from(path-from),
+    msaa-related(msaa-related),
+    uia-controller-for(uia-controller-for),
+    ia2-controller-for(ia2-controller-for),
+    ia2-error-message(ia2-error-message),
+    ia2-details(ia2-details),
+    ancestors(ancestors),
+    siblings(siblings),
+    first-children(first-children),
+    document-order(document-order),
+    flow(flow),
+    subtree(subtree),
+    uia-find(uia-find),
+    uia-normalize(uia-normalize),
+    child-at(child-at),
+    resume(resume),
+  }
+
+  /// Run the step only when an earlier step matched or found something.
+  enum check { matched, found }
+  /// The condition on an earlier step, negated or not.
+  record condition { on: u8, check: check, negated: bool }
+  /// One step of a read.
+  record step { op: op, only-if: option<condition> }
+
+  /// A property's answer, in the order the set asked for.
   variant answered { value(property-value), absent, not-asked }
+  /// One node with its read values; its window is a property of the node.
+  record node-answer { node: node, values: list<answered> }
+  /// One UI Automation node with its read values.
+  record uia-node-answer { node: uia-node, values: list<answered> }
+  /// One MSAA node with its read values.
+  record msaa-node-answer { node: msaa-node, values: list<answered> }
+  /// A test's answer and the node it tested.
+  record tested { matched: bool, node: node-answer }
+  /// A path's end, or the place in the path where it missed.
+  variant path-answer { node(node-answer), missed(u8) }
+  /// How a walk that cannot cross windows ended; before names a place in the stop's list.
+  variant walk-end { before(u32), matched, most, exhausted, failed }
+  /// How a walk along NVDA's relations ended.
+  variant crossing-walk-end {
+    before(u32), matched, most, exhausted, process-boundary, parent-failed, plain-from, msaa,
+  }
+  /// A walk along NVDA's relations or the simple view.
+  record crossing-walk-answer { nodes: list<node-answer>, end: crossing-walk-end }
+  /// A walk along a UI Automation walker.
+  record uia-walk-answer { nodes: list<uia-node-answer>, end: walk-end }
+  /// A flow of IAccessible2 nodes.
+  record msaa-walk-answer { nodes: list<msaa-node-answer>, end: walk-end }
+  /// Why a walk paused.
+  enum pause-why { matched, budget }
+  /// A subtree node and its parent's place, earlier in the list.
+  record tree-node { node: node-answer, parent: option<u32> }
+  /// A UI Automation subtree node and its parent's place.
+  record uia-tree-node { node: uia-node-answer, parent: option<u32> }
+  /// A paused subtree along NVDA's relations.
+  record tree-paused { why: pause-why, walk: paused-tree }
+  /// A paused subtree along a walker.
+  record uia-tree-paused { why: pause-why, walk: paused-uia-tree }
+  /// How a subtree along NVDA's relations ended.
+  variant tree-end { done, paused(tree-paused) }
+  /// How a subtree along a walker ended.
+  variant uia-tree-end { done, paused(uia-tree-paused) }
+  /// A subtree along NVDA's relations or the simple view.
+  record tree-answer { nodes: list<tree-node>, end: tree-end }
+  /// A subtree along a walker.
+  record uia-tree-answer { nodes: list<uia-tree-node>, end: uia-tree-end }
+  /// A find-all's nodes, and its pause if it reached its budget.
+  record find-all-answer { nodes: list<uia-node-answer>, paused: option<paused-find-all> }
+  /// The child at a text position, and whether it lies past or before it.
+  record child-at-answer { child: uia-node-answer, past: bool }
+
+  /// What a step answered, by the operation's answer type.
+  variant answer {
+    /// read-node.
+    node(node-answer),
+    /// test.
+    tested(tested),
+    /// path-from.
+    path(path-answer),
+    /// msaa-related.
+    any-node(option<node-answer>),
+    /// uia-controller-for.
+    uia-nodes(list<uia-node-answer>),
+    /// ia2-controller-for and ia2-error-message.
+    msaa-node(option<msaa-node-answer>),
+    /// ia2-details.
+    msaa-nodes(list<msaa-node-answer>),
+    /// ancestors, siblings, first-children and document-order along NVDA's relations or the simple view.
+    crossing-walk(crossing-walk-answer),
+    /// the same along a walker.
+    uia-walk(uia-walk-answer),
+    /// flow.
+    msaa-walk(msaa-walk-answer),
+    /// subtree and resume along NVDA's relations or the simple view.
+    tree(tree-answer),
+    /// subtree and resume along a walker.
+    uia-tree(uia-tree-answer),
+    /// uia-find all and its resume.
+    find-all(find-all-answer),
+    /// uia-find first and uia-normalize.
+    uia-node(option<uia-node-answer>),
+    /// child-at.
+    child-at(option<child-at-answer>),
+  }
+  /// One step's outcome.
+  variant outcome { done(answer), skipped, not-there, failed, refused(refusal) }
+
+  /// Why a read was not run.
+  variant read-error {
+    /// More than sixteen steps, or a value the boundary refuses, with why.
+    bad-request(string),
+    /// A subject beyond the module's applications.
+    outside,
+    /// The call this read belongs to was cancelled.
+    cancelled,
+  }
+
+  /// Every step, sent and answered together.
   read: func(steps: list<step>) -> result<list<outcome>, read-error>;
 }
 ```
 
-- One `read` is one `Wants` and one `Resume`, whatever its steps, up to sixteen. Each maps to the shared step list (`Read`, `Related`, `Ancestors`, `Descendants`, `Test`, with `Condition` for "only if"), so it adds no kind of request.
-- The SDK's `#[derive(Properties)]` makes a struct one property set for one element step; the answer is parsed into it at the boundary. A required field answered `absent` is an error, an optional one `None`. `not-asked`, which appears only in context snapshots, makes the SDK read that property live, so a guest never takes "not asked" for "absent".
-- Matchers travel as TOML text and are parsed by Core at the boundary; the SDK's `matcher!` macro parses them at compile time.
-- `focus` and `foreground` as subjects are Core's committed focus and foreground, read in turn where the `Wants` is judged.
+What the WIT holds as the Rust does: a UI Automation-only operation takes a `uia-subject`, an IAccessible2-only one an `ia2-subject`, an MSAA-only relation an `msaa-subject`; a walker exists only in `uia-from`, a container only in `ancestors-raw`, the simple view's moves only in `path-simple`; a budget only on a find-all; each direction its own flag; a paused walk is a resource moved into `resume`, so it cannot be resumed twice, and each kind of pause has its own resource.
+
+Where WIT cannot say what Rust does, and what Core's boundary parse refuses instead, as `bad-request` with the reason, before anything is sent:
+
+| Rust guarantee | Why WIT cannot hold it | The parse |
+| --- | --- | --- |
+| A path of at most 10 (`RawPath`, `SimplePath`) | a list has no bound | a longer list |
+| `Budget`, `Steps`, `Depth` non-zero and bounded | no non-zero or bounded integers | 0, a budget over 4,096, a count over 100 |
+| `DepthAndPause` with the pause no deeper than the depth | no relation between fields | a pause from a depth past the walk's depth |
+| An earlier step's answer of the reference type the slot takes (`StepPlace<R>`) | `earlier` is a number | a step naming a later step, or one whose answer holds another API's nodes |
+| `ReadSet<R>`, properties per API | per-API property enums would write the property table three times | a property no node of the slot's API reads |
+| `Matcher`, `UiaCondition` as typed trees | no recursive types | TOML text that does not parse, or a value of another kind than its property's |
+| An answer case matching its operation | a function has one result type | none needed: the host writes the answers, and the SDK's typed handle per step parses its own case |
+| `walk-end::before` and a tree node's `parent` naming real places | a number | none needed: the host writes them, from answers Core has already parsed |
+| An anchor of the subject's own text | two handles cannot be compared by type | none: the reader answers `not-there`, as for every text step |
+
+Names match the Rust field for field: a walk's starting node is `start` on both sides, since WIT reserves `from`; the remaining differences are forced, `read-node` for `Read` because the interface's function is `read`, and `step` for `BatchStep`. Today's text fields `MoveBySentence.from` and `Moved.from` and the window `ParentFailed.from` name no walk's start and are not in this interface.
+
+The SDK keeps one typed builder per operation, so a Rust guest gets the Rust types back: `request.ancestors_uia(subject, walker)` returns a handle whose answer is a list of UI Automation nodes.
 
 ### Text
 

@@ -225,7 +225,7 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 
 ## The listener
 
-- The listener is always listening and has one state: it registers its desktop handlers at its start and tells a fixed list of the kinds Core reads; Core's shell, not the listener, watches each program's exit ([the protocol's design](../design/protocol.md), change 4).
+- The listener is always listening and has one state: it registers its desktop handlers at its start and tells a fixed list of the kinds Core reads; Core's shell, not the listener, watches each program's exit ([the listener's guide](../../crates/verbatim-listener-logic-rewrite/src/lib.rs)).
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; the console thread map; identity.
 
@@ -268,13 +268,13 @@ enum Synth { Starting { trying: DriverId, left: Vec<DriverId> }, Running { drive
 enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
 ```
 
-- It posts Core's reducer `SpeechProgress`, `Mark { utterance, mark }` and `Ended { utterance }`; Core's shell posts it `Say`, `Profiles`, `StopAllSpeech` and `DropStaleSpeech` ([the protocol's design](../design/protocol.md), change 11). Every utterance Core sent gets exactly one `Ended`, spoken or dropped by `StopAllSpeech`, by `DropStaleSpeech`, or because its `latest_key` is older than the newest key; an ending removes the utterance here, and ended utterances are not kept.
+- It posts Core's reducer `SpeechProgress`, `Mark { utterance, mark }` and `Ended { utterance }`; Core's shell posts it `Say`, `Profiles`, `StopAllSpeech` and `DropStaleSpeech` ([the speech reducer's design](../design/speech-reducer.md), "The speech boundary in Core's process"). Every utterance Core sent gets exactly one `Ended`, spoken or dropped by `StopAllSpeech`, by `DropStaleSpeech`, or because its `latest_key` is older than the newest key; an ending removes the utterance here, and ended utterances are not kept.
 - Speech settings, two versions named apart: `wanted: BTreeMap<ProfileName, Values>`, what the user set per profile, and the running driver's applied values, each `enum Applied<T> { Accepted(T), Refused { wanted: T, kept: T }, Unsupported }`. The settings ring's position is `enum Ring { At(SettingId) }`, never "none".
 - The last reported language: `LastReported<Lang>`.
 
 ## Core's children
 
-Core's shell launches, holds and ends every child; their records are the reducer's ([the protocol's design](../design/protocol.md), changes 1 and 2):
+Core's shell launches, holds and ends every child; their records are the reducer's ([`verbatim-core-shell`](../../crates/verbatim-core-shell/src/lib.rs)):
 
 - `children: BTreeMap<Address, Child>`, `Address { Listener, Outpost(ProcessRun) }`, and `pool: BTreeMap<PeerGeneration, Child>` for the unassigned outposts, so one address has at most one child by construction.
 - `Child { generation: PeerGeneration, state: ChildState }`, `ChildState { Starting { requests, deadline, launch }, Up { link, child, facts }, Ending { deadline } }`, with `launch: Opening | Pending(ChildFacts) | Launched { child, probe, facts }`.

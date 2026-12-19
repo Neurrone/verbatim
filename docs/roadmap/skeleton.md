@@ -11,7 +11,7 @@ The rewrite's foundation: the processes and their transport, Core's queue and re
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../../books/dev/src/explanation/design/e2e.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../../books/dev/src/explanation/design/e2e.md), [the protocol](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson:
 
@@ -46,7 +46,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
 - [x] Reader reducers and workers holding no state on threads, generic over `Platform`. Built: e3eb455fa.
 - [x] The listener walks a kept element's ancestors by plain calls. Built: 13642c7f6.
 - [x] A followed element's events judged by NVDA's window (`docs/parity/backends.md`). Built: 7564454eb.
-- [ ] The protocol as [its design](../design/protocol.md) has it.
+- [ ] The protocol as [its design](../design/speech-reducer.md) has it.
  - [x] Changes 1 to 4, 5 but its hook view part, 6 to 10, 12, 13, 15, 17 and 19. Built: listed in 4a33ceb56.
  - [x] Change 18, the guardian ending a dead Core's generation first. Built: 10a0a53b3.
  - [x] Change 20, `Worked`, `Spent` and each entry's `Cause`. Built: eb9aab1b7.
@@ -56,7 +56,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
 - [x] The start and exit sounds from the new shell. Built with the shell.
 - [x] The tests' rework: reader rules as pure functions, reducers tested by their messages, rigs failing on anything unchecked. Built: 414836f9d and d36d5c0a0.
 - [x] The control plane in the new Core, protocol version 6, with `DumpTree` (`Owner::Control`). Built: 82b9b6464 and fd40307dd.
-- [ ] The walk kinds in place of `Related`, `Ancestors` and `Descendants`, built in [the typed protocol](../design/typed-protocol.md)'s three parts (its section 12).
+- [ ] The walk kinds in place of `Related`, `Ancestors` and `Descendants`, built in [the typed protocol](../design/typed-protocol.md)'s three parts.
  - [x] Part 1, within the protocol split below.
  - [x] Part 2: typed references, subjects, read sets and tells; program exits watched by Core's shell; the old reader rules carried with tests.
  - [x] Part 3: the walk kinds' first build: paths, ancestors, subtrees and the elements a UI Automation element controls, a subtree resumable at its cap, with the dialog's text (site 4). The kinds and sites it leaves are built by the roadmap items the design names (section 6).
@@ -64,7 +64,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
 - [x] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
  - [x] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test. Built (Claude, 2026-12-18).
  - [x] The focus report's ancestors without their values, read through `DumpTree` instead, and its `line` key renamed `ancestry`. Built (Claude, 2026-12-18).
- - [x] A reference only Core holds, parsed once from the wire's form ([the typed protocol](../design/typed-protocol.md), section 3.1). Built (Claude, 2026-12-16).
+ - [x] A reference only Core holds, parsed once from the wire's form ([`peer/reference.rs`](../../crates/verbatim-protocol/src/peer/reference.rs)). Built (Claude, 2026-12-16).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The layout's first moves: `verbatim-windows-calls`, Core's features as NVDA's objects, one tree-view rule, WinEvent table and `OBJID` module. Built (Claude, 2026-12-12).
 - [x] The model reduced to names only, with `verbatim-window-classes`. Built: f96037bf6.

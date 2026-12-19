@@ -152,9 +152,6 @@ captures and troubleshooting.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
-  - [protocol.md](design/protocol.md) — the skeleton phase: the messages between
-    Core and the listener and outposts with no supervisor process, each child's
-    states, programs named by their run, and how a child starts and ends.
   - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
     writes `settings.toml`, reviewed once, its saver thread approved.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
@@ -165,10 +162,9 @@ captures and troubleshooting.
     reducer's handing on, stopping, resumption and endings, feeding the
     audio thread without waiting, synthesizer hosts, one path to change a
     speech setting, and what the audio side tells it.
-  - [typed-protocol.md](design/typed-protocol.md) — the skeleton phase: the
-    walk kinds, node
-    references and tells typed by API and source, the listener's `WinEvent`
-    handling ported from NVDA, and one type per concept across the rewrite.
+  - [typed-protocol.md](design/typed-protocol.md) — the walk kinds still
+    to build, and NVDA's 39 object-tree traversals that roadmap items cite
+    by site number.
   - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for the
     product phase's terminal reader rebuilt on NVDA's loop, with Dickson's
     rulings on which terminal features it keeps.

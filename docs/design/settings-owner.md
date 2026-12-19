@@ -7,7 +7,7 @@ Split by phase: the skeleton builds the saver and Core as the one owner saving t
 Terms used here:
 
 - Saver: the one thread in Core's process that writes `settings.toml`, `verbatim-settings-saver`, moved from legacy:old/verbatim-app/src/saver.rs into `verbatim-core-shell`.
-- Applier: a part of Core's process that puts a setting to use and can refuse it: the speech reducer (a thread with its own posted inbox, `docs/design/protocol.md` change 11), the keyboard hook's thread, and the theme's load on a worker of Core's shell.
+- Applier: a part of Core's process that puts a setting to use and can refuse it: the speech reducer (a thread with its own posted inbox, `docs/design/speech-reducer.md`, "The speech boundary in Core's process"), the keyboard hook's thread, and the theme's load on a worker of Core's shell.
 - Layer: the base (the file's top-level values) or one profile, as Core's profile stack holds them.
 - In effect and persisted: two facts named apart. A setting in effect is Core's value, judged only by Core. A setting persisted is the value the saver last took for the file, judged by nothing: it is only written.
 
@@ -15,7 +15,7 @@ Rules applied:
 
 - Core owns every setting, the speech, theme and keyboard settings included, because Core decides which profiles are active and its process holds the saver. When a setting an applier puts to use changes, on a user's change or a profile switch, Core asks the applier to apply it, and only once it has does Core take it as in effect and save it. Reason: one owner per setting, and a value that could not be applied is never saved. Rare overlaps (a synthesizer replaced while a request is out, the profile changing again before an answer) get no machinery: they are logged and can cost at most a stale value until the next change.
 - The guardian (`books/dev/src/reference/adr/0010-the-guardian.md`) relies on two things of this design only: loading and applying the file never panics, and the saver is a thread of Core's process whose panic restarts Core. Its sentence that "the built Core writes no settings ... so nothing is lost" (line 42) becomes false once the saver writes, and the build changes it to the loss sequence 6 accepts. Section 6 gives Core's 1-second step limit and the 15-second exiting limit; line 174 what Core does before `started`.
-- The protocol (`docs/design/protocol.md`, change 11): Core's shell posts the speech reducer `Say`, `ApplySpeech`, `StopAllSpeech` and `DropStaleSpeech`; the speech reducer posts Core `SpeechProgress` and `SpeechApplied`. The speech reducer's design (`docs/design/speech-reducer.md`, section 7) still gives it the saved speech values (`wanted`), a `Commit` and the speech section's writer, which this design gives to Core.
+- The speech boundary (`docs/design/speech-reducer.md`, "The speech boundary in Core's process"): Core's shell posts the speech reducer `Say`, `ApplySpeech`, `StopAllSpeech` and `DropStaleSpeech`; the speech reducer posts Core `SpeechProgress` and `SpeechApplied`. The speech reducer's design (`docs/design/speech-reducer.md`, section 7) still gives it the saved speech values (`wanted`), a `Commit` and the speech section's writer, which this design gives to Core.
 - The state plan (`docs/porting/state.md` 103 to 104, 274) and the configurability phase (`docs/roadmap/profiles.md`: the format for profiles is decided when that phase starts); the file is a public contract (CLAUDE.md, "Who decides", 1).
 
 ## Decision

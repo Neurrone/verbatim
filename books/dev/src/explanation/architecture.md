@@ -86,7 +86,7 @@ one reducer, whose calls are its effects
    launches, holds and ends every child, keeps two unassigned outposts
    ready (ADR 0001, "Spare outposts"), and judges each child's liveness
    and its replacement
-   ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md)).
+   ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/lib.rs)).
    The speech reducer runs on its own thread in Core's process, with no shared
    locks, and owns the speech settings and the one current utterance, with its own audio thread for the mixer (D17).
    Today Core is the reducer thread of `verbatim.exe`, with the speech
@@ -202,7 +202,10 @@ decision without a name beside its date is listed for Dickson to credit.
 - **D4, the GUI is wxWidgets through a C++ layer.** The C++ layer,
   compiled by the GUI crate's build script through cxx, is widget glue
   only; Rust keeps `main` and all logic and resolves every string. The GUI
-  stays in Core's process. Why: wxWidgets
+  stays in Core's process, and its interface to every other reducer is
+  posted messages of plain serializable types, with no shared view of
+  another reducer's state and no synchronous call into one; a dialog
+  shows the values read as it opens. Why: wxWidgets
   accessibility is proven in NVDA's own GUI, C++ reaches all of it, and the
   build stays one cargo command. Decided 2026-10-06.
 - **D5, the audio device seam.** The mixer (D17) writes to the
