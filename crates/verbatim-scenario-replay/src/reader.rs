@@ -28,7 +28,6 @@ use verbatim_recording::line::{Delivered, Kind, Unwritten};
 use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, Replayed, WinEventSink};
 
-use crate::core::without_trace_ids;
 use crate::world::{Turns, World};
 
 /// A reader of either kind.
@@ -265,7 +264,7 @@ where
             ));
             return;
         };
-        if without_trace_ids(asked.clone()) != without_trace_ids(recorded.clone()) {
+        if asked != recorded {
             self.world.borrow().departure(format_args!(
                 "the registration thread was asked otherwise: replayed {asked}, recorded {recorded}"
             ));
@@ -325,7 +324,7 @@ where
         let ended = self.world.borrow_mut().now();
         match serde_json::from_str::<serde_json::Value>(&content) {
             Ok(replayed) => {
-                if without_trace_ids(replayed.clone()) != without_trace_ids(recorded.clone()) {
+                if replayed != recorded {
                     self.world.borrow().departure(format_args!(
                         "worker {number}'s job differs: replayed {replayed}, recorded {recorded}"
                     ));
@@ -385,7 +384,7 @@ where
         let matched = self
             .world
             .borrow_mut()
-            .match_send(thread, &without_trace_ids(content.clone()));
+            .match_send(thread, &content);
         match matched {
             Some(place) => {
                 self.given.insert(place, item);

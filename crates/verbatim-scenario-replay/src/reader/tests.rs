@@ -7,17 +7,18 @@ use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_model::Pid;
-use verbatim_protocol::peer::fixtures::TRACE;
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::{Pid, TraceId, WindowHandle};
+use verbatim_protocol::peer::fixtures::{self, TRACE};
 use verbatim_protocol::peer::{
-    FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
+    FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, WinEvent, WinEventTell,
 };
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::EventTraces;
+use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::shell::{self, Left, Stopped};
+use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Stopped};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{IoFailure, Kind, Unwritten};
 use verbatim_recording::memory::Memory;
@@ -212,4 +213,58 @@ fn a_failed_write_the_replay_never_made_is_a_miss() {
             && misses[0].contains("BrokenPipe"),
         "{misses:?}"
     );
+}
+
+/// The listener's hand-off of a focus `WinEvent`, its event the
+/// listener's trace `number`.
+fn heard_focus(number: u64) -> Item<Element, FromListener> {
+    let ids = MsaaIds {
+        window: WindowHandle::try_from(0x10_u64).unwrap(),
+        object: 0,
+        child: 0,
+    };
+    Item::Delivered(Listened::WinEvent(WinEventTell {
+        trace: TraceId::new(TRACE.origin(), NonZeroU64::new(number).unwrap()),
+        ..fixtures::win(WinEvent::Focus, ids)
+    }))
+}
+
+/// A hand-off is held against its recorded one whole, its trace id among
+/// it: an event the replay numbers as the live reader did matches, and
+/// one numbered otherwise, as after an event skipped or handled twice, is
+/// a departure.
+#[test]
+fn a_hand_off_matches_only_with_its_recorded_trace_id() {
+    for (replayed, departs) in [(2, false), (1, true)] {
+        let Logged {
+            world,
+            judge,
+            thread,
+            lines,
+        } = world_of(|memory| {
+            let _ = memory.recorder.send(heard_focus(2));
+        });
+        let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+        let (mut reader, _) = Reader::start(
+            &Start::Listener {
+                ignored: Vec::new(),
+            },
+            (generation, TRACE.origin()),
+            &world,
+            (thread, lines[0]),
+        )
+        .unwrap();
+        let Reader::Listener(reading, _) = &mut reader else {
+            unreachable!("a listener");
+        };
+        reading.hand(thread, heard_focus(replayed));
+        let judge = judge.borrow();
+        assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+        assert_eq!(
+            !judge.departures.is_empty(),
+            departs,
+            "replayed trace {replayed}: {:?}",
+            judge.departures
+        );
+    }
 }

@@ -779,7 +779,7 @@ impl Shell for Replaying {
                 let _ = unsaid.said(Time(now));
                 let content = serde_json::json!([utterance.id().0, speech.segments(), key.get()]);
                 self.spoken
-                    .push(Spoken::Say(utterance.id().0, without_trace_ids(content)));
+                    .push(Spoken::Say(utterance.id().0, content));
             }
             Effect::StopAllSpeech => self.spoken.push(Spoken::StopAll),
             Effect::DropStaleSpeech(utterances) => self.spoken.push(Spoken::DropStale(
@@ -831,28 +831,6 @@ impl Shell for Replaying {
             // Stepped as `Time`, before it is taken.
             Woke::Due => Vec::new(),
         })
-    }
-}
-
-/// `value` with every trace id taken out: a callback live that dropped its
-/// event took a number, which the replay never sees, so an id is not an
-/// output compared.
-#[must_use]
-pub fn without_trace_ids(value: serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Object(map) => serde_json::Value::Object(
-            map.into_iter()
-                .filter(|(key, _)| key != "trace" && key != "trace_id")
-                .map(|(key, value)| (key, without_trace_ids(value)))
-                .collect(),
-        ),
-        serde_json::Value::Array(items) => {
-            serde_json::Value::Array(items.into_iter().map(without_trace_ids).collect())
-        }
-        other @ (serde_json::Value::Null
-        | serde_json::Value::Bool(_)
-        | serde_json::Value::Number(_)
-        | serde_json::Value::String(_)) => other,
     }
 }
 
