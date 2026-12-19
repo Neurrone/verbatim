@@ -1,7 +1,8 @@
 //! `step ReadText` by window messages: the edit source's line, word and
 //! character on real edit controls, by NVDA's line rule over
-//! `EM_LINEFROMCHAR`, `EM_LINEINDEX` and `EM_LINELENGTH`, and Uniscribe's
-//! breaks over the line.
+//! `EM_LINEFROMCHAR`, `EM_LINEINDEX` and `EM_LINELENGTH`, a word by
+//! `verbatim-text`'s segmentation and a character by Uniscribe's breaks over
+//! the line.
 
 use verbatim_model::{TextDetails, TextUnit};
 use verbatim_protocol::peer::TextNodeRef;

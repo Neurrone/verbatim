@@ -47,14 +47,14 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] Class `Scintilla`: a Scintilla editor, read through its window messages. `nvda/source/NVDAObjects/window/scintilla.py:324`.
 - [ ] `EditableText.caret_newLine`: Enter in a text field: speaks the new line once the caret moves. `nvda/source/editableText.py:208`, `nvda/source/NVDAObjects/behaviors.py:252`, `nvda/source/NVDAObjects/behaviors.py:253`. Legacy: "Enter in a text field".
 - [ ] `EditableText.caret_moveByCharacter`: Left, Right, Home and End: moves the caret and speaks the character. `nvda/source/editableText.py:272`. Legacy: "Caret keys".
-- [ ] `EditableText.caret_moveByWord`: Control+Left and Control+Right: moves the caret and speaks the word. `nvda/source/editableText.py:275`. Legacy: "Caret keys".
+- [ ] `EditableText.caret_moveByWord`: Control+Left and Control+Right: moves the caret and speaks the word. `nvda/source/editableText.py:275`. Legacy: "Caret keys". Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
 - [ ] `EditableText.caret_moveByParagraph`: moves the caret by paragraph and speaks it. `nvda/source/editableText.py:278`. Legacy: "Caret keys".
 - [ ] `EditableText.caret_previousSentence`: Alt+Up: moves to the previous sentence and speaks it. `nvda/source/editableText.py:283`. Legacy: "Moving by sentence".
 - [ ] `EditableText.caret_nextSentence`: Alt+Down: moves to the next sentence and speaks it. `nvda/source/editableText.py:288`. Legacy: "Moving by sentence".
 - [ ] `EditableText.caret_backspaceCharacter`: Backspace: speaks the character erased. `nvda/source/editableText.py:323`. Legacy: "Backspace and Delete".
-- [ ] `EditableText.caret_backspaceWord`: Control+Backspace: speaks the word erased. `nvda/source/editableText.py:326`. Legacy: "Backspace and Delete".
+- [ ] `EditableText.caret_backspaceWord`: Control+Backspace: speaks the word erased. `nvda/source/editableText.py:326`. Legacy: "Backspace and Delete". Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
 - [ ] `EditableText.caret_deleteCharacter`: Delete: speaks the character now at the caret. `nvda/source/editableText.py:344`. Legacy: "Backspace and Delete".
-- [ ] `EditableText.caret_deleteWord`: Control+Delete: speaks the word now at the caret. `nvda/source/editableText.py:347`. Legacy: "Backspace and Delete".
+- [ ] `EditableText.caret_deleteWord`: Control+Delete: speaks the word now at the caret. `nvda/source/editableText.py:347`. Legacy: "Backspace and Delete". Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
 - [ ] `EditableText.caret_previousParagraph`: Control+Up: moves to the previous paragraph and speaks it. `nvda/source/editableText.py:377`. Legacy: "Caret keys".
 - [ ] `EditableText.caret_nextParagraph`: Control+Down: moves to the next paragraph and speaks it. `nvda/source/editableText.py:382`. Legacy: "Caret keys".
 - [ ] `EditableTextWithoutAutoSelectDetection.caret_changeSelection`: Shift with a movement key: speaks what was selected and unselected. Local layouts generated. `nvda/source/editableText.py:480`, `nvda/source/editableText.py:514`. Legacy: "Selecting with Shift".
@@ -72,7 +72,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] `EditableTextWithAutoSelectDetection.event_textRemove`: text removed. `nvda/source/NVDAObjects/behaviors.py:357`.
 - [ ] `Edit.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/window/edit.py:1068`. Legacy: "Caret keys".
 - [ ] `Edit.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/window/edit.py:1083`. Legacy: "Value changes and sliders".
-- [ ] Setting `documentNavigation.wordSegmentationStandard`, `featureFlag(optionsEnum="WordNavigationUnitFlag", behaviorOfDefault="Auto")`. `nvda/source/config/configSpec.py:291`. port: the settings package (M4.3's): word segmentation standard. Generated.
+- [ ] Setting `documentNavigation.wordSegmentationStandard`, `featureFlag(optionsEnum="WordNavigationUnitFlag", behaviorOfDefault="Auto")`. `nvda/source/config/configSpec.py:291`. port: the settings package (M4.3's): word segmentation standard. Generated. Under Dickson's ruling ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules") Verbatim's own words always follow `verbatim-text`'s ICU rules, jieba for Chinese, so NVDA's Uniscribe choice has no counterpart; whether the setting is kept to force the Chinese or the Unicode rules waits for Dickson.
 
 ### Verbatim's work
 
@@ -92,7 +92,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] The spelling check after a word ends, NVDA's 50 ms (`nvda/source/NVDAObjects/behaviors.py:260`), a request a record owns, reading later than NVDA's.
 - [ ] Alt+Up and Alt+Down speaking the line when the application moves the caret, settled by a capture.
 - [ ] Control+Delete over a selection and Control+V in the Windows Forms text box, each a scenario step, as NVDA speaks them.
-- [ ] A double-click inside a word says the word selected.
+- [ ] A double-click inside a word says the word selected. Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
 - [ ] The selection keys in a control with no automatic selection detection, speaking the selection as NVDA's script does (`EditableTextWithoutAutoSelectDetection`, `nvda/source/editableText.py:468`).
 - [ ] [The text parity entries](../parity/text.md) brought in line as each feature lands.
 - [ ] [NVDA's speech](../nvda/speech.md) corrected where it says say-all detects a changed document.

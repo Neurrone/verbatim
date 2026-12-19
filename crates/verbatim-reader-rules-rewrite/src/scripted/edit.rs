@@ -1,10 +1,10 @@
 //! The answers a test scripts for an edit control's window messages and
-//! Uniscribe's breaks: each send alone, and an edit whose facts expand
+//! Uniscribe's character breaks: each send alone, and an edit whose facts expand
 //! into every send's answer.
 
 use verbatim_model::WindowHandle;
 use verbatim_windows_calls::api::Call;
-use verbatim_windows_calls::api::msaa::{BreakUnit, IntegerMessage, MsaaCall};
+use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -88,20 +88,18 @@ impl Script {
         self
     }
 
-    /// Uniscribe's `unit` around `at` of the line `text`: its span, or
+    /// Uniscribe's character around `at` of the line `text`: its span, or
     /// `None` for its failure.
     #[track_caller]
-    pub(crate) fn breaks(
+    pub(crate) fn character_breaks(
         &mut self,
         text: &str,
-        unit: BreakUnit,
         at: u32,
         answer: Option<(u32, u32)>,
     ) -> &mut Self {
-        let fact = self.fact(format!("breaks({text:?}, {unit:?}, {at}): {answer:?}"));
-        let call = Call::Msaa(MsaaCall::Breaks {
+        let fact = self.fact(format!("character_breaks({text:?}, {at}): {answer:?}"));
+        let call = Call::Msaa(MsaaCall::CharacterBreaks {
             text: Utf16::from(text),
-            unit,
             at,
         });
         self.put(fact, &call, &answer.ok_or(E_FAIL));

@@ -5,7 +5,7 @@ The MSAA client calls of the rewrite's Windows `Platform`
 ([verbatim-event-record](verbatim-event-record.md)): the safe
 `IAccessible` wrappers, the `WinEvent` hooks that deliver each event to
 its own sink, the window messages with integer parameters and an edit
-control's three typed sends, and Uniscribe's characters and words over a
+control's three typed sends, and Uniscribe's characters over a
 line. Of
 IAccessible2 it asks only whether an object has it: `Accessible::ia2`, a
 `QueryInterface` for `IServiceProvider` and its `QueryService` for
@@ -86,14 +86,14 @@ Public API:
   allocated; and `EM_GETLINE` into `length` units, its first word holding
   that size, so at most 65,535, answering the units copied. Each is sent as `send_integers` sends, so
   its buffer outlives the send.
-- `uniscribe::breaks(text, unit, at)` — Uniscribe's character or word
+- `uniscribe::character_breaks(text, at)` — Uniscribe's character
   around an offset of a line, ported from NVDA's
-  `nvdaHelper/local/textUtils.cpp` with its white space corrections;
-  `uniscribe::character` and `uniscribe::word` give the spans.
+  `nvdaHelper/local/textUtils.cpp`; `uniscribe::character` gives the
+  span. A classic edit's words are `verbatim-text`'s, not Uniscribe's.
 
 `unsafe` code lives only in the modules that wrap the platform:
 `accessible`, the safe MSAA wrappers and the `VARIANT` union reads;
-`window`, the window messages; `uniscribe`, Uniscribe's breaks; `com`,
+`window`, the window messages; `uniscribe`, Uniscribe's character breaks; `com`,
 the child-id `VARIANT`s; and `sink_hook`, the hooks and their message
 loop. Each block carries a
 `SAFETY` comment.

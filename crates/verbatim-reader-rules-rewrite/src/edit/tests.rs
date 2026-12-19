@@ -5,7 +5,6 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
-use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount, LineFromChar, LineIndex, LineLength, TextLength,
 };
@@ -253,47 +252,74 @@ fn a_failed_send_ends_the_read() {
     assert!(platform.world().done());
 }
 
-/// A word is Uniscribe's over the line with "xx" after it, its end kept
-/// within the line, and a no-break space read as a space
-/// (`textInfos/offsets.py` 502 to 532, `wordSegStrategy.py` 196 to 223).
-#[test]
-fn a_word_is_uniscribes_over_the_line() {
-    let edit = Edit {
-        text: "one\u{A0}two x",
+/// One line holding `text`, the caret at its start.
+fn line_of(text: &'static str) -> Edit<'static> {
+    Edit {
+        text,
         lines: &[0],
-        selection: (5, 5),
+        selection: (0, 0),
         object: el("edit"),
         protected: false,
-    };
-    let (mut platform, object) = over(&edit);
-    platform
-        .world()
-        .breaks("one two xxx", BreakUnit::Word, 5, Some((4, 8)))
-        .breaks("one two xxx", BreakUnit::Word, 8, Some((8, 11)));
-    let mut text = EditText::new(&mut platform, &object, EDIT);
-    assert_eq!(text.word_offsets(5), Ok((4, 8)));
-    assert_eq!(text.word_offsets(8), Ok((8, 9)));
-    assert!(platform.world().done());
+    }
 }
 
-/// When Uniscribe fails, a word is found by its letters, marks and
-/// numbers, and the white space after it.
-#[test]
-fn a_word_uniscribe_fails_on_is_found_by_its_characters() {
-    let edit = Edit {
-        text: "say hi, there",
-        lines: &[0],
-        selection: (5, 5),
-        object: el("edit"),
-        protected: false,
-    };
-    let (mut platform, object) = over(&edit);
-    platform
-        .world()
-        .breaks("say hi, therexx", BreakUnit::Word, 5, None);
-    let mut text = EditText::new(&mut platform, &object, EDIT);
-    assert_eq!(text.word_offsets(5), Ok((4, 6)));
+/// The word at each of `offsets` of the one line `text`, read with no
+/// call past the line's read.
+fn words_of(text: &'static str, offsets: &[u32]) -> Vec<(u32, u32)> {
+    let (mut platform, object) = over(&line_of(text));
+    let mut edit = EditText::new(&mut platform, &object, EDIT);
+    let found = offsets
+        .iter()
+        .map(|&at| edit.word_offsets(at).expect("a word"))
+        .collect();
     assert!(platform.world().done());
+    found
+}
+
+/// Words are `verbatim-text`'s, by Dickson's ruling (`docs/parity/text.md`,
+/// "Words are segmented by Unicode's rules"): Chinese by its dictionary,
+/// where Uniscribe makes each character a word ((0, 1), (2, 3), (4, 5) and
+/// (5, 6) here), and a full stop after a word a word of its own, where
+/// Uniscribe keeps "tset. " whole ((0, 6) at 0 and 4).
+#[test]
+fn a_word_is_segmented_by_unicodes_rules() {
+    assert_eq!(
+        words_of(
+            "\u{6211}\u{4EEC}\u{4ECA}\u{5929}\u{53BB}\u{5317}\u{4EAC}",
+            &[0, 2, 4, 5]
+        ),
+        [(0, 2), (2, 4), (4, 5), (5, 7)]
+    );
+    assert_eq!(words_of("tset. has", &[0, 4, 6]), [(0, 4), (4, 6), (6, 9)]);
+    // Two dashes are two words, where Uniscribe's is "-- " at 2.
+    assert_eq!(words_of("a -- b", &[2, 3]), [(2, 3), (3, 5)]);
+}
+
+/// What a word spans around the segments is NVDA's: it takes the white
+/// space after it, white space belongs to the word before it, leading
+/// white space is a word, and a no-break space is read as a space
+/// (`nvdaHelper/local/textUtils.cpp` 112 to 157, `textInfos/offsets.py`
+/// 512 to 513).
+#[test]
+fn a_word_takes_the_white_space_after_it() {
+    assert_eq!(
+        words_of("the quick  fox", &[0, 3, 4, 9, 10, 11]),
+        [(0, 4), (0, 4), (4, 11), (4, 11), (4, 11), (11, 14)]
+    );
+    assert_eq!(words_of("  one", &[0, 1, 2]), [(0, 2), (0, 2), (2, 5)]);
+    assert_eq!(words_of("one\u{A0}two x", &[5, 8]), [(4, 8), (8, 9)]);
+    // A contraction and numbers stay whole.
+    assert_eq!(
+        words_of("don't 3.14 1,000.5", &[2, 7, 12]),
+        [(0, 6), (6, 11), (11, 18)]
+    );
+}
+
+/// Past the line's end, where no segment is, a word is found by its
+/// letters, marks and numbers, NVDA's fallback.
+#[test]
+fn a_word_past_the_line_is_found_by_its_characters() {
+    assert_eq!(words_of("say hi", &[6]), [(6, 6)]);
 }
 
 /// A lone `\r` or `\n` is a word of its own (`edit.py` 610 to 612),
@@ -321,8 +347,8 @@ fn a_character_is_uniscribes_else_its_code_point() {
     let (mut platform, object) = over(&edit);
     platform
         .world()
-        .breaks("a\u{1F600}b", BreakUnit::Character, 0, Some((0, 1)))
-        .breaks("a\u{1F600}b", BreakUnit::Character, 2, None);
+        .character_breaks("a\u{1F600}b", 0, Some((0, 1)))
+        .character_breaks("a\u{1F600}b", 2, None);
     let mut text = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(text.character_offsets(0), Ok((0, 1)));
     assert_eq!(text.character_offsets(2), Ok((1, 3)));

@@ -42,6 +42,18 @@ Verbatim reads each answer into a value that names its miss ([the reader's crate
 
 **Approved** (2026-12-18).
 
+### Words are segmented by Unicode's rules
+
+NVDA segments the words of text whose application gives no word unit by its `wordSegmentationStandard` setting (`textInfos/offsets.py` 250 to 271 and 502 to 532), and forces Uniscribe for a classic edit control whatever the setting (`NVDAObjects/window/edit.py` 170 to 172): Windows' `ScriptBreak` word stops over the line, with two letters put after it (`textUtils/_wordSeg/wordSegStrategy.py` 182 to 230), spanned by its helper's white space rules (`calculateWordOffsets`, `nvdaHelper/local/textUtils.cpp` 112 to 157).
+
+Verbatim segments every word it computes itself as the old build did: Unicode's word rules through ICU4X, with ICU's dictionaries for scripts written without spaces and jieba for Chinese, chosen from the text and its language where known (`verbatim-text`'s `Segmenter::words_in`). What a word unit spans around those segments stays NVDA's: a word takes the white space after it, and white space belongs to the word before it. Text whose application supplies its own word unit, such as UI Automation's `TextUnit_Word` or a rich edit control's `EM_FINDWORDBREAK`, keeps the application's unit, as in NVDA. Today this covers a classic edit control's words. What users hear, in a classic edit control:
+
+- "我们今天去北京", the review cursor at its start, the current word: NVDA says "我", since Uniscribe makes each Chinese character a word; Verbatim says "我们", and the next word "今天".
+- "tset. has": NVDA's first word is "tset. ", Verbatim's "tset" and then ". ".
+- A protected field's stars are a word each, where Uniscribe makes the run of stars one word.
+
+**Approved** (2026-12-19).
+
 ### Holding caret keys
 
 NVDA's caret scripts read the caret before passing the key on; a caret script stops waiting and says nothing the moment another script is queued, and a typed character overtakes a held key (`_hasCaretMoved`'s short-circuits in [Editable text and terminals](../nvda/editable-text-and-terminals.md)).

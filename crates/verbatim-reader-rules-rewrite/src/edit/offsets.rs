@@ -196,3 +196,62 @@ pub(super) fn find_end_of_word(text: &CodePoints, offset: usize) -> usize {
     }
     offset
 }
+
+/// The word unit around UTF-16 offset `at` of the line `units`, relative to
+/// the line, or `None` at or past its end.
+///
+/// The word stops are where `verbatim-text`'s segments start, by Unicode's
+/// word rules through ICU4X with no language known
+/// ([`verbatim_text::Segmenter::words_in`]), white space excepted: Dickson's
+/// ruling of 2026-12-19 in `docs/parity/text.md`, "Words are segmented by
+/// Unicode's rules", in place of NVDA's Uniscribe. What the unit spans
+/// around those stops is NVDA's helper's (`calculateWordOffsets`,
+/// `nvdaHelper/local/textUtils.cpp` 112 to 157): from the last stop at or
+/// before `at` to the next after it, the start moved after the nearest
+/// white space back from `at` once other text has been passed, so white
+/// space at `at` and just before it is the word before's, and the end moved
+/// to the end of the first white space from `at`, so a word takes the white
+/// space after it.
+pub(super) fn word_unit(units: &[u16], at: u32) -> Option<(u32, u32)> {
+    let text = CodePoints::of(units);
+    let at = text.index_at(at);
+    if at >= text.len() {
+        return None;
+    }
+    let line: String = text.points.iter().map(|(character, _)| character).collect();
+    // The code point index where each byte of the line starts its point.
+    let mut index_of_byte = Vec::with_capacity(line.len().saturating_add(1));
+    for (index, (character, _)) in text.points.iter().enumerate() {
+        index_of_byte.extend(std::iter::repeat_n(index, character.len_utf8()));
+    }
+    index_of_byte.push(text.len());
+    let space = |index: usize| text.at(index).is_some_and(verbatim_text::is_space);
+    let rules = verbatim_text::WordRules::for_text(&line, None);
+    let stops: Vec<usize> = verbatim_text::Segmenter::new()
+        .words_in(&line, rules, None)
+        .into_iter()
+        .filter_map(|segment| index_of_byte.get(segment.start).copied())
+        .filter(|&start| start == 0 || !space(start))
+        .collect();
+    let mut start = stops.iter().rev().find(|&&stop| stop <= at).copied()?;
+    let mut end = stops
+        .iter()
+        .find(|&&stop| stop > at)
+        .copied()
+        .unwrap_or(text.len());
+    let mut skipping = true;
+    for index in (start..=at).rev() {
+        if space(index) {
+            if skipping {
+                continue;
+            }
+            start = index.saturating_add(1);
+            break;
+        }
+        skipping = false;
+    }
+    if let Some(first) = (at..end).find(|&index| space(index)) {
+        end = (first..end).find(|&index| !space(index)).unwrap_or(end);
+    }
+    Some((text.units_at(start), text.units_at(end)))
+}

@@ -6,7 +6,7 @@ use verbatim_ia2::Accessible;
 use verbatim_model::WindowHandle;
 use verbatim_recording::raw::Raw;
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::msaa::{BreakUnit, IntegerMessage, NavDir, Reached, TextField};
+use verbatim_windows_calls::api::msaa::{IntegerMessage, NavDir, Reached, TextField};
 use verbatim_windows_calls::api::{Ia2Api, MsaaApi};
 use windows::Win32::UI::Accessibility::{
     NAVDIR_FIRSTCHILD, NAVDIR_LASTCHILD, NAVDIR_NEXT, NAVDIR_PREVIOUS,
@@ -207,12 +207,11 @@ impl MsaaApi for Live {
         code(text.map(Utf16::new))
     }
 
-    fn breaks(
+    fn character_breaks(
         &mut self,
         text: &Utf16,
-        unit: &BreakUnit,
         at: &u32,
     ) -> Result<Result<(u32, u32), i32>, Infallible> {
-        code(verbatim_ia2::uniscribe::breaks(text.units(), *unit, *at))
+        code(verbatim_ia2::uniscribe::character_breaks(text.units(), *at))
     }
 }

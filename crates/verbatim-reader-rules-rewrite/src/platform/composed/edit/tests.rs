@@ -7,7 +7,6 @@ use std::sync::Arc;
 use verbatim_model::EditSelection;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::AppFailure;
-use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount as Count, LineFromChar, LineIndex, LineLength, TextLength,
 };
@@ -158,11 +157,11 @@ fn uniscribes_failure_is_no_span() {
     let mut platform = scripted();
     platform
         .world()
-        .breaks("one two", BreakUnit::Word, 5, Some((4, 7)))
-        .breaks("one two", BreakUnit::Character, 5, None);
+        .character_breaks("one two", 5, Some((5, 6)))
+        .character_breaks("one two", 6, None);
     let line = Utf16::from("one two");
-    assert_eq!(platform.breaks(&line, BreakUnit::Word, 5), Ok(Some((4, 7))));
-    assert_eq!(platform.breaks(&line, BreakUnit::Character, 5), Ok(None));
+    assert_eq!(platform.character_breaks(&line, 5), Ok(Some((5, 6))));
+    assert_eq!(platform.character_breaks(&line, 6), Ok(None));
     assert_eq!(platform.take_counts().window_messages, 0);
 }
 
@@ -175,7 +174,7 @@ fn a_replays_missing_segmentation_is_a_miss() {
     use crate::platform::{Platform, ReadsBy, Runs};
     let mut platform = Platform::new(Replayed::new(Silent), Runs::Outpost(ReadsBy::Calls));
     let line = Utf16::from("one two");
-    let read = platform.breaks(&line, BreakUnit::Word, 5);
+    let read = platform.character_breaks(&line, 5);
     assert!(matches!(read, Err(CallError::Missed(_))), "{read:?}");
 }
 

@@ -115,8 +115,8 @@ nothing.
   parameters are integers, so no other can be asked for; an edit
   control's `EM_GETSEL`, `WM_GETTEXT` and `EM_GETLINE` are
   `edit_selection`, `window_text` and `edit_line`, `verbatim_ia2`'s typed
-  sends, and Uniscribe's breaks over
-  a line are `breaks`, `verbatim_ia2::uniscribe`'s, a call into no
+  sends, and Uniscribe's character breaks over
+  a line are `character_breaks`, `verbatim_ia2::uniscribe`'s, a call into no
   application.
 - `provider` is the raw probe, parsed by `answers::windows::provider`: a
   provider, none, a timeout or a failed message, each its own

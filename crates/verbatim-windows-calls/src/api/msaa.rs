@@ -91,18 +91,6 @@ pub enum IntegerMessage {
     TextLength,
 }
 
-/// The unit Uniscribe's breaks find around an offset, as NVDA's
-/// `_calculateUniscribeOffsets` takes it
-/// (`nvda/source/textInfos/offsets.py` 436 to 478).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BreakUnit {
-    /// A character, by `calculateCharacterOffsets`.
-    Character,
-    /// A word, by `calculateWordOffsets`.
-    Word,
-}
-
 api! {
     /// MSAA's calls.
     pub trait MsaaApi, calls MsaaCall, kinds MsaaKind, in Msaa, gated {
@@ -184,11 +172,11 @@ api! {
         /// to 65,535 units: the units copied, as many as the answer counts
         /// and at most `length`, its failure as [`MsaaApi::send_message`]'s.
         EditLine => fn edit_line(window: P<WindowHandle>, line: P<u32>, length: P<u16>) -> Result<P<Utf16>, P<i32>>, counts WindowMessage;
-        /// Uniscribe's `unit` around UTF-16 offset `at` of a line's `text`,
-        /// as NVDA's `calculateCharacterOffsets` and `calculateWordOffsets`
-        /// give it: start and end, relative to the line, or Uniscribe's
-        /// failure. It calls nothing in an application.
-        Breaks => fn breaks(text: P<Utf16>, unit: P<BreakUnit>, at: P<u32>) -> Result<P<(u32, u32)>, P<i32>>, counts nothing;
+        /// Uniscribe's character around UTF-16 offset `at` of a line's
+        /// `text`, as NVDA's `calculateCharacterOffsets` gives it: start and
+        /// end, relative to the line, or Uniscribe's failure. It calls
+        /// nothing in an application.
+        CharacterBreaks => fn character_breaks(text: P<Utf16>, at: P<u32>) -> Result<P<(u32, u32)>, P<i32>>, counts nothing;
     }
 }
 

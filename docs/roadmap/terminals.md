@@ -52,7 +52,7 @@ Waiting for Dickson:
 
 - [ ] Previous and next command in a terminal (Verbatim+Alt+Up, Verbatim+Alt+Down).
 - [ ] Report status bar on a terminal's status rows (Verbatim+End).
-- [ ] The terminal's own reading features: keys owning the changes they cause, lists and colours (fzf, tig, Microsoft Edit), holding reads while speech waits during a flood, an unfinished word held, volatile rows.
+- [ ] The terminal's own reading features: keys owning the changes they cause, lists and colours (fzf, tig, Microsoft Edit), holding reads while speech waits during a flood, an unfinished word held, volatile rows. Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
 
 ### Verbatim's work
 

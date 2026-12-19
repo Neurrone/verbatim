@@ -3,25 +3,21 @@
 // This file is covered by the GNU General Public License.
 // See the file COPYING for more details.
 
-//! Characters and words as Uniscribe breaks them, ported from NVDA's
+//! Characters as Uniscribe breaks them, ported from NVDA's
 //! `_calculateUniscribeOffsets` (`nvdaHelper/local/textUtils.cpp`, which
 //! NVDA's `textInfos/offsets.py` 436 to 478 calls), which NVDA's
-//! `EditTextInfo` uses for every Win32 edit control's characters and a
-//! plain edit control's words, as Notepad's own segmentation does.
+//! `EditTextInfo` uses for every Win32 edit control's characters, as
+//! Notepad's own segmentation does. A classic edit's words are not
+//! Uniscribe's but `verbatim-text`'s, by Dickson's ruling
+//! (`docs/parity/text.md`, "Words are segmented by Unicode's rules").
 //!
 //! A line of text is itemized into script runs (`ScriptItemize`) and broken
 //! (`ScriptBreak`) into logical attributes per UTF-16 code unit: a
-//! character starts where `fCharStop` is set, a word where `fWordStop` is.
-//! As in NVDA, each run is broken from its start to the end of the text,
-//! last run first, so the first run's analysis is the one left for the
-//! whole text: breaking each run alone segments differently from Notepad.
-//!
-//! A word takes the white space after it and never the white space before
-//! it, which `fWordStop` alone does not give where punctuation follows white
-//! space (NVDA's #1656 corrections); white space is what the C runtime's
-//! `iswspace` says it is, as for NVDA.
+//! character starts where `fCharStop` is set. As in NVDA, each run is
+//! broken from its start to the end of the text, last run first, so the
+//! first run's analysis is the one left for the whole text: breaking each
+//! run alone segments differently from Notepad.
 
-use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Globalization::{SCRIPT_ITEM, SCRIPT_LOGATTR, ScriptBreak, ScriptItemize};
@@ -30,39 +26,21 @@ use windows::core::PCWSTR;
 /// `SCRIPT_LOGATTR`'s `fCharStop` bit.
 const CHAR_STOP: u8 = 1 << 2;
 
-/// `SCRIPT_LOGATTR`'s `fWordStop` bit.
-const WORD_STOP: u8 = 1 << 3;
-
-unsafe extern "C" {
-    /// The C runtime's white space test, which NVDA's helper uses.
-    fn iswspace(c: u16) -> i32;
-}
-
-/// Whether `unit` is white space, as the C runtime says.
-fn is_space(unit: u16) -> bool {
-    // SAFETY: `iswspace` reads only its argument.
-    unsafe { iswspace(unit) != 0 }
-}
-
-/// Uniscribe's `unit` around UTF-16 offset `at` of the line `text`: its
-/// start and end, relative to the line, as NVDA's helpers answer.
+/// Uniscribe's character around UTF-16 offset `at` of the line `text`: its
+/// start and end, relative to the line, as NVDA's helper answers.
 ///
 /// # Errors
 ///
 /// [`CallError::Failed`] with Uniscribe's error when it fails to itemize or
 /// break the text, which NVDA answers with its own segmentation; and
 /// [`AppFailure::Unreadable`] for a line longer than a `u32` counts.
-pub fn breaks(text: &[u16], unit: BreakUnit, at: u32) -> Call<(u32, u32)> {
+pub fn character_breaks(text: &[u16], at: u32) -> Call<(u32, u32)> {
     let unreadable = CallError::Failed(AppFailure::Unreadable);
     let Ok(at) = usize::try_from(at) else {
         return Err(unreadable);
     };
-    let found = match unit {
-        BreakUnit::Character => character(text, at),
-        BreakUnit::Word => word(text, at),
-    };
-    let (start, end) =
-        found.map_err(|error| CallError::Failed(AppFailure::of_code(error.code().0)))?;
+    let (start, end) = character(text, at)
+        .map_err(|error| CallError::Failed(AppFailure::of_code(error.code().0)))?;
     match (u32::try_from(start), u32::try_from(end)) {
         (Ok(start), Ok(end)) => Ok((start, end)),
         _ => Err(unreadable),
@@ -143,47 +121,6 @@ pub fn character(text: &[u16], at: usize) -> windows::core::Result<(usize, usize
     }
     let attrs = log_attrs(text)?;
     Ok(span(&attrs, at, CHAR_STOP))
-}
-
-/// The span of the word containing UTF-16 offset `at` of `text`, as NVDA's
-/// helper finds it: from the last word stop at or before `at` to the next
-/// one after it, or the text's end, then corrected for white space. The
-/// start moves after the nearest white space before `at` that follows
-/// other text back from `at`, since white space before a word is not its
-/// own (white space at `at` and just before it belongs to the word before);
-/// the end moves to the end of the first white space from `at`, since a
-/// word ends with the white space after it. At or past the end, the one
-/// code unit at `at`, as NVDA's helper answers.
-///
-/// # Errors
-///
-/// When Uniscribe fails to itemize or break the text.
-pub fn word(text: &[u16], at: usize) -> windows::core::Result<(usize, usize)> {
-    if at >= text.len() {
-        return Ok((at, at.saturating_add(1)));
-    }
-    let attrs = log_attrs(text)?;
-    let (mut start, mut end) = span(&attrs, at, WORD_STOP);
-    let space = |i: usize| text.get(i).copied().is_some_and(is_space);
-    // White space at `at` and just before it is the word before's: going
-    // back from `at`, the word starts after the first white space found
-    // once other text has been passed.
-    let mut skipping = true;
-    for i in (start..=at).rev() {
-        if space(i) {
-            if skipping {
-                continue;
-            }
-            start = i.saturating_add(1);
-            break;
-        }
-        skipping = false;
-    }
-    // The word ends after the first run of white space from `at`.
-    if let Some(first) = (at..end).find(|&i| space(i)) {
-        end = (first..end).find(|&i| !space(i)).unwrap_or(end);
-    }
-    Ok((start, end))
 }
 
 #[cfg(test)]

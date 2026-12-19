@@ -338,7 +338,7 @@ from the answer's low 32 bits, since Common Controls version 6's control
 zero-extends it), a line count a `LineCount` (`NoLines` for 0 or less), a
 length that does not fit a `u32` is `Unreadable`, and a window's text is
 cut at its first NUL, as NVDA's buffer's `value` cuts it. Uniscribe's
-failure is no span (`Platform::breaks`), which NVDA answers by its own
+failure is no span (`Platform::character_breaks`), which NVDA answers by its own
 segmentation; a replay's miss of it fails the read.
 
 The edit source (`edit`, with its steps in `execute::edit_text`) answers the
@@ -346,8 +346,10 @@ text of a plain MSAA object that is its `Edit` window's client object at
 child 0, by the class the node was read with and no call, as NVDA's
 `EditTextInfo` reads a version 0 control: the line by NVDA's line rule over
 `EM_LINEFROMCHAR`, `EM_LINEINDEX` and `EM_LINELENGTH` (`_getLineOffsets`),
-a paragraph as the line, a word and a character by Uniscribe over the line
-with `OffsetsTextInfo`'s fallbacks (`edit::offsets`, its helpers over code
+a paragraph as the line, a character by Uniscribe and a word by
+`verbatim-text`'s segmentation over the line, with NVDA's span around its
+word stops (`docs/parity/text.md`, "Words are segmented by Unicode's
+rules"), with `OffsetsTextInfo`'s fallbacks (`edit::offsets`, its helpers over code
 points), the caret as `EM_GETSEL`'s start, and the document as 0 to
 `WM_GETTEXTLENGTH`. A line's text is read by itself, by `EM_GETLINE`, and a
 slice inside it is taken from that read; any other slice is of the whole

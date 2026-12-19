@@ -31,7 +31,6 @@ mod tests;
 
 use verbatim_model::{EditSelection, State, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
-use verbatim_windows_calls::api::msaa::BreakUnit;
 use verbatim_windows_calls::utf16::Utf16;
 
 use self::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
@@ -330,8 +329,11 @@ impl<'a, P: Apis> EditText<'a, P> {
 
     /// The word at `offset`, `_getWordOffsets` of version 0 (`edit.py` 610
     /// to 614): a lone `\r` or `\n` is a word of its own, and any other is
-    /// `OffsetsTextInfo`'s (`textInfos/offsets.py` 502 to 532), with
-    /// Uniscribe's segmentation forced (`edit.py` 170 to 172).
+    /// `OffsetsTextInfo`'s (`textInfos/offsets.py` 502 to 532), its
+    /// segmentation `verbatim-text`'s in place of the Uniscribe NVDA forces
+    /// (`edit.py` 170 to 172), by Dickson's ruling in `docs/parity/text.md`,
+    /// "Words are segmented by Unicode's rules" ([`offsets::word_unit`]).
+    /// It is computed on the line read, with no call.
     ///
     /// The line is read before the character at `offset`, where NVDA reads
     /// the character first, so that the character is a slice of the line's
@@ -351,38 +353,18 @@ impl<'a, P: Apis> EditText<'a, P> {
             }
         }
         let relative = offset.saturating_sub(line_start);
-        if let Some((start, end)) = self.uniscribe_word(&line, relative)? {
-            return Ok((
-                start.saturating_add(line_start),
-                end.saturating_add(line_start),
-            ));
-        }
-        // Fall back to the older word offsets detection that only breaks on
-        // non alphanumeric.
-        let text = CodePoints::of(&line);
-        let at = text.index_at(relative);
-        let (start, end) = (find_start_of_word(&text, at), find_end_of_word(&text, at));
-        let (start, end) = (text.units_at(start), text.units_at(end));
+        let (start, end) = offsets::word_unit(&line, relative).unwrap_or_else(|| {
+            // Fall back to the older word offsets detection that only
+            // breaks on non alphanumeric.
+            let text = CodePoints::of(&line);
+            let at = text.index_at(relative);
+            let (start, end) = (find_start_of_word(&text, at), find_end_of_word(&text, at));
+            (text.units_at(start), text.units_at(end))
+        });
         Ok((
             start.saturating_add(line_start),
             end.saturating_add(line_start),
         ))
-    }
-
-    /// Uniscribe's word around `relative` in `line`, as NVDA's
-    /// `UniscribeWordSegmentationStrategy` asks it
-    /// (`textUtils/_wordSeg/wordSegStrategy.py` 184 to 225): two
-    /// alphanumeric characters are put after the line, since Uniscribe
-    /// does some strange things with a string of not more than two in a
-    /// row, and the end is kept within the line.
-    fn uniscribe_word(&mut self, line: &[u16], relative: u32) -> Call<Option<(u32, u32)>> {
-        let line_length = u32::try_from(line.len()).map_err(|_past| UNREADABLE)?;
-        let mut text = line.to_vec();
-        text.extend("xx".encode_utf16());
-        let found = self
-            .platform
-            .breaks(&Utf16::new(text), BreakUnit::Word, relative)?;
-        Ok(found.map(|(start, end)| (start, end.min(line_length))))
     }
 
     /// The character at `offset`, `OffsetsTextInfo._getCharacterOffsets`
@@ -393,9 +375,9 @@ impl<'a, P: Apis> EditText<'a, P> {
         let (line_start, line_end) = self.line_offsets(offset)?;
         let line = self.range(line_start, line_end)?;
         let relative = offset.saturating_sub(line_start);
-        let found =
-            self.platform
-                .breaks(&Utf16::new(line.clone()), BreakUnit::Character, relative)?;
+        let found = self
+            .platform
+            .character_breaks(&Utf16::new(line.clone()), relative)?;
         let (start, end) = found.unwrap_or_else(|| {
             let text = CodePoints::of(&line);
             let start = text.index_at(relative);

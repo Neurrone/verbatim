@@ -88,7 +88,7 @@ Rules: NVDA's behaviour in [document formatting](../nvda/document-formatting.md)
 - [ ] **Setting `documentFormatting.reportFrames`**: default boolean(default=true). `nvda/source/config/configSpec.py:284`. Legacy: a theme indication where one exists. Generated.
 - [ ] **Setting `documentFormatting.reportFigures`**: default boolean(default=true). `nvda/source/config/configSpec.py:285`. Legacy: a theme indication where one exists. Generated.
 - [ ] **Setting `documentFormatting.reportClickable`**: default boolean(default=true). `nvda/source/config/configSpec.py:286`. Legacy: a theme indication where one exists. Generated.
-- [ ] **Setting `documentNavigation.initWordSegForUnusedLang`**: default boolean(default=false). `nvda/source/config/configSpec.py:290`. Generated.
+- [ ] **Setting `documentNavigation.initWordSegForUnusedLang`**: default boolean(default=false). `nvda/source/config/configSpec.py:290`. Generated. Under Dickson's ruling on words ([Text and documents](../parity/text.md), "Words are segmented by Unicode's rules") `verbatim-text` loads jieba the first time it segments Chinese, so whether this setting is kept waits for Dickson.
 - [ ] **Setting `documentNavigation.paragraphStyle`**: default featureFlag(optionsEnum="ParagraphNavigationFlag", behaviorOfDefault="application"). `nvda/source/config/configSpec.py:292`. Generated.
 - [ ] **Settings panel `DocumentFormattingPanel`**: the "Document Formatting" category of the settings dialog. `nvda/source/gui/settingsDialogs.py:3235`.
 - [ ] **Settings panel `DocumentNavigationPanel`**: the "Document Navigation" category of the settings dialog. `nvda/source/gui/settingsDialogs.py:3638`.
