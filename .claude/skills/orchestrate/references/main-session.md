@@ -3,7 +3,7 @@
 ## Builders
 
 - A design with several steps is built one step per builder, which commits its step and stops; the next step gets a new builder, given a file holding only its part with its choices settled. One builder given a whole design ran out of context six times and read the same files three times (2026-12-17).
-- A fix round or a retry goes back to the subagent that did the work while it is fresh. More than five minutes after its last turn it goes to a new agent, given the findings, the diff and the design's part, because a subagent's cache lasts five minutes and reloading old contexts was 9% of a session (2026-12-17). A subagent whose context is still under about 100,000 tokens is resumed whatever the pause.
+- A short fix round or a retry is resumed in the subagent that did the work, whatever the pause, because resuming an expired agent costs about one fresh agent's orientation once and all reloading was 3.3% of a session (2026-12-19). Long fix work on a context over about 200,000 tokens goes to a new agent, given the findings, the diff and the design's part, because carrying a large context through many turns is what makes a builder costly.
 - A subagent whose brief cannot work stops and reports rather than improvising. The main session rules on every gap a builder reports before accepting its step, because gaps passed over came back in two later reviews.
 - Builders reuse one build worktree, fast-forwarded onto main before each build and kept locked (`git worktree lock`), so its `target` stays warm. Small single-crate work may run beside the one whole build `CLAUDE.md` allows. Keep the C: and F: drives above 15 GB free.
 
