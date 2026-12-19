@@ -372,24 +372,10 @@ fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {
     );
 }
 
-/// A focus's text, read as its announcement reads it (the caret, the
-/// selection's text and the caret's line, Core's `Cx::focus_text`), reads
-/// the control's `accState` once, as NVDA's property cache reads it once
-/// per core pass, and no whole text when nothing is selected: the empty
-/// range reads nothing, and the line is read by itself.
-#[test]
-fn a_focus_texts_read_reads_the_states_and_the_text_once() {
-    let msaa_calls = |steps: Vec<Op>, text: bool| {
-        let mut reader = Reader::new();
-        let script = reader.script();
-        fetches(script, CLIENT, "Edit");
-        if text {
-            script.edit(EDIT, &three());
-        }
-        let outcomes = reader.ask(steps);
-        (outcomes, reader.worker.platform.take_counts())
-    };
-    let (_, object_alone) = msaa_calls(vec![object(CLIENT)], false);
+/// A focus's text as its announcement reads it (the caret, the selection's
+/// text and the caret's line, Core's `Cx::focus_text`), the line with its
+/// character offset when `char_offset`.
+fn focus_text(char_offset: bool) -> Vec<Op> {
     let of = |point| Point::Of(StepPlace(1), point);
     let caret = Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
         subject: first(),
@@ -413,9 +399,27 @@ fn a_focus_texts_read_reads_the_states_and_the_text_once() {
         details: TextDetails::NONE,
         whole: false,
         trim: false,
-        char_offset: false,
+        char_offset,
     }));
-    let (outcomes, with_text) = msaa_calls(vec![object(CLIENT), caret, range, line], true);
+    vec![object(CLIENT), caret, range, line]
+}
+
+/// The selection's text and the caret's line of the steps `steps` over
+/// `edit`, and their `accState` reads and window messages past the
+/// object's own.
+fn focus_sends(edit: &Edit<'_>, steps: Vec<Op>) -> ((String, String), (u32, u32)) {
+    let counts = |steps: Vec<Op>, text: Option<&Edit<'_>>| {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        fetches(script, CLIENT, "Edit");
+        if let Some(edit) = text {
+            script.edit(EDIT, edit);
+        }
+        let outcomes = reader.ask(steps);
+        (outcomes, reader.worker.platform.take_counts())
+    };
+    let (_, object_alone) = counts(vec![object(CLIENT)], None);
+    let (outcomes, with_text) = counts(steps, Some(edit));
     let [
         StepOutcome::Done(Done::Read(_)),
         StepOutcome::Done(Done::Caret(_)),
@@ -425,31 +429,80 @@ fn a_focus_texts_read_reads_the_states_and_the_text_once() {
     else {
         panic!("{outcomes:?}");
     };
-    assert_eq!(
-        (range.text.as_str(), line.chunks.first().text.as_str()),
-        ("", "two\r\n")
-    );
-    // `EM_GETSEL`; the line's `EM_LINEFROMCHAR`, `EM_LINEINDEX`,
-    // `EM_LINELENGTH`, its walk's `WM_GETTEXTLENGTH` and three
-    // `EM_LINEFROMCHAR`, and its `EM_GETLINE`.
-    assert_eq!(
+    (
+        (range.text.clone(), line.chunks.first().text.clone()),
         (
             with_text.msaa - object_alone.msaa,
             with_text.window_messages - object_alone.window_messages,
         ),
-        (1, 9)
-    );
+    )
 }
 
-/// A caret pass, as the caret wait asks it (the caret, its comparison with
-/// the baseline and the caret's line), reads the line by itself, with no
-/// whole text, so its sends do not grow with the text.
+/// A focus's text with nothing selected reads the control's `accState`
+/// once, as NVDA's property cache reads it once per core pass, and no
+/// whole text: the empty range reads nothing, and the line is read by
+/// itself, where NVDA's read costs 18 sends.
+#[test]
+fn a_focus_texts_read_with_nothing_selected_reads_no_whole_text() {
+    let (texts, sends) = focus_sends(&three(), focus_text(false));
+    assert_eq!(texts, (String::new(), "two\r\n".to_owned()));
+    // `EM_GETSEL`; the line's `EM_LINEFROMCHAR`, `EM_LINEINDEX`,
+    // `EM_LINELENGTH`, its walk's `WM_GETTEXTLENGTH` and three
+    // `EM_LINEFROMCHAR`, and its `EM_GETLINE`.
+    assert_eq!(sends, (1, 9));
+}
+
+/// A focus's text with a selection across lines reads the whole text
+/// once, for the selection, the line's character offset and the line
+/// alike, as NVDA's property cache reads `windowText` once per core pass
+/// (`NVDAObjects/__init__.py` 235): the line is sliced from it, with no
+/// `EM_GETLINE`.
+#[test]
+fn a_focus_texts_read_of_a_selection_reads_the_whole_text_once() {
+    let edit = Edit {
+        selection: (2, 7),
+        ..three()
+    };
+    let (texts, sends) = focus_sends(&edit, focus_text(true));
+    assert_eq!(texts, ("e\r\ntw".to_owned(), "one\r\n".to_owned()));
+    // `EM_GETSEL`; the selection's `WM_GETTEXTLENGTH` and `WM_GETTEXT`;
+    // the line's `EM_LINEFROMCHAR`, `EM_LINEINDEX`, `EM_LINELENGTH`, its
+    // walk's `WM_GETTEXTLENGTH` and three `EM_LINEFROMCHAR`.
+    assert_eq!(sends, (1, 10));
+}
+
+/// A caret pass, as the caret wait asks it (the caret, its two comparisons
+/// with the baseline and the caret's line, `machinery::caret`'s pass),
+/// reads the line by itself, with no whole text, so its sends are the same
+/// for a line in a text of 13 units and one of 5,010.
 #[test]
 fn a_caret_pass_reads_no_whole_text() {
+    let long = format!("{}\r\ntwo\r\nend", "x".repeat(5_000));
+    let texts = [
+        three(),
+        Edit {
+            text: &long,
+            lines: &[0, 5_002, 5_007],
+            selection: (5_003, 5_003),
+            ..three()
+        },
+    ];
+    for edit in &texts {
+        let (line, sends) = caret_pass(edit);
+        assert_eq!(line, "two\r\n");
+        // `EM_GETSEL`, the line's seven sends of NVDA's rule and its
+        // `EM_GETLINE`, and the states once; the comparisons send nothing.
+        assert_eq!(sends, (1, 9), "{} units", edit.text.len());
+    }
+}
+
+/// The caret's line of a caret pass over `edit`, and the pass's `accState`
+/// reads and window messages past the object's own.
+fn caret_pass(edit: &Edit<'_>) -> (String, (u32, u32)) {
     let mut reader = Reader::new();
     let script = reader.script();
     fetches(script, CLIENT, "Edit");
-    script.edit(EDIT, &three());
+    script.edit(EDIT, edit);
     let caret = || {
         Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
             subject: first(),
@@ -460,14 +513,14 @@ fn a_caret_pass_reads_no_whole_text() {
     let [_, StepOutcome::Done(Done::Caret(kept))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
-    let baseline = Point::Baseline {
+    let baseline = |end| Point::Baseline {
         baseline: kept.held.clone(),
-        end: SelectionEdge::Start,
+        end,
     };
-    let at_caret = Point::Of(StepPlace(1), PointOf::Caret);
+    let of = |point| Point::Of(StepPlace(1), point);
     let line = Op::ReadText(BatchStep::boxed(ReadText {
         subject: first(),
-        at: at_caret.clone(),
+        at: of(PointOf::Caret),
         movement: None,
         unit: TextUnit::Line,
         count: 1,
@@ -480,17 +533,22 @@ fn a_caret_pass_reads_no_whole_text() {
     let outcomes = reader.ask(vec![
         object(CLIENT),
         caret(),
-        compare(at_caret, baseline),
+        compare(of(PointOf::SelectionStart), baseline(SelectionEdge::Start)),
+        compare(of(PointOf::SelectionEnd), baseline(SelectionEdge::End)),
         line,
     ]);
     let pass = reader.worker.platform.take_counts();
     let [.., StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
-    assert_eq!(line.chunks.first().text, "two\r\n");
+    let line = line.chunks.first().text.clone();
     reader.ask(vec![object(CLIENT)]);
     let object_alone = reader.worker.platform.take_counts();
-    // `EM_GETSEL`, the line's seven sends of NVDA's rule and its
-    // `EM_GETLINE`; the comparison sends nothing.
-    assert_eq!(pass.window_messages - object_alone.window_messages, 9);
+    (
+        line,
+        (
+            pass.msaa - object_alone.msaa,
+            pass.window_messages - object_alone.window_messages,
+        ),
+    )
 }

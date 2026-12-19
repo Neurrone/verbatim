@@ -110,6 +110,23 @@ fn a_windows_text_ends_at_its_first_nul() {
     assert_eq!(platform.window_text(EDIT, 9), Ok(Utf16::from("abc")));
 }
 
+/// `EM_GETLINE` into no buffer sends nothing; a copy short of its buffer
+/// is the units copied; a count past the buffer, an answer the message
+/// cannot give, is unreadable.
+#[test]
+fn a_lines_copy_is_held_to_its_buffer() {
+    let mut platform = scripted();
+    platform
+        .world()
+        .edit_line(EDIT, (0, 4), Ok("ab"))
+        .edit_line(EDIT, (0, 4), Ok("abcde"));
+    assert_eq!(platform.edit_line_text(EDIT, 0, 0), Ok(Utf16::from("")));
+    assert_eq!(platform.edit_line_text(EDIT, 0, 4), Ok(Utf16::from("ab")));
+    assert_eq!(platform.edit_line_text(EDIT, 0, 4), Err(UNREADABLE));
+    assert_eq!(platform.take_counts().window_messages, 2);
+    assert!(platform.world().done());
+}
+
 /// A send with a buffer fails as every window message does: gone only
 /// when `IsWindow` then says the window is, the application's failure
 /// otherwise; each a window message the gate counts.

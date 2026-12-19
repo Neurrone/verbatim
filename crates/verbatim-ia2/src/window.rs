@@ -149,7 +149,7 @@ pub fn edit_selection(hwnd: isize) -> Call<(u32, u32)> {
 /// # Errors
 ///
 /// As [`send_integers`]'s, and [`AppFailure::Unreadable`] for a negative
-/// count or a length whose buffer this process cannot allocate, as for a
+/// count, one past `length`, or a length whose buffer this process cannot allocate, as for a
 /// window answering `WM_GETTEXTLENGTH` with 0xFFFFFFFF.
 pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
     let offered = usize::try_from(length)
@@ -175,11 +175,12 @@ pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
         )
     }?;
     // The answer counts the units copied, the NUL not among them; a
-    // negative count is no count.
-    let Ok(copied) = usize::try_from(copied) else {
-        return Err(CallError::Failed(AppFailure::Unreadable));
-    };
-    buffer.truncate(copied.min(offered.saturating_sub(1)));
+    // negative count, or one past the buffer, is no count.
+    let copied = usize::try_from(copied)
+        .ok()
+        .filter(|copied| *copied < offered)
+        .ok_or(CallError::Failed(AppFailure::Unreadable))?;
+    buffer.truncate(copied);
     Ok(buffer)
 }
 
@@ -194,7 +195,7 @@ pub fn window_text(hwnd: isize, length: u32) -> Call<Vec<u16>> {
 /// # Errors
 ///
 /// As [`send_integers`]'s, and [`AppFailure::Unreadable`] for a negative
-/// count.
+/// count or one past the buffer.
 pub fn edit_line(hwnd: isize, line: u32, length: u16) -> Call<Vec<u16>> {
     if length == 0 {
         return Ok(Vec::new());
@@ -219,10 +220,12 @@ pub fn edit_line(hwnd: isize, line: u32, length: u16) -> Call<Vec<u16>> {
             buffer.as_mut_ptr().addr().cast_signed(),
         )
     }?;
-    let Ok(copied) = usize::try_from(copied) else {
-        return Err(CallError::Failed(AppFailure::Unreadable));
-    };
-    buffer.truncate(copied.min(usize::from(length)));
+    // A negative count, or one past the buffer, is no count.
+    let copied = usize::try_from(copied)
+        .ok()
+        .filter(|copied| *copied <= usize::from(length))
+        .ok_or(CallError::Failed(AppFailure::Unreadable))?;
+    buffer.truncate(copied);
     Ok(buffer)
 }
 

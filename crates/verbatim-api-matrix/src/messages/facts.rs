@@ -198,3 +198,157 @@ fn a_held_message_is_answered_once_released() {
     let selection = sent.join().expect("the platform's thread");
     assert_eq!(selection, Ok(EditSelection { start: 2, end: 4 }));
 }
+
+/// The edit source's line at the caret, put at `offset` of `edit`, read by
+/// a `ReadText` step as the caret's line is read, and the control's line
+/// there: its index, and the units of `text`, the text the control was
+/// given, from its `EM_LINEINDEX` to the next line's or to the end.
+fn line_read(
+    app: &mut MockApp,
+    edit: WindowHandle,
+    text: &str,
+    offset: u32,
+) -> (String, u32, String) {
+    use verbatim_model::{TextDetails, TextUnit};
+    use verbatim_protocol::peer::batch::{
+        Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace,
+    };
+
+    use super::{client, first};
+    use crate::common::{Reader, caret};
+
+    app.apply(&format!("caret notes {offset} {offset}"));
+    let mut reader = Reader::new();
+    let mut outcomes = reader.keep(vec![
+        client(edit),
+        caret(first()),
+        Op::from(ReadText {
+            subject: first(),
+            at: Point::Of(StepPlace(1), PointOf::Caret),
+            movement: None,
+            unit: TextUnit::Line,
+            count: 1,
+            details: TextDetails::NONE,
+            whole: false,
+            trim: false,
+            char_offset: false,
+        }),
+    ]);
+    let read = match outcomes.get(2) {
+        Some(StepOutcome::Done(Done::ReadText(read))) => read.chunks.first().text.clone(),
+        other => panic!("{other:?}"),
+    };
+    reader.release(&mut outcomes);
+    let (line, start, next) = on_platform(move |platform| {
+        let line = platform.edit_line_of(edit, offset).expect("a line");
+        let start = platform.edit_line_start(edit, line);
+        let next = platform.edit_line_start(edit, line + 1);
+        (line, start, next)
+    });
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let Ok(LineStart::At(start)) = start else {
+        panic!("{start:?}");
+    };
+    let next = match next {
+        Ok(LineStart::At(next)) => next,
+        Ok(LineStart::NoSuchLine) => u32::try_from(units.len()).expect("a length"),
+        Err(error) => panic!("{error:?}"),
+    };
+    let held = String::from_utf16(&units[start as usize..next as usize]).expect("text");
+    (read, line, held)
+}
+
+/// `count` words, enough to wrap many times in mockapp's 400-pixel edit
+/// control, which wraps at words.
+fn paragraph(count: usize) -> String {
+    let words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"];
+    let words: Vec<&str> = words.iter().cycle().take(count).copied().collect();
+    words.join(" ")
+}
+
+/// A wrapped line, the third display line of a paragraph, is read as the
+/// control's display line, its offsets NVDA's line rule over the control's
+/// lines (`edit.py` 617 to 644): its units from its start to the next
+/// line's, the space it wrapped at among them.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
+fn a_wrapped_line_is_read_as_the_controls_display_line() {
+    let text = paragraph(80);
+    each_mockapp_edit(&text, |control, app, edit| {
+        let first_of_third = on_platform(move |platform| platform.edit_line_start(edit, 2));
+        let Ok(LineStart::At(at)) = first_of_third else {
+            panic!("{control:?}: {first_of_third:?}");
+        };
+        let (read, line, held) = line_read(app, edit, &text, at + 1);
+        assert_eq!(line, 2, "{control:?}");
+        assert_eq!(read, held, "{control:?}");
+        assert!(held.ends_with(' '), "{control:?}: {held:?}");
+    });
+}
+
+/// An empty line is its `\r\n`, which Core says as blank.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
+fn an_empty_line_is_its_break() {
+    let text = "First\r\n\r\nThird";
+    each_mockapp_edit(text, |control, app, edit| {
+        let (read, line, held) = line_read(app, edit, text, 7);
+        assert_eq!(
+            (read.as_str(), line, held.as_str()),
+            ("\r\n", 1, "\r\n"),
+            "{control:?}"
+        );
+    });
+}
+
+/// A line at offsets past 65,535 is read by the same rule: the control's
+/// line indexes and offsets are read whole.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
+fn a_line_past_65535_is_read_whole() {
+    let text = format!("{}\r\nlast", paragraph(11_000));
+    each_mockapp_edit(&text, |control, app, edit| {
+        let (read, line, held) = line_read(app, edit, &text, 70_000);
+        assert!(line > 0, "{control:?}");
+        assert_eq!(read, held, "{control:?}");
+    });
+}
+
+/// `EM_FMTLINES` puts a soft break's `\r\r\n` into the text `WM_GETTEXT`
+/// copies, but not into the offsets the line messages give: a wrapped
+/// line's copy is not the units its offsets reach, so it is sliced from the
+/// whole text at those offsets, as NVDA slices `windowText`, short by the
+/// breaks before it.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
+fn formatted_soft_breaks_are_not_in_a_lines_offsets() {
+    const EM_FMTLINES: u32 = 0x00C8;
+    let text = paragraph(80);
+    each_mockapp_edit(&text, |control, app, edit| {
+        let hwnd = windows::Win32::Foundation::HWND(isize::from(edit) as *mut _);
+        #[expect(unsafe_code, reason = "SendMessageW sends to the control's window")]
+        // SAFETY: `EM_FMTLINES` takes a flag and no pointer.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                hwnd,
+                EM_FMTLINES,
+                Some(windows::Win32::Foundation::WPARAM(1)),
+                None,
+            );
+        }
+        let whole = on_platform(move |platform| {
+            let length = platform.text_length(edit).expect("a length");
+            platform.window_text(edit, length)
+        });
+        let whole = String::from_utf16_lossy(whole.expect("the text").units());
+        assert!(whole.contains("\r\r\n"), "{control:?}: {whole:?}");
+        let first_of_third = on_platform(move |platform| platform.edit_line_start(edit, 2));
+        let Ok(LineStart::At(at)) = first_of_third else {
+            panic!("{control:?}: {first_of_third:?}");
+        };
+        let (read, line, held) = line_read(app, edit, &whole, at + 1);
+        assert_eq!(line, 2, "{control:?}");
+        assert_eq!(read, held, "{control:?}");
+        assert!(read.starts_with("alpha "), "{control:?}: {read:?}");
+    });
+}

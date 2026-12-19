@@ -152,13 +152,19 @@ impl<A: Apis> Platform<A> {
 
     /// Line `line` of `window`'s edit control, by `EM_GETLINE` into a
     /// buffer of `length` units: the units copied, at most `length`, its
-    /// line break not among them. A length of 0 sends nothing.
+    /// line break not among them. A length of 0 sends nothing. More units
+    /// than the buffer holds is an answer the message cannot give, so it is
+    /// unreadable, never cut to look whole.
     pub fn edit_line_text(&mut self, window: WindowHandle, line: u32, length: u16) -> Call<Utf16> {
         if length == 0 {
             return Ok(Utf16::new(Vec::new()));
         }
         let read = self.api.edit_line(&window, &line, &length);
-        self.sent(window, read)
+        let text = self.sent(window, read)?;
+        if text.units().len() > usize::from(length) {
+            return Err(CallError::Failed(AppFailure::Unreadable));
+        }
+        Ok(text)
     }
 }
 

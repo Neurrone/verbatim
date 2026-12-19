@@ -18,3 +18,4 @@ say_all_stopped
 switching_windows
 terminal_in_use
 terminal_output
+text_box_caret

@@ -481,6 +481,21 @@ mod tests {
         );
     }
 
+    /// A lone surrogate is one code point, as Python's `len` counts it in
+    /// NVDA's string, and a pair one.
+    #[test]
+    fn a_lone_surrogate_counts_as_one_code_point() {
+        let units = [
+            u16::from(b'a'),
+            0xD83D,
+            u16::from(b'b'),
+            0xDE00,
+            0xD83D,
+            0xDE00,
+        ];
+        assert_eq!(RangeRead::of(&units).code_points, 5);
+    }
+
     /// UI Automation has no sentence or document unit, so a read by either
     /// is refused as no such unit; the others map to its own.
     #[test]

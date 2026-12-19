@@ -5,7 +5,7 @@
 
 use verbatim_protocol::peer::batch::OpKind;
 use verbatim_reader_rules_rewrite::programs::table::{self, LIMIT, TABLE};
-use verbatim_uia_rops::{Builder, kind};
+use verbatim_uia_rops::{Builder, Instruction, kind};
 use verbatim_windows_calls::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 
@@ -295,4 +295,49 @@ fn a_point_is_taken_only_from_a_step_that_reads_it() {
             );
         }
     }
+}
+
+/// A `ReadRange`'s program reads its range's text whole, `GetText(-1)`, so
+/// that the reader counts every code point of a range it cuts
+/// (`RangeRead`).
+#[test]
+fn a_range_read_gets_its_whole_text() {
+    let mut shapes = Shapes::new();
+    let ends = Ends {
+        start: Spot::Start,
+        end: Spot::End,
+        through: None,
+    };
+    shapes
+        .push(Shape::ReadRange(ends))
+        .expect("a range of the text's ends names no step");
+    let mut b = Builder::new();
+    let element = b.new_null().assume::<kind::Element>();
+    let _ = emit::program(&mut b, element, &[], &shapes);
+    let program = b.finish();
+    let instructions: Vec<&Instruction> = (0..program.len())
+        .filter_map(|index| program.instruction(index))
+        .collect();
+    let int = |register| {
+        instructions.iter().find_map(|instruction| {
+            if let Instruction::NewInt { result, value } = instruction
+                && *result == register
+            {
+                Some(*value)
+            } else {
+                None
+            }
+        })
+    };
+    let lengths: Vec<Option<i32>> = instructions
+        .iter()
+        .filter_map(|instruction| {
+            if let Instruction::TextRangeGetText { max_length, .. } = instruction {
+                Some(int(*max_length))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(lengths, [Some(-1)]);
 }

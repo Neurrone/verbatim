@@ -684,9 +684,11 @@ its turn and its starting read, then waited for, pass by pass, until its
 effect shows or its bound passes (`books/dev/src/explanation/design/key-holding.md`,
 whose "Costs" gives the wake-ups and the poll's period).
 
-- The starting read, Backspace's and Control+Backspace's included, and
-  in a Win32 edit control as NVDA's `_getLineOffsets` reads its line:
-  `starting_reads_cost_exactly`.
+- The starting read, Backspace's and Control+Backspace's included: the
+  caret and its line, in a Win32 edit control as NVDA's
+  `_getLineOffsets` reads its line, with the sends
+  [classic edit text](../explanation/design/classic-edit.md) gives ("A
+  caret key").
 - The wait for the key's effect is NVDA's, a pass of Core's at a time,
   each one request to the outpost, and a key that moves nothing pays
   every pass to its bound. Its measured figures, the pipe's round trip

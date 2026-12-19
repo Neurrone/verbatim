@@ -17,9 +17,10 @@
 //!   ends before any step that acts, read each once ([`EditText::story`],
 //!   [`EditRead`]).
 //! - NVDA slices a line from the whole text (`edit.py` 469 to 472); a line
-//!   is read here by itself, by `EM_GETLINE`, and a slice inside it is
-//!   taken from that read, so a caret's line reads no whole text
-//!   ([`EditText::line_offsets`]).
+//!   is read here by itself, by `EM_GETLINE`, unless the segment read the
+//!   whole text already, and a slice inside it is taken from that read, so
+//!   a caret's line reads no whole text when its break is `\r\n` or it has
+//!   none ([`EditText::line_offsets`]).
 //! - A send NVDA reads as 0 when it fails (`watchdog.py` 435 to 445) fails
 //!   the step here, and an `EM_LINEINDEX` answer that names no line
 //!   (`LineStart::NoSuchLine`) fails it as no unit, the differences
@@ -260,58 +261,61 @@ impl<'a, P: Apis> EditText<'a, P> {
         while self.platform.edit_line_of(window, end)? == line && end < limit {
             end = end.checked_add(1).ok_or(UNREADABLE)?;
         }
-        self.read_line(line, (start, end), length, limit)?;
+        self.read_line(line, (start, end), limit)?;
         Ok((start, end))
     }
 
-    /// Reads the text of line `line`, from `start` to `end`, of which
-    /// `EM_LINELENGTH` counted `length` units, in a text of `limit`: stars
-    /// when protected, with no text sent, else by `EM_GETLINE` with no
-    /// whole read. What lies past the counted units up to the next line's
-    /// start is the control's line break, which `EM_GETLINE` leaves out: 2
-    /// units are its `\r\n`. A line past `EM_GETLINE`'s 65,535 units, a break
-    /// of another length (`EM_FMTLINES`' soft break, or a single `\r` or
-    /// `\n` the control was told to break at), a text that ends inside the
-    /// counted units or a copy shorter than asked holds no line, so its
-    /// slices are of the whole text.
-    fn read_line(
-        &mut self,
-        line: u32,
-        (start, end): (u32, u32),
-        length: u32,
-        limit: u32,
-    ) -> Call<()> {
+    /// Reads the text of line `line`, from `start` to `end`, in a text of
+    /// `limit`: nothing when the segment holds the whole text, whose slices
+    /// serve it, as NVDA slices the line from its one `windowText`; stars
+    /// when protected, with no text sent; else by `EM_GETLINE` into a buffer
+    /// of the units from the line's start to its end or the text's end,
+    /// whichever is first, with no whole read ([`Self::line_units`]).
+    fn read_line(&mut self, line: u32, (start, end): (u32, u32), limit: u32) -> Call<()> {
+        if self.read.story.is_some() {
+            return Ok(());
+        }
         let reach = end.min(limit).saturating_sub(start);
         let units = if self.protected()? {
             let count = usize::try_from(reach).map_err(|_past| UNREADABLE)?;
             Some(vec![u16::from(b'*'); count])
         } else {
-            self.line_units(line, length, reach)?
+            self.line_units(line, reach)?
         };
         self.read.line = units.map(|units| LineText { start, end, units });
         Ok(())
     }
 
-    /// The `reach` units from line `line`'s start, `length` of them its
-    /// text by `EM_GETLINE` and the rest its break ([`Self::read_line`]);
-    /// `None` where they are not read so.
-    fn line_units(&mut self, line: u32, length: u32, reach: u32) -> Call<Option<Vec<u16>>> {
+    /// The `reach` units from line `line`'s start, by `EM_GETLINE` into a
+    /// buffer of `reach` units; `None` where they are not read so, and the
+    /// slices are of the whole text. The copy, which leaves the line break
+    /// out (<https://learn.microsoft.com/windows/win32/controls/em-getline>),
+    /// measures the line itself, so `EM_LINELENGTH`, which NVDA's walk
+    /// distrusts (`edit.py` 640 to 643), decides nothing of the text: a copy
+    /// of all `reach` units is a line with no break, a wrapped one or the
+    /// last, and a copy 2 short is a line whose 2 units past the copy, to the
+    /// next line's start, are the control's hard break, `\r\n`. A reach past
+    /// the buffer's 65,535 units, or a copy of any other length, holds no
+    /// line: a break of another length (the single `\n` or `\r` a control
+    /// detects in its text), a control told `EM_FMTLINES`, whose copy is not
+    /// what its offsets reach, the text changing between sends, or an ANSI
+    /// window holding double-byte text, whose control counts the walk's
+    /// offsets in bytes and copies UTF-16 units.
+    fn line_units(&mut self, line: u32, reach: u32) -> Call<Option<Vec<u16>>> {
         const CR_LF: [u16; 2] = [0x0D, 0x0A];
-        let line_break: &[u16] = match reach.checked_sub(length) {
-            Some(0) => &[],
-            Some(2) => &CR_LF,
-            Some(_) | None => return Ok(None),
-        };
-        let Ok(asked) = u16::try_from(length) else {
+        let Ok(asked) = u16::try_from(reach) else {
             return Ok(None);
         };
         let text = self
             .platform
             .edit_line_text(self.read.window, line, asked)?;
-        if text.units().len() != usize::from(asked) {
-            return Ok(None);
-        }
-        let mut units = text.units().to_vec();
+        let copied = text.units();
+        let line_break: &[u16] = match usize::from(asked).checked_sub(copied.len()) {
+            Some(0) => &[],
+            Some(2) => &CR_LF,
+            Some(_) | None => return Ok(None),
+        };
+        let mut units = copied.to_vec();
         units.extend_from_slice(line_break);
         Ok(Some(units))
     }
@@ -335,11 +339,23 @@ impl<'a, P: Apis> EditText<'a, P> {
     ///
     /// The line is read before the character at `offset`, where NVDA reads
     /// the character first, so that the character is a slice of the line's
-    /// read, not of the whole text: the same offsets.
+    /// read, not of the whole text, which NVDA's order would read at every
+    /// word: the same offsets. Where the control names no start for the
+    /// line, the character is read from the whole text, so a lone `\r` or
+    /// `\n` is still a word, as NVDA answers it before its line read.
     pub(crate) fn word_offsets(&mut self, offset: u32) -> Result<(u32, u32), Miss> {
         let next = offset.saturating_add(1);
-        let (line_start, line_end) = self.line_offsets(offset)?;
-        if matches!(self.range(offset, next)?.as_slice(), [0x0D | 0x0A]) {
+        let is_break = |text: &mut Self| -> Call<bool> {
+            Ok(matches!(
+                text.range(offset, next)?.as_slice(),
+                [0x0D | 0x0A]
+            ))
+        };
+        let (line_start, line_end) = match self.line_offsets(offset) {
+            Err(Miss::NoLine) if is_break(self)? => return Ok((offset, next)),
+            found => found?,
+        };
+        if is_break(self)? {
             return Ok((offset, next));
         }
         let mut line = self.range(line_start, line_end)?;

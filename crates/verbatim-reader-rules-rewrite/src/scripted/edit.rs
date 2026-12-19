@@ -86,7 +86,8 @@ impl Script {
 
     /// `window`'s edit control as `edit` states it: the answer of every
     /// send the edit source makes of it, `EM_LINEFROMCHAR` and
-    /// `EM_LINELENGTH` at every offset up to one past the text's end, and
+    /// `EM_LINELENGTH` at every offset up to one past the text's end,
+    /// `EM_GETLINE` of each line into a buffer reaching the next line, and
     /// its object's states, unless another fact answers them.
     #[track_caller]
     pub(crate) fn edit(&mut self, window: WindowHandle, edit: &Edit<'_>) -> &mut Self {
@@ -132,13 +133,15 @@ impl Script {
         self.put(fact, &call, &Ok::<_, i32>(edit.selection));
         let call = Call::Msaa(MsaaCall::WindowText { window, length });
         self.put(fact, &call, &Ok::<_, i32>(Utf16::new(units.clone())));
+        // `EM_GETLINE` into a buffer of the line's units to the next line's
+        // start, its break among them, as the edit source asks it.
         for (line, start) in (0..).zip(edit.lines) {
             let next = edit.lines.get(line as usize + 1).copied().unwrap_or(length);
             let mut held = &units[*start as usize..next as usize];
+            let length = u16::try_from(held.len()).expect("a scripted line fits a u16");
             if let Some(before) = held.strip_suffix(&[u16::from(b'\r'), u16::from(b'\n')]) {
                 held = before;
             }
-            let length = u16::try_from(held.len()).expect("a scripted line fits a u16");
             let call = Call::Msaa(MsaaCall::EditLine {
                 window,
                 line,

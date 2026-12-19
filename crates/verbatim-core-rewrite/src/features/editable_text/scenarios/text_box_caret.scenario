@@ -1,0 +1,17 @@
+# A caret key in the Windows Forms text box over lines broken by the
+# control's own `\r\n`, which the text box makes of each `\n`, so each
+# caret's line is read by itself: a line, an empty line, and the last
+# line, at its start and at the text's end.
+fixture text-box text="alpha beta\n\ngamma"
+
+body
+press downarrow
+  until caret 11
+press downarrow
+  until caret 12
+press end
+  until caret 17
+press uparrow
+  until caret 11
+press control+home
+  until caret 0

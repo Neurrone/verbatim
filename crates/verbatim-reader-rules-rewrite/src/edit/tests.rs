@@ -94,8 +94,8 @@ fn the_second_of_three(platform: &mut Scripted) {
         .message(EDIT, LineFromChar, 10, 0, Ok(2));
 }
 
-/// A line is read by itself, by `EM_GETLINE` into a buffer of the length
-/// `EM_LINELENGTH` gave, its two units past that length its `\r\n`, and
+/// A line is read by itself, by `EM_GETLINE` into a buffer reaching the
+/// next line's start, the two units its copy leaves out its `\r\n`, and
 /// a slice inside it reads no whole text: `WM_GETTEXT` is not scripted.
 #[test]
 fn a_line_is_read_by_itself() {
@@ -104,7 +104,7 @@ fn a_line_is_read_by_itself() {
     platform
         .world()
         .field(el("edit"), Field::State, Ok(Value::I4(0)))
-        .edit_line(EDIT, (1, 3), Ok("two"));
+        .edit_line(EDIT, (1, 5), Ok("two"));
     let mut edit = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(edit.line_offsets(6), Ok((5, 10)));
     assert_eq!(text(&edit.range(5, 10).expect("the line")), "two\r\n");
@@ -127,8 +127,8 @@ fn a_protected_line_is_stars() {
     assert!(platform.world().done());
 }
 
-/// A line whose break is not `\r\n`, as `EM_FMTLINES`' soft break of
-/// `\r\r\n`, and a line `EM_GETLINE` copies short of its length, are
+/// A line whose copy falls 3 units short of its next line's start, and a
+/// line `EM_GETLINE` copies short by other than a `\r\n`'s 2 units, are
 /// sliced from the whole text.
 #[test]
 fn a_line_with_another_break_or_a_short_copy_is_sliced_from_the_text() {
@@ -144,6 +144,7 @@ fn a_line_with_another_break_or_a_short_copy_is_sliced_from_the_text() {
         .message(EDIT, LineFromChar, 4, 0, Ok(0))
         .message(EDIT, LineFromChar, 5, 0, Ok(1))
         .field(el("edit"), Field::State, Ok(Value::I4(0)))
+        .edit_line(EDIT, (0, 5), Ok("ab"))
         .window_text(EDIT, 7, Ok("ab\r\r\ncd"));
     let mut edit = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(edit.line_offsets(1), Ok((0, 5)));
@@ -154,11 +155,104 @@ fn a_line_with_another_break_or_a_short_copy_is_sliced_from_the_text() {
     platform
         .world()
         .field(el("edit"), Field::State, Ok(Value::I4(0)))
-        .edit_line(EDIT, (1, 3), Ok("tw"))
+        .edit_line(EDIT, (1, 5), Ok("tw"))
         .window_text(EDIT, 13, Ok("one\r\ntwo\r\nend"));
     let mut edit = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(edit.line_offsets(6), Ok((5, 10)));
     assert_eq!(text(&edit.range(5, 10).expect("the line")), "two\r\n");
+    assert!(platform.world().done());
+}
+
+/// A wrapped line whose `EM_LINELENGTH` falls 2 short of its walked end,
+/// the length NVDA's walk distrusts (`edit.py` 640 to 643), is the
+/// control's copy of the whole display line, not its counted units and an
+/// assumed `\r\n`: NVDA's slice of `abcdefg` from the whole text.
+#[test]
+fn a_line_whose_length_lies_is_its_copy() {
+    let (mut platform, object) = bare();
+    platform
+        .world()
+        .message(EDIT, LineFromChar, 3, 0, Ok(0))
+        .message(EDIT, LineIndex, 0, 0, Ok(0))
+        .message(EDIT, LineLength, 3, 0, Ok(5))
+        .message(EDIT, TextLength, 0, 0, Ok(20))
+        .message(EDIT, LineFromChar, 5, 0, Ok(0))
+        .message(EDIT, LineFromChar, 6, 0, Ok(0))
+        .message(EDIT, LineFromChar, 7, 0, Ok(1))
+        .field(el("edit"), Field::State, Ok(Value::I4(0)))
+        .edit_line(EDIT, (0, 7), Ok("abcdefg"));
+    let mut edit = EditText::new(&mut platform, &object, EDIT);
+    assert_eq!(edit.line_offsets(3), Ok((0, 7)));
+    assert_eq!(text(&edit.range(0, 7).expect("the line")), "abcdefg");
+    assert!(platform.world().done());
+}
+
+/// An empty line ending in `\r\n` is widened past its length of 0 and
+/// walked through its break (`edit.py` 636 to 643): `EM_GETLINE` copies
+/// nothing, and its 2 units are the break, which Core says as blank.
+#[test]
+fn an_empty_line_is_its_break() {
+    let (mut platform, object) = bare();
+    platform
+        .world()
+        .message(EDIT, LineFromChar, 5, 0, Ok(1))
+        .message(EDIT, LineIndex, 1, 0, Ok(5))
+        .message(EDIT, LineLength, 5, 0, Ok(0))
+        .message(EDIT, TextLength, 0, 0, Ok(10))
+        .message(EDIT, LineFromChar, 6, 0, Ok(1))
+        .message(EDIT, LineFromChar, 7, 0, Ok(2))
+        .field(el("edit"), Field::State, Ok(Value::I4(0)))
+        .edit_line(EDIT, (1, 2), Ok(""));
+    let mut edit = EditText::new(&mut platform, &object, EDIT);
+    assert_eq!(edit.line_offsets(5), Ok((5, 7)));
+    assert_eq!(text(&edit.range(5, 7).expect("the line")), "\r\n");
+    assert!(platform.world().done());
+}
+
+/// A line reaching past the 65,535 units `EM_GETLINE`'s buffer can hold
+/// sends no `EM_GETLINE`, and is sliced from the whole text, NVDA's read.
+#[test]
+fn a_line_past_getlines_buffer_is_sliced_from_the_text() {
+    let long = "x".repeat(70_000);
+    let (mut platform, object) = bare();
+    platform
+        .world()
+        .message(EDIT, LineFromChar, 1, 0, Ok(0))
+        .message(EDIT, LineIndex, 0, 0, Ok(0))
+        .message(EDIT, LineLength, 1, 0, Ok(70_000))
+        .message(EDIT, TextLength, 0, 0, Ok(70_000))
+        .message(EDIT, LineFromChar, 70_000, 0, Ok(0))
+        .field(el("edit"), Field::State, Ok(Value::I4(0)))
+        .window_text(EDIT, 70_000, Ok(long.as_str()));
+    let mut edit = EditText::new(&mut platform, &object, EDIT);
+    assert_eq!(edit.line_offsets(1), Ok((0, 70_000)));
+    assert_eq!(
+        edit.range(69_998, 70_000).map(|units| text(&units)),
+        Ok("xx".to_owned())
+    );
+    assert!(platform.world().done());
+}
+
+/// A line whose copy is 1 short of its reach ends in a break of 1 unit, a
+/// `\n` or a `\r` the control found in its text, which the copy cannot
+/// tell apart: it is sliced from the whole text.
+#[test]
+fn a_one_unit_break_is_sliced_from_the_text() {
+    let (mut platform, object) = bare();
+    platform
+        .world()
+        .message(EDIT, LineFromChar, 1, 0, Ok(0))
+        .message(EDIT, LineIndex, 0, 0, Ok(0))
+        .message(EDIT, LineLength, 1, 0, Ok(2))
+        .message(EDIT, TextLength, 0, 0, Ok(5))
+        .message(EDIT, LineFromChar, 2, 0, Ok(0))
+        .message(EDIT, LineFromChar, 3, 0, Ok(1))
+        .field(el("edit"), Field::State, Ok(Value::I4(0)))
+        .edit_line(EDIT, (0, 3), Ok("ab"))
+        .window_text(EDIT, 5, Ok("ab\rcd"));
+    let mut edit = EditText::new(&mut platform, &object, EDIT);
+    assert_eq!(edit.line_offsets(1), Ok((0, 3)));
+    assert_eq!(text(&edit.range(0, 3).expect("the line")), "ab\r");
     assert!(platform.world().done());
 }
 
@@ -174,7 +268,8 @@ fn a_line_ending_before_its_offset_is_widened_to_it() {
         .message(EDIT, LineLength, 4, 0, Ok(2))
         .message(EDIT, TextLength, 0, 0, Ok(6))
         .message(EDIT, LineFromChar, 5, 0, Ok(1))
-        .field(el("edit"), Field::State, Ok(Value::I4(0)));
+        .field(el("edit"), Field::State, Ok(Value::I4(0)))
+        .edit_line(EDIT, (0, 5), Ok("abc"));
     let mut edit = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(edit.line_offsets(4), Ok((0, 5)));
     assert!(platform.world().done());
@@ -330,6 +425,32 @@ fn a_line_break_is_a_word_of_its_own() {
     let mut text = EditText::new(&mut platform, &object, EDIT);
     assert_eq!(text.word_offsets(3), Ok((3, 4)));
     assert_eq!(text.word_offsets(4), Ok((4, 5)));
+    assert!(platform.world().done());
+}
+
+/// A lone `\r` or `\n` is a word even where the control names no start
+/// for its line, as NVDA reads the character before the line
+/// (`edit.py` 610 to 612); any other character there is no unit.
+#[test]
+fn a_line_break_is_a_word_where_its_line_has_no_start() {
+    let no_start = |platform: &mut crate::scripted::Scripted| {
+        platform
+            .world()
+            .message(EDIT, LineFromChar, 1, 0, Ok(2))
+            .message(EDIT, LineIndex, 2, 0, Ok(-1))
+            .message(EDIT, LineFromChar, 2, 0, Ok(2))
+            .message(EDIT, LineIndex, 2, 0, Ok(-1));
+    };
+    let (mut platform, object) = bare();
+    no_start(&mut platform);
+    platform
+        .world()
+        .field(el("edit"), Field::State, Ok(Value::I4(0)))
+        .message(EDIT, TextLength, 0, 0, Ok(3))
+        .window_text(EDIT, 3, Ok("a\nb"));
+    let mut text = EditText::new(&mut platform, &object, EDIT);
+    assert_eq!(text.word_offsets(1), Ok((1, 2)));
+    assert_eq!(text.word_offsets(2), Err(Miss::NoLine));
     assert!(platform.world().done());
 }
 

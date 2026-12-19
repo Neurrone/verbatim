@@ -831,3 +831,74 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     };
     assert_eq!(shown.text, "PS> dir\r\nfruit\r\nveg\r\n");
 }
+
+/// A `ReadRange` by UI Automation's calls reads its range's text whole, so
+/// that a range past `MAX_RANGE_BYTES` is cut and counted whole, as NVDA's
+/// `UIATextInfo.text` reads it whole and says the count from 512
+/// (`speech/speech.py` 1328 to 1334).
+#[test]
+fn a_ui_automation_range_is_read_whole_and_cut() {
+    use verbatim_model::MAX_RANGE_BYTES;
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, &[]);
+    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
+    for (end, at) in [
+        (Endpoint::End, "rdocument_0_0"),
+        (Endpoint::Start, "rdocument_20_20"),
+    ] {
+        script.document(
+            el("document"),
+            Ok::<_, CallError>(Some(el("rdocument_0_20"))),
+        );
+        let other = if end == Endpoint::End {
+            Endpoint::Start
+        } else {
+            Endpoint::End
+        };
+        script.set_end(
+            el("rdocument_0_20"),
+            end,
+            el("rdocument_0_20"),
+            other,
+            Ok::<_, CallError>(el(at)),
+        );
+    }
+    script.compare(
+        el("rdocument_0_0"),
+        Endpoint::Start,
+        el("rdocument_20_20"),
+        Endpoint::Start,
+        Ok::<_, CallError>(-20_i64),
+    );
+    script.set_end(
+        el("rdocument_0_0"),
+        Endpoint::End,
+        el("rdocument_20_20"),
+        Endpoint::Start,
+        Ok::<_, CallError>(el("rdocument_0_20")),
+    );
+    let whole = "a".repeat(2 * MAX_RANGE_BYTES);
+    script.text(
+        el("rdocument_0_20"),
+        TextLength::Whole,
+        Ok::<_, CallError>(units(&whole)),
+    );
+    let range = Op::ReadRange(BatchStep::boxed(
+        verbatim_protocol::peer::batch::ReadRange {
+            subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
+            start: Point::Start,
+            end: Point::End,
+            through: None,
+            trim: false,
+        },
+    ));
+    let outcomes = reader.ask(vec![focus(), range]);
+    let [_, StepOutcome::Done(Done::ReadRange(read))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(
+        (read.text.len(), read.truncated, read.code_points),
+        (MAX_RANGE_BYTES, true, 2_097_152)
+    );
+}
