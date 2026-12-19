@@ -68,7 +68,7 @@ Release build, NVDA not running, at most 20 runs of a scenario at the `detailed`
 
 ### Notepad
 
-`measure_caret_keys_notepad`, 2026-12-19: 39 presses a run of Left, Right, Up, Down, Home, End, Control+Home, Control+End, Delete and Backspace, each also where it moves nothing; 11 runs counted, 429 caret presses. Delete and Backspace have no caret job yet, so Core sends them at once and they say nothing; the figures are of the other keys. A pass makes one call into Notepad, its remote program.
+Measured with an uncommitted scenario, `measure_caret_keys_notepad`, on 2026-12-19, so nothing in the tree pins these figures: 39 presses a run of Left, Right, Up, Down, Home, End, Control+Home, Control+End, Delete and Backspace, each also where it moves nothing; 11 runs counted, 429 caret presses. Delete and Backspace have no caret job yet, so Core sends them at once and they say nothing; the figures are of the other keys. A pass makes one call into Notepad, its remote program.
 
 The pipe's round trip, from Core's `send` of a request to the step that takes its answer, the outpost worker's job within it, and the rest, the transport:
 
