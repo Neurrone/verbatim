@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 
 ## The layout
 
-- Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([the rewrite's design](../design/rewrite/design.md), "Source organization").
+- Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Source organization").
 - Core's source (`crates/verbatim-core-rewrite/src`) is four folders, and a module's folder follows from the NVDA file it ports:
   - `features/`: what users meet, one `features/<area>` module per feature, named after the NVDA module it ports, with its `scenarios/`.
   - `machinery/`: NVDA's API-free core that each feature stands on (`eventHandler.py`, `api.py`, `scriptHandler.py`, `inputCore.py`: the focus record and its job, the event lists' running, command resolution and the press count), and Verbatim's own reducer, queue, kinds of job, tickets, peer and application records and held views. It holds no feature's own logic: what a control says, and what a command does, is in its feature.
@@ -83,4 +83,4 @@ GPL-tier feature code is written so a reviewer can hold it beside NVDA's file an
 
 ## Measuring a change
 
-A change is measured by its outside touches and its spread (the homes it touches against the files NVDA touches for the same behaviour). Outside touches, what is allowed and listed apart, what is not counted, and the limits per size are defined once, in [the design's measures](../design/rewrite/design.md#measures-of-success). A message type is a contract touch too, a reviewed decision. [Markers and the per-item record](markers.md) says where the figures are written.
+A change is measured by its outside touches and its spread (the homes it touches against the files NVDA touches for the same behaviour). Outside touches, what is allowed and listed apart, what is not counted, and the limits per size are defined once, in [the design's measures](../../books/dev/src/reference/adr/0007-the-rewrite.md). A message type is a contract touch too, a reviewed decision. [Markers and the per-item record](markers.md) says where the figures are written.

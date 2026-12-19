@@ -382,7 +382,7 @@ A tell's other failures in Core: the window at `machinery/event.rs` 159 to 162, 
 
 ## 8. Tests
 
-Chosen per `docs/design/rewrite/design.md`, "Three kinds of test", and `books/dev/src/reference/testing.md`. Each is seen failing once against a case broken on purpose.
+Chosen per `books/dev/src/reference/testing.md`, "Three kinds of test", and `books/dev/src/reference/testing.md`. Each is seen failing once against a case broken on purpose.
 
 Unit tests, no recording needed:
 

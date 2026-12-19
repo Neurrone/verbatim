@@ -1,5 +1,5 @@
 //! The kinds of job: what one that arrives does to those already there
-//! (`docs/design/rewrite/design.md`, "Core's queue and its async rules",
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written",
 //! rule 7). The reducer gives a job its kind by how it arrived.
 
 use verbatim_protocol::peer::EventKind;

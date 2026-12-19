@@ -11,7 +11,7 @@ feature there.
 readers' tells and answers, which Core's shell's tests also use to drive
 the real reducer.
 The rules and their reasons are in
-[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
 "Core's state" and "Core's queue and its async rules"; this guide says where
 each is kept.
 

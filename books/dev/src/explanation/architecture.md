@@ -15,7 +15,7 @@ defines Verbatim's own terms.
 
 Verbatim is being rewritten on main, keeping its readers in processes of
 their own and porting each area against NVDA ([ADR 0007](../reference/adr/0007-the-rewrite.md);
-[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)).
+[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md)).
 The work is in phases, the skeleton first and then the product, today's
 Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md)).
 
@@ -69,7 +69,7 @@ The rewrite keeps the readers in processes of their own, launched and held
 by Core with no supervisor process, and runs speech in Core's process
 (ADR 0007, "The processes"). It gives each process
 one reducer, whose calls are its effects
-([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
 "Records, per process"):
 
 1. **The guardian**, `verbatim.exe`, planned for the skeleton phase: it
@@ -249,7 +249,7 @@ decision without a name beside its date is listed for Dickson to credit.
   suits spoken messages, and translations ship apart from binaries.
   Decided 2026-07-13. The rewrite defines each phrase where it is spoken,
   with `msg!`, and generates the English file
-  ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+  ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
   "Phrases").
 - **D11, no display model until late.** Screen review projects the
   normalized tree spatially, with character extents where text interfaces
@@ -407,7 +407,7 @@ with its options and reasons.
   how each API reads a property and the event each kind comes from are
   the readers' ([verbatim-reader-rules-rewrite](../reference/crates/verbatim-reader-rules-rewrite.md)),
   and the event kinds the protocol's.
-- **The rewrite's protocol, records and queue:** [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)
+- **The rewrite's protocol, records and queue:** [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md)
   and [verbatim-core-rewrite](../reference/crates/verbatim-core-rewrite.md);
   how each NVDA pattern is written over it: [the porting guide](https://github.com/Neurrone/verbatim/blob/main/docs/porting/readme.md).
 - **Focus, acceptance and attention:** [How focus works](design/focus.md),
@@ -436,7 +436,7 @@ with its options and reasons.
 - **Browse mode, scan mode and screen review:** one document projection
   over the normalized tree, built incrementally around the caret, serves
   all three ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md)).
-- **Tracing and dumps:** the rewrite's trace ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+- **Tracing and dumps:** the rewrite's trace ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
   "The trace"); today's flight recorder is in verbatim-core.
 - **The control plane:** [verbatim-control](../reference/crates/verbatim-control.md)
   and [verbatim-inspect](../how-to/inspect.md).
@@ -447,7 +447,7 @@ with its options and reasons.
 - **Wake-ups and performance:** [Wake-ups](design/wake-ups.md) and
   [performance](../reference/performance.md).
 - **Testing:** [the testing standard](../reference/testing.md), and the
-  three kinds of test in [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+  three kinds of test in [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
   "Three kinds of test", with ADR 0007, "Verification", and
   [ADR 0008](../reference/adr/0008-verification-without-recordings-of-nvda.md).
 - **The end-to-end suite,** on this machine or another, and why it runs

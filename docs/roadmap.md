@@ -1,12 +1,16 @@
 # Verbatim Roadmap
 
-The rewrite is the plan: Verbatim is rebuilt on main, and the product before it is kept on the `legacy` branch with a `pre-rewrite` tag. The old product's code is deleted from main; each of its features returns in the piece that owns its area, as a re-add item with its tests from `legacy`. The decisions are in [the rewrite's design](design/rewrite/design.md) and [the extensions design](design/rewrite/extensions-design.md), their reasons in [ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md), and every port of NVDA's behaviour follows [the porting guide](porting/readme.md).
+The rewrite is the plan: Verbatim is rebuilt on main, and the product before it is kept on the `legacy` branch with a `pre-rewrite` tag. The old product's code is deleted from main; each of its features returns in the piece that owns its area, as a re-add item with its tests from `legacy`. The decisions are in [the rewrite's design](../books/dev/src/reference/adr/0007-the-rewrite.md) and [the extensions design](design/rewrite/extensions-design.md), their reasons in [ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md), and every port of NVDA's behaviour follows [the porting guide](porting/readme.md).
 
 Each piece's file under `docs/roadmap/` holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time; commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), the rewrite's design and [the testing standard](../books/dev/src/reference/testing.md).
 
 In an NVDA entry, `Legacy: "X"` names the row of [the test coverage table](../books/dev/src/reference/test-coverage.md) whose old tests return with it from `legacy`, and "Generated." marks a setting or binding the generated tables carry; whether a behaviour goes to Core or a built-in extension is in the port list's rulings ([the port list](porting/port-list/readme.md)). A "Re-add:" item brings back a feature of the old product with the tests it names, where a test of the port does not already cover it.
 
 The published site's homepage, `books/index.html`, carries one line of status for the rewrite and its phases, and changes with this page.
+
+## Out of scope
+
+Application modules for discontinued applications, AkelPad, the add-on store, and usage statistics sent to NV Access. EdgeHTML is ported only if the browse mode phase finds a Windows 11 screen that still renders with it. NVDA's handling of particular kinds of window (the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, Adobe Acrobat) is ported, as extensions where that fits.
 
 ## Before the deadline
 
@@ -405,7 +409,7 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 | The walkthrough of the protocol's change 11; a long utterance's piece size and OneCore's first activation | A new kind of request; a budget | The speech reducer |
 | The objects' read set, approved as one list | A new kind of request | Events and objects |
 | The extension API's gaps | Public contracts | The extension host and its built-ins |
-| The wait of a holding call ([design.md](design/rewrite/design.md), "Open") | A new kind of waiting request | Core's side of an extension call |
+| The wait of a holding call ([books/dev/src/reference/adr/0007-the-rewrite.md](../books/dev/src/reference/adr/0007-the-rewrite.md), "Open") | A new kind of waiting request | Core's side of an extension call |
 | The terminal rebuild study's questions | What users hear | Terminals |
 | The helper's trust boundary, once its design exists | Trust boundaries; which process runs which work | IAccessible2 and the helper |
 | Batch steps for IAccessible2 | A new kind of request | IAccessible2 and the helper |
@@ -415,7 +419,7 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 
 These apply to every phase.
 
-- **Latency**: the end-to-end suite records each step's response time, enforced by default in local runs and recorded but not enforced on GitHub's runners; a relay by `verbatim.exe` over 2 ms fails. The budgets are design.md's "Goals".
+- **Latency**: the end-to-end suite records each step's response time, enforced by default in local runs and recorded but not enforced on GitHub's runners; a relay by `verbatim.exe` over 2 ms fails. The budgets are books/dev/src/reference/adr/0007-the-rewrite.md's "Goals".
 - **Memory growth**: a scenario of about 25 seconds in every suite, ten iterations of a Windows Forms text box opened, edited, reviewed and closed, and the settings dialog Tabbed through. After two warm-up iterations the control plane's counts return to the same values after every iteration, and each process's private memory grows from iteration 3 to 10 by no more than a small bound, enforced locally and recorded on GitHub's runners.
 - **MSAA behaviour**: a matrix of standard controls run with live NVDA and with Verbatim, each difference explained by a parity entry.
 - **Medium integrity on GitHub's runner**: the end-to-end job tries running Verbatim and the test applications at medium integrity, after measuring that it behaves with the runner's UAC disabled. The runner is elevated (`runneradmin`), which puts "Administrator: " in console titles.

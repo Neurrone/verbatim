@@ -1,5 +1,5 @@
 //! The blocking work a job may wait for on Core's own side, a closed list
-//! (`docs/design/rewrite/design.md`, "Core's queue and its async rules").
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written").
 //! Core's shell runs it on a worker.
 
 use std::marker::PhantomData;

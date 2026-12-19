@@ -1,6 +1,5 @@
 //! The rewrite's focus listener: what hears the events of every
-//! application, as one reducer (`docs/design/rewrite/design.md`, "The
-//! listener"). It makes the calls NVDA's handlers make as each event is
+//! application, as one reducer (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives"). It makes the calls NVDA's handlers make as each event is
 //! delivered, on a worker of the event's application, and tells Core.
 
 // Unit tests may panic, index, cast and compute freely

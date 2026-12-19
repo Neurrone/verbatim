@@ -785,7 +785,7 @@ About 1.7 times NVDA's lines for the walks and 2.3 times for the `WinEvent` path
 
 ## 14. Tests
 
-From the rewrite's "Three kinds of test" (`docs/design/rewrite/design.md`):
+From the rewrite's "Three kinds of test" (`books/dev/src/reference/adr/0007-the-rewrite.md`):
 
 - **Unit tests** of each walk kind's executor over the scripted API, one per end, per pause point and per relation, and a walk run in one part and in several giving equal answers; each shown failing first on an executor broken on purpose (one that reads a record twice, or pauses mid-visit). Core's answer parse, one test per index and end kind, each shown failing on a broken answer. The reader's `MsaaObject` constructor: no `ia2_of` for a simple child. Unit tests of the listener's filter for each class drop and destroy shape. Core's limiter with `EventThread::NotReported`. Core's shell's exit watch: a running run told at its exit and its handle closed after the step; a run gone at the watch told at once; an unopenable run not told.
 - **Compile-fail tests**, one per row of section 17 marked "compile-fail".

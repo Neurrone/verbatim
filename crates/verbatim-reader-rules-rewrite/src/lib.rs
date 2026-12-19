@@ -1,7 +1,7 @@
 //! What the rewrite's readers share: the calls they make
 //! ([`platform::Platform`]), the step executor over them, the workers that
 //! run it, and the rules of their messages to Core
-//! (`docs/design/rewrite/design.md`, "Reader reducers and workers").
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "The processes").
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

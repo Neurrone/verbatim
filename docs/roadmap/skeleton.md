@@ -5,17 +5,17 @@ The rewrite's foundation: the processes and their transport, Core's queue and re
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md) and [the state plan](../porting/state.md), before porting or shaping a record.
-- [The rewrite's design](../design/rewrite/design.md) and [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md).
+- [The rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md) and [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md).
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md), [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md) and [ADR 0006](../../books/dev/src/reference/adr/0006-one-owner-per-fact.md), as ADR 0007 amends them.
 - [The testing standard](../../books/dev/src/reference/testing.md), for every test.
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [design.md](../design/rewrite/design.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../design/guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [books/dev/src/reference/adr/0007-the-rewrite.md](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../design/guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson:
 
-- Every new batch step (design.md, "What Core may ask").
+- Every new batch step (books/dev/src/reference/adr/0007-the-rewrite.md, "How Core asks the readers").
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
 - The real-use loop, an option not decided.
 
@@ -108,7 +108,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
  - [ ] `Bench::result`'s answered-once check tested or removed.
  - [ ] The tests deleted with NVDA's recordings returned: the element-valued property check and the speech length test from a real recording.
 - [ ] The cost of recording per event at the worst case, a terminal flood or a busy page, measured when a scenario makes one.
-- [ ] The trace: always on in every reducer, a 64 MiB ring, a dump that never blocks a reducer (design.md, "The trace").
+- [ ] The trace: always on in every reducer, each reducer recording its own inputs (messages received, workers' completions with the application's answers, callback events, and the times of each) into a ring of 64 MiB with no bound on the number of inputs, in a section its parent created so it outlives its process and one path reads every ring after a death, with a state snapshot per half window so a dump's window starts at the oldest unfinished entry's checkpoint. A dump never blocks a reducer, is written on demand from the control plane or before a process dies of a panic, takes the processes' common window, and becomes a permanent replay test at once. The ring's memory and time per message are measured at the worst case before it is on by default in the readers.
  - [ ] `DumpRecorder` served, and the trace written beside the guardian's dump of Core, read from the ring ([the guardian](../design/guardian.md), section 9).
  - [ ] The build's commit in every trace dump.
  - [ ] A dump replayed across all processes, kept as a replay test.

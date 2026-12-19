@@ -1,7 +1,7 @@
 //! What runs for each kind of event, top to bottom: every layer's rules,
 //! the extensions' hooks, browse mode's document, the control's behaviours,
 //! the default, then the built-in handlers written after it
-//! (`docs/design/rewrite/design.md`, "The lists"). An entry's place is the
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How the source is organized"). An entry's place is the
 //! only link between entries of different features, and a behaviour's entry,
 //! `entry!(B => f)`, runs only on a control with behaviour `B`.
 //!

@@ -1,6 +1,6 @@
 //! How Core writes a batch and reads its answers: a [`Plan`] of typed
 //! steps, each read back through the [`Handle`] adding it gave
-//! (`docs/design/rewrite/design.md`, "Parsing at the boundary").
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers").
 
 use std::any::Any;
 use std::fmt;

@@ -1,5 +1,5 @@
 //! What a question is about, which says which reader is asked, and in which
-//! window (`docs/design/rewrite/design.md`, "Core").
+//! window (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives").
 
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;

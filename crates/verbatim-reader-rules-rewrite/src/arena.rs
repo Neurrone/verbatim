@@ -1,6 +1,6 @@
 //! What a worker keeps: the objects it read, each by the id it gave it.
 //! Nothing else of a worker outlives its job, and only its own jobs release
-//! them (`docs/design/rewrite/design.md`, "Reader reducers and workers").
+//! them (`books/dev/src/reference/adr/0007-the-rewrite.md`, "The processes").
 
 use std::collections::BTreeMap;
 

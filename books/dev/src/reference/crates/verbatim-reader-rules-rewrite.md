@@ -4,7 +4,7 @@ What the rewrite's listener and outposts share, with no Windows call in it.
 It is built beside verbatim-reader-rules, whose
 name it takes when that one is deleted (Claude, 2026-12-04). The rules and
 their reasons are in
-[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
 "Reader reducers and workers", and the messages are ADR 0003's.
 
 A reader is a pure reducer and workers, which make calls.

@@ -394,7 +394,7 @@ No COM object is added. wxWidgets initializes OLE on the main thread, as in the 
 
 ## 10. Tests
 
-Chosen from the rewrite's three kinds (`docs/design/rewrite/design.md`, "Three kinds of test"): unit tests for the reducer's and the GUI's logic, the guardian's process tests for the real start and exit, and scenario files for the whole product. No recording is written by hand. Each check is shown failing once on a broken case before it is trusted (CLAUDE.md, step 5).
+Chosen from the rewrite's three kinds (`books/dev/src/reference/testing.md`, "Three kinds of test"): unit tests for the reducer's and the GUI's logic, the guardian's process tests for the real start and exit, and scenario files for the whole product. No recording is written by hand. Each check is shown failing once on a broken case before it is trusted (CLAUDE.md, step 5).
 
 Unit, `crates/verbatim-core-rewrite`:
 

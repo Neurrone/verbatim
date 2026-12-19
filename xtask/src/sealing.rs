@@ -1,5 +1,5 @@
 //! The `cargo xtask ci` check that the rewrite's records are sealed
-//! (`docs/design/rewrite/design.md`, "Checks from the first commit"), in
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Verification"), in
 //! the sources of each crate [`SEALED`] names, tests left out:
 //!
 //! - A struct's fields are private. The fields of Core's two roots are

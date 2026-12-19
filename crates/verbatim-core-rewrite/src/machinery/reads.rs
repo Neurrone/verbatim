@@ -1,6 +1,5 @@
 //! The world-change check: what the running job read, and
-//! whether it has changed since (`docs/design/rewrite/design.md`, "Core's
-//! queue and its async rules", rule 4).
+//! whether it has changed since (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written", rule 4).
 
 use std::any::TypeId;
 use std::fmt::Debug;

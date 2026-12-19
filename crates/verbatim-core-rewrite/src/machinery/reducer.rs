@@ -1,6 +1,6 @@
 //! The reducer: Core's one step, which takes an input at once, on the
 //! reducer's own records, and then runs the queue's jobs until each waits
-//! (`docs/design/rewrite/design.md`, "Core's queue and its async rules").
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written").
 
 mod arrivals;
 mod calls;

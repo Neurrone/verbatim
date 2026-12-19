@@ -1,5 +1,5 @@
 //! The messages between Core and its peers, the processes it asks
-//! (`docs/design/rewrite/design.md`, "The protocol"): one set for each pair
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"): one set for each pair
 //! and state (`docs/design/protocol.md`, change 3), the steps a batch is
 //! made of, and the references to the objects they name.
 

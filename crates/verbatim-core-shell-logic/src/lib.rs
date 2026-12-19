@@ -1,7 +1,7 @@
 //! Core's shell's platform-neutral half: its loop ([`serve`]), which the live
 //! shell and the replay both run, and what Core's thread reads of Windows'
 //! windows for the reducer, inline, at the moment the reducer asks
-//! (`docs/design/rewrite/design.md`, "The front window"): whether a request's
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"): whether a request's
 //! window is hung, before it is sent, what is in use, at a check, and the facts
 //! acceptance judges a window by
 //! (`books/dev/src/explanation/design/focus-in-core.md`, "Acceptance"), and the

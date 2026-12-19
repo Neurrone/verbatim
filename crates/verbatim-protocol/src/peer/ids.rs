@@ -1,6 +1,6 @@
 //! The ids a reader gives its objects, who keeps each, and [`NamesIds`],
 //! which says what references a message holds
-//! (`docs/design/rewrite/design.md`, "References and held views").
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives").
 
 use serde::{Deserialize, Serialize};
 

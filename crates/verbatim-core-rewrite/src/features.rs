@@ -1,5 +1,5 @@
 //! The one list of what features add to Core
-//! (`docs/design/rewrite/design.md`, "The features list"). The probe,
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How the source is organized"). The probe,
 //! compiled only for the tests and the replay, is their stand-in for a
 //! feature beside the built ones.
 

@@ -79,18 +79,18 @@ app module	appModules/windowsinternal_composableshell_experiences_textinput_inpu
 app module	appModules/winword.py	winword	office-word-outlook	extension	`application-gained` and `application-lost`
 app module	appModules/wwahost.py	wwahost	windows-builtins	core	application identity, which extensions build on
 app module	appModules/zoom.py	zoom	third-party-builtins	extension	
-class	NVDAObjects/IAccessible/MSHTML.py	Body	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	Fieldset	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	MSAATextLeaf	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	MSHTML	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	MSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	Math	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	Object	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	PluginWindow	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	PopupList	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	RootClient	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	UIAMSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class	NVDAObjects/IAccessible/MSHTML.py	V6ComboBox	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
+class	NVDAObjects/IAccessible/MSHTML.py	Body	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	Fieldset	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	MSAATextLeaf	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	MSHTML	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	MSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	Math	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	Object	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	PluginWindow	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	PopupList	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	RootClient	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	UIAMSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class	NVDAObjects/IAccessible/MSHTML.py	V6ComboBox	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class	NVDAObjects/IAccessible/SysMonthCal32.py	SysMonthCal32	windows-builtins	extension	a node rule and pass-through commands in a global scope for the class
 class	NVDAObjects/IAccessible/__init__.py	Button	events-objects	core	MSAA and IAccessible2 backend
 class	NVDAObjects/IAccessible/__init__.py	ContentGenericClient	events-objects	core	MSAA and IAccessible2 backend
@@ -120,14 +120,14 @@ class	NVDAObjects/IAccessible/__init__.py	Titlebar	events-objects	core	MSAA and 
 class	NVDAObjects/IAccessible/__init__.py	TrayClockWClass	events-objects	core	taskbar clock
 class	NVDAObjects/IAccessible/__init__.py	UIItem	events-objects	core	MSAA and IAccessible2 backend
 class	NVDAObjects/IAccessible/__init__.py	WindowRoot	events-objects	core	MSAA and IAccessible2 backend
-class	NVDAObjects/IAccessible/adobeAcrobat.py	AcrobatNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class	NVDAObjects/IAccessible/adobeAcrobat.py	AcrobatSDIWindowClient	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class	NVDAObjects/IAccessible/adobeAcrobat.py	AcrobatTextInfo	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class	NVDAObjects/IAccessible/adobeAcrobat.py	BadFocusStates	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class	NVDAObjects/IAccessible/adobeAcrobat.py	Document	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class	NVDAObjects/IAccessible/adobeAcrobat.py	RootNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class	NVDAObjects/IAccessible/adobeAcrobat.py	RootTextNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	AcrobatNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	AcrobatSDIWindowClient	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	AcrobatTextInfo	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	BadFocusStates	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	Document	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	RootNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class	NVDAObjects/IAccessible/adobeAcrobat.py	RootTextNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
 class	NVDAObjects/IAccessible/chromium.py	ChromeVBuf	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/chromium.py	ChromeVBufTextInfo	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/chromium.py	ComboboxListItem	ia2-helper	core	browser support
@@ -201,7 +201,7 @@ class	NVDAObjects/IAccessible/winConsole.py	LegacyWinConsole	terminals	core	cons
 class	NVDAObjects/IAccessible/winword.py	ProtectedDocumentPane	office-word-outlook	extension	an `on-focus` redirect
 class	NVDAObjects/IAccessible/winword.py	SpellCheckErrorField	office-word-outlook		
 class	NVDAObjects/IAccessible/winword.py	WordDocument	office-word-outlook		
-class	NVDAObjects/IAccessible/wx.py	WxWebView	browse-documents	extension	wxWidgets web views (design.md, "Functionality in scope")
+class	NVDAObjects/IAccessible/wx.py	WxWebView	browse-documents	extension	wxWidgets web views (docs/roadmap.md, "Out of scope")
 class	NVDAObjects/JAB/__init__.py	ComboBox	java	core	Java Access Bridge backend
 class	NVDAObjects/JAB/__init__.py	JAB	java	core	Java Access Bridge backend
 class	NVDAObjects/JAB/__init__.py	JABTextInfo	java	core	Java Access Bridge backend
@@ -505,33 +505,33 @@ class	synthDrivers/sapi4_32.py	SynthDriver	synthesizers
 class	synthDrivers/sapi5.py	SynthDriver	synthesizers		
 class	synthDrivers/sapi5_32.py	SynthDriver	synthesizers		
 class	synthDrivers/silence.py	SynthDriver	synthesizers		
-class	virtualBuffers/MSHTML.py	MSHTML	browse-documents	core	MSHTML engine (design.md, "Functionality in scope")
-class	virtualBuffers/MSHTML.py	MSHTMLTextInfo	browse-documents	core	MSHTML engine (design.md, "Functionality in scope")
+class	virtualBuffers/MSHTML.py	MSHTML	browse-documents	core	MSHTML engine (docs/roadmap.md, "Out of scope")
+class	virtualBuffers/MSHTML.py	MSHTMLTextInfo	browse-documents	core	MSHTML engine (docs/roadmap.md, "Out of scope")
 class	virtualBuffers/__init__.py	VirtualBuffer	browse	core	virtual buffers
 class	virtualBuffers/__init__.py	VirtualBufferTextInfo	browse	core	virtual buffers
-class	virtualBuffers/adobeAcrobat.py	AdobeAcrobat	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope")
-class	virtualBuffers/adobeAcrobat.py	AdobeAcrobat_TextInfo	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope")
+class	virtualBuffers/adobeAcrobat.py	AdobeAcrobat	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope")
+class	virtualBuffers/adobeAcrobat.py	AdobeAcrobat_TextInfo	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope")
 class	virtualBuffers/gecko_ia2.py	Gecko_ia2	ia2-helper	core	IAccessible2 browsers
 class	virtualBuffers/gecko_ia2.py	Gecko_ia2_TextInfo	ia2-helper	core	IAccessible2 browsers
 class	virtualBuffers/webKit.py	WebKit	browse-documents	core	WebKit documents
 class	virtualBuffers/webKit.py	WebKit_TextInfo	browse-documents	core	WebKit documents
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_TextInfo: choose MSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_TextInfo: choose super().TextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get__UIAControl.TextInfo: choose UIAMSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose super().treeInterceptorClass	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose virtualBuffers.MSHTML.MSHTML	browse-documents	core	MSAA live-region events (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Body	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_TextInfo: choose MSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_TextInfo: choose super().TextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get__UIAControl.TextInfo: choose UIAMSHTMLTextInfo	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose super().treeInterceptorClass	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose virtualBuffers.MSHTML.MSHTML	browse-documents	core	MSAA live-region events (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Body	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert EditableTextWithoutAutoSelectDetection	focus	core	base behaviours, event speech (extensions-first.md)
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Fieldset	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert MSHTML	browse-documents	core	MSAA live-region events (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Math	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Object	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert PopupList	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Fieldset	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert MSHTML	browse-documents	core	MSAA live-region events (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Math	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Object	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert PopupList	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: remove Dialog	focus	core	base behaviours, event speech (extensions-first.md)
-class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert MSAATextLeaf	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert PluginWindow	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert RootClient	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert V6ComboBox	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert MSAATextLeaf	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert PluginWindow	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert RootClient	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert V6ComboBox	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/__init__.py	ContentGenericClient.TextInfo: choose displayModel.DisplayModelTextInfo	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	GenericWindow.TextInfo: choose displayModel.DisplayModelTextInfo	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible._get_TextInfo: choose IA2TextTextInfo	events-objects	core	MSAA and IAccessible2 backend
@@ -560,7 +560,7 @@ class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('#32771', oleacc.R
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('#32771', oleacc.ROLE_SYSTEM_LISTITEM)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('ATL:4FAE8088', oleacc.ROLE_SYSTEM_LINK)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('ATL:SysListView32', oleacc.ROLE_SYSTEM_LISTITEM)	text	core	native list views
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('AcrobatSDIWindow', oleacc.ROLE_SYSTEM_CLIENT)	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('AcrobatSDIWindow', oleacc.ROLE_SYSTEM_CLIENT)	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('DirectUIHWND', oleacc.ROLE_SYSTEM_LISTITEM)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MSOUNISTAT', oleacc.ROLE_SYSTEM_CLIENT)	office-word-outlook	extension	node rules
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MsiDialogCloseClass', oleacc.ROLE_SYSTEM_CLIENT)	focus	core	base behaviours, event speech (extensions-first.md)
@@ -630,14 +630,14 @@ class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROGRESSBAR)	focus	core	base behaviours, event speech (extensions-first.md)
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROPERTYPAGE)	focus	core	base behaviours, event speech (extensions-first.md)
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PUSHBUTTON)	events-objects	core	MSAA and IAccessible2 backend
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	Document._get_treeInterceptorClass: choose virtualBuffers.adobeAcrobat.AdobeAcrobat	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode.TextInfo: choose AcrobatTextInfo	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert AcrobatNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert BadFocusStates	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert Document	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert EditableTextNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert RootNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert RootTextNode	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	Document._get_treeInterceptorClass: choose virtualBuffers.adobeAcrobat.AdobeAcrobat	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode.TextInfo: choose AcrobatTextInfo	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert AcrobatNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert BadFocusStates	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert Document	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert EditableTextNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert RootNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert RootTextNode	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
 class choice	NVDAObjects/IAccessible/chromium.py	ChromeVBuf.TextInfo: choose ChromeVBufTextInfo	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/chromium.py	Document._get_treeInterceptorClass: choose ChromeVBuf	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/chromium.py	Document._get_treeInterceptorClass: choose super().treeInterceptorClass	ia2-helper	core	browser support
@@ -681,7 +681,7 @@ class choice	NVDAObjects/IAccessible/winConsole.py	findExtraOverlayClasses: inse
 class choice	NVDAObjects/IAccessible/winConsole.py	findExtraOverlayClasses: insert LegacyWinConsole	terminals	core	console windows
 class choice	NVDAObjects/IAccessible/winword.py	WordDocument.TextInfo: choose winWordWindowModule.WordDocumentTextInfo	office-word-outlook		
 class choice	NVDAObjects/IAccessible/winword.py	WordDocument.treeInterceptorClass: choose winWordWindowModule.WordDocumentTreeInterceptor	office-word-outlook		
-class choice	NVDAObjects/IAccessible/wx.py	findExtraOverlayClasses: insert WxWebView	browse-documents	extension	wxWidgets web views (design.md, "Functionality in scope")
+class choice	NVDAObjects/IAccessible/wx.py	findExtraOverlayClasses: insert WxWebView	browse-documents	extension	wxWidgets web views (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/JAB/__init__.py	JAB._get_TextInfo: choose JABTextInfo	java	core	Java Access Bridge backend
 class choice	NVDAObjects/JAB/__init__.py	JAB._get_TextInfo: choose super().TextInfo	java	core	Java Access Bridge backend
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert ComboBox	java	core	Java Access Bridge backend
@@ -929,9 +929,9 @@ class choice	appModules/windowsinternal_composableshell_experiences_textinput_in
 class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove XamlEditableText	windows-builtins	extension	after the product phase's input method candidate support
 class choice	appModules/winword.py	AppModule.chooseNVDAObjectOverlayClasses: insert WinwordWordDocument	office-word-outlook		
 class choice	compoundDocuments.py	CompoundDocument.TextInfo: choose TreeCompoundTextInfo	ia2-helper	core	compound documents in browsers
-class choice	virtualBuffers/MSHTML.py	MSHTML.TextInfo: choose MSHTMLTextInfo	browse-documents	core	MSHTML engine (design.md, "Functionality in scope")
+class choice	virtualBuffers/MSHTML.py	MSHTML.TextInfo: choose MSHTMLTextInfo	browse-documents	core	MSHTML engine (docs/roadmap.md, "Out of scope")
 class choice	virtualBuffers/__init__.py	VirtualBuffer.TextInfo: choose VirtualBufferTextInfo	browse	core	virtual buffers
-class choice	virtualBuffers/adobeAcrobat.py	AdobeAcrobat.TextInfo: choose AdobeAcrobat_TextInfo	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope")
+class choice	virtualBuffers/adobeAcrobat.py	AdobeAcrobat.TextInfo: choose AdobeAcrobat_TextInfo	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope")
 class choice	virtualBuffers/gecko_ia2.py	Gecko_ia2.TextInfo: choose Gecko_ia2_TextInfo	ia2-helper	core	IAccessible2 browsers
 class choice	virtualBuffers/webKit.py	WebKit.TextInfo: choose WebKit_TextInfo	browse-documents	core	WebKit documents
 control	_remoteClient/dialogs.py	CertificateUnauthorizedDialog: Connect	remote	core	Remote
@@ -1429,7 +1429,7 @@ dialog	speechViewer.py	SpeechViewerFrame	logging-tools	core	speech viewer, a too
 dialog	updateCheck.py	DonateRequestDialog	installed-copy		
 dialog	updateCheck.py	UpdateAskInstallDialog	installed-copy	core	updater
 dialog	updateCheck.py	UpdateResultDialog	installed-copy	core	updater
-dialog	virtualBuffers/adobeAcrobat.py	ElementsListDialog	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope")
+dialog	virtualBuffers/adobeAcrobat.py	ElementsListDialog	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope")
 dialog	visionEnhancementProviders/NVDAHighlighter.py	NVDAHighlighterGuiPanel	curtain	core	settings panel
 event handler	JABHandler.py	event_caret	java	core	Java Access Bridge events
 event handler	JABHandler.py	event_descriptionChange	java	core	Java Access Bridge events
@@ -1438,9 +1438,9 @@ event handler	JABHandler.py	event_gainFocus	java	core	Java Access Bridge events
 event handler	JABHandler.py	event_nameChange	java	core	Java Access Bridge events
 event handler	JABHandler.py	event_stateChange	java	core	Java Access Bridge events
 event handler	JABHandler.py	event_valueChange	java	core	Java Access Bridge events
-event handler	NVDAObjects/IAccessible/MSHTML.py	MSHTML.event_caret	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
-event handler	NVDAObjects/IAccessible/MSHTML.py	MSHTML.event_liveRegionChange	browse	core	MSAA live-region events (design.md, "Functionality in scope")
-event handler	NVDAObjects/IAccessible/MSHTML.py	V6ComboBox.event_valueChange	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (design.md, "Functionality in scope")
+event handler	NVDAObjects/IAccessible/MSHTML.py	MSHTML.event_caret	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
+event handler	NVDAObjects/IAccessible/MSHTML.py	MSHTML.event_liveRegionChange	browse	core	MSAA live-region events (docs/roadmap.md, "Out of scope")
+event handler	NVDAObjects/IAccessible/MSHTML.py	V6ComboBox.event_valueChange	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_IA2AttributeChange	ia2-helper	core	IAccessible2 attribute changes, used by web content
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_alert	events-objects	core	MSAA and IAccessible2 backend
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_caret	skeleton	core	prototype slice: a caret key
@@ -1453,8 +1453,8 @@ event handler	NVDAObjects/IAccessible/__init__.py	IENotificationBar.event_alert	
 event handler	NVDAObjects/IAccessible/__init__.py	MenuItem.event_gainFocus	events-objects	core	MSAA and IAccessible2 backend
 event handler	NVDAObjects/IAccessible/__init__.py	TaskList.event_gainFocus	events-objects	core	MSAA and IAccessible2 backend
 event handler	NVDAObjects/IAccessible/__init__.py	Taskbar.event_gainFocus	events-objects	core	MSAA and IAccessible2 backend
-event handler	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode.event_valueChange	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
-event handler	NVDAObjects/IAccessible/adobeAcrobat.py	RootNode.event_valueChange	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
+event handler	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode.event_valueChange	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
+event handler	NVDAObjects/IAccessible/adobeAcrobat.py	RootNode.event_valueChange	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
 event handler	NVDAObjects/IAccessible/hh.py	KeywordList.event_gainFocus	windows-builtins	extension	an `on-focus` redirect
 event handler	NVDAObjects/IAccessible/ia2Web.py	Editor.event_loseFocus	ia2-helper	core	IAccessible2 web content
 event handler	NVDAObjects/IAccessible/ia2Web.py	Ia2Web.event_IA2AttributeChange	ia2-helper	core	IAccessible2 web content
@@ -1468,7 +1468,7 @@ event handler	NVDAObjects/IAccessible/sysTreeView32.py	TreeViewItem.event_stateC
 event handler	NVDAObjects/IAccessible/webKit.py	EditableText.event_valueChange	browse-documents	core	WebKit documents
 event handler	NVDAObjects/IAccessible/winword.py	ProtectedDocumentPane.event_gainFocus	office-word-outlook	extension	an `on-focus` redirect
 event handler	NVDAObjects/IAccessible/winword.py	WordDocument.event_caret	office-word-outlook		
-event handler	NVDAObjects/IAccessible/wx.py	WxWebView.event_gainFocus	browse-documents	extension	wxWidgets web views (design.md, "Functionality in scope")
+event handler	NVDAObjects/IAccessible/wx.py	WxWebView.event_gainFocus	browse-documents	extension	wxWidgets web views (docs/roadmap.md, "Out of scope")
 event handler	NVDAObjects/JAB/__init__.py	JAB.event_gainFocus	java	core	Java Access Bridge backend
 event handler	NVDAObjects/UIA/VisualStudio.py	CompletionToolTip.event_UIA_toolTipOpened	windows-builtins	extension	
 event handler	NVDAObjects/UIA/VisualStudio.py	IntelliSenseItem.event_UIA_elementSelected	windows-builtins	extension	
@@ -1653,7 +1653,7 @@ event handler	contentRecog/recogUi.py	RefreshableRecogResultNVDAObject.event_los
 event handler	mathPres/MathCAT/MathCAT.py	MathCATInteraction.event_gainFocus	maths	extension	MathCAT, a maths provider
 event handler	mathPres/__init__.py	MathInteractionNVDAObject.event_loseFocus	maths	core	maths presentation
 event handler	virtualBuffers/__init__.py	VirtualBuffer.event_documentLoadComplete	browse	core	virtual buffers
-event handler	virtualBuffers/adobeAcrobat.py	AdobeAcrobat.event_valueChange	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope")
+event handler	virtualBuffers/adobeAcrobat.py	AdobeAcrobat.event_valueChange	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope")
 event handler	virtualBuffers/gecko_ia2.py	Gecko_ia2.event_scrollingStart	ia2-helper	core	IAccessible2 browsers
 event handler	virtualBuffers/gecko_ia2.py	Gecko_ia2.event_stateChange	ia2-helper	core	IAccessible2 browsers
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: IA2.IA2_EVENT_DOCUMENT_LOAD_COMPLETE	ia2-helper	core	IAccessible2 document event
@@ -1664,7 +1664,7 @@ event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEven
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_DESTROY	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_FOCUS	skeleton	core	prototype slice: focus
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_HIDE	events-objects	core	event intake (hot path)
-event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_LIVEREGIONCHANGED	browse	core	MSAA live-region events (design.md, "Functionality in scope")
+event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_LIVEREGIONCHANGED	browse	core	MSAA live-region events (docs/roadmap.md, "Out of scope")
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_LOCATIONCHANGE	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_NAMECHANGE	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_SELECTION	events-objects	core	event intake (hot path)
@@ -1690,7 +1690,7 @@ event source	JABHandler.py	event_nameChange: queueEvent nameChange	java	core	Jav
 event source	JABHandler.py	event_stateChange: queueEvent gainFocus	java	core	Java Access Bridge events
 event source	JABHandler.py	event_stateChange: queueEvent stateChange	java	core	Java Access Bridge events
 event source	JABHandler.py	event_valueChange: queueEvent valueChange	java	core	Java Access Bridge events
-event source	NVDAObjects/IAccessible/adobeAcrobat.py	RootNode.event_valueChange: queueEvent gainFocus	browse-documents	extension	Adobe Acrobat (design.md, "Functionality in scope"); needs browse mode
+event source	NVDAObjects/IAccessible/adobeAcrobat.py	RootNode.event_valueChange: queueEvent gainFocus	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
 event source	NVDAObjects/IAccessible/msOffice.py	SDMSymbols.script_selectGraphic: queueEvent valueChange	office-word-outlook	extension	pass-through commands
 event source	NVDAObjects/IAccessible/qt.py	TableCell.script_nextColumn: executeEvent gainFocus	windows-builtins	extension	pass-through commands
 event source	NVDAObjects/IAccessible/qt.py	TableCell.script_previousColumn: executeEvent gainFocus	windows-builtins	extension	pass-through commands
@@ -1766,8 +1766,8 @@ event source	appModules/windowsinternal_composableshell_experiences_textinput_in
 event source	appModules/zoom.py	AppModule.__init__: requestEvents alert	third-party-builtins	extension	
 event source	contentRecog/recogUi.py	RecogResultNVDAObject.script_exit: executeEvent gainFocus	ocr	core	recognition results
 event source	globalCommands.py	GlobalCommands.script_moveToParentTreeInterceptor: executeEvent gainFocus	browse	core	browse mode
-event source	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: executeEvent gainFocus	events-objects	core	sleep mode is a field of the application's record (design.md, "Core's state")
-event source	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: executeEvent loseFocus	events-objects	core	sleep mode is a field of the application's record (design.md, "Core's state")
+event source	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: executeEvent gainFocus	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+event source	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: executeEvent loseFocus	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 event source	mathPres/__init__.py	MathInteractionNVDAObject.script_exit: executeEvent gainFocus	maths	core	maths presentation
 event source	mathPres/__init__.py	MathInteractionNVDAObject.setFocus: executeEvent gainFocus	maths	core	maths presentation
 gesture	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_activate: kb:enter	ime	core	IME candidates, the rest of input
@@ -2910,15 +2910,15 @@ gesture	globalCommands.py	GlobalCommands.script_cycleSoundSplit: kb:NVDA+alt+s	p
 gesture	globalCommands.py	GlobalCommands.script_cycleSpeechSymbolLevel: kb:NVDA+p	speech-text	core	speech option, a Core setting
 gesture	globalCommands.py	GlobalCommands.script_dateTime: kb:NVDA+f12	windows-builtins	extension	needs `clock`
 gesture	globalCommands.py	GlobalCommands.script_decreaseBrailleAutoScrollRate: kb:NVDA+alt+j	braille-core	core	braille
-gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(desktop):NVDA+control+pageDown	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(laptop):NVDA+control+shift+pageDown	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(desktop):NVDA+control+downArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(laptop):NVDA+control+shift+downArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(desktop):NVDA+control+pageDown	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting: kb(laptop):NVDA+control+shift+pageDown	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(desktop):NVDA+control+downArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_decreaseSynthSetting: kb(laptop):NVDA+control+shift+downArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 gesture	globalCommands.py	GlobalCommands.script_increaseBrailleAutoScrollRate: kb:NVDA+alt+l	braille-core	core	braille
-gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(desktop):NVDA+control+pageUp	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(laptop):NVDA+shift+control+pageUp	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(desktop):NVDA+control+upArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(laptop):NVDA+shift+control+upArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(desktop):NVDA+control+pageUp	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting: kb(laptop):NVDA+shift+control+pageUp	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(desktop):NVDA+control+upArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_increaseSynthSetting: kb(laptop):NVDA+shift+control+upArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 gesture	globalCommands.py	GlobalCommands.script_interactWithMath: kb:NVDA+alt+m	maths	core	maths interaction
 gesture	globalCommands.py	GlobalCommands.script_leftMouseClick: kb(laptop):NVDA+[	mouse-touch	core	mouse, the rest of input; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_leftMouseClick: kb:numpadDivide	mouse-touch	core	mouse, the rest of input; borderline, decided later
@@ -2955,8 +2955,8 @@ gesture	globalCommands.py	GlobalCommands.script_navigatorObject_previousInFlow: 
 gesture	globalCommands.py	GlobalCommands.script_navigatorObject_previousInFlow: ts(object):flickleft	review	core	review and navigation command; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_navigatorObject_toFocus: kb(laptop):NVDA+backspace	review	core	review and navigation command; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_navigatorObject_toFocus: kb:NVDA+numpadMinus	review	core	review and navigation command; borderline, decided later
-gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(desktop):NVDA+control+rightArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(laptop):NVDA+shift+control+rightArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(desktop):NVDA+control+rightArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_nextSynthSetting: kb(laptop):NVDA+shift+control+rightArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 gesture	globalCommands.py	GlobalCommands.script_panDown: kb:nvda+alt+downArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_panLeft: kb:nvda+alt+leftArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_panRight: kb:nvda+alt+rightArrow	magnifier		
@@ -2966,8 +2966,8 @@ gesture	globalCommands.py	GlobalCommands.script_panToRightEdge: kb:nvda+shift+al
 gesture	globalCommands.py	GlobalCommands.script_panToTopEdge: kb:nvda+shift+alt+upArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_panUp: kb:nvda+alt+upArrow	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_passNextKeyThrough: kb:NVDA+f2	keys	core	key intake (hot path)
-gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(desktop):NVDA+control+leftArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(laptop):NVDA+shift+control+leftArrow	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(desktop):NVDA+control+leftArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_previousSynthSetting: kb(laptop):NVDA+shift+control+leftArrow	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 gesture	globalCommands.py	GlobalCommands.script_quit: kb:NVDA+q	own-windows	core	Verbatim's lifecycle and menu
 gesture	globalCommands.py	GlobalCommands.script_recognizeWithUwpOcr: kb:NVDA+r	ocr		
 gesture	globalCommands.py	GlobalCommands.script_reloadPlugins: kb:NVDA+control+f3	extension-host	core	the extension host's own state
@@ -3059,8 +3059,8 @@ gesture	globalCommands.py	GlobalCommands.script_title: kb:NVDA+t	windows-builtin
 gesture	globalCommands.py	GlobalCommands.script_toggleBrailleAutoScroll: kb:NVDA+alt+k	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_toggleBrailleMode: kb:NVDA+alt+t	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_toggleCaretMovesReviewCursor: kb:NVDA+6	review	core	toggle of a hot-path feature (extensions-first.md)
-gesture	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: kb(desktop):NVDA+shift+s	events-objects	core	sleep mode is a field of the application's record (design.md, "Core's state")
-gesture	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: kb(laptop):NVDA+shift+z	events-objects	core	sleep mode is a field of the application's record (design.md, "Core's state")
+gesture	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: kb(desktop):NVDA+shift+s	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+gesture	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: kb(laptop):NVDA+shift+z	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 gesture	globalCommands.py	GlobalCommands.script_toggleFocusMovesNavigatorObject: kb:NVDA+7	review	core	toggle of a hot-path feature (extensions-first.md)
 gesture	globalCommands.py	GlobalCommands.script_toggleInputHelp: kb:NVDA+1	input-help	core	intercepts every gesture before its script, what add-ons build on
 gesture	globalCommands.py	GlobalCommands.script_toggleLeftMouseButton: kb(laptop):NVDA+control+[	mouse-touch	core	mouse, the rest of input; borderline, decided later
@@ -3745,15 +3745,15 @@ script	globalCommands.py	GlobalCommands.script_cycleSpeechSymbolLevel	speech-tex
 script	globalCommands.py	GlobalCommands.script_cycleTrackingModes	magnifier		
 script	globalCommands.py	GlobalCommands.script_dateTime	windows-builtins	extension	needs `clock`
 script	globalCommands.py	GlobalCommands.script_decreaseBrailleAutoScrollRate	braille-core	core	braille
-script	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-script	globalCommands.py	GlobalCommands.script_decreaseSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+script	globalCommands.py	GlobalCommands.script_decreaseLargeSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_decreaseSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_disconnectFromRemote	remote	core	Remote
-script	globalCommands.py	GlobalCommands.script_firstValueSynthRing	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+script	globalCommands.py	GlobalCommands.script_firstValueSynthRing	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_increaseBrailleAutoScrollRate	braille-core	core	braille
-script	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
-script	globalCommands.py	GlobalCommands.script_increaseSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+script	globalCommands.py	GlobalCommands.script_increaseLargeSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
+script	globalCommands.py	GlobalCommands.script_increaseSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_interactWithMath	maths	core	maths interaction
-script	globalCommands.py	GlobalCommands.script_lastValueSynthRing	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+script	globalCommands.py	GlobalCommands.script_lastValueSynthRing	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_leftMouseClick	mouse-touch	core	mouse, the rest of input; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_log_markStartThenCopy	logging-tools	core	logging and support tools
 script	globalCommands.py	GlobalCommands.script_mouseScrollDown	mouse-touch	core	mouse, the rest of input; borderline, decided later
@@ -3775,7 +3775,7 @@ script	globalCommands.py	GlobalCommands.script_navigatorObject_parent	review	cor
 script	globalCommands.py	GlobalCommands.script_navigatorObject_previous	review	core	review and navigation command; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_navigatorObject_previousInFlow	review	core	review and navigation command; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_navigatorObject_toFocus	review	core	review and navigation command; borderline, decided later
-script	globalCommands.py	GlobalCommands.script_nextSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+script	globalCommands.py	GlobalCommands.script_nextSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_openUserConfigurationDirectory	logging-tools	core	logging and support tools
 script	globalCommands.py	GlobalCommands.script_panDown	magnifier		
 script	globalCommands.py	GlobalCommands.script_panLeft	magnifier		
@@ -3786,7 +3786,7 @@ script	globalCommands.py	GlobalCommands.script_panToRightEdge	magnifier
 script	globalCommands.py	GlobalCommands.script_panToTopEdge	magnifier		
 script	globalCommands.py	GlobalCommands.script_panUp	magnifier		
 script	globalCommands.py	GlobalCommands.script_passNextKeyThrough	keys	core	key intake (hot path)
-script	globalCommands.py	GlobalCommands.script_previousSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (design.md, "Core")
+script	globalCommands.py	GlobalCommands.script_previousSynthSetting	speech-reducer	core	the speech settings ring is the speech reducer's (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_pushClipboard	remote	core	Remote
 script	globalCommands.py	GlobalCommands.script_quit	own-windows	core	Verbatim's lifecycle and menu
 script	globalCommands.py	GlobalCommands.script_readStatusLine	review	core	status bar; borderline, decided later
@@ -3866,7 +3866,7 @@ script	globalCommands.py	GlobalCommands.script_toggleBrailleMode	braille-core	co
 script	globalCommands.py	GlobalCommands.script_toggleBrailleViewer	braille-core	core	's braille feature; braille
 script	globalCommands.py	GlobalCommands.script_toggleCaretMovesReviewCursor	review	core	toggle of a hot-path feature (extensions-first.md)
 script	globalCommands.py	GlobalCommands.script_toggleConfigProfileTriggers	profiles	core	profiles
-script	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode	events-objects	core	sleep mode is a field of the application's record (design.md, "Core's state")
+script	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_toggleDelayedCharacterDescriptions	speech-reducer	core	toggle of the settings package's delayed character descriptions
 script	globalCommands.py	GlobalCommands.script_toggleFocusMovesNavigatorObject	review	core	toggle of a hot-path feature (extensions-first.md)
 script	globalCommands.py	GlobalCommands.script_toggleFollowMouse	magnifier		

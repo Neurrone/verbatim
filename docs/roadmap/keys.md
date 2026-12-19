@@ -35,7 +35,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ### Verbatim's work
 
-- [ ] Every key has one sender, Core's process, as today: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys, and Core waits for its effect, one request to the outpost a pass; the hook's 150 ms release, a due kept with the unsent key from the press, covers every case, a caret key still waiting in Core's queue included ([the design](../design/rewrite/design.md), "What Core may ask"). Sending to higher-privilege windows relies on UIAccess.
+- [ ] Every key has one sender, Core's process, as today: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys, and Core waits for its effect, one request to the outpost a pass; the hook's 150 ms release, a due kept with the unsent key from the press, covers every case, a caret key still waiting in Core's queue included ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md), "What Core may ask"). Sending to higher-privilege windows relies on UIAccess.
 - [ ] A held key's evidence has one clock, and a read withdrawn after it started never becomes the next key's baseline.
 - [ ] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.

@@ -20,7 +20,7 @@ wrappers above it.
 
 The module `peer` holds the messages between the rewrite's Core and the
 processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
-[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
 "The protocol". Three things are worth knowing to read the code:
 
 - An object a reader keeps has an `Id` that the reader gives it and never uses

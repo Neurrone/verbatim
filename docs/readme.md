@@ -130,13 +130,10 @@ captures and troubleshooting.
 - [Experiments](../experiments/readme.md) — the experiments behind the
   UIA faults and the surveys behind design choices, one folder each.
 - Design records of work still being designed or built:
-  - [rewrite/design.md](design/rewrite/design.md) — the rewrite's design,
-    holding every decision made for it: its goals and measures of success,
-    its scope, the protocol, the records in each process, Core's queue, the
-    readers as reducers, held views, the whole-run checks, the verification
-    against NVDA, and the questions still open; with
+  - The rewrite's designs still being built, described in
+    [rewrite/readme.md](design/rewrite/readme.md):
     [rewrite/extensions-design.md](design/rewrite/extensions-design.md),
-    the extensions design rewritten for it,
+    the extensions design,
     [rewrite/scenarios.md](design/rewrite/scenarios.md), the scenario
     format and the real-API matrix,
     [rewrite/text-interface.md](design/rewrite/text-interface.md), the

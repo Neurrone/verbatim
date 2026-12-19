@@ -1,5 +1,5 @@
 //! The rewrite's transport between Core and its readers
-//! (`docs/design/rewrite/design.md`, "Messages"): one completion port per
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"): one completion port per
 //! thread with an inbox ([`RootPort`]), a pipe's writing end owned by one
 //! thread ([`PipeWriter`]), the codec of the peer messages ([`encode`],
 //! [`decode`]), and the set of message pipes Core's I/O thread reads

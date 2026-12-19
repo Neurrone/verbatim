@@ -1,5 +1,5 @@
 //! What a reader has to tell Core, in order, within the window over what
-//! Core has stepped (`docs/design/rewrite/design.md`, "Messages").
+//! Core has stepped (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers").
 
 use std::collections::VecDeque;
 

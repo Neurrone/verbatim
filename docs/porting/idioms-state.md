@@ -13,7 +13,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Time-bounded cache
 
 - NVDA: caches a value for a fixed time. `NVDAObjects/IAccessible/sysListView32.py:405` (0.25 s); `UIAHandler/__init__.py:1368` (0.5 s, `isUIAWindow`); `NVDAObjects/__init__.py:1450` (`_basicText`, 0.5 s).
-- Verbatim: read live at the decision. A cache becomes a record value with a `Due` only after a measurement shows a budget missed without it, marked `PERF(port)` until then (Claude, 2026-12-03: a cache is a second representation, paid for only with a measurement). The exception is `isUIAWindow`, whose verdicts are kept as [the design](../design/rewrite/design.md#the-listener) says.
+- Verbatim: read live at the decision. A cache becomes a record value with a `Due` only after a measurement shows a budget missed without it, marked `PERF(port)` until then (Claude, 2026-12-03: a cache is a second representation, paid for only with a measurement). The exception is `isUIAWindow`, whose verdicts are kept as [the design](../../books/dev/src/reference/adr/0007-the-rewrite.md) says.
 - Trap: a cache in the listener and another in Core give two answers for one window at one moment.
 
 ```rust
@@ -132,7 +132,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 ### Registration or monitor bound to the focus
 
 - NVDA: starts a registration or monitor on gain focus and stops it on lose focus, often with a side list of registered objects. `appModules/mirc.py:15`; `NVDAObjects/UIA/__init__.py:1623`; `UIAHandler/__init__.py:697`; `displayModel.py:199` and 296; `winConsoleHandler.py:83`.
-- Verbatim: the focus's watch is the machinery's: the focus job's commit opens it and puts its ticket in the committed focus's record, `core.focus`, replacing the old value and so dropping the old ticket, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means)); the registration's state lives only in the outpost's `Request::Following`. Its group is `FollowGroup::Base`. A feature takes the watch's items as events about `On::Focus`, through its entries in the kinds' lists in `features/events.rs`, and never opens a watch: `cx.watch` exists only for the machinery's tests and the replay.
+- Verbatim: the focus's watch is the machinery's: the focus job's commit opens it and puts its ticket in the committed focus's record, `core.focus`, replacing the old value and so dropping the old ticket, whose `Cancel` goes in the same step ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)); the registration's state lives only in the outpost's `Request::Following`. Its group is `FollowGroup::Base`. A feature takes the watch's items as events about `On::Focus`, through its entries in the kinds' lists in `features/events.rs`, and never opens a watch: `cx.watch` exists only for the machinery's tests and the replay.
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust

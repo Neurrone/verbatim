@@ -1,6 +1,6 @@
 # Asking the readers
 
-Part of [the porting guide](readme.md). How a ported behaviour asks the listener, an outpost or a host for anything, and how the answer comes back. The decisions are [the rewrite's design](../design/rewrite/design.md)'s "What Core may ask", and their reasons ADR 0007's "How Core asks the readers".
+Part of [the porting guide](readme.md). How a ported behaviour asks the listener, an outpost or a host for anything, and how the answer comes back. The decisions are [the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md)'s "What Core may ask", and their reasons ADR 0007's "How Core asks the readers".
 
 ## One way to ask
 
@@ -8,7 +8,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 - Use a step that exists. A new step, or a new field on one, is Dickson's: write `TODO(port): needs a step that <does what>`, port the rest, and report it. Never add a message for one feature's question.
 - A named request is the exception, only for what cannot be a step, and each is available to extensions too; it is Dickson's as a step is.
 - `cx.ask` asks the program's reader about a node, an event or a window. `cx.read_event` reads an event's element, the one call that takes it. The focus is asked about through the `FocusNode` the committed focus lends: `cx.ask_focus` with a `FocusPlan`, `cx.call_focus` for a late result, and each pass of a caret key's wait with a `FocusPlan` of its own.
-- What `cx.ask(thing, batch).await` asks is a `Plan` of `step::<Name>` values, each added with `plan.add(step)` for a typed handle, or one lone step; the job gets the answers, or an `Unanswered` for the whole request, and `got.get(handle)` gives each step's own answer, `Result<_, StepFailed>`; a lone step answers `Result<_, NotRead>` ([the design](../design/rewrite/design.md#parsing-at-the-boundary)). A command that joins while a caret key's pass is out withdraws that pass, and ends no other wait; the caret wait checks for a waiting command or focus before each pass, as NVDA's loop does ([the flow idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)).
+- What `cx.ask(thing, batch).await` asks is a `Plan` of `step::<Name>` values, each added with `plan.add(step)` for a typed handle, or one lone step; the job gets the answers, or an `Unanswered` for the whole request, and `got.get(handle)` gives each step's own answer, `Result<_, StepFailed>`; a lone step answers `Result<_, NotRead>` ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)). A command that joins while a caret key's pass is out withdraws that pass, and ends no other wait; the caret wait checks for a waiting command or focus before each pass, as NVDA's loop does ([the flow idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)).
 - One request per decision point. Gather every read the decision needs into one batch, a relative's property included, because each request is two crossings (the walk pattern in [the state idioms](idioms-state.md#walk-whose-next-call-depends-on-the-last-answer) says when a loop of asks is allowed).
 - An act step (`Activate`, `Select`) is not run by the outpost, nor any later step, when Core's `Cancel` reached it first. One past its due time fails, with every later step.
 - The settings a read needs travel in its request; a reader never asks Core for anything.
@@ -16,7 +16,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 ## Reading properties
 
 - Each property is declared once in the property table, `PropertyId` in `crates/verbatim-model/src/property.rs`. A new property is a table line, its parse in each backend's one parse at the boundary, and its matrix cells.
-- A feature declares the properties a read asks for, and a generated type holds exactly those with `property_set!`, used as the type of `step::Read<S>` ([the design](../design/rewrite/design.md#properties)). A property not asked for does not compile; tests build the type through its one generated constructor.
+- A feature declares the properties a read asks for, and a generated type holds exactly those with `property_set!`, used as the type of `step::Read<S>` ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)). A property not asked for does not compile; tests build the type through its one generated constructor.
 - Each field of a read type is given or absent; "not asked" has no value, and nothing defaults.
 
 ## Answers name their misses
@@ -34,7 +34,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 ## Who owns a request
 
-- The rule, and the records that ask today, are stated once, in [the design's "Who owns a request"](../design/rewrite/design.md#who-owns-a-request): a request is owned by what asked it, while it is pending.
+- The rule, and the records that ask today, are stated once, in [the design's "Who owns a request"](../../books/dev/src/reference/adr/0007-the-rewrite.md): a request is owned by what asked it, while it is pending.
 - Only the front job has a job's request out. A record's request is made with `cx.call(thing, batch, job)`, and its `Ticket` is in the variant that awaits it; its answer becomes the job, which acts in turn, so a record's answer reaches speech only through the queue. Leaving the variant drops the ticket, which cancels the request and removes its job ([the state plan](state.md)). The terminal's reading is the one record in the planned phases whose answers its own handler takes out of turn, as a monitor.
 - A `Follow` of a node is owned by the record whose fact it keeps current. The one built is the committed focus's, which the machinery's focus job opens at the commit and keeps in `core.focus`, and the next commit ends by dropping its ticket; a feature never opens one (`cx.watch` is only for tests and the replay). No feature sets what the listener tells: it tells a fixed list of the kinds Core's drain reads (the protocol's design, change 4).
 - Never write a request's lifecycle yourself: the ask, the ticket and its endings are Core's one mechanism.

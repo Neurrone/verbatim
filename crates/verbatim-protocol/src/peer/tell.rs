@@ -1,6 +1,6 @@
 //! The tells: the events a reader heard, one type per source and kind
 //! (`docs/design/typed-protocol.md`, section 7.1), as items of the follow
-//! they were heard under (`docs/design/rewrite/design.md`, "Items"). Each
+//! they were heard under (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). Each
 //! kind's payload is in its variant, so a kind cannot come with another's
 //! payload, and the kind of each tell is the generated [`EventKind`], which
 //! is never sent. A tell that holds references is declared again as Core

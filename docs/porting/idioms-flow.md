@@ -126,7 +126,7 @@ let moved = match cx.ask(node, by_text_pattern).await {
 ### Nested pump inside a handler
 
 - NVDA: calls `api.processPendingEvents` inside a script or handler so queued events run first, then continues, often checking the focus again. `api.py:381`; `NVDAObjects/IAccessible/__init__.py:2035`; `browseMode.py:768`; `editableText.py:96`; `NVDAObjects/window/edit.py:1076`; `NVDAObjects/window/excel.py:1222`; `appModules/msimn.py:92`; `appModules/winamp.py:77`.
-- Verbatim: `cx.drain(Drain::Flush(press.may_flush()))` when NVDA pumps with `processEventQueue=True`, its default, and `cx.drain(Drain::Only)` when NVDA passes `False`, which drains the MSAA events Core has heard into the queue and runs nothing ([Core's pump, drain and waits](../../books/dev/src/explanation/design/pump.md)). Only a command's job runs the queue, by the `MayFlush` its `Pressed` gives ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). Where NVDA pumps in a handler, the port judges the queue's pending facts instead ("Is anything of this kind pending"), as the Taskbar's "drop this if a focus waits" does. The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
+- Verbatim: `cx.drain(Drain::Flush(press.may_flush()))` when NVDA pumps with `processEventQueue=True`, its default, and `cx.drain(Drain::Only)` when NVDA passes `False`, which drains the MSAA events Core has heard into the queue and runs nothing ([Core's pump, drain and waits](../../books/dev/src/explanation/design/pump.md)). Only a command's job runs the queue, by the `MayFlush` its `Pressed` gives ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)). Where NVDA pumps in a handler, the port judges the queue's pending facts instead ("Is anything of this kind pending"), as the Taskbar's "drop this if a focus waits" does. The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
 - Trap: re-entering Core's step from inside a job breaks the one-job-at-a-time order; a "pump" in a reader cannot run Core's queue at all, so a literal port becomes a sleep and a re-read.
 
 ```rust
@@ -244,7 +244,7 @@ pub enum SayAllAtPress { NotRunning, Running(SayAllMode) }   // inputCore.py 571
 ### Event-thread read of main-thread state at arrival
 
 - NVDA: UI Automation's callback thread reads the focus, the last queued focus and pending events to drop or redirect before queueing. `UIAHandler/__init__.py:772`, 809 and 902.
-- Verbatim: the rules of the job's kind, which the reducer gives it ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules), rule 7), or a stamp under async rule 8; never a copy of Core's focus in a reader.
+- Verbatim: the rules of the job's kind, which the reducer gives it ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md), rule 7), or a stamp under async rule 8; never a copy of Core's focus in a reader.
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure the design principles cite (`books/dev/src/explanation/principles-in-code.md`).
 
 ### Map shared between two threads with no owner
@@ -313,13 +313,13 @@ action = "accept"
 ### Pump flush with a newest-first focus run
 
 - NVDA: each pump flushes the limiter and runs focus candidates newest first. `IAccessibleHandler/__init__.py:1019`; `IAccessibleHandler/orderedWinEventLimiter.py:82`.
-- Verbatim: `Queue` placement with its caps and the menu slot; each focus is a job of its own, grouped in rounds ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)).
+- Verbatim: `Queue` placement with its caps and the menu slot; each focus is a job of its own, grouped in rounds ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)).
 - Trap: limiting in the listener by its own cycle and again in Core gives two coalescers with different windows.
 
 ### Coalesce to the newest and act at the next cycle
 
 - NVDA: a mouse hook records the newest position; the pump acts on it once. `mouseHandler.py:109` and 277.
-- Verbatim: a kind of its own, not built yet, so that the newest replaces a queued one past the current round. Two can be queued at once, so at its turn the job reads the newest queued position ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)).
+- Verbatim: a kind of its own, not built yet, so that the newest replaces a queued one past the current round. Two can be queued at once, so at its turn the job reads the newest queued position ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)).
 - Trap: a shared "latest position" written by the hook and read by Core is a flag with no owner.
 
 ### Latest-wins slot with acknowledgement

@@ -1,5 +1,5 @@
 //! The rewrite's outpost: the reader of one application, as one reducer
-//! (`docs/design/rewrite/design.md`, "An outpost"). It answers Core's
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives"). It answers Core's
 //! batches in the order they arrive, and follows the objects Core names.
 
 // Unit tests may panic, index, cast and compute freely

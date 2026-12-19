@@ -1,6 +1,5 @@
 //! The calls a reader makes, at the level of UI Automation's, MSAA's and
-//! Windows' own (`docs/design/rewrite/design.md`, "Reader reducers and
-//! workers"). The step executor is generic over [`Platform`], so it runs on
+//! Windows' own (`books/dev/src/reference/adr/0007-the-rewrite.md`, "The processes"). The step executor is generic over [`Platform`], so it runs on
 //! Windows and over a recorded world alike.
 
 use std::fmt::Debug;

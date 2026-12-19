@@ -1,6 +1,5 @@
 //! Core's one queue: the waiting entries, the one at the front, and the
-//! jobs paused under it (`docs/design/rewrite/design.md`, "Core's queue and
-//! its async rules"). Core's records change only in a job at the front.
+//! jobs paused under it (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"). Core's records change only in a job at the front.
 
 pub(crate) mod last_focus;
 mod run;

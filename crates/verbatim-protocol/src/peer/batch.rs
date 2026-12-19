@@ -1,6 +1,6 @@
 //! A batch as it travels: steps from the one shared list, and each step's
 //! outcome
-//! (`docs/design/rewrite/design.md`, "What Core may ask"). Core writes one
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). Core writes one
 //! through a [`Plan`](super::plan::Plan) of typed steps.
 //!
 //! Each step is declared once, with its answer, so a batch and the parse of

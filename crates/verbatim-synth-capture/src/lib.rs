@@ -1,4 +1,4 @@
-//! Capture synth (`docs/design/rewrite/design.md`, "Three kinds of test").
+//! Capture synth (`books/dev/src/reference/testing.md`, "Three kinds of test").
 //!
 //! A [`SynthDriver`] that records every [`SpeechSequence`] with a timestamp
 //! instead of producing speech, so pipeline tests and the E2E harness can
@@ -70,7 +70,7 @@ pub struct CaptureRecord {
 /// A shared, cloneable handle to a capture synth's recording log.
 pub type CaptureLog = Arc<Mutex<Vec<CaptureRecord>>>;
 
-/// A recording synth driver for tests (`docs/design/rewrite/design.md`, "Three kinds of test").
+/// A recording synth driver for tests (`books/dev/src/reference/testing.md`, "Three kinds of test").
 pub struct CaptureSynth {
     log: CaptureLog,
     rate: i32,

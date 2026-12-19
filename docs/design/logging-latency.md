@@ -9,7 +9,7 @@ The build is split (Claude, 2026-12-10):
 
 Terms used below:
 
-- Trace: the work done for one cause, in every process, from a key, a reader's event, a speech mark or one of Core's own inputs, to whatever is said. Not to be confused with "the trace", the per-reducer ring of inputs (design.md, "The trace"); this document writes "the input ring" for that ring.
+- Trace: the work done for one cause, in every process, from a key, a reader's event, a speech mark or one of Core's own inputs, to whatever is said. Not to be confused with "the trace", the per-reducer ring of inputs (docs/roadmap/skeleton.md); this document writes "the input ring" for that ring.
 - Trace id: a trace's name, `TraceId`: who began it and its number there, such as `listener-1.2:481` (section 3.7).
 - Cause: where a trace began and when.
 - Path: what Core hands the speech side with an utterance: its cause and the times and figures of the job that said it.
@@ -17,7 +17,7 @@ Terms used below:
 - Spent: a reader's account of the one worker job behind an answer or a check: when it began, how long it took, and the calls into the application it made.
 - The writer: each process's one log-writing thread, `verbatim-log`, the worker of `tracing-appender`'s non-blocking writer (section 3.4).
 
-Rulings applied: the item itself; one writer thread per process; the writer on `tracing-appender` and the trace in spans; the input ring's design (design.md, "The trace"; its ring bound); control protocol version 5 as approved, with "a latency stage for the event queue" (skeleton.md 28), and the stages of section 4.5, thirteen approved as version 6, since shipped as version 6 with other content, so now version 8's, and a fourteenth approved on 2026-12-17 (section 9); the defect target failing an end-to-end run (testing.md 77); failures logged at debug by their taker (`failed-calls.md`, section 5, "The rule", Claude, 2026-12-10); the recording's segments (`books/dev/src/explanation/design/recording.md`, "The format"); Core's waits (`books/dev/src/explanation/design/pump.md`); every crate's process and tier (CLAUDE.md, "NVDA provenance and tiers"). No NVDA behaviour is copied: NVDA has no latency record, and its log (`nvda/source/logHandler.py`) is not ported; step 2 of "How work is done" does not apply.
+Rulings applied: the item itself; one writer thread per process; the writer on `tracing-appender` and the trace in spans; the input ring's design (docs/roadmap/skeleton.md; its ring bound); control protocol version 5 as approved, with "a latency stage for the event queue" (skeleton.md 28), and the stages of section 4.5, thirteen approved as version 6, since shipped as version 6 with other content, so now version 8's, and a fourteenth approved on 2026-12-17 (section 9); the defect target failing an end-to-end run (testing.md 77); failures logged at debug by their taker (`failed-calls.md`, section 5, "The rule", Claude, 2026-12-10); the recording's segments (`books/dev/src/explanation/design/recording.md`, "The format"); Core's waits (`books/dev/src/explanation/design/pump.md`); every crate's process and tier (CLAUDE.md, "NVDA provenance and tiers"). No NVDA behaviour is copied: NVDA has no latency record, and its log (`nvda/source/logHandler.py`) is not ported; step 2 of "How work is done" does not apply.
 
 ## 1. What the old code takes in and gives out
 
@@ -91,7 +91,7 @@ No old input or output these greps found is left unmapped. Three go with no repl
 
 | Record | Holds | Never holds |
 |---|---|---|
-| The input ring, per reducer (design.md, "The trace"), and the run recording when on (`books/dev/src/explanation/design/recording.md`) | every input of the reducer as it arrived, with its time, the times inside it included (a key's `at`, a tell's `at`, an answer's `Spent`) | the latency record's durations |
+| The input ring, per reducer (docs/roadmap/skeleton.md), and the run recording when on (`books/dev/src/explanation/design/recording.md`) | every input of the reducer as it arrived, with its time, the times inside it included (a key's `at`, a tell's `at`, an answer's `Spent`) | the latency record's durations |
 | The log, per process | Core's decisions, each process's lifecycle (start, ready, launch, assignment, exit code, stall), defects, fallbacks, one latency line per trace; routine detail at `debug`, such as a reader's line per event's arrival | at `info`, nothing per input and no text a user typed, read or heard |
 | The latency record, the ledger's | while live, an utterance's path, its text, and the stamps of the stage it has reached; once finished, its `LatencyRecord`: its trace, three moments, its wait behind earlier speech and its stages | once finished, the text, the last key and any other stamp |
 
@@ -327,7 +327,7 @@ enum KeyboardFocus { Read(Result<bool, NoAnswer>), Placeholder, NoWindow }      
 | The last key | the hook thread's value, read under the callback | the same value, read by the speech reducer |
 
 - In-process additions: `Effect::Say` gains `Unsaid`; `say_as` gains the trace; the speech reducer's `Say` input gains `path`; `SpeechProgress::Mark` gains `reached: Time`, which becomes `Began::Mark`. In the skeleton the mark comes from today's `mark_reached` on the mixer's delivery thread, which stamps it.
-- The interim lock on Core's shell thread is listed with the shells' others in the ratchet (design.md, "Checks from the first commit") and goes with today's `verbatim-speech`.
+- The interim lock on Core's shell thread is listed with the shells' others in the ratchet (books/dev/src/reference/adr/0007-the-rewrite.md, "Verification") and goes with today's `verbatim-speech`.
 
 ## 7. Core's effects
 
@@ -522,7 +522,7 @@ The measured figures need the rewrite to run live, so this design does not take 
 
 ## 12. Tests and evidence
 
-Chosen from design.md, "Three kinds of test": this is logic that needs no recording, so unit tests. Each check is run once against a case broken on purpose.
+Chosen from books/dev/src/reference/testing.md, "Three kinds of test": this is logic that needs no recording, so unit tests. Each check is run once against a case broken on purpose.
 
 - Core: a key's `Say` carries a path whose cause is the key's and whose stages add up to the cause-to-said time; a tell's; a job queued by another of its trace; asks with `Spent::Worker` and with a reader's end; an ask made while its reader starts; a `NoWorker` answer; blocking work; a sleep; a drain that runs the queue; a replaced entry's log names its trace; a mark's result begins a trace with `Began::Mark`; a listener item stepped while a job awaits an answer begins its own trace; a stamp out of order gives a defect and no line.
 - The reader: a worker job's completion carries its `Worked`, and the answer carries it unchanged.

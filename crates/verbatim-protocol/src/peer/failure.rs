@@ -1,6 +1,6 @@
 //! Why a request, or one step of it, has no answer: one small type per
 //! question, each holding only what that question can produce
-//! (`docs/design/rewrite/design.md`, "Parsing at the boundary"). Why a call
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). Why a call
 //! into an application failed is `verbatim_windows_calls::failure`'s, where
 //! the calls are.
 

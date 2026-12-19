@@ -1,6 +1,5 @@
 //! The acts outside the batch: what Core's shell does to Windows itself,
-//! through no step a reader runs (`docs/design/rewrite/design.md`, "What
-//! Core may ask" and "The replayed Windows"). Each is a row of the real-API
+//! through no step a reader runs (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). Each is a row of the real-API
 //! matrix ([`crate::matrix`]). The rewritten Core's exhaustive match from
 //! each of its effects and shell work to its act, and that match's test,
 //! keep the list to the acts Core makes (`machinery/acts.rs` in

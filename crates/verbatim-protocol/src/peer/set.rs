@@ -1,6 +1,6 @@
 //! Sets of properties fixed at compile time: what a read asks, and the one
-//! type its answer parses into (`docs/design/rewrite/design.md`,
-//! "Properties").
+//! type its answer parses into (`books/dev/src/reference/adr/0007-the-rewrite.md`,
+//! "How the source is organized").
 
 pub use super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
 pub use crate::peer_property_set as property_set;

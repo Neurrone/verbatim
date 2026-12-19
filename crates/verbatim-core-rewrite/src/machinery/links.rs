@@ -1,6 +1,6 @@
 //! The peers Core asks: the reducer's link to each, with the requests out to
 //! it, and Core's own view of which are served
-//! (`docs/design/rewrite/design.md`, "Core").
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives").
 
 mod open;
 mod out;

@@ -1,5 +1,5 @@
 //! The [`Ticket`] a record holds for a result that is to come
-//! (`docs/design/rewrite/design.md`, "Who owns a request"), and the timers.
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How a feature's control flow is written"), and the timers.
 //! Dropping a ticket ends what it stands for.
 
 use std::collections::BTreeMap;

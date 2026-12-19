@@ -2,7 +2,7 @@
 
 ## Status
 
-Decided on 2026-12-03 by Dickson, and the process layout on 2026-12-07. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
+Decided on 2026-12-03 by Dickson, and the process layout on 2026-12-07. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
 
 This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: what Core's inbox handled at once is taken at once and applied in turn, so a desktop switch, a key's speech cut, answers, timers and the other inbox inputs no longer edit Core's records at once, and a window's destruction is no longer passed on to the outpost (see "Input handled out of turn" and "How Core asks the readers"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it. [ADR 0008](0008-verification-without-recordings-of-nvda.md) replaces the parts of "Verification" that recorded NVDA.
 
@@ -300,6 +300,26 @@ How the port is run, from a study of large rewrites:
 
 Goals served: correctness against NVDA, least verification, real API calls tested, and development speed.
 
+### The invariants the whole-run checks hold
+
+Core's rig, Core's `sim` checks (the world-change check, and the decide check's `Defect::DecidedLate`) and scenario replay's leak and run-twice checks hold these:
+
+- A batch cancelled while it runs, or answered after Core let go of it, leaves no standing request, registration or unsent id at its reader once the world is quiet.
+- Every request has exactly one ending, whether an entry or a record owns it. No `Out` record outlives its peer or its owner, and no request ends twice.
+- Every utterance Core sent has exactly one `Ended` from the speech reducer, spoken or dropped, so once speech is quiet Core awaits no utterance (Claude, 2026-12-04).
+- A joining command ends only a caret pass, and never a record's request.
+- A wait is given up only when the front window's rules end it. A read for a live window is sent and answered, unless a check ends it.
+- An id named in an `Ask` is one in its held view. No `NotThere` answers an id Core has a reference to, unless the world removed the element or the id was lost with an abandoned worker.
+- Told what Core holds, a reader keeps those ids and no others, so nothing leaks.
+- COM releases happen only in `Release` jobs; structurally there is no other path.
+- No completion from an old worker generation is applied.
+- Core's shell wakes for time only at the reducer's next due, read after each step, so no wake-up is timed that nothing acts on.
+- With a bare `HeldView` sent once Core has stepped a reader's whole window beyond the `handled` it last sent, no reader waits on its window forever.
+- Determinism: the same recording gives the same trace and the same speech.
+- Liveness: with no hung call the queue drains, and with one the front entry ends at its due time. The one exception is blocking work on Core's side that has started, which ends only at its completion, once the user leaves the focus's window, or at a due time (`HANDLING_DEADLINE`) with no focus, so a hung clipboard owner holds the queue until then, as NVDA's synchronous copy freezes it (Claude, 2026-12-04).
+- The world-change check's rule about reads made before a wait.
+- Speech and decisions match the recording's snapshot.
+
 ## Whether the goals can all be met together
 
 The goals pull against each other in three places:
@@ -316,7 +336,10 @@ These goals rest on measurements not yet made:
 
 ## Limits
 
-- What is still open is [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)'s "Open", and the prototype's slice is [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md)'s.
+- The prototype's slice is [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md)'s. Still open: when the rewrite is ready for daily use; the outcome-rule form (general predicates tied to rulings, per-step entries only for one-off cases), open by Dickson's choice (2026-11-28) and revisited with worked examples; vision provider modules and speech observers; and, at the extensions phase's design, the wait by which a holding call's entry takes its `Wants` items, and call-scoped guest handles.
+- A focus that arrives during the reads after the caret has moved ends them, where NVDA says the line first, since it checks for a pending focus only before those reads (`NVDAObjects/behaviors.py` 254 to 257).
+- A job can lose an object it has just read, and say nothing, if a newer request for another window of that program gets stuck before the job's next question.
+- What happens between a listener's end and the next one's registration is not heard, such as an alert; of it, only the programs that closed are told. A listener whose registration takes longer than a due time (`HANDLING_DEADLINE`) is run again, and could be so repeatedly; with the program in front stalled, registering took about 6 seconds ([the experiment](https://github.com/Neurrone/verbatim/blob/main/experiments/the-listeners-registration-waits-on-the-foreground-application/readme.md)).
 - Until the rewrite's shells exist, the new code has no end-to-end coverage. Core's rig and the replays cover it in that period.
 - A value read from a monitor, or before "run what's pending", and carried across a wait is not rejected by the compiler.
 - A record's follow-up to an answer or a due waits behind the entries ahead of its job and the front's remaining run, bounded by the front's due, as NVDA's queued callbacks wait.

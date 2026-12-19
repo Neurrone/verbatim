@@ -1,6 +1,6 @@
 //! `mockapp` — the scripted UIA and MSAA provider test host (the scripted
 //! provider of the real-API matrix and of recordings,
-//! `docs/design/rewrite/design.md`, "Three kinds of test").
+//! `books/dev/src/reference/testing.md`, "Three kinds of test").
 //!
 //! Loads a JSON fixture tree, creates one real top-level Win32 window, and
 //! answers `WM_GETOBJECT` as either a genuine out-of-process UIA provider

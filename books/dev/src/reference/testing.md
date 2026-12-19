@@ -2,13 +2,26 @@
 
 Every test in Verbatim meets this standard: unit tests, `mockapp`'s cross-process tests, and the end-to-end scenarios. A test that cannot meet it is redesigned, not weakened. Code review checks every test change against it.
 
-Which kind of test a behaviour gets follows the rewrite's verification strategy ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md), "Three kinds of test").
+Which kind of test a behaviour gets follows the rewrite's verification strategy ("Three kinds of test", below).
 
 The standard was set on 2026-10-07, after an audit found tests that passed without testing what they claimed: speech checks that skipped unexpected utterances, scenarios that accepted whichever of two applications a machine had, and tolerances that let real regressions through.
 
 Two cost benchmarks are measurement, not tests, and are outside this standard's assertion rules: `crates/verbatim-text/tests/terminal_cost.rs` (the terminal memory and reading rules) and legacy:old/verbatim-core/tests/terminal_cost.rs (the reducer's cost of a terminal's reads). Each is ignored, so no test run includes it, is run in a release build with `--ignored --nocapture`, and asserts nothing about the times. `measure_a_followed_events_local_calls` (`crates/verbatim-live/src/reader/platform/tests.rs`) is measurement under the same terms, ignored because it needs the desktop with another process's window in front.
 
 Compare mode (`books/dev/src/how-to/nvda.md`, "Comparing a scenario"), which runs a scenario against NVDA and reports what it expects beside what NVDA said, is a research instrument, not a test: it asserts nothing and never runs in CI, so this standard is unchanged by it.
+
+## Three kinds of test
+
+ The replay uses no real API, so real API behaviour is tested by a kind of test of its own.
+
+- Replay tests: Verbatim's logic, with no desktop, over Verbatim's own recordings of its live runs in real programs, against its snapshot and live NVDA's reference speech ([how to run one](https://github.com/Neurrone/verbatim/blob/main/docs/porting/verification.md#replaying-a-recording); [ADR 0008](adr/0008-verification-without-recordings-of-nvda.md)). They catch logic defects and departures from NVDA's speech. They cannot catch a recording's wrong assumption about a real API.
+- The real-API matrix: every batch step, read, event and action by UI Automation plain and remote, MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each cell supported, planned or not applicable, with a build check. Its tests exercise Verbatim's `Platform` implementations against real applications and mockapp on a desktop, one targeted call or behaviour per test, with no Verbatim running: returned values, failures, timeouts, defaults, event timing and order, hangs, COM releases, remote programs on the real core against real providers (the contract suite), and application quirks. A difference from what recordings assume becomes a recorder fix or an entry in `books/dev/src/reference/uia-bugs.md`. They run on GitHub's Windows runners as well as locally, under the desktop rules.
+- End-to-end scenarios: the whole of Verbatim on a real desktop with real applications, a full layer. They catch what only a live run shows, such as the title bar served by the MSAA proxy hiding a remote-program import failure (7f7bebb6), UI Automation events arriving before their subscriptions (4008991b), and Windows Terminal's second identity (1db3e261).
+
+The three are tied together:
+
+- Every live run captures its world and is replayed: live Verbatim's speech must equal the replayed Verbatim's speech ("Scenarios and recordings").
+- A real-API matrix test that finds an application behaving as no recording assumed adds that behaviour to the recorder.
 
 ## One target, one code path
 

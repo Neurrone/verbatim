@@ -1,6 +1,5 @@
 //! The watch pump of the narrow ordering rule, and the executed focus
-//! (`docs/design/rewrite/design.md`, "The narrow ordering rule" and "The
-//! executed focus"). A test has the probe's entry, last in each list, run its
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). A test has the probe's entry, last in each list, run its
 //! script.
 
 use crate::Drain;

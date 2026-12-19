@@ -187,7 +187,7 @@ Public API:
   for its write to Core and Core's next command.
 - `link` —
   the rewrite's transport between Core and its readers
-  (`docs/design/rewrite/design.md`, "Messages"). `RootPort<T>` is one thread's
+  (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). `RootPort<T>` is one thread's
   completion port with an inbox: `inbox()` gives an `Inbox<T>`, cloned
   for every thread that posts, whose `send(item)` puts the item on a
   channel and then posts a packet with the inbox's key and no pointer;

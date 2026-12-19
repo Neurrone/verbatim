@@ -1,8 +1,8 @@
 # The porting guide
 
-How each NVDA pattern is written in Verbatim's rewrite, so that every agent porting NVDA behaviour writes it the same way. Read this page and the parts your item touches before writing any code. The decisions behind the rules, and the names used in the code sketches, are [the rewrite's design](../design/rewrite/design.md)'s; the reasons for them are in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md). Each rule is Dickson's (2026-12-03) unless marked "(Claude, 2026-12-03)" or dated otherwise.
+How each NVDA pattern is written in Verbatim's rewrite, so that every agent porting NVDA behaviour writes it the same way. Read this page and the parts your item touches before writing any code. The decisions behind the rules, and the names used in the code sketches, are [the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md)'s; the reasons for them are in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md). Each rule is Dickson's (2026-12-03) unless marked "(Claude, 2026-12-03)" or dated otherwise.
 
-The guide is the rewrite's translation guide, which [the skeleton phase](../roadmap/skeleton.md) names among its designs. A wrong output that a rule here produced is fixed here as well as in the code (design.md, "How the port is run").
+The guide is the rewrite's translation guide, which [the skeleton phase](../roadmap/skeleton.md) names among its designs. A wrong output that a rule here produced is fixed here as well as in the code (books/dev/src/reference/adr/0007-the-rewrite.md, "Where the work happens").
 
 ## Ground rules
 
@@ -42,7 +42,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 
 ## Sketch conventions
 
-The code sketches use only names the design defines, each where [the design](../design/rewrite/design.md) gives its form:
+The code sketches use only names the design defines, each where [the design](../../books/dev/src/reference/adr/0007-the-rewrite.md) gives its form:
 
 - The waits, in "Core's queue and its async rules": `cx.ask(thing, batch)`, `cx.ask_focus(plan)`, `cx.read_event(element, until, depth)`, `cx.drain(Drain::Only)` and `cx.drain(Drain::Flush(press.may_flush()))`, the second given the command's `Pressed`, `cx.sleep(delay)`, and `cx.blocking(work)`, each but `drain` and `sleep` answering its own failure type, which converts into `GaveUp`; the calls that act at once: `cx.read(|core| ..)` and `cx.read_for(|core, of| .., of)`, given `&Core`, and `cx.decide(|core, of| .., of)` for a decision at a job's first turn, such as the MSAA focus job's judgement of its window; `cx.change(|core| ..)`, given `&mut Core`; `cx.say(..)`, `cx.queue(job)`, `cx.send_key()`, `cx.send_caret_key()`, `cx.press(chord)`, `cx.call(thing, batch, job)`, `cx.call_focus(plan, job)`, `cx.queue_after(delay, job)`, `cx.run_ahead_after(delay, job)` and `cx.say_marked(speech)`, the only ways a job speaks, queues, sends its key or asks for a late result; `core.tell(monitor, input)`, which tells a monitor; `Entry`, a job's name and what it runs; and the kinds of job, which the reducer gives.
 - Late results and monitors, in "Core's state" and "Who owns a request": `.keep(|core, ticket| ..)`, which puts a late result's ticket in a record, `Ends`, and a monitor's handler.

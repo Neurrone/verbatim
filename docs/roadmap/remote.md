@@ -14,7 +14,7 @@ NVDA's behaviour is described in [Remote access](../nvda/remote-access.md).
   - where a remote key enters: injected as NVDA does on its main thread (`nvda/source/_remoteClient/localMachine.py:336`, `nvda/source/_remoteClient/input.py`), then held and echoed through the keyboard hook like a local key;
   - where the controlling side's key is forwarded from, and whether a captured key, which neither cuts speech nor joins the queue, is forwarded from the inbox (NVDA's decider runs before the cut, `nvda/source/keyboardHandler.py:214`), with a view part for the capture mode that swallows every key;
   - the speech tap after the speech manager's fence (NVDA taps `pre_speechQueued`, `nvda/source/_remoteClient/session.py:346`);
-  - the session as a record in Core's `Features` and its transport as a shell thread of its own, as [the rewrite's design](../design/rewrite/design.md), "The remote phase", gives it;
+  - the session as a record in Core's `Features` and its transport as a shell thread of its own, as [the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md), "The remote phase", gives it;
   - the transport: synchronous `tungstenite` and `rustls` on a thread of their own, handing messages on as the control plane does, with no async runtime;
   - the channel plug-in for Remote Desktop, Citrix and similar products, built into Verbatim, loaded by the product's client and carrying the Remote protocol over its virtual channel with no relay or pairing, as NVDA's rdAccess add-on does; the design states its trust boundary, since it runs in another vendor's client process, and Citrix registration needs administrator rights.
 - Decided:

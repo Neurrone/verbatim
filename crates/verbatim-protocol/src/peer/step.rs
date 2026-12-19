@@ -1,7 +1,7 @@
 //! The typed steps a job writes into a [`Plan`](super::plan::Plan), each
 //! with its answer's type. Most are the steps as they travel; those that
 //! read properties are generic over the set they read
-//! (`docs/design/rewrite/design.md`, "Parsing at the boundary").
+//! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers").
 
 use std::marker::PhantomData;
 

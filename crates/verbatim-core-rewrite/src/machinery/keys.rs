@@ -1,6 +1,5 @@
 //! The unsent keys: the keys the keyboard hook held or deferred that Core has
-//! yet to send, in the hook's order (`docs/design/rewrite/design.md`, "What
-//! Core may ask"). It is the reducer's own, written as keys arrive, as a job
+//! yet to send, in the hook's order (`books/dev/src/reference/adr/0007-the-rewrite.md`, "How Core asks the readers"). It is the reducer's own, written as keys arrive, as a job
 //! passes its key or ends, and as a held key's time runs out.
 
 use std::collections::VecDeque;
