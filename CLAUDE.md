@@ -57,7 +57,7 @@ Everything must read well with a screen reader, rendered and as source: no ASCII
 
 - Documents describe the present; history is in git. A superseded design is deleted.
 - Keep new documents short: the current model, its rules with a brief reason, its limits and key figures.
-- Once built, a design becomes an explanation of how it works today in `books/dev/src/explanation/design/` and a numbered ADR in `books/dev/src/reference/adr/`: the problem, the options weighed, the decision with its date and no amended-on line, and its limits. A design whose decision is narrow joins the existing ADR it belongs to as a decision bullet with its reason, instead of a new one.
+- Once built, a design becomes an explanation of how it works today in `books/dev/src/explanation/design/`. An ADR in `books/dev/src/reference/adr/` is written only where options were genuinely weighed and the choice was unclear: the problem, the options with their reasons, and the decisions with their dates and no amended-on line. Figures live in the tests that pin them and implementation limits in the code's docs. A narrow decision joins the existing ADR it belongs to as a decision bullet with its reason, instead of a new one.
 - Each rule, mechanism and figure lives in one place and others link to it: behaviour in its explanation page, NVDA differences in the parity entry, decisions in ADRs, mechanisms in crate guides, figures in the test that pins them, which `books/dev/src/reference/performance.md` names rather than copies.
 - A new rule replaces or merges an old one and names its incident in one clause.
 - Reports lead with decisions needed and define any invented term.
