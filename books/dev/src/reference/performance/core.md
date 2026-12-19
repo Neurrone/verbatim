@@ -1,0 +1,18 @@
+# Performance: Core and input
+
+What a key, a caret key's wait and the audio cost. What counts as a call is in [Performance](../performance.md).
+
+## A key through the keyboard hook
+
+No call into an application. Every key but one Verbatim passes on makes one lock-free load of Core's `ForegroundView`. Nothing on the hook thread waits or takes a lock: it puts each key Core takes something from in Core's ring, and a key that cancels or pauses speech posts once to the speech queue's completion port ([verbatim-input-windows](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-input-windows/src/lib.rs), "The never-block constraint"; `cargo xtask ci` checks the hook thread's modules).
+
+## A caret key's starting read and caret wait
+
+A caret key pressed while the focus has text is held by the hook until its turn and its starting read, then waited for, pass by pass, until its effect shows or its bound passes ([holding caret keys](../../explanation/design/key-holding.md)).
+
+- The starting read and each pass are one request to the outpost. Through UI Automation a pass is one program; in a classic edit control each reads the caret's line by itself, with the sends [classic edit text](../../explanation/design/classic-edit.md) gives, and no whole text, so its time does not grow with the text (`a_caret_pass_reads_no_whole_text`).
+- A key that moves nothing pays every pass to its bound. The measured figures, the pipe's round trip among them, in Notepad and in the Windows Forms text box at 32,000 and 1,000,000 UTF-16 units, are in "The measurements" of [Core's pump, drain and waits](../../explanation/design/pump.md).
+
+## The audio pass
+
+Each pass of the mixer's audio thread must fit one 10 ms device period. Its worst case, the largest format the mixer accepts with the speech source full, is measured in release by `the_audio_pass_fits_a_device_period_at_its_worst` (`crates/verbatim-audio/src/mixer/measure.rs`), which pins the budget.

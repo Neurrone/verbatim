@@ -1,6 +1,6 @@
 # Experiment: the listener's read below another process's window
 
-This experiment settles risk 14 and decision 13 of `docs/design/listener-without-connections.md` before section 10, step 6 is built. It ran on Dickson's x64 machine (Windows 11, build 26200) on 2026-10-19, in a debug build at d441c6be, against mockapp on a desktop of its own (`harness::run_isolated`), with no other UIA client on that desktop.
+This experiment settles risk 14 and decision 13 of `legacy:books/dev/src/explanation/design/listener-without-connections.md` before section 10, step 6 is built. It ran on Dickson's x64 machine (Windows 11, build 26200) on 2026-10-19, in a debug build at d441c6be, against mockapp on a desktop of its own (`harness::run_isolated`), with no other UIA client on that desktop.
 
 This folder keeps the two summaries, `main-summary.txt` and `cto2-summary.txt`. The trial files (`main.txt`, `cto2.txt`, `fix.txt`, `fix-outpost.txt`), the two patches and the summary scripts are in git at commit e29c8f3a ([the folder then](https://github.com/Neurrone/verbatim/tree/e29c8f3a/experiments/the-listeners-read-below-another-processs-window)).
 

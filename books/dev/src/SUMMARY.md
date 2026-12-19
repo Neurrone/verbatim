@@ -24,7 +24,9 @@
 
 - [The testing standard](reference/testing.md)
 - [Test coverage](reference/test-coverage.md)
-- [Performance: the operation ledger](reference/performance.md)
+- [Performance](reference/performance.md)
+  - [The readers](reference/performance/readers.md)
+  - [Core and input](reference/performance/core.md)
 - [Faults in UI Automation](reference/uia-bugs.md)
 - [Glossary](reference/glossary.md)
 - [Decision records](reference/adr/readme.md)

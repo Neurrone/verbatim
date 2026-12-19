@@ -239,7 +239,7 @@ A walk holds Core's queue for each of its crossings, up to 1,000, as any job hol
 
 A static text candidate with a text pattern costs one more batch, `ReadRange { start: Start, end: End }`, for its whole text (927 to 929). The node found is then read by one more batch: `Read<Announced>` and, as in the full tree, the `IsOneOf` against the focus.
 
-Cost of a simple move that visits k nodes: k + 1 crossings, plus one for each static text with a text pattern among them; NVDA's calls for each node visited (one relation call, the classification's reads), the arrival's reads and one comparison. Each answer changes the nodes Core holds in the outpost, so each batch is followed by one `NodesHeld` write and the outpost's reader wake (`books/dev/src/reference/performance.md` 606 to 607).
+Cost of a simple move that visits k nodes: k + 1 crossings, plus one for each static text with a text pattern among them; NVDA's calls for each node visited (one relation call, the classification's reads), the arrival's reads and one comparison. Each answer changes the nodes Core holds in the outpost, so each batch is followed by one `NodesHeld` write and the outpost's reader wake (`legacy:books/dev/src/reference/performance.md` 606 to 607).
 
 ### The other commands' batches
 

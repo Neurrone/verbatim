@@ -33,4 +33,4 @@ How Verbatim reads the text of a classic `Edit` control, such as a Windows Forms
 
 ## Figures
 
-The sends per operation are above. The measured pass, starting read and key-to-speech times in the Windows Forms text box at 32,000 and 1,000,000 UTF-16 units are in [Core's pump, drain and waits](pump.md), "The measurements", which [the performance ledger](../../reference/performance.md) names.
+The sends per operation are above. The measured pass, starting read and key-to-speech times in the Windows Forms text box at 32,000 and 1,000,000 UTF-16 units are in [Core's pump, drain and waits](pump.md), "The measurements", which [the performance page for Core](../../reference/performance/core.md) names.

@@ -44,7 +44,7 @@ A call that times out leaves its request queued in the application, which proces
 
 ### Workarounds that worked
 
-- Only one process connects to an application during another process's operation: only an application's own outpost sends it a remote operation or makes a new UIA connection to it, and the focus listener reads every focus from elements it holds (`books/dev/src/explanation/design/listener-without-connections.md`, section 2). It covers only Verbatim's own processes: remote operations by other software, a request still queued after a timeout, the end-to-end agent's UIA requests into windows it does not hold, and UIA's own focus tracking in the listener's process are not covered.
+- Only one process connects to an application during another process's operation: only an application's own outpost sends it a remote operation or makes a new UIA connection to it, and the focus listener reads every focus from elements it holds (`legacy:books/dev/src/explanation/design/listener-without-connections.md`, section 2). It covers only Verbatim's own processes: remote operations by other software, a request still queued after a timeout, the end-to-end agent's UIA requests into windows it does not hold, and UIA's own focus tracking in the listener's process are not covered.
 - Holding an element of the application's window from before the operation: the holding process's later lookups of that window by handle and walks down from the desktop root to it in the fact program, and the end-to-end agent's desktop-wide focus registration in Notepad, were not exposed (above, "Not affected"). The end-to-end agent holds each window its scenario opened, in the processes it launched, before Verbatim's launch for that reason (`crates/verbatim-agent/src/lib.rs`); a window opened after the launch is not held, since a lookup then would itself be exposed.
 
 ### Workarounds that didn't work
@@ -68,7 +68,7 @@ No test in legacy:crates/mockapp/tests/uia_bugs/ reproduces it; the fact program
 
 ## What Verbatim relies on
 
-The rule that only an application's own outpost connects to it or sends it a remote operation (`books/dev/src/explanation/design/listener-without-connections.md`, section 2; the comment in `crates/verbatim-uia-rops/src/operation.rs`). If the fault went away the rule is merely unneeded; if the spared set shrank, Verbatim breaks, since the outpost makes both remote operations and lookups into its own application (A's own lookups), and the listener reads held elements while outposts run operations. The second form is accepted in decision 3 of the same design.
+The rule that only an application's own outpost connects to it or sends it a remote operation (`legacy:books/dev/src/explanation/design/listener-without-connections.md`, section 2; the comment in `crates/verbatim-uia-rops/src/operation.rs`). If the fault went away the rule is merely unneeded; if the spared set shrank, Verbatim breaks, since the outpost makes both remote operations and lookups into its own application (A's own lookups), and the listener reads held elements while outposts run operations. The second form is accepted in decision 3 of the same design.
 
 ## Method
 

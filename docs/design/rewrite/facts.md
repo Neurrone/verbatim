@@ -167,7 +167,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 
 | Mechanism | Saves | Measurement |
 |---|---|---|
-| Remote programs for batch steps | calls and time per read | measured: call counts and times pinned in `books/dev/src/reference/performance.md` and `books/dev/src/explanation/design/key-holding.md`, "Costs" |
+| Remote programs for batch steps | calls and time per read | measured: call counts and times pinned in `legacy:books/dev/src/reference/performance.md` and `legacy:books/dev/src/explanation/design/key-holding.md`, "Costs" |
 | Say-all's buffer of up to 10 units held back | none: NVDA's `MAX_BUFFERED_LINES` (`speech/sayAll.py` 238 and 355 to 370), parity, not speed | not needed |
 | The terminal's reading outside the queue | none: NVDA's monitor thread, whose place outside the queue is ruled (ADR 0003) | not needed |
 | Unassigned outposts | about 40 ms to start an outpost | measured (ADR 0001, "Spare outposts") |

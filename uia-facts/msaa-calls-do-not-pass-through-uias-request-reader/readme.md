@@ -6,7 +6,7 @@ An MSAA call does not go through UIA's I/O thread: with a UIA call stuck in a pr
 
 ## What Verbatim relies on
 
-The hung-window workaround's claim that MSAA keeps working, and the outposts' MSAA reads of other processes' windows (`books/dev/src/explanation/design/listener-without-connections.md`, sections 4.3 and 4.4). A change would slow those reads behind UIA's.
+The hung-window workaround's claim that MSAA keeps working, and the outposts' MSAA reads of other processes' windows (`legacy:books/dev/src/explanation/design/listener-without-connections.md`, sections 4.3 and 4.4). A change would slow those reads behind UIA's.
 
 ## Method
 

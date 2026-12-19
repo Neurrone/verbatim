@@ -94,4 +94,4 @@ Once support is learned, Windows Terminal and the console host are asked for non
 - Windows Terminal and the console host, which support no annotations: one read of the line in place of one per stretch, and no walk of the stretches, so the caret's read costs about what it costs with no attributes (0.43 milliseconds remotely in Windows Terminal, against 0.54 to 0.71 with one group read stretch by stretch; classically 9 calls in place of 17 to 23 for a line of one stretch, and about 88 for a line of 13).
 - Notepad: a line without spelling errors costs one read and no walk (9 calls classically in place of 46 to 76 for a line of 5 stretches); a line with one costs one read more.
 
-`docs/performance.md`, "The caret report after a focus, UIA", has the counts pinned against mockapp and the times measured there.
+`legacy:books/dev/src/reference/performance.md`, "The caret report after a focus, UIA", has the counts pinned against mockapp and the times measured there.

@@ -6,7 +6,7 @@ A window with a UIA provider of its own answers `WM_GETOBJECT` with wParam 0 and
 
 ## What Verbatim relies on
 
-`verbatim_uia::raw_probe` (`crates/verbatim-uia/src/probe.rs`), which sends that message and takes exactly `0x10000` as a UIA provider, and every probe the listener and the outposts make (`books/dev/src/explanation/design/listener-without-connections.md`, decision 2). If the value changed, every UIA window would be judged MSAA, or the reverse, and read through the wrong backend.
+`verbatim_uia::raw_probe` (`crates/verbatim-uia/src/probe.rs`), which sends that message and takes exactly `0x10000` as a UIA provider, and every probe the listener and the outposts make (`legacy:books/dev/src/explanation/design/listener-without-connections.md`, decision 2). If the value changed, every UIA window would be judged MSAA, or the reverse, and read through the wrong backend.
 
 ## Method
 
