@@ -1,4 +1,4 @@
-//! ScenarioRun files run (`docs/design/rewrite/scenarios.md`): their fixtures,
+//! Scenario files run (`docs/design/rewrite/scenarios.md`): their fixtures,
 //! their steps and the application's evidence, the same whichever reader
 //! runs, and Verbatim's live run ([`Live`]), each step of which is held to
 //! the snapshot. NVDA's recording runs are in [`crate::nvda_run`].
