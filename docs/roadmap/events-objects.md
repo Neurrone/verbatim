@@ -147,7 +147,7 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 
 - [ ] `msg!` phrases with the generated English file, and `verbatim-i18n`'s ids converted to them, with its guide rewritten.
 - [ ] Sleep mode as a field of the application's record.
-- [ ] The guide of `verbatim-uia` and `books/dev/src/explanation/design/listener-without-connections.md`, `uia-shapes.md`, `wake-ups.md` and `ownership.md` rewritten with the readers they describe.
+- [ ] The guide of `verbatim-uia` and `books/dev/src/explanation/design/listener-without-connections.md`, `uia-shapes.md`, `wake-ups.md` and `ownership.md` (on `legacy`) rewritten with the readers they describe.
 
 ### The old product's features
 

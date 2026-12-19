@@ -30,18 +30,9 @@ Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/
   ([verbatim-core-shell](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/lib.rs)), the
   readers' binaries ([verbatim-reader-windows](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-windows/src/bin/outpost.rs))
   and the guardian ([verbatim-guardian](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-guardian/src/main.rs)).
-- **What the product runs today:** `verbatim.exe`
-  (verbatim-app) links today's Core
-  (verbatim-core), whose interaction
-  logic is a reducer on one thread, with the old readers
-  (verbatim-outpost,
-  verbatim-listener) and the
-  supervisor (verbatim-supervisor).
-  These crates and their guides are deleted in the commit where the last crate the
-  rewrite keeps has moved onto the new ones, so main builds at every commit
-  ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md),
-  "Replaced and removed"). Until then, an old crate's root docs
-  describe the product as it runs.
+- **The product before the rewrite** is on the `legacy` branch, tagged
+  `pre-rewrite`. Its crates are deleted from main, and each of its features
+  returns with its tests in the phase that owns its area.
 
 ## The founding rule
 
@@ -61,8 +52,8 @@ focus listener's callbacks make no cross-process call (D13).
 ## The processes and what each owns
 
 Every fact has one owner, and others learn it from one-way reports or
-views ([ADR 0006](../reference/adr/0006-one-owner-per-fact.md);
-[Ownership](design/ownership.md)). Core owns every word, every rule and
+views ([ADR 0006](../reference/adr/0006-one-owner-per-fact.md)).
+Core owns every word, every rule and
 every fact across applications; the readers tell Core of each event and
 read only when Core asks ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md)).
 The rewrite keeps the readers in processes of their own, launched and held
@@ -72,11 +63,11 @@ one reducer, whose calls are its effects
 ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
 "Records, per process"):
 
-1. **The guardian**, `verbatim.exe`, planned for the skeleton phase: it
+1. **The guardian**, `verbatim-guardian.exe` until it takes the name
+   `verbatim.exe`: it
    starts Core and starts it again after it dies, and owns the single
    instance, hang detection of Core and its dumps
    ([the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)).
-   Today `verbatim.exe` is Core itself.
 2. **Core**, which decides everything that is said. Its thread runs one
    queue of jobs, async functions run one at a time; only the running job
    writes Core's records, and events, keys and commands are judged in the
@@ -89,9 +80,9 @@ one reducer, whose calls are its effects
    ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/lib.rs)).
    The speech reducer runs on its own thread in Core's process, with no shared
    locks, and owns the speech settings and the one current utterance, with its own audio thread for the mixer (D17).
-   Today Core is the reducer thread of `verbatim.exe`, with the speech
-   manager, the mixer and the supervisor's relay thread in the same
-   process, and the supervisor launches the children.
+   Until the speech reducer is built, Core's process runs the speech
+   pipeline of `verbatim-speech`, Core's thread posting to it
+   ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/speech.rs)).
 3. **The focus listener**, one for the desktop (D13): it holds every
    desktop-wide registration and hook from its start, tells Core of each
    event, watches the exit of each program Core tells it to, and reads a
@@ -356,7 +347,7 @@ with its options and reasons.
 - **Bulk reads carry only cheap properties**: a read
   of many elements never asks for an element's location or whether it is
   off screen, which can cost seconds under load
-  ([UIA shapes](design/uia-shapes.md), decision 9); screen review may
+  ([UIA shapes](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/uia-shapes.md), decision 9); screen review may
   collect object positions in bulk.
 - **Keep a remoted-UIA mode possible.** Windows can present a legitimate
   UIA tree whose process identity and embedded window handles are locally
@@ -381,13 +372,12 @@ with its options and reasons.
 - **Terminal output is spoken in order, and newer output never cancels
   older output still waiting** (decided 2026-10-06), since that rule is
   what broke NVDA's 2026.3 beta; the flood policy is
-  [the terminal model](design/terminal-model.md)'s.
-- **Only the reducer speaks**: in today's Core every
-  utterance and earcon is an effect of the reducer, and the shell's other
+  [the terminal model](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/terminal-model.md)'s.
+- **Only Core's thread speaks**: every
+  utterance and earcon is an effect of Core's thread, and the shell's other
   threads turn what they learn into inputs, so all speech is ordered,
   cancellable and recorded in one place
-  (verbatim-core, "What the shell
-  learns").
+  ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/lib.rs)).
 - **The control plane's local transport is a named pipe**, because its
   clients attach to a running Verbatim and are not its children; it is
   restricted to the owning interactive user, rejects remote clients
@@ -413,21 +403,21 @@ with its options and reasons.
 - **The rewrite's protocol, records and queue:** [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md)
   and [verbatim-core-rewrite](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-rewrite/src/lib.rs);
   how each NVDA pattern is written over it: [the porting guide](https://github.com/Neurrone/verbatim/blob/main/docs/porting/readme.md).
-- **Focus, acceptance and attention:** [How focus works](design/focus.md),
-  [Focus validity](design/focus-validity.md), and NVDA's rules in
+- **Focus, acceptance and attention:** [Focus in Core](design/focus-in-core.md), [Core's pump, drain and waits](design/pump.md)
+  and NVDA's rules in
   [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
 - **UI Automation:** [verbatim-uia](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia/src/lib.rs),
   remote operations in [verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/lib.rs),
-  every cached read declared with its request in [UIA shapes](design/uia-shapes.md).
+  every cached read declared with its request in [its shapes](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia/src/shape/mod.rs).
 - **Which backend speaks for a window:** Core's per-window verdict, from
-  NVDA's class lists or a probe ([How focus works](design/focus.md)),
+  NVDA's class lists or a probe ([the backends parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backends.md)),
   which a user's configuration and an app module are to override per
   application.
 - **MSAA and IAccessible2:** [verbatim-ia2](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-ia2/src/lib.rs);
   every property is a cross-process round trip, so reads fetch only what
   Core asks, and the in-process helper (D2) batches them from the browse
   phase.
-- **Terminals:** [the terminal model](design/terminal-model.md).
+- **Terminals:** [the terminal model](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/terminal-model.md).
 - **Keyboard input:** [verbatim-input](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-input/src/lib.rs),
   [verbatim-input-windows](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-input-windows/src/lib.rs)
   and [holding caret keys](design/key-holding.md).
@@ -440,14 +430,14 @@ with its options and reasons.
   over the normalized tree, built incrementally around the caret, serves
   all three ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md)).
 - **Tracing and dumps:** the rewrite's trace ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
-  "The trace"); today's flight recorder is in verbatim-core.
+  "The trace"), and [Recording and replay](design/recording.md).
 - **The control plane:** [verbatim-control](../reference/control-protocol.md)
   and [verbatim-inspect](../how-to/inspect.md).
 - **The GUI:** [verbatim-gui](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-gui/src/lib.rs).
 - **Security:** [the security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md),
   [the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)
   and [containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md).
-- **Wake-ups and performance:** [Wake-ups](design/wake-ups.md) and
+- **Wake-ups and performance:** [measuring](../how-to/measuring.md) and
   [performance](../reference/performance.md).
 - **Testing:** [the testing standard](../reference/testing.md), and the
   three kinds of test in [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),

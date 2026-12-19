@@ -95,7 +95,7 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ### Documents
 
-- [ ] `books/dev/src/explanation/design/focus.md` and `focus-validity.md` rewritten over the committed focus.
+- [ ] `legacy:books/dev/src/explanation/design/focus.md` and `focus-validity.md` rewritten over the committed focus.
 
 ### The old product's features
 

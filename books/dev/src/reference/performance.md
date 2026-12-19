@@ -18,7 +18,7 @@ entry here names the test and says what it bounds.
   kind and its failed cached reads (a cached read of a property or
   pattern the cache request did not hold, which costs no call but makes
   UI Automation raise an error inside itself,
-  `books/dev/src/explanation/design/uia-shapes.md`). No pinned operation
+  `legacy:books/dev/src/explanation/design/uia-shapes.md`). No pinned operation
   makes a failed cached read.
 - legacy:crates/mockapp/tests/instruction_limit.rs pins remote programs'
   instruction counts.
@@ -132,7 +132,7 @@ nothing. The ledger counts completed traces only.
 - A request Core stopped waiting for has its late answer dropped by
   number, and its counts with it.
 - A run of focus candidates is tried newest first, one request per
-  candidate ([How focus works](../explanation/design/focus.md)). A
+  candidate ([How focus works](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/focus.md)). A
   candidate refused after its read costs one more crossing to its
   outpost and back and one wake each of Core and the outpost's worker:
   1.0 to 1.5 ms, and 3.0 ms once with the worker's events queued; Core's
@@ -226,7 +226,7 @@ window is dropped before any probe
 
 A return to an application after another application's focus walks its
 ancestry live to the top
-([How focus works](../explanation/design/focus.md), "A return to an
+([How focus works](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/focus.md), "A return to an
 application"), NVDA's own cost on such a return. Latency, debug, `cargo
 xtask measure` (2026-11-08): key or action to speech queued median 0.8
 ms and 99th percentile 11.6 ms; the listener's handling median 14.0 ms.
@@ -333,7 +333,7 @@ local calls.
 
 A read waits for the application at every call, up to UI Automation's
 timeout per request and its thread's deadline
-([How focus works](../explanation/design/focus.md), "Slow and hung
+([How focus works](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/focus.md), "Slow and hung
 applications"). While a request is out, Core's shell asks Windows
 whether its window is hung every half second ("What counts as a call");
 nothing while no request is out. The event queue waits behind a focus
@@ -344,7 +344,7 @@ passes, or the foreground leaves its window
 ### A focus read in a dialog not yet shown
 
 A focus read answered with a hidden dialog's window is postponed and read
-again at its show ([How focus works](../explanation/design/focus.md), "A
+again at its show ([How focus works](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/focus.md), "A
 dialog read once it is shown").
 
 - The check costs nothing for a shown root and two MSAA calls for a
@@ -609,7 +609,7 @@ dumping thread after the lock is released.
 
 ### The outpost's reducer and object store
 
-Counted from the code (`books/dev/src/explanation/design/ownership.md`).
+Counted from the code (`legacy:books/dev/src/explanation/design/ownership.md`).
 An event a program handles wakes the reducer's thread for the event, the
 worker for its program, and the reducer's thread for each of the
 program's posts, a commit and the finish each one; posts that arrive
@@ -759,7 +759,7 @@ A focused terminal's text changed: the outpost reads it in the window
 batch of Core's terminal reader (`verbatim_core::terminal::reader`), one
 program from a screen above the last read's screen to the document's
 end, with the screen, the caret and its line, and sends it to Core
-(`books/dev/src/explanation/design/terminal-model.md`, "The read").
+(`legacy:books/dev/src/explanation/design/terminal-model.md`, "The read").
 
 - One UIA call per read (`new_output_is_said_line_by_line_remote`, in
   legacy:crates/mockapp/tests/terminal.rs), its colours in the same program
@@ -787,7 +787,7 @@ scrollback of 9,001 lines:
   to 1.7 with Verbatim; it raises about 60 text events per flood.
 
 The outpost reads whenever the text changed, coalesced with no fixed
-delay (`books/dev/src/explanation/design/terminal-model.md`, "Reading
+delay (`legacy:books/dev/src/explanation/design/terminal-model.md`, "Reading
 rules"). A starved machine slows a flood far more than reading it does:
 twelve busy threads made the flood 75 to 99 seconds in Windows Terminal
 with no screen reader.
@@ -797,7 +797,7 @@ with no screen reader.
 Every read starts a screen above the last read's screen, so a rotation
 of up to two screens less a row is settled by the read itself; past that
 it is a lost read, handled within itself
-(`books/dev/src/explanation/design/terminal-model.md`, "The read"). In
+(`legacy:books/dev/src/explanation/design/terminal-model.md`, "The read"). In
 the console host the read program's snapshot takes 0.45 to 1.06 ms for a
 rotation of 0 to 1,000 rows (2026-10-24, release, 120 by 30, a full
 history of 9,001 rows).
@@ -827,7 +827,7 @@ allocates a block of a megabyte or more
 
 After a start that shrank under a clear, a lost read is read once more
 as a count read, whose probe moves to the text's start in one `Move`
-(`books/dev/src/explanation/design/terminal-model.md`, rule 6); the
+(`legacy:books/dev/src/explanation/design/terminal-model.md`, rule 6); the
 provider walks every row above the read holding the terminal's lock, so
 the program's output waits. Measured on 2026-11-27 by a probe outside
 Verbatim, 25 runs: the walk took under 1 ms in a full console history of
@@ -849,7 +849,7 @@ cleared screen's output.
 ### A terminal's reads in Core
 
 Each read is aligned on the reducer
-(`books/dev/src/explanation/design/terminal-model.md`, "Where it runs").
+(`legacy:books/dev/src/explanation/design/terminal-model.md`, "Where it runs").
 Measured through `reduce` by the ignored
 legacy:old/verbatim-core/tests/terminal_cost.rs, release, 120 by 30 with
 9,001 numbered rows, each read timed 31 times from a clone of the state
@@ -898,7 +898,7 @@ one-letter needle would otherwise walk the whole history.
 - On GitHub's runner one search of at most 100 calls in Windows Terminal
   took 6.4 s (`docs/flaky-tests.md`); at that rate a search at both
   ways' bounds outlasts a press's due time, and the press says nothing
-  (`books/dev/src/explanation/design/terminal-model.md`, "Limits").
+  (`legacy:books/dev/src/explanation/design/terminal-model.md`, "Limits").
 
 ### A terminal's command marks
 
@@ -911,7 +911,7 @@ time ("A terminal's upward search").
 
 Every read of a focused terminal that begins in a key's window reads
 the screen's colours too, each row's runs of one foreground and
-background (`books/dev/src/explanation/design/terminal-model.md`, "Lists
+background (`legacy:books/dev/src/explanation/design/terminal-model.md`, "Lists
 and colours"). Each row is checked whole, a row of several colours in
 chunks of `verbatim_uia_rops::COLOUR_CHUNK` cells, the fastest of 8, 16,
 30 and 120 on Pi's screen, and a chunk of several cell by cell
@@ -979,7 +979,7 @@ for every event, so each request holds only what is read from it.
   (`verbatim_uia::ListenerSelection`), whatever the theme, paid for every selection on the desktop, spoken or not.
 - The outpost's text registration (`TextEvent`) and property registration
   (`PropertyEvent`) carry no node's details or off-screen state
-  (`books/dev/src/explanation/design/uia-shapes.md`, decision 9).
+  (`legacy:books/dev/src/explanation/design/uia-shapes.md`, decision 9).
 - A help text change and a `ControllerFor` change on the focus each read
   what they need when handled, one call, as NVDA does
   (`a_focus_s_help_text_and_suggestions_are_followed`).

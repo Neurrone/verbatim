@@ -1,6 +1,6 @@
 # ADR 0006: One owner for every fact
 
-Status: decided, 2026-10-30, by Dickson; the builders' departures were accepted on 2026-10-31. [Ownership](../../explanation/design/ownership.md) explains how the rules hold today, and the code it links holds the mechanisms. These rules made [ADR 0003](0003-readers-tell-core-asks.md) possible, which puts every judgement of an event in Core.
+Status: decided, 2026-10-30, by Dickson; the builders' departures were accepted on 2026-10-31. [The architecture](../../explanation/architecture.md), "The processes and what each owns", says who owns what today. These rules made [ADR 0003](0003-readers-tell-core-asks.md) possible, which puts every judgement of an event in Core.
 
 ## The problem
 

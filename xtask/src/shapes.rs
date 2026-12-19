@@ -90,7 +90,7 @@ fn check_sources(sources: &[(String, String)]) -> Result<(), String> {
         return Ok(());
     }
     let mut report = String::from(
-        "UIA caches are read through shapes alone (books/dev/src/explanation/design/uia-shapes.md, section 3.5):\n",
+        "UIA caches are read through shapes alone (crates/verbatim-uia/src/shape/mod.rs):\n",
     );
     for (rule, finding) in &findings {
         let _ = writeln!(
@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(
             check_sources(&outside),
             Err(format!(
-                "UIA caches are read through shapes alone (books/dev/src/explanation/design/uia-shapes.md, section 3.5):\n  \
+                "UIA caches are read through shapes alone (crates/verbatim-uia/src/shape/mod.rs):\n  \
                  old/verbatim-outpost/src/outpost/read.rs:1: a cached read outside the shape module: {}\n  \
                  crates/mockapp/tests/events.rs:2: a cached read outside the shape module: {}\n",
                 read.trim(),

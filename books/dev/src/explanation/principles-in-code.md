@@ -1,6 +1,6 @@
 # The design principles in code
 
-Every design brief and review checks the design principles in `CLAUDE.md`. This page gives each one in full with the incident behind it, and, where a wrong shape has reached a build, that shape beside the right one. The names in the examples are illustrative where the code has no such type. The history behind the principles is in [Ownership: one owner for every fact](design/ownership.md).
+Every design brief and review checks the design principles in `CLAUDE.md`. This page gives each one in full with the incident behind it, and, where a wrong shape has reached a build, that shape beside the right one. The names in the examples are illustrative where the code has no such type. The rules' decisions are in [ADR 0006](../reference/adr/0006-one-owner-per-fact.md).
 
 ## A decision sees its facts
 

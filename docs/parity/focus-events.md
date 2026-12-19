@@ -60,7 +60,7 @@ Verbatim, in today's Core (`verbatim-core`): a read is stopped as soon as a fore
 
 NVDA waits for a frozen core up to its watchdog's 10 seconds (`watchdog.py` 50) unless the user has moved on, leaves UIA's transaction timeout at UIA's default of 20 seconds, and reads the caret with no limit but its watchdog.
 
-Verbatim waits for a slow application up to each request's due time, with no shorter limit of its own ([How focus works](../../books/dev/src/explanation/design/focus.md), "Slow and hung applications"). What users hear:
+Verbatim waits for a slow application up to each request's due time, with no shorter limit of its own ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"). What users hear:
 
 - A text focus whose element only a slow classic walk finds waits for it, and is lost if its read passes the focus read's due time, where NVDA speaks it when the read ends. **Approved**.
 - A shell items walk, as the taskbar list makes, that could not read every button fails whole, where NVDA's walk gives what it read. **Pending** (Claude, 2026-11-08).

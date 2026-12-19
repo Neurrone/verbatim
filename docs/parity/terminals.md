@@ -2,7 +2,7 @@
 
 Deliberate differences in how a terminal is read.
 
-Verbatim's reading of terminals is [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), which states each rule with its reason; a rule cited as "rule N" is that reading rule of the terminal model. The terminal scenarios named below each run in both terminals, as `conhost_` and `windows_terminal_` scenarios.
+Verbatim's reading of terminals is [the terminal model](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/terminal-model.md), which states each rule with its reason; a rule cited as "rule N" is that reading rule of the terminal model. The terminal scenarios named below each run in both terminals, as `conhost_` and `windows_terminal_` scenarios.
 
 ### New terminal output
 
@@ -111,7 +111,7 @@ Verbatim credits a key with the changes found by reads that begin within 300 mil
 
 NVDA's "report status bar" (NVDA+End, NVDA+Shift+End in the laptop layout) reads a status bar object, else the application module's `statusBarTextInfo`, else the last line of the foreground object's flat review position, and says "No status line found" when all three find nothing (`globalCommands.py`, `script_reportStatusLine`; `api.getStatusBar`, `api.getStatusBarText`). By the pinned source no application module covers either terminal, and the flat review fallback starts at the foreground object's `simpleParent`, the desktop for a top-level window, which gives no text, so NVDA says "No status line found" in both terminals unless the lookup at the window's bottom-left corner finds a status bar; no capture has confirmed it. It has no command to move between commands entered, and uses NVDA+Alt+Up and Down Arrow to pan its magnifier.
 
-Verbatim's own commands for a terminal ([the terminal model](../../books/dev/src/explanation/design/terminal-model.md), "Features and settings"):
+Verbatim's own commands for a terminal ([the terminal model](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/terminal-model.md), "Features and settings"):
 
 - "Report status bar", on NVDA's gestures, reads the footer of a terminal as it is now, top to bottom: the lines below the caret's line, or else the rows at the screen's bottom a program has rewritten, or else the last line with text; a second press spells it and a third copies it, and a screen with no text says "no status bar information". In vim and less the same rule finds their last rows.
 - Verbatim+Alt+Up Arrow and Verbatim+Alt+Down Arrow move the review cursor to the previous and next command the user entered and speak its line, from marks Verbatim sets when Enter is pressed on a line a key changed; commands entered before Verbatim watched the terminal have none, and no prompt is guessed.

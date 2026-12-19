@@ -5,7 +5,7 @@ How to measure Verbatim's latency, wake-ups and processor time on this machine.
 ## Measuring performance
 
 Verbatim is judged on latency, wake-ups and processor time together
-(`books/dev/src/explanation/design/wake-ups.md`), because a latency
+(`legacy:books/dev/src/explanation/design/wake-ups.md`), because a latency
 figure alone hides a cost paid on every event. A change passes only if
 no workload's wake-ups or processor time rise beyond the run-to-run
 variation, unless the rise is its stated purpose and Dickson has agreed

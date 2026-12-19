@@ -93,7 +93,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   Activate…) the shell executes; the reducer itself does no I/O.
   verbatim-core.
 - **Entered ancestors** — the ancestors a new focus answer carries below
-  the lowest common ancestor, which Core speaks as entered. [How focus works](../explanation/design/focus.md).
+  the lowest common ancestor, which Core speaks as entered. [Focus in Core](../explanation/design/focus-in-core.md).
 - **Event queue** — Core's ordered queue of application events, keys, commands and entries Core makes itself; only its front entry may have a request out.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Extension** — the installable unit, a `.vext` zip holding an extension
@@ -107,7 +107,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   replayable. verbatim-core.
 - **Focus ancestry** — Core's ordered list of the focus's ancestors and
   the focus, from the desktop down, that it speaks from and joins each
-  new report against. [How focus works](../explanation/design/focus.md).
+  new report against. [Focus in Core](../explanation/design/focus-in-core.md).
 - **Focus listener** — the permanent process, `verbatim-listener.exe`,
   holding the desktop-global focus registrations, whose callbacks never make a
   cross-process call (D13); it also judges
@@ -131,7 +131,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   reported. [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs).
 - **Lowest common ancestor** — the innermost ancestor a new focus
   answer shares with Core's focus ancestry, where Core joins the two.
-  [How focus works](../explanation/design/focus.md).
+  [Focus in Core](../explanation/design/focus-in-core.md).
 - **Matcher** — a test on one node's properties (a value, absent, one of
   a list, a state, all, any, not), evaluated in Rust on the values a
   reader read, lazily in its order; the node subset of the extension
@@ -212,7 +212,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Responder** — a value that answers an asker once; answering
   consumes it, and dropping it unanswered answers "gone". It lives in a
   thread's shell, never in a pure reducer's state.
-  [the ownership model](../explanation/design/ownership.md).
+  [ADR 0006](adr/0006-one-owner-per-fact.md).
 - **Reducer** — the pure functional core: `reduce(state, input)`
   returns the next state and effects, no I/O, no clocks. verbatim-core.
 - **Run** — MSAA focus and foreground tells merged into one entry of
@@ -265,7 +265,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   document, which the reading rules ask for after a lost read; a
   history-block read is a terminal's first read taken again with a
   screen of rows above its screen. [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs);
-  [How Verbatim reads terminals](../explanation/design/terminal-model.md).
+  [How Verbatim reads terminals](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/terminal-model.md).
 - **Told, not yet read** — Core's fact, per terminal, that a change was
   told and no full read has begun since; the outpost keeps no such flag.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).

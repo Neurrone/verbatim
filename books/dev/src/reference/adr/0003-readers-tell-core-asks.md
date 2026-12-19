@@ -1,6 +1,6 @@
 # ADR 0003: Readers tell, Core asks
 
-Status: decided, 2026-11-13, by Dickson; the model and every ruling in it are his. [ADR 0007](0007-the-rewrite.md) amends it where it says so; [How focus works](../../explanation/design/focus.md) and the code's documentation describes the code.
+Status: decided, 2026-11-13, by Dickson; the model and every ruling in it are his. [ADR 0007](0007-the-rewrite.md) amends it where it says so; [Focus in Core](../../explanation/design/focus-in-core.md) and the code's documentation describes the code.
 
 This record keeps why Verbatim's readers stop reading on their own and read only when Core asks: the problem, the decisions with their reasons, the options weighed, and the limits accepted. The rules as built are in the code's documentation, Core's above all, and NVDA's behaviour beside each in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md); what each later phase must keep of this model is in its phase file, reached from [the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md).
 

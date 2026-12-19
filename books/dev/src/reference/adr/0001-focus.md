@@ -2,7 +2,7 @@
 
 Status: decided, 2026-11-13.
 
-How focus works today is explained in [How focus works](../../explanation/design/focus.md). This record keeps why it works that way: the problem, the options weighed, what was chosen and by whom, and the limits accepted. The sections dated 2026-11-13 state decisions of [ADR 0003](0003-readers-tell-core-asks.md), which the code follows.
+How focus works today is explained in [Focus in Core](../../explanation/design/focus-in-core.md). This record keeps why it works that way: the problem, the options weighed, what was chosen and by whom, and the limits accepted. The sections dated 2026-11-13 state decisions of [ADR 0003](0003-readers-tell-core-asks.md), which the code follows.
 
 ## The problem
 

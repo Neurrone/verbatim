@@ -241,7 +241,7 @@ pub fn check(root: &Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "a checked module names something outside its rule (books/dev/src/explanation/design/ownership.md):\n{report}"
+            "a checked module names something outside its rule (ADR 0006, \"One owner for every fact\"):\n{report}"
         ))
     }
 }

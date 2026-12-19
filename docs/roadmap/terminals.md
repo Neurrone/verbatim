@@ -2,7 +2,7 @@
 
 Terminal reading rebuilt on NVDA's loop in Core, with Verbatim's own terminal features, on the console host and Windows Terminal.
 
-Rules: [the terminal rebuild study](../design/terminal-rebuild.md), [the terminal model](../../books/dev/src/explanation/design/terminal-model.md) and [the terminals parity entry](../parity/terminals.md).
+Rules: [the terminal rebuild study](../design/terminal-rebuild.md), [the terminal model](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/explanation/design/terminal-model.md) and [the terminals parity entry](../parity/terminals.md).
 
 Designs: the rebuild on NVDA's loop, with its state table, one adversarial review and Dickson's approval. It decides the `owed` field's shape (Claude's), how the monitor learns that one Windows Terminal tab has ended, and how what an outpost sends Core about a terminal's text is kept small in the run recording.
 
@@ -81,7 +81,7 @@ Waiting for Dickson:
 
 ### Moved from the skeleton
 
-- [ ] Terminal reading moved from `verbatim-text` into Core, with `crates/verbatim-text/src/lib.rs` and `books/dev/src/explanation/design/terminal-model.md` rewritten.
+- [ ] Terminal reading moved from `verbatim-text` into Core, with `crates/verbatim-text/src/lib.rs` and `legacy:books/dev/src/explanation/design/terminal-model.md` rewritten.
 - [ ] The terminal monitor record.
 - [ ] `verbatim-term-sim` and `record-terminal-streams` kept until recordings cover them, their guide rewritten.
 - [ ] Terminal alignment in less than quadratic time.

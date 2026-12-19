@@ -244,7 +244,7 @@ thread of its own:
   for evidence").
 - UIA cached reads through shapes (`xtask/src/shapes.rs`): every cached
   read of a UIA element goes through a shape
-  (`books/dev/src/explanation/design/uia-shapes.md`, section 3.5, item 7). A raw cached read
+  (`crates/verbatim-uia/src/shape/mod.rs`). A raw cached read
   (an identifier starting `GetCached`, or a `.Cached` getter such as
   `.CachedName(`) fails it anywhere but `verbatim-uia`'s shape module and
   the cached-children read in its `client.rs`; a raw cache refill

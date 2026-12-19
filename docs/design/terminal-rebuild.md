@@ -13,7 +13,7 @@ Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebui
 
 ## Decisions it changes, and the fact that changed
 
-- ADR 0003, "What Verbatim keeps beyond NVDA", lists the terminal model among existing behaviour kept, and `books/dev/src/explanation/design/terminal-model.md` ("TM" below, with its rule numbers) was accepted on 2026-10-25. This study replaces the model's reading with NVDA's loop and keeps every Verbatim-only feature in a smaller form.
+- ADR 0003, "What Verbatim keeps beyond NVDA", lists the terminal model among existing behaviour kept, and `legacy:books/dev/src/explanation/design/terminal-model.md` ("TM" below, with its rule numbers) was accepted on 2026-10-25. This study replaces the model's reading with NVDA's loop and keeps every Verbatim-only feature in a smaller form.
 - The fact that changed: since build 3's implementation review the terminal reading has had five defects (6a9e55dc, 75b5fb5c, 33b0523c, then T1 and T2), the third-fix rule has stopped it, and Dickson's instruction of 2026-10-26 says a further failure of the closed rules means revisiting the whole design for a simpler model.
 - ADR 0003's terminal decisions all hold, unchanged:
   - "Ask: a request from Core to a reader. Every call into an application is made for one, and it gets exactly one answer."

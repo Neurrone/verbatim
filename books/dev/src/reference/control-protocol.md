@@ -77,7 +77,7 @@ for any other version.
   time with `verbatim-model`'s `Tenths`.
 - **Keys.** No request injects a gesture into the keyboard hook's thread, so
   that the thread takes only keys
-  (`books/dev/src/explanation/design/ownership.md`): a client presses a
+  ([ADR 0006](adr/0006-one-owner-per-fact.md)): a client presses a
   gesture's keys with `SendKeys`. `OpenMenu` opens Verbatim's menu pressing no
   key, for the NVDA capture tool (`books/dev/src/how-to/nvda.md`).
 - **Ends.** `Quit` has no reply: its one answer is the end of every connection

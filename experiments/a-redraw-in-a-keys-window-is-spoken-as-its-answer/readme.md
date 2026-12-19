@@ -4,7 +4,7 @@ The evidence for the known limit in `docs/roadmap.md`, M6.4: one failed local ru
 
 What was heard: after "n" starts the script's 12,000-line flood, "flood line 2" and "flood line 3", then "flood line 20", then "flood line 4", where 4 to 15 and the skip were expected before anything later.
 
-The probable cause, inferred from these inputs and the effect counts, not yet replayed: the script reads "n" without an echo and redraws its footer every 20 lines; the redraw at line 20 came about 90 ms after the key, and every read within the 300 ms key window counts as the keys' (`KEY_WINDOW_MS`, `owner`, `crates/verbatim-text/src/terminal_reading.rs`), so "Rows the keys own" (`docs/design/terminal-model.md`) spoke the redrawn row at once as the key's answer, ahead of the queued flood.
+The probable cause, inferred from these inputs and the effect counts, not yet replayed: the script reads "n" without an echo and redraws its footer every 20 lines; the redraw at line 20 came about 90 ms after the key, and every read within the 300 ms key window counts as the keys' (`KEY_WINDOW_MS`, `owner`, `crates/verbatim-text/src/terminal_reading.rs`), so "Rows the keys own" (`legacy:books/dev/src/explanation/design/terminal-model.md`) spoke the redrawn row at once as the key's answer, ahead of the queued flood.
 
 ## Files
 
