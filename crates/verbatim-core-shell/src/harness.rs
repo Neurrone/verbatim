@@ -172,8 +172,7 @@ pub fn control_pipe(value: Option<OsString>) -> Result<String, String> {
 }
 
 /// A fault a debug build's Core injects as its first wait returns, for the
-/// guardian's tests of each way Core ends (`docs/design/guardian.md`,
-/// section 11); a release build reads no fault.
+/// guardian's tests of each way Core ends (`books/dev/src/reference/adr/0010-the-guardian.md`); a release build reads no fault.
 pub const TEST_FAULT: &str = "VERBATIM_TEST_FAULT";
 
 /// A fault Core injects as its first wait returns, so that a hang starts

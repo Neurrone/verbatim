@@ -177,7 +177,7 @@ destination already matches byte-for-byte, file by file for the
 directories) and writes a fresh `settings.toml` there — `Settings::for_e2e`
 selecting eSpeak NG — before launching that staged copy.
 It launches the guardian with `--judge-steps`, so the guardian ends a
-Core stuck in one step and starts it again ([the guardian](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md),
+Core stuck in one step and starts it again ([the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md),
 section 6); both launch sites, the first and a replacing one, launch it
 through `AgentClient::launch_verbatim`, which makes its arguments itself,
 the recording's too (below).

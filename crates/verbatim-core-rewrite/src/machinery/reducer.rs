@@ -179,7 +179,7 @@ impl Shared {
     /// Quits, once: every child's pipe is closed, and Core exits at the
     /// end of the step, stepping none of its children's exits: its shell
     /// waits for them within its exit's bound, to record them, and its
-    /// guardian waits out the rest (`docs/design/guardian.md`, section 7); a
+    /// guardian waits out the rest (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"); a
     /// child still launching ends as its pipe to Core closes with Core's
     /// process.
     fn quit(&mut self, leaving: Leaving) {
@@ -393,7 +393,7 @@ impl Reducer {
         self.core().timers.next()
     }
 
-    /// Core's end (`docs/design/guardian.md`, section 2.2): its unsent keys,
+    /// Core's end (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"): its unsent keys,
     /// every held stroke and deferred transition in order, none when a panic
     /// inside a change of them tore them; and its records, held so that no
     /// live child's open pipe is dropped before the process ends. It takes

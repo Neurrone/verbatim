@@ -27,7 +27,7 @@ use crate::table::Closed;
 use crate::windows::Windows;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's
-/// thread, and the exiting event (`docs/design/guardian.md`, sections 2.1
+/// thread, and the exiting event (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"
 /// and 6).
 #[derive(Debug)]
 pub struct Watched {
@@ -148,7 +148,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// recording holds every reader's exit code.
     /// Anything else Core's inbox brings now is too late to step, and is
     /// taken and dropped; a reader still running at the deadline is left to its
-    /// guardian, as before (`docs/design/guardian.md`, section 7).
+    /// guardian, as before (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
     fn await_exits(&mut self, deadline: Instant) {
         while self.table.awaiting() {
             let left = deadline.saturating_duration_since(Instant::now());

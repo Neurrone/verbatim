@@ -152,19 +152,19 @@ impl ChildEnd {
 /// before it is ended: the readers' shutdown limit in the skeleton, read by
 /// Core's reducer for a child it closes and by the guardian for a dead
 /// Core's generation (`docs/design/protocol.md`, change 18;
-/// `docs/design/guardian.md`, section 12).
+/// `books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(21);
 
 /// How long an ended process has to exit before it is dropped: no thread of
 /// it runs by then, only its kernel I/O holds it. Read by Core's shell for a
 /// child it ended and by the guardian for a generation it ended
-/// (`docs/design/protocol.md`, change 18; `docs/design/guardian.md`,
-/// section 7).
+/// (`docs/design/protocol.md`, change 18; `books/dev/src/reference/adr/0010-the-guardian.md`,
+/// "Decisions").
 pub const TERMINATED_BOUND: Duration = Duration::from_secs(2);
 
 /// Every deliberate end of Core's process, each with its fixed exit code,
 /// the codes Core's shell has always ended with
-/// (`docs/design/guardian.md`, section 8).
+/// (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CoreEnd {
     /// A quit, or a stop event of the guardian's obeyed: code 0.
@@ -222,7 +222,7 @@ impl CoreEnd {
 pub const ENDED_BY_GUARDIAN: u32 = 0x5647_0000;
 
 /// Why Core's process ended, as the guardian parses its exit code once
-/// (`docs/design/guardian.md`, section 8).
+/// (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CoreExit {
     /// Core ended itself, for this reason.

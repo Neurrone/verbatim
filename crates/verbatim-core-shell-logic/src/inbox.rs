@@ -71,7 +71,7 @@ pub enum Item<P: Parts> {
     /// A stop event of the guardian's was set, told by its pool wait.
     Stop(Stop),
     /// Another thread of Core's is lost: Core releases its held keys and
-    /// ends (`docs/design/guardian.md`, section 2.2). Taken between turns,
+    /// ends (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"). Taken between turns,
     /// never stepped.
     ReleaseHeldKeys(P::Lost),
     /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim

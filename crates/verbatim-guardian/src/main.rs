@@ -1,4 +1,4 @@
-//! `verbatim-guardian.exe`: Verbatim's guardian (`docs/design/guardian.md`).
+//! `verbatim-guardian.exe`: Verbatim's guardian (`books/dev/src/reference/adr/0010-the-guardian.md`).
 //! It holds the session's single instance, starts the rewrite's Core
 //! (`verbatim-core-rewrite.exe`, beside it) in a kill-on-close generation
 //! job, judges Core's exits and hangs, restarts it under the restart

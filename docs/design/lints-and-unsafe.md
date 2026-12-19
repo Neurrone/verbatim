@@ -1,6 +1,6 @@
 # Lints and unsafe
 
-The design for lints and unsafe code, in [the skeleton phase](../roadmap/skeleton.md). Non-test code is made unable to panic on data by a set of denied Clippy lints, a miss that could only be a logic bug is removed by construction rather than defaulted, unsafe code is confined to small wrapper crates, sizes that applications control are bounded, terminal alignment stops being quadratic, and the parsers get generated tests and fuzzing. It is the prevention behind [containment](containment.md) and [the guardian](guardian.md), which bound a panic's impact but make every panic in Core cost a restart. Decided with Dickson on 2026-11-05.
+The design for lints and unsafe code, in [the skeleton phase](../roadmap/skeleton.md). Non-test code is made unable to panic on data by a set of denied Clippy lints, a miss that could only be a logic bug is removed by construction rather than defaulted, unsafe code is confined to small wrapper crates, sizes that applications control are bounded, terminal alignment stops being quadratic, and the parsers get generated tests and fuzzing. It is the prevention behind [containment](containment.md) and [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), which bound a panic's impact but make every panic in Core cost a restart. Decided with Dickson on 2026-11-05.
 
 ## 1. The lint set
 

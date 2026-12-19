@@ -1,4 +1,4 @@
-//! The instance pipe (`docs/design/guardian.md`, section 3): the one named
+//! The instance pipe (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"): the one named
 //! pipe whose first instance is the session's Verbatim, and the one channel
 //! of a launch's request. One byte each way: a launch's request, the
 //! guardian's answer.
@@ -50,8 +50,7 @@ use super::raw;
 use crate::overlapped::win32_error;
 
 /// The session's instance pipe's name, `\\.\pipe\Verbatim-<session id>-<user
-/// SID>`, one per user and session (`docs/design/guardian.md`, section
-/// 3.1).
+/// SID>`, one per user and session (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 ///
 /// # Errors
 ///
@@ -138,8 +137,8 @@ impl Drop for Descriptor {
     }
 }
 
-/// What creating the instance pipe gave (`docs/design/guardian.md`,
-/// section 3.3, step 1).
+/// What creating the instance pipe gave (`books/dev/src/reference/adr/0010-the-guardian.md`,
+/// "Decisions", step 1).
 #[derive(Debug)]
 pub enum Created {
     /// This process holds the instance: it is the guardian.
@@ -724,7 +723,7 @@ mod tests {
 
     /// `GetNamedPipeServerProcessId` on a client's handle names the pipe's
     /// server, the call a launch's check of the holder rests on
-    /// (`docs/design/guardian.md`, section 3.3).
+    /// (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
     #[test]
     fn a_client_reads_its_servers_pid() {
         let name = name("server");

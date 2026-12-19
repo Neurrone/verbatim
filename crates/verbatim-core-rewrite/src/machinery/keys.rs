@@ -161,8 +161,8 @@ enum Place {
 }
 
 /// The places of the unsent keys: whole, or taken out by a change that a
-/// panic unwound through, so torn and never sent (`docs/design/guardian.md`,
-/// section 2.2).
+/// panic unwound through, so torn and never sent (`books/dev/src/reference/adr/0010-the-guardian.md`,
+/// "Decisions").
 #[derive(Debug)]
 enum Unsent {
     /// The places, in order.

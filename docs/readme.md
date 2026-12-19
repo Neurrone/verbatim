@@ -152,10 +152,6 @@ captures and troubleshooting.
     native crash ends in each process and thread, the GUI thread's
     rules, the hook's pass-through and the count of its removal, what judges a reader's threads and
     the containment scan.
-  - [guardian.md](design/guardian.md) — the skeleton phase: the guardian process that
-    restarts Core, Core's one panic path, the single instance, hang
-    detection, dumps, the generations and how a dead Core's generation is
-    ended before the next Core starts, the restart breaker and the timeouts.
   - [logging-latency.md](design/logging-latency.md) — the skeleton phase: one logging
     setup for every process, and the trace id and stage times that follow an
     announcement from its cause to its first audio frame.

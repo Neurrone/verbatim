@@ -1,0 +1,43 @@
+# ADR 0010: The guardian
+
+## Status
+
+Accepted. Each decision is Dickson's unless marked as Claude's. The mechanism is in the [`verbatim-guardian`](../crates/verbatim-guardian.md) guide and the code.
+
+## The problem
+
+Core decides everything that is spoken. If it panics, crashes or hangs, the user is left with silence and, while keys are held, a keyboard that may not reach applications. Something outside Core must notice, end what is left of it, start a new Core quickly, keep a single instance of Verbatim, and survive the session's end, without becoming a second place where Verbatim's facts are judged.
+
+## The options weighed
+
+- **Core restarts itself in process.** Rejected: a hang or a native crash leaves nothing in the process able to act.
+- **A guardian that launches and watches every process.** Rejected: Core's shell launches, holds and ends its children, so their lifetimes have one owner; the guardian launches Core alone.
+- **Judging Core's hang from events Core sends.** Rejected: a stuck Core sends none. The guardian reads a busy stamp on a page it shares with Core, once a second while the step-limit judgement is on, and no event from Core wakes it.
+- **A private namespace and events for the single instance.** Rejected for a named instance pipe with a 1-second connection deadline, which also carries replacement (Claude, 2026-12-08).
+- **Starting the next Core while the dead one's readers still run.** Rejected: two generations would serve the same applications. The next Core starts only once the old generation is gone.
+
+## Decisions
+
+- The guardian launches Core alone; speech is a reducer on its own thread in Core's process, so a panic there restarts Core.
+- At a dead Core's exit the guardian lets the children shut down cleanly, up to the readers' shutdown limit, then ends the generation's job, and starts the next Core once it is gone or after a 2-second bound (`TERMINATED_BOUND`), logging what is left. The shutdown limit and the terminated bound are one constant each in `verbatim_protocol::peer`, read by Core and the guardian.
+- The guardian judges Core's thread alone; the shell I/O thread and the speech reducer carry no busy stamp, and the audio thread's driver stalls are measured before any watch of it is designed. The step-limit judgement is on only with `--judge-steps`; the startup and exiting judgements are on in normal use (Claude, 2026-12-08).
+- A restart breaker ends Verbatim when Core keeps dying, so a deterministic panic cannot loop forever.
+- The silence budget: from Core's death to the first audio frame of the focus utterance after a panic with no reader stuck is at most 1 second, with no announcement of the restart. A hang adds its detection, about 3 seconds. A measured cold start over the budget goes to Dickson rather than being worked around. The recording's announcement at start is not counted.
+- Timeouts (2026-11-05), each longer than everything inside it plus a margin: one UIA request 10 seconds, the connection timeout 2 seconds; a request's due is Core's own bound on its wait and ends no call; a reader's clean shutdown up to 1 second once the product phase retires outposts (2026-11-06), 21 seconds until then; a request's connection to the instance pipe 1 second; replacing a running instance the old guardian's longest path plus 5 seconds; startup judged hung at Core's longest measured start plus a margin, about 14 seconds; exiting judged hung at about 15 seconds.
+- A launch checks the holder's image before trusting any answer: its own `verbatim.exe` path is a genuine Verbatim at any level and is replaced; any other image is a squatter, ended and its name taken. A launch replaces a Verbatim that is starting, so a Verbatim stuck as it starts can always be restarted by launching it again.
+- Restart Manager's close exits as a quit, with no restart registration, as NVDA does.
+- The guardian's inherited error mode keeps Windows Error Reporting away; a native exception ends Core with its own code and no unsent key sent (Claude, 2026-12-08).
+
+## Limits
+
+- When Core dies or hangs, its unsent keys are lost, and a release deferred behind a held key never reaches the application. A caught panic sends the unsent keys first, unless they are torn or Core's thread is stuck.
+- While the step-limit judgement is off, a stuck turn of Core's thread is never judged: Core stays mute, its keys passed by the hook, until the user restarts Verbatim.
+- A deterministic panic shuts Verbatim down: an application whose focus always panics Core ends Verbatim while it is in front, and a gesture that always panics ends it after three presses within 120 seconds.
+- Every panic in Core costs a restart, about a second of silence, including one on a thread that shares no facts. A restart loses the utterance in progress, Say All's position, an open dialog's unsaved edits and the control-plane clients' connections.
+- After a Core death, a reader stuck in a call into a hung application delays the new Core by the clean wait and the 2-second bound, and is then terminated mid-call. A process whose kernel I/O never completes outlives its termination, logged as a defect.
+- A fast-fail cannot be dumped from outside, so its threads and stacks are lost.
+- A squatter on the instance pipe's name that the launch cannot end keeps Verbatim from starting. A process of the same user that keeps a handle to the instance pipe keeps the instance alive past the guardian's end.
+- A loop inside a turn of Core's shell I/O thread or the speech reducer is not judged a hang; an audio thread stuck in a driver is not judged.
+- A launch that dies after the old guardian has exited leaves no Verbatim running.
+- The guardian will need UIAccess when Core does (the installation phase).
+- Accepted risks (Dickson): the guardian's dumps of Core contain user text, as trace dumps do; the Core page is shared, unnamed, between Core and its guardian only.

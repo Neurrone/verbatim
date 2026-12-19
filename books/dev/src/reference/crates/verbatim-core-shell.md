@@ -135,7 +135,7 @@ A panic on any of the shell's threads ends the process with a reader's
 panic code, after a defect's line. A failed wait of Core's
 port, or of the shell I/O thread's, which posts its error to Core's inbox
 and so fails Core's wait, ends it the same way with the `Defect` code: the
-restart path of `docs/design/guardian.md`.
+restart path of `books/dev/src/reference/adr/0010-the-guardian.md`.
 
 ## Core's loop
 
@@ -402,7 +402,7 @@ writes every frame posted before it ("The effects").
 ## Under the guardian
 
 Core runs only under [verbatim-guardian](verbatim-guardian.md)
-([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)).
+([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)).
 
 - The main thread installs the panic hook first (`core_exit`), then takes
   the link `--guardian` names (`GuardianLink`), and `--extensions-off`.

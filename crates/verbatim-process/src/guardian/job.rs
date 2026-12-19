@@ -1,5 +1,5 @@
 //! The generation job, Core's start inside it, and the process handles the
-//! guardian and a launch hold (`docs/design/guardian.md`, sections 3.3, 5
+//! guardian and a launch hold (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"
 //! and 7).
 //!
 //! Every exit is learnt from a process handle, never from a job's
@@ -45,7 +45,7 @@ use crate::overlapped::win32_error;
 /// The system's time now, as a `FILETIME`'s 100-nanosecond count, the unit
 /// of a process's creation time: what a launch records just before it
 /// opens the instance pipe, to check that the holder it then names was
-/// created before (`docs/design/guardian.md`, section 3.3).
+/// created before (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 #[must_use]
 pub fn system_time() -> u64 {
     // SAFETY: no arguments; reads the system's clock.
@@ -270,7 +270,7 @@ pub enum Child {
 /// now: what a launch waits for after it ends a holder, since the holder's
 /// kill-on-close job ends its Core only as the holder's handles close, and
 /// that Core exits after it, still serving the control pipe a new Core
-/// needs (`docs/design/guardian.md`, section 3.3). A process naming
+/// needs (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"). A process naming
 /// `parent`'s pid is kept only if it was created after `parent` and before
 /// the snapshot: the pid is unique while `parent`'s handle is held, so an
 /// earlier process of that pid made none of them, and a process made after
@@ -355,7 +355,7 @@ pub enum JobList {
 }
 
 /// A generation's job: kill-on-close, so the guardian's death ends every
-/// process of its generation (`docs/design/guardian.md`, section 5).
+/// process of its generation (`books/dev/src/reference/adr/0010-the-guardian.md`).
 #[derive(Debug)]
 pub struct GenerationJob(OwnedHandle);
 
@@ -450,7 +450,7 @@ impl GenerationJob {
     /// Starts `exe` with `arguments` inside this job, inheriting exactly
     /// `inherited` and this process's standard handles, which it is given
     /// as its own, so its log goes where the guardian's does with no pipe
-    /// between them (`docs/design/guardian.md`, section 1).
+    /// between them (`books/dev/src/reference/adr/0010-the-guardian.md`).
     ///
     /// # Errors
     ///

@@ -259,7 +259,7 @@ pub enum Signalled {
 }
 
 /// A fault a debug build's Core acts for the guardian's tests of each way
-/// Core ends (`docs/design/guardian.md`, section 11), as its start's
+/// Core ends (`books/dev/src/reference/adr/0010-the-guardian.md`), as its start's
 /// `VERBATIM_TEST_FAULT` named it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

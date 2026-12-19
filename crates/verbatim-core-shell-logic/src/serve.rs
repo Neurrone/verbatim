@@ -129,8 +129,7 @@ pub trait Waits: Shell {
 
 /// What a thing a wait brought comes to: inputs to step, or a thread of
 /// Core's lost, which Core's loop takes between turns as a shell command,
-/// never as an input of the reducer's (`docs/design/guardian.md`, section
-/// 2.2).
+/// never as an input of the reducer's (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 #[derive(Debug)]
 pub enum Taken {
     /// Inputs to step, in order.
@@ -192,7 +191,7 @@ pub enum Lost {
     GuiLoopEnded,
 }
 
-/// Why Core's loop stopped (`docs/design/guardian.md`, section 2.2), handed
+/// Why Core's loop stopped (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"), handed
 /// with the reducer to Core's end.
 #[derive(Debug)]
 pub enum Ended<X> {

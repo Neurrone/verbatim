@@ -1,4 +1,4 @@
-//! The guardian's one thread (`docs/design/guardian.md`): its phase, its
+//! The guardian's one thread (`books/dev/src/reference/adr/0010-the-guardian.md`): its phase, its
 //! instance pipe, the session mark, the breaker, and its one wait over its
 //! handles and its hidden window's messages.
 

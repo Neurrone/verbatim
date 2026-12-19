@@ -529,8 +529,8 @@ impl Waits for PanicsAtTheErrorSound {
 /// A panic in an effect's apply, with Down held by a job that waits and
 /// Control pressed and released behind it, hands Core's end the reducer
 /// with its unsent keys whole: Down's stroke, then Control's press and
-/// release, so Control is not left down (`docs/design/guardian.md`,
-/// section 2.2).
+/// release, so Control is not left down (`books/dev/src/reference/adr/0010-the-guardian.md`,
+/// "Decisions").
 #[test]
 fn a_panic_with_controls_release_deferred_sends_it() {
     use verbatim_core_rewrite::commands::Resolved;

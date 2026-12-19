@@ -120,7 +120,7 @@ pub(super) enum JobEnd {
     /// Kills every process of a generation, and lets a process break away
     /// only when it asks to: the guardian's snapshot of Core asks, so that
     /// its clone of Core's address space is no process of the generation
-    /// (`docs/design/guardian.md`, section 9).
+    /// (`books/dev/src/reference/adr/0010-the-guardian.md`).
     Generation,
 }
 

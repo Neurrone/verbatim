@@ -83,7 +83,7 @@ pub enum ToCore {
     Arrived(Arrived<FromChild>),
     /// The shell I/O thread's wait failed, and nothing reads the children's
     /// pipes: Core's wait fails with it, so that both failed waits end the
-    /// process on one path (`docs/design/guardian.md`).
+    /// process on one path (`books/dev/src/reference/adr/0010-the-guardian.md`).
     IoFailed(std::io::Error),
     /// The control plane's wait failed, and nothing serves the control
     /// pipe: Core's wait fails with it, as at the I/O thread's.

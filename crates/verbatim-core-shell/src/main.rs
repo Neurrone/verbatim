@@ -2,7 +2,7 @@
 //! Core's shell (`books/dev/src/reference/crates/verbatim-core-shell.md`).
 //! It runs only under its guardian, which starts it with `--guardian`, the
 //! link's handles, and `--extensions-off` on its last restart
-//! (`docs/design/guardian.md`, section 1); started any other way it tells
+//! (`books/dev/src/reference/adr/0010-the-guardian.md`); started any other way it tells
 //! the user to run the guardian and ends. The main thread installs the
 //! panic hook, takes the link and installs the exception filter, hands the
 //! run's clock on, reads `settings.toml` once, chooses the log filter and
@@ -66,8 +66,7 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_windows_calls::api::Recorded;
 
-/// The guardian's executable, which a user runs (`docs/design/guardian.md`,
-/// section 1), `verbatim-guardian.exe` while `verbatim-app` holds
+/// The guardian's executable, which a user runs (`books/dev/src/reference/adr/0010-the-guardian.md`), `verbatim-guardian.exe` while `verbatim-app` holds
 /// `verbatim.exe` (Claude, 2026-12-09).
 const GUARDIAN: &str = "verbatim-guardian";
 
@@ -199,7 +198,7 @@ fn main() -> ExitCode {
         Err(error) => cannot_start(&error),
     };
     if arguments.extensions_off {
-        // The breaker's last restart (`docs/design/guardian.md`, section 8):
+        // The breaker's last restart (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"):
         // the rewrite has no extension host yet, so there is nothing to
         // leave off.
         verbatim_log::warning!(
@@ -304,11 +303,11 @@ fn core_unstarted(
 ) -> ! {
     match ran {
         // A port or a thread that could not be made before Core ran: the
-        // restart path, as at a panic (`docs/design/guardian.md`). A failed
+        // restart path, as at a panic (`books/dev/src/reference/adr/0010-the-guardian.md`). A failed
         // wait ends the process on Core's thread (`run_core`).
         // A control pipe another process holds, or that could not be made:
         // a start that failed, so that the harness's ready wait sees it
-        // (`docs/design/guardian.md`).
+        // (`books/dev/src/reference/adr/0010-the-guardian.md`).
         Ok(Err(Unstarted::ControlPipe(error))) => {
             verbatim_log::error!(
                 Category::Processes,

@@ -1,7 +1,7 @@
 # verbatim-guardian
 
 Verbatim's guardian, `verbatim-guardian.exe`
-([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)).
+([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)).
 It holds the session's single instance, starts the rewrite's Core
 (`verbatim-core-rewrite.exe`, built from
 [verbatim-core-shell](verbatim-core-shell.md), beside it) in a

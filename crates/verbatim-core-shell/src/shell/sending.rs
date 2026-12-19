@@ -1,7 +1,7 @@
 //! The keys Core's shell sends for Core, each `SendInput` through the
 //! `ShellApi` act that records it: the unsent keys each step names, the
 //! releases at its exit, and what is left unsent at its end
-//! (`docs/design/guardian.md`, section 2.2).
+//! (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 
 use std::convert::Infallible;
 

@@ -1,4 +1,4 @@
-//! Core's one panic path (`docs/design/guardian.md`, section 2.2): a panic
+//! Core's one panic path (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"): a panic
 //! anywhere in Core ends Core, and the guardian restarts it.
 //!
 //! - On Core's thread, the panic hook runs the crash handshake and returns,
@@ -73,7 +73,7 @@ pub fn install_panic_hook() {
     }));
 }
 
-/// Runs the crash handshake (`docs/design/guardian.md`, section 9): the
+/// Runs the crash handshake (`books/dev/src/reference/adr/0010-the-guardian.md`): the
 /// first crashing thread writes the crash record and waits up to 2 seconds
 /// for the guardian's snapshot; a second parks for good.
 pub fn handshake(reason: CrashReason) {

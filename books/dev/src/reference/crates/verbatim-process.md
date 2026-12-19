@@ -486,7 +486,7 @@ Public API:
 
 `guardian` holds every Windows call of
 [verbatim-guardian](verbatim-guardian.md) and of Core's side of its link
-([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)),
+([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)),
 behind safe types, so that neither the guardian's crate nor Core's shell
 holds unsafe code.
 

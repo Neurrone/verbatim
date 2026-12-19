@@ -28,7 +28,7 @@ Terms used here:
 - The GUI stays a thread in Core, on the process's main thread, "kept for the GUI and the tray, whose modal loops would otherwise stall Core" (`docs/design/protocol.md` 19 and 117); its interface to other reducers is posted messages of plain types (change 14, built in the product phase).
 - The GUI thread's rules (`docs/design/containment.md`, section 2): wx only on its thread; no synchronous wait across threads, hand-offs posted or bounded; a real message loop; no new modal once shutdown starts, and Core's shutdown ends open dialogs and waits for the GUI only within a bound.
 - wxWidgets failing to initialize makes Verbatim fail to start, `CoreEnd::StartFailed`, with no restart (containment, section 1.4, Dickson).
-- The guardian: a new Core plays the start sound, then speaks the focus, after a panic or a hang, with no announcement of the restart (`docs/design/guardian.md`, section 2.5); a replaced Core stops with no exit sound (section 3.3); `exiting` is set by the thread that begins the exit, and while the guardian is `Stopping` it judges only the 15-second exiting limit, never the step limit (sections 4 and 6; `Guardian::wait_set` in `crates/verbatim-guardian/src/run.rs` waits on no stamp while stopping).
+- The guardian: a new Core plays the start sound, then speaks the focus, after a panic or a hang, with no announcement of the restart (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"); a replaced Core stops with no exit sound (section 3.3); `exiting` is set by the thread that begins the exit, and while the guardian is `Stopping` it judges only the 15-second exiting limit, never the step limit (sections 4 and 6; `Guardian::wait_set` in `crates/verbatim-guardian/src/run.rs` waits on no stamp while stopping).
 - A Verbatim being replaced plays no exit sound and stops at once; every other way Verbatim quits plays it (`docs/parity/system.md` 12, approved by Dickson).
 - Verbatim's menu is on Verbatim+V (`docs/parity/input.md` 9).
 - The speech reducer's plan for sounds outside an utterance (`docs/design/speech-reducer.md` 139 to 140): Core's shell plays the start sound as Core starts and the exit sound at Core's exit, waiting for the exit sound's answer within the guardian's clean-exit wait. This build does the same over today's pipeline, which the speech reducer replaces in the product phase.
@@ -66,7 +66,7 @@ Entries: the menu's Exit (`menu_chosen`, `crates/verbatim-gui/src/gui_core.rs`, 
 | `Frame::Sound { indication: "exit" }` | `Scenario::send_keys_exiting`'s `expect_last_at_the_end("sound: exit")` (`crates/verbatim-e2e/src/scenario/keys.rs`) | the same frame, written before the plane finishes (section 4.2) |
 | Exit code 0 | the harness, the guardian (`Ended(Stopped)` means a quit) | `CoreEnd::Stopped`, as built |
 | Settle speech and save the settings within 2 seconds | settings changed just before exiting kept | not needed now: the rewrite's shell saves nothing (`ReadOnly`, `speech.rs` 277); the roadmap item "Who owns the settings and writes `settings.toml` in the rewrite" (`docs/roadmap/skeleton.md`) |
-| The outposts and listener shut down while the sound plays | clean ends of children | as built: the reducer's quit closes every child's pipe and the guardian waits out the generation (`crates/verbatim-core-rewrite/src/machinery/harness.rs` 531 to 545; guardian.md section 7) |
+| The outposts and listener shut down while the sound plays | clean ends of children | as built: the reducer's quit closes every child's pipe and the guardian waits out the generation (`crates/verbatim-core-rewrite/src/machinery/harness.rs` 531 to 545; books/dev/src/reference/adr/0010-the-guardian.md, "Decisions") |
 | Test `exiting_cancels_speech_then_plays_the_exit_sound_and_nothing_follows` (legacy:old/verbatim-core/tests/shell.rs 90 to 110) | the order and the silence after | `a_quit_cuts_speech_then_exits_with_the_exit_sound` and `a_replacement_exits_with_no_sound` (section 10) |
 | Test `shutdown_ignores_later_requests_and_results` (`crates/verbatim-gui/src/lifecycle.rs` 477) | the GUI's shutdown | kept unchanged |
 | End-to-end `verbatim_lifecycle` (legacy:crates/verbatim-e2e/src/scenarios/verbatim_lifecycle.rs) | start sound, replacement, menu Exit with the exit sound last, exit code 0 | the scenario file `verbatim_menu_exit.scenario` and the guardian's process tests (section 10) |
@@ -99,7 +99,7 @@ The GUI (`crates/verbatim-gui/src/lib.rs`): `run_gui` runs wxWidgets' loop on th
 | `GuiCommand::ShowMessage` (the Configuration File Error box) | NVDA's box for a bad settings file | not in the rewrite yet: the product phase's item "The settings file that fails to load" (`docs/roadmap/speech-reducer.md` 515); the rewrite logs the error (`crates/verbatim-core-shell/src/main.rs` 112 to 114) |
 | `GuiCommand::OpenSettings`, the settings dialog and its pages | the old app | the product phase's "Verbatim's own windows" (`product.md` 51 and 448 to 474) |
 | `GuiCommand::OpenShellItemList`, the tray and taskbar list (Verbatim+F11) | the old app | its row in the test coverage list names the extensions phase (`books/dev/src/reference/test-coverage.md` 14) |
-| `WM_QUIT` from a replacing old instance ends the loop, `OnExit` removes the icon | the old app's replacement | the guardian's instance pipe replaces it (guardian.md section 3); a loop the rewrite did not end is a defect and takes Core's restart path (section 4.6) |
+| `WM_QUIT` from a replacing old instance ends the loop, `OnExit` removes the icon | the old app's replacement | the guardian's instance pipe replaces it (books/dev/src/reference/adr/0010-the-guardian.md, "Decisions"); a loop the rewrite did not end is a defect and takes Core's restart path (section 4.6) |
 | Shutdown ends the popped menu's loop and every native modal | `quit_inside_the_verbatim_menu` and the other `quit_inside_*` scenarios | kept: Core's exit asks the GUI to shut down (section 4.2) |
 | The log lines "popped the Verbatim menu" and the native box lines | debugging; the harness reads the box lines (`log_native_modal` in `gui_core.rs`) | kept |
 | Tests: lifecycle `the_menu_is_popped_once_at_a_time`, `a_dialog_opened_from_the_menu_keeps_the_frame`, `a_message_box_blocks_settings_and_exit_but_not_the_menu`; `verbatim-input` `verbatim_v_is_not_in_either_table`; `verbatim-win32`'s hidden-frame marks | the GUI's rules | kept unchanged |
@@ -121,7 +121,7 @@ The behaviour is ported, not the mechanism: the start sound before anything else
 
 ### 4.1 The start sound
 
-- `Reducer::new` gives `Effect::Play(Earcon::Start, trace)` before anything else, the listener's launch included, and Core's shell plays it through `Devices::play`, speech having started with its devices (`Attached::start` in `shell/devices.rs`). Reason: NVDA plays it before anything else (`core.py` 737 to 741), and the guardian's restart relies on every Core start playing it (guardian.md 2.5).
+- `Reducer::new` gives `Effect::Play(Earcon::Start, trace)` before anything else, the listener's launch included, and Core's shell plays it through `Devices::play`, speech having started with its devices (`Attached::start` in `shell/devices.rs`). Reason: NVDA plays it before anything else (`core.py` 737 to 741), and the guardian's restart relies on every Core start playing it (books/dev/src/reference/adr/0010-the-guardian.md, "Decisions").
 - `Devices::play(&mut self, earcon, trace)` is today's `SpeechManager::play_earcon`, which renders the theme's sound or words; `verbatim_model::Earcon` is reused.
 - Every start plays it: the first, each restart, the breaker's last restart with `--extensions-off`, and a replacing launch's Core. The recording's announcement, when that build adds it, follows it.
 
@@ -210,7 +210,7 @@ A panic on the GUI thread is already Core's restart path: Core's panic hook runs
 | The control plane's `Quit` | nothing; exit code 0 | speech cancelled, then the exit sound; exit code 0 | no counterpart |
 | Restart Manager closes Verbatim (the guardian's `stop_quit`) | nothing | speech cancelled, then the exit sound | speech cancelled, then `exit.wav` (`core.py` 662 to 676) |
 | A new Verbatim replaces this one (`stop_replaced`) | nothing | nothing; the new Verbatim's start sound | NVDA plays its exit sound to the end (system.md 7); the difference is approved (system.md 12) |
-| The breaker stops Verbatim; a confirmed end of the session | nothing | nothing, unchanged (guardian.md 2.5 and 3.5) | at the end of the session, `exit.wav` (`core.py` 662 to 676); the guardian's design, not changed here |
+| The breaker stops Verbatim; a confirmed end of the session | nothing | nothing, unchanged (books/dev/src/reference/adr/0010-the-guardian.md, "Decisions") | at the end of the session, `exit.wav` (`core.py` 662 to 676); the guardian's design, not changed here |
 
 ## 6. Differences from NVDA
 

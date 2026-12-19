@@ -238,7 +238,7 @@ fn watch_stops(stops: Stops, inbox: &CoreInbox) -> std::io::Result<[ExitWait; 2]
     Ok([wait(quit, Stop::Quit)?, wait(replaced, Stop::Replaced)?])
 }
 
-/// Core's end (`docs/design/guardian.md`, section 2.2), on Core's thread,
+/// Core's end (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"), on Core's thread,
 /// taking the reducer by value so no step can follow it: its unsent keys
 /// sent, in order, with one `SendInput` through `acts`, none when a panic
 /// tore them; then the process ended with the reason's code, its records
@@ -337,7 +337,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     }
 
     /// Marks Core's thread busy for its first turn and tells the guardian
-    /// Core has started (`docs/design/guardian.md`, section 1).
+    /// Core has started (`books/dev/src/reference/adr/0010-the-guardian.md`).
     ///
     /// # Errors
     ///
@@ -482,7 +482,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
             Duration::from_micros(at.0.saturating_sub(now))
         };
         // The stamp covers the whole turn: 0 just before the wait, busy as
-        // it returns (`docs/design/guardian.md`, section 2.1). This is the
+        // it returns (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions"). This is the
         // one place Core's thread waits.
         self.watched.stamp.idle();
         // A sleep's end is timed on its own high-resolution timer; every

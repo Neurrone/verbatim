@@ -1,5 +1,4 @@
-//! The guardian over real processes (`docs/design/guardian.md`, "Test
-//! tools"): a real `verbatim-guardian.exe` and the rewrite's real Core,
+//! The guardian over real processes (`books/dev/src/reference/adr/0010-the-guardian.md`): a real `verbatim-guardian.exe` and the rewrite's real Core,
 //! each test on an instance pipe and a control pipe of its own, its Core
 //! silent and with no keyboard hook, which a suspended or dumped Core would
 //! stall for every key on the desktop (`docs/design/containment.md`,

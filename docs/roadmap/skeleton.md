@@ -11,7 +11,7 @@ The rewrite's foundation: the processes and their transport, Core's queue and re
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [books/dev/src/reference/adr/0007-the-rewrite.md](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../design/guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson:
 
@@ -109,7 +109,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
  - [ ] The tests deleted with NVDA's recordings returned: the element-valued property check and the speech length test from a real recording.
 - [ ] The cost of recording per event at the worst case, a terminal flood or a busy page, measured when a scenario makes one.
 - [ ] The trace: always on in every reducer, each reducer recording its own inputs (messages received, workers' completions with the application's answers, callback events, and the times of each) into a ring of 64 MiB with no bound on the number of inputs, in a section its parent created so it outlives its process and one path reads every ring after a death, with a state snapshot per half window so a dump's window starts at the oldest unfinished entry's checkpoint. A dump never blocks a reducer, is written on demand from the control plane or before a process dies of a panic, takes the processes' common window, and becomes a permanent replay test at once. The ring's memory and time per message are measured at the worst case before it is on by default in the readers.
- - [ ] `DumpRecorder` served, and the trace written beside the guardian's dump of Core, read from the ring ([the guardian](../design/guardian.md), section 9).
+ - [ ] `DumpRecorder` served, and the trace written beside the guardian's dump of Core, read from the ring (the guardian writes its dump of Core from outside Core, the pid in the dump's name).
  - [ ] The build's commit in every trace dump.
  - [ ] A dump replayed across all processes, kept as a replay test.
  - [ ] The end-to-end harness collecting Core's dumps and each crashed child's trace window.
@@ -147,11 +147,11 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
 
 ### Containment, the guardian, lints and unsafe
 
-- [x] The guardian ([design](../design/guardian.md)): start and restart, single instance, hang detection, the breaker, dumps from outside. Built: 6aa4a9085.
+- [x] The guardian ([design](../../books/dev/src/reference/adr/0010-the-guardian.md)): start and restart, single instance, hang detection, the breaker, dumps from outside. Built: 6aa4a9085.
 - [x] The guardian refuses a non-interactive session.
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
- - [ ] Core's one panic path releasing the keys the hook holds. Built: Core's end sends its unsent keys (`docs/design/guardian.md` section 2.2 item 1). Left: the hook thread's panic path (`docs/design/guardian.md` section 2.2, "The hook thread").
- - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 10). Built: the harness launches the guardian with `--judge-steps` (`AgentClient::launch_verbatim`).
+ - [ ] Core's one panic path releasing the keys the hook holds. Built: Core's end sends its unsent keys (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions" item 1). Left: the hook thread's panic path (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
+ - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), section 10). Built: the harness launches the guardian with `--judge-steps` (`AgentClient::launch_verbatim`).
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
  - [ ] The panicking input written as a one-line dump.

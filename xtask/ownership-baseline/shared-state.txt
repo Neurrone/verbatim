@@ -62,8 +62,7 @@ crates/verbatim-input-windows/src/ports.rs 1
 crates/verbatim-live/src/reader/events.rs 1
 crates/verbatim-process/src/clock.rs 1
 # reason: the Core page is memory shared between Core and its guardian, the
-# busy stamp and crash record its design names (docs/design/guardian.md,
-# section 4); the panic hook and the exception filter are called with
+# busy stamp and crash record its design names (books/dev/src/reference/adr/0010-the-guardian.md); the panic hook and the exception filter are called with
 # nothing of their caller's, so the link and the one claim are set once.
 crates/verbatim-process/src/guardian/page.rs 8
 # reason: the window procedure and the console-close handler are called by

@@ -75,7 +75,7 @@ one reducer, whose calls are its effects
 1. **The guardian**, `verbatim.exe`, planned for the skeleton phase: it
    starts Core and starts it again after it dies, and owns the single
    instance, hang detection of Core and its dumps
-   ([the guardian](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)).
+   ([the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)).
    Today `verbatim.exe` is Core itself.
 2. **Core**, which decides everything that is said. Its thread runs one
    queue of jobs, async functions run one at a time; only the running job
@@ -128,7 +128,7 @@ section 5). The limit is 1 second, decided by Dickson on
 (`SHUTDOWN_LIMIT`). In the rewrite, when Core dies the guardian lets its
 children shut down cleanly up to the same limit, then ends Core's whole
 generation before it starts the next Core
-([the guardian](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)).
+([the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)).
 The clean attempt exists because killing a UIA client
 in the middle of a call was the leading suspect in a crash of a Windows
 Terminal it was reading, inside `UIAutomationCore.dll`, on 2026-10-08.
@@ -442,7 +442,7 @@ with its options and reasons.
   and [verbatim-inspect](../how-to/inspect.md).
 - **The GUI:** [verbatim-gui](../reference/crates/verbatim-gui.md).
 - **Security:** [the security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md),
-  [the guardian](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)
+  [the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)
   and [containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md).
 - **Wake-ups and performance:** [Wake-ups](design/wake-ups.md) and
   [performance](../reference/performance.md).

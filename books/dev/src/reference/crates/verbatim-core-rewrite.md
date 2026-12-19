@@ -854,7 +854,7 @@ described, not run. The shell pops the menu at the desktop's centre.
 Core does not wait
 for its children's exits: a launching child's pipe closes with Core's
 process, and the guardian waits out the generation
-([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md),
+([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md),
 section 7).
 
 `Reducer::focus_report` reads, between two steps, what the control
@@ -922,7 +922,7 @@ goes through one private change method that takes them out and puts them back,
 so a panic inside a change leaves them `Taken`. At Core's end
 `Reducer::into_unsent_keys(self)` gives every held stroke and deferred
 transition in order when `Whole`, nothing when `Taken`, and the records as
-`Spent`, held until the process ends (`docs/design/guardian.md`, section 2.2).
+`Spent`, held until the process ends (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
 
 Passing a key also passes those ahead of it, which are paused jobs'; a job's end
 does not. A job learns what became of its key from the call that sends it.
