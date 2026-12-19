@@ -26,7 +26,6 @@
 //! reported as a pass. The skip comes from that setting alone, never from
 //! detecting the machine.
 
-
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
 use std::panic::{self, AssertUnwindSafe};

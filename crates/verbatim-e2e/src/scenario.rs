@@ -80,8 +80,8 @@ pub(crate) use launch_evidence::{
     LaunchEvidence, launch_evidence_of, write_launch_evidence, write_start_failure,
 };
 pub use names::{DOCUMENT_MARKER, harness_marker, run_token};
-pub use starting::{Launch, Start};
 use starting::no_verbatim;
+pub use starting::{Launch, Start};
 
 /// File names the artifact collectors write under, inside the directory
 /// [`crate::artifacts::scenario_dir`] names.

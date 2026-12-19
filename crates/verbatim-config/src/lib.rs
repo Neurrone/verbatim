@@ -570,7 +570,7 @@ mod tests {
         expected.speech.synthesizer = Some("espeak".to_owned());
         expected.speech.synth_settings.insert(
             "espeak".to_owned(),
-            BTreeMap::from([("rate".to_owned(), ConfigValue::Integer(60))]),
+            BTreeMap::from([("rate".to_owned(), ConfigValue::Integer(100))]),
         );
         assert_eq!(settings, expected);
         let root = temp_root("e2e");

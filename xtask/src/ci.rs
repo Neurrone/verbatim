@@ -13,8 +13,8 @@ use serde_json::Value;
 #[cfg(not(windows))]
 use crate::coverage;
 use crate::{
-    copies, docs, failures, file_length, markers, matrix, ownership, passed_trees, reach, sealing, shapes,
-    shared_state, tiers, uia_facts_trigger, waits, workspace_root,
+    copies, docs, failures, file_length, markers, matrix, ownership, passed_trees, reach, sealing,
+    shapes, shared_state, tiers, uia_facts_trigger, waits, workspace_root,
 };
 
 /// The crates `ci` lints and tests on a host other than Windows, each
@@ -106,12 +106,15 @@ pub(super) fn ci_after_metadata(
 fn record_passed(root: &Path, before: Result<String, String>) {
     let after = passed_trees::working_tree(root);
     match (before, after) {
-        (Ok(before), Ok(after)) if before == after => {
-            match passed_trees::record(root, &after) {
-                Ok(file) => println!("xtask ci: tree {after} recorded as passed in {}", file.display()),
-                Err(error) => eprintln!("xtask ci: tree {after} could not be recorded as passed: {error}"),
+        (Ok(before), Ok(after)) if before == after => match passed_trees::record(root, &after) {
+            Ok(file) => println!(
+                "xtask ci: tree {after} recorded as passed in {}",
+                file.display()
+            ),
+            Err(error) => {
+                eprintln!("xtask ci: tree {after} could not be recorded as passed: {error}")
             }
-        }
+        },
         (Ok(_), Ok(_)) => eprintln!(
             "xtask ci: the files changed during the run, so no tree is recorded as passed; run it again to push"
         ),

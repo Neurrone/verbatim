@@ -42,10 +42,9 @@
 //! a frame that arrived meanwhile was recorded only once the request was
 //! answered, so the timeline put it late, after the step it preceded.
 
-
 mod expected;
-mod idle;
 mod failure;
+mod idle;
 mod moments;
 mod sequence;
 mod taking;
