@@ -56,7 +56,7 @@ NVDA also forces Uniscribe for a classic edit control's characters (`NVDAObjects
 
 - An emoji sequence is one character: a family joined by zero width joiners, an emoji with a skin tone, a flag. Uniscribe makes each emoji, each joiner, the skin tone and each of a flag's two regional indicator letters a character of its own.
 - A Hangul syllable spelled in conjoining jamo is one character, where Uniscribe has one for each jamo.
-- A carriage return and its line feed at a line's end are one character, where Uniscribe has two.
+- A carriage return and its line feed at a line's end are one character, where Uniscribe has two, so moving by character over a line end takes one step where NVDA takes two. Kept as one (2026-12-19).
 
 **Approved** (2026-12-19).
 

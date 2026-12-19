@@ -65,6 +65,17 @@ Verbatim waits for a slow application up to each request's due time, with no sho
 - A text focus whose element only a slow classic walk finds waits for it, and is lost if its read passes the focus read's due time, where NVDA speaks it when the read ends. **Approved**.
 - A shell items walk, as the taskbar list makes, that could not read every button fails whole, where NVDA's walk gives what it read. **Pending** (Claude, 2026-11-08).
 
+### A slow application's calls are not cancelled
+
+NVDA makes every application call on its one core thread. Its watchdog waits up to 10 seconds for that thread, or half a second once the foreground has moved on, and then cancels the thread's calls until it runs again (`watchdog.py` 47 to 50 and 151 to 232); its timer restarts as each queued item starts, so an item's slow calls are timed together (`queueHandler.py` 60 to 68, `flushQueue`).
+
+Verbatim cancels no application call. A call waits in its application's outpost, up to 10 seconds a call and 11 seconds a task, and a task of several slow calls may run past that; a window found hung during a call is waited for, never abandoned for its hang (`crates/verbatim-model/src/limits.rs`). Core's thread never waits on an application: it stops waiting for the request instead, at its due time, at a hung report or at the half-second check that finds the user has left ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"). Cancelling protects a single core thread, which Verbatim does not have. What users hear:
+
+- An item whose calls take longer than NVDA's wait: NVDA cancels them and says nothing of it; Verbatim says nothing of it either, once Core stops waiting, and the call runs on in the outpost to its own limit.
+- While a call is slow, requests outside Core's event queue, such as Verbatim's own dialogs and a terminal's output reads, are still answered, where NVDA's core thread runs nothing else until the call returns or is cancelled.
+
+**Approved** (2026-12-19).
+
 ### A window that stops responding
 
 NVDA's UIA handlers and its MSAA intake drop an event from a hung window as it arrives (`_shouldSkipEventForHungWindow`, `UIAHandler/utils.py` 438 to 455; `winEventToNVDAEvent`, `IAccessibleHandler/__init__.py` 570), and it plays no sound for a hung application ([Main loop and watchdog](../nvda/main-loop-and-watchdog.md)).

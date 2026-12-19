@@ -7,7 +7,9 @@
 //! item of its core's queue, and half a second when the foreground has
 //! moved on, before it cancels the core's calls
 //! (`nvda/source/watchdog.py` 47 to 50, 151 to 203 and 206 to 232,
-//! `_watcher`, `waitForFreezeRecovery`, `_shouldRecoverAfterMinTimeout`).
+//! `_watcher`, `waitForFreezeRecovery`, `_shouldRecoverAfterMinTimeout`);
+//! Verbatim cancels no call (`docs/parity/focus-events.md`, "A slow
+//! application's calls are not cancelled").
 
 use std::time::Duration;
 
