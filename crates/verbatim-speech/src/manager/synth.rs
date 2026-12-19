@@ -208,7 +208,7 @@ fn describe(registry: &SynthRegistry, driver: &dyn SynthDriver) -> Result<Descri
 
 /// Starts `preferred`, or when it cannot start, the first other registered
 /// synthesizer that can, in registration order. NVDA's fallback tries its
-/// fixed list, OneCore, eSpeak, then silence, instead
+/// fixed list, `oneCore`, `espeak`, then `silence`, instead
 /// (`nvda/source/synthDriverHandler.py` 501 to 579, `setSynth` and
 /// `findAndSetNextSynth`; `docs/parity/speech-audio.md`, "Speech settings
 /// model").

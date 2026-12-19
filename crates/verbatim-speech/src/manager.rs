@@ -197,7 +197,7 @@ impl SpeechManager {
     /// When the initial synthesizer cannot start, the other registered
     /// synthesizers are tried in registration order and the first that
     /// starts becomes active. NVDA falls back too, but through its fixed
-    /// list, OneCore, eSpeak, then silence
+    /// list, `oneCore`, `espeak`, then `silence`
     /// (`nvda/source/synthDriverHandler.py` 501 to 579, `setSynth` and
     /// `findAndSetNextSynth`; `docs/parity/speech-audio.md`, "Speech
     /// settings model").
