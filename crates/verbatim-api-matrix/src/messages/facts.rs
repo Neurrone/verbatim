@@ -314,28 +314,34 @@ fn a_line_past_65535_is_read_whole() {
     });
 }
 
-/// `EM_FMTLINES` puts a soft break's `\r\r\n` into the text `WM_GETTEXT`
-/// copies, but not into the offsets the line messages give: a wrapped
-/// line's copy is not the units its offsets reach, so it is sliced from the
-/// whole text at those offsets, as NVDA slices `windowText`, short by the
-/// breaks before it.
+/// Tells `edit` `EM_FMTLINES`, which puts a soft break, `\r\r\n`, at the
+/// end of each wrapped line of its text.
+fn format_lines(edit: WindowHandle) {
+    const EM_FMTLINES: u32 = 0x00C8;
+    let hwnd = windows::Win32::Foundation::HWND(isize::from(edit) as *mut _);
+    #[expect(unsafe_code, reason = "SendMessageW sends to the control's window")]
+    // SAFETY: `EM_FMTLINES` takes a flag and no pointer.
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+            hwnd,
+            EM_FMTLINES,
+            Some(windows::Win32::Foundation::WPARAM(1)),
+            None,
+        );
+    }
+}
+
+/// `EM_FMTLINES` puts a soft break's `\r\r\n` both into the text
+/// `WM_GETTEXT` copies and into the offsets the line messages give: a
+/// wrapped line, sliced from the whole text at its offsets as NVDA slices
+/// `windowText`, is its display line and its soft break. Its copy is 3
+/// units short of that reach, so the reader slices it.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
-fn formatted_soft_breaks_are_not_in_a_lines_offsets() {
-    const EM_FMTLINES: u32 = 0x00C8;
+fn formatted_soft_breaks_are_in_a_lines_offsets() {
     let text = paragraph(80);
     each_mockapp_edit(&text, |control, app, edit| {
-        let hwnd = windows::Win32::Foundation::HWND(isize::from(edit) as *mut _);
-        #[expect(unsafe_code, reason = "SendMessageW sends to the control's window")]
-        // SAFETY: `EM_FMTLINES` takes a flag and no pointer.
-        unsafe {
-            windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                hwnd,
-                EM_FMTLINES,
-                Some(windows::Win32::Foundation::WPARAM(1)),
-                None,
-            );
-        }
+        format_lines(edit);
         let whole = on_platform(move |platform| {
             let length = platform.text_length(edit).expect("a length");
             platform.window_text(edit, length)
@@ -350,5 +356,34 @@ fn formatted_soft_breaks_are_not_in_a_lines_offsets() {
         assert_eq!(line, 2, "{control:?}");
         assert_eq!(read, held, "{control:?}");
         assert!(read.starts_with("alpha "), "{control:?}: {read:?}");
+        assert!(read.ends_with(" \r\r\n"), "{control:?}: {read:?}");
+    });
+}
+
+/// `EM_GETLINE` copies a wrapped line of a control told `EM_FMTLINES` as
+/// its display line, its soft break left out: the units its offsets reach
+/// in `WM_GETTEXT`'s text but the last 3, `\r\r\n`.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
+fn a_formatted_line_is_copied_without_its_soft_break() {
+    let text = paragraph(80);
+    each_mockapp_edit(&text, |control, _, edit| {
+        format_lines(edit);
+        let (whole, start, next) = on_platform(move |platform| {
+            let length = platform.text_length(edit).expect("a length");
+            let whole = platform.window_text(edit, length).expect("the text");
+            let start = platform.edit_line_start(edit, 2);
+            let next = platform.edit_line_start(edit, 3);
+            (whole, start, next)
+        });
+        let (Ok(LineStart::At(start)), Ok(LineStart::At(next))) = (start, next) else {
+            panic!("{control:?}: {start:?}, {next:?}");
+        };
+        let held = String::from_utf16(&whole.units()[start as usize..next as usize]).expect("text");
+        let reach = u16::try_from(next - start).expect("a short line");
+        let copied = on_platform(move |platform| platform.edit_line_text(edit, 2, reach));
+        let copied = String::from_utf16(copied.expect("a copy").units()).expect("text");
+        assert_eq!(format!("{copied}\r\r\n"), held, "{control:?}");
+        assert!(copied.starts_with("alpha "), "{control:?}: {copied:?}");
     });
 }
