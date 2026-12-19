@@ -1,6 +1,6 @@
-# Design study: a small terminal reader, from NVDA's loop
+# The terminal rebuild: a small terminal reader, from NVDA's loop
 
-Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebuild planned in [the product phase](../roadmap/focus.md); nothing is built from it yet. Authorized by Dickson on 2026-11-19.
+The design for the terminal rebuild planned in [the product phase](../roadmap/focus.md), read against NVDA pinned at 732d1ce2f; nothing is built from it yet. It replaces the pre-rewrite terminal model's reading (`legacy:books/dev/src/explanation/design/terminal-model.md`, "TM" below with its rule numbers) with NVDA's loop and keeps every Verbatim-only feature in a smaller form. ADR 0003's terminal decisions hold unchanged: every call into an application is made for one request with one answer; an outpost keeps only held objects and tells Core of every change, so the range kept at a read's end (F3) is a held object Core names and "told, not yet read" (`dirty`) is Core's alone; a terminal's reads stay outside the event queue while their speech joins it in order; and the window read is a batch of generic operations, the build stopping for Dickson if that list cannot say it.
 
 ## Rulings so far
 
@@ -10,18 +10,6 @@ Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebui
 - The size: about 3,300 product lines, 3.6 times NVDA's loop, is accepted with every feature kept, judged again after the second proof (per the session's defaults). The build's budget is about 3,430, the 3,300 with today's pacing kept (Q13), and the build stops and goes to him above it, as it would if the recordings show F8 needs its larger form.
 - Q15 and Q16: NVDA's behaviour, once a capture at the pin confirms it, so that a read begun before a key's cut and answered after it is spoken, and a read out when the focus moves is spoken after the new focus's speech. Where the capture shows otherwise, the build follows the capture.
 - The study's recommendations approved: the six ruled differences are kept (blank lines counted in a skip, "s" then "*" at a password prompt, a lone spinner glyph silent, a read inside Claude Code's redraw silent, every tab completion spoken, today's pacing); today's behaviour is kept for a refused or late first read and for an output read past its due time; Q9 to Q12 are approved as written below.
-
-## Decisions it changes, and the fact that changed
-
-- ADR 0003, "What Verbatim keeps beyond NVDA", lists the terminal model among existing behaviour kept, and `legacy:books/dev/src/explanation/design/terminal-model.md` ("TM" below, with its rule numbers) was accepted on 2026-10-25. This study replaces the model's reading with NVDA's loop and keeps every Verbatim-only feature in a smaller form.
-- The fact that changed: since build 3's implementation review the terminal reading has had five defects (6a9e55dc, 75b5fb5c, 33b0523c, then T1 and T2), the third-fix rule has stopped it, and Dickson's instruction of 2026-10-26 says a further failure of the closed rules means revisiting the whole design for a simpler model.
-- ADR 0003's terminal decisions all hold, unchanged:
-  - "Ask: a request from Core to a reader. Every call into an application is made for one, and it gets exactly one answer."
-  - "A reader keeps nothing for Core between requests but held objects, ...; an outpost tells Core of every change of a terminal and keeps no flag of its own." The range the outpost keeps at a read's end (F3) is a held object that Core names; the flag in this design (`dirty`) is Core's, as "A terminal's 'told, not yet read', in Core alone" requires.
-  - "Requests from ... a terminal's reads for its output stay outside the event queue, answered in the inbox and holding no key; a terminal read's speech joins the event queue in order."
-  - "A new command adds no kind of request." The window read is a batch of generic operations; if that list cannot say it, the build stops and goes to Dickson.
-- Process and thread layout: unchanged. Core judges keys and focus; the outpost only reads.
-- Roadmap: the product phase's terminal rebuild is this study's build; which of the terminal items listed there still apply is decided by its design.
 
 ## NVDA's loop, at the pinned source
 
@@ -143,14 +131,6 @@ So that a change to the event queue, key fences and cuts, or reader replacement 
 4. **Answers are matched exhaustively.** `Outcome`, `CancelReason` and `TextFailure` are matched by name, with no wildcard, in the watch; the queue's per-entry policies in `entries.rs` that now end in `_ =>` (`exempt_from_foreground` 541, `kept_by` 732, `merges` 925) name `TerminalSpeech`, so a new outcome, failure or queue policy fails to compile until the terminal's cell is decided.
 5. **Terminal speech is emitted at one place.** Only a `TerminalSpeech` entry's turn, or a `Mark` entry's turn handing on paced lines, emits terminal speech, each through `cx.emit` under its own entry's fence. `speak_read` (`terminal/reading.rs` 1315) and `take_waiting_before` (`event_queue/reducer.rs` 961) go: no other entry's turn speaks the terminal.
 
-### The five defects, replayed
-
-- **T1** (`conhost_flood`, the listener dies while the release read is out, the re-take commits): fixed in today's pacing, where whether a release is pending is read from the reading, which the re-take replaces (`a_flood_goes_on_after_the_same_terminal_is_committed_again_with_its_release_out`). Here there is no release read at all; the commit replaces the watch (rule 2), and the look at the group's end waits only for a read the new watch has out. Speech: the waiting lines are decided and spoken; output from the dropped read's start to the new baseline is not heard, as NVDA's new monitor reads `oldText` silently (470); later output is read live.
-- **T2** (Windows Terminal: a caret key's final read out with key 8, "z" typed as key 9, the rules give "z" to that read): today `speak_read` emits it under the front's fence 8 and the speech manager drops it. Here the typing echo is never carried by a read's speech: "z" is queued in `typed`, the terminal's change tell joins an echo entry with the queue's fence 9, and its turn says "z". NVDA: "z" at the next text change (591 to 592).
-- **6a9e55dc** (a modifier's cut left later arrivals under an older fence): every terminal entry's fence is set by `set_fence` at arrival, and the turn asks `Arrivals` whether a cut passed it; the terminal has no fence or cut time of its own to fall out of step.
-- **75b5fb5c** (a reply type that could not hold "no text"): the window read decodes through `text_request::decode_text` to `Result<_, TextFailure>`, every failure matched by name into column C2.
-- **33b0523c** (a review command looping on Core's memory answering "anchor lost" at the caret): F11's review finds its line by one live read at the command; a failed read ends the command saying nothing, and no review command is answered from Core's memory.
-
 ### Limits of the core
 
 - A count past a lost range is an estimate: "skipped more than N lines", N the rows the outpost could count, or "skipped lines" when it could count none (F3).
@@ -217,31 +197,11 @@ TM rule 7. Form: a read sharing no line with the last speaks only its screen's r
 
 ## Size
 
-| Part | Today, product | Rebuilt, product | Rebuilt, tests |
-|---|---|---|---|
-| All of it | about 13,970 | about 3,430 | about 3,000 to 4,000, against about 22,600 |
-| Core design | | about 1,050 to 1,270 | about 1,400 |
-| F1 | about 610 to 900 | 120 to 250 | |
-| F2 | about 250 to 300 | 40 | |
-| F3 | about 3,500 to 3,800 | 200 | |
-| F4 | about 250 | 50 to 60 | |
-| F5 | about 250 | 100 to 120 | |
-| F6 | about 70 | 70 | |
-| F7 | about 450 to 500 | 150 to 200 | |
-| F8 | about 2,500 to 2,600, the colour read included | 700 to 1,200 | |
-| F9 | about 80 to 300 | 80 | |
-| F11 | about 1,000 to 1,400 | 200 | |
-| F12 | about 400 to 1,070 | 250, plus a find written once (200) | |
-| F13 | about 100 | 100 | |
-| F14 | about 20 to 300 | 20 | |
+The budget is about 3,430 product lines, as ruled: 3,300 with F3 as the held range and F8 in its smaller form, and about 130 for keeping the pacing (Q13), against about 13,970 before the rewrite and NVDA's 912. F8 in its larger form, about 4,060, goes to Dickson first. Tests: one Core test per recorded defect of the old reading (T1, T2, 6a9e55dc, 75b5fb5c, 33b0523c), one replay per end-to-end family with a capture, and the simulator's conformance test against recordings.
 
-Today's per-feature figures are line-range attributions good to about 15 percent, since one 760-line function (`TerminalReader::handle` in `terminal_reading/read.rs`) serves most features. The core's 1,270: the diff and NVDA's drops 250 (`verbatim-text`), the watch and typing 280, the pacing 380, the window read 320 (outpost and remote operation), and 40 in shared code (the record's field, `Arrivals`' question, the named policy arms); 1,050 with the bound written once and each group handed to speech whole (Q13). NVDA's counterpart is 912 lines (595 without the older consoles' text infos), so the rebuild is 3.6 to 4.5 times NVDA's; the 1.3 target (about 1,190) is not reachable with every feature kept, F8 alone being 60 to 100 percent of it.
+## The questions, as ruled
 
-The budget: about 3,430 product lines, as ruled: the accepted 3,300 with F3 as the held range and F8 in its smaller form, and about 130 for keeping the pacing (Q13). F8 in its larger form would bring it to about 4,060, which goes to Dickson first. Tests: one Core test per recorded defect (about 400 lines), one replay per end-to-end family with a capture (about 40 lines each), and the simulator's conformance test against recordings.
-
-## Questions for Dickson, in one batch
-
-Each changes what is spoken against today, or settles a cell of the tables above. Each recommendation keeps today's ruled speech, or matches NVDA after a capture, unless it says otherwise; without his objection the build follows it.
+Each changes what is spoken against the old reading, or settles a cell of the tables above. Each was ruled as recommended ("Rulings so far"), Q14 to Q16 as stated in them.
 
 1. **Q1. Blank lines in the flood count.** Today they count when skipped ("Every line counts, blank ones included"; `blank_lines_count_when_skipped`, `terminal/tests.rs` 812): 30 lines, 10 blank, 30 lines say lines 1 to 30, "skipped 10", lines 41 to 70. NVDA's diff drops them before any count (`diffHandler.py` 46), so under its diff alone the 60 lines pass with no skip said. Recommended: blank lines pass to the pacing, counted, not spoken (about 10 lines). Capture: the same flood, to confirm NVDA's drop.
 2. **Q2. Output of one character.** Today, "speak passwords" on, "s" typed at "Password: " that shows "*": "s", then "*" (TM rule 20; parity, "Typing"; legacy:old/verbatim-core/tests/terminal_reading.rs 418). By NVDA's two drops (`behaviors.py` 491 to 495, 559 to 569): "s" only. Recommended: keep TM rule 20. Capture: that prompt with "speak passwords" on.
@@ -264,7 +224,7 @@ Before the design: recordings of a streamed reply (F5), volatile rows (F7), keys
 
 ## Costs per output burst
 
-- **Calls into the application:** one remote operation per read, over two screens and the count from the held range (today's ordinary read: 0.45 to 1.06 ms of snapshot, 1.6 to 3.3 KB). No whole-document read ever (today's worst case 1.1 million UTF-16 units, 25 to 31 ms of `GetText` with the console host's writer waiting, `performance.md`, "A full-screen program's exit"). Caret keys read the caret's line by ordinary text reads instead of two full terminal reads. With F2, reads during a flood stay one per text change, as today.
+- **Calls into the application:** one remote operation per read, over two screens and the count from the held range (today's ordinary read: 0.45 to 1.06 ms of snapshot, 1.6 to 3.3 KB). No whole-document read ever (today's worst case 1.1 million UTF-16 units, 25 to 31 ms of `GetText` with the console host's writer waiting, `legacy:books/dev/src/reference/performance.md`, "A full-screen program's exit"). Caret keys read the caret's line by ordinary text reads instead of two full terminal reads. With F2, reads during a flood stay one per text change, as today.
 - **Wake-ups:** one per read in the outpost and in Core, as today; the quiet-period timer for F5 and F7, as today; a once-a-second clock costs its reads only.
 - **Processor time:** Core's diff over at most two screens, expected below today's 101 to 116 µs median per live read, with no 2 ms outliers from whole-document alignment.
 - **Typing echo:** spoken at the change tell, with no read before it, so no slower than today's 4.1 ms (console host) and 21.4 ms (Windows Terminal) medians.

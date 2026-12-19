@@ -15,8 +15,8 @@ Rules applied:
 
 - Core owns every setting, the speech, theme and keyboard settings included, because Core decides which profiles are active and its process holds the saver. When a setting an applier puts to use changes, on a user's change or a profile switch, Core asks the applier to apply it, and only once it has does Core take it as in effect and save it. Reason: one owner per setting, and a value that could not be applied is never saved. Rare overlaps (a synthesizer replaced while a request is out, the profile changing again before an answer) get no machinery: they are logged and can cost at most a stale value until the next change.
 - The guardian (`books/dev/src/reference/adr/0010-the-guardian.md`) relies on two things of this design only: loading and applying the file never panics, and the saver is a thread of Core's process whose panic restarts Core. Its sentence that "the built Core writes no settings ... so nothing is lost" (line 42) becomes false once the saver writes, and the build changes it to the loss sequence 6 accepts. Section 6 gives Core's 1-second step limit and the 15-second exiting limit; line 174 what Core does before `started`.
-- The speech boundary (`docs/design/speech-reducer.md`, "The speech boundary in Core's process"): Core's shell posts the speech reducer `Say`, `ApplySpeech`, `StopAllSpeech` and `DropStaleSpeech`; the speech reducer posts Core `SpeechProgress` and `SpeechApplied`. The speech reducer's design (`docs/design/speech-reducer.md`, section 7) still gives it the saved speech values (`wanted`), a `Commit` and the speech section's writer, which this design gives to Core.
-- The state plan (`docs/porting/state.md` 103 to 104, 274) and the configurability phase (`docs/roadmap/profiles.md`: the format for profiles is decided when that phase starts); the file is a public contract (CLAUDE.md, "Who decides", 1).
+- The speech boundary (`docs/design/speech-reducer.md`, "The speech boundary in Core's process"): Core's shell posts the speech reducer `Say`, `ApplySpeech`, `StopAllSpeech` and `DropStaleSpeech`; the speech reducer posts Core `SpeechProgress` and `SpeechApplied`.
+- The state plan (`docs/porting/state.md`, "Core: feature records") and the configurability phase (`docs/roadmap/profiles.md`: the format for profiles is decided when that phase starts); the file is a public contract (CLAUDE.md, "Who decides", 1).
 
 ## Decision
 
@@ -250,6 +250,4 @@ No recording is involved for the skeleton: unit tests and the harness's existing
 ## Documents the build changes
 
 - `books/dev/src/reference/adr/0010-the-guardian.md` (the loss of sequence 6) and 174 (Core reads one file, starts tracing, then the saver's port and thread).
-- `docs/design/speech-reducer.md` section 7 and its message tables: `Profiles` becomes `ApplySpeech`, `SpeechApplied` added, `wanted`, `Commit`, `Revert` and the section writer removed (protocol change 11 already names the two messages).
-- `docs/porting/state.md` 103 and 274.
 - `crates/verbatim-core-shell/src/lib.rs`, `verbatim-config.md` and `verbatim-core-rewrite.md` ("Settings"); `books/dev/src/reference/test-coverage.md` rows "Settings persistence" and "A settings file that fails to load".

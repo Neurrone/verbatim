@@ -79,10 +79,10 @@ Every decision is made on facts its decider sees, in order, except where its row
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| Queued utterances, the one current utterance, the preempted ones | `SpeechRoot` | the speech reducer, from Core's `Say`, `StopAllSpeech` and `DropStaleSpeech`, posted by Core's shell | the speech reducer | the state plan, "The speech reducer" |
-| Each utterance's ending, once | the speech reducer | the speech reducer, posted as `SpeechProgress::Ended` | Core's reducer, for the jobs of its marks | the protocol's design, change 11 |
-| Speech settings wanted per profile, and the values the speech reducer applied, two versions | `SpeechRoot.settings` | the speech reducer | the speech reducer | the state plan |
-| The synthesizer's start and failures, each synthesizer host's link (`Starting`, `Up`, `Ending`); ducking | `Synth`; `Ducking` | the speech reducer, from the `Launched`, `Exited` and frames Core's shell posts it | the speech reducer | the state plan; the protocol's design, change 11 |
+| Queued and handed-on utterances, each one record with its resume position | `SpeechReducer` (`queues`, `output`) | the speech reducer, from Core's `Say`, `StopAllSpeech` and `DropStaleSpeech`, posted by Core's shell | the speech reducer | [the speech reducer's design](../speech-reducer.md), section 11 |
+| Each utterance's ending, once | the speech reducer, by its `UtteranceEnd` | the speech reducer, posted as `SpeechProgress::Ended` | Core's reducer, for the jobs of its marks | [the speech reducer's design](../speech-reducer.md), section 5 |
+| The running host's descriptors and the values it applied, and the ring's selection | `Running` | the speech reducer, from the host's answers | the speech reducer; Core and the dialog through its answers | [the speech reducer's design](../speech-reducer.md), section 7; the values wanted are Core's ([the settings design](../settings-owner.md)) |
+| The synthesizer's start and failures, each synthesizer host's link (`Starting`, `Up`, `Ending`) | `Synth`; `ending` | the speech reducer, from the `Launched`, `Exited` and frames Core's shell posts it | the speech reducer | [the speech reducer's design](../speech-reducer.md), section 7 |
 | The audio device and buffers | the audio thread | the audio thread | the audio thread | ADR 0006 |
 
 ### The listener
