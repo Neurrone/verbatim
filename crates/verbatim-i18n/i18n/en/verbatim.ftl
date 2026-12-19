@@ -254,7 +254,7 @@ message-blank = blank
 message-move-to-focus = Move to focus
 message-no-navigator-object = No navigator object
 message-no-focus = No focus
-# Said at Core's start while the run is recorded (docs/design/recording.md, section 7.6).
+# Said at Core's start while the run is recorded (books/dev/src/explanation/design/recording.md, "Enabling a recording").
 recording-enabled = Recording enabled
 recording-video-enabled = Recording with screen and audio capture enabled
 recording-video-failed = Screen and audio capture failed; recording without video

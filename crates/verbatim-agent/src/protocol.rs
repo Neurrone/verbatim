@@ -123,7 +123,7 @@ pub use window::{
 /// windows sends its input only once one of them is in front; version 43
 /// added [`Request::KillProcess`](request::Request::KillProcess)'s [`KillReach`], so the harness ends a
 /// recorded run's guardian alone and lets its recording process finish
-/// (`docs/design/recording.md`, section 7.5); version 44 replaced
+/// (`books/dev/src/explanation/design/recording.md`, "The recording process"); version 44 replaced
 /// `WindowCondition::Absent` with [`WindowCondition::NoneTitledExactly`], so
 /// a Notepad tab that gained the `*` of unsaved changes is seen to have
 /// changed; version 45 gave every length of time in microseconds, so

@@ -1,7 +1,6 @@
 //! What a process reads of its surroundings as it starts, once, before any
 //! thread but its log's writer: its `Start`, held in its log's `process`
-//! line, the first line after the header (`docs/design/recording.md`, "Inputs
-//! that do not come through an API today"). Core's is its reads, raw, which
+//! line, the first line after the header (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). Core's is its reads, raw, which
 //! the live process and the replay parse alike; a reader's is what it
 //! parsed of its command line, which holds handles only it can take.
 //!

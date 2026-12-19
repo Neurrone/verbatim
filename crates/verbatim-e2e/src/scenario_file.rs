@@ -621,8 +621,7 @@ fn left(expected: &[Line], lines: &[Line]) -> Option<usize> {
 /// Takes the recording's announcement, `announcement`, out of the first
 /// step's `lines`, since it is the run's level and not the scenario's
 /// speech, after holding it to its rule: heard in full, right after the
-/// start sound and before the focus (`docs/design/recording.md`, section
-/// 7.6).
+/// start sound and before the focus (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
 fn take_announcement(lines: &mut Vec<Line>, announcement: &str) -> Result<(), String> {
     let said = |line: &Line| match line {
         Line::Say(text) | Line::Cut(text) => text == announcement,

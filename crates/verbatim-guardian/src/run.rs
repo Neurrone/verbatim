@@ -90,7 +90,7 @@ struct Process {
 #[derive(Debug)]
 enum Phase {
     /// Before Core's first generation, the recording process is waited
-    /// for: its `ready`, its exit or the deadline (`recording.md` 7.3).
+    /// for: its `ready`, its exit or the deadline (`books/dev/src/explanation/design/recording.md`, "The recording process").
     AwaitingRecorder {
         deadline: Duration,
         gone: GenerationGone,

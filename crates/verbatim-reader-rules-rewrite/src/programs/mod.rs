@@ -1,6 +1,6 @@
 //! Remote programs: which of a segment's steps an outpost's worker runs as
-//! one program, and how their answer answers them (`docs/design/recording.md`,
-//! "The replay build's amendment", "A remote program's call is typed").
+//! one program, and how their answer answers them (`books/dev/src/explanation/design/recording.md`,
+//! "What is recorded, and where").
 //! Each run of fusable text steps on one UI Automation text is one program,
 //! and every other step runs by calls, in order. The program is one typed
 //! call, [`UiaApi::run`](verbatim_windows_calls::api::UiaApi::run), carrying the

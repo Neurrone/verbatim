@@ -106,7 +106,7 @@ thread (the hook rule), so nothing tells it a port has room again. Each
 post is given its `Place` as it is made, its key's number and its number
 among that key's posts, a report of no key taking the last key's, and
 crosses stamped by it, since the hook writes no line
-(`docs/design/recording.md`, section 3.3). Unit tests refuse a post
+(`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). Unit tests refuse a post
 through the `KeyPostRefused` fault point
 ([verbatim-faults](verbatim-faults.md)).
 

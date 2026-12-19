@@ -1,5 +1,5 @@
 //! Records the commit the guardian is built from, which its recording's
-//! header names (`docs/design/recording.md`, section 6.2).
+//! header names (`books/dev/src/explanation/design/recording.md`, "The format").
 
 // A build script reports a failure by panicking, which fails the build
 // (`docs/design/lints-and-unsafe.md`, section 1).

@@ -1,6 +1,5 @@
 //! Core's loop, the shell's neutral half that the live shell and the replay
-//! both run (`docs/design/recording.md`, "The replay build's amendment",
-//! "The shells' neutral halves"): the wait, the check of the reducer's due
+//! both run (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the wait, the check of the reducer's due
 //! before each thing a wait brought, its take, and the steps, each step's
 //! effects applied in order. What a shell waits on, takes and applies is
 //! its own ([`Shell`]); the order is this module's alone.
@@ -91,8 +90,8 @@ pub trait Shell {
     fn now(&mut self) -> Time;
 
     /// Tells that the reducer's own timer is stepped, from a check that
-    /// found it due: the recording's `due` line (`docs/design/recording.md`,
-    /// section 3.5).
+    /// found it due: the recording's `due` line (`books/dev/src/explanation/design/recording.md`,
+    /// "What is recorded, and where").
     fn due(&mut self);
 
     /// Publishes the keyboard hook's view after a step, before that
@@ -272,8 +271,8 @@ pub fn turn<D: Steps, S: Shell>(
             .is_some_and(|due| due.at() <= shell.now())
         {
             // A step of the reducer's own timer, told in the recording
-            // from a wake that steps nothing (`docs/design/recording.md`,
-            // section 3.5).
+            // from a wake that steps nothing (`books/dev/src/explanation/design/recording.md`,
+            // "What is recorded, and where").
             shell.due();
             steps(reducer, shell, vec![Input::Time]).map_err(Stop::Exited)?;
         }

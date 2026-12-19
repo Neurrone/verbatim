@@ -129,8 +129,8 @@ enum Readiness {
     Said,
 }
 
-/// The recording's announcement of its level (`docs/design/recording.md`,
-/// section 7.6): owed from Core's start until the first focus it commits,
+/// The recording's announcement of its level (`books/dev/src/explanation/design/recording.md`,
+/// "Enabling a recording"): owed from Core's start until the first focus it commits,
 /// which says it after that focus's cancel and before its own speech, so
 /// nothing cuts it; Core's startup always commits a focus before it says
 /// it is ready.

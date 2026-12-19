@@ -179,7 +179,7 @@ fn spawn_contained(
 
 /// A job that ends every process in it once its handle closes: the
 /// recording process's for its ffmpeg, so that ffmpeg never outlives it
-/// (`docs/design/recording.md`, section 7.3).
+/// (`books/dev/src/explanation/design/recording.md`, "The recording process").
 #[derive(Debug)]
 pub struct KillOnClose(OwnedHandle);
 

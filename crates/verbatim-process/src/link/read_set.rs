@@ -22,7 +22,7 @@ pub enum ReadControl<M> {
     /// Read this peer's message pipe, Core's end, opened for overlapped
     /// I/O, decoding each frame by its peer's pair, where it is read, and
     /// writing each message's `receive` line at its place while Core
-    /// records (`docs/design/recording.md`, section 3.3).
+    /// records (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     Open(PeerGeneration, OwnedHandle, Decode<M>, Option<Places>),
     /// Stop reading this peer's pipe: its read in flight is cancelled and
     /// its handle dropped.
@@ -36,7 +36,7 @@ pub enum Arrived<M> {
     /// A message, stamped by its `receive` line.
     Message(PeerGeneration, Stamped<M>),
     /// A frame that did not decode as a message, stamped by its `receive`
-    /// line (`docs/design/recording.md`, section 3.3).
+    /// line (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     Undecoded(Stamped<UndecodedFrame>),
     /// The pipe ended, after every frame the peer wrote before its end,
     /// stamped by a `send` line of the generation.

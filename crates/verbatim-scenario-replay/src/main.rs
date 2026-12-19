@@ -53,8 +53,8 @@ fn watchdog() {
 fn main() -> ExitCode {
     thread::spawn(watchdog);
     let mut names: Vec<String> = std::env::args().skip(1).collect();
-    // The completeness check's: a departure fails too (`docs/design/recording.md`,
-    // section 4.3).
+    // The completeness check's: a departure fails too (`books/dev/src/explanation/design/recording.md`,
+    // "The replay").
     let exact = names.iter().any(|name| name == "--exact");
     names.retain(|name| name != "--exact");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

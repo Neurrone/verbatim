@@ -1,4 +1,4 @@
-//! The frame thread (`docs/design/recording.md`, section 7.5): it
+//! The frame thread (`books/dev/src/explanation/design/recording.md`, "The recording process"): it
 //! duplicates the screen, takes the first frame with a present time as
 //! the video start, feeds ffmpeg one frame a slot on the shared clock,
 //! writes `video.jsonl`, sets `video_running` while the video runs, and

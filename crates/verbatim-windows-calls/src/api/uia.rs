@@ -1,5 +1,4 @@
-//! UI Automation's calls (`docs/design/recording.md`, "The replay build's
-//! amendment"): each one call of the client, an element, a cache request,
+//! UI Automation's calls (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): each one call of the client, an element, a cache request,
 //! a walker, a text pattern or a range, answered raw, a failure as its
 //! `HRESULT` and a value as its `VARIANT`'s tag and payload.
 

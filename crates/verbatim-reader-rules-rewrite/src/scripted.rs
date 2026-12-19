@@ -151,8 +151,8 @@ struct Entry {
 /// The scripted world: each call's answer by its key.
 pub(crate) struct Script {
     /// Each call's answers by its key: the k-th call so keyed takes the
-    /// k-th, as the replay matches a recorded call (`docs/design/recording.md`,
-    /// section 5.1), and the last answers every call after it.
+    /// k-th, as the replay matches a recorded call (`books/dev/src/explanation/design/recording.md`,
+    /// "Matching a call to its answer"), and the last answers every call after it.
     answers: BTreeMap<String, VecDeque<Entry>>,
     facts: Vec<Fact>,
     /// The local objects made, by their calls' keys.

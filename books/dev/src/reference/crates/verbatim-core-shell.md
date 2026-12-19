@@ -50,7 +50,7 @@ before any thread runs.
   `Recorded<Disk>`, so each read is an input line; parses what the end-to-end harness sets (`harness`: the ready
   event and the test audio, which a value other than `null` refuses, ending
   the start with `StartFailed`'s code); parses its recording arguments and
-  starts its recorder (`docs/design/recording.md`, section 3.10), whose
+  starts its recorder (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"), whose
   `process` line holds Core's `Start`: every read it made of its
   surroundings at its start, once, before its log's writer (`first`): its
   command line, its own folder, the settings file's bytes as read, and

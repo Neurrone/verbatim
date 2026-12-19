@@ -200,7 +200,7 @@ impl Speech {
             }
         };
         // Records everything played, as heard, for the recording's video
-        // (`docs/design/recording.md`, section 7.5), its start read on the
+        // (`books/dev/src/explanation/design/recording.md`, "The recording process"), its start read on the
         // run's clock as the device first opens; a file that cannot be made
         // is logged, and the join names the missing sound.
         mixer.record(recorder, |at| placed(at, "an audio pass").0);
@@ -386,7 +386,7 @@ struct ToCoreEvents<S = Shell> {
     /// The latency ledger, which keeps only Core's utterances.
     ledger: Arc<Ledger>,
     /// The process's recorder, which writes each utterance's queueing,
-    /// start, marks and end (`docs/design/recording.md`, section 3.6).
+    /// start, marks and end (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     recorder: &'static Recorder,
 }
 

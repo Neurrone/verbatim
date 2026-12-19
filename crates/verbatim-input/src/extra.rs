@@ -1,6 +1,6 @@
 //! What a key's `dwExtraInfo` says of who sent it: the tags Verbatim puts
 //! on the keys it sends itself, read by the keyboard hook live and by the
-//! replay from a key's record (`docs/design/recording.md`, section 5.3).
+//! replay from a key's record (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer").
 
 use crate::state::KeySource;
 

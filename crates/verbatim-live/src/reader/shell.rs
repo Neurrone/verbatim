@@ -95,7 +95,7 @@ impl Served for FromOutpost {
 
 /// The main thread's inbox: each item is written in a `send` line by the
 /// thread that sends it, and stamped by that line, which the main thread's
-/// `take` names (`docs/design/recording.md`, section 3.3).
+/// `take` names (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 struct Posts<S: Served>(Inbox<Posting<S>>, &'static Recorder);
 
 impl<S: Served> Clone for Posts<S> {
@@ -195,7 +195,7 @@ pub(crate) fn start_failed() -> ! {
 /// says. It installs no hooks: the outpost's. Its lines are written
 /// through the recorder `started` holds, which the reader's start handed out,
 /// and the root is made with it, so that the calls it makes are recorded
-/// (`docs/design/recording.md`, section 3.1).
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 pub fn run<R: Root<Element, Sent: Served>>(
     make: impl FnOnce(&'static Recorder) -> R,
     started: Started,
@@ -237,7 +237,7 @@ struct Shell<S: Served> {
     reader: PortReader,
     writer: PipeWriter,
     /// The places of Core's messages and of the reader's own, while it
-    /// records (`docs/design/recording.md`, section 3.12).
+    /// records (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     places: Option<PipePlaces>,
     workers: BTreeMap<WorkerId, Live<S>>,
     /// The threads of workers sent their end and not yet joined.

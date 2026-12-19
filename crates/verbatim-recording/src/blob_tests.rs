@@ -1,4 +1,4 @@
-//! The blob store (`docs/design/recording.md`, section 6.6): a file's bytes
+//! The blob store (`books/dev/src/explanation/design/recording.md`, "The format"): a file's bytes
 //! stored once by hash, the loader's rule for a store file, finalizing's
 //! cut before a line naming a blob not held whole, and sealing.
 

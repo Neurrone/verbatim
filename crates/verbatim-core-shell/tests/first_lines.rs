@@ -1,6 +1,5 @@
 //! Core's start and first lines, over a recorder handed to what writes
-//! them (`docs/design/recording.md`, "Inputs that do not come
-//! through an API today", and section 3.5): its reads at its start are one
+//! them (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): its reads at its start are one
 //! `Start`, which its `process` line holds, so its first line after its
 //! threads' is the reducer's start, sent by the main thread and taken by
 //! Core's thread.

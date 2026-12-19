@@ -502,7 +502,7 @@ fn index_of(index: Option<usize>) -> i32 {
 
 /// The sound file at `path`, read directly: the GUI is not replayed, so
 /// its own reads go through neither `FilesApi` nor the recording's blob
-/// store (`docs/design/recording.md`, "The GUI's rule").
+/// store (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 fn read_sound(path: &Path) -> Result<Sound, verbatim_audio::AudioError> {
     let bytes = std::fs::read(path).map_err(|error| {
         verbatim_audio::AudioError::Stream(format!("{}: {error}", path.display()))

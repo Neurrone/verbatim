@@ -7,7 +7,7 @@
 //! scenario the way the end-to-end suite does, at the recording's `video`
 //! level, the same live encoding as every run, and copies the scenario's
 //! `recording/video.mp4`, which Verbatim's own recording joined
-//! (`docs/design/recording.md`, section 7.5), to `videos/tests/<name>.mp4`.
+//! (`books/dev/src/explanation/design/recording.md`, "The recording process"), to `videos/tests/<name>.mp4`.
 //! The name defaults to the scenario's with hyphens for underscores. A
 //! scenario that fails leaves `videos` untouched. Like any local run, it takes over
 //! the desktop while it runs and needs an unlocked one

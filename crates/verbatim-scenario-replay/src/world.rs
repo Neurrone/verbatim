@@ -1,5 +1,5 @@
 //! One process's recorded world, as the replay answers its calls from it
-//! (`docs/design/recording.md`, section 5.1): the turn each of its threads
+//! (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer"): the turn each of its threads
 //! is in, which call and clock lines each turn has used, and the sinks of
 //! the hooks and handlers the replay set, by their recorded ids.
 
@@ -347,7 +347,7 @@ impl World {
     /// Lists as a miss each recorded deed ([`Typed::deed`]) the replay never
     /// made, by its line's number and its call: a deed done at another
     /// turn, or not at all, changed what the recording's later inputs
-    /// reacted to (`docs/design/recording.md`, section 5.2). Asked once the
+    /// reacted to (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer"). Asked once the
     /// replay has run every turn.
     pub fn unmade_deeds(&self) {
         for (place, call) in &self.typed {
@@ -368,8 +368,8 @@ impl World {
     /// Lists as a miss each recorded write that failed as it was made
     /// (`Unwritten::Sending`) whose write the replay never made at its
     /// turn, so never failed: the live reader stopped there, and a replay
-    /// that does not has left the recording (`docs/design/recording.md`,
-    /// section 3.3). Asked once the replay has run every turn.
+    /// that does not has left the recording (`books/dev/src/explanation/design/recording.md`,
+    /// "What is recorded, and where"). Asked once the replay has run every turn.
     pub fn unreached_failures(&self) {
         for (place, line) in self.process.lines.iter().enumerate() {
             if let Kind::Unwritten(Unwritten::Sending { at, error }) = &line.kind
@@ -391,7 +391,7 @@ impl World {
 impl World {
     /// Whether the gate refuses now: true exactly where the turn holds a
     /// `refused` line before its next typed call, which it then uses
-    /// (`docs/design/recording.md`, "The call gate and the call counts").
+    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     pub fn refused(&mut self) -> bool {
         let next = self.ahead().into_iter().find(|(_, place)| {
             !self.used.contains(place)
@@ -468,7 +468,7 @@ impl World {
     /// The recorded answer to the typed `call` made now: the turn's next
     /// unused recorded call equal to it; failing that, none, listed as a
     /// miss, since a call is never answered across a world input's arrival
-    /// (`docs/design/recording.md`, sections 5.1 and 5.2).
+    /// (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer").
     pub fn typed(&mut self, call: &Typed) -> Option<Json> {
         let found = self.ahead().into_iter().find(|(_, place)| {
             !self.used.contains(place)

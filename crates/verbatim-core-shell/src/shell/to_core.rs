@@ -50,7 +50,7 @@ impl FromChild {
 
 /// What other threads send Core's thread, with its live parts. Each but
 /// `Arrived` crosses stamped by the `send` line its sender writes, which
-/// Core's `take` names (`docs/design/recording.md`, section 3.3); a
+/// Core's `take` names (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"); a
 /// message the I/O thread read is stamped by its `receive` line instead.
 /// Its form is the one the replay reads ([`inbox::Item`]).
 pub type Item = inbox::Item<Live>;
@@ -93,7 +93,7 @@ pub enum ToCore {
 /// Core's inbox with the process's recorder, which writes each item's
 /// `send` line on the sending thread and stamps it, so that no item is
 /// posted unrecorded and no sender reads a process-wide recorder
-/// (`docs/design/recording.md`, "How the compiler enforces it").
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[derive(Clone, Debug)]
 pub struct CoreInbox {
     inbox: Inbox<ToCore>,
@@ -204,7 +204,7 @@ impl Settles for Writer {
 
 /// The places of each direction of the pipe of the child of `generation`,
 /// a `kind` with process `pid`, Core's own then the child's, while Core
-/// records (`docs/design/recording.md`, section 3.12).
+/// records (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 pub(super) fn pipe_places(
     recorder: &Recorder,
     kind: ChildKind,

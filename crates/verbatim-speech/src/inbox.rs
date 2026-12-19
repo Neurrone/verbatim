@@ -20,7 +20,7 @@ use crate::manager::QueueEvent;
 /// One event for the speech queue thread, opaque outside this crate,
 /// stamped: by the `send` line its poster writes, or, from the keyboard
 /// hook, which writes no line, by its key's number and its place among
-/// that key's posts (`docs/design/recording.md`, section 3.3).
+/// that key's posts (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 pub struct QueueItem(pub(crate) Stamped<QueueEvent>);
 
 impl QueueItem {
@@ -114,7 +114,7 @@ pub trait SpeechInbox: Send + Sync {
 
     /// The process's recorder, which each post is written to as a `send`
     /// line and the queue thread's take as its `take` line
-    /// (`docs/design/recording.md`, section 3.3).
+    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     fn recorder(&self) -> &'static Recorder;
 }
 

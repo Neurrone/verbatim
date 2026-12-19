@@ -318,7 +318,7 @@ impl InputHook {
     /// [`InputHook::start`], recording each key the hook receives through
     /// `recorder` while it records: the hook pushes each key's record into
     /// a ring of its own, whose other end, given back, writes them
-    /// (`docs/design/recording.md`, section 3.4).
+    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     ///
     /// # Errors
     ///

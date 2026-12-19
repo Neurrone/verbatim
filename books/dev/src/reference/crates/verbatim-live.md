@@ -1,7 +1,7 @@
 # verbatim-live
 
 The one door to Windows of the readers and Core's shell
-(`docs/design/recording.md`, "The replay build's amendment"): `Live`, which
+(`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): `Live`, which
 implements each of [verbatim-windows-calls](verbatim-windows-calls.md)'s API traits with one
 call into Windows or an application per method, deciding nothing; each
 process's start; and the readers' Windows half, the calls the listener and
@@ -238,7 +238,7 @@ time; reads the clock through `Recorded<verbatim_live::System>`; and sends
 each job and end a worker stamped the same way (`Jobs`). A write to Core
 that fails, as it is made or as it completes, is written as an `unwritten`
 line where the main thread learns of it, so the replay fails the same
-write (`docs/design/recording.md`, section 3.3). A job, end or
+write (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). A job, end or
 abandonment of a worker it has no channel for is a defect that ends the
 process at once, holding what it could not send; whether a
 worker is abandoned is the crew's alone, and a job names only a worker the

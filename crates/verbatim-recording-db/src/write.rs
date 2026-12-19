@@ -1,4 +1,4 @@
-//! Sealing (`docs/design/recording.md`, sections 6.5 and 7.3): a folder's
+//! Sealing (`books/dev/src/explanation/design/recording.md`, "The format" and "The recording process"): a folder's
 //! finalized logs, its video's lines and its blobs written into one
 //! database, `recording.sqlite`, after which the files it holds are
 //! deleted.

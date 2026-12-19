@@ -714,8 +714,8 @@ fn write_by(
     }
 }
 
-/// What the recording keeps of a host's answer (`docs/design/recording.md`,
-/// section 3.6): an audio chunk's sample count, format and a hash of its
+/// What the recording keeps of a host's answer (`books/dev/src/explanation/design/recording.md`,
+/// "What is recorded, and where"): an audio chunk's sample count, format and a hash of its
 /// samples, never its audio, and every other answer whole.
 fn answer(message: &FromHost) -> serde_json::Value {
     match message {
@@ -797,7 +797,7 @@ mod tests {
 
     /// An audio chunk is recorded by its sample count, format and hash,
     /// never its samples; a mark and an end whole
-    /// (`docs/design/recording.md`, section 3.6).
+    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     #[test]
     fn an_answer_keeps_a_chunks_length_and_hash_not_its_audio() {
         let format = verbatim_audio::PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());

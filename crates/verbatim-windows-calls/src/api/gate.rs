@@ -28,8 +28,7 @@ pub trait Count {
 }
 
 /// The gate's state: open until its worker is abandoned, and never open
-/// again after (`docs/design/recording.md`, "The call gate and the call
-/// counts").
+/// again after (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
     /// Calls are made.

@@ -158,7 +158,7 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
 
 /// A recorded run's announcement is owed to the first focus: said after
 /// that focus's cancel and before its speech, so nothing cuts it, and
-/// owed no more (`docs/design/recording.md`, section 7.6).
+/// owed no more (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
 #[test]
 fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_its_speech() {
     let mut rig = Rig::pooled();

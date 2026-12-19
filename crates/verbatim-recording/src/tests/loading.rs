@@ -310,7 +310,7 @@ fn a_folder_entry_that_is_no_part_of_a_recording_is_refused() {
 
 /// Only the guardian's log holds `exit` lines: Core's shell reads its
 /// readers' codes through its recorded process calls
-/// (`docs/design/recording.md`, section 7.3).
+/// (`books/dev/src/explanation/design/recording.md`, "The recording process").
 #[test]
 fn an_exit_line_loads_only_in_the_guardians_log() {
     let one = NonZeroU32::MIN;

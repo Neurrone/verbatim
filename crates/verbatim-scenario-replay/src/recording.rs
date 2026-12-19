@@ -1,6 +1,6 @@
 //! A loaded recording, indexed for the replay: each process's lines, its
 //! threads' lines in order, each call's answer, and the turns the replay
-//! steps its reducers at (`docs/design/recording.md`, section 4.1).
+//! steps its reducers at (`books/dev/src/explanation/design/recording.md`, "The replay").
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;

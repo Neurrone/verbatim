@@ -168,7 +168,7 @@ pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
 }
 
 /// [`raw_probe`]'s message, raw, deciding nothing
-/// (`docs/design/recording.md`, "The replay build's amendment"): one call,
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): one call,
 /// what `SendMessageTimeoutW` gave. Its caller counts it.
 #[must_use]
 pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {

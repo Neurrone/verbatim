@@ -346,7 +346,7 @@ fn an_undecodable_frame_ends_the_listener_as_malformed() {
 
 /// A recording reader's log begins with its process line and then its
 /// starting thread's, the main thread's, before any other thread's line
-/// (`docs/design/recording.md`, section 3.10); its header comes first.
+/// (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"); its header comes first.
 #[test]
 fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
     let folder = TempFolder::new("reader-start-order");

@@ -86,7 +86,7 @@ pub struct ProcessHandle(QueryHandle);
 
 impl ProcessHandle {
     /// This process, opened to be watched by a process it starts, which
-    /// inherits the handle (`docs/design/recording.md`, section 7.3).
+    /// inherits the handle (`books/dev/src/explanation/design/recording.md`, "The recording process").
     ///
     /// # Errors
     ///
@@ -469,8 +469,8 @@ impl GenerationJob {
 /// Starts `exe` with `arguments` in no job of its own, only those this
 /// process is in, inheriting exactly `inherited` and this process's
 /// standard handles, as [`GenerationJob::start`] does: the recording
-/// process, which must outlive the guardian (`docs/design/recording.md`,
-/// section 7.3).
+/// process, which must outlive the guardian (`books/dev/src/explanation/design/recording.md`,
+/// "The recording process").
 ///
 /// # Errors
 ///

@@ -673,7 +673,7 @@ The pipeline under them has five stages:
 
 ### Run recording
 
-One recorder, built into Verbatim's readers, with one format and two levels: the trace ("The trace") and run recording. Run recording is Verbatim's recording of its own live run, designed in [the recording's design](../recording.md): what each process records and at which layer, the format, the recording process that finalizes and seals a recording, the video level, the replay over a recording, and its limits. This section keeps only the rules the rest of this design relies on.
+One recorder, built into Verbatim's readers, with one format and two levels: the trace ("The trace") and run recording. Run recording is Verbatim's recording of its own live run, designed in [the recording's design](../../../books/dev/src/explanation/design/recording.md): what each process records and at which layer, the format, the recording process that finalizes and seals a recording, the video level, the replay over a recording, and its limits. This section keeps only the rules the rest of this design relies on.
 
 - It is enabled at Verbatim's start by `--record <level>` and `--record-folder <path>`, at the `detailed` level or the `video` level, and in every scenario's live run.
 - Every value that reaches Verbatim from outside is recorded raw, below the readers' parse: each call across Verbatim's boundary with its raw answer, each callback, key, clock read and hand-off. So a bug such as a COM threading bug can be debugged from the replay without making it happen again, and a platform-layer misreading (such as a missing property read as false, 9e517cad) is caught in replay rather than baked into the recording.
@@ -684,14 +684,14 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
 
 ### The replayed Windows
 
- The replay answers Verbatim's calls from Verbatim's own recording of its live run, call by call, by the API traits each call goes through ([the recording's design](../recording.md), sections 3 and 5, and the replay build's amendment). Nothing is modelled: no server of Windows' semantics, no reaction model and no real API runs in the replay.
+ The replay answers Verbatim's calls from Verbatim's own recording of its live run, call by call, by the API traits each call goes through ([the recording's design](../../../books/dev/src/explanation/design/recording.md), sections 3 and 5, and the replay build's amendment). Nothing is modelled: no server of Windows' semantics, no reaction model and no real API runs in the replay.
 
 - A reaction to a reader's own action (setting focus, invoking, moving the caret, selecting) is what the recording holds after the action was made live. A replayed reader that acts otherwise, or at another time, makes calls the recording does not answer, which miss, and the scenario is recorded again.
 - MSAA, IAccessible2 and UI Automation, classic and through remote operations, are recorded the same way, each call with its raw answer; the Java Access Bridge will be too.
 
 #### Remote operations in the replay
 
-- A program run is recorded as one call with its program and its raw results, and the replay re-runs the current cutting, building and decoding: a program built as recorded takes the recorded results, and one built otherwise misses, since the application ran the recorded one ([the recording's design](../recording.md), section 3.1).
+- A program run is recorded as one call with its program and its raw results, and the replay re-runs the current cutting, building and decoding: a program built as recorded takes the recorded results, and one built otherwise misses, since the application ran the recorded one ([the recording's design](../../../books/dev/src/explanation/design/recording.md), section 3.1).
 - The contract suite, the real-API matrix's remote-program column, proves each kind of program against ordinary calls: every kind Verbatim's builder (`verbatim-uia-rops`) produces runs on a desktop against the real UI Automation core and real providers, in mockapp and real applications, and each result is checked against the same reads made by ordinary calls on the same element at once.
 - A kind of program, defined from the builder (legacy:crates/verbatim-uia-rops/src/batch/mod.rs 9 to 28; `batch/program.rs`, `LIMIT` 10,000): each fusable step's emitter alone; each pair of emitters the builder can fuse in one program, in each order; each way a program ends (after an act such as `Select`, after a walk down the tree, and at a split where the emitters' declared worst cases would pass the 10,000-instruction limit, for every emitter whose worst case can reach it); and each case of the fallback rule that reruns steps by calls after a program.
 - A build check fails when the builder's emitter table allows a kind with no case in the suite, so a new kind of program cannot reach the product without its proof. The limit's worst case runs and is measured in the suite. A difference between a program and its ordinary calls becomes a fix to the ordinary-call path or the builder, or an entry in `books/dev/src/reference/uia-bugs.md`.

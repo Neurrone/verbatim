@@ -1,5 +1,5 @@
-//! The guardian's part of a run recording (`docs/design/recording.md`,
-//! sections 3.10 and 7.3): the folder's take, its own log, the recording
+//! The guardian's part of a run recording (`books/dev/src/explanation/design/recording.md`,
+//! "Enabling a recording" and "The recording process"): the folder's take, its own log, the recording
 //! process's start, and what it reads of that process at each Core
 //! generation's start.
 
@@ -87,7 +87,7 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         }
     };
     // The blob store's one creator, before any process that stores starts
-    // (`docs/design/recording.md`, section 6.6).
+    // (`books/dev/src/explanation/design/recording.md`, "The format").
     let store = folder.join(verbatim_recording::load::BLOBS);
     if let Err(error) = std::fs::create_dir(&store) {
         log::warning!(
@@ -115,8 +115,7 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         Starting {
             role: "guardian launch",
             apartment: Apartment::None,
-            // No replay runs the guardian (`docs/design/recording.md`, "The
-            // items", outside the amendment).
+            // No replay runs the guardian (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where", outside the amendment).
             start: verbatim_recording::start::Start::Unreplayed,
         },
     );

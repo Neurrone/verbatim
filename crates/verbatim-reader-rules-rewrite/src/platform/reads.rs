@@ -1,8 +1,7 @@
 //! The reads of windows, processes and the clock alone, none of them a call
 //! into an application: the [`Platform`](super::Platform)'s, and the hook
 //! thread's, which must stay responsive and so is given no API that could
-//! make a counted call (`docs/design/recording.md`, "The call gate and the
-//! call counts").
+//! make a counted call (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{Program, Time};

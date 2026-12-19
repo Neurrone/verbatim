@@ -12,8 +12,7 @@
 //! invocation to what its callback hands the root ([`Of`], [`heard`]) are
 //! here, so that the replay makes the registrations and routes each
 //! recorded invocation as the live registration thread and callbacks do
-//! (`docs/design/recording.md`, "The replay build's amendment", "The
-//! registration plan and its routing").
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;

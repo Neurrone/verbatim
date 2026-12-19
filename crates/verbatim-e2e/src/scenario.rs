@@ -164,7 +164,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long it waits for a recorded run on the rewrite, whose guardian
 /// waits up to 35 s for its recording process before it starts Core
-/// (`docs/design/recording.md`, section 7.3).
+/// (`books/dev/src/explanation/design/recording.md`, "The recording process").
 const RECORDED_READY_TIMEOUT: Duration = Duration::from_secs(65);
 
 /// How long [`Scenario::quit_verbatim`] waits for the process to exit: a
@@ -276,7 +276,7 @@ pub struct Scenario {
     stderr_log_path: String,
     run_dir: String,
     /// Each recorded launch's folder, by the guardian's process id, in
-    /// launch order (`docs/design/recording.md`, section 7.5).
+    /// launch order (`books/dev/src/explanation/design/recording.md`, "The recording process").
     run_folders: Vec<(u32, RunFolder)>,
     /// The number of the last key or character the scenario injected.
     last_input: Option<u64>,
@@ -617,7 +617,7 @@ impl Scenario {
     }
 
     /// What a recorded run says of its recording at each start, after the
-    /// start sound (`docs/design/recording.md`, section 7.6); nothing for
+    /// start sound (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"); nothing for
     /// an unrecorded one.
     #[must_use]
     pub fn recording_announcement(&self) -> Option<&'static str> {

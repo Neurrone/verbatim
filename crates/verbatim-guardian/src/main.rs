@@ -6,7 +6,7 @@
 //! session. It takes `--judge-steps`, which turns on the step-limit
 //! judgement of Core's thread, and `--record <detailed|video>
 //! --record-folder <folder>`, which records the run
-//! (`docs/design/recording.md`, section 3.10).
+//! (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
 //!
 //! It is `verbatim-guardian.exe` while `verbatim-app` builds
 //! `verbatim.exe` (Claude, 2026-12-09); its image check compares the

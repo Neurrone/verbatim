@@ -2,8 +2,7 @@
 
 Core's shell's platform-neutral half, so that the replay
 (`verbatim-scenario-replay`) runs the same rules over a recording's answers
-that Core's shell runs over Windows' (`docs/design/recording.md`, section
-3.1). It is in the logic tier: it depends on no Windows crate.
+that Core's shell runs over Windows' (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). It is in the logic tier: it depends on no Windows crate.
 
 ## What it holds
 

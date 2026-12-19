@@ -11,7 +11,7 @@
 //!
 //! Nothing here refuses a call. The gate that refuses an abandoned
 //! worker's, and the count a reader reports, are its `Platform`'s
-//! (`docs/design/recording.md`, "The call gate and the call counts").
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 //!
 //! Beside the count is [`forbid_com`], which the readers mark their main
 //! and hook threads with.

@@ -461,7 +461,7 @@ fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
 /// While the run is recorded, the device's opening is written as a
 /// `device` line, and each pass that wrote frames as a `pass` line whose
 /// frames add up to what the device was given, numbered in turn
-/// (`docs/design/recording.md`, section 3.6).
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[test]
 fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
     let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {

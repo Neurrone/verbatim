@@ -236,7 +236,7 @@ pub fn elements_of(array: &IUIAutomationElementArray) -> Vec<IUIAutomationElemen
 
 /// The elements of a UIA element array, in order, each read with its
 /// failure kept: the array's length, then each element
-/// (`docs/design/recording.md`, "The replay build's amendment", the
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where", the
 /// decoders' inputs). Local.
 ///
 /// # Errors

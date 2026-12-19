@@ -445,7 +445,7 @@ impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
 
 /// While Core records, each frame read is written as a `receive` line at
 /// its place, an undecodable one's body as text, and each message handed
-/// on is stamped by its line (`docs/design/recording.md`, section 3.3).
+/// on is stamped by its line (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[test]
 fn each_frame_read_is_received_at_its_place() {
     use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};

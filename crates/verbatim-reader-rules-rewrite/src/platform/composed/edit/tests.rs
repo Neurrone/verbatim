@@ -167,7 +167,7 @@ fn uniscribes_failure_is_no_span() {
 }
 
 /// A replay with no answer for Uniscribe's segmentation misses the call
-/// (`docs/design/recording.md`, 3.7): the read is that miss, never an
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the read is that miss, never an
 /// application's failure, and NVDA's own segmentation never stands in for
 /// the recording's gap.
 #[test]

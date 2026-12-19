@@ -1,4 +1,4 @@
-//! A sealed run recording (`docs/design/recording.md`, section 6.5): the
+//! A sealed run recording (`books/dev/src/explanation/design/recording.md`, "The format"): the
 //! SQLite database `recording.sqlite` that sealing writes from a folder's
 //! finalized logs, and its reader, which reads it back into the same
 //! [`Folder`] the live loader gives

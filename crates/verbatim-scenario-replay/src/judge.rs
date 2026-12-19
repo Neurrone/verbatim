@@ -1,5 +1,5 @@
 //! What a replay finds that differs from its recording
-//! (`docs/design/recording.md`, section 5.2): misses, which fail the
+//! (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer"): misses, which fail the
 //! scenario, and departures from the recorded order or content, which are
 //! listed.
 

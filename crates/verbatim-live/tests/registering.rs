@@ -1,5 +1,5 @@
 //! The thread a reader's registrations and stray releases are made on
-//! (`docs/design/recording.md`, "Object references":
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where":
 //! one registration thread): an element dropped on its way is released on
 //! that thread, never the dropping one, and a follow's registration and its
 //! removal are made there, in the order the root asked.

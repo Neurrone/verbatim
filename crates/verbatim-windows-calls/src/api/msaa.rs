@@ -1,6 +1,6 @@
 //! MSAA's and `IAccessible2`'s calls, Windows' messages to a window, and
 //! Uniscribe's breaks over an edit control's line
-//! (`docs/design/recording.md`, "The replay build's amendment"): each one
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): each one
 //! call, answered raw.
 
 use serde::{Deserialize, Serialize};

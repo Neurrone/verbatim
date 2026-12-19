@@ -1,5 +1,5 @@
 //! A recording's token of a finalizer, `recorder.jsonl.part`
-//! (`docs/design/recording.md`, section 7.3): opened with no sharing, so
+//! (`books/dev/src/explanation/design/recording.md`, "The recording process"): opened with no sharing, so
 //! one finalizer holds a folder at a time, written whole once the work is
 //! done, and renamed to `recorder.jsonl` through the handle held since the
 //! start, so the token is never let go before the account is in place.

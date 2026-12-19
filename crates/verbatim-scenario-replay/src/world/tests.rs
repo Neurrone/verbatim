@@ -1,5 +1,5 @@
 //! The replay's matching of a typed call to its recorded answer
-//! (`docs/design/recording.md`, section 5.1), over a log a recorded API
+//! (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer"), over a log a recorded API
 //! wrote.
 
 use std::cell::RefCell;

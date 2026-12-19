@@ -3,7 +3,7 @@
 //! say, over the bench, which is its link; its workers run by the bench
 //! over the recording's answers, its registration thread's stand-in, and
 //! its callbacks given to the shared builders as its shell's threads give
-//! them (`docs/design/recording.md`, section 4).
+//! them (`books/dev/src/explanation/design/recording.md`, "The replay").
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,5 +1,5 @@
 # The scenarios with no recording in the current format, each awaiting one
-# (docs/design/recording.md, section 6.5). `cargo xtask scenario replay`
+# (books/dev/src/explanation/design/recording.md, "The format"). `cargo xtask scenario replay`
 # reports each by name, fails a scenario with no recording that is not
 # here, and fails a scenario here that has one: delete its line when it is
 # recorded. One name a line; a line that begins with # is a comment.

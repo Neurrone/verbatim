@@ -1,7 +1,7 @@
 //! The `WinEvent` hook's filter, in neutral code: which kind a raw
 //! `WinEvent` is to an install, which events NVDA's early filters drop,
 //! the object an event is delivered on, and the kind a tell names
-//! (`docs/design/recording.md`, section 3.2), and the listener's hooks,
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), and the listener's hooks,
 //! each set through the recorded API with a sink that runs the filter
 //! there. The filter's reads go through `WindowsApi`, recorded live and
 //! answered from a recording in replay, so one copy of each rule runs live

@@ -1,4 +1,4 @@
-//! Finalizing a folder (`docs/design/recording.md`, section 7.3, steps 2
+//! Finalizing a folder (`books/dev/src/explanation/design/recording.md`, "The recording process", steps 2
 //! to 5): each log's process parsed as ended, running or unknown; the
 //! running waited for until one deadline; each ended log finalized with its
 //! exit code; the folder sealed once every log is; and the account written

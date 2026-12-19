@@ -1,5 +1,5 @@
-//! How each process learns whether it records (`docs/design/recording.md`,
-//! section 3.10): a launch's `--record <level>` and `--record-folder
+//! How each process learns whether it records (`books/dev/src/explanation/design/recording.md`,
+//! "Enabling a recording"): a launch's `--record <level>` and `--record-folder
 //! <path>`, parsed once into [`Record`]; what the guardian hands each Core
 //! generation on its command line, [`CoreRecording`]; and what Core's
 //! shell hands each reader on its own, [`ChildRecording`]. Each is parsed

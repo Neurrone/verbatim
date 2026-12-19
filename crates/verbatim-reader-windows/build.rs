@@ -1,5 +1,5 @@
 //! Records the commit the readers are built from, which their
-//! recordings' headers name (`docs/design/recording.md`, section 6.2).
+//! recordings' headers name (`books/dev/src/explanation/design/recording.md`, "The format").
 
 // A build script reports a failure by panicking, which fails the build
 // (`docs/design/lints-and-unsafe.md`, section 1).

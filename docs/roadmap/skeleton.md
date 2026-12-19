@@ -11,7 +11,7 @@ The rewrite's foundation: the processes and their transport, Core's queue and re
 
 ## Designs
 
-All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [design.md](../design/rewrite/design.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../design/guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
+All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [design.md](../design/rewrite/design.md), [the scenario format and the real-API matrix](../design/rewrite/scenarios.md), [the protocol](../design/protocol.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../design/logging-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the guardian](../design/guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Waiting for Dickson:
 
@@ -104,7 +104,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work, `verbatim-input`'s ch
  - [ ] The skeleton's six scenarios recorded in the current format, and scenario replay run by `cargo xtask ci`: `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`. The other six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md).
  - [ ] Held keys, cut speech and caret waits replayed. Cut speech is replayed from the recording's own speech progress, with no model of the speech pipeline, since [the speech reducer](speech-reducer.md) replaces that pipeline and then runs in the replay itself.
  - [ ] The leak check; the run-twice check is built (`replay_twice`).
- - [ ] The runner's markers written to their own file and merged in sealing, which refuses `markers.jsonl` today ([the recording](../design/recording.md), section 6.3).
+ - [ ] The runner's markers written to their own file and merged in sealing, which refuses `markers.jsonl` today: the runner writes each marker to `markers.jsonl` in the recording's folder with the raw performance counter, which is system-wide, and sealing puts it on Verbatim's clock by the header's offset and frequency, so no control request is added for markers.
  - [ ] `Bench::result`'s answered-once check tested or removed.
  - [ ] The tests deleted with NVDA's recordings returned: the element-valued property check and the speech length test from a real recording.
 - [ ] The cost of recording per event at the worst case, a terminal flood or a busy page, measured when a scenario makes one.

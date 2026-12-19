@@ -1,6 +1,5 @@
 //! The Windows platform's typed call lines, read back from a recorder
-//! installed as this test binary's own (`docs/design/recording.md`, "The
-//! replay build's amendment"): a call writes its typed call and its raw
+//! installed as this test binary's own (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): a call writes its typed call and its raw
 //! answer, a failure as its code, never as the failure decoded, and an
 //! object a call answers is named by a recording id that its release names
 //! again.

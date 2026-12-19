@@ -1,5 +1,4 @@
-//! Core's shell's Windows half (`docs/design/recording.md`, "What the shells
-//! take from `verbatim-process`, mapped"): its start, its launches, its
+//! Core's shell's Windows half (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): its start, its launches, its
 //! link's ports and pipes, its guardian's page and its own end, so that
 //! Core's shell reaches Windows only through this crate and the crates the
 //! tier check names.

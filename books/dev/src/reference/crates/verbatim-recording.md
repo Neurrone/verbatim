@@ -1,6 +1,6 @@
 # verbatim-recording
 
-Verbatim's recording of its own runs, the run recording: the format of its lines, the stamps hand-offs carry, the recorder a process appends through, the loader, finalizing a log once its process ended, and sealing a recording's logs into one file. It is a vocabulary crate of original code, and builds on every host. What it records and why is [the recording's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording.md); this guide says how the crate does its part.
+Verbatim's recording of its own runs, the run recording: the format of its lines, the stamps hand-offs carry, the recorder a process appends through, the loader, finalizing a log once its process ended, and sealing a recording's logs into one file. It is a vocabulary crate of original code, and builds on every host. What it records and why is [the recording's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/explanation/design/recording.md); this guide says how the crate does its part.
 
 ## Who writes
 
@@ -79,7 +79,7 @@ The API traits whose calls the recorder writes, with `Recorded`, `Replayed` and 
 An item crossing between threads is a `Stamped<T>`, which only this crate makes:
 
 - `Recorder::send` writes the item's content in a `send` line, whose number is its stamp, `Stamp::Line(n)`; the receiver's `Recorder::take` writes a `take` naming it.
-- `Recorder::pipe_send` writes a pipe message's place before it is written to the pipe; the receiving end's `Recorder::receive` writes the message's content in a `receive` line, whose number stamps it for its reducer, so the content is written once in the process. `Recorder::unwritten` writes a reader's write to Core that failed, `line::Unwritten`, with its error as `line::IoFailure` (`docs/design/recording.md`, section 3.3).
+- `Recorder::pipe_send` writes a pipe message's place before it is written to the pipe; the receiving end's `Recorder::receive` writes the message's content in a `receive` line, whose number stamps it for its reducer, so the content is written once in the process. `Recorder::unwritten` writes a reader's write to Core that failed, `line::Unwritten`, with its error as `line::IoFailure` (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 - The keyboard hook's and the audio thread's items, which take no lock, are stamped by their own numbering, `Stamp::Key` and `Stamp::Pass`, and the receiver writes their content in its `take`.
 - An item a channel refuses goes back to its sender with `Stamped::refused`; its `send` line stays, with no `take`.
 - With recording off the stamp is `Stamp::Off`. A recording receiver that takes an item stamped `Off` writes its content, so no item is taken unrecorded.
@@ -88,7 +88,7 @@ An item crossing between threads is a `Stamped<T>`, which only this crate makes:
 
 `load::load_log` reads one log from its segments' bytes, `load::load_folder` every log of a folder, and `load::load_sealed` a sealed file, into `load::Log`s whose lines are numbered as their processes numbered them. Each takes the blob store its lines name (a `BlobSource`: the `blobs` folder, or a map in tests), and each `Log` holds the bytes of every blob its lines name, by hash.
 
-The loader owns the rule for a store file (`docs/design/recording.md`, section 6.6): it is good when it exists and its bytes hash to its name. An unfinalized log ends before its first line naming a blob whose file is not good (`Ending::Unstored`), as at a torn line; in a finalized or sealed log such a line is refused. Finalizing cuts the log there with a `cut` line naming the hash (`line::Cut::Unstored`) and deletes the part files its process left; sealing deletes the store files no line names.
+The loader owns the rule for a store file (`books/dev/src/explanation/design/recording.md`, "The format"): it is good when it exists and its bytes hash to its name. An unfinalized log ends before its first line naming a blob whose file is not good (`Ending::Unstored`), as at a torn line; in a finalized or sealed log such a line is refused. Finalizing cuts the log there with a `cut` line naming the hash (`line::Cut::Unstored`) and deletes the part files its process left; sealing deletes the store files no line names.
 
 `recorder::Store` is the recorder's blob store, given to `Recorder::start`: `Writes::store` hashes a `Bl` value's bytes (SHA-256, `recorder::hash_of`) and puts them under a part name of the log's own, and a store that fails stops recording with why and answers `BlobRef::Off`, which no line can name. `Recorder::start` stores the `process` line's blobs, Core's settings, before it encodes the line. `memory::MemoryStore` is the tests' store.
 

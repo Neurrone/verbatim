@@ -1,5 +1,4 @@
-//! A remote program's one call (`docs/design/recording.md`, "The replay
-//! build's amendment", "A remote program's call is typed"): the program
+//! A remote program's one call (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the program
 //! built from its steps' shapes by the emitters ([`emit`]), or the one built
 //! for the same shapes before, bound to this run's imports; run; and each
 //! of its registers read raw. It decides nothing: which steps run as a

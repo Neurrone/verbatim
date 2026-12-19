@@ -1,5 +1,5 @@
 //! Finalizing a log once its process has ended
-//! (`docs/design/recording.md`, section 7.3): the segments prepared ahead
+//! (`books/dev/src/explanation/design/recording.md`, "The recording process"): the segments prepared ahead
 //! and never written deleted; the last segment that holds content cut to
 //! the bytes written, ending at its last whole line by the loader's own
 //! rule; a `cut` line where a torn line was; and an `end` line with the
@@ -139,7 +139,7 @@ pub fn finalize(
 /// lines for Core and the processes left at a generation's end, and Core's
 /// own reads of its readers' exits, each the `open` of a process by its id
 /// followed by the `created` and `exit_code` calls on the process it
-/// opened (`docs/design/recording.md`, section 7.3). A code or creation
+/// opened (`books/dev/src/explanation/design/recording.md`, "The recording process"). A code or creation
 /// time whose read failed is no code: that process's end stays unknown.
 #[must_use]
 pub fn exit_codes<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64), u32> {

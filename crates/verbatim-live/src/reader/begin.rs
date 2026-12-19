@@ -1,6 +1,5 @@
 //! A reader's start, first thing in its binary's `main`, before any thread
-//! but its log's writer (`docs/design/recording.md`, "Choosing recording at
-//! start"): the panic hook, the log, the run's clock, the command line read
+//! but its log's writer (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the panic hook, the log, the run's clock, the command line read
 //! once, the pipes it inherited taken, and the recorder started with the
 //! reader's `Start` in its `process` line. A start that fails is logged and
 //! ends the process as `StartFailed`.

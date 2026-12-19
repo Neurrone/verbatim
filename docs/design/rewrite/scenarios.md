@@ -140,7 +140,7 @@ The runs, and which reader runs in each, are the design's ("Scenarios and record
 
 ## The recording's markers
 
-A recording is the whole run, setup and teardown included. The runner writes its markers to its own file in the recording's folder, `markers.jsonl`, each with the raw performance counter at the moment, and sealing puts them on Verbatim's clock and merges them into the recording ([the recording's design](../recording.md), section 6.3). Three kinds:
+A recording is the whole run, setup and teardown included. The runner writes its markers to its own file in the recording's folder, `markers.jsonl`, each with the raw performance counter at the moment, and sealing puts them on Verbatim's clock and merges them into the recording ([the recording's design](../../../books/dev/src/explanation/design/recording.md), section 6.3). Three kinds:
 
 - `step { t, n, part, action, target, until }`: written as the step's input is sent. `n` counts every step of the run from 1; `part` is `setup`, `body` or `teardown`. The body's first step is the first line whose `part` is `body`: speech is compared from its `t`.
 - `end { t, n, evidence_t, handled_t }`: the step's end, with when its evidence held and when Verbatim reported the step handled, by its idle report after the step's speech. A step joined by `until next` (planned) has no `end` of its own.
@@ -212,7 +212,7 @@ The commands, all Windows-only except `replay` and `accept`:
 - `cargo xtask scenario nvda <name>...`: NVDA's reference run of each, serially, on the desktop, writing `nvda.txt`.
 - `cargo xtask scenario replay [<name>...]`: replays the world of each scenario named to Verbatim, with no desktop, or of every scenario with a recording. It compares what Verbatim says in each step with NVDA's in `nvda.txt`, and never reads `snapshot.txt`. It prints each step that differs, or that read what the recording does not hold, and fails if there is one (Claude, 2026-12-05).
 - `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replay, keeping its `differs` lines where their steps are unchanged; `live.txt` (planned) is edited by hand. Until it takes its speech from the replay it takes the speech of the scenario's last live run, `said.txt` in its artifacts (Claude, 2026-12-04). It then prints two diffs per step, which the author and the reviewer read: the snapshot against NVDA's speech in `nvda.txt`, each difference with the parity entry its `differs` line cites, and, once there is a `live.txt`, the snapshot against its spans, each with the utterances it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff.
-- `cargo xtask e2e <name>... --runs <n>`: live runs, as today; `--keep-recording` (planned, [the recording's design](../recording.md), section 7.1) commits the run's recording as the scenario's `recording.jsonl`.
+- `cargo xtask e2e <name>... --runs <n>`: live runs, as today; `--keep-recording` (planned, [the recording's design](../../../books/dev/src/explanation/design/recording.md), section 7.1) commits the run's recording as the scenario's `recording.jsonl`.
 
 ## Converting today's scenarios
 

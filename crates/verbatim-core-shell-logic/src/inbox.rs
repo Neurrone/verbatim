@@ -1,7 +1,7 @@
 //! Core's inbox items as the hand-off lines write them: one type, which
 //! Core's shell fills with its live parts and the replay with what a line
 //! holds of them, so that the form Core writes and the form the replay
-//! reads cannot differ (`docs/design/recording.md`, section 3.3).
+//! reads cannot differ (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 
 use std::fmt::Debug;
 use std::time::Duration;

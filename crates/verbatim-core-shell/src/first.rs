@@ -1,7 +1,6 @@
 //! What Core reads of the system as it starts, read once before its log's
 //! writer and so its recorder start, into its `Start`, which its log's
-//! `process` line holds (`docs/design/recording.md`, "Inputs that do not
-//! come through an API today"): its command line, its own folder, the
+//! `process` line holds (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): its command line, its own folder, the
 //! settings file's read and each environment variable it reads. Its own
 //! process is read after, unrecorded: the reducer's start, which holds it,
 //! is a recorded hand-off.

@@ -113,7 +113,7 @@ pub trait Windows {
     /// saw and whose handle Core still holds, so that its id names no
     /// other process: opened by its id, its creation time read, which
     /// with the id keys the code in the recording, then its code read
-    /// (`docs/design/recording.md`, "The replay build's amendment").
+    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     ///
     /// # Errors
     ///
@@ -123,7 +123,7 @@ pub trait Windows {
 
 /// The reads composed over Windows' raw answers, each made by `A`:
 /// Windows' own, recorded, live, and a recording's in the replay
-/// (`docs/design/recording.md`, "The replay build's amendment").
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[derive(Debug)]
 pub struct Composing<A>(A);
 
@@ -223,7 +223,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
         };
         // Read for the recording alone: the finalizer keys this child's
         // code by its id and this creation time, from these calls' lines,
-        // to the child's own log (`docs/design/recording.md`, section 7.3).
+        // to the child's own log (`books/dev/src/explanation/design/recording.md`, "The recording process").
         // Core needs no check of it, since its held handle keeps the id
         // from reuse; a failed read leaves the child's end unknown there.
         let _created = self.0.created(&process)?;

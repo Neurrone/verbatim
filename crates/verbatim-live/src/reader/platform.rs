@@ -1,5 +1,5 @@
 //! The readers' platform on Windows: `Platform` over `Recorded<Live>`
-//! (`docs/design/recording.md`, "The replay build's amendment"). Every
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). Every
 //! composition, parse and classification is `Platform`'s; `Live` makes each
 //! call and `Recorded` writes its lines.
 

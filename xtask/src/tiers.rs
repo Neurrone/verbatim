@@ -29,8 +29,7 @@
 //! - A door ([`DOORS`]), the readers' binaries or Core's shell, depends
 //!   directly on no Windows-tier crate and no Windows binding but
 //!   [`LIVE`] and those it names with a reason, and no other crate depends
-//!   on [`LIVE`] (`docs/design/recording.md`, "How the compiler enforces
-//!   it").
+//!   on [`LIVE`] (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 //!
 //! It also derives the crates the determinism rule covers
 //! (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"), from the graph with
@@ -76,8 +75,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-text",
             "verbatim-recording",
             // The sealed recording's database, which only the recording
-            // process and the tools link (`docs/design/recording.md`,
-            // section 6.5).
+            // process and the tools link (`books/dev/src/explanation/design/recording.md`,
+            // "The format").
             "verbatim-recording-db",
             // Original code, so an extension need not be GPL.
             "verbatim-ext-api",
@@ -127,8 +126,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-input-windows",
             // The one door to Windows of the readers and Core's shell: the
             // API traits over Windows, the readers' Windows half and the
-            // processes' starts (`docs/design/recording.md`, "The replay
-            // build's amendment"), in no role, as the readers' binaries.
+            // processes' starts (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), in no role, as the readers' binaries.
             "verbatim-live",
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
@@ -136,7 +134,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // neither reaches it.
             "verbatim-reader-windows",
             // The recording process: a run recording's folder, its video,
-            // finalizing and sealing (`docs/design/recording.md` 7.3).
+            // finalizing and sealing (`books/dev/src/explanation/design/recording.md`, "The recording process").
             "verbatim-recorder",
             "verbatim-synth-capture",
             "verbatim-synth-espeak",
@@ -175,7 +173,7 @@ pub const ROLES: &[&[&str]] = &[
 ];
 
 /// The crate that is the readers' and Core's shell's only door to Windows
-/// (`docs/design/recording.md`, "How the compiler enforces it").
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 pub const LIVE: &str = "verbatim-live";
 
 /// A crate whose calls into Windows go through [`LIVE`] alone: it depends

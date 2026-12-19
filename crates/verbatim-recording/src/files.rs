@@ -1,7 +1,6 @@
 //! The files a process reads while it runs, read from its disk with `std`:
 //! the live [`FilesApi`], which Core's shell wraps in `Recorded` so that
-//! each read is an input line (`docs/design/recording.md`, "Files read
-//! while running").
+//! each read is an input line (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 
 use std::convert::Infallible;
 use std::path::PathBuf;

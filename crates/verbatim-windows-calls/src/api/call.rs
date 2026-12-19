@@ -20,8 +20,8 @@ use crate::object::ObjectId;
 
 /// A call of any API, as its `call` line holds it: `[kind, args...]`,
 /// the kind its API's name and its method's, such as `"uia focused"`, and
-/// the arguments in the method's order (`docs/design/recording.md`,
-/// section 6.5).
+/// the arguments in the method's order (`books/dev/src/explanation/design/recording.md`,
+/// "The format").
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     /// A call of [`WindowsApi`](super::WindowsApi).
@@ -70,7 +70,7 @@ impl Call {
     /// Whether it is a deed: an act on an application, on the input or on
     /// the harness, which what the recording holds after it reacted to, so
     /// that a replay must make it where the run made it
-    /// (`docs/design/recording.md`, sections 5.2 and 5.3). A remote program
+    /// (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer"). A remote program
     /// is a deed when one of its steps selects, since its run selects in the
     /// application. Every other call is a read, answered when the replay
     /// asks it: the menu's end and its wait come after Core's last step, and

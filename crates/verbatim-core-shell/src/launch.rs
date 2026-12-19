@@ -116,7 +116,7 @@ impl Launcher {
     }
 
     /// What Core says of its recording at its start, from the level it was
-    /// handed (`docs/design/recording.md`, section 7.6); nothing when the
+    /// handed (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"); nothing when the
     /// run is not recorded.
     #[must_use]
     pub fn announcement(&self) -> Option<verbatim_model::Message> {

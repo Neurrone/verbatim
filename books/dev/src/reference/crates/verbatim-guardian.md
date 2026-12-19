@@ -54,8 +54,8 @@ It holds no unsafe code but for the clock's hand-on at the start of
   NVDA's message box for a running copy it could not end, in the built-in
   English: plain words, then its `Display`, the detail with the system's
   code.
-- `recording`: a recorded run's guardian side (`docs/design/recording.md`,
-  sections 3.10 and 7.3). `main` takes `--record` and `--record-folder`
+- `recording`: a recorded run's guardian side (`books/dev/src/explanation/design/recording.md`,
+  "Enabling a recording" and "The recording process"). `main` takes `--record` and `--record-folder`
   before anything else and checks the folder before the launch; once the
   launch holds the instance, `recording::start` takes the folder with the
   guardian's own log, `guardian-1.jsonl`, created new, and starts

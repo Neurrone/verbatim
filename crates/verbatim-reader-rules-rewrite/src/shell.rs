@@ -1,6 +1,5 @@
 //! A reader's shell's neutral half, which the live shell and the replay
-//! both run (`docs/design/recording.md`, "The replay build's amendment",
-//! "The shells' neutral halves"): its main thread's turn, which steps the
+//! both run (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): its main thread's turn, which steps the
 //! root once per input in the order the inputs came, its due stepped first
 //! once it has passed, and the effects of each step made in order through
 //! the shell's [`Link`]. At the end of Core's pipe, an undecodable frame, a

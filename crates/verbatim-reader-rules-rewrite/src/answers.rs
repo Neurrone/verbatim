@@ -1,5 +1,5 @@
-//! The parse half of every call a reader makes (`docs/design/recording.md`,
-//! section 3.1): what a raw answer, as the Windows platform's raw half
+//! The parse half of every call a reader makes (`books/dev/src/explanation/design/recording.md`,
+//! "What is recorded, and where"): what a raw answer, as the Windows platform's raw half
 //! receives it and a recording holds it, means. The live platform and the
 //! replay's both parse through here, so one function per rule decides for
 //! both: a `VARIANT` into a [`Value`], a failed call's code and its gate's

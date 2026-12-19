@@ -121,8 +121,7 @@ impl Sound {
     }
 
     /// Decodes the WAV file at `path`, read through `files`, as
-    /// [`from_wav`](Self::from_wav) (`docs/design/recording.md`, "Files read
-    /// while running").
+    /// [`from_wav`](Self::from_wav) (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     ///
     /// # Errors
     ///

@@ -802,7 +802,7 @@ account names no log left unfinalized, no failed seal and, at `video`, a
 join of at least one sound file; `recording.sqlite` loads; and at `video`,
 the video's lines, read from the database, started and closed, and the frames it counts reach the end
 of the scenario's body, read on the performance counter and placed on the
-run's clock by the recording's header, or the guardian's last line where the body ends with Verbatim's own exit, since the video stops only after the guardian ends. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
+run's clock by the recording's header, or the guardian's last line where the body ends with Verbatim's own exit, since the video stops only after the guardian ends. [Recording and replay](../explanation/design/recording.md), "The recording process", gives the
 recording process's own rules.
 
 A local run therefore needs ffmpeg on `PATH` to record

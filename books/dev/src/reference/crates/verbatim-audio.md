@@ -406,7 +406,7 @@ the device reopens in a different format, or a write fails, the recorder
 logs a warning and stops recording; playback is unaffected. `verbatim-app`
 creates one when `VERBATIM_RECORD_AUDIO` names a file, and the rewrite's
 Core a stamped one when its run records at `video`
-(`docs/design/recording.md`, section 7.5).
+(`books/dev/src/explanation/design/recording.md`, "The recording process").
 
 The converter (`convert.rs`): each source has a converter from its
 `PcmFormat` to the device format, rebuilt when either changes. Samples
@@ -473,7 +473,7 @@ played.
 ## Recording
 
 `MixerBuilder::record` has a mixer write a recording's `device` and
-`pass` lines (`docs/design/recording.md`, section 3.6): the audio thread
+`pass` lines (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): the audio thread
 pushes each pass that wrote, with its padding, frames, underrun, each
 source's cancel and pause and a hash of what it wrote, and each device
 open, into a ring of its own (`mixer/passes.rs`), taking no lock; the

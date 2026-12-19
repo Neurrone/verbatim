@@ -174,7 +174,7 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 /// The speech every scenario starts with: Verbatim's start sound, heard in
 /// full, then, for a recorded run on the rewrite, the recording's
 /// announcement of its level, heard in full before the focus, as ruled
-/// (`docs/design/recording.md`, section 7.6), which
+/// (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"), which
 /// NVDA has none of (NVDA's `core.py` 739). The announcement of the
 /// desktop, which has the focus once every window is minimized
 /// (`Scenario::launch`), follows; no scenario asserts it
@@ -366,7 +366,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
     });
     // When the body ended, so the recording's check can tell that the video
     // reaches it: on the performance counter, which the run's recording
-    // places on its clock (`docs/design/recording.md`, 7.5).
+    // places on its clock (`books/dev/src/explanation/design/recording.md`, "The recording process").
     let body_end = verbatim_process::clock::counter();
     let last_said = FailurePoint::now(scenario.timeline()).trace;
     // Where the body failed, with what it failed with: a failed speech

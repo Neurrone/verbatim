@@ -1,5 +1,5 @@
 //! The sealed database's tables, indexes and view
-//! (`docs/design/recording.md`, section 6.5, "The sealed database").
+//! (`books/dev/src/explanation/design/recording.md`, "The format").
 //!
 //! A distinct table carries no unique index: the writer finds each
 //! distinct value by its own map, so no value is stored a second time in

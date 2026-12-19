@@ -295,7 +295,7 @@ impl Variant {
 /// tag and its payload, a string as its UTF-16 code units, UI
 /// Automation's two sentinels named apart from another object, and an
 /// object or a type the readers do not read as its tag alone
-/// (`docs/design/recording.md`, section 3.1). Local, as [`Variant::of`].
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). Local, as [`Variant::of`].
 #[must_use]
 pub fn raw_variant(value: &VARIANT) -> Raw {
     use verbatim_recording::raw::{F64Bits, RawAnswer};

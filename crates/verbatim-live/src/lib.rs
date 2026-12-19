@@ -1,5 +1,4 @@
-//! The readers' API traits over Windows (`docs/design/recording.md`, "The
-//! replay build's amendment"): [`Live`], whose every method is one call into
+//! The readers' API traits over Windows (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): [`Live`], whose every method is one call into
 //! Windows or an application, answered raw, deciding nothing. Every
 //! composition, parse and classification is `Platform`'s, in the logic tier,
 //! which the live readers run over `Recorded<Live>` and the replay over
@@ -357,8 +356,7 @@ forward!(ClockApi {
 });
 
 /// What a thread's counted calls are charged to, which its gate asks
-/// before each (`docs/design/recording.md`, "The call gate and the call
-/// counts").
+/// before each (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[derive(Debug)]
 pub enum Charge {
     /// A worker's lease: its calls are made while the root holds it.

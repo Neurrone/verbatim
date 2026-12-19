@@ -1,7 +1,6 @@
 //! The API traits at Verbatim's boundary with Windows and applications,
 //! each declared once, so that every call is recorded and replayed by
-//! construction (`docs/design/recording.md`, "The replay build's
-//! amendment").
+//! construction (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 //!
 //! `api!`, this module's own macro, declares an API from one list of its
 //! methods. From
@@ -429,7 +428,7 @@ macro_rules! api {
 
         impl $calls {
             /// The method's name, which a line's call writes after its
-            /// API's (`docs/design/recording.md`, section 6.5).
+            /// API's (`books/dev/src/explanation/design/recording.md`, "The format").
             #[must_use]
             pub fn method(&self) -> &'static str {
                 match self {

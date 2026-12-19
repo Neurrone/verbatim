@@ -1,5 +1,5 @@
 //! The recording process's account of a folder, `recorder.jsonl`
-//! (`docs/design/recording.md`, section 7.3): what it finalized, sealed and
+//! (`books/dev/src/explanation/design/recording.md`, "The recording process"): what it finalized, sealed and
 //! joined, written once by the recording process or the finalize command,
 //! and read by whoever checks the folder, such as the end-to-end harness.
 

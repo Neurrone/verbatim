@@ -32,7 +32,7 @@ Terms used here:
 - A Verbatim being replaced plays no exit sound and stops at once; every other way Verbatim quits plays it (`docs/parity/system.md` 12, approved by Dickson).
 - Verbatim's menu is on Verbatim+V (`docs/parity/input.md` 9).
 - The speech reducer's plan for sounds outside an utterance (`docs/design/speech-reducer.md` 139 to 140): Core's shell plays the start sound as Core starts and the exit sound at Core's exit, waiting for the exit sound's answer within the guardian's clean-exit wait. This build does the same over today's pipeline, which the speech reducer replaces in the product phase.
-- The recording's design: every start says the recording's announcement after the start sound (`docs/design/recording.md` 667 to 669). The start sound, the reducer's first effect, keeps that order.
+- The recording's design: every start says the recording's announcement after the start sound (`books/dev/src/explanation/design/recording.md`). The start sound, the reducer's first effect, keeps that order.
 - Planned scenario verbs for the startup and exit scenario: `start body`, `start-reader`, `quit-reader`, `until exit`, `check exit-code`, and `reference none` for Verbatim's own menu (`docs/design/rewrite/scenarios.md`, "Header fields", "Steps", "How a step ends").
 - Design principles of CLAUDE.md: one owner per fact, a lifecycle as one state value, misses as variants, one answer path per request, no sleeps or retries, a COM release only on a thread allowed to block.
 
@@ -144,7 +144,7 @@ Core's shell:
   5. for `Leaving::Quit`, plays the exit sound with `SpeechManager::play_earcon_heard` and waits on its `EarconHeard` until the deadline, logging a warning when it is not heard; for `Leaving::Replaced`, logs that Core is replaced and plays nothing;
   6. waits on the `Ending` until the same deadline, logging a warning when the GUI has not ended;
   7. finishes the control plane within `PLANE_FINISH`, as now, so the `sound: exit` frame is written;
-  8. once the logging and recording builds land, `log::finish(recorder::quit())`, which writes the recording log's `stopped` line and drains the log's writer, on Core's thread as Core's deliberate end (`docs/design/logging-latency.md` 3.4, line 151; `docs/design/recording.md` 8.2, line 721); until then nothing;
+  8. once the logging and recording builds land, `log::finish(recorder::quit())`, which writes the recording log's `stopped` line and drains the log's writer, on Core's thread as Core's deliberate end (`docs/design/logging-latency.md` 3.4, line 151; `books/dev/src/explanation/design/recording.md`, "The format", line 721); until then nothing;
   9. ends the process with `CoreEnd::Stopped`, as now.
 - The longest exit is about 3 seconds before the log's drain, inside the guardian's 15-second exiting limit. The GUI's end overlaps the sound, which takes about a second (system.md 12: 1.08 seconds), so one bound serves both waits.
 - Nothing is said after the exit sound: `exit` returns `!`, so no later effect of the list and no later step is applied, and the keyboard hook was stopped before the quit was stepped.
@@ -330,7 +330,7 @@ None.
 | Nothing applied after `Exit` | `CoreShell::exit` returns `!`; compile-time |
 | `exiting` set before any of the exit's waits | the statement order of `exit`; the guardian process test under `--judge-steps` quits with code 0 |
 | The GUI asked to end before the sound's wait, and waited for after it, both until one deadline | the statement order of `exit` |
-| The log's drain after the plane's finish, as the last thing before the end | the statement order of `exit`; `log::finish` takes the `Quit` only `recorder::quit()` makes (recording.md 8.2) |
+| The log's drain after the plane's finish, as the last thing before the end | the statement order of `exit`; `log::finish` takes the `Quit` only `recorder::quit()` makes (books/dev/src/explanation/design/recording.md, "The format") |
 | The plane finished after the exit sound | the statement order of `exit`; the process test reads `sound: exit` last |
 | A command posted before the GUI runs is taken | `menu()` makes both ends before Core's thread starts (typestate); the wake at ready; `an_end_posted_before_the_gui_runs_ends_it_as_asked` (section 10) |
 | A quit while wxWidgets starts: Core's exit posts `end` before the GUI's main loop exists, or while `OnInit` runs | `ready` only wakes the loop, so the drain, and with it `shut_down`, runs from the main loop, never inside `OnInit`, where `shut_down` would abort (`gui.cpp` 1717 to 1731); an `end` posted before the wake window is set waits in the channel for ready's wake; `an_end_posted_before_the_gui_runs_ends_it_as_asked` (section 10) |

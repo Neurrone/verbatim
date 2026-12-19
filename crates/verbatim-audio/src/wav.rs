@@ -10,8 +10,7 @@
 //! start beside the file (`<file>.start`, Unix time in milliseconds), for
 //! the old app's harness to line it up with a screen capture made by
 //! another program. One made with [`WavRecorder::stamped`], a run
-//! recording's at the `video` level (`docs/design/recording.md`, section
-//! 7.5), starts its clock as the device first opens, reading the run's
+//! recording's at the `video` level (`books/dev/src/explanation/design/recording.md`, "The recording process"), starts its clock as the device first opens, reading the run's
 //! clock at the same moment, and creates the file then, holding that
 //! reading in a chunk of its own, `vbst`, between `fmt ` and `data`, so the
 //! file names its own start.

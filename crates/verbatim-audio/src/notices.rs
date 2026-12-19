@@ -99,7 +99,7 @@ impl DeviceNotices {
     /// whatever the open's progress.
     pub fn notify(&self, notice: DeviceNotice) {
         // Written on the system's notification thread, which may take the
-        // recorder's lock (`docs/design/recording.md`, section 3.6).
+        // recorder's lock (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
         let what = match notice {
             DeviceNotice::DefaultChanged => "default changed",
             DeviceNotice::Available => "available",

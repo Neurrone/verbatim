@@ -455,7 +455,7 @@ pub enum Message {
     /// response".
     DialogRequiresResponse,
     /// Core's start, recording at the `detailed` level: "Recording
-    /// enabled" (`docs/design/recording.md`, section 7.6). NVDA has none.
+    /// enabled" (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"). NVDA has none.
     RecordingEnabled,
     /// Core's start, recording at the `video` level: "Recording with
     /// screen and audio capture enabled".

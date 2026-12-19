@@ -93,8 +93,7 @@ impl IntegerMessage {
 /// `SMTO_BLOCK | SMTO_ERRORONEXIT` and no time limit of its own
 /// ([`NO_TIME_LIMIT`]), and answers its result: one
 /// call, deciding nothing, for the rewrite's `Platform`, which tells a gone
-/// window from a failure (`docs/design/recording.md`, "The replay build's
-/// amendment"). A tree view item handle is sent back only to the control
+/// window from a failure (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). A tree view item handle is sent back only to the control
 /// that produced it, as the callers' steps take it from that control's own
 /// answer.
 ///

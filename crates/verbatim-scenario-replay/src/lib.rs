@@ -1,5 +1,5 @@
-//! Replays a recording of Verbatim's own run (`docs/design/recording.md`,
-//! section 4.1): Core's reducer, the listener's and each outpost's roots,
+//! Replays a recording of Verbatim's own run (`books/dev/src/explanation/design/recording.md`,
+//! "The replay"): Core's reducer, the listener's and each outpost's roots,
 //! their workers and their callbacks run again on one thread, each turn of
 //! each thread at its recorded place, each call answered from the
 //! recording, and every hand-off and message held against the recorded
@@ -536,7 +536,7 @@ fn words(processes: &[Rc<Process>]) -> BTreeMap<u64, String> {
 /// Lists as a miss each place a log lost lines: a `gap`, and a log that
 /// stopped short. The recording then lacks what the lost lines held, so the
 /// scenario fails whatever the replay of the rest says, and the replay goes
-/// on with what it holds (`docs/design/recording.md`, section 5.2).
+/// on with what it holds (`books/dev/src/explanation/design/recording.md`, "Matching a call to its answer").
 fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
     for process in processes {
         for line in &process.lines {

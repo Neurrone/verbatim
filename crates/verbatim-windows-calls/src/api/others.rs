@@ -1,6 +1,6 @@
 //! The calls of a process's surroundings beside an application's: its
 //! processes, its clock, its worker's charge and its files
-//! (`docs/design/recording.md`, "The replay build's amendment").
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
@@ -66,7 +66,7 @@ impl<S: Source> ClockApi for Replayed<S> {
 /// worker was abandoned, is asked by the gate before each counted call
 /// ([`super::Gated`]), and is written only when it refuses, as a `refused`
 /// line, so that a call let through writes nothing more
-/// (`docs/design/recording.md`, "The call gate and the call counts").
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 pub trait LinkApi: Objects {
     /// Whether the calling worker was abandoned, so that it makes no
     /// further call into an application.
@@ -208,8 +208,7 @@ api! {
 api! {
     /// Core's shell's acts on its own process and on its harness that no
     /// hand-off line holds, each recorded where it is made
-    /// (`docs/design/recording.md`, "What the shells take from
-    /// `verbatim-process`, mapped"). What Core's link reads and launches
+    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"). What Core's link reads and launches
     /// reaches Core's thread as stamped hand-off lines, so it is no call
     /// here, and no fact is written twice.
     pub trait ShellApi, calls ShellCall, kinds ShellKind, in Shell, open {

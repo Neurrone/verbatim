@@ -1,5 +1,5 @@
 //! The facts of windows and processes, composed from Windows' raw answers
-//! (`docs/design/recording.md`, section 3.1): [`WindowsApi`] and
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): [`WindowsApi`] and
 //! [`ProcessApi`] make each call and decide nothing, and these functions
 //! decide what the answers mean, for the readers' `Platform` and Core's
 //! shell alike, live and in the replay.
@@ -53,7 +53,7 @@ pub enum ProcessState {
 }
 
 /// What a run of a program is, by the one rule for "ended"
-/// (`docs/design/recording.md`, "The items"): it has ended when its id opens
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): it has ended when its id opens
 /// no process, or opens one created at another time, or a wait of zero on
 /// it is signalled; otherwise it runs. A wait, not the exit code, since a
 /// process may exit with `STILL_ACTIVE`'s code, 259.

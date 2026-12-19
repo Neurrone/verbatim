@@ -1,5 +1,5 @@
 //! The deciding layer over the readers' API traits
-//! (`docs/design/recording.md`, "The replay build's amendment"): every
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): every
 //! composition of calls, every parse of a raw answer and every
 //! classification of a failure, written once, so that the live readers,
 //! the replay and the logic tests run the same code over
@@ -181,7 +181,7 @@ impl ReadsBy {
 pub struct Platform<A: Apis> {
     /// Its APIs behind its gate, which asks the worker's charge before each
     /// counted call and counts each it lets through
-    /// (`docs/design/recording.md`, "The call gate and the call counts").
+    /// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     api: Gated<A, Tally>,
     runs: Runs,
     /// The cache requests made, by the property ids they ask, so that a

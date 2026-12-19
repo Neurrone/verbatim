@@ -1,5 +1,4 @@
-//! The video's join (`docs/design/recording.md`, section 7.5, "Stopping
-//! and joining"): each Core generation's sound file placed by its `vbst`
+//! The video's join (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where" and "The recording process"): each Core generation's sound file placed by its `vbst`
 //! start against the video start, mixed without scaling, and muxed with
 //! the capture, the video copied, into `video.mp4`.
 

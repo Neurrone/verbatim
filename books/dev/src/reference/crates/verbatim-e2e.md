@@ -686,7 +686,7 @@ the run.
 ## Recording
 
 `run_recording` records a run on the rewrite through Verbatim's own
-recording (`docs/design/recording.md`, section 7.5): `level` reads
+recording (`books/dev/src/explanation/design/recording.md`, "The recording process"): `level` reads
 `RECORD_ENV` (`VERBATIM_E2E_RECORD`: unset or `video`, `detailed`, `off`;
 any other value fails); `AgentClient::launch_verbatim` takes the run's
 `RunFolder`, if any, and makes Verbatim's whole argument list itself,

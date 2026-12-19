@@ -15,8 +15,7 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 fn main() {
     let (ignored, started) = reader::listener(env!("VERBATIM_COMMIT"));
     // The processes Core ignores, from the command line, which the
-    // listener's `Start` holds (`docs/design/recording.md`, "Inputs that do
-    // not come through an API today").
+    // listener's `Start` holds (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
     let make = move |_recorder| ListenerRoot::<Element>::new(ignored);
     shell::run_listener(make, started, Runs::Listener)
 }

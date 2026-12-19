@@ -423,7 +423,7 @@ pub fn ended(process: &ProcessName) {
 /// end alone, on the thread that decides it: never in a panic hook or on
 /// the writer. It takes the token `recorder::quit` gives once the process's
 /// recording has written its `stopped` line, so that the line comes before
-/// the log's end (`docs/design/recording.md`, section 8.2).
+/// the log's end (`books/dev/src/explanation/design/recording.md`, "The format").
 ///
 /// It waits at most 1.1 seconds, the bounds of `tracing-appender`'s guard:
 /// 0.1 for a full queue to take the guard's shutdown, then 1 for the writer.

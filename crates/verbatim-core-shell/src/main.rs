@@ -265,8 +265,7 @@ fn main() -> ExitCode {
 
 /// Loads the settings' language, then reads what speech starts with: the
 /// locale folder and the theme's sounds, read through the recorder, so each
-/// read is an input line (`docs/design/recording.md`, "Files read while
-/// running").
+/// read is an input line (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 fn language_and_speech(
     settings: &verbatim_config::Settings,
     folder: &Path,
@@ -453,8 +452,8 @@ fn start_log(
 }
 
 /// Starts Core's recorder through `verbatim_live::Live::start`, after its
-/// log's writer and before any other thread (`docs/design/recording.md`,
-/// section 3.10), and hands it out: `Recorder::Off` when the generation
+/// log's writer and before any other thread (`books/dev/src/explanation/design/recording.md`,
+/// "Enabling a recording"), and hands it out: `Recorder::Off` when the generation
 /// does not record.
 fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static Recorder {
     Live::start(
@@ -474,7 +473,7 @@ fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static 
 /// The sound file the speech side's tap writes when the generation
 /// records at the `video` level, `speech-core-<pid>-<generation>.wav` in
 /// the recording's folder; none at any other level, where no tap runs
-/// (`docs/design/recording.md`, section 3.6).
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 fn sound_file(generation: NonZeroU32, recording: &CoreRecording) -> Option<PathBuf> {
     match recording {
         CoreRecording::On { folder, recorded } if recorded.taps_sound() => Some(folder.join(

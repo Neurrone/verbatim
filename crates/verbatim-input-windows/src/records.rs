@@ -1,5 +1,5 @@
 //! The keyboard hook's records for a run's recording
-//! (`docs/design/recording.md`, section 3.4): each key event as the hook
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"): each key event as the hook
 //! received it, the key number it minted, its decision and the shared
 //! facts the decision read. The hook thread may neither log nor block, so
 //! with recording on it pushes each record into a ring of its own, with no

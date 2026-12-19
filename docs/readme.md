@@ -168,9 +168,6 @@ captures and troubleshooting.
   - [protocol.md](design/protocol.md) — the skeleton phase: the messages between
     Core and the listener and outposts with no supervisor process, each child's
     states, programs named by their run, and how a child starts and ends.
-  - [recording.md](design/recording.md) — the skeleton phase: Verbatim's
-    recording of its own runs at two levels, the recording process that
-    finalizes, seals and makes the video, and the replay over a recording.
   - [failed-calls.md](design/failed-calls.md) — the skeleton phase: a failed
     call into an application decoded once at the Windows boundary and carried
     to Core with its reason, and the sweep of the protocol's misses.

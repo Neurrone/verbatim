@@ -1,4 +1,4 @@
-//! A recording's segment files (`docs/design/recording.md`, section 8.2):
+//! A recording's segment files (`books/dev/src/explanation/design/recording.md`, "The format"):
 //! each created new at its full size, mapped whole, and every page touched
 //! before it is handed to the thread that appends to it, so that no line's
 //! thread makes a page's first touch. Lines copied into the view survive the
@@ -27,7 +27,7 @@ const PAGE: usize = 4096;
 
 /// Renames the file `from` to `to`, refusing a name that exists, so that a
 /// name appears only over whole bytes and is never replaced: a recording's
-/// blob store's rename (`docs/design/recording.md`, section 6.6). `std`'s
+/// blob store's rename (`books/dev/src/explanation/design/recording.md`, "The format"). `std`'s
 /// rename replaces an existing file on Windows.
 ///
 /// # Errors

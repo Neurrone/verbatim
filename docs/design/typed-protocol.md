@@ -30,7 +30,7 @@ Site numbers are those of the audit of NVDA's 39 object-tree traversals (section
   - The event thread 0 is a named case.
 - Approving the design for building: the walk kinds and the paused references (section 4); the typed references and the other splits by API and source (sections 3 and 7); Core's shell watching program exits (section 7.3); no listener send timer; `verbatim-raw` into `verbatim-protocol` (section 2.1); `start` for a walk's starting node in Rust and WIT alike. Section 18's WIT is not among them (section 15).
 - A reference has two generic types, one for what Core holds and one for messages in both directions, and what Core keeps is plain structs and enums beside the messages' (Dickson, 2026-12-16; section 3.1).
-- The replay build (`docs/design/recording.md` on branch `replay`, "The replay build's amendment"): the readers' decisions run in neutral code over raw API traits declared once by `api!` in `verbatim-raw`; it is landing now and touches the same reader files (section 12).
+- The replay build (`books/dev/src/explanation/design/recording.md` on branch `replay`, "The replay build's amendment"): the readers' decisions run in neutral code over raw API traits declared once by `api!` in `verbatim-raw`; it is landing now and touches the same reader files (section 12).
 - `CLAUDE.md`, "Design principles", and `books/dev/src/explanation/principles-in-code.md`; `REVIEW.md`, "Reviewing a design" (section 16 holds its tables).
 
 ## 2. One type per concept

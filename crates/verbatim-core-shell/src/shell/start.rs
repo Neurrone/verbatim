@@ -17,7 +17,7 @@ use crate::windows::IgnoredProcesses;
 /// process and integrity level, and the recording's announcement. It is a hand-off like any
 /// other, written in a `send` line by the thread that builds Core's start
 /// and named by Core's thread's `take` before the reducer's first step
-/// (`docs/design/recording.md`, section 3.5).
+/// (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[derive(Debug, serde::Serialize)]
 pub struct Reducing {
     /// The `[reader]` settings.

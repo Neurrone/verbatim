@@ -1,5 +1,5 @@
 //! The Windows a recording is made on, for its header
-//! (`docs/design/recording.md`, section 6.2): the build, its update
+//! (`books/dev/src/explanation/design/recording.md`, "The format"): the build, its update
 //! revision and display version from the registry, and UI Automation
 //! core's file version.
 

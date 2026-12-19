@@ -1,7 +1,7 @@
 # verbatim-scenario-replay
 
-Replays a recording of Verbatim's own run (`docs/design/recording.md`,
-section 4.1) on one thread, with no desktop: Core's reducer, the listener's
+Replays a recording of Verbatim's own run (`books/dev/src/explanation/design/recording.md`,
+"The replay") on one thread, with no desktop: Core's reducer, the listener's
 and each outpost's roots, their workers, their registration threads and
 their callbacks run again, each turn of each thread at its recorded place,
 every call answered from the recording, and every hand-off and message held
@@ -17,7 +17,7 @@ with a recording, and a name on it that is no scenario each fail.
 ## A replay
 
 `Recording::load` (`src/recording.rs`) loads the sealed file, its blobs read
-from the `blobs` folder beside it (`docs/design/recording.md`, section 6.6),
+from the `blobs` folder beside it (`books/dev/src/explanation/design/recording.md`, "The format"),
 which answer each replayed file read, and indexes each
 process's log: its lines by place, each thread's lines, each call's answer,
 and each thread's role, read from its name: Core's thread, a reader's main

@@ -741,7 +741,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) 
         foreground_steps(cx, outermost).await;
     }
     // The recording's announcement, owed to the first focus, after its
-    // cancel and before its speech (`docs/design/recording.md`, 7.6).
+    // cancel and before its speech (`books/dev/src/explanation/design/recording.md`, "Enabling a recording").
     if let Some(said) = cx.with(false, |shared| shared.recording.take()) {
         cx.say([crate::machinery::speech::Span::message(said)]);
     }

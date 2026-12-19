@@ -1,6 +1,6 @@
 # verbatim-recording-db
 
-The sealed run recording: the SQLite database `recording.sqlite` that sealing writes from a folder's finalized logs, and the reader that reads it back. Its design is section 6.5 of [the recording's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording.md). It is platform-neutral, of original code, and depends on `rusqlite` with SQLite compiled in (`bundled`). Only the recording process (`verbatim-recorder`) and the tools that read a sealed recording link it: the scenario replay, the end-to-end harness and its `print` binary. Core, the readers and the guardian never open a database, so they do not carry SQLite.
+The sealed run recording: the SQLite database `recording.sqlite` that sealing writes from a folder's finalized logs, and the reader that reads it back. Its design is in [Recording and replay](../../explanation/design/recording.md), "The format". It is platform-neutral, of original code, and depends on `rusqlite` with SQLite compiled in (`bundled`). Only the recording process (`verbatim-recorder`) and the tools that read a sealed recording link it: the scenario replay, the end-to-end harness and its `print` binary. Core, the readers and the guardian never open a database, so they do not carry SQLite.
 
 ## Public API
 

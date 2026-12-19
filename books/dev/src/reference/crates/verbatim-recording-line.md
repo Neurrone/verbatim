@@ -9,7 +9,7 @@ a line frames. [verbatim-recording](verbatim-recording.md) re-exports both
 modules.
 
 - `line`: a recording's lines, each line's `Kind` and its fields, and their
-  JSON form (`docs/design/recording.md`, "The format").
+  JSON form (`books/dev/src/explanation/design/recording.md`, "The format").
 - `ids`: the ids a recording names its processes, threads, pipes and logs
   by, with the object and thread numbers of
   [verbatim-windows-calls](verbatim-windows-calls.md)'s `object`.

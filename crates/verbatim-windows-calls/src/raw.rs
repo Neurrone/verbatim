@@ -1,6 +1,6 @@
 //! The raw values a recording holds: what Windows or an application gave
 //! back, before any of Verbatim's code decided what it means
-//! (`docs/design/recording.md`, sections 3.1 and 6.2). Each keeps the type
+//! (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where" and "The format"). Each keeps the type
 //! it came as, so the parse a replay runs sees what the live run's parse
 //! saw.
 
@@ -53,7 +53,7 @@ pub enum Raw {
 
 /// A `VARIANT` as Windows gave it, `{ "vt": n, "v": ... }`: its type tag
 /// and its payload, every type kept, `VT_EMPTY` and UI Automation's
-/// not-supported value apart (`docs/design/recording.md`, section 3.1).
+/// not-supported value apart (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RawAnswer {
     /// The `VARTYPE`, flags included.
@@ -64,7 +64,7 @@ pub struct RawAnswer {
 
 /// One operand a remote program produced, `{ "type": n, "v": ... }`: its
 /// `WinRT` `PropertyType` and payload as stored, read only by the getter for
-/// its own stored type (`docs/design/recording.md`, section 3.1).
+/// its own stored type (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Operand {
     /// The `PropertyType`.

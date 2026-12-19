@@ -1,4 +1,4 @@
-//! The loader (`docs/design/recording.md`, sections 6.1, 6.2 and 8.2): a
+//! The loader (`books/dev/src/explanation/design/recording.md`, "The format"): a
 //! recording's folder, or a sealed recording, read into logs that hold
 //! only what a recording may, each line numbered as its process numbered
 //! it.

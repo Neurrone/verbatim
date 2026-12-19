@@ -154,7 +154,7 @@ impl<A: Apis> Platform<A> {
     /// `_calculateUniscribeOffsets` answers (`textInfos/offsets.py` 436 to
     /// 478); `None` when Uniscribe failed, which is logged here, its taker,
     /// and which NVDA answers by its own segmentation. A replay's miss is a
-    /// miss (`docs/design/recording.md`, 3.7), never Uniscribe's failure.
+    /// miss (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where"), never Uniscribe's failure.
     pub fn breaks(&mut self, text: &Utf16, unit: BreakUnit, at: u32) -> Call<Option<(u32, u32)>> {
         match self.api.breaks(text, &unit, &at) {
             Ok(Ok(found)) => Ok(Some(found)),

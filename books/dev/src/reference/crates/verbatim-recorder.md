@@ -1,7 +1,7 @@
 # verbatim-recorder
 
 The recording process, `verbatim-recorder.exe`
-([the recording's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording.md),
+([the recording's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/explanation/design/recording.md),
 sections 7.3 and 7.5). The guardian starts it, only when a run records,
 outside every job of its own, so that it outlives the guardian, and hands
 it three inherited handles: the guardian's process, the `ready` event it

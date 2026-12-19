@@ -97,8 +97,7 @@ fn run<R: Served>(
                 // The job's figures are the root's input: each clock
                 // reading is recorded, and its calls are those its
                 // platform's gate let through, which the replay counts
-                // alike (`docs/design/recording.md`, "The call gate and
-                // the call counts").
+                // alike (`books/dev/src/explanation/design/recording.md`, "What is recorded, and where").
                 let trace = job.trace();
                 let (outcome, [began, ended], counts) = log::under(SpanKind::Job, trace, || {
                     let began = worker.platform.now();

@@ -1,6 +1,6 @@
 //! The replay's side of a reader over a recording: its workers, run one
 //! job at a time when the replay says, its registration thread's stand-in,
-//! and the messages of its Core (`docs/design/recording.md`, section 4).
+//! and the messages of its Core (`books/dev/src/explanation/design/recording.md`, "The replay").
 
 // The one module-level exemption: this module is the replay's side of a
 // reader, and a failed expectation fails the replay by panicking.

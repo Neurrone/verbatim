@@ -93,7 +93,7 @@ Public API:
   nor `Copy`, so the take consumes the one value naming the handles and
   no second owner can be made through it.
 - `recording` — a run recording's arguments and its writers' start
-  (`docs/design/recording.md`, sections 3.10 and 8.2). `args`: the
+  (`books/dev/src/explanation/design/recording.md`, "Enabling a recording" and "The format"). `args`: the
   guardian's `--record <detailed|video>` and absolute `--record-folder`
   (`Record`), the folder's check (`check_folder`, which refuses a folder
   that is not empty), Core's `--recording` and `--recording-folder`
@@ -106,7 +106,7 @@ Public API:
   recorder made and installed, its first segment created new, its header
   and `process` line written, or a warning and no recording. `store`:
   `BlobFolder`, the recorder's blob store in the recording's `blobs`
-  folder (`docs/design/recording.md`, section 6.6), which writes each
+  folder (`books/dev/src/explanation/design/recording.md`, "The format"), which writes each
   content once under a part file's name and renames it to its hash
   without replacing, on the calling thread with no lock. `link`: the
   guardian's end of the recording process, its three inherited handles

@@ -19,8 +19,8 @@ Public API:
   `Injected`: all taken, or how many of how many with `GetLastError`'s
   code. Core's stroke sender in `verbatim-live` uses them.
 
-- `segment` — a run recording's log segment (`docs/design/recording.md`,
-  section 8.2): `create_new(path)` makes a 64 MiB file, refusing one that
+- `segment` — a run recording's log segment (`books/dev/src/explanation/design/recording.md`,
+  "The format"): `create_new(path)` makes a 64 MiB file, refusing one that
   exists, and `NewSegment::map` maps it and touches every page before
   handing it over, so no writer makes a page's first touch; `Mapped`
   takes a line's bytes, says the room left, and unmaps at its drop;
