@@ -456,12 +456,13 @@ fn run(def: &ScenarioDef, mode: Mode) {
         .as_ref()
         .map(|(message, _)| message.as_str())
         .or_else(|| problems.first().map(String::as_str));
-    let result = match (first_error, &body_outcome) {
+    let walked = body_outcome.as_ref().ok().copied();
+    let result = match (first_error, walked) {
         (Some(error), _) => RunResult::failed(error),
-        (None, Ok(Walked::NoSnapshot)) => RunResult::NoSnapshot,
-        (None, Ok(Walked::HeldToSnapshot)) => RunResult::Pass,
+        (None, Some(Walked::NoSnapshot)) => RunResult::NoSnapshot,
+        (None, Some(Walked::HeldToSnapshot)) => RunResult::Pass,
         // A failed body always has its failure, taken above.
-        (None, Err(_)) => RunResult::failed("the body failed"),
+        (None, None) => RunResult::failed("the body failed"),
     };
     report_outpost_crashes(def.name, outpost_crashes.as_deref());
     report_optional_utterances(def.name, &optional_utterances);

@@ -167,8 +167,10 @@ fn outcome(passed: bool, result: Option<&RunResult>, log: &Path) -> String {
         (_, Some(RunResult::Fail { first_error })) => format!("fail: {first_error}"),
         (true, None) => "pass, with no summary".to_owned(),
         (false, _) => {
-            let text = fs::read_to_string(log).unwrap_or_default();
-            format!("fail: {}", first_panic_line(&text))
+            match fs::read_to_string(log) {
+                Ok(text) => format!("fail: {}", first_panic_line(&text)),
+                Err(error) => format!("fail: its log could not be read: {error}"),
+            }
         }
     }
 }
@@ -326,7 +328,7 @@ mod tests {
         // A failed test process is never a pass, whatever its summary says.
         assert_eq!(
             outcome(false, Some(&RunResult::Pass), log),
-            "fail: (no panic message in the log)"
+            "fail: its log could not be read: The system cannot find the file specified. (os error 2)"
         );
         assert_eq!(
             first_panic_line(
