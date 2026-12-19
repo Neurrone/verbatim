@@ -381,8 +381,8 @@ UI Automation text reads it in one remote program; the caret's answer
 chooses which is said, and a text with no caret is asked its first line
 after. The request waits in the focus job's handler, so a focus told
 meanwhile is judged after it, and its commit stops or drops the old
-speech. A selection the range step cut is logged
-(`Decision::FocusSelectionCut`). The focus's own read, the program's focus
+speech. A selection is said by the range step's count of its code points,
+complete when its text was cut. The focus's own read, the program's focus
 read (`plan::focus_of` or `plan::completion`, of no property) and a fresh
 read (`machinery/what/run.rs`) read no text.
 

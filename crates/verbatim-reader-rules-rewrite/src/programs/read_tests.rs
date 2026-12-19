@@ -97,12 +97,12 @@ fn a_null_range_or_failed_register_is_no_read() {
 fn a_range_text_selection_and_comparison_are_read() {
     let range = read(StepRead::ReadRange(Ok(None)));
     assert!(
-        matches!(&range, Ok(Raw::ReadRange { text, truncated: false }) if text.is_empty()),
+        matches!(&range, Ok(Raw::ReadRange(read)) if read.text.is_empty() && !read.truncated && read.code_points == 0),
         "{range:?}"
     );
     let range = read(StepRead::ReadRange(Ok(Some(text("line")))));
     assert!(
-        matches!(&range, Ok(Raw::ReadRange { text, truncated: false }) if text == "line"),
+        matches!(&range, Ok(Raw::ReadRange(read)) if read.text == "line" && !read.truncated && read.code_points == 4),
         "{range:?}"
     );
     assert!(matches!(read(StepRead::Select), Ok(Raw::Select(BEGAN))));

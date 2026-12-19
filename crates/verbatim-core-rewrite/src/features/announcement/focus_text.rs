@@ -33,20 +33,23 @@ pub(crate) fn is_blank(text: &str) -> bool {
 // pending in `docs/parity/focus-announcement.md`.
 pub(super) fn speech(text: &FocusText) -> Span {
     match text {
-        FocusText::Selected(text) => Span::phrase(Phrase::Preselected(selection_message(text))),
+        FocusText::Selected { text, code_points } => {
+            Span::phrase(Phrase::Preselected(selection_message(text, *code_points)))
+        }
         FocusText::Line(line) if is_blank(line) => Span::message(Message::Blank),
         FocusText::Line(line) => Span::text(line.clone()),
     }
 }
 
 /// `_getSelectionMessageSpeech` for a string (1306 to 1330): the text, or
-/// its count of characters, code points as Python's `len` counts them, at
-/// 512 or more.
-fn selection_message(text: &str) -> SelectionText {
-    let length = text.chars().count();
-    if length < MAX_LENGTH_FOR_SELECTION_REPORTING {
+/// its count of characters, `code_points` as Python's `len` counts them
+/// over the whole selection, at 512 or more. A text cut by the range step
+/// has more than 512, so the text said is never a cut one.
+fn selection_message(text: &str, code_points: u32) -> SelectionText {
+    if usize::try_from(code_points).is_ok_and(|length| length < MAX_LENGTH_FOR_SELECTION_REPORTING)
+    {
         SelectionText::Text(text.to_owned())
     } else {
-        SelectionText::Characters(u32::try_from(length).unwrap_or(u32::MAX))
+        SelectionText::Characters(code_points)
     }
 }

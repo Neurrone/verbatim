@@ -127,6 +127,33 @@ pub fn range_text(units: &[u16]) -> (String, bool) {
     utf8(units, MAX_RANGE_BYTES)
 }
 
+/// A `ReadRange`'s answer from the range's whole text: the text cut as
+/// [`range_text`] cuts it, and how many code points the whole holds, as
+/// Python's `len` counts them, a lone surrogate one.
+#[derive(Debug)]
+pub struct RangeRead {
+    /// The text, cut.
+    pub text: String,
+    /// Whether it was cut.
+    pub truncated: bool,
+    /// The whole text's code points.
+    pub code_points: u32,
+}
+
+impl RangeRead {
+    /// The answer of the range whose whole text is `units`.
+    #[must_use]
+    pub fn of(units: &[u16]) -> Self {
+        let code_points = small(char::decode_utf16(units.iter().copied()).count());
+        let (text, truncated) = range_text(units);
+        Self {
+            text,
+            truncated,
+            code_points,
+        }
+    }
+}
+
 /// How many characters a text read before a point holds
 /// ([`Text::char_offset`]).
 #[must_use]
@@ -361,6 +388,14 @@ impl<P: Apis> Text<'_, P> {
         Ok(range_text(&units))
     }
 
+    /// A `ReadRange`'s answer: the range's text read whole, so that its
+    /// count of code points is complete, then cut ([`RangeRead`]). NVDA
+    /// reads it whole too (`UIATextInfo.text`).
+    pub fn range_read(&mut self, range: &P::Range) -> Call<RangeRead> {
+        let units = self.platform.text(range, TextLength::Whole)?;
+        Ok(RangeRead::of(&units))
+    }
+
     /// How many characters lie before a point.
     pub fn char_offset(&mut self, at: &P::Range) -> Result<u32, Miss> {
         let start = self.edge(Endpoint::Start)?;
@@ -406,7 +441,7 @@ mod tests {
     use verbatim_model::TextUnit;
     use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
 
-    use super::{Miss, Unit, range_text, range_unit, utf8};
+    use super::{Miss, RangeRead, Unit, range_text, range_unit, utf8};
 
     /// A lone surrogate, which UTF-16 text can hold and UTF-8 cannot, reads
     /// as the replacement character, as Python's decoding in NVDA's
@@ -431,6 +466,19 @@ mod tests {
         let units = vec![u16::from(b'a'); MAX_CHUNK_BYTES + 1];
         let unit = Unit::read((), (), &units, None);
         assert_eq!((unit.text.len(), unit.truncated), (MAX_CHUNK_BYTES, true));
+    }
+
+    /// A range read whole past `MAX_RANGE_BYTES` is cut, and its count of
+    /// code points is the whole text's, a surrogate pair one.
+    #[test]
+    fn a_cut_ranges_count_is_of_its_whole_text() {
+        let mut units = vec![u16::from(b'a'); 2 * MAX_RANGE_BYTES];
+        units.extend("\u{1F600}".encode_utf16());
+        let read = RangeRead::of(&units);
+        assert_eq!(
+            (read.text.len(), read.truncated, read.code_points),
+            (MAX_RANGE_BYTES, true, 2_097_153)
+        );
     }
 
     /// UI Automation has no sentence or document unit, so a read by either

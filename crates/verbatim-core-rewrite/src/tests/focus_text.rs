@@ -81,6 +81,7 @@ fn whole(text: &str) -> RangeText {
     RangeText {
         text: text.to_owned(),
         truncated: false,
+        code_points: u32::try_from(text.chars().count()).expect("a short text"),
         padded: None,
     }
 }
@@ -117,22 +118,19 @@ fn a_selection_says_selected_and_its_text_or_its_count() {
     assert_eq!(large, says("Preselected(Characters(512))"));
 }
 
-/// A selection longer than a range step answers is counted by the part
-/// read, logged with that count (`docs/parity/focus-announcement.md`, "A
-/// selection past a megabyte").
+/// A selection longer than a range step answers says the count of its
+/// whole text, which the step answers beside the part read, as NVDA, which
+/// reads it whole, says it (`speech/speech.py` 1328 to 1334).
 #[test]
-fn a_selection_cut_is_counted_by_its_part_read_logged() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(committing(&mut rig, document(), Vec::new()), reading());
-    rig.decided();
+fn a_selection_cut_says_the_count_of_its_whole_text() {
     let cut = RangeText {
         text: "a".repeat(600),
         truncated: true,
+        code_points: 2_000_000,
         padded: None,
     };
-    let did = rig.answer(APP, answered(text(true, cut, "alpha")));
-    assert_eq!(did, ["say c1 Document Preselected(Characters(600))"]);
-    assert_eq!(rig.decided(), ["focus selection cut 600"]);
+    let did = said(text(true, cut, "alpha"));
+    assert_eq!(did, ["say c1 Document Preselected(Characters(2000000))"]);
 }
 
 /// A text with no caret, whose selection array is empty, says its first

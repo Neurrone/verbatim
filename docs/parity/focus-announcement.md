@@ -22,14 +22,6 @@ Verbatim:
 
 **Pending**: built with no recorded decision.
 
-### A selection past a megabyte
-
-NVDA reads a focus's selected text whole (`speech/speech.py` 905 to 911) and, for 512 characters or more, says how many are selected (1328 to 1334): a selection of two million characters says "selected 2000000 characters".
-
-Verbatim reads the selection with the range step, whose text is cut at a megabyte (`MAX_RANGE_BYTES` in `crates/verbatim-model/src/text.rs`), and counts the part read: the same selection says "selected 1048576 characters", fewer for text of characters wider than a byte. Core logs each cut with the count said (`Decision::FocusSelectionCut`). A selection that large at a focus is rare.
-
-**Pending**: the count of a selection past a megabyte (Claude, 2026-12-19).
-
 ### Table cell coordinates
 
 NVDA reads the table of every cell, a selected one included, and leaves out a row or column the same as the last it spoke in that table; with the cell coordinates option off it still reads the row for its headers ([Speech](../nvda/speech.md), "Table cell coordinates").

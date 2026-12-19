@@ -20,7 +20,7 @@ use self::program_reads::ProgramReads;
 use self::text::UiaPlaces;
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub(crate) use self::walks::SubtreeWalk;
-pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
+pub use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead, text_range_unit};
 
 use std::sync::Arc;
 

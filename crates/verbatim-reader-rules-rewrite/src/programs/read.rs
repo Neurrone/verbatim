@@ -12,7 +12,7 @@ use verbatim_windows_calls::api::program::{
 
 use crate::execute::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 use crate::platform::{Apis, Platform};
-use crate::text::{Unit, char_count, range_text, reads_ahead};
+use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead};
 use verbatim_windows_calls::api::Missed;
 
 /// Why a step's registers are no read of it.
@@ -83,10 +83,7 @@ pub fn raw<A: Apis>(
     Ok(match read {
         StepRead::Caret(caret) => Raw::Caret(read_caret(caret)?),
         StepRead::ReadText(text) => Raw::ReadText(read_text(platform, text)?),
-        StepRead::ReadRange(text) => {
-            let (text, truncated) = range_text(&utf16(text)?);
-            Raw::ReadRange { text, truncated }
-        }
+        StepRead::ReadRange(text) => Raw::ReadRange(RangeRead::of(&utf16(text)?)),
         StepRead::Select => Raw::Select(began),
         StepRead::Visible(VisibleAnswer {
             start,

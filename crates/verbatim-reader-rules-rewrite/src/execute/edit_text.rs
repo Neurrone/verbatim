@@ -20,7 +20,7 @@ use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
 use crate::edit::EditText;
 use crate::platform::{Apis, Platform};
-use crate::text::{Unit, range_text, small};
+use crate::text::{RangeRead, Unit, small};
 use crate::values::Object;
 
 /// An edit control's places: UTF-16 offsets and `EM_GETSEL`'s pair.
@@ -103,8 +103,7 @@ impl<P: Apis> Segment<'_, P> {
             Op::ReadRange(step) => {
                 let ends = (&step.start, &step.end, step.through.as_ref());
                 let (from, to) = self.edit_range(text, ends)?;
-                let (text, truncated) = range_text(&text.range(from, to)?);
-                Raw::ReadRange { text, truncated }
+                Raw::ReadRange(RangeRead::of(&text.range(from, to)?))
             }
             Op::ComparePoints(step) => {
                 Raw::ComparePoints(self.edit_order(text, (&step.point, &step.than))?)

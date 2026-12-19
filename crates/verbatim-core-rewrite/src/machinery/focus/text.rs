@@ -18,13 +18,19 @@ use verbatim_protocol::peer::step::{Caret, ReadRange, ReadText};
 use super::record::FocusNode;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::reducer::Decision;
 
 /// What a focus's text says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FocusText {
-    /// The selected text: `makeTextInfo(POSITION_SELECTION)` not collapsed.
-    Selected(String),
+    /// The selected text: `makeTextInfo(POSITION_SELECTION)` not collapsed,
+    /// its text as the range step cut it, and how many code points the
+    /// whole selection holds, whose count is said from 512.
+    Selected {
+        /// The text, cut past [`verbatim_model::MAX_RANGE_BYTES`].
+        text: String,
+        /// The whole selection's code points.
+        code_points: u32,
+    },
     /// The line at the caret, or the first line when the text has no
     /// caret: `POSITION_SELECTION`, else `POSITION_FIRST`, expanded to its
     /// line.
@@ -81,14 +87,10 @@ impl Cx {
         let Ok(selected) = got.get(selected) else {
             return Ok(None);
         };
-        if selected.truncated {
-            // NVDA reads the selection whole; its count, said from 512
-            // characters, is of the part read (`docs/parity/focus-announcement.md`,
-            // "A selection past a megabyte").
-            let characters = selected.text.chars().count();
-            self.log(Decision::FocusSelectionCut { characters });
-        }
-        Ok(Some(FocusText::Selected(selected.text)))
+        Ok(Some(FocusText::Selected {
+            text: selected.text,
+            code_points: selected.code_points,
+        }))
     }
 
     /// The first line of the text of `focus`.

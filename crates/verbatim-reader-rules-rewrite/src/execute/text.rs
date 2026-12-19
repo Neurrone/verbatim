@@ -22,7 +22,7 @@ use crate::arena::{Held, Node};
 use crate::platform::Apis;
 use crate::platform::Platform;
 use crate::run::Found;
-use crate::text::{Text, Unit, small};
+use crate::text::{RangeRead, Text, Unit, small};
 use crate::values::Object;
 use verbatim_protocol::peer::Failure;
 
@@ -85,12 +85,7 @@ pub enum Raw<R> {
     /// A `ReadText`'s.
     ReadText(TextRead<R>),
     /// A `ReadRange`'s.
-    ReadRange {
-        /// The range's text.
-        text: String,
-        /// Whether it was cut.
-        truncated: bool,
-    },
+    ReadRange(RangeRead),
     /// A `Select`'s: when the selection was made.
     Select(Time),
     /// A `Visible`'s.
@@ -281,8 +276,7 @@ impl<P: Apis> Segment<'_, P> {
             Op::ReadRange(step) => {
                 let ends = (&step.start, &step.end, step.through.as_ref());
                 let range = self.range(platform, node, ends)?;
-                let (text, truncated) = text_of(platform, node)?.range(&range)?;
-                Raw::ReadRange { text, truncated }
+                Raw::ReadRange(text_of(platform, node)?.range_read(&range)?)
             }
             Op::Select(step) => {
                 let ends = (&step.start, &step.end, step.through.as_ref());
@@ -364,22 +358,29 @@ impl<P: Apis> Segment<'_, P> {
                     char_offset: read.char_offset,
                 })
             }
-            (Op::ReadRange(step), Raw::ReadRange { text, truncated }) => {
-                Done::ReadRange(if step.trim {
-                    let trimmed = TerminalText::unpadded(&text);
-                    RangeText {
-                        text: trimmed.text,
-                        truncated,
-                        padded: Some(trimmed.lengths),
-                    }
-                } else {
-                    RangeText {
-                        text,
-                        truncated,
-                        padded: None,
-                    }
-                })
-            }
+            (
+                Op::ReadRange(step),
+                Raw::ReadRange(RangeRead {
+                    text,
+                    truncated,
+                    code_points,
+                }),
+            ) => Done::ReadRange(if step.trim {
+                let trimmed = TerminalText::unpadded(&text);
+                RangeText {
+                    text: trimmed.text,
+                    truncated,
+                    code_points,
+                    padded: Some(trimmed.lengths),
+                }
+            } else {
+                RangeText {
+                    text,
+                    truncated,
+                    code_points,
+                    padded: None,
+                }
+            }),
             (Op::Select(_), Raw::Select(began)) => Done::Select(began),
             (Op::Visible(_), Raw::Visible(read)) => {
                 let shown = TerminalText::unpadded(&read.text);

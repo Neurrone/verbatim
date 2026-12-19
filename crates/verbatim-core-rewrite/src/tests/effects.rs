@@ -446,7 +446,6 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::NoDialogText(why) => format!("no dialog text {why:?}"),
         Decision::DialogTextCut(why) => format!("dialog text cut {why:?}"),
         Decision::DialogTextTooLong => "dialog text too long".to_owned(),
-        Decision::FocusSelectionCut { characters } => format!("focus selection cut {characters}"),
         Decision::NeverEndingAncestry {
             role, window_class, ..
         } => format!("never ending ancestry {role:?} {window_class:?}"),

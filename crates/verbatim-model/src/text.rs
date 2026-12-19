@@ -31,7 +31,8 @@ pub const MAX_CHUNK_BYTES: usize = 64 * 1024;
 pub const MAX_SELECTION_TEXT_BYTES: usize = 4 * 1024;
 
 /// The most UTF-8 bytes of text a [`crate::steps::RangeText`] carries, for a copy
-/// to the clipboard.
+/// to the clipboard; its [`code_points`](crate::steps::RangeText::code_points)
+/// count is always complete.
 pub const MAX_RANGE_BYTES: usize = 1024 * 1024;
 
 /// A read of several units stops adding units once the text it read

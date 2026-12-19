@@ -197,15 +197,10 @@ fn same(
                 &other.char_offset,
             )
         }
-        (
-            Raw::ReadRange { text, truncated },
-            Raw::ReadRange {
-                text: other_text,
-                truncated: other_truncated,
-            },
-        ) => {
-            same_values("the range's text", text, other_text)?;
-            same_values("whether it was cut", truncated, other_truncated)
+        (Raw::ReadRange(one), Raw::ReadRange(other)) => {
+            same_values("the range's text", &one.text, &other.text)?;
+            same_values("whether it was cut", &one.truncated, &other.truncated)?;
+            same_values("its code points", &one.code_points, &other.code_points)
         }
         (Raw::Visible(one), Raw::Visible(other)) => {
             same_ranges(platform, "the shown start", &one.start, &other.start)?;

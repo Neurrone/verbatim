@@ -122,13 +122,6 @@ pub enum Decision {
     /// One of a dialog's texts is longer than a step answers: its start is
     /// said (`docs/design/security-model.md`, U4).
     DialogTextTooLong,
-    /// The focus's selection is longer than a step answers: its count is
-    /// said of the part read, these many characters
-    /// (`docs/parity/focus-announcement.md`, "A selection past a megabyte").
-    FocusSelectionCut {
-        /// The characters read.
-        characters: usize,
-    },
     /// A focus's ancestry took the most ancestors it may, so the desktop is
     /// taken as the topmost, NVDA's "Never ending focus ancestry" (`api.py`
     /// 111 to 118): the outermost entry read.
@@ -178,7 +171,6 @@ impl Decision {
             | Self::NoDialogText(_)
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
-            | Self::FocusSelectionCut { .. }
             | Self::WatchEnded(_, WatchEnd::Refused | WatchEnd::Unanswered(_))
             | Self::Refused(Refusal::Unread(_) | Refusal::Due | Refusal::Hung)
             | Self::Dropped(Dropped::Unread | Dropped::ReaderBroke | Dropped::ReaderEnded)

@@ -305,6 +305,7 @@ fn a_dialogs_text_cut_by_its_read_is_said_and_logged() {
         Done::ReadRange(RangeText {
             text: "its start".to_owned(),
             truncated: true,
+            code_points: 2_000_000,
             padded: None,
         }),
     ]);
@@ -387,6 +388,7 @@ fn a_dialogs_texts_are_the_objects_own() {
         StepOutcome::Done(Done::ReadRange(RangeText {
             text: text.to_owned(),
             truncated: false,
+            code_points: u32::try_from(text.chars().count()).expect("a short text"),
             padded: None,
         }))
     };
