@@ -83,7 +83,7 @@ The emoji panel, clipboard history, the modern keyboard and the input method can
 ### Start and search
 
 - [ ] Start and search: the search field's text not spoken when Start closes, suggestion names and ancestry fixed (`nvda/source/appModules/searchui.py:1`, `nvda/source/appModules/searchui.py:21`, `nvda/source/appModules/searchui.py:54`, `nvda/source/appModules/searchui.py:55`, `nvda/source/appModules/searchui.py:68`).
-- [ ] Start and search: the results document's stray focus refused unless an ancestor is focused (`nvda/source/appModules/searchui.py:32`).
+- [ ] Start and search: the results document's stray focus refused: its `Chrome_RenderWidgetHostHWND` window is not read through UI Automation (`nvda/source/appModules/searchui.py:90`), and its IAccessible2 focus is refused unless an ancestor is focused (`nvda/source/appModules/searchui.py:32`). Until this built-in exists, typing in Start's search says "Search document" at the first letter and nothing for the letters after, where NVDA says each letter (2026-12-19).
 
 ### Other Windows inbox applications
 
