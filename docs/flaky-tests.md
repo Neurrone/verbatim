@@ -23,6 +23,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - How: Control+O said "Open dialog" where the snapshot has "Open dialog File name:".
 - Cause: Notepad cuts `AccessibleChildren` short while it lays the dialog out. In each failing run's recording the dialog's client answered `accChildCount` with 17 and `AccessibleChildren`, asked at once for 17, gave 8, so the "File name:" label was not among the children walked; in the runs that said the text, the same call gave all 17. The probe's recordings were scratch files and are not kept. NVDA makes the same two calls once (`_get_children`, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1417) and has the same exposure.
 - Fix: none; accepted as Notepad's, as NVDA's (Claude, 2026-12-19). A read cut short logs a handled line, "AccessibleChildren answered fewer children than accChildCount", with both counts, so a recurrence is matched to this entry from the log.
+- Why no wait: a capture on 2026-12-19 over 20 openings each of Notepad's Open and Save As dialogs, a message box and the Font dialog found no WinEvent or UI Automation event that reliably follows layout completion (`EVENT_SYSTEM_DIALOGSTART` came before completeness in 10 of 20 Open runs and after it in all 20 Save As runs; creates continued up to 344 ms after), and NVDA hooks none of `DIALOGSTART`, `REORDER` or `CREATE` (`nvda/source/IAccessibleHandler/internalWinEventHandler.py` 34 to 61), so the decision stands.
 
 ## A killed child's exit code missing from the agent's job
 
