@@ -170,7 +170,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Remote programs for batch steps | calls and time per read | measured: call counts and times pinned in `legacy:books/dev/src/reference/performance.md` and `legacy:books/dev/src/explanation/design/key-holding.md`, "Costs" |
 | Say-all's buffer of up to 10 units held back | none: NVDA's `MAX_BUFFERED_LINES` (`speech/sayAll.py` 238 and 355 to 370), parity, not speed | not needed |
 | The terminal's reading outside the queue | none: NVDA's monitor thread, whose place outside the queue is ruled (ADR 0003) | not needed |
-| Unassigned outposts | about 40 ms to start an outpost | measured (ADR 0001, "Spare outposts") |
+| Unassigned outposts | about 40 ms to start an outpost | measured ([Focus in Core](../../../books/dev/src/explanation/design/focus-in-core.md), "Spare outposts") |
 | Coalescing by the model's table, the window over `handled` | time and memory under a flood | parity with NVDA's limiter (ruled 2026-11-19) and a bound, not speed |
 | A bare `Ack` only once a reader's whole window is stepped | none: the simplest rule that leaves no reader waiting; an earlier ack waits for a measurement | not needed |
 | Held views riding on messages already sent | release messages | the release rule itself (ADR 0006); no separate speed claim |

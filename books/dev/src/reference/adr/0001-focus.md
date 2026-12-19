@@ -144,19 +144,11 @@ The outpost finds its own copy of a UI Automation focus by the path the listener
 
 One focus-following group per outpost, built once, added to the new focus's element and then removed from the previous one, never registered on a window's subtree, as NVDA follows the focus. Reason: moving a registration by removing everything and adding it again reached two UI Automation defects, a crash on a saved event and a text area that stopped receiving events.
 
-### Time limits
-
-UI Automation's connection and transaction timeouts are process-wide, so each process sets them once at its start: 2 seconds and 10 seconds, the transaction timeout below Core's due time for a request (`HANDLING_DEADLINE`) ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window"), so that a slow call fails and the worker carries on. A read that blocks is bounded by Core's due time for its request, and the listener keeps no watchdog thread of its own (2026-11-21).
-
-### Spare outposts
-
-Two outposts are kept started and waiting, and one is given to an application when an outpost would otherwise be started for it; a replacement starts the moment one is given or fails, and an outpost once given never returns. Reason: starting an outpost takes about 40 ms before it can take its first event, at the threshold of being noticed. Verbatim's readiness waits for the two spares, so every scenario's applications take a spare. Every outpost failure takes one path, whatever the cause; nothing is ever given up, and repeated failures are spaced by an exponential backoff up to 30 seconds, started again once an outpost has stayed up or its application comes to the foreground.
-
 ## Limits accepted
 
 The limits of the event queue, the frozen-window rule and the readers are in [ADR 0003](0003-readers-tell-core-asks.md), "Limits accepted".
 
-- A focus read whose application is slow but never reported hung loses its focus at Core's 13-second due time, where NVDA waits for every call.
+- A focus read whose application is slow but never reported hung loses its focus at Core's due time (`HANDLING_DEADLINE`), where NVDA waits for every call.
 - A focus UI Automation never delivers is lost, as in NVDA.
 - A focus whose element is gone and whose window cannot be read is lost, as in NVDA.
 - UI Automation's title-bar proxy answers a navigation that passes its 2-second connection timeout as no element and no error (observed under parallel test load, when reading the title-bar buttons' state waited on the Desktop Window Manager), so a walk over a window with a title bar can miss its title-bar buttons without any sign of it.

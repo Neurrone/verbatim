@@ -36,7 +36,7 @@ pub enum Peer {
     /// The outpost of one run of an application.
     Outpost(ProcessRun),
     /// An outpost kept ready with no program, to be given the next program
-    /// opened (ADR 0001, "Spare outposts").
+    /// opened, so its first focus does not wait for an outpost to start.
     UnassignedOutpost,
 }
 

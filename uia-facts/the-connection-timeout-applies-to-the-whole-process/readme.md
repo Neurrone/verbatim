@@ -42,7 +42,7 @@ These are in legacy:crates/mockapp/tests/uia_bugs/the_connection_timeout_applies
 
 ### Evidence
 
-[`uia-facts/the-connection-timeout-applies-to-the-whole-process/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/the-connection-timeout-applies-to-the-whole-process/readme.md): E1 and `h5`, their figures and the binary that reproduces `h5`; [ADR 0001: Focus](../../books/dev/src/reference/adr/0001-focus.md), "Time limits".
+[`uia-facts/the-connection-timeout-applies-to-the-whole-process/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/the-connection-timeout-applies-to-the-whole-process/readme.md): E1 and `h5`, their figures and the binary that reproduces `h5`; [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "Time limits".
 
 ## What Verbatim relies on
 

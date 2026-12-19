@@ -75,7 +75,7 @@ one reducer, whose calls are its effects
    that go stale across a wait"). Core's process also holds the keyboard
    hook thread, the GUI thread (D4) and the control plane (D8). Its shell
    launches, holds and ends every child, keeps two unassigned outposts
-   ready (ADR 0001, "Spare outposts"), and judges each child's liveness
+   ready ([Focus in Core](design/focus-in-core.md), "Spare outposts"), and judges each child's liveness
    and its replacement
    ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/lib.rs)).
    The speech reducer runs on its own thread in Core's process, with no shared

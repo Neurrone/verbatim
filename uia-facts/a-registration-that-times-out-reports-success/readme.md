@@ -46,7 +46,7 @@ No test reproduces the loss of events raised after the stall. Nothing marks the 
 
 ### Evidence
 
-[`uia-facts/a-registration-that-times-out-reports-success/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-registration-that-times-out-reports-success/readme.md): E-TT's registration and e57, their figures and outputs, and a run of the original e57 on 2026-11-05; [`uia-facts/a-timed-out-registration-silences-its-process-on-that-window/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-timed-out-registration-silences-its-process-on-that-window/readme.md): e58's; [ADR 0001: Focus](../../books/dev/src/reference/adr/0001-focus.md), "Time limits".
+[`uia-facts/a-registration-that-times-out-reports-success/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-registration-that-times-out-reports-success/readme.md): E-TT's registration and e57, their figures and outputs, and a run of the original e57 on 2026-11-05; [`uia-facts/a-timed-out-registration-silences-its-process-on-that-window/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-timed-out-registration-silences-its-process-on-that-window/readme.md): e58's; [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "Time limits".
 
 ## What Verbatim relies on
 

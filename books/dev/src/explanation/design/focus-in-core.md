@@ -50,6 +50,14 @@ The rules NVDA writes as class methods, a simple child's parent at child 0 with 
 
 An entered dialog says its text, NVDA's `Dialog._get_description`: its own description, else `getDialogText`, which Core runs over the nodes the reader's walk down answers (`features/announcement/dialog.rs`). The walk crosses into a child window by that window's API, as NVDA's children do, so a static text's next child is the control's window, as NVDA sees it. On Notepad's Open dialog that says "Open dialog File name:", as NVDA does; the walk took 382 ms and 1,949 calls for 46 nodes in one live run (2026-12-16, debug build), most of it in UI Automation's own walker.
 
+## Time limits
+
+UI Automation's connection and transaction timeouts are settings of the whole process, so each reader sets them once at its start: 2 seconds and 10 seconds. The transaction timeout is below Core's due time for a request (`HANDLING_DEADLINE`, [`limits.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/limits.rs)), so a slow call fails and the worker carries on. A read that blocks is bounded by Core's due time for its request ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window"), and the listener keeps no watchdog thread of its own.
+
+## Spare outposts
+
+Two outposts are kept started and waiting, and one is given to an application when an outpost would otherwise be started for it; a replacement starts the moment one is given or fails, and an outpost once given never returns. Starting an outpost takes about 40 ms before it can take its first event, at the threshold of being noticed, so a new application's first focus does not wait for it. Verbatim's readiness waits for the two spares, so every scenario's applications take a spare. Every outpost failure takes one path, whatever the cause; nothing is ever given up, and repeated failures are spaced by an exponential backoff up to 30 seconds, started again once an outpost has stayed up or its application comes to the foreground.
+
 ## Limits
 
 - The moment an event reaches Core is the listener's pipe's, not NVDA's message loop's.

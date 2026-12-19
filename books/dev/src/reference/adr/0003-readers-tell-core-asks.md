@@ -27,7 +27,7 @@ The cost shows in the fixes. Of 519 defect fixes in the month to 2026-11-10, 71 
 
 ### Readers tell, Core asks
 
-Every event a reader hears is told to Core in one shape, whatever its interface: what happened, the application and window, when, a reference to the object (a token for a UI Automation element the reader keeps, or an MSAA event's window, object and child ids), what arrived with the event, and the window facts the acceptance test reads. A reader drops an event only by NVDA's local checks that cannot hang, such as an invalid window or a hung one, and by the listener's drops on an event's own cached class and automation id, which make no call and give the outcome Core's rule would give, such as a terminal text area's notifications, and by the listener's drop of a window object's show unless its window is the window in front, which tells Core of a hidden dialog's show. Every call into an application is made for a request from Core; the request carries what it needs and gets one answer, with one of five outcomes: a result; refused, with a reason; the object is not there; not responding; or the reader ended or stopped. A reader keeps nothing for Core between requests but held objects, the requests waiting in an outpost's table and the check thread's record of the probes it began in the last half second, a cache of calls, and judges nothing about them; an outpost tells Core of every change of a terminal and keeps no flag of its own.
+Every event a reader hears is told to Core in one shape, whatever its interface: what happened, the application and window, when, a reference to the object (a token for a UI Automation element the reader keeps, or an MSAA event's window, object and child ids), what arrived with the event, and the window facts the acceptance test reads. A reader drops an event only by NVDA's local checks that cannot hang, such as an invalid window or a hung one, and by the listener's drops on an event's own cached class and automation id, which make no call and give the outcome Core's rule would give, such as a terminal text area's notifications, and by the listener's drop of a window object's show unless its window is the window in front, which tells Core of a hidden dialog's show. Every call into an application is made for a request from Core; the request carries what it needs and gets one answer, with one of five outcomes: a result; refused, with a reason; the object is not there; not responding; or the reader ended or stopped. A reader keeps nothing for Core between requests but held objects, the requests waiting in an outpost's table and the check thread's record of the probes it began in the last half second, a cache of calls, and judges nothing about them; an outpost tells Core of every change of a terminal and keeps no flag of its own. A UI Automation tell carries the values that arrived with it, which saves a request per change; no measurement of a missed budget stands behind it.
 
 Reason: Core sees every event in one order before anything is read, so no reader guesses at Core's state and no read has to be tied back to its cause; the five outcomes are the five ways Core behaves on an answer. A UI Automation event's checks are made at delivery because checks made inside the asked read run behind the previous read, so in a burst they miss focuses NVDA speaks. A terminal's change is told every time because a flag in the outpost beside Core's own fact disagreed with it in five sequences, each leaving a terminal silent, while Core keeps up with about 3,000 to 4,000 tells a second.
 
@@ -88,6 +88,9 @@ The reasons, with what Core does beyond taking the next: an answer other than a 
 - Enter in a text field other than a terminal is a caret key the hook holds, as NVDA's new-line script reads the caret before sending it, and says the new line's text before the caret when the caret moved; in a terminal it is typed text the hook passes. Reason: NVDA holds Enter in editable text, and a read after an unheld Enter comes after the move, so the new line could not be judged.
 - Selection keys are not held: Core speaks the difference the outpost reports between each caret answer's selection and the selection Core last spoke from. Reason: that is NVDA's rule for controls that detect selection changes.
 - A move by sentence is one request the outpost runs whole.
+- Typed characters that waited behind a stuck entry are echoed when Core stops waiting for it, late and together, as NVDA echoes its queued characters. Reason: no rule is needed.
+- The caret event a key raises costs one more caret read, for its selection comparison, as in NVDA. Reason: dropping it would miss a selection change something else made.
+- The classic edit control's value-change test is judged by Core when the answer arrives: the outpost returns the detailed comparison, and Core speaks it in general terms ("selection removed") when a value change of the control is waiting by then. Reason: Core judges and nothing is added. Limit: behind a flood of events the value change can arrive after the answer, and the detailed report is spoken.
 
 ### A frozen window
 
@@ -128,12 +131,15 @@ The listener's events and an outpost's UI Automation events come from two proces
 - An extension's reads travel through Core as ordinary requests from the shared list, outside the event queue; Core's own requests to an outpost are served first, and an extension has one read outstanding at a time.
 - A hook that holds the event queue gets a short bound counted from when Core sends the call; past it, Core goes on with the default, cancels the call and ignores a late answer. The bound's figure is set with the extensions phase's design.
 - A focus is committed before its hooks run, as NVDA; the application-switch hooks run before the commit.
+- A built-in module does not read across its application's boundary; an exception is decided with the extensions phase.
 
 Reason: an outpost waiting on a host would let one extension hold an application's reads, and Core already has the order the hooks are judged in.
 
 ### Progress bars
 
 A bar's change is a tell that joins the event queue and is judged at its turn by its tell's own relation to the foreground window, which the listener read with the foreground window live, and by the background setting. A classic bar is read by an ordinary `Read` its queued entry asks at its turn, as NVDA reads it inside the event's handler, under Core's ordinary due time and endings (no measurement showed a key waiting behind the read, so it is not sent outside the queue); a UI Automation bar's tell carries its percentage and place. Reason: the setting and the acceptance rule are Core's, so a reader that judged a bar needed copies of both and a deadline, limits and a backend judge of its own; NVDA asks Windows for the window in front as it handles the event, which the tell's own relation matches where Core's foreground record lags behind the listener's foreground hold.
+
+A bar that a built-in module's rule excludes, such as the Settings sound meters, costs one read the first time it is seen, and Core keeps the verdict until the bar's window is destroyed. Reason: otherwise the meter beeps many times a second.
 
 Limits: a bar read of an application that hangs during it holds that application's reading thread until the call returns, so its other listener reads, its focus among them, can wait up to the read's due time (`HANDLING_DEADLINE`); "not responding" plays if it is the application in use, and other applications are unaffected. A window switch in the few milliseconds between a tell's relation being read and its turn is judged by the relation read.
 
@@ -143,7 +149,7 @@ The listener's limiter makes no guess about the focus: it merges only waiting ev
 
 ### The secure desktop and the lock state
 
-- A switch to or from the secure desktop is handled at once, ahead of the event queue, as NVDA handles it before its queue. The tell carries whether the input desktop can be opened. On a switch away, Core cuts speech, commits the sleeping focus so every key passes to Windows, and asks the old application nothing. On a return, Core asks the application in front for its focus 200 ms later.
+- A switch to or from the secure desktop is handled at once, ahead of the event queue, as NVDA handles it before its queue. The tell carries whether the input desktop can be opened. On a switch away, Core cuts speech, commits the sleeping focus so every key passes to Windows, and asks the old application nothing. On a return, Core asks the application in front for its focus 200 ms later. Entries already in the event queue when the secure desktop comes up run as NVDA's do: a focus that was waiting is spoken after the switch. Reason: no added rule.
 - Core holds the session's lock state, from the shell's session notifications and a query at startup, an unknown answer counting as locked (security mitigation B3). No object is judged below the lock screen while Verbatim lacks UIAccess, as NVDA judges none without it; the test and the rules that drop below-lock objects come with UIAccess in the installation phase. Reason: the lock state is a fact every rule in Core reads, so Core holds it rather than calling Windows at each decision; a test run on every tell while locked would find nothing until Verbatim can read below the lock screen.
 
 ### Messages that remain
@@ -154,32 +160,6 @@ The listener's limiter makes no guess about the focus: it merges only waiting ev
 
 The decision removed the routed facts, the marker and its companions, the hand-over, the live re-read, the key's note, the terminal's hold, cancel, shape and colours messages, the bar watch, the not-responding message, the settings pushed to outposts, and the forwarding of WinEvents to outposts.
 
-## What this decision adds and removes
-
-The design principles ask a design to list the waiting states, messages, timers and lifecycles held in two places that it adds and removes.
-
-Added:
-
-- An event-queue entry: waiting or asked (Core).
-- A request in Core: waiting for its outpost, out, no longer awaited, or answered, with its due time and, while out, the half-second live check. It replaces the shell's request table and its wait for an outpost.
-- A caret key's wait in Core: its starting read, its passes, each one request to the outpost, and its sleeps between them, to its bound. Core alone holds it: it decides what the key says and makes each check through the outpost.
-- A reader's kept elements: told, in read, read, released. Held in two places, the element in the reader and its token in Core, because an element cannot cross a process; the reader keeps each until Core's held view leaves it out.
-- A terminal's "told, not yet read", in Core alone: the outpost tells every change.
-- The listener's check thread per application, with its record of the probes it began in the last half second, a cache of calls.
-- The recovery set in Core: the windows it stopped waiting on as hung, watched by the half-second live check until they answer again.
-- The committed focus and the readers' last focus, both in Core.
-- Timers: the due time and the half-second check per request, the 50, 200 and 250 ms delays moved into Core, a caret key's sleeps between passes and its bound in Core.
-
-Removed:
-
-- The marker and its wait; the hand-over's hold; the live re-read's states; the stale rule's ordering stamps; the left mark's two orders of changes; the readers' ancestry caches and Core's title check of them.
-- The key's note; the shell's copy of the unsent keys; the terminal's hold and its reading states.
-- The outpost's reducer states that go (its own intake queue, its held reports, narrowing); the stored hang record; the outpost's bar watch.
-- The listener's schedule states that go (the grace state and its timer, its queue place, when an application was left, its last top window, pending focus and last focus, the outpost-ended and life states, its ancestry cache); the readers' deadlines and moved-on rule.
-- Sixteen kinds of message.
-
-One addition exists to save calls: values carried in UI Automation tells (a request per change). It is the owner's decision with that reason; no measurement of a missed budget stands behind it.
-
 ## What Verbatim keeps beyond NVDA
 
 Every rule either restores NVDA's rule or is Verbatim-only. There are 29 Verbatim-only items, grouped by their reason:
@@ -188,21 +168,6 @@ Every rule either restores NVDA's rule or is Verbatim-only. There are 29 Verbati
 - Forced by Core never blocking (5): Core's stop, with its cancel abandoning a running call only when the foreground moved away; the re-ask for the focus when a hung window answers again; requests outside the event queue; ending entries at a foreground change, judged by window; from the installation phase, the below-the-lock-screen fact gathered at arrival, since Core makes no Windows call.
 - Existing behaviour kept (13): the listener's drops on an event's own cached class and automation id; the readers' last focus cleared when the foreground leaves for an unrelated window, which NVDA keeps; Verbatim's hidden frame; the speech cut at the press; multi-press counted at the press; the caret's effect test; the terminal model; a list item's split focus said once, by the identity check of [ADR 0004](0004-focus-validity.md); values carried in UI Automation tells; the Alt state read from the hook for the switcher rule; the not-responding sound; an unknown lock state counting as locked; a dialog's read postponed to its show, which the listener tells. Report focus reads the committed focus's node, as NVDA.
 - New with this decision (3): the listener's per-application records let go when idle; the ancestors Core already knows for a focus Core committed itself; a UI Automation event's delivery-time calls made on the listener's check thread rather than in its callback.
-
-## Decisions this record replaces
-
-The architecture's D2, D13 and D14 state this record's form. It replaces these parts of earlier records, because no reader acts on an event itself, no read starts before Core's request, and keys wait behind the front entry, so a wait Core ends frees the user:
-
-- "Bulk reads carry only cheap properties" keeps one exception: screen review may collect object positions in bulk.
-- [ADR 0001](0001-focus.md), "One teller for each kind of event": the marker is removed.
-- ADR 0001, "MSAA focuses stay with the outpost": the listener tells an MSAA focus and the outpost reads it at Core's request.
-- ADR 0001, "Reusing an earlier ancestry": the caches, the title check and the live re-read go; the ancestors Core already knows are the committed focus's ancestors.
-- ADR 0001, "One ordered focus queue" and "One input to Core, in arrival order": kept and widened to every event, key and command; the ordering stamps go.
-- ADR 0001, "The foreground and the window title": the foreground test is Core's, and the left mark is folded into the readers' last focus, cleared when the foreground leaves for an unrelated top-level window.
-- ADR 0001, "A focus read is complete or nothing": still complete or nothing, but the readers' deadlines and the moved-on rule go; Core gives a read up on a hung report, at its due time or when the foreground leaves its window, drops a late answer, and asks for the focus again when a hung window answers again.
-- ADR 0001, "Time limits" and "Window messages, shell items and test limits": the handling deadline becomes Core's due time, which the taskbar's reads take too.
-- ADR 0001, "The listener's checks": the checks that make calls are made by the listener's check thread at the event's delivery, before the tell, and judged in Core; acceptance moves to Core.
-- [ADR 0002](0002-no-screen-reader-per-outpost.md): "Core judges keys and focus" stays; a reader's own choice of what to read narrows to the local drops.
 
 ## Weighed and rejected
 
@@ -237,26 +202,12 @@ The architecture's D2, D13 and D14 state this record's form. It replaces these p
 - A round trip per caret check: each pass of a caret key's wait is a request to the outpost and a wake of Core besides NVDA's own call into the application, about 12 passes for a key that moves nothing in Notepad; and the read after every focus with text, caret move and say-all move that today's outpost skips is made. NVDA's loop polls the same way, in its own process.
 - A return to an application after another application's focus was committed walks its ancestry to the top live: 14.0 ms against 6.2 ms with today's cache. NVDA walks up to the ancestors of its own focus the same way.
 
-## Decided after the reviews
-
-The reviews left eight questions, each put to Dickson with a sequence and the speech under each option. His answers:
-
-- The classic edit control's value-change test is judged by Core when the answer arrives: the outpost returns the detailed comparison, and Core speaks it in general terms ("selection removed") when a value change of the control is waiting by then. Reason: Core judges and nothing is added. Limit: behind a flood of events the value change can arrive after the answer, and the detailed report is spoken.
-- Typed characters that waited behind a stuck entry are echoed when Core stops waiting for it, late and together, as NVDA echoes its queued characters. Reason: no rule is needed.
-- The caret event a key raises costs one more caret read, for its selection comparison, as in NVDA. Reason: dropping it would miss a selection change something else made.
-- NVDA's whole limiter is applied to the MSAA entries waiting in Core's event queue, beside the merge (see "Flood limiters and the merge").
-- A progress bar that a built-in module's rule excludes, such as the Settings sound meters, costs one read the first time it is seen, and Core keeps the verdict until the bar's window is destroyed. Reason: otherwise the meter beeps many times a second.
-- A built-in module does not read across its application's boundary; an exception is decided with the extensions phase.
-- Entries already in the event queue when the secure desktop comes up run as NVDA's do: a focus that was waiting is spoken after the switch. Reason: no added rule.
-
-Still to be verified, before the installation phase relies on it: whether UIAccess reaches elevated windows in a standard user's session. Microsoft's documents disagree; [the installation phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installed-copy.md), "UIAccess", says what to verify.
-
 ## Left to later phases
 
 - The extensions phase: the bound on a module's command, modules asking for extra events, and the extension surface's missing effects and reads.
 - The browse phase: the helper's loading and how long an application may wait on it, composed text, and the helper's tells.
 - The configurability phase: which settings a profile carries, the say-all trigger.
-- The installation phase: UIAccess, the secure instance and the lock-screen rules beyond what this design adds.
+- The installation phase: UIAccess, the secure instance and the lock-screen rules beyond what this design adds, after verifying whether UIAccess reaches elevated windows in a standard user's session, on which Microsoft's documents disagree.
 - The remote, office, maths and braille phases: Remote's capture mode, applications' own object models and window-message text, where the maths engine runs, braille.
 - The skeleton phase: the control protocol's next version.
 
