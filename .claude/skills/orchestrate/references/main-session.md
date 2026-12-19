@@ -22,7 +22,7 @@ A batch is the changes that land together, such as one extension's commands or a
 ## Local end-to-end runs
 
 - They are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions: one to three scenarios, three times each, before the push. Other changes rely on replays and GitHub's run, which runs the suite on every push, so a family or the suite is never run locally.
-- At most 20 runs of one scenario when judging a fix or measuring. The first run is timed and its waits explained before the rest start, because 20 runs of NVDA spent 80 of each 112 seconds idle (2026-12-17).
+- A fix or a change's direction is judged in at most 5 runs of a scenario. The full 20 are kept for a figure recorded against a budget or a decision of Dickson's, and are rare. The first run is timed and its waits explained before the rest start, because 20 runs of NVDA spent 80 of each 112 seconds idle (2026-12-17) and one measurement of a text box took 64 minutes at about 95 seconds a run (2026-12-19). A brief states the desktop time its runs will take.
 - Only this machine runs NVDA, so a batch's NVDA runs come first, one after another with no other screen reader running, and work that needs no desktop runs alongside.
 
 ## When a build stops
