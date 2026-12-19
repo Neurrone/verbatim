@@ -15,7 +15,6 @@ What earlier steps finished, with commit hashes, and what this subagent does. Ev
 - Make one file's changes in one edit, and change a type across many files by changing it and working through the compiler's errors in one pass.
 - Find a definition with the language-server tool or `cargo xtask map <crate>`. Keep output short: a command's result over 30,000 characters is not shown.
 - Make independent read-only calls together in one turn, because every turn re-reads the whole context.
-- Every failing run's first error line is read and explained before the next run starts; output is never sent to `/dev/null`, because a batch whose every run waited out a 30-second bound was rerun with its output discarded (2026-12-19).
 - Start a command that may take over a minute with `run_in_background` and end the turn; its notification wakes you. Never `sleep` to wait for a build, a test, a log, CI or another agent: for CI run `gh run watch <id> --exit-status` in the background. A session's 235 sleep polls each re-read a full context while the command they waited on would have woken them (2026-12-19).
 - Write a long script to a file rather than into a command, which the shell refuses past its length limit.
 - Run a quick Clippy of the crates touched before `cargo xtask check`.
