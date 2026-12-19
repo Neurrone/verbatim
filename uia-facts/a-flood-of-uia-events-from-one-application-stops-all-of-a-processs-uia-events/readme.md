@@ -4,6 +4,45 @@
 
 When one application raises UIA events at about 10,000 a second, name changes, or text changed events with event coalescing off, a client process registered for them delivers the first 83 to 110 and then no event to any of its handlers, the other applications' included, for at least 90 seconds, its work-item thread using one processor core throughout. Another process's handlers are not affected. Text changed events with coalescing on kept being delivered, 2,529 and 2,641 of 30,000. At 2,000 a second for 3 seconds every event is delivered, the flood's and another application's, the flood's last 2.3 to 2.9 s after it ends. Whether the worker's work grows with the square of its backlog is not known; that selective registration keeps a flood from the worker, while a flood of desktop-wide events such as notifications still fills it, is inferred (`books/dev/src/reference/uia-bugs.md`, the fault of that name; `books/dev/src/explanation/windows/uia.md`, "Events into the client", "Predicting outcomes" and "Not known").
 
+## The fault
+
+### Trigger
+
+One application raises UIA events at about 10,000 a second, name changes with event coalescing on or off, or text changed events with coalescing off, while a client process holds registrations for them. Tested with mockapp's `flood` command and a client that registers for the flooding application's name and text changes and another application's name changes, on one client object, with handlers that only copy and queue (`q2`, `q2long`).
+
+### Symptoms
+
+After the first 83 to 110 events, delivered within about the first 110 ms, the process's UIA work-item thread delivers no further event to any of its handlers, the other application's included, and uses one processor core continuously: 90 seconds after a 3-second flood it had delivered none of the 349 name changes the other application raised meanwhile, and its processor time had grown by about 2 seconds every 2 seconds throughout (`q2long`, coalescing on; with coalescing off the 9 probes made before the run was cut short were not delivered either).
+
+Below that rate the queue drains, at a cost to every other application's events in the process. At 1,000 name changes a second the other application's name changes in the same process were delayed 16 ms at the median (at most 43) with coalescing off and 41 ms (at most 100) with it on, against 1.8 and 3.8 ms for text changes at the same rate; at 2,000 to 5,000 a second, with coalescing on, every one of its events was delivered, and mockapp's flooding application's last event arrived 2.9 to 10.4 seconds after the flood ended (`q2`, `q2_thr`, the deliveries counted). At 2,000 a second the provider program's flood behaved the same; at 5,000 a second it stopped its client, which heard 272 to 279 of 15,000. At 100 a second nothing was delayed (1.2 to 1.4 ms).
+
+A thread dump about 2 seconds after the flood, one with coalescing on and one with it off, caught the work-item thread in `WorkItemQueue::GetDuplicatedEventWorkItemCount`, `SavedEvent::GetWorkItemInfo`, `ProtobufHelper::GetEventArgs`, decoding a saved event's arguments (`q2long`). That this count decodes every queued event at each dequeue, so that the work grows with the square of the backlog, is inferred from the function names and the processor time, not shown.
+
+### Not affected
+
+- Another process's handlers: with the other application's registration in a second client process, its name changes arrived in 1.4 to 1.8 ms at the median at every rate, while the flooded process stopped (`q2`, layout two).
+- Text changed events at about 10,000 a second with coalescing on did not stop the thread in the one run of each layout: 2,529 and 2,641 of 30,000 delivered (`q2`).
+
+### Workarounds that worked
+
+- Holding the flooding application's registrations in a process of their own, as above. Verbatim's choice: each application's event registrations are held by its own outpost (`books/dev/src/explanation/architecture.md`, D9), so a flood is inferred to stop only that application's outpost; the listener's desktop-wide registrations, focus, element selected, menu opened and notifications, are inferred to be exposed to a flood of those events from any application. Neither is measured.
+
+### Workarounds that didn't work
+
+- Event coalescing (`IUIAutomation6::CoalesceEvents`) on: name changes stopped the thread with it on as with it off (`q2`, `q2long`).
+
+### NVDA
+
+NVDA is one process holding UIA registrations for every application, so it is inferred to lose all its UIA events to such a flood; whether the reports below share this cause is not established, but they match its symptoms. [NVDA #11002](https://github.com/nvaccess/nvda/issues/11002) (2020): with UIA in the Windows console, printing in a loop made every UIA application inaccessible until NVDA was restarted; the reporter had also tried turning off coalescing and connection recovery. [NVDA #14888](https://github.com/nvaccess/nvda/pull/14888), merged on 2023-11-27, moved NVDA's UIA event handlers into C++, storing events for its main thread and merging duplicates, because a flood such as a console's text changes could make NVDA seem frozen or stop its UIA focus tracking. [NVDA #15850](https://github.com/nvaccess/nvda/issues/15850) (2023-11-28), "not fixed by #14888": large output in a console stopped all UIA in NVDA for one to five minutes. [NVDA #17602](https://github.com/nvaccess/nvda/issues/17602) (2025): busy web pages in Chrome, with NVDA's enhanced UIA event processing, broke focus tracking system-wide.
+
+### Reproduction test
+
+No test reproduces it: it takes 90 seconds. mockapp's `flood` command (cb90020e) raises the flood; `uia_flood_raises_each_name_change` in legacy:crates/mockapp/tests/events.rs tests only the command. The fact binary in [`uia-facts/a-flood-of-uia-events-from-one-application-stops-all-of-a-processs-uia-events/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-flood-of-uia-events-from-one-application-stops-all-of-a-processs-uia-events/readme.md) reproduces it.
+
+### Evidence
+
+[`uia-facts/a-flood-of-uia-events-from-one-application-stops-all-of-a-processs-uia-events/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-flood-of-uia-events-from-one-application-stops-all-of-a-processs-uia-events/readme.md): experiments `q2`, `q2_thr` and `q2long`, their outputs and logs, and the two thread dumps, with the binary that judges them.
+
 ## What Verbatim relies on
 
 D9 as amended on 2026-11-02 (`books/dev/src/explanation/architecture.md`) and each outpost holding its own application's registrations. If the flood stopped, D9's reason would be wrong; if a flood began stopping other processes, the per-application isolation would fail.

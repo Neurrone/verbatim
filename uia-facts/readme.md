@@ -4,6 +4,15 @@ Each folder here is one fact about UI Automation that Verbatim relies on, from `
 
 They are run by hand on Dickson's machine, before and after a Windows update, to learn whether a fact Verbatim relies on still holds. Each program takes over no desktop unless its folder says so, but it starts processes and holds them for seconds at a time. Some cases run their processes on a desktop of their own, as the original experiments ran, through a trampoline in support (`uia_facts_support::desktop`): nothing there reaches the user's screen or input.
 
+## Terms
+
+- A remote operation is a small program a UIA client sends into an application's process, where UIA runs it against the application's provider and returns the results in one round trip (`CoreAutomationRemoteOperation`, built in `verbatim-uia-rops`).
+- A provider is the code in an application that answers UIA for its windows. A window with no provider of its own is read through a proxy: UIA's client side builds an element for it in the calling process, from the window's MSAA object or from the window itself (the MSAA proxy, named "MSAA Proxy" in an element's provider description).
+- The listener is Verbatim's process that receives every application's focus events and judges and reads each focus; an outpost is the process that serves one application's events and reads; a spare outpost is one started in advance and given to a new application when one appears (`books/dev/src/explanation/architecture.md`, D9 and D13, and `books/dev/src/reference/glossary.md`).
+- A lookup by handle is a new connection to a window by its window handle: `ElementFromHandle` or `ElementFromHandleBuildCache`. The provider probe is `UiaHasServerSideProvider`, which asks whether a window has a provider of its own.
+- conhost is the console host, `conhost.exe`, which draws classic console windows (class `ConsoleWindowClass`) and provides their UIA. Windows Terminal is a different application and is named as such.
+- A focus WinEvent is the system's `EVENT_OBJECT_FOCUS` notification, which UIA's client side also listens to.
+
 ## Building and running
 
 `uia-facts/build.ps1` builds everything, locally and in `.github/workflows/uia-facts.yml`:
@@ -26,9 +35,9 @@ The workflow builds and lints on x64 and ARM64 and runs no fact program, because
 
 These rules hold for every program here, each with its reason:
 
-- The most minimal setup that reproduces the fact, in a tree the program controls (the provider program), because a real application brings behaviour of its own that the fact is not about. A real application is started only where the claim is about that application itself, such as the console host's windows; File Explorer is never started. An application's own behaviour, such as File Explorer's reused runtime id, Windows Terminal's second runtime identity, a Qt application's stale cached focus or Excel 2016's freeze, is not a UIA fact and has no folder or row here; its entry in `uia-bugs.md` stays.
+- The most minimal setup that reproduces the fact, in a tree the program controls (the provider program), because a real application brings behaviour of its own that the fact is not about. A real application is started only where the claim is about that application itself, such as the console host's windows; File Explorer is never started. An application's own behaviour, such as File Explorer's reused runtime id or Windows Terminal's second runtime identity, is not a UIA fact and has no program here: its record is its `experiments/` folder's readme where it has one, or else a folder here holding only its readme. A fault no program reproduces has such a folder too, listed as a record in the table.
 - A folder is named after its fact as a present-tense sentence in lower case, words joined by hyphens and apostrophes dropped, at most 80 characters long because Cargo's build path holds the name twice and the linker opens no path past 260, the heading in `uia-bugs.md` where there is one, so a citation can be read across; the name is also its package's and its program's. Every folder is listed in the facts table above, and a claim that links its source instead is listed under "Cited, not reproduced".
-- A README has these sections, in this order: Fact (one paragraph, the documents' statement); What Verbatim relies on (the code and decisions); Method (the setup, each case with its fixed target and API path, which cases run by default and which only when named, and what is not tried); Client settings, only where a setting changes an outcome; Recorded results; How to rerun (the commands and what the run needs, such as the unlocked desktop or cdb); Debugger guide, where there is one (cdb's path and symbols, the `--pause` step, the breakpoints and commands, the stacks to expect as a list of frames, and how to tell a run matches); Evidence kept.
+- A README has these sections, in this order: Fact (one paragraph, the documents' statement); The fault or The limitation, for an entry of `uia-bugs.md` (its trigger, symptoms, what is not affected, what worked and did not, NVDA's exposure, its reproduction test and evidence); What Verbatim relies on (the code and decisions); Method (the setup, each case with its fixed target and API path, which cases run by default and which only when named, and what is not tried); Client settings, only where a setting changes an outcome; Recorded results; How to rerun (the commands and what the run needs, such as the unlocked desktop or cdb); Debugger guide, where there is one (cdb's path and symbols, the `--pause` step, the breakpoints and commands, the stacks to expect as a list of frames, and how to tell a run matches); Evidence kept.
 - Recorded results is a table of one row per figure: the figure, its date, the machine (the Windows build with its revision, `UIAutomationCore.dll`'s file version, the processor, and each application's version), its source, and its threshold. The original experiment's row comes first; after it, a row for each uia-facts run that records something, with its date, the commit whose program ran, and its outcome.
 - The raw outputs a README's figures cite live in the folder's `recorded/`, named in Evidence kept; outputs nothing cites are deleted, and what was deleted is in git.
 - Where a mockapp test already checks a fact deterministically, the test stays in `cargo xtask ci` and the README says "Rerun: `cargo test -p mockapp --test <binary> -- --exact <name>`"; where the folder also has a program, the test checks the deterministic part and the program the rest (a timing, a pause, a rate or a real target), and the two never check the same quantity.
@@ -47,6 +56,8 @@ These rules hold for every program here, each with its reason:
 - A new figure is an open question's answer: the program prints it as new, the first run's answer goes into the README as the record, and later runs judge against it.
 
 ## The UI Automation the records were taken with
+
+Unless a record names another machine, its figures come from Dickson's x64 development machine, a QEMU virtual machine under Proxmox with 12 virtual processors and 16 GB of memory, running Windows 11 Pro 25H2, build 26200, whose display adapter has no 3D acceleration, so the Desktop Window Manager composes on the processor. Where a statement is an inference rather than a measurement, it says so.
 
 The current records were taken on 2026-11-05 and 2026-11-06 on Windows 11 25H2 (10.0.26200.9711), and every program was run again, every case named, on 2026-11-06 at 266fa88b on Windows 11 26H2 (10.0.26300.9711). The records hold on both; a row that names a build records a figure that differed between the runs. Both had this `UIAutomationCore.dll`:
 
@@ -115,6 +126,13 @@ Each program prints a header (the date, the Windows build with its revision, `UI
 | [inside-a-remote-operation-conhosts-window-has-no-handle-or-title](inside-a-remote-operation-conhosts-window-has-no-handle-or-title/readme.md) | `uia-bugs.md`, the fault of that name | Kept CI test and program |
 | [real-applications-serve-uia-calls-one-at-a-time](real-applications-serve-uia-calls-one-at-a-time/readme.md) | `uia.md`, "Where the provider call runs" and "Predicting outcomes": the measured applications | Program |
 | [a-provider-continues-when-a-client-is-killed-in-the-middle-of-its-call](a-provider-continues-when-a-client-is-killed-in-the-middle-of-its-call/readme.md) | `books/dev/src/explanation/architecture.md`, "Containment and ending": the killed client the clean shutdown rests on | Program |
+| [uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler](uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/readme.md) | `uia-bugs.md`, the fault of that name | Record only |
+| [desktop-wide-focus-handlers-in-a-second-process-deliver-late](desktop-wide-focus-handlers-in-a-second-process-deliver-late/readme.md) | `uia-bugs.md`, the fault of that name | Record only |
+| [a-new-processs-focus-events-reach-the-desktop-wide-handler-late-or-not-at-all](a-new-processs-focus-events-reach-the-desktop-wide-handler-late-or-not-at-all/readme.md) | `uia-bugs.md`, the fault of that name | Record only |
+| [a-remote-operations-keyboard-focus-read-can-differ-from-a-plain-read](a-remote-operations-keyboard-focus-read-can-differ-from-a-plain-read/readme.md) | `uia-bugs.md`, the fault of that name | Record only |
+| [ui-automations-copy-of-an-elements-runtime-id-lapses](ui-automations-copy-of-an-elements-runtime-id-lapses/readme.md) | `uia-bugs.md`, the fault of that name | Record only |
+| [a-qt-applications-cached-keyboard-focus-can-be-stale](a-qt-applications-cached-keyboard-focus-can-be-stale/readme.md) | `uia-bugs.md`, the fault of that name | Record only |
+| [excel-2016-freezes-when-asked-for-its-provider-in-response-to-its-own-events](excel-2016-freezes-when-asked-for-its-provider-in-response-to-its-own-events/readme.md) | `uia-bugs.md`, the fault of that name | Record only |
 
 ## Cited, not reproduced
 

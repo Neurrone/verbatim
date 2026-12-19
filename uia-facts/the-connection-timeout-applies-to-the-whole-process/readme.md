@@ -4,6 +4,46 @@
 
 Both UIA timeouts are settings of the client process, not of a client object: the value any client object in the process set last applies to every client object's calls, and a client object made later that sets nothing does not reset it (`books/dev/src/reference/uia-bugs.md`, the fault of that name). A read on a client object that set 500 ms waits the 1,000 ms another client object set after it, and the reverse waits 500 ms (10,013 and 508 ms in the original `h5` pair, which set 10,000 ms).
 
+## The fault
+
+### Trigger
+
+Any client object in a process sets `IUIAutomation2::ConnectionTimeout`.
+
+### Symptoms
+
+The value applies to every client object in the process, and the most recent setting by any of them wins. An explicit read on a client object that had set 500 ms waited 10,013 ms after another client object in the process set 10,000 ms; the reverse case waited 508 ms (`h5_*`). A client object created later that sets nothing does not reset it. The transaction timeout behaves the same: a client set both to 1,000 ms, and a client created earlier on another thread then read 1,000 and 1,000, where it had read 10,000 and 20,000 before (E1).
+
+So one client that sets a long timeout lengthens every other client's waits: a client creation that set 10 seconds explained a 10-second `GetFocusedElement` in File Explorer (E1).
+
+### Not affected
+
+Not measured across processes; each process has its own value (inferred from the per-process results above).
+
+### Workarounds that worked
+
+- Verbatim's choice: both timeouts are set once per process, to `UIA_CONNECTION_TIMEOUT` (2 seconds) and `UIA_TRANSACTION_TIMEOUT` (10 seconds), during UIA's first-time setup in `crates/verbatim-uia/src/client.rs`, and nothing else sets them. Tests that need a different value change it for the whole test process, which runs that test alone (mockapp's runner gives each test a process of its own, legacy:crates/mockapp/tests/common/harness.rs).
+
+### Workarounds that didn't work
+
+- A shorter timeout per client or per call: any other client's setting replaces it (E1).
+
+### NVDA
+
+NVDA leaves UIA's defaults, setting neither timeout in its source, so it does not meet this.
+
+### Reproduction test
+
+These are in legacy:crates/mockapp/tests/uia_bugs/the_connection_timeout_applies_to_the_whole_process.rs; each passed 20 of 20 runs:
+
+- `timeouts_set_through_one_client_are_read_by_another` reproduces E1: both timeouts set through one client are what a client made before, on another thread, reads.
+- No test reproduces `h5`'s waits, a call on one client waiting the connection timeout another client set last: Dickson decided (2026-10-19) not to keep tests for them in this milestone. The fact binary in [`uia-facts/the-connection-timeout-applies-to-the-whole-process/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/the-connection-timeout-applies-to-the-whole-process/readme.md) times them.
+- `the_first_client_in_a_process_has_verbatims_timeouts` and `making_a_client_keeps_the_timeouts_another_set` show that Verbatim's workaround holds. With the setup's setting removed, the first failed 20 of 20 runs, reading UIA's defaults of 2,000 and 20,000 ms; with client creation setting the timeouts as well, the second failed 20 of 20.
+
+### Evidence
+
+[`uia-facts/the-connection-timeout-applies-to-the-whole-process/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/the-connection-timeout-applies-to-the-whole-process/readme.md): E1 and `h5`, their figures and the binary that reproduces `h5`; [ADR 0001: Focus](../../books/dev/src/reference/adr/0001-focus.md), "Time limits".
+
 ## What Verbatim relies on
 
 `set_process_timeouts` inside `ensure_ready` (`crates/verbatim-uia/src/client/setup.rs`), which sets both timeouts once per process, and every deadline built from `CONNECTION_TIMEOUT` and `TRANSACTION_TIMEOUT` (`crates/verbatim-model/src/limits.rs`, which Core's waits and the outposts' tasks take, and legacy:old/verbatim-supervisor/src/retire.rs). If the timeouts became per client object, Verbatim's other client objects would run on UIA's defaults (a 20-second transaction timeout) and those deadlines would abandon calls still waiting.

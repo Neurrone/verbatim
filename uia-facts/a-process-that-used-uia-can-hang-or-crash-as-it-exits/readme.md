@@ -10,6 +10,49 @@ What is inferred, not captured: that nothing locks the map, from `StartConnectio
 
 The records show the fault only with three or more client threads each connecting to provider processes of its own: with connections from one thread, from two threads to two provider processes, or from six threads to one provider process, none of 230 children faulted; with three, four, six or twelve such threads, 1 to 5 percent of children faulted, even when each only read a window's name. Making the connections one at a time, behind a lock of the process's own, prevented it: none of 1,050 children faulted. A proper teardown before the exit (every handler removed, every UIA object released and COM left on every thread) does not prevent it, and neither does leaving the providers running through the exit (`books/dev/src/reference/uia-bugs.md`, the fault of that name).
 
+## The fault
+
+### Trigger
+
+A process that has connected to UIA providers as a client exits normally, running its DLLs' process-detach code.
+
+### Symptoms
+
+The process sometimes hangs at full processor use, or crashes with an access violation, after its work is done. It happened in about 1 to 3 percent of runs of the arbitration tests, and failed CI on GitHub's runner. A crash captured under cdb with full page heap ([its transcript](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-process-that-used-uia-can-hang-or-crash-as-it-exits/recorded/providers-alive-fault.txt)) is in `UIAutomationCore.dll`'s own detach code: destroying its global telemetry object (`TelemetryUtility::m_instance`), walking the linked list of the object's per-provider connection records, it faulted destroying the list's head as if it were a record, before anything was freed: the stack runs from the list's `_Freenode` into `AppContainerInfo::~AppContainerInfo` and a `std::basic_string` destructor; the faulting read is at `[rcx-8]`, `rcx` holding the page heap's `0xc0` fill; and the page heap places `rbx` inside the head node that `TelemetryUtility`'s constructor allocated, still allocated. The hang is inferred to be the same walk looping in freed memory; none was captured under cdb.
+
+Each new connection inserts a record into the object's map from a provider's process id to its record, on the thread that connects (`TelemetryUtility::StartConnection`), and UIA's I/O thread erases it when the provider's end of the pipe closes (`TelemetryUtility::CloseConnection`). In the captured child, three client threads were inside `StartConnection` at once; their three inserts left two records on the list, and the next insert, made alone, left the head's back link naming a node off the forward chain, which the destructor's walk then met. Inferred, not captured: that nothing locks the map (from `StartConnection`'s disassembly), that inserts made at once are what corrupt it, and, from the destructor's code, that it clears the next link of the node the head's back link names and frees forward until it meets a null, so that when that node is not on the chain the walk passes the head and goes on through freed memory. Erasing records as providers go is inferred to repair the links in some exits, from an earlier cdb run in which 6 of 150 children had an inconsistent list after the inserts and a consistent one at exit. The records show faults only with three or more client threads each connecting to provider processes of its own, and none in 230 children with two.
+
+### Not affected
+
+A process that never connected to a provider, whose list stays empty, and one that never makes two connections at once (inferred from the mechanism; the second measured below).
+
+### Workarounds that worked
+
+- Verbatim's choice: its processes end themselves with `TerminateProcess` once they have shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"), and the mockapp test runner after printing its results (legacy:crates/mockapp/tests/common/harness.rs).
+- Making connections one at a time: in uia-facts' `serial` case, each thread holding one lock of the process's while it connected and read, none of 1,050 children faulted, against 8 in 230 with connections made at once. Verbatim does not use it, since it would put one lock across every thread that connects.
+
+### Workarounds that didn't work
+
+- Releasing every UIA object first: in uia-facts' `clean` case, removing every handler, releasing every UIA object and calling `CoUninitialize` on every thread before an ordinary exit left 5 faults in 120 children in each order of ending the providers, against 8 in 230 with no teardown.
+- Waiting after every provider had gone: 12 seconds still left 2 hangs in 100 runs.
+- Leaving the providers running through the exit, so no record is erased first: uia-facts' `providers-alive` case left 36 faults in 900 children.
+- Fixing UIA's first-time setup race: the arbitration test binary hung in 1 run in 40 before and 1 in 100 after.
+- `CoUninitialize`, which does not end UIA's own CoreMessaging thread.
+
+In uia-facts' `candidates`, children connecting from one thread, from two threads to two provider processes, or from six threads to one provider process faulted in none of 230 each, while three, four, six or twelve threads, each connecting to provider processes of its own, faulted in 1 to 5 percent of children, even when each only read a window's name ([`uia-facts/a-process-that-used-uia-can-hang-or-crash-as-it-exits/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-process-that-used-uia-can-hang-or-crash-as-it-exits/readme.md)).
+
+### NVDA
+
+NVDA exits the same way after releasing its UIA client, so it is inferred to be exposed.
+
+### Reproduction test
+
+No test reproduces it reliably; at 1 to 3 percent of runs it is not a test.
+
+### Evidence
+
+Commits 1f69859e and fed532be (2026-10-03), which recorded the fault and made the mockapp test runner end its process without detach code; the debugger guide and records in [`uia-facts/a-process-that-used-uia-can-hang-or-crash-as-it-exits/`](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-process-that-used-uia-can-hang-or-crash-as-it-exits/readme.md) (2026-11-06), which found what corrupts the list.
+
 ## What Verbatim relies on
 
 Its processes end themselves with `TerminateProcess` once shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"), and the mockapp test runner (legacy:crates/mockapp/tests/common/harness.rs). A proper teardown does not prevent the fault. Making connections one at a time does, but would put one lock across every thread that connects, so ending without the detach code is what avoids it.
