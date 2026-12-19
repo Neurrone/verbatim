@@ -12,15 +12,18 @@ What earlier steps finished, with commit hashes, and what this subagent does. Ev
 
 - The worktree to work in, checked first with `git rev-parse --show-toplevel`.
 - Do the work yourself and start no agents.
-- Read a file whole once, make one file's changes in one edit, and change a type across many files by changing it and working through the compiler's errors in one pass.
+- Make one file's changes in one edit, and change a type across many files by changing it and working through the compiler's errors in one pass.
 - Find a definition with the language-server tool or `cargo xtask map <crate>`. Keep output short: a command's result over 30,000 characters is not shown.
 - Make independent read-only calls together in one turn, because every turn re-reads the whole context.
+- Start a command that may take over a minute with `run_in_background` and end the turn; its notification wakes you. Never `sleep` to wait for a build, a test, a log, CI or another agent: for CI run `gh run watch <id> --exit-status` in the background. A session's 235 sleep polls each re-read a full context while the command they waited on would have woken them (2026-12-19).
 - Write a long script to a file rather than into a command, which the shell refuses past its length limit.
 - Run a quick Clippy of the crates touched before `cargo xtask check`.
 
 ## What to read
 
-The exact documents and named sections: a parity entry by its name, a heading, a numbered section. Never "read the roadmap", because an open-ended list fills the context. Parity entries and NVDA or design sections are read with `python -I tools/entry.py <file> "<name>"`.
+The exact documents and named sections: a parity entry by its name, a heading, a numbered section. Never "read the roadmap", because an open-ended list fills the context. Parity entries and NVDA or design sections are read with `python -I tools/entry.py <file> "<name>"`. The brief quotes the part of a long design the step builds instead of pointing at the whole document, and names the source files to read first, so the agent reads them as parallel calls in its first turn.
+
+A build step reaches at most about four crates or 40 files; a wider change is split into steps. A builder whose context nears 220,000 tokens commits what builds, writes what remains in its report, and stops, because the ten largest contexts of a session read 38 to 98 files across 5 to 12 crates and a quarter of all context cost came above 150,000 (2026-12-19).
 
 ## Steps 1 to 4
 
