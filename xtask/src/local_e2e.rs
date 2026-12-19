@@ -166,12 +166,10 @@ fn outcome(passed: bool, result: Option<&RunResult>, log: &Path) -> String {
         }
         (_, Some(RunResult::Fail { first_error })) => format!("fail: {first_error}"),
         (true, None) => "pass, with no summary".to_owned(),
-        (false, _) => {
-            match fs::read_to_string(log) {
-                Ok(text) => format!("fail: {}", first_panic_line(&text)),
-                Err(error) => format!("fail: its log could not be read: {error}"),
-            }
-        }
+        (false, _) => match fs::read_to_string(log) {
+            Ok(text) => format!("fail: {}", first_panic_line(&text)),
+            Err(error) => format!("fail: its log could not be read: {error}"),
+        },
     }
 }
 
