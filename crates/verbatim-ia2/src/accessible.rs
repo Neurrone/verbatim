@@ -295,7 +295,7 @@ pub use verbatim_windows_calls::api::msaa::TextField;
 
 /// The rewrite's reads of an object, each its one call's answer with its
 /// error, so the Windows `Platform` tells a gone object from a failed read
-/// (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
+///.
 impl Accessible {
     /// The object a `WinEvent` names (`AccessibleObjectFromEvent`), at the
     /// child id it answers. Cross-process.

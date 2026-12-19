@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use verbatim_agent::protocol::SwitcherItem;
 
-use super::Scenario;
+use super::ScenarioRun;
 
-impl Scenario {
+impl ScenarioRun {
     /// Has the agent focus the foreground window's element whose UI
     /// Automation identifier is `automation_id`, injecting no input, once
     /// every utterance heard so far has been asserted; returns how many

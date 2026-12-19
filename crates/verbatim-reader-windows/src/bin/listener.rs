@@ -1,6 +1,6 @@
 //! `verbatim-listener-rewrite.exe`: the rewrite's focus listener, its root
 //! (`verbatim_listener_logic_rewrite::Listener`) served by the reader shell
-//! over Core's pipes (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
+//! over Core's pipes.
 //!
 //! Started with `--pipe-in <handle> --pipe-out <handle>
 //! [--ignore-pids <pid,pid>]`

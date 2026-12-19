@@ -1,6 +1,13 @@
 //! `verbatim-event-record`: records what an application raises, through
 //! MSAA and UI Automation, as JSON Lines, and prints a recording as
-//! sentences (`books/dev/src/reference/crates/verbatim-event-record.md`).
+//! sentences.
+//!
+//! Tier: tool, Windows-only. It runs beside Verbatim's own processes and changes nothing in them. Start reading at `hooks.rs` (MSAA, one `WINEVENTPROC` thread) and the UI Automation registrations.
+//!
+//! - Each callback stamps its line and sends it under one lock, so the file's order is the time order; one thread serializes and writes, so a slow disk delays no handler and nothing is dropped.
+//! - The writer pairs each process's MSAA and UI Automation focus events in one `Waiting` value per process, a queue of one side only, so that both sides waiting cannot be written.
+//! - Exit never waits on a hung application: main ends the Steps thread, joins the writer, then calls `end_without_detach`, removing no UI Automation handler and joining no other thread. The console control handler is installed before UI Automation is first used, so Ctrl+C never reaches the detach fault.
+//! - While recording, a second process holds a desktop-wide UI Automation focus handler, so Verbatim's own focus can arrive late and speech during a recording can be wrong.
 
 // This crate is deleted in the rewrite's deletion order
 // (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its

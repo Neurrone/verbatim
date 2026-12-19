@@ -3,8 +3,7 @@
 //! run's exit, its
 //! clean end at the end of Core's pipe, and its end at a frame it cannot
 //! decode, each told by its exit code
-//! (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The shell
-//! and the executables").
+//!.
 
 // Test code may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

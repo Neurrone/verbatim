@@ -111,7 +111,7 @@ pub struct ScenarioSummary {
     /// maximum.
     pub latency_out_of_order: Option<usize>,
     /// The outposts that crashed during the run, whether or not its steps
-    /// passed ([`crate::scenario::Scenario::outpost_crashes`]), or `None`
+    /// passed ([`crate::scenario::ScenarioRun::outpost_crashes`]), or `None`
     /// when they could not be read. [`ScenarioSummary::new`] leaves it
     /// `None`; the run sets it once Verbatim has exited.
     pub outpost_crashes: Option<Vec<OutpostCrash>>,

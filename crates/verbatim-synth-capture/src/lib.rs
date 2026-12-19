@@ -14,6 +14,8 @@
 //! test: construct the driver with [`CaptureSynth::new`] and read the log back
 //! through [`CaptureSynth::log`], or supply your own handle with
 //! [`CaptureSynth::with_log`].
+//!
+//! Tier: Windows-specific by the tier list, though it touches no Windows API. The driver runs on the speech manager's synth thread. Its `places_marks` is `false`; its tone is 100 samples at 22050 Hz, about -30 dBFS. `verbatim-speech`'s unit tests use it, and `verbatim-core-shell` registers it under `VERBATIM_TEST_AUDIO=null`; the end-to-end suite speaks through eSpeak NG.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

@@ -2,7 +2,7 @@
 //! pipe and for a signal from another thread together waits on, as the
 //! synth thread waits for its host's next frame and for its utterance's
 //! cancel, and a synthesizer host for its write to Core and for Core's
-//! next command (`books/dev/src/reference/crates/verbatim-synth-host.md`).
+//! next command.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

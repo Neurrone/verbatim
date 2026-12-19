@@ -1,5 +1,4 @@
-//! The log lines a test's code writes
-//! (`books/dev/src/reference/crates/verbatim-test-log.md`).
+//! The log lines a test's code writes.
 //!
 //! While one subscriber alone lives, `tracing` asks a call's first caller's
 //! own subscriber whether the call is wanted, and keeps the answer for every
@@ -13,6 +12,8 @@
 //! thread's first use of the same call at the moment of the process's first
 //! [`logged`]. Nothing here can wait for that thread: `tracing` lists a call
 //! only once its answer is stored.
+//!
+//! Tier: tool; a dev-dependency only. `logged(work)` answers what the closure returned and each `Line` it logged on that thread. A test takes its lines here, never with a subscriber of its own. `verbatim-process` tests the form of a line through the product's own subscriber instead.
 
 // A test-only crate, which may panic as test code does
 // (`docs/design/lints-and-unsafe.md`, section 1).

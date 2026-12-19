@@ -1,4 +1,4 @@
-//! Scenario files run (`docs/design/rewrite/scenarios.md`): their fixtures,
+//! ScenarioRun files run (`docs/design/rewrite/scenarios.md`): their fixtures,
 //! their steps and the application's evidence, the same whichever reader
 //! runs, and Verbatim's live run ([`Live`]), each step of which is held to
 //! the snapshot. NVDA's recording runs are in [`crate::nvda_run`].
@@ -17,7 +17,8 @@ use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
 
 use crate::artifacts;
 use crate::scenario::{
-    Document, Opened, Scenario, TextBox, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
+    Document, Opened, ScenarioRun, TextBox, WINDOW_TIMEOUT, harness_marker, run_token,
+    workspace_root,
 };
 use crate::scenarios::{terminal, text_box};
 
@@ -128,8 +129,8 @@ fn first_line(text: &str) -> &str {
 /// a text, and nothing more since.
 pub(crate) fn open(
     found: &Found,
-    scenario: &mut Scenario,
-    hear: &mut dyn FnMut(&mut Scenario, &Fixture, &str) -> io::Result<()>,
+    scenario: &mut ScenarioRun,
+    hear: &mut dyn FnMut(&mut ScenarioRun, &Fixture, &str) -> io::Result<()>,
 ) -> io::Result<Windows> {
     let mut windows = Windows::default();
     for fixture in &found.scenario.fixtures {
@@ -146,8 +147,8 @@ fn open_one(
     found: &Found,
     fixture: &Fixture,
     name: &str,
-    scenario: &mut Scenario,
-    hear: &mut dyn FnMut(&mut Scenario, &str) -> io::Result<()>,
+    scenario: &mut ScenarioRun,
+    hear: &mut dyn FnMut(&mut ScenarioRun, &str) -> io::Result<()>,
 ) -> io::Result<()> {
     match fixture {
         Fixture::Notepad(text) => {
@@ -228,7 +229,7 @@ impl Windows {
     /// Adds the window in front, which `fixture` opened titled with `title`.
     fn add(
         &mut self,
-        scenario: &mut Scenario,
+        scenario: &mut ScenarioRun,
         fixture: &'static str,
         title: String,
     ) -> io::Result<()> {
@@ -253,8 +254,8 @@ impl Windows {
     pub(crate) fn step(
         &self,
         step: &Step,
-        scenario: &mut Scenario,
-        speaking: &mut dyn FnMut(&mut Scenario) -> io::Result<()>,
+        scenario: &mut ScenarioRun,
+        speaking: &mut dyn FnMut(&mut ScenarioRun) -> io::Result<()>,
     ) -> io::Result<()> {
         self.act(&step.action, scenario)?;
         for action in &step.then {
@@ -266,10 +267,10 @@ impl Windows {
 
     /// Does `action`. This alone sends a scenario's input, and only while one
     /// of these windows, or a dialog of one, is in front ([`Self::may_send`]).
-    fn act(&self, action: &Action, scenario: &mut Scenario) -> io::Result<()> {
+    fn act(&self, action: &Action, scenario: &mut ScenarioRun) -> io::Result<()> {
         match action {
             // The run's start, just before the body
-            // (`Scenario::starts_and_quits_in_its_place`), started the
+            // (`ScenarioRun::starts_and_quits_in_its_place`), started the
             // reader, with nothing between: its speech is this step's.
             Action::StartReader => Ok(()),
             Action::QuitReader => scenario.send_quit(),
@@ -309,7 +310,7 @@ impl Windows {
     /// reader's hook takes it so that no application receives it, and
     /// other input once a window of the reader's own process is in front,
     /// waited for up to the window bound.
-    fn may_send(&self, gesture: bool, scenario: &mut Scenario) -> io::Result<()> {
+    fn may_send(&self, gesture: bool, scenario: &mut ScenarioRun) -> io::Result<()> {
         match (self.0.is_empty(), gesture) {
             (false, _) => self.in_front(scenario).map(drop),
             (true, true) => Ok(()),
@@ -319,7 +320,7 @@ impl Windows {
 
     /// The window in front, which must be one of these or own the one that
     /// is.
-    fn in_front(&self, scenario: &mut Scenario) -> io::Result<&Window> {
+    fn in_front(&self, scenario: &mut ScenarioRun) -> io::Result<&Window> {
         let front = scenario.agent().foreground_info()?.foreground;
         let owner = front.as_ref().map(|front| front.root_owner);
         let mut windows = self.0.iter();
@@ -335,7 +336,7 @@ impl Windows {
 
 /// Waits for `until` in the application. A wait that ends unmet names
 /// the element it read.
-fn held(until: &Evidence, scenario: &mut Scenario) -> io::Result<()> {
+fn held(until: &Evidence, scenario: &mut ScenarioRun) -> io::Result<()> {
     let (held, got, element) = match until {
         Evidence::Caret(offset) => {
             let (got, element) = scenario.agent().caret_offset(*offset, WINDOW_TIMEOUT)?;
@@ -374,7 +375,7 @@ pub struct Live {
 }
 
 impl Live {
-    pub(crate) fn set_up(found: &'static Found, scenario: &mut Scenario) -> io::Result<Self> {
+    pub(crate) fn set_up(found: &'static Found, scenario: &mut ScenarioRun) -> io::Result<Self> {
         let path = found.folder().join(files::SNAPSHOT);
         let snapshot = if path.exists() {
             let parsed = speech::parse_snapshot(&fs::read_to_string(&path)?);
@@ -433,11 +434,11 @@ impl Live {
     ///
     /// Panics at a step that fails, and at the end when a scenario that is
     /// not local-only has no snapshot.
-    pub(crate) fn walk(&mut self, scenario: &mut Scenario) -> Walked {
+    pub(crate) fn walk(&mut self, scenario: &mut ScenarioRun) -> Walked {
         for step in &self.found.scenario.steps {
             let heading = step.heading();
             let mut heard = Vec::new();
-            let speaking = &mut |scenario: &mut Scenario| {
+            let speaking = &mut |scenario: &mut ScenarioRun| {
                 heard.extend(scenario.speech().take_collected());
                 heard.push({
                     let speech = scenario.speech();
@@ -498,7 +499,7 @@ impl Live {
         (heading, starts): (&str, bool),
         mut heard: Vec<Heard>,
         end: StepEnd,
-        scenario: &mut Scenario,
+        scenario: &mut ScenarioRun,
     ) -> Result<(), String> {
         if end == StepEnd::End {
             heard.extend(scenario.take_to_the_end()?);
@@ -553,7 +554,7 @@ impl Live {
         (heading, starts): (&str, bool),
         heard: &[Heard],
         wait: Duration,
-        scenario: &mut Scenario,
+        scenario: &mut ScenarioRun,
     ) -> Result<(), String> {
         let expected = self.expected(heading)?;
         let mut lines = Vec::new();

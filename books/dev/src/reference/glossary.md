@@ -60,7 +60,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Capture synth** — the test synthesizer that records the flattened
   speech it was asked to speak instead of producing audio; what speech
   pipeline unit tests assert on (E2E runs speak through eSpeak NG).
-  [verbatim-synth-capture](crates/verbatim-synth-capture.md).
+  [verbatim-synth-capture](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-synth-capture/src/lib.rs).
 - **Attention** — the reducer's record of the application and
   top-level window of the most recent foreground change, standing in
   for the system's foreground window; events other than focus changes

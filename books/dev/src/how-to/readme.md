@@ -54,7 +54,7 @@ downstream.
   can and cannot show.
 - [Recording what NVDA says](nvda.md): the transcript add-on,
   and `cargo xtask nvda capture`.
-- [The simulated terminal's conformance](../reference/crates/verbatim-term-sim.md),
+- [The simulated terminal's conformance](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-term-sim/src/lib.rs),
   "Conformance": `cargo xtask regenerate-terminal-conformance-expectations`,
   run on demand on a desktop to record what the real console host and
   Windows Terminal answer, which the simulated terminal is tested against.

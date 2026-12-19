@@ -67,7 +67,7 @@ pub struct HostDescription {
 /// utterance names it, so Core can tell a cancelled utterance's last
 /// frames, still on their way when the next utterance is asked for, from
 /// the next utterance's, and drop them unread
-/// (`books/dev/src/reference/crates/verbatim-synth-host.md`).
+///.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromHost {
     /// The synthesizer started; the first message a host sends.

@@ -30,7 +30,7 @@ use super::names::is_harness_window;
 use super::settings::{run_settings, write_remote_settings, write_settings};
 use super::{
     CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
-    READY_TIMEOUT, RECORDED_READY_TIMEOUT, REMOTE_ENV, Reader, STDERR_FILE_NAME, Scenario,
+    READY_TIMEOUT, RECORDED_READY_TIMEOUT, REMOTE_ENV, Reader, STDERR_FILE_NAME, ScenarioRun,
     VerbatimRun, VerbatimState, harness_marker, is_audible, is_remote,
 };
 use crate::agent_client::AgentClient;
@@ -70,7 +70,7 @@ fn launch_filter(given: Result<String, VarError>, unset: Selection) -> io::Resul
     Ok(selection.filter_with_judged())
 }
 
-/// How [`Scenario::launch`] launches a program and brings its window
+/// How [`ScenarioRun::launch`] launches a program and brings its window
 /// forward. [`Launch::titled`] gives the defaults; a caller changes a field
 /// with struct update syntax.
 #[derive(Clone, Copy, Debug)]
@@ -121,13 +121,13 @@ impl<'a> Launch<'a> {
     }
 }
 
-/// How [`Scenario::launch`] starts a program.
+/// How [`ScenarioRun::launch`] starts a program.
 #[derive(Clone, Copy, Debug)]
 pub enum Start<'a> {
     /// Its first window minimized and inactive.
     Minimized,
     /// As [`Start::Minimized`], its standard input a pipe
-    /// [`Scenario::write_stdin`] writes to and its standard output and error
+    /// [`ScenarioRun::write_stdin`] writes to and its standard output and error
     /// captured into `output_to` on the agent's machine, for a program
     /// driven by its input.
     WithStdin {
@@ -143,7 +143,7 @@ pub enum Start<'a> {
 type OtherReader = (SpeechCollector, Timeline);
 
 /// What a start made once the windows it starts with were recorded, for
-/// [`Scenario::start`] to make the scenario of.
+/// [`ScenarioRun::start`] to make the scenario of.
 struct Started {
     reader: Reader,
     ignored: Vec<u32>,
@@ -154,7 +154,7 @@ struct Started {
     dumps_before: Option<Vec<String>>,
 }
 
-impl Scenario {
+impl ScenarioRun {
     /// Launches a fresh Verbatim with `configure` applied to the fixed
     /// settings, from the desktop every scenario starts from, with what
     /// `before` opens ([`Opened`]) when there is one, logging `lines`, or
@@ -193,13 +193,13 @@ impl Scenario {
         Self::start(configure, before, &REWRITE, lines, None)
     }
 
-    /// [`Scenario::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
+    /// [`ScenarioRun::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
     /// which starts its NVDA once the desktop is in its starting state and
     /// takes its speech itself.
     ///
     /// # Errors
     ///
-    /// As [`Scenario::launch_with`], before Verbatim's launch.
+    /// As [`ScenarioRun::launch_with`], before Verbatim's launch.
     pub(crate) fn recording_with(before: Option<Opened>) -> io::Result<Self> {
         Self::start(None, before, &REWRITE, None, Some(connect_nothing))
     }
@@ -209,7 +209,7 @@ impl Scenario {
         &mut self.agent
     }
 
-    /// [`Scenario::launch_with`], or a run against another reader when
+    /// [`ScenarioRun::launch_with`], or a run against another reader when
     /// `other` connects to its speech.
     #[expect(
         clippy::too_many_lines,
@@ -241,7 +241,7 @@ impl Scenario {
             println!("ended {ended} process(es) an earlier run left running");
         }
         // Windows Terminal windows are watched from here on: one opened
-        // before the run is not the run's (`Scenario::foreign_terminal_windows`).
+        // before the run is not the run's (`ScenarioRun::foreign_terminal_windows`).
         let _ = agent.take_foreign_terminal_windows()?;
 
         let verbatim_exe = verbatim_exe_path().with_file_name(images.launched);

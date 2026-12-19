@@ -1,5 +1,5 @@
 //! UI Automation's calls by its own ids, as the rewrite's Windows
-//! `Platform` makes them (`books/dev/src/reference/crates/verbatim-reader-windows.md`):
+//! `Platform` makes them:
 //! the live read of one property by its id, the conditions and the tree
 //! walker of one. Its cached reads, and the request that fills them, are
 //! the shape module's (`crate::IdRequest`). They apply no rule of the

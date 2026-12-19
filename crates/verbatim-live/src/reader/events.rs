@@ -3,8 +3,7 @@
 //! hooks of its hook thread, each building what it heard with the shared
 //! builder and routing (`verbatim_reader_rules_rewrite::registration`,
 //! `verbatim_reader_rules_rewrite::event`) and handing it to the root's
-//! inbox (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
-//! "Callbacks and hooks").
+//! inbox.
 //!
 //! A callback decides nothing: it stamps what Windows says now and sends
 //! it. Each UI Automation handler runs on a thread of the apartment over

@@ -1,10 +1,10 @@
-//! [`Scenario`]: the lifecycle owner for one live, agent-driven Verbatim run.
+//! [`ScenarioRun`]: the lifecycle owner for one live, agent-driven Verbatim run.
 //!
 //! A scenario launches Verbatim (and, on request, target applications)
 //! through the M2 agent, drives it, and cleans up what it opened. Every
 //! scenario starts from the same desktop: every window minimized, as the
 //! taskbar's Show Desktop leaves it, whether or not the run is recorded.
-//! Cleanup ([`Scenario::clean_up`]) closes the windows the scenario opened
+//! Cleanup ([`ScenarioRun::clean_up`]) closes the windows the scenario opened
 //! by the processes that own them when the scenario started that program,
 //! and otherwise by the window's handle (a Windows 11 Notepad document by
 //! closing its tab, never its window, since Notepad keeps the tabs of a
@@ -20,7 +20,7 @@
 //!
 //! Configuration is always fixed and isolated, never the developer's own
 //! live state. In runner-direct mode (the default; see [`REMOTE_ENV`]),
-//! [`Scenario::launch`] copies Verbatim's executables into
+//! [`ScenarioRun::launch`] copies Verbatim's executables into
 //! `target/e2e-stage` under the workspace root and writes
 //! [`verbatim_config::Settings::for_e2e`]'s fixed settings there, then
 //! launches that staged copy. In remote mode the same settings are written
@@ -96,7 +96,7 @@ const LATENCY_FILE_NAME: &str = "latency.csv";
 const WAIT_CHAINS_FILE_NAME: &str = "wait-chains.txt";
 /// The wait chains recorded when a failed body had heard the
 /// application-not-responding sound
-/// ([`Scenario::record_not_responding_wait_chains`]), one chain a line.
+/// ([`ScenarioRun::record_not_responding_wait_chains`]), one chain a line.
 const NOT_RESPONDING_WAIT_CHAINS_FILE_NAME: &str = "not-responding-wait-chains.txt";
 
 /// The start of the names of the files recording the launched process
@@ -106,17 +106,17 @@ const NOT_RESPONDING_WAIT_CHAINS_FILE_NAME: &str = "not-responding-wait-chains.t
 const LAUNCHED_PROCESS_FILE_STEM: &str = "launched-process";
 
 /// The stem of the files Verbatim's dump is kept in when a wait for speech
-/// ran out ([`Scenario::record_dumps`]).
+/// ran out ([`ScenarioRun::record_dumps`]).
 const VERBATIM_DUMP_FILE_STEM: &str = "verbatim";
 
 /// The stem of the files another application's dump is kept in when a
 /// window of its own was not responding after the
 /// application-not-responding sound
-/// ([`Scenario::record_not_responding_wait_chains`]).
+/// ([`ScenarioRun::record_not_responding_wait_chains`]).
 const NOT_RESPONDING_DUMP_FILE_STEM: &str = "not-responding-process";
 
 /// The machine's load as a failed body ended
-/// ([`Scenario::record_runner_load`]); the load as a launch's window wait
+/// ([`ScenarioRun::record_runner_load`]); the load as a launch's window wait
 /// ran out is `runner-load-launched-<pid>.txt` ([`LaunchEvidence`]).
 const RUNNER_LOAD_FILE_STEM: &str = "runner-load";
 
@@ -130,14 +130,14 @@ const RUNNER_LOAD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long the agent may take to read a process's facts and write its
 /// minidump, and how long all of a failed body's dumps may take together
-/// ([`Scenario::record_dumps`]): longer than the runner's stalls, which
+/// ([`ScenarioRun::record_dumps`]): longer than the runner's stalls, which
 /// have lasted up to 55 seconds (`docs/flaky-tests.md`), since a dump
 /// given up within 10 seconds once named nothing. Only a failure waits for
 /// it, and the e2e job's step limit leaves one such minute for it.
 const PROCESS_DUMP_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The least time a dump is started with: one whose turn comes with less
-/// of [`Scenario::record_dumps`]' deadline left is not started, since the
+/// of [`ScenarioRun::record_dumps`]' deadline left is not started, since the
 /// agent could not finish it.
 const MIN_DUMP_TIME: Duration = Duration::from_secs(1);
 
@@ -157,7 +157,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long minimizing every window may take.
 const MINIMIZE_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// How long [`Scenario::launch`] waits for Verbatim to say it is ready: kept
+/// How long [`ScenarioRun::launch`] waits for Verbatim to say it is ready: kept
 /// above the other hang bounds, since the first start after a build runs
 /// freshly written executables, which the system scans before they run.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -167,7 +167,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// (`books/dev/src/explanation/design/recording.md`, "The recording process").
 const RECORDED_READY_TIMEOUT: Duration = Duration::from_secs(65);
 
-/// How long [`Scenario::quit_verbatim`] waits for the process to exit: a
+/// How long [`ScenarioRun::quit_verbatim`] waits for the process to exit: a
 /// bound on a hang, longer than the 21 seconds Verbatim gives an outpost to
 /// shut down before it kills it, which it waits for before it exits.
 const QUIT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -184,7 +184,7 @@ const JOB_EMPTY_TIMEOUT: Duration = Duration::from_secs(15);
 pub const CRASH_DUMP_FOLDER: &str = r"C:\ProgramData\Verbatim\CrashDumps";
 
 /// The extensions of the harness files the pre-launch sweep deletes: the
-/// fixtures written at [`Scenario::harness_file`] paths, and dumps. Not
+/// fixtures written at [`ScenarioRun::harness_file`] paths, and dumps. Not
 /// `txt`, the documents a [`Document`] names: a Notepad ended holding a
 /// harness tab, as the agent's jobs end it when the agent exits, opens the
 /// tab again next time, and a document deleted before then shows a "Cannot
@@ -204,7 +204,7 @@ fn is_remote() -> bool {
     std::env::var(REMOTE_ENV).is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
-/// Environment variable requesting an *audible* run: [`Scenario::launch`]
+/// Environment variable requesting an *audible* run: [`ScenarioRun::launch`]
 /// does not set `VERBATIM_TEST_AUDIO=null`, so Verbatim speaks through the
 /// real audio device instead of the silent real-time device a default run
 /// uses. Both speak through eSpeak NG and take the same time, so every
@@ -220,7 +220,7 @@ pub fn is_audible() -> bool {
 /// Environment variable naming the lines the Verbatim a scenario launches
 /// logs, a [`verbatim_log::Selection`]: a level as `settings.toml` names it,
 /// and after `debug` the categories whose routine detail is switched on, such
-/// as `debug,uia,speech`. [`Scenario::launch`] makes Verbatim's `RUST_LOG`
+/// as `debug,uia,speech`. [`ScenarioRun::launch`] makes Verbatim's `RUST_LOG`
 /// from it, whatever this process's own holds. Unset, Verbatim logs at its
 /// reader's level ([`Images`]). Any other value fails the launch. The lines a
 /// run is judged by, defects and UI Automation fallbacks, are always added.
@@ -233,7 +233,7 @@ struct Launched {
     /// when it has not ([`end_launch`](cleanup::end_launch)).
     pid: u32,
     /// The title of its window, which names it in reports and for
-    /// [`Scenario::expect_exit_at_cleanup`]. `None` for a program with no
+    /// [`ScenarioRun::expect_exit_at_cleanup`]. `None` for a program with no
     /// window of the scenario's own, which is ended by its process id.
     title: Option<String>,
     /// The window it opened, found by its title as it appeared.
@@ -247,13 +247,13 @@ struct Launched {
     /// The harness document it opened, deleted once its window has gone.
     document: Option<String>,
     /// Other processes that must exit once its windows close, such as the
-    /// shell a terminal ran ([`Scenario::expect_exit_at_cleanup`]).
+    /// shell a terminal ran ([`ScenarioRun::expect_exit_at_cleanup`]).
     also_exit: Vec<u32>,
 }
 
 /// Owns the lifecycle of one live Verbatim instance driven through the M2
 /// agent.
-pub struct Scenario {
+pub struct ScenarioRun {
     agent: AgentClient,
     /// What the scenario runs against: the Verbatim it launched, or NVDA.
     reader: Reader,
@@ -262,14 +262,14 @@ pub struct Scenario {
     images: &'static Images,
     /// The processes Verbatim was told to ignore entirely: the owner's own
     /// Windows Terminal and its console hosts. No outpost may be started
-    /// for one ([`Scenario::collect_run_artifacts`]).
+    /// for one ([`ScenarioRun::collect_run_artifacts`]).
     ignored: Vec<u32>,
     speech: SpeechCollector,
     timeline: Timeline,
     launched: Vec<Launched>,
     /// The processes the scenario started or brought a window of forward,
     /// as its cleanup closed them: each launch and the owners of its
-    /// windows ([`Scenario::cleanup_report`]).
+    /// windows ([`ScenarioRun::cleanup_report`]).
     started: Vec<u32>,
     folders: Vec<String>,
     files: Vec<String>,
@@ -288,11 +288,11 @@ pub struct Scenario {
     /// The crash dumps written during the run that were copied into its
     /// artifacts, by file name.
     dumps_collected: Vec<String>,
-    /// Whether [`Scenario::clean_up`] has run.
+    /// Whether [`ScenarioRun::clean_up`] has run.
     cleaned_up: bool,
-    /// The keys the scenario holds down ([`Scenario::hold_key`]), in the
+    /// The keys the scenario holds down ([`ScenarioRun::hold_key`]), in the
     /// order it pressed them, released at the latest by
-    /// [`Scenario::release_held_keys`].
+    /// [`ScenarioRun::release_held_keys`].
     held: Vec<String>,
     /// What was recorded when a window the scenario launched did not open
     /// or take the foreground in time ([`LaunchEvidence`]), for the
@@ -300,23 +300,23 @@ pub struct Scenario {
     launch_evidence: Vec<LaunchEvidence>,
     /// The wait chains recorded when the body failed after Verbatim had
     /// played the application-not-responding sound, one a line, for the
-    /// scenario's artifacts ([`Scenario::record_not_responding_wait_chains`]).
+    /// scenario's artifacts ([`ScenarioRun::record_not_responding_wait_chains`]).
     not_responding_chains: Option<Vec<String>>,
     /// The process id and dump of each of Verbatim's processes dumped,
-    /// recorded when a wait for speech ran out ([`Scenario::record_dumps`]),
+    /// recorded when a wait for speech ran out ([`ScenarioRun::record_dumps`]),
     /// for the scenario's artifacts.
     verbatim_dumps: Vec<(u32, ProcessDump)>,
     /// The dump of each other application with a window not responding
     /// after the application-not-responding sound, by process id
-    /// ([`Scenario::record_not_responding_wait_chains`]), for the
+    /// ([`ScenarioRun::record_not_responding_wait_chains`]), for the
     /// scenario's artifacts.
     not_responding_dumps: Vec<(u32, ProcessDump)>,
     /// The processes the application-not-responding sound calls to be
     /// dumped, noted with the wait chains and dumped once the machine's
-    /// load is read ([`Scenario::record_dumps`]).
+    /// load is read ([`ScenarioRun::record_dumps`]).
     to_dump: ToDump,
     /// The machine's load, recorded when the body failed
-    /// ([`Scenario::record_runner_load`]), one fact a line, for the
+    /// ([`ScenarioRun::record_runner_load`]), one fact a line, for the
     /// scenario's artifacts.
     runner_load: Option<Vec<String>>,
     /// Each Verbatim a second start replaced, by its process id, with the
@@ -336,7 +336,7 @@ enum Reader {
 /// The Verbatim a scenario runs against.
 struct VerbatimRun {
     /// Its process id: after a second start
-    /// ([`Scenario::replace_verbatim`]), the second's.
+    /// ([`ScenarioRun::replace_verbatim`]), the second's.
     pid: u32,
     /// Where it is in its life.
     state: VerbatimState,
@@ -354,13 +354,13 @@ enum VerbatimState {
     /// Running, with its command connection.
     Connected(ControlClient),
     /// A second start whose start has not finished, so with no command
-    /// connection ([`Scenario::replace_verbatim`]).
+    /// connection ([`ScenarioRun::replace_verbatim`]).
     Unconnected,
     /// Asked to quit, or ended by its process id: nothing more is asked of
     /// it.
     Quit,
-    /// Exited at a step ([`Scenario::send_keys_exiting`],
-    /// [`Scenario::reader_exit`]), with this exit code: nothing is left to
+    /// Exited at a step ([`ScenarioRun::send_keys_exiting`],
+    /// [`ScenarioRun::reader_exit`]), with this exit code: nothing is left to
     /// ask it.
     Exited {
         /// Its exit code, which the agent reads from its process.
@@ -368,7 +368,7 @@ enum VerbatimState {
     },
 }
 
-impl Scenario {
+impl ScenarioRun {
     /// Whether the scenario is one of NVDA's reference runs
     /// ([`crate::nvda_run`]), which launches no Verbatim.
     #[must_use]

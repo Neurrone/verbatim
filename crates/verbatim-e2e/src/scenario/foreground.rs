@@ -12,17 +12,17 @@ use super::cleanup::Closing;
 use super::launch_evidence::LaunchEvidence;
 use super::starting::minimize_failure;
 use super::{
-    LAUNCHED_PROCESS_FILE_STEM, Launched, MINIMIZE_TIMEOUT, RUNNER_LOAD_FILE_STEM, Scenario,
+    LAUNCHED_PROCESS_FILE_STEM, Launched, MINIMIZE_TIMEOUT, RUNNER_LOAD_FILE_STEM, ScenarioRun,
     UIA_PROVIDER_ANSWER, WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
 };
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 
-impl Scenario {
+impl ScenarioRun {
     /// Records `launch` for cleanup, its window titled with `title` and
     /// closed as `closing` says, waits for that window,
     /// opened minimized and inactive, to appear, restores it and sets it as
     /// the foreground, injecting nothing, and waits for it to take the
-    /// foreground ([`Scenario::launch`]); with `ready`, only once
+    /// foreground ([`ScenarioRun::launch`]); with `ready`, only once
     /// that file exists ([`Launch::ready`](super::starting::Launch::ready)).
     pub(super) fn bring_forward(
         &mut self,
@@ -34,7 +34,7 @@ impl Scenario {
         self.bring_forward_once(launch, title, closing, ready, None, false)
     }
 
-    /// [`Scenario::bring_forward`], and with `answers_uia`, only once the
+    /// [`ScenarioRun::bring_forward`], and with `answers_uia`, only once the
     /// window has answered UI Automation ([`Launch::answers_uia`](super::starting::Launch::answers_uia)).
     pub(super) fn bring_forward_once(
         &mut self,
@@ -331,7 +331,7 @@ impl Scenario {
 }
 
 /// The foreground window and the visible windows, as
-/// [`Scenario::foreground_report`] gives them.
+/// [`ScenarioRun::foreground_report`] gives them.
 pub(super) fn foreground_report(agent: &mut AgentClient) -> String {
     match agent.foreground_info() {
         Ok(info) => describe_foreground(&info),
@@ -447,7 +447,7 @@ pub(super) fn dialogs_of<'a>(
 /// A launch whose window did not open or take the foreground in time, with
 /// what was recorded of it ([`LaunchEvidence`]): the error such a launch
 /// returns, so the runner can write the evidence to the scenario's
-/// artifacts ([`launch_evidence_of`](super::launch_evidence::launch_evidence_of)) even when no [`Scenario`] was made.
+/// artifacts ([`launch_evidence_of`](super::launch_evidence::launch_evidence_of)) even when no [`ScenarioRun`] was made.
 #[derive(Debug)]
 pub(super) struct WindowWaitFailure {
     pub(super) message: String,

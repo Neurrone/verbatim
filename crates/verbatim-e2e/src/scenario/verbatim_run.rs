@@ -18,13 +18,13 @@ use super::starting::{
     READY_EVENT_ENV, connect_with, no_verbatim, ready_event_name, ready_timeout, require_ready,
 };
 use super::{
-    JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, STDERR_FILE_NAME, Scenario, VerbatimRun,
+    JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, STDERR_FILE_NAME, ScenarioRun, VerbatimRun,
     VerbatimState, WINDOW_TIMEOUT,
 };
 use crate::run_recording::RunFolder;
 use crate::{ENDPOINT_ENV, endpoint};
 
-impl Scenario {
+impl ScenarioRun {
     /// The processes Verbatim started, such as its synthesizer host.
     ///
     /// # Errors
@@ -77,7 +77,7 @@ impl Scenario {
     /// before any input, Verbatim is idle and every utterance it queued
     /// has been asserted. The running Verbatim must then exit with code 0,
     /// every outpost and listener of its job shut down cleanly
-    /// ([`Scenario::outposts_shut_down_cleanly`]), and its speech
+    /// ([`ScenarioRun::outposts_shut_down_cleanly`]), and its speech
     /// connection end with nothing more said; the second must say it is
     /// ready. Its speech is pushed to the same timeline, and its startup
     /// speech is the next the scenario asserts. The replaced Verbatim's
@@ -85,7 +85,7 @@ impl Scenario {
     /// run's artifacts.
     /// Until the second is connected to, the scenario has no control
     /// connection, so a failure on the way leaves both to
-    /// [`Scenario::quit_verbatim`], which ends each still running by its
+    /// [`ScenarioRun::quit_verbatim`], which ends each still running by its
     /// process id.
     ///
     /// # Errors
@@ -251,9 +251,9 @@ impl Scenario {
 
     /// Asks Verbatim to exit cleanly (`Request::Quit`), and waits on its
     /// process handle for it to exit with code 0. A second start
-    /// ([`Scenario::replace_verbatim`]) that failed before it was connected
+    /// ([`ScenarioRun::replace_verbatim`]) that failed before it was connected
     /// to leaves no connection to ask: every Verbatim the scenario started
-    /// is then ended by its process id instead ([`Scenario::end_by_pid`]),
+    /// is then ended by its process id instead ([`ScenarioRun::end_by_pid`]),
     /// which is a failure.
     ///
     /// # Errors
@@ -304,7 +304,7 @@ impl Scenario {
 
     /// Asks the reader to exit cleanly (`Request::Quit`), as a scenario
     /// file's `quit-reader` does, leaving its exit to the step's evidence
-    /// ([`Scenario::reader_exit`]).
+    /// ([`ScenarioRun::reader_exit`]).
     ///
     /// # Errors
     ///
@@ -331,7 +331,7 @@ impl Scenario {
     /// Waits up to the quit timeout for the reader's process to exit, as a
     /// scenario file's `until exit` and `check exit-code` do, and returns
     /// its exit code; once it has exited, at once. Its speech is then taken
-    /// to the connection's end by the step ([`Scenario::take_to_the_end`]).
+    /// to the connection's end by the step ([`ScenarioRun::take_to_the_end`]).
     ///
     /// # Errors
     ///
@@ -403,7 +403,7 @@ impl Scenario {
     /// At least one must have exited, the focus listener. The synthesizer
     /// host, which ends with the job, must not have crashed: no exit Windows
     /// called abnormal and no exception code, since
-    /// [`Scenario::unexpected_exits`] is read before the quit. Returns every
+    /// [`ScenarioRun::unexpected_exits`] is read before the quit. Returns every
     /// problem found.
     ///
     /// # Errors
@@ -415,7 +415,7 @@ impl Scenario {
         self.children_shut_down_cleanly(pid)
     }
 
-    /// [`Scenario::outposts_shut_down_cleanly`] for the Verbatim `pid`,
+    /// [`ScenarioRun::outposts_shut_down_cleanly`] for the Verbatim `pid`,
     /// once it has exited.
     fn children_shut_down_cleanly(&mut self, pid: u32) -> io::Result<Vec<String>> {
         // A recorded run's recording process is in the launch's job and
@@ -439,7 +439,7 @@ impl Scenario {
 
 /// The problems in how the job of the reader `pid`, of `images`, emptied,
 /// its processes' `exits` in the order they exited, those `expected` to
-/// have been ended by the scenario aside ([`Scenario::outposts_shut_down_cleanly`]).
+/// have been ended by the scenario aside ([`ScenarioRun::outposts_shut_down_cleanly`]).
 fn shut_down_problems(
     exits: &[ProcessExit],
     pid: u32,

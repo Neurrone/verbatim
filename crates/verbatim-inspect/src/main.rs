@@ -11,6 +11,8 @@
 //! reader. These are developer-facing strings, not user-facing Verbatim
 //! output, so the workspace's no-hardcoded-strings rule (D10) does not
 //! apply to them.
+//!
+//! Tier: tool. It runs in its own process, on its main thread, as a client of `verbatim-control`'s `Client`; it is no child of Core and is in no job object. Its subcommands are those its argument parsing declares.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

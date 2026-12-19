@@ -10,12 +10,12 @@ use verbatim_log::VERBATIM_LOG;
 use super::cleanup::{Closing, close_launch};
 use super::images::launch_logs_dir;
 use super::starting::{Launch, Start};
-use super::{Launched, Scenario, WINDOW_TIMEOUT, harness_marker};
+use super::{Launched, ScenarioRun, WINDOW_TIMEOUT, harness_marker};
 
-impl Scenario {
+impl ScenarioRun {
     /// Closes the application the scenario launched with its window titled
     /// `title`, before the scenario ends, as cleanup closes it
-    /// ([`Scenario::clean_up`]), and fails unless it closed and exited.
+    /// ([`ScenarioRun::clean_up`]), and fails unless it closed and exited.
     ///
     /// # Errors
     ///
@@ -135,7 +135,7 @@ impl Scenario {
     /// Launches `command` with `args` as `launch` says, its first window,
     /// titled with `launch.title`, a title of this run's own
     /// ([`harness_marker`]) or one no window had before
-    /// ([`Scenario::require_absent`]), opened minimized and inactive, then
+    /// ([`ScenarioRun::require_absent`]), opened minimized and inactive, then
     /// brings that window forward as clicking its taskbar button does, and
     /// waits for it to take the foreground ([`Launch`] says what each of its
     /// fields adds). The launched process must have exited at cleanup.
@@ -205,7 +205,7 @@ impl Scenario {
     /// scenario's own, such as a launcher that starts the program the run
     /// needs as its child and exits, and records it, so the run's cleanup
     /// ends it with everything in its job, through the agent's handle,
-    /// whatever became of it ([`Scenario::clean_up`]). Returns its process
+    /// whatever became of it ([`ScenarioRun::clean_up`]). Returns its process
     /// id.
     ///
     /// # Errors
@@ -242,7 +242,7 @@ impl Scenario {
 
     /// Creates the named event `name` on the agent's machine, not yet set,
     /// for a process the scenario launched to set and
-    /// [`Scenario::wait_for_event`] to wait on.
+    /// [`ScenarioRun::wait_for_event`] to wait on.
     ///
     /// # Errors
     ///
@@ -252,7 +252,7 @@ impl Scenario {
     }
 
     /// Waits up to `timeout` for `pid` to set the event `name`
-    /// [`Scenario::create_event`] created: the evidence that the process
+    /// [`ScenarioRun::create_event`] created: the evidence that the process
     /// reached the point that sets it.
     ///
     /// # Errors

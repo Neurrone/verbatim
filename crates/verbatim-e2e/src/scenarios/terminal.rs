@@ -77,14 +77,14 @@ use std::time::Duration;
 use verbatim_agent::protocol::WindowInfo;
 
 use crate::scenario::{Launch, Start};
-use crate::scenario::{Scenario, harness_marker};
+use crate::scenario::{ScenarioRun, harness_marker};
 use crate::windows_terminal;
 
 /// The prompt line as Verbatim speaks it, without its trailing space.
 pub(crate) const PROMPT: &str = "ready>";
 
 /// A terminal window the harness opened with a title of the run's own
-/// ([`Scenario::launch`]).
+/// ([`ScenarioRun::launch`]).
 #[derive(Debug)]
 pub(crate) struct TerminalWindow {
     /// Its title.
@@ -157,7 +157,7 @@ impl Terminal {
 ///
 /// As [`open`].
 pub(crate) fn open_windows_terminal(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     name: &str,
     scripts: &[(&str, &str)],
 ) -> io::Result<TerminalWindow> {
@@ -178,7 +178,7 @@ pub(crate) fn open_windows_terminal(
 /// started, its window does not take the foreground, or another program
 /// owns it.
 fn open(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     name: &str,
     terminal: Terminal,
     scripts: &[(&str, &str)],
@@ -191,7 +191,7 @@ fn open(
 /// release's defaults, and its tab titled by the shell when
 /// `shell_titles` ([`open_windows_terminal_titled_by_its_shell`]).
 fn open_with(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     name: &str,
     terminal: Terminal,
     scripts: &[(&str, &str)],
@@ -279,7 +279,7 @@ fn open_with(
 /// titled `title` into the run's folder named `name`, and returns the
 /// folder and the start script's path.
 fn prepare_shell(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     name: &str,
     title: &str,
     scripts: &[(&str, &str)],
@@ -324,7 +324,7 @@ fn new_tab(title: &str, start: &str, shell_titles: bool) -> Vec<String> {
 }
 
 /// The harness's Windows Terminal's folder and executable.
-fn windows_terminal_paths(scenario: &Scenario) -> (String, String) {
+fn windows_terminal_paths(scenario: &ScenarioRun) -> (String, String) {
     let folder = format!(r"{}\{}", scenario.run_directory(), windows_terminal::FOLDER);
     let executable = format!(r"{folder}\{}", windows_terminal::EXECUTABLE);
     (folder, executable)
@@ -333,7 +333,7 @@ fn windows_terminal_paths(scenario: &Scenario) -> (String, String) {
 /// Fails if a Windows Terminal process other than `own` has a window that
 /// was not among `before`: the harness's start was handed to another one.
 fn require_no_other_terminal_window(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     before: &[WindowInfo],
     own: u32,
 ) -> io::Result<()> {
@@ -354,7 +354,7 @@ fn require_no_other_terminal_window(
 /// harness's: compared before and after the harness's starts, they show
 /// that no other Windows Terminal process was asked to open a window.
 fn other_terminal_windows(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     own: Option<u32>,
 ) -> io::Result<Vec<WindowInfo>> {
     Ok(scenario
@@ -468,7 +468,7 @@ fn quoted(text: &str) -> String {
 /// Returns an error if a file cannot be written, or the shell does not write
 /// its own in time.
 pub(crate) fn show_first_prompt(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     title: &str,
     directory: &str,
 ) -> io::Result<()> {

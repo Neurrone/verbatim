@@ -41,7 +41,7 @@ figure exists. No per-process energy estimates: they are impractical.
 [--stacks <thread>]... [--samples <thread>]... [--symbol-server] [--keep]
 [--label <label>]` runs one scenario,
 starts a CPU trace `--after` seconds in, stops it `--seconds` later, and
-reads it with `verbatim-trace-waits` (`books/dev/src/reference/crates/verbatim-trace-waits.md`):
+reads it with `verbatim-trace-waits` (`crates/verbatim-trace-waits/src/main.rs`):
 
 - `waits.txt`: every thread of Verbatim's processes, with how many times
   it was woken, its time on a processor, and its ready waits.

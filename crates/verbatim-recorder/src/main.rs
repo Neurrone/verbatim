@@ -5,6 +5,13 @@
 //! then finalizes and seals every log, joins the video with Core's sound
 //! files, and writes `recorder.jsonl`. Run as `--finalize <folder>`, it
 //! finishes a folder left unfinalized, without waiting.
+//!
+//! Tier: Windows-specific. The recording process runs outside every job of the guardian's, so that it outlives the guardian, with the guardian's process, the `ready` event and `video_running` as inherited handles; its threads are the main thread and the video's frame thread. Its code is safe but for taking the inherited handles at the start of `main`. Start reading at `record.rs` (the run under a guardian) and `finish.rs`.
+//!
+//! - It takes the folder's token, `recorder.jsonl.part`, opened with no sharing; one path serves every end: stop the video, finalize the logs within 5 s of the processes' ends, seal the folder, join the video, and write its account into the token and rename it `recorder.jsonl`. Its finishing has no bound.
+//! - Each log is read on its own, so one that cannot be read is named in the account as refused and leaves the others to be finalized.
+//! - Each video slot is due at its number's time from the start, so a late frame delays no later one.
+//! - ffmpeg runs in a kill-on-close job of its own. `recorder.jsonl` is one `verbatim_recording::account::Account`, which the end-to-end harness reads through the same type.
 
 #![deny(unsafe_code)]
 

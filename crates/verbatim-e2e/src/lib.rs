@@ -33,7 +33,7 @@
 //! 47000s — see that constant's doc comment for why), export
 //! `VERBATIM_E2E_ENDPOINT=127.0.0.1:44001`, and run
 //! `cargo test -p verbatim-e2e -- --ignored --test-threads=1`. Tests run strictly
-//! serially by design (documented on [`scenario::Scenario`]): this suite
+//! serially by design (documented on [`scenario::ScenarioRun`]): this suite
 //! launches a real Verbatim on the developer's live desktop, and
 //! `--test-threads=1` is how both a local run and CI honor that.
 
@@ -73,7 +73,7 @@ pub mod timeline;
 pub mod windows_terminal;
 
 pub use agent_client::AgentClient;
-pub use scenario::Scenario;
+pub use scenario::ScenarioRun;
 pub use speech::SpeechCollector;
 pub use timeline::Timeline;
 

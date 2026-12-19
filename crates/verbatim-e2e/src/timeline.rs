@@ -1,12 +1,12 @@
 //! A shared, timestamped record of everything a live scenario did and
-//! heard: gestures and keystrokes injected through [`crate::Scenario`],
+//! heard: gestures and keystrokes injected through [`crate::ScenarioRun`],
 //! interleaved in time order with utterances collected by
 //! [`crate::speech::SpeechCollector`].
 //!
 //! A speech-assertion failure without this is a transcript with a hole in
 //! it: it shows what Verbatim said, but not what provoked it. The
 //! [`Timeline`] fixes that by having both sides write to the same log —
-//! `Scenario`'s inject methods and `SpeechCollector`'s reader thread each hold
+//! `ScenarioRun`'s inject methods and `SpeechCollector`'s reader thread each hold
 //! a clone of the same handle — so a panic message can print, in order, the
 //! last command sent before speech stopped.
 
@@ -69,7 +69,7 @@ struct TimelineEntry {
 /// A cheaply cloneable handle onto one scenario's shared action-and-speech
 /// log.
 ///
-/// Every clone reads and writes the same underlying entries: [`Scenario`]
+/// Every clone reads and writes the same underlying entries: [`ScenarioRun`]
 /// keeps one to record gestures and keys as it injects them, and hands a
 /// clone to [`SpeechCollector`](crate::speech::SpeechCollector) to record
 /// utterances as they arrive, so both sides can push concurrently without

@@ -1,6 +1,14 @@
 //! The rewrite's focus listener: what hears the events of every
 //! application, as one reducer (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives"). It makes the calls NVDA's handlers make as each event is
 //! delivered, on a worker of the event's application, and tells Core.
+//!
+//! Tier: logic. The rewrite's listener, which hears the events of every application, as one reducer whose parts are `verbatim-reader-rules-rewrite`'s. `Listener::step` runs in the listener process's reducer thread; its workers read and its registration thread registers. Start reading at `Listener::step` and `root::ListenerRoot`, the listener as the shell's neutral half steps it, live and in the replay alike.
+//!
+//! - The desktop's follow is one value, `Desktop`; a second is refused.
+//! - Each application heard from through UI Automation has two workers, so a stuck one holds up no other: one makes the calls for its events, the other reads its elements for Core. A plain-slot worker, tied to no application and never closed, runs every batch that reads a window as NVDA's plain `Window`, with calls to Windows alone, so a hung application cannot hold it.
+//! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
+//! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
+//! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

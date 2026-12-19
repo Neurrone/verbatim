@@ -12,10 +12,10 @@ use super::foreground::{
 };
 use super::names::is_harness_name;
 use super::starting::{SETTINGS_TITLE, with_cleanup};
-use super::{CLOSE_TIMEOUT, Launched, Scenario, WINDOW_TIMEOUT, harness_marker};
+use super::{CLOSE_TIMEOUT, Launched, ScenarioRun, WINDOW_TIMEOUT, harness_marker};
 use crate::agent_client::AgentClient;
 
-impl Scenario {
+impl ScenarioRun {
     /// Brings the harness document `name`, which Notepad opened before
     /// Verbatim started ([`Document`]) and the starting state minimized, to
     /// the foreground, as clicking its taskbar button does, and waits on
@@ -72,10 +72,10 @@ impl Scenario {
 
     /// Opens a harness folder in File Explorer: writes `files` (paths
     /// relative to the folder, empty contents) into a folder named
-    /// [`DOCUMENT_MARKER`](super::DOCUMENT_MARKER) plus `name` ([`Scenario::harness_folder`]),
+    /// [`DOCUMENT_MARKER`](super::DOCUMENT_MARKER) plus `name` ([`ScenarioRun::harness_folder`]),
     /// opens it without the agent's right to take the foreground, and
     /// brings its window, titled with that name, forward as
-    /// [`Scenario::launch`] does. The desktop's shell, which holds
+    /// [`ScenarioRun::launch`] does. The desktop's shell, which holds
     /// the foreground as every scenario starts, opens the folder window in
     /// front by its own right, raising its foreground event before the
     /// window is shown; when it does not, the window opens restored and
@@ -113,7 +113,7 @@ impl Scenario {
 
     /// Opens a page of the Settings app by its `ms-settings:` URI, minimized
     /// and inactive, and brings the Settings window forward as
-    /// [`Scenario::launch`] does, so it takes the foreground
+    /// [`ScenarioRun::launch`] does, so it takes the foreground
     /// whatever input came last. No Settings window
     /// may be open before, so the window is the scenario's own; it is
     /// closed by its title at cleanup ([`Closing::ByTitle`]). The Settings app's process may stay,
@@ -134,9 +134,9 @@ impl Scenario {
 }
 
 /// A harness document a scenario edits in Windows 11 Notepad, opened
-/// before Verbatim starts ([`Scenario::launch_with`]): the starting state
+/// before Verbatim starts ([`ScenarioRun::launch_with`]): the starting state
 /// minimizes it with every other window, and the scenario brings it
-/// forward ([`Scenario::bring_document_forward`]), so what Verbatim says of
+/// forward ([`ScenarioRun::bring_document_forward`]), so what Verbatim says of
 /// it is what it says of a window coming back to the foreground. A window
 /// Windows 11 Notepad opens is titled "Notepad" alone for a moment as it
 /// first takes the foreground, and then renamed with the document; opened
@@ -415,7 +415,7 @@ fn closing_key(tab: &HarnessTab, saved: &mut HashSet<String>) -> Option<&'static
 }
 
 /// Closes what a start opened before it failed, last opened first, as
-/// [`Scenario::clean_up`] closes what a scenario opened
+/// [`ScenarioRun::clean_up`] closes what a scenario opened
 /// ([`close_launch`]): a harness document's Notepad tab as a tab, so
 /// Notepad does not keep it for its next session, then Notepad by its own
 /// path, or left running when a tab did not close or its window never

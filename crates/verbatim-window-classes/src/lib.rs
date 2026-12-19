@@ -1,5 +1,4 @@
-//! NVDA's window-class rules that Core and the readers both apply
-//! (`books/dev/src/reference/crates/verbatim-window-classes.md`): its
+//! NVDA's window-class rules that Core and the readers both apply: its
 //! normalization of a class name, its tree view test, its verdict on
 //! whether a window is read through UI Automation or MSAA before any probe
 //! (`docs/nvda/uia.md`, "The per-window UIA decision"), and the classes
@@ -11,6 +10,11 @@
 //! show classes) are given here as NVDA's defaults; the verdict takes its
 //! lists as an argument ([`by_classes`]), so that once Core owns the lists
 //! and sends them to the readers, the function stays and the defaults go.
+//!
+//! Tier: logic. It has no thread of its own: its pure functions run on Core's reducer thread and in the readers' code, so the replay runs them as it runs live. Start reading at `normalize` and `by_classes`, whose docs cite NVDA's source.
+//!
+//! - Every rule is written once here, so Core and the readers cannot judge one window two ways; all compare normalized class names.
+//! - NVDA's application modules can override the good, bad and show lists. Here they are NVDA's defaults, and the verdict takes its lists as an argument, so the function stays once Core owns the lists and sends them to the readers.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

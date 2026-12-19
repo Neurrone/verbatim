@@ -1,8 +1,7 @@
 //! A sealed run recording (`books/dev/src/explanation/design/recording.md`, "The format"): the
 //! SQLite database `recording.sqlite` that sealing writes from a folder's
 //! finalized logs, and its reader, which reads it back into the same
-//! [`Folder`] the live loader gives
-//! (`books/dev/src/reference/crates/verbatim-recording-db.md`).
+//! [`Folder`] the live loader gives.
 //!
 //! The database is normalized: a call, an answer and a payload that repeat
 //! are each stored once, in a table of distinct values, and each row that
@@ -11,6 +10,11 @@
 //!
 //! Only [`seal_folder`] writes a database, in the recording process's
 //! finish or the finalize command; nothing writes one while Verbatim runs.
+//!
+//! Tier: vocabulary, of original code, depending on `rusqlite` with SQLite compiled in. Only the recording process and the tools that read a sealed recording link it, so Core, the readers and the guardian carry no SQLite. Start reading at `seal_folder` and `load`.
+//!
+//! - `seal_folder` seals only a folder whose logs are all finalized, and refuses one holding `markers.jsonl`, for which the database has no table. It writes `recording.sqlite.part` in one transaction, closes the connection, renames it, and only then deletes the logs' segments, `video.jsonl` and the `blobs` folder; a seal that fails keeps every file but the part file.
+//! - `load` rebuilds the same `verbatim_recording::load::Folder` the live loader gives, checking each log by the loader's own rules, so the replay replays alike from either.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

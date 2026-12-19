@@ -11,6 +11,14 @@
 //! one and which belongs to another process, is judged as the hung window it
 //! stands for. Tests replace the reads, as a reader's tests replace its judge
 //! of a hung window.
+//!
+//! Tier: logic: it depends on no Windows crate, so the replay (`verbatim-scenario-replay`) runs the same rules over a recording's answers that Core's shell runs over Windows'. It runs on Core's thread. Start reading at `serve`.
+//!
+//! - `inbox` items are one type for the form Core writes and the form the replay reads, generic over `Parts`: the shell fills them with live parts, the replay with what a line holds of them.
+//! - `serve` steps `Input::Time` at the start and, for each wait, when the reducer's due has passed; after each step it hands the reducer's view for the keyboard hook to the shell, then applies the step's effects in order, so a key sent or released by an effect is decided by the view of the step that made it. An effect's inline result is stepped after the whole list.
+//! - `Windows` is the reads Core's thread makes of windows inline, at the moment the reducer asks; each is a local call that sends no application a message. Its `Miss` is `Infallible` for the live shell and the replay's `Missed`, which stops the replayed Core there, never a default that looks valid.
+//! - `work` names each kind of inline work, so a new kind fails to compile until the shell answers it.
+//! - `RunOpened` and `ExitRead` give what opening a run and reading a child's exit code came to, over the recorded process calls by the one rule for "ended", live and in the replay alike.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

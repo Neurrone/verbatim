@@ -29,7 +29,7 @@ The reviewer gets the diff, the item it implements, its design if it has one, an
 - A resource used, blocked on or dropped on a thread its rule forbids (a COM object, a handle, a lock, a window, a buffer in flight, or a call that may block), or one whose owner, or the moment it ends, is not one value: a writer dropped with a write in flight, a handle with two closers.
 - A race hidden by a retry, a sleep or a bound added for one failure.
 - A failure from Windows or another process turned into no input, or logged at debug level.
-- A log line at the wrong level for [what its call is for](books/dev/src/reference/crates/verbatim-log.md), or one written at `info` that holds text the user typed, read or heard, or that is written per key, event or utterance, because the compiler checks only that a line goes through `verbatim-log` and names a category.
+- A log line at the wrong level for [what its call is for](crates/verbatim-log/src/lib.rs), or one written at `info` that holds text the user typed, read or heard, or that is written per key, event or utterance, because the compiler checks only that a line goes through `verbatim-log` and names a category.
 
 **Cost**
 

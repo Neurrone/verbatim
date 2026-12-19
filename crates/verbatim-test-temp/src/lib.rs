@@ -1,5 +1,5 @@
-//! A folder of one test's own under the system temp folder
-//! (`books/dev/src/reference/crates/verbatim-test-temp.md`).
+//! A folder of one test's own under the system temp folder, for every test
+//! and test tool that writes files.
 //!
 //! A test that fails leaves its folder for inspection, and a later run can
 //! have the same process id, so a folder is never named by the process
@@ -8,6 +8,10 @@
 //! removed folder's name can stay taken until Windows finishes the removal.
 //! Creating a folder fails when one is there, so no two tests or runs ever
 //! share one, and a folder a failed run left is passed over and kept.
+//!
+//! Tier: tool. A dev-dependency of tests, and a dependency of the test tools `verbatim-e2e` and `xtask`. It runs in the test's own process and threads.
+//!
+//! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs.
 
 // A test-only crate, which may panic as test code does
 // (`docs/design/lints-and-unsafe.md`, section 1).

@@ -21,14 +21,14 @@ Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/
 
 - **Built for the rewrite so far:** Core's queue and async reducer
   ([verbatim-core-rewrite](../reference/crates/verbatim-core-rewrite.md)),
-  the readers' logic ([verbatim-listener-logic-rewrite](../reference/crates/verbatim-listener-logic-rewrite.md),
-  [verbatim-outpost-logic-rewrite](../reference/crates/verbatim-outpost-logic-rewrite.md),
+  the readers' logic ([verbatim-listener-logic-rewrite](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-listener-logic-rewrite/src/lib.rs),
+  [verbatim-outpost-logic-rewrite](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-outpost-logic-rewrite/src/lib.rs),
   [verbatim-reader-rules-rewrite](../reference/crates/verbatim-reader-rules-rewrite.md)),
   and the replay that tests them
-  ([verbatim-scenario-replay](../reference/crates/verbatim-scenario-replay.md)).
+  ([verbatim-scenario-replay](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-scenario-replay/src/lib.rs)).
   Its processes run on the desktop: Core's shell
   ([verbatim-core-shell](../reference/crates/verbatim-core-shell.md)), the
-  readers' binaries ([verbatim-reader-windows](../reference/crates/verbatim-reader-windows.md))
+  readers' binaries ([verbatim-reader-windows](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-windows/src/bin/outpost.rs))
   and the guardian ([verbatim-guardian](../reference/crates/verbatim-guardian.md)).
 - **What the product runs today:** `verbatim.exe`
   (verbatim-app) links today's Core
@@ -403,7 +403,7 @@ with its options and reasons.
   [verbatim-model](../reference/crates/verbatim-model.md).
   It holds names and vocabulary only: NVDA's window
   class rules that Core and the readers share are
-  [verbatim-window-classes](../reference/crates/verbatim-window-classes.md)'s,
+  [verbatim-window-classes](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-window-classes/src/lib.rs)'s,
   how each API reads a property and the event each kind comes from are
   the readers' ([verbatim-reader-rules-rewrite](../reference/crates/verbatim-reader-rules-rewrite.md)),
   and the event kinds the protocol's.
@@ -430,8 +430,8 @@ with its options and reasons.
   and [holding caret keys](design/key-holding.md).
 - **Speech and audio:** [verbatim-speech](../reference/crates/verbatim-speech.md),
   [verbatim-audio](../reference/crates/verbatim-audio.md),
-  [verbatim-audio-wasapi](../reference/crates/verbatim-audio-wasapi.md),
-  and the synthesizer host in [verbatim-synth-host](../reference/crates/verbatim-synth-host.md).
+  [verbatim-audio-wasapi](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/lib.rs),
+  and the synthesizer host in [verbatim-synth-host](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-synth-host/src/lib.rs).
 - **Extensions:** [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Browse mode, scan mode and screen review:** one document projection
   over the normalized tree, built incrementally around the caret, serves

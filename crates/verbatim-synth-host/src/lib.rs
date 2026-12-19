@@ -1,6 +1,5 @@
 //! What `verbatim-synth-host.exe` runs once it has its synthesizer: one
-//! thread serving Core over its two pipes (decision D18;
-//! `books/dev/src/reference/crates/verbatim-synth-host.md`). A library, so a
+//! thread serving Core over its two pipes (decision D18). A library, so a
 //! test can serve Core with a scripted driver through the same code.
 //!
 //! The thread waits only on events. Idle, it waits on the command pipe's
@@ -22,6 +21,14 @@
 //! while it waits. The write is never cancelled, whatever comes: the frame
 //! is finished whole, and only then is a cancelled utterance stopped, so
 //! the pipe never holds part of a frame (section 4.3).
+//!
+//! Tier: Windows-specific. `verbatim-synth-host.exe` runs one synthesizer in its own process (decision D18); the speech manager starts one per hosted synthesizer through `verbatim-synth-hosted`, contained in a kill-on-close job, and the two talk over a pair of inherited overlapped pipes, each message a frame of `verbatim_process::transport`, with the protocol in `verbatim_speech::hosting`. The host renders nothing: Core's mixer plays the audio, so recording, device recovery and mixing stay in one place (decision D17). It must sit next to `verbatim.exe` and, for eSpeak NG, `espeak-ng-data`. Start reading at `serve`; the library lets a test run the host with a scripted driver through the same code.
+//!
+//! - It has one thread, the main thread, which waits only on events: the command pipe is read through a `transport::EventReader`, and a write the pipe cannot take at once waits on the write's completion and the command event together, which is the backpressure that paces the driver.
+//! - Every frame about an utterance names it, so the driver writes the next `Speak` right behind a `Cancel` and drops the cancelled utterance's late frames. Cancellation is the arrival of the command itself, never a timer; a `Cancel` of an utterance already ended does nothing, so a cancel crossing its utterance's `Done` never stops the next.
+//! - A write is never cancelled: a frame larger than the pipe's buffer is finished whole, so the pipe never holds part of a frame.
+//! - The executable embeds a manifest making UTF-8 the process's code page, since eSpeak NG opens its data with the C runtime's narrow file functions and an install folder whose name the ANSI code page cannot represent would otherwise keep the default synthesizer from starting.
+//! - Core redirects the host's standard output and error to `logs\<Verbatim's pid>\synth-<id>.log`, in append mode.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

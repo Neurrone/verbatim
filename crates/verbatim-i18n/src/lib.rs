@@ -10,6 +10,13 @@
 //! hardcoded user-visible strings, ever. Every user-visible string resolves
 //! through [`loader`], and message lookups go through the compile-time
 //! checked `fl!` macro so a typo in a message ID fails the build.
+//!
+//! Tier: vocabulary. Fluent localization (decision D10): English resources compile into the binary as the permanent fallback, and other locales load at startup from a `locale` folder next to the executable, read through a `FilesApi`, so a replay whose recording lacks a read fails the load with `LocaleError::Missed`. Start reading at `loader()`, `load_locale_dir` and `t!`.
+//!
+//! - `t!` expands to `fl!` over `loader()`, so a message-id typo or a wrong argument fails the build. `fl!` reads the `i18n.toml` of the crate it is compiled in, so each crate using `t!` has one naming this crate's `i18n` folder and the `verbatim` domain.
+//! - The loader disables Fluent's bidi argument isolation globally, since the invisible isolate marks would leak into spoken text, dictionary and symbol processing and braille; languages loaded from a locale folder come with isolation on again, so `load_locale_dir_into` turns it off after loading them.
+//! - Character names and descriptions are data: the `character-name-` and `character-description-` messages of each locale's Fluent file, one per code point in lowercase hexadecimal, looked up in the composed form. English is the only table shipped, from NVDA's English symbol names; NVDA's translations are never imported (the provenance rule).
+//! - The resource file keeps every message on a single line, because the pseudo-locale test parses the `.ftl` line by line; that test proves no string bypasses the loader.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

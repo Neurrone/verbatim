@@ -73,7 +73,7 @@ pub(super) fn is_harness_name(text: &str) -> bool {
 /// for a folder of its and an elevated console among them: the console host
 /// puts "Administrator: " before the title, and a shell that titles its tab
 /// shows "settling" after it first
-/// ([`Scenario::launch`](super::Scenario::launch)).
+/// ([`ScenarioRun::launch`](super::ScenarioRun::launch)).
 pub(super) fn is_harness_window(title: &str) -> bool {
     let shown = title.strip_prefix("Administrator: ").unwrap_or(title);
     let named = shown.split_once(" - ").map_or(shown, |(name, _)| name);

@@ -84,7 +84,10 @@ Two commands check a change. `cargo xtask check` is the fast local check,
 run before handing a branch back. `cargo xtask ci` is the full run that
 GitHub Actions makes on every push, run before landing work on `main`.
 
-`cargo xtask check` (`xtask/src/check.rs`) runs `ci`'s steps with the
+`cargo xtask check` (`xtask/src/check.rs`) first writes one map file per
+crate, `target/map/<crate>.txt`, each line a file's path, line count and
+first `//!` line (the output of `cargo xtask map <crate>`); agents read it
+before searching for where something lives. It then runs `ci`'s steps with the
 unit tests narrowed to what the branch's change reaches
 (`xtask/src/reach.rs`). The change is every file that differs from the
 branch's merge base with `origin/main`, committed, staged or not, and
@@ -176,7 +179,7 @@ check, the workspace-hack check above, rustfmt, and pedantic Clippy with
 warnings denied and unit tests for the whole workspace (below), then the fault step,
 `cargo xtask faults` (Clippy of each crate with a `faults` feature with that
 feature on, one package at a time, then the fault test targets;
-[the verbatim-faults guide](../reference/crates/verbatim-faults.md)), all for the host's
+[the verbatim-faults guide](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-faults/src/lib.rs)), all for the host's
 own architecture into `target/debug`; no build names a target, so an ARM64
 machine checks ARM64. The fault step rebuilds the crates whose feature it
 turns on. On Linux, where the `ci-linux` job runs it on

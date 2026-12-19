@@ -65,8 +65,7 @@ fn a_thread_id_selector_takes_that_thread_alone() {
 }
 
 /// `--timeline` reads its times as the logs give them and keeps what
-/// overlaps its window, whatever the trace's date, as
-/// `books/dev/src/reference/crates/verbatim-trace-waits.md` documents.
+/// overlaps its window, whatever the trace's date.
 #[test]
 fn a_timeline_keeps_what_overlaps_its_window() {
     let from = parse_clock("21:37:09.4250");
@@ -162,7 +161,7 @@ fn a_schedule_keeps_the_switches_and_readyings_in_its_window() {
 
 /// `<process.exe>:*` takes every thread of a process of that image,
 /// named or not, as `--blocked notepad.exe:*` is used
-/// (`books/dev/src/reference/crates/verbatim-trace-waits.md`).
+///.
 #[test]
 fn a_star_selector_takes_every_thread_of_that_image() {
     let mut waits = Waits::default();

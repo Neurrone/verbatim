@@ -3,10 +3,10 @@
 use verbatim_agent::protocol::{ProcessLoad, RunnerLoad};
 use verbatim_model::Tenths;
 
-use super::{RUNNER_LOAD_FILE_STEM, RUNNER_LOAD_INTERVAL, RUNNER_LOAD_TIMEOUT, Scenario};
+use super::{RUNNER_LOAD_FILE_STEM, RUNNER_LOAD_INTERVAL, RUNNER_LOAD_TIMEOUT, ScenarioRun};
 use crate::agent_client::AgentClient;
 
-impl Scenario {
+impl ScenarioRun {
     /// Records the machine's load as a failed body ends, after the wait
     /// chains of any window not responding and before any dump, so it is
     /// read as near the failure as it can be: processor and memory use,

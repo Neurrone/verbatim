@@ -15,7 +15,7 @@ use crate::overlapped::{EventFile, InFlight, PipeIo, Started, Writes};
 /// with other events ([`crate::event::wait_any`]), one read in flight, each
 /// frame's parts handed out whole and in order: how the synth thread reads
 /// its host's frames, and a synthesizer host Core's commands
-/// (`books/dev/src/reference/crates/verbatim-synth-host.md`). As a
+///. As a
 /// [`PortReader`](super::port_reader::PortReader) does, a read asks for `read_size` bytes while the next
 /// frame's length is unknown and for the whole rest of a frame once it is
 /// known; the end of the pipe between frames ends the reading, and inside a

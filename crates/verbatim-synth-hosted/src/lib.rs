@@ -10,7 +10,7 @@
 //! ends the process.
 //!
 //! The synth thread reads the host's pipe itself
-//! (`books/dev/src/reference/crates/verbatim-synth-host.md`). While it waits
+//!. While it waits
 //! for the host it waits on the pipe's read and on its utterance's cancel
 //! together, so a cancel is written to the host at once. Having written
 //! it, the driver returns: it does not wait for the host to end the

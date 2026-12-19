@@ -263,7 +263,7 @@ impl PortFile {
 /// thread that waits on it together with other events
 /// ([`crate::event::wait_any`]) rather than on a port: the synth thread
 /// reading its host, and a synthesizer host reading Core's commands and
-/// writing its audio (`books/dev/src/reference/crates/verbatim-synth-host.md`). The
+/// writing its audio. The
 /// event is reset as each operation starts and set when it finishes, at
 /// once or later.
 #[derive(Debug)]

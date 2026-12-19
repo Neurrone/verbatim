@@ -6,6 +6,10 @@
 //! it holds, and a type that does not say so fails to compile: no field or
 //! variant can be forgotten. It reads the declaration's tokens itself, since
 //! it needs no more of one than its fields' names.
+//!
+//! Tier: vocabulary. It runs at compile time only, in the compiler's process.
+//!
+//! The derive takes one type parameter, bound by `Slot`, the message form of a reference type, and refuses any other generic type. A type that holds no reference says so with `names_no_ids!`.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

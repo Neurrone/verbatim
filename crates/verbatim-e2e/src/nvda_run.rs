@@ -17,7 +17,7 @@ use verbatim_scenario::scenario::{Reference, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both, Steps};
 
 use crate::nvda_capture::{self, Nvda};
-use crate::scenario::{Scenario, workspace_root};
+use crate::scenario::{ScenarioRun, workspace_root};
 use crate::speech::{FrameSource, RequestSink, SpeechCollector};
 use crate::timeline::Timeline;
 use crate::{artifacts, nvda_pin, scenario_file};
@@ -171,7 +171,7 @@ pub fn record(found: &'static Found, run: &str) -> io::Result<()> {
         fs::remove_dir_all(&dir)?;
     }
     fs::create_dir_all(&dir)?;
-    let mut scenario = Scenario::recording_with(scenario_file::opened(found)?)?;
+    let mut scenario = ScenarioRun::recording_with(scenario_file::opened(found)?)?;
     let ran = ran(found, &mut scenario, &dir);
     // Whatever happened, what shows why is kept and the desktop is cleared.
     let mut problems = scenario.clean_up();
@@ -209,7 +209,7 @@ struct Preflight {
 }
 
 impl Preflight {
-    fn read(scenario: &mut Scenario) -> io::Result<Self> {
+    fn read(scenario: &mut ScenarioRun) -> io::Result<Self> {
         let mut locks = Vec::new();
         for (key, name) in LOCKS {
             if scenario.key_toggled(key)? {
@@ -246,7 +246,7 @@ impl Preflight {
 }
 
 /// Runs NVDA through `found`'s steps, leaving its speech in `dir`.
-fn ran(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result<()> {
+fn ran(found: &'static Found, scenario: &mut ScenarioRun, dir: &Path) -> io::Result<()> {
     Preflight::read(scenario)?.check()?;
     let timeline = scenario.timeline().clone();
     let nvda = Nvda::start(

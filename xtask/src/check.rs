@@ -17,6 +17,9 @@
 //! `ci` built is built again. A change of documents alone reaches no
 //! package, so only the repository checks run.
 //!
+//! Before the plan, `check` writes `target/map/<crate>.txt` for every crate
+//! (`xtask/src/map.rs`), which the builder agent reads before searching.
+//!
 //! `cargo xtask check --commit <commit>` prints the plan for the files
 //! that one commit changed, read against the working tree, and runs
 //! nothing.
@@ -72,6 +75,18 @@ pub fn run(rest: &[String]) -> ExitCode {
     let only_plan = matches!(change, Change::Commit(_));
     let started = Instant::now();
     let root = crate::workspace_root();
+    if !only_plan {
+        match crate::map::write_maps(root) {
+            Ok(written) => println!(
+                "xtask check: wrote target/map/<crate>.txt for {} crates",
+                written.len()
+            ),
+            Err(error) => {
+                eprintln!("xtask check: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     let metadata = match tiers::metadata(root) {
         Ok(metadata) => metadata,
         Err(error) => {

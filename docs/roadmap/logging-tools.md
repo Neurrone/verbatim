@@ -10,7 +10,7 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 
 ### Own work
 
-- [x] User-facing log levels, `settings.toml`'s `log_level`, and categories, one typed call each ([verbatim-log](../../books/dev/src/reference/crates/verbatim-log.md)).
+- [x] User-facing log levels, `settings.toml`'s `log_level`, and categories, one typed call each ([verbatim-log](../../crates/verbatim-log/src/lib.rs)).
 - [x] Logging to a file: each launch's folder, with standard error and panic lines in `verbatim.log`.
 - [ ] Settings that switch categories on, and one log for tracing and panic dumps.
 - [ ] The log viewer readable with Verbatim at every level and category.

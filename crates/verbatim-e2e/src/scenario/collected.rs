@@ -10,14 +10,14 @@ use super::images::{Images, launch_logs_dir};
 use super::launch_evidence::write_launch_evidence;
 use super::{
     CRASH_DUMP_FOLDER, LATENCY_FILE_NAME, NOT_RESPONDING_DUMP_FILE_STEM,
-    NOT_RESPONDING_WAIT_CHAINS_FILE_NAME, RUNNER_LOAD_FILE_STEM, STDERR_FILE_NAME, Scenario,
+    NOT_RESPONDING_WAIT_CHAINS_FILE_NAME, RUNNER_LOAD_FILE_STEM, STDERR_FILE_NAME, ScenarioRun,
     TIMELINE_FILE_NAME, VERBATIM_DUMP_FILE_STEM, is_remote,
 };
 use crate::agent_client::AgentClient;
 use crate::artifacts::{OutpostCrash, latency_csv};
 use crate::run_recording::RunFolder;
 
-impl Scenario {
+impl ScenarioRun {
     /// The recording folder of the launch `pid`, if it was recorded on the
     /// rewrite.
     pub(super) fn run_folder(&self, pid: u32) -> Option<RunFolder> {
@@ -245,14 +245,14 @@ impl Scenario {
 
     /// The outposts that crashed during the run, read from the exits the
     /// agent recorded for Verbatim's job once Verbatim has exited and
-    /// [`Scenario::collect_run_artifacts`] has copied the crash dumps into
+    /// [`ScenarioRun::collect_run_artifacts`] has copied the crash dumps into
     /// `dir`: every `verbatim-outpost.exe` or `verbatim-listener.exe` the
     /// scenario did not end on
     /// purpose whose exit Windows called abnormal or whose exit code is an
     /// exception code, each with the copy of its dump in `dir` when Windows
     /// Error Reporting wrote one (`<image>.<pid>.dmp`, such as
     /// `verbatim-outpost.exe.4242.dmp`). Each is
-    /// also one of [`Scenario::unexpected_exits`], so a crash fails the
+    /// also one of [`ScenarioRun::unexpected_exits`], so a crash fails the
     /// scenario as well as being counted here.
     ///
     /// # Errors

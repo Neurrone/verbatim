@@ -5,10 +5,10 @@ use verbatim_agent::protocol::{
 };
 
 use super::dumps::ToDump;
-use super::{NOT_RESPONDING_WAIT_CHAINS_FILE_NAME, Scenario};
+use super::{NOT_RESPONDING_WAIT_CHAINS_FILE_NAME, ScenarioRun};
 use crate::agent_client::AgentClient;
 
-impl Scenario {
+impl ScenarioRun {
     /// For a body that failed after Verbatim played the
     /// application-not-responding sound, records at once, while the
     /// application may still hang, the wait chain of the thread of every
@@ -18,7 +18,7 @@ impl Scenario {
     /// `not-responding-wait-chains.txt`. A wait chain names no function,
     /// and a chain ending in a call into another process, such as a COM
     /// call, names nothing past it, while a minidump holds every thread's
-    /// stack; so it also notes which processes [`Scenario::record_dumps`]
+    /// stack; so it also notes which processes [`ScenarioRun::record_dumps`]
     /// dumps once the machine's load is read: Verbatim when one of those
     /// windows is its own, and every other process owning a window
     /// reported as not responding ([`not_responding_processes`]). Returns

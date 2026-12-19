@@ -1,9 +1,15 @@
-//! Scenarios as files (`docs/design/rewrite/scenarios.md`): the scenario
+//! Scenarios as files: the scenario
 //! file parsed into types that hold only a valid scenario ([`scenario`]),
 //! the speech files written beside it ([`speech`]), the snapshot written
 //! from what Verbatim said ([`accept`]), the walk that finds every
 //! scenario with the checks on its files ([`files`]). It builds on every
 //! host and runs nothing; `verbatim-e2e` runs scenarios.
+//!
+//! Tier: tool. A scenario file is `<feature>/scenarios/<name>.scenario`, under Core's features or the built-in extensions, and its recordings and speech files are in the folder `<name>` beside it. Start reading at `scenario::Scenario::parse`; `files::check` is a step of `cargo xtask ci`. The end-to-end suite's type for a run's lifecycle is `verbatim-e2e`'s `ScenarioRun`, not this crate's `Scenario`.
+//!
+//! - A `Scenario` holds only what is valid: every step has its evidence, and `front` names a fixture the scenario has.
+//! - `start-reader`, `quit-reader` and `until exit` are refused out of their place.
+//! - A `start body` scenario says `reference none` and opens at most one fixture, a text box, the one its reader starts on.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

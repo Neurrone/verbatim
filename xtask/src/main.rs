@@ -69,8 +69,7 @@
 //! markers in every tracked file, and the builder's checklist to answer.
 //! See `xtask/src/selfcheck.rs`.
 //!
-//! `faults` builds and runs the fault tests (`books/dev/src/reference/testing.md`, and
-//! `books/dev/src/reference/crates/verbatim-faults.md`, "Failure paths"): clippy
+//! `faults` builds and runs the fault tests (`books/dev/src/reference/testing.md`): clippy
 //! of every crate with a `faults` feature with that feature on, one package
 //! at a time, then each fault test target, into `target/debug`. No other
 //! command turns a `faults` feature on, so the ordinary steps build and

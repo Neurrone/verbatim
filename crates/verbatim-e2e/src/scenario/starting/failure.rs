@@ -33,7 +33,7 @@ pub(in crate::scenario) fn with_cleanup(
 /// A start that failed once Verbatim was launched, with the logs read after
 /// it was ended, each by the name it is kept under: the error such a start
 /// returns, so the runner can write them to the scenario's artifacts
-/// ([`write_start_failure`](crate::scenario::launch_evidence::write_start_failure)) though no [`Scenario`](crate::scenario::Scenario) was made to collect
+/// ([`write_start_failure`](crate::scenario::launch_evidence::write_start_failure)) though no [`ScenarioRun`](crate::scenario::ScenarioRun) was made to collect
 /// it.
 #[derive(Debug)]
 pub(in crate::scenario) struct StartFailure {

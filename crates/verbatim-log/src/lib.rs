@@ -1,5 +1,4 @@
-//! Verbatim's one way to log, in every process
-//! (`books/dev/src/reference/crates/verbatim-log.md`): the levels a user
+//! Verbatim's one way to log, in every process: the levels a user
 //! chooses among ([`Level`]), the categories every call names
 //! ([`Category`]), the calls, one per [`LineKind`], and the form of a line
 //! ([`Line`]), which `verbatim-process` writes and the end-to-end harness
@@ -22,6 +21,13 @@
 //!
 //! log::info!(Category::Uai, "a misspelled category");
 //! ```
+//!
+//! Tier: vocabulary, held to the determinism rule; it depends on `tracing`, `serde`'s crates and `verbatim-model`. It is linked into every process, and `verbatim-process`'s `log` writes the lines on whichever thread logs. What each level is for is in ADR 0011 ("logging and latency"). Start reading at `Category` and `LineKind`; the calls and the categories are each declared once, in this file.
+//!
+//! - A line names its trace only through `under(kind, trace, work)`; no call takes a trace as a field.
+//! - `defect!` and `error!` play the error sound when logged in Core's process. An application's failure is never above `handled!`.
+//! - At `info`, no line holds text a user typed, read or heard, and none is written per key, event or utterance. A JSON error's message can quote what it read, so a line holds `json_error(&error)`.
+//! - Clippy's `disallowed_macros` refuses `tracing`'s own level macros in every crate; `tracing::event!` is not refused. Only this crate and `verbatim-process` depend on `tracing` outside tests, which take their lines with `verbatim-test-log`.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

@@ -2,7 +2,7 @@
 
 eSpeak NG, OneCore, SAPI 5 with Speech Platform voices, SAPI 4, no speech and Eloquence, as extensions passing one contract suite, served by one host.
 
-Rules: [verbatim-synth-host](../../books/dev/src/reference/crates/verbatim-synth-host.md), restated against the speech reducer; [the security model](../design/security-model.md), X6 and A3; NVDA's behaviour in [synthesizer drivers](../nvda/synth-drivers.md).
+Rules: [verbatim-synth-host](../../crates/verbatim-synth-host/src/lib.rs), restated against the speech reducer; [the security model](../design/security-model.md), X6 and A3; NVDA's behaviour in [synthesizer drivers](../nvda/synth-drivers.md).
 
 Designs: the contract suite and host, restated against the speech reducer: what every synthesizer must pass (speak, stop, marks in order, PCM length exact, settings applied and refused, a cancelled utterance never heard, a hung host judged hung), how native and Wasm synthesizers share one host, and how SAPI 4 and 32-bit SAPI 5 voices reach the reduced x86 host.
 

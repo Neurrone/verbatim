@@ -8,9 +8,9 @@
 //! exactly one scenario), `cargo xtask e2e <name>`, and the per-scenario
 //! artifacts directory ([`crate::artifacts::scenario_dir`]).
 //!
-//! [`run`] has `Scenario::clean_up` close everything the scenario opened,
+//! [`run`] has `ScenarioRun::clean_up` close everything the scenario opened,
 //! by process id or window, failing the run when something will not close,
-//! and `Scenario`'s `Drop` impl does the same after a panic.
+//! and `ScenarioRun`'s `Drop` impl does the same after a panic.
 //!
 //! Every scenario is in the end-to-end suite, which CI's `e2e` job and
 //! `cargo test -p verbatim-e2e` run.
@@ -37,7 +37,7 @@ use verbatim_scenario::scenario::{Check, Start};
 
 use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
 use crate::scenario::{
-    Opened, Scenario, launch_evidence_of, write_launch_evidence, write_start_failure,
+    Opened, ScenarioRun, launch_evidence_of, write_launch_evidence, write_start_failure,
 };
 use crate::scenario_file::Walked;
 use crate::speech::{FailurePoint, SpeechFailure};
@@ -131,7 +131,7 @@ impl ScenarioDef {
         scenario_file::opened(self.found)
     }
 
-    fn set_up(&self, scenario: &mut Scenario) -> io::Result<scenario_file::Live> {
+    fn set_up(&self, scenario: &mut ScenarioRun) -> io::Result<scenario_file::Live> {
         scenario_file::Live::set_up(self.found, scenario)
     }
 }
@@ -153,10 +153,10 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 /// (`books/dev/src/explanation/design/recording.md`, "Enabling a recording"), which
 /// NVDA has none of (NVDA's `core.py` 739). The announcement of the
 /// desktop, which has the focus once every window is minimized
-/// (`Scenario::launch`), follows; no scenario asserts it
-/// ([`Scenario::desktop_speech`] gives it, unused).
+/// (`ScenarioRun::launch`), follows; no scenario asserts it
+/// ([`ScenarioRun::desktop_speech`] gives it, unused).
 #[must_use]
-pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
+pub fn startup_speech(scenario: &ScenarioRun) -> Vec<crate::speech::Expected> {
     let mut speech = vec![crate::speech::heard("sound: start")];
     speech.extend(scenario.recording_announcement().map(crate::speech::heard));
     speech
@@ -164,7 +164,7 @@ pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
 
 /// Hears the reader's start, before setup: Verbatim's start speech, and
 /// the desktop.
-fn hear_start(scenario: &mut Scenario) {
+fn hear_start(scenario: &mut ScenarioRun) {
     let expected = startup_speech(scenario);
     scenario.speech().expect_sequence(&expected);
     // The desktop's announcement is not heard: the desktop is only waited
@@ -219,7 +219,7 @@ pub fn run_named(name: &str) {
 /// touches anything, when another test process holds it: two runs at once
 /// share the desktop, the stage and the artifacts, and a second run
 /// started while a first was saving its recording deleted the first's
-/// artifacts folder under it. The in-process lock (`Scenario`'s) does not
+/// artifacts folder under it. The in-process lock (`ScenarioRun`'s) does not
 /// cover this, since each `cargo test` is its own process.
 fn hold_run_lock(name: &str) -> std::fs::File {
     let folder = crate::scenario::workspace_root().join("target");
@@ -282,7 +282,7 @@ fn run(def: &ScenarioDef) {
 
     let started = def
         .opened()
-        .and_then(|before| Scenario::launch_with(None, before, def.lines()));
+        .and_then(|before| ScenarioRun::launch_with(None, before, def.lines()));
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
         panic!("scenario {:?}: starting the run failed: {error}", def.name)
@@ -451,7 +451,7 @@ fn run(def: &ScenarioDef) {
 /// has been taken, so `latency.csv` and the summary cover the run's last
 /// utterance, or, after a failed quit, which may leave the connection open,
 /// what has arrived. Returns the problems it met.
-fn check_and_quit(scenario: &mut Scenario) -> Vec<String> {
+fn check_and_quit(scenario: &mut ScenarioRun) -> Vec<String> {
     let mut problems = Vec::new();
     match scenario.unexpected_exits() {
         Ok(exits) => problems.extend(exits.into_iter().map(|exit| {
@@ -494,7 +494,7 @@ fn check_and_quit(scenario: &mut Scenario) -> Vec<String> {
 /// Terminal window the run did not open appeared, adding each problem to
 /// `problems`. Returns the outposts that crashed, when they could be read.
 fn verbatim_artifacts(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     dir: &std::path::Path,
     body_end_counter: i64,
     problems: &mut Vec<String>,

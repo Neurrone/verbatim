@@ -17,6 +17,14 @@
 //! the next notification that a device arrived, became active, or became
 //! the default; for any other failure, which Windows need send no such
 //! notification for clearing, also a second later.
+//!
+//! Tier: Windows-specific. The WASAPI implementation of `verbatim-audio`'s `AudioDevice` seam (decisions D5 and D17), a separate crate so the mixer and everything coded against it carries no Windows dependency. Start reading at `mixer(recorder)` and `WasapiDevice`.
+//!
+//! - The mixer's audio thread makes the device and calls `open`, so COM (MTA), the MMCSS "Pro Audio" registration and the stream live on that thread, and the device is dropped there. The device is not `Send`, which a `compile_fail` doctest on `WasapiDevice` pins.
+//! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
+//! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
+//! - A reopen is asked only by a notice (default device changed, a device available, a device's property changed), never at a deadline, except after a failure that can come from a device still there, since Windows sends no notification when such a failure clears: `open_failure` decides, and a missing render device waits for a notification with no timer.
+//! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

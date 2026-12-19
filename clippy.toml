@@ -13,7 +13,7 @@ disallowed-methods = [
     { path = "std::thread::sleep", reason = "a fixed sleep guesses at time: wait for evidence, a due or a timer; code that paces work on purpose says why in an `#[expect]`" },
 ]
 
-# One way to log (books/dev/src/reference/crates/verbatim-log.md).
+# One way to log.
 # `tracing::event` is not listed, since Clippy reports it through
 # verbatim-log's own calls; a crate that does not depend on `tracing`
 # cannot name it.

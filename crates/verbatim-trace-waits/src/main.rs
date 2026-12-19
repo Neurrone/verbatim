@@ -70,6 +70,13 @@
 //! Names come from the thread events (`SetThreadDescription`,
 //! which Rust's named threads set); a process is named by the `.exe` image
 //! the trace saw loaded in it.
+//!
+//! Tier: tool, a binary with no library API, run by `cargo xtask trace waits <trace.etl> [process.exe ...]`. It reads a Windows Performance Recorder trace of the CPU's scheduling through Windows' event consumer (`OpenTraceW` and `ProcessTrace`), which needs no elevation for a trace file, and attributes a slow hand-off to a thread that was ready and not run. Its reports are those its argument parsing declares.
+//!
+//! - Windows reuses an ended thread's id, so the next start with that id is counted as a new thread, with its own name and figures.
+//! - A wait's stacks are joined from two walks of the same thread with the same event time, the kernel's logged with the event and the user frames later.
+//! - Symbols come through `DbgHelp` from the images' own folders; `--symbol-server`, off by default, fetches PDBs from Microsoft's public symbol server into a cache (`server.rs`).
+//! - The event layouts it reads are the kernel's documented ones on 64-bit Windows, written as offsets in the code.
 
 // A developer's tool, never shipped or run by Verbatim, held to the
 // test code's rules (`docs/design/lints-and-unsafe.md`, section 1).

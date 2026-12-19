@@ -2,8 +2,7 @@
 //! which reads Core's command pipe, writes to Core, starts, feeds, abandons
 //! and ends workers, asks the registration thread for registrations, their
 //! ends and releases, without waiting
-//! (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
-//! "The shell and the executables"). The turn that steps the root and
+//!. The turn that steps the root and
 //! makes its effects is the neutral half's
 //! (`verbatim_reader_rules_rewrite::shell`), which the replay runs too. At the end of Core's pipe, an
 //! undecodable frame or a failed write it stops stepping and ends cleanly:
@@ -145,8 +144,7 @@ struct Live<S: Served> {
 }
 
 /// A live worker's lease: while it is held, the worker's calls are let
-/// through (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
-/// "Workers").
+/// through.
 enum Leased {
     /// Held: the worker's calls are let through. The lease is kept only
     /// for its drop, which abandons the worker.

@@ -45,6 +45,33 @@ pub fn run(rest: &[String]) -> ExitCode {
     }
 }
 
+/// Writes one file per crate, `target/map/<crate>.txt`, holding that crate's
+/// map, for `cargo xtask check` to leave where an agent reads it before
+/// searching; returns each file's name and line count.
+pub fn write_maps(root: &Path) -> Result<Vec<(String, usize)>, String> {
+    let mut by_crate = std::collections::BTreeMap::<String, String>::new();
+    for line in map(root, None)?.lines() {
+        let mut parts = line.split('/');
+        let name = match (parts.next(), parts.next()) {
+            (Some("xtask"), _) => "xtask",
+            (Some(_), Some(name)) => name,
+            _ => continue,
+        };
+        let text = by_crate.entry(name.to_owned()).or_default();
+        text.push_str(line);
+        text.push('\n');
+    }
+    let folder = root.join("target").join("map");
+    fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let mut written = Vec::new();
+    for (name, text) in by_crate {
+        let path = folder.join(format!("{name}.txt"));
+        fs::write(&path, &text).map_err(|error| format!("{}: {error}", path.display()))?;
+        written.push((name, text.lines().count()));
+    }
+    Ok(written)
+}
+
 /// The map of the crate `name` under `root`, or of every crate: a line per
 /// module, in the order of their paths.
 fn map(root: &Path, name: Option<&str>) -> Result<String, String> {
@@ -186,5 +213,16 @@ mod tests {
         assert_eq!(of(Some("a")), Ok(a.to_owned()));
         assert_eq!(of(Some("xtask")), Ok(xtask.to_owned()));
         assert_eq!(of(Some("c")), Err("no crate is named c".to_owned()));
+        let written = write_maps(root.path()).unwrap();
+        assert_eq!(
+            written,
+            [
+                ("a".to_owned(), 2),
+                ("b".to_owned(), 2),
+                ("xtask".to_owned(), 1)
+            ]
+        );
+        let file = root.path().join("target/map/a.txt");
+        assert_eq!(fs::read_to_string(file).unwrap(), a);
     }
 }

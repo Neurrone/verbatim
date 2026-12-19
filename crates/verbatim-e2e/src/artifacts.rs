@@ -2,7 +2,7 @@
 //! [`artifacts_root`]: a [`ScenarioSummary`], and the interleaved
 //! [`crate::timeline::Timeline`] and Verbatim's captured stderr log, on
 //! every run, pass or fail. See
-//! [`crate::scenario::Scenario::collect_run_artifacts`] for the timeline and
+//! [`crate::scenario::ScenarioRun::collect_run_artifacts`] for the timeline and
 //! stderr pair, and [`crate::registry`] for where [`ScenarioSummary::write`]
 //! is called.
 //!

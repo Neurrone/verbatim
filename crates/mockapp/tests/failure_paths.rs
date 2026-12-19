@@ -1,6 +1,6 @@
 //! The failure paths of `verbatim-uia`'s subscription against mockapp's
 //! provider, each run through its fault point
-//! (`books/dev/src/reference/crates/verbatim-faults.md`, "Failure paths"): a
+//!: a
 //! group or focus handler whose removal failed is kept and removed again at
 //! the registration's close, or when the registering thread ends; a
 //! registration on an ended application's window is not made.

@@ -303,7 +303,7 @@ impl Nvda {
     /// Starts the installed NVDA on a new configuration in `folder`, its
     /// slave started by `launch` with its arguments, and waits until it has
     /// reported the focus. `launch` starts the slave in a job the run's
-    /// cleanup ends ([`crate::scenario::Scenario::launch_unwindowed`]),
+    /// cleanup ends ([`crate::scenario::ScenarioRun::launch_unwindowed`]),
     /// which NVDA joins as the slave's child, so an NVDA that does not
     /// start or does not exit is ended with that job, never found by its
     /// window.

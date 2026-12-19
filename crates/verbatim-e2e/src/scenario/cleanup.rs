@@ -13,11 +13,11 @@ use super::foreground::{
 };
 use super::starting::settings_prelaunch;
 use super::{
-    CLOSE_TIMEOUT, Launched, NOTEPAD_CLASS, QUIT_TIMEOUT, Reader, Scenario, VerbatimState,
+    CLOSE_TIMEOUT, Launched, NOTEPAD_CLASS, QUIT_TIMEOUT, Reader, ScenarioRun, VerbatimState,
 };
 use crate::agent_client::AgentClient;
 
-/// How cleanup closes the windows of one launch ([`Scenario::clean_up`]).
+/// How cleanup closes the windows of one launch ([`ScenarioRun::clean_up`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Closing {
     /// Every window of each process that owned one, by its process
@@ -64,8 +64,8 @@ impl Closing {
     }
 }
 
-impl Scenario {
-    /// [`Scenario::foreground_report`] for the record taken after cleanup,
+impl ScenarioRun {
+    /// [`ScenarioRun::foreground_report`] for the record taken after cleanup,
     /// with a suspended Settings app named apart rather than among the
     /// visible windows: a `SystemSettings.exe` whose every window is
     /// cloaked ([`settings_prelaunch`]). The cloaked frame of
@@ -206,7 +206,7 @@ fn close_left_window(agent: &mut AgentClient, window: &WindowInfo) -> String {
     }
 }
 
-/// Closes one launched application, as [`Scenario::clean_up`] says.
+/// Closes one launched application, as [`ScenarioRun::clean_up`] says.
 pub(super) fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
     let mut problems = Vec::new();
     if let Some(title) = &launched.title {
@@ -546,7 +546,7 @@ fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> (Vec<String>
     (problems, HarnessDocument::after_notepad(&end))
 }
 
-impl Drop for Scenario {
+impl Drop for ScenarioRun {
     /// A scenario dropped without its cleanup having run, which happens
     /// only when the run panicked before reaching it: Verbatim is asked to
     /// quit, or, with no connection to ask or when it does not exit, ended

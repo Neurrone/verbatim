@@ -7,12 +7,12 @@ use verbatim_agent::protocol::ProcessState;
 use verbatim_control::client::ok_or_error;
 use verbatim_control::protocol::Request;
 
-use super::{QUIT_TIMEOUT, Reader, Scenario, VerbatimRun, VerbatimState};
+use super::{QUIT_TIMEOUT, Reader, ScenarioRun, VerbatimRun, VerbatimState};
 use crate::speech::Expected;
 
-impl Scenario {
+impl ScenarioRun {
     /// Presses a keyboard gesture's keys through the agent, as
-    /// [`Scenario::send_keys`] presses keys, once every utterance heard so
+    /// [`ScenarioRun::send_keys`] presses keys, once every utterance heard so
     /// far has been asserted: the Verbatim modifier as Insert, a Verbatim
     /// modifier by default and NVDA's, so `kb:verbatim+v` as `insert+v`,
     /// and `kb:numpad8` as `numpad8`
@@ -60,7 +60,7 @@ impl Scenario {
         Ok(())
     }
 
-    /// [`Scenario::send_keys`] for a step whose speech is `expected`,
+    /// [`ScenarioRun::send_keys`] for a step whose speech is `expected`,
     /// which it then asserts ([`SpeechCollector::expect_sequence`](crate::speech::SpeechCollector::expect_sequence)): the
     /// step's leading optional utterances ([`crate::speech::optional`]) may
     /// match speech that arrived before the keys were sent, which the check
@@ -89,10 +89,10 @@ impl Scenario {
     /// Presses `key`, one key such as `control`, down through the agent's
     /// `PressKey` and holds it, numbered like a key stroke, so the keys sent
     /// next are pressed with it, as a person holds Control through a tab
-    /// switcher; [`Scenario::release_key`] releases it. Every utterance
+    /// switcher; [`ScenarioRun::release_key`] releases it. Every utterance
     /// heard so far must have been asserted first. A key still held when
     /// the body ends, passing or failing, is released then and fails the
-    /// run ([`Scenario::release_held_keys`]); the agent also releases it if
+    /// run ([`ScenarioRun::release_held_keys`]); the agent also releases it if
     /// the connection ends first.
     ///
     /// # Errors
@@ -112,7 +112,7 @@ impl Scenario {
         Ok(())
     }
 
-    /// Releases `key`, which [`Scenario::hold_key`] holds, numbered like a
+    /// Releases `key`, which [`ScenarioRun::hold_key`] holds, numbered like a
     /// key stroke. Every utterance heard so far must have been asserted
     /// first.
     ///
@@ -135,7 +135,7 @@ impl Scenario {
 
     /// Releases every key the scenario still holds, the last pressed first,
     /// with no assertion: called as the body ends, passed or failed, and
-    /// again by [`Scenario::clean_up`], so no modifier stays down. A key
+    /// again by [`ScenarioRun::clean_up`], so no modifier stays down. A key
     /// held at the body's end is a failure of the run, and each is
     /// returned as a problem, as is a release that fails.
     pub fn release_held_keys(&mut self) -> Vec<String> {
@@ -193,7 +193,7 @@ impl Scenario {
     }
 
     /// Whether Verbatim exited by itself at a step's keys
-    /// ([`Scenario::send_keys_exiting`]), so that neither its focus nor
+    /// ([`ScenarioRun::send_keys_exiting`]), so that neither its focus nor
     /// its flight recorder can be dumped and it needs no quit.
     #[must_use]
     pub fn exited(&self) -> bool {
@@ -206,13 +206,13 @@ impl Scenario {
         )
     }
 
-    /// [`Scenario::send_keys`] for a step that makes Verbatim exit, such as
+    /// [`ScenarioRun::send_keys`] for a step that makes Verbatim exit, such as
     /// the Exit item of its menu: waits on its process handle for it to
     /// exit with code 0, then takes its speech to the connection's end,
     /// whose last utterance must be exactly `last`; what was said between
     /// the keys and it is not asserted (`books/dev/src/reference/testing.md`, "Exact
     /// assertions"). The run then asks Verbatim for nothing more and does
-    /// not quit it ([`Scenario::quit_verbatim`]).
+    /// not quit it ([`ScenarioRun::quit_verbatim`]).
     ///
     /// # Errors
     ///
@@ -275,7 +275,7 @@ impl Scenario {
         self.speech.take_all_queued(self.last_input)
     }
 
-    /// [`Scenario::take_all_queued`], letting Verbatim take up to `bound`
+    /// [`ScenarioRun::take_all_queued`], letting Verbatim take up to `bound`
     /// to become idle.
     ///
     /// # Panics
@@ -285,7 +285,7 @@ impl Scenario {
         self.speech.take_all_queued_within(self.last_input, bound)
     }
 
-    /// [`Scenario::send_keys`], one stroke every `interval`, for a
+    /// [`ScenarioRun::send_keys`], one stroke every `interval`, for a
     /// measurement workload's rate of key presses, such as auto-repeat's.
     /// Returns the first and last strokes' numbers.
     ///
@@ -337,7 +337,7 @@ impl Scenario {
         Ok((last - u64::from(repeats) - 1, last))
     }
 
-    /// [`Scenario::type_text`], one character every `interval`, for a
+    /// [`ScenarioRun::type_text`], one character every `interval`, for a
     /// measurement workload's typing rate. Returns the first and last
     /// characters' numbers.
     ///

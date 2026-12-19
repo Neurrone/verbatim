@@ -15,6 +15,13 @@
 //! `OneCore` reports where in its audio each mark fell, so the driver pushes
 //! the audio up to a mark, reports the mark, and carries on: marks are
 //! exact.
+//!
+//! Tier: Windows-specific. The driver runs inside the synthesizer host process (decision D18), on the host's one thread; `verbatim-synth-host` builds it when started with `--synth onecore`. Start reading at ``OneCore`Synth` and `wait_for_synthesis`.
+//!
+//! - `speak` waits on events, never a timer: the synthesis's completion, the waker it registers with the sink (`SynthSink::on_cancel`), and, when it has one, an interrupt event on which it asks the sink's `is_cancelled` and waits again if the answer is no.
+//! - On a cancel it cancels the operation, because `OneCore` produces no audio until it has synthesized the whole utterance, so there is no earlier push at which a cancel would be seen.
+//! - The sequence is sent as SSML written by `verbatim_speech::ssml`, so a window title cannot make the utterance fail to parse. `places_marks` and `changes_pitch` are both true; marks come from `SpeechSynthesisStream.Markers()`.
+//! - Rate, pitch and volume are NVDA-convention numerics mapped onto the WinRT options; `rate-boost` mirrors NVDA's `_set_rateBoost` (`nvda/source/synthDrivers/oneCore.py`).
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -223,7 +230,7 @@ impl OneCoreSynth {
     /// wait on `interrupt` and ask its sink whether the utterance was
     /// cancelled each time it is set: what a synthesizer host gives it, its
     /// command event, so a `Cancel` read on the host's one thread stops the
-    /// wait (`books/dev/src/reference/crates/verbatim-synth-host.md`).
+    /// wait.
     #[must_use]
     pub fn interrupted_by(mut self, interrupt: Arc<Event>) -> Self {
         self.interrupt = Some(interrupt);
@@ -446,7 +453,7 @@ pub enum Waited {
 
 /// Waits until `completed` is set, which the synthesis's completion does,
 /// or until the utterance is cancelled, whichever comes first, with no
-/// timer and nothing waking to look (`books/dev/src/reference/crates/verbatim-synth-host.md`). A cancel reaches the wait two ways: through the sink's
+/// timer and nothing waking to look. A cancel reaches the wait two ways: through the sink's
 /// waker ([`SynthSink::on_cancel`]), which sets an event of the wait's own,
 /// as a cancel on another thread does when the driver runs in Core; and,
 /// when `interrupt` is given, through that event, on which the wait asks

@@ -255,7 +255,7 @@ pub fn stage_directory() -> PathBuf {
 /// ([`Images::staged`]): the reader finds the synthesizer host next to
 /// itself, and a scenario reading a text box launches the Windows Forms
 /// window this crate's build script compiles, from the run's directory
-/// ([`Scenario::run_directory`](super::Scenario::run_directory)).
+/// ([`ScenarioRun::run_directory`](super::ScenarioRun::run_directory)).
 const SHARED_STAGED: [&str; 2] = ["verbatim-synth-host.exe", "text_box_form.exe"];
 
 /// The directory-parameterized core of [`stage_binaries`], split out so unit

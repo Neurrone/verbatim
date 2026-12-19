@@ -123,7 +123,7 @@ Verbatim's own log, `logs\<pid>\verbatim.log` beside its executable for the
 launch whose guardian has that process id, also carries one line per
 trace, for its first utterance, when
 `log_level` in `settings.toml` is `"input_output"` or `"debug"`
-([verbatim-log](../reference/crates/verbatim-log.md)), written once the audio device's
+([verbatim-log](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-log/src/lib.rs)), written once the audio device's
 clock has passed its first frame; with no such clock (the silent device of
 the end-to-end runs), once the device has taken that frame, so the line
 sits beside the speech it measures; and when playback stopped first, or

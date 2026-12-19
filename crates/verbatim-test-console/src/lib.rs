@@ -9,6 +9,13 @@
 //! that desktop, because a console host started on the interactive
 //! desktop takes the foreground even with its window hidden, which breaks
 //! an end-to-end run using that desktop.
+//!
+//! Tier: tool; a dev-dependency only, kept out of the crates it serves so their tests and builds compile it once, with the same features. Start reading at `Console::with`.
+//!
+//! - The console is on a desktop of its own because a console host started on the interactive desktop takes the foreground even with its window hidden; `test` runs on that desktop because `SetWinEventHook`, window enumeration and UI Automation see only their own thread's desktop.
+//! - `test` is called once the evidence that the client runs in the console arrives: the window's title, changed by the client to one unique to the test process, raised as a `WinEvent` from the console host.
+//! - The client, `verbatim-console-client`, is native and compiled by the build script, since a library cannot name a binary of its own package. Windows PowerShell did not set the title in time under load, and `cmd.exe`'s `title` prefixes "Administrator: " when elevated.
+//! - The crate's other binary, `verbatim-stream-test`, is a console program that streams text into its terminal each way programs do, beside a redrawn status row and a prompt; its phases are named `<way>:<placement>`, declared in `src/bin/verbatim-stream-test`. Its frames depend only on their number and what has been typed, so a phase writes the same bytes at any pace; `--write-log` feeds `cargo xtask record-terminal-streams`.
 
 // A test-only crate, which may panic as test code does
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -304,8 +311,7 @@ impl Console {
     /// thread of that desktop, returning what `test` returns. The evidence
     /// is the window's title changed by the client, raised as a `WinEvent`
     /// from the console host, set by the crate's own client
-    /// (`books/dev/src/reference/crates/verbatim-test-console.md`,
-    /// "verbatim-console-client").
+    ///.
     ///
     /// # Panics
     ///

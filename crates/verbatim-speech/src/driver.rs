@@ -340,7 +340,7 @@ pub trait SynthSink {
 /// ([`SynthSink::on_cancel`]).
 pub type CancelWake = Box<dyn Fn() + Send + Sync>;
 
-/// An utterance's cancellation (`books/dev/src/reference/crates/verbatim-synth-host.md`): a flag, and the waker the driver speaking it registered through
+/// An utterance's cancellation: a flag, and the waker the driver speaking it registered through
 /// [`SynthSink::on_cancel`], called once, from whichever thread cancels,
 /// as the flag is set, so a driver waiting for its synthesizer or its host
 /// learns of the cancel at once instead of by waking at intervals to look.

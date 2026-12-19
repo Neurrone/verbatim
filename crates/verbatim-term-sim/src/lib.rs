@@ -6,6 +6,13 @@
 //! terminals by the conformance expectations under `conformance/`, which
 //! `cargo xtask regenerate-terminal-conformance-expectations` writes and
 //! this crate's tests replay. Used by tests only.
+//!
+//! Tier: tool. A simulated terminal for tests: a VT emulator whose rows carry identities, answering the questions Verbatim's read program asks of a terminal's UI Automation provider as the console host or Windows Terminal answers them. It is used by tests only and depends on no Windows bindings, so the vocabulary crates' tests can use it; the tier check does not cover it, since it is no product code. Start reading at `Terminal`, `oracle` and `conformance`.
+//!
+//! - The emulator's answers are checked against the real terminals by the expectations in `conformance/expected`, recorded on a desktop and never in continuous integration, with each terminal's default history, the Campbell colour scheme and a 120 by 30 size; the changed expectation files are reviewed in their commit. `cargo xtask record-terminal-streams` adds recorded programs to the corpus.
+//! - Row identities follow rows through scrolls, rotation and clears, which no real terminal exposes; the oracle uses them only to know whether a held row left the buffer, never to decide what a reader must say.
+//! - The oracle does not decide what must be heard, which is the speech rules' business: it checks that every silence has a true reason, judging by text as a reader can observe it. A reason is accepted when any explanation consistent with what the reads showed makes it true.
+//! - Not modelled: wide characters, autowrap turned off (mode 7) and the colon form of true colour.
 
 // This crate is deleted in the rewrite's deletion order
 // (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its

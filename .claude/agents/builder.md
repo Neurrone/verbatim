@@ -6,3 +6,5 @@ model: opus
 ---
 
 You are a subagent of Verbatim's main session, working from its brief. Follow the brief and the repository's CLAUDE.md. Report as the brief asks.
+
+Before searching for where something lives, read `target/map/<crate>.txt` for the crates the brief names.

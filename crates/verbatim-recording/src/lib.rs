@@ -1,6 +1,6 @@
 //! Verbatim's recording of its own runs, the run recording, designed in
 //! `books/dev/src/explanation/design/recording.md`
-//! (`books/dev/src/reference/crates/verbatim-recording.md`): the line types
+//!: the line types
 //! and their format ([`line`], [`raw`], [`ids`], [`utf16`]), the stamps
 //! hand-offs carry and the recorder neutral code appends through
 //! ([`recorder`]), the loader ([`load`]), finalizing a log once its process
@@ -10,6 +10,16 @@
 //! It is a vocabulary crate of original code: the memory-mapped
 //! segments a process's log is written into are a [`recorder::Sink`] of
 //! the Windows side.
+//!
+//! Tier: vocabulary, of original code; it builds on every host. Start reading at `Recorder`, then `load`, `finalize` and `seal`.
+//!
+//! - Every process of a recorded run writes its own log through its one recorder, which its start installs (`recorder::install`) and hands to every writer as a `&'static Recorder`; no writer reads a process-wide recorder, and only `recorder::quit`, at a deliberate end, reads the installed one. What does not record is handed `recorder::unrecorded()`, which writes nothing.
+//! - A recorder's life is recording, then stopped, never left. Every stop writes a `stopped` line with why, through `Sink::append_last` into the room the sink keeps, so it is written after a full disk too.
+//! - Lines are numbered in their process's log from 1; every line, written or lost, takes the next number, and a `gap` line counts the lines lost.
+//! - An item crossing between threads is a `Stamped<T>`, which only this crate makes. With recording off the stamp is `Stamp::Off`, and a recording receiver that takes an item stamped `Off` writes its content, so no item is taken unrecorded.
+//! - Raw values keep the type they came as; a float is its IEEE 754 bits; a string from outside is `Utf16`, whose unpaired surrogates a buffered value would refuse, so no kind's content is decoded through one. A hand-off's item is the JSON text its own `Serialize` wrote (`line::Json`), never a `serde_json::Value`.
+//! - The loader owns the rules for what a log, a store file and a folder may hold: a store file is good when it exists and its bytes hash to its name; a torn line is accepted only as the last line before the trailing segments that hold no content. It refuses once, so a replay sees only loaded types.
+//! - `finalize::finalize` is idempotent. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

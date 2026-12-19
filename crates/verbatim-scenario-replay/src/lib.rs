@@ -3,8 +3,16 @@
 //! their workers and their callbacks run again on one thread, each turn of
 //! each thread at its recorded place, each call answered from the
 //! recording, and every hand-off and message held against the recorded
-//! one. Its guide is
-//! `books/dev/src/reference/crates/verbatim-scenario-replay.md`.
+//! one.
+//!
+//! Tier: tool. It replays a recording of Verbatim's own run on one thread with no desktop: Core's reducer, the listener's and each outpost's roots, their workers, registration threads and callbacks run again, each turn of each thread at its recorded place. Start reading at `turns` in `lib.rs` and `Recording::load`; `cargo xtask scenario replay` runs it.
+//!
+//! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks.
+//! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
+//! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
+//! - Each recording is replayed twice, and the two must say and depart alike. Trace ids are taken out of every comparison.
+//! - A scenario with no recording is listed in `awaiting-recording.txt`; one with no recording off it, one on it with a recording, and a name on it that is no scenario each fail.
+//! - Not replayed: an input method's composition, the Alt keys down at a desktop switch, remote programs, and the speech side, whose progress comes from the recorded `Spoke` items.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

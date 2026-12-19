@@ -45,7 +45,7 @@ pub const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(20);
 /// Read timeout of a control-plane tunnel once it is subscribed to frames:
 /// how often a reader waiting for speech or events gets the chance to
 /// check its own deadline for what it waits for. A read that times out is
-/// not a failure by itself. Set by `Scenario::subscribe_events` after its
+/// not a failure by itself. Set by `ScenarioRun::subscribe_events` after its
 /// subscribe request, whose reply is read with [`CONTROL_REPLY_TIMEOUT`].
 /// The speech collector sets none: its reader thread's read ends when a
 /// frame arrives or the collector shuts the connection down.

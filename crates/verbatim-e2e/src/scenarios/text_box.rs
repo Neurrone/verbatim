@@ -14,7 +14,7 @@
 use std::io;
 
 use crate::scenario::Launch;
-use crate::scenario::{Scenario, harness_marker};
+use crate::scenario::{ScenarioRun, harness_marker};
 
 /// The text box's accessible name in the editing scenarios.
 pub(crate) const BOX_NAME: &str = "Text";
@@ -34,7 +34,7 @@ pub(crate) const BOX_NAME: &str = "Text";
 /// Returns an error if a file cannot be written, the program cannot be
 /// started, or its window does not take the foreground.
 pub(crate) fn open(
-    scenario: &mut Scenario,
+    scenario: &mut ScenarioRun,
     name: &str,
     box_name: &str,
     text: &str,

@@ -6,9 +6,9 @@
 //! console's job ends it.
 //!
 //! It is compiled alone by the build script, with no dependencies, so it
-//! declares the few functions it calls itself;
-//! `books/dev/src/reference/crates/verbatim-test-console.md` says why it
-//! is native and how the library finds it.
+//! declares the few functions it calls itself. It is native because
+//! Windows PowerShell did not set the title in time under load, and
+//! `cmd.exe`'s `title` prefixes "Administrator: " when elevated.
 
 // A test-only crate, which may panic as test code does
 // (`docs/design/lints-and-unsafe.md`, section 1).

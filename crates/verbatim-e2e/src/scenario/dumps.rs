@@ -10,12 +10,12 @@ use verbatim_agent::protocol::ProcessInfo;
 use super::images::{REWRITE_CORE, REWRITE_LISTENER, REWRITE_OUTPOST};
 use super::launch_evidence::describe_process;
 use super::{
-    DOCUMENT_MARKER, MIN_DUMP_TIME, NOT_RESPONDING_DUMP_FILE_STEM, PROCESS_DUMP_TIMEOUT, Scenario,
-    VERBATIM_DUMP_FILE_STEM,
+    DOCUMENT_MARKER, MIN_DUMP_TIME, NOT_RESPONDING_DUMP_FILE_STEM, PROCESS_DUMP_TIMEOUT,
+    ScenarioRun, VERBATIM_DUMP_FILE_STEM,
 };
 use crate::agent_client::AgentClient;
 
-impl Scenario {
+impl ScenarioRun {
     /// Verbatim's process id; `None` in NVDA's reference run. The processes to dump of
     /// the Verbatim launched as `launched`, in order: Core's, whose state holds
     /// the wait, then the listener and each outpost Core started, never the
@@ -35,12 +35,12 @@ impl Scenario {
     }
 
     /// Dumps the processes a failed body calls for, after the machine's
-    /// load is read ([`Scenario::record_runner_load`]): Verbatim when
+    /// load is read ([`ScenarioRun::record_runner_load`]): Verbatim when
     /// `speech_waited_out`, a wait for its speech having run out
     /// ([`crate::speech::SpeechFailure::waited_out`]), or when a window
     /// whose wait chain was read after the application-not-responding
     /// sound is its own, then every other process owning a window not
-    /// responding ([`Scenario::record_not_responding_wait_chains`]). Each
+    /// responding ([`ScenarioRun::record_not_responding_wait_chains`]). Each
     /// one's state, processor time and modules, and its minidump, are kept
     /// as `verbatim-<pid>.txt` and `.dmp`, or
     /// `not-responding-process-<pid>.txt` and `.dmp`, in the scenario's
@@ -174,7 +174,7 @@ pub(super) fn write_process_dump(dir: &Path, stem: &str, dump: &ProcessDump) -> 
 }
 
 /// The processes the application-not-responding sound calls to be dumped
-/// ([`Scenario::record_not_responding_wait_chains`]); none by default.
+/// ([`ScenarioRun::record_not_responding_wait_chains`]); none by default.
 #[derive(Debug, Default)]
 pub(super) struct ToDump {
     /// Whether a window whose wait chain was read is Verbatim's own.
@@ -184,7 +184,7 @@ pub(super) struct ToDump {
     pub(super) others: Vec<u32>,
 }
 
-/// Which process [`Scenario::record_dumps`] dumps, and so its files' stem
+/// Which process [`ScenarioRun::record_dumps`] dumps, and so its files' stem
 /// and how its note names it.
 #[derive(Clone, Copy, Debug)]
 enum DumpKind {

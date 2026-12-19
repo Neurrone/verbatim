@@ -1,6 +1,14 @@
 //! The rewrite's outpost: the reader of one application, as one reducer
 //! (`books/dev/src/reference/adr/0007-the-rewrite.md`, "Where state lives"). It answers Core's
 //! batches in the order they arrive, and follows the objects Core names.
+//!
+//! Tier: logic. The rewrite's outpost, one application's reader as one reducer, whose parts are `verbatim-reader-rules-rewrite`'s. It runs as `Outpost::step` in the outpost process's reducer thread, beside one reading worker; the process's registration thread registers a follow (`OutpostAsks::Register`), so a registration never holds up a read. Start reading at `Outpost::step` and `root::OutpostRoot`, the outpost as the shell's neutral half steps it, live and in the replay alike.
+//!
+//! - Core's messages are taken by state (`Stage`): before its program only `Ping`, `Handled` and `Assign`, after it only requests, cancels and held views; either refuses a message of the other state, and the executable decodes each frame by the state.
+//! - A batch that waits its turn or runs is the crew's, a pass of a caret key's wait included: the outpost keeps no wait of its own.
+//! - A follow has its record from when it arrives until it is withdrawn, its node is not found, or its registration fails. Only a follow being registered or registered owes an `Unregister` at its end. A worker's result, or a registration's answer, for a follow with no record is released or dropped.
+//! - The outpost hears nothing of a window's end: the listener alone watches it, and Core withdraws the follow. The elements of the events it tells are released on the reading worker, which also keeps the caret's element.
+//! - An event is told under its program's key, read as it is heard; one whose program had ended by then is dropped and logged.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

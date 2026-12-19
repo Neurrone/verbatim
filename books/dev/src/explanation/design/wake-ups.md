@@ -57,7 +57,7 @@ The items keep their numbers, since code and the crate guides cite them.
    speaking, through the whole of a OneCore utterance's synthesis.
    Fixed: a sink's `on_cancel` registers a waker the cancel calls, and
    the drivers wait on their replies and their cancel together
-   (`books/dev/src/reference/crates/verbatim-speech.md`, `books/dev/src/reference/crates/verbatim-synth-host.md`).
+   (`books/dev/src/reference/crates/verbatim-speech.md`, `crates/verbatim-synth-host/src/lib.rs`).
    Waking at once exposed an ordering the poll had hidden, so the speech
    manager cancels the mixer before the job.
 7. `WinEvent` hooks are out of context, so each wakes its thread for

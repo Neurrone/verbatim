@@ -138,7 +138,7 @@ disallowed-methods = [
     { path = "f64::hypot", reason = "the platform's library: results may differ between platforms and versions" },
 ]
 
-# One way to log (books/dev/src/reference/crates/verbatim-log.md).
+# One way to log.
 # `tracing::event` is not listed, since Clippy reports it through
 # verbatim-log's own calls; a crate that does not depend on `tracing`
 # cannot name it.
