@@ -13,7 +13,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW};
 
+use super::facts::ElementFacts;
 use super::switcher::present;
+use super::watch::ProcessWatch;
 use super::{
     FocusHandler, class_name, focus_wake, focused_window, found, through_uia, until_found,
 };
@@ -192,14 +194,18 @@ fn uia_position_through_uia(line: u32, column: u32) -> io::Result<(i32, i32)> {
 /// element's text-changed and text-selection-changed events, which a
 /// terminal raises as it writes a row and moves its caret
 /// ([`until_found`]); the handlers are added before the first read, so a
-/// change after it wakes the wait. Returns whether the line was shown and
-/// the last line read.
+/// change after it wakes the wait. Returns whether the line was shown, the
+/// last line read, and, when it was not shown, the text element's facts.
+/// The terminal's process ending ends the wait at once, as an error.
 ///
 /// # Errors
 ///
 /// Returns an error if UI Automation cannot be reached, the focus has no
 /// text pattern, or a read or a handler's registration fails.
-pub fn wait_for_last_shown_line(line: &str, timeout: Duration) -> io::Result<(bool, String)> {
+pub fn wait_for_last_shown_line(
+    line: &str,
+    timeout: Duration,
+) -> io::Result<(bool, String, Option<String>)> {
     through_uia("WaitForLastShownLine", || {
         last_shown_line_through_uia(line, timeout)
     })
@@ -219,7 +225,10 @@ fn last_shown_line<S: AsRef<str>>(texts: &[S]) -> String {
 }
 
 /// [`wait_for_last_shown_line`]'s UI Automation calls.
-fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(bool, String)> {
+fn last_shown_line_through_uia(
+    line: &str,
+    timeout: Duration,
+) -> io::Result<(bool, String, Option<String>)> {
     // SAFETY: as in `focused_element`.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     // SAFETY: as in `focused_element`.
@@ -227,13 +236,16 @@ fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(boo
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
             .map_err(io::Error::other)?;
     let (focus, pattern) = focused_text(&automation, timeout)?;
-    let (registered, wakes) = text_handlers(&automation, &focus)?;
+    let (sender, wakes) = mpsc::channel();
+    let registered = text_handlers(&automation, &focus, &sender)?;
+    let watch = ProcessWatch::new(process_of(&focus)?, sender)?;
     let mut last = String::new();
     let shown = until_found(
         || {
             // Every wake waiting is taken by this one read, so a burst of
             // events is answered by one.
             while wakes.try_recv().is_ok() {}
+            watch.require_running("the focused text")?;
             // SAFETY: as above.
             let ranges = unsafe { pattern.GetVisibleRanges() }.map_err(io::Error::other)?;
             // SAFETY: as above.
@@ -253,12 +265,46 @@ fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(boo
         timeout,
     );
     drop(registered);
-    Ok((shown?.is_some(), last))
+    let met = shown?.is_some();
+    let element = (!met).then(|| ElementFacts::of(&focus).to_string());
+    Ok((met, last, element))
+}
+
+/// The process of `element`, as UI Automation reports it.
+pub(crate) fn process_of(element: &IUIAutomationElement) -> io::Result<u32> {
+    // SAFETY: a plain COM read on a live element.
+    let pid = unsafe { element.CurrentProcessId() }.map_err(io::Error::other)?;
+    u32::try_from(pid).map_err(io::Error::other)
+}
+
+/// The focused element and its text, read once, for a step whose input
+/// went to a text the reader already reported focused: a focus without a
+/// text pattern then fails at once, naming the element, since waiting
+/// cannot give it one.
+///
+/// # Errors
+///
+/// Returns an error if the focus cannot be read or has no text pattern.
+pub(crate) fn focused_text_now(
+    automation: &IUIAutomation,
+) -> io::Result<(IUIAutomationElement, IUIAutomationTextPattern)> {
+    // SAFETY: plain COM calls on live interfaces, here and below.
+    let focus = unsafe { automation.GetFocusedElement() }.map_err(io::Error::other)?;
+    // SAFETY: as above.
+    let pattern = unsafe { focus.GetCurrentPatternAs(UIA_TextPatternId) };
+    match present(pattern, "GetCurrentPatternAs for the text pattern")? {
+        Some(pattern) => Ok((focus, pattern)),
+        None => Err(io::Error::other(format!(
+            "the focused element has no text pattern: {}",
+            ElementFacts::of(&focus)
+        ))),
+    }
 }
 
 /// Waits up to `timeout` for the focus to be in a text, since a window just
 /// brought forward has the focus before its text does, and returns both.
-pub(crate) fn focused_text(
+/// A wait that runs out names the element that had the focus last.
+fn focused_text(
     automation: &IUIAutomation,
     timeout: Duration,
 ) -> io::Result<(IUIAutomationElement, IUIAutomationTextPattern)> {
@@ -270,6 +316,7 @@ pub(crate) fn focused_text(
         automation,
         handler,
     };
+    let mut last = None;
     let text = until_found(
         || {
             // SAFETY: as above.
@@ -277,30 +324,37 @@ pub(crate) fn focused_text(
             // SAFETY: as above.
             let pattern = unsafe { focus.GetCurrentPatternAs(UIA_TextPatternId) };
             let pattern = present(pattern, "GetCurrentPatternAs for the text pattern")?;
+            if pattern.is_none() {
+                last = Some(focus.clone());
+            }
             Ok(pattern.map(|pattern| (focus, pattern)))
         },
         &wakes,
         timeout,
     )?;
     text.ok_or_else(|| {
+        let facts = last.map_or_else(
+            || "no element was read".to_owned(),
+            |focus| ElementFacts::of(&focus).to_string(),
+        );
         io::Error::other(format!(
-            "the focused element has had no text pattern for {timeout:?}"
+            "the focused element has had no text pattern for {timeout:?}; the last: {facts}"
         ))
     })
 }
 
 /// Handlers for `element`'s text-changed and text-selection-changed events,
-/// until they are dropped, and the wake each event sends.
+/// until they are dropped, each event sending a wake to `sender`.
 pub(crate) fn text_handlers<'a>(
     automation: &'a IUIAutomation,
     element: &'a IUIAutomationElement,
-) -> io::Result<(Vec<TextHandler<'a>>, mpsc::Receiver<()>)> {
+    sender: &mpsc::Sender<()>,
+) -> io::Result<Vec<TextHandler<'a>>> {
     use windows::Win32::UI::Accessibility::{
         TreeScope_Subtree, UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId,
     };
 
-    let (sender, wakes) = mpsc::channel();
-    let handler = text_wake::new(sender);
+    let handler = text_wake::new(sender.clone());
     let mut registered = Vec::new();
     for event in [
         UIA_Text_TextChangedEventId,
@@ -318,7 +372,7 @@ pub(crate) fn text_handlers<'a>(
             handler: handler.clone(),
         });
     }
-    Ok((registered, wakes))
+    Ok(registered)
 }
 
 /// A registered UI Automation event handler, removed on drop.

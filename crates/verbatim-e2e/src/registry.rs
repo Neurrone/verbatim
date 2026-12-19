@@ -41,11 +41,12 @@ use verbatim_log::{Category, Selection};
 use verbatim_scenario::files::Found;
 use verbatim_scenario::scenario::{Check, Start};
 
-use crate::artifacts::{self, OutpostCrash, ScenarioSummary};
+use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
 use crate::compare::{self, ReportHeader};
 use crate::scenario::{
     Opened, Scenario, launch_evidence_of, write_launch_evidence, write_start_failure,
 };
+use crate::scenario_file::Walked;
 use crate::speech::{FailurePoint, SpeechFailure};
 use crate::{nvda_run, scenario_file};
 
@@ -361,8 +362,9 @@ fn run(def: &ScenarioDef, mode: Mode) {
         let mut created = def
             .set_up(&mut scenario)
             .unwrap_or_else(|error| panic!("scenario {:?}: setup failed: {error}", def.name));
-        created.walk(&mut scenario);
+        let walked = created.walk(&mut scenario);
         scenario.expect_nothing_more();
+        walked
     });
     // When the body ended, so the recording's check can tell that the video
     // reaches it: on the performance counter, which the run's recording
@@ -450,16 +452,27 @@ fn run(def: &ScenarioDef, mode: Mode) {
         problems.push(format!("could not write the foreground record: {error}"));
     }
 
-    let passed = body_outcome.is_ok() && problems.is_empty();
+    let first_error = body_failure
+        .as_ref()
+        .map(|(message, _)| message.as_str())
+        .or_else(|| problems.first().map(String::as_str));
+    let result = match (first_error, &body_outcome) {
+        (Some(error), _) => RunResult::failed(error),
+        (None, Ok(Walked::NoSnapshot)) => RunResult::NoSnapshot,
+        (None, Ok(Walked::HeldToSnapshot)) => RunResult::Pass,
+        // A failed body always has its failure, taken above.
+        (None, Err(_)) => RunResult::failed("the body failed"),
+    };
     report_outpost_crashes(def.name, outpost_crashes.as_deref());
     report_optional_utterances(def.name, &optional_utterances);
-    let mut summary = ScenarioSummary::new(def.name, passed, latency.as_deref());
+    let mut summary = ScenarioSummary::new(def.name, result.clone(), latency.as_deref());
     summary.outpost_crashes = outpost_crashes;
     summary.optional_utterances = optional_utterances;
     if let Err(error) = summary.write(&dir) {
         problems.push(format!("could not write the run summary: {error}"));
     }
-    if let Err(error) = artifacts::archive_run(&artifacts::artifacts_root(), def.name, &dir, passed)
+    if let Err(error) =
+        artifacts::archive_run(&artifacts::artifacts_root(), def.name, &dir, &result)
     {
         problems.push(format!("could not archive the run's artifacts: {error}"));
     }
@@ -467,7 +480,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
         "scenario {:?}: {}",
         def.name,
         match (mode, body_outcome.is_ok() && problems.is_empty()) {
-            (Mode::Verbatim, true) => "pass",
+            (Mode::Verbatim, true) => result.word(),
             (Mode::Verbatim, false) => "fail",
             (Mode::Compare, true) => "compared with NVDA",
             (Mode::Compare, false) => "harness error in its comparison with NVDA",

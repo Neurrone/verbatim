@@ -18,7 +18,8 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::HRESULT;
 
 use crate::focus::{
-    FocusHandler, focus_wake, focused_text, found, text_handlers, through_uia, until_found,
+    ElementFacts, FocusHandler, ProcessWatch, focus_wake, focused_text_now, found, process_of,
+    text_handlers, through_uia, until_found,
 };
 
 pub(crate) fn automation() -> io::Result<IUIAutomation> {
@@ -32,21 +33,27 @@ pub(crate) fn automation() -> io::Result<IUIAutomation> {
 
 /// Waits up to `timeout` for the caret's offset in the focused element's
 /// text, in characters from 0, a line's end as one, to be `want`, and returns
-/// the last one read.
+/// the last one read, with the text's facts when it was not `want`. The
+/// step's input went to a text the reader already reported focused, so the
+/// focus is read once: one with no text pattern fails at once, naming the
+/// element, and so does the text's process ending during the wait.
 ///
 /// # Errors
 ///
 /// Returns an error if UI Automation cannot be reached, the focus has no
-/// text or no caret, or a read fails.
-pub fn caret_offset(want: u32, timeout: Duration) -> io::Result<u32> {
+/// text or no caret, its process ended, or a read fails.
+pub fn caret_offset(want: u32, timeout: Duration) -> io::Result<(u32, Option<String>)> {
     through_uia("CaretOffset", || {
         let automation = automation()?;
-        let (focus, pattern) = focused_text(&automation, timeout)?;
-        let (handlers, wakes) = text_handlers(&automation, &focus)?;
+        let (focus, pattern) = focused_text_now(&automation)?;
+        let (sender, wakes) = mpsc::channel();
+        let handlers = text_handlers(&automation, &focus, &sender)?;
+        let watch = ProcessWatch::new(process_of(&focus)?, sender)?;
         let mut last = None;
         let met = until_found(
             || {
                 while wakes.try_recv().is_ok() {}
+                watch.require_running("the focused text")?;
                 let offset = read_caret(&pattern)?;
                 last = Some(offset);
                 Ok((offset == want).then_some(offset))
@@ -55,8 +62,9 @@ pub fn caret_offset(want: u32, timeout: Duration) -> io::Result<u32> {
             timeout,
         );
         drop(handlers);
-        met?;
-        last.ok_or_else(|| io::Error::other("the caret was not read"))
+        let met = met?.is_some();
+        let last = last.ok_or_else(|| io::Error::other("the caret was not read"))?;
+        Ok((last, (!met).then(|| ElementFacts::of(&focus).to_string())))
     })
 }
 
@@ -92,12 +100,13 @@ fn characters(text: &str) -> io::Result<u32> {
 }
 
 /// Waits up to `timeout` for the element with the focus to be named `name`,
-/// and returns the last name read.
+/// and returns the last name read, with that element's facts when it was
+/// not `name`.
 ///
 /// # Errors
 ///
 /// Returns an error if UI Automation cannot be reached or a read fails.
-pub fn focus_named(name: &str, timeout: Duration) -> io::Result<String> {
+pub fn focus_named(name: &str, timeout: Duration) -> io::Result<(String, Option<String>)> {
     through_uia("FocusNamed", || {
         let automation = automation()?;
         let (sender, wakes) = mpsc::channel();
@@ -110,25 +119,32 @@ pub fn focus_named(name: &str, timeout: Duration) -> io::Result<String> {
             handler,
         };
         let mut last = String::new();
+        let mut element = None;
         let met = until_found(
             || {
                 while wakes.try_recv().is_ok() {}
                 // SAFETY: as above.
-                let read = unsafe { automation.GetFocusedElement() }
-                    // SAFETY: as above.
-                    .and_then(|focus| unsafe { focus.CurrentName() });
-                match unless_gone(read)? {
+                let Some(focus) = unless_gone(unsafe { automation.GetFocusedElement() })? else {
+                    return Ok(None);
+                };
+                // SAFETY: as above.
+                match unless_gone(unsafe { focus.CurrentName() })? {
                     Some(read) => last = read.to_string(),
                     None => return Ok(None),
                 }
-                Ok((last == name).then_some(()))
+                let found = last == name;
+                element = Some(focus);
+                Ok(found.then_some(()))
             },
             &wakes,
             timeout,
         );
         drop(registered);
-        met?;
-        Ok(last)
+        let met = met?.is_some();
+        let facts = element
+            .filter(|_| !met)
+            .map(|focus| ElementFacts::of(&focus).to_string());
+        Ok((last, facts))
     })
 }
 

@@ -334,16 +334,17 @@ impl Windows {
     }
 }
 
-/// Waits for `until` in the application.
+/// Waits for `until` in the application. A wait that ends unmet names
+/// the element it read.
 fn held(until: &Evidence, scenario: &mut Scenario) -> io::Result<()> {
-    let (held, got) = match until {
+    let (held, got, element) = match until {
         Evidence::Caret(offset) => {
-            let got = scenario.agent().caret_offset(*offset, WINDOW_TIMEOUT)?;
-            (got == *offset, got.to_string())
+            let (got, element) = scenario.agent().caret_offset(*offset, WINDOW_TIMEOUT)?;
+            (got == *offset, got.to_string(), element)
         }
         Evidence::Focus(name) => {
-            let got = scenario.agent().focus_named(name, WINDOW_TIMEOUT)?;
-            (got == *name, got)
+            let (got, element) = scenario.agent().focus_named(name, WINDOW_TIMEOUT)?;
+            (got == *name, got, element)
         }
         Evidence::LastLine(line) => {
             return scenario.wait_for_last_shown_line(line, WINDOW_TIMEOUT);
@@ -355,7 +356,8 @@ fn held(until: &Evidence, scenario: &mut Scenario) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "until {until}: waited {WINDOW_TIMEOUT:?}, and it was {got:?}"
+            "until {until}: waited {WINDOW_TIMEOUT:?}, a bound reached, and it was {got:?}; the element: {}",
+            element.as_deref().unwrap_or("not read")
         )))
     }
 }
@@ -424,8 +426,15 @@ impl Live {
         Ok(live)
     }
 
-    /// Walks the steps, holding each one's speech to the snapshot.
-    pub(crate) fn walk(&mut self, scenario: &mut Scenario) {
+    /// Walks the steps, holding each one's speech to the snapshot, and
+    /// says whether there was one: a local-only scenario may have none, and
+    /// its run then holds what it said to nothing ([`Walked::NoSnapshot`]).
+    ///
+    /// # Panics
+    ///
+    /// Panics at a step that fails, and at the end when a scenario that is
+    /// not local-only has no snapshot.
+    pub(crate) fn walk(&mut self, scenario: &mut Scenario) -> Walked {
         for step in &self.found.scenario.steps {
             let heading = step.heading();
             let mut heard = Vec::new();
@@ -469,13 +478,17 @@ impl Live {
             // Checked once the run's logs are collected (`crate::registry`).
             Some(Check::Traced) | None => {}
         }
+        if self.snapshot.is_some() {
+            return Walked::HeldToSnapshot;
+        }
         assert!(
-            self.snapshot.is_some(),
+            self.found.scenario.local_only.is_some(),
             "{} has no {}: what this run said is in its artifacts, {SAID}, for cargo xtask scenario accept {}",
             self.found.folder().display(),
             files::SNAPSHOT,
             self.found.scenario.name
         );
+        Walked::NoSnapshot
     }
 
     /// Takes the rest of one step's speech after what was `heard` as it was
@@ -567,6 +580,16 @@ impl Live {
             .map_err(|error| format!("{SAID}: {error}"))?;
         problem.map_or(Ok(()), Err)
     }
+}
+
+/// How a live run's walk ended, once every step was done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Walked {
+    /// Every step's speech was held to the snapshot.
+    HeldToSnapshot,
+    /// The local-only scenario has no snapshot, so nothing was held; what
+    /// it said is in its artifacts ([`SAID`]).
+    NoSnapshot,
 }
 
 /// How a step's speech is taken once it is done.

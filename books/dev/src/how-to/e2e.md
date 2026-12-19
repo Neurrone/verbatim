@@ -61,9 +61,13 @@ cargo xtask e2e <scenario>... --runs <n>
 It builds the agent and the test binary, starts the agent, waits until it
 listens, runs each scenario once per round, each in its own `cargo test`
 with its log in `target/e2e-runs/<scenario>-<run>.log`, prints a line per
-run with how long it took, and ends the agent. The suite writes a
-scenario's artifacts to one folder that its next run replaces, so a failed
-run's folder is moved to `target/e2e-runs/<scenario>-<run>`; the command
+run with its result and how long it took, and ends the agent. The result
+is `pass`, `fail` with the first line of the run's first error, or `no
+snapshot` for a local-only scenario with no `snapshot.txt`, whose speech
+was held to nothing: a measurement, or a scenario whose snapshot is still
+to be accepted. The suite writes a scenario's artifacts to one folder that
+its next run replaces, so every run's folder, its timeline with it, is
+moved to `target/e2e-runs/<scenario>-<run>`; the command
 empties `target/e2e-runs` as it starts, so everything there is from its
 own runs. Every xtask command runs in a job that ends
 everything in it when the command exits (`xtask/src/contain.rs`), and the
@@ -470,7 +474,9 @@ Every scenario run, pass or fail, keeps its artifacts in
 when set), whether the agent is on this machine or another, and
 losing any of them fails the run:
 
-- `summary.txt`: one fact per line: name, pass or fail, latency counts,
+- `summary.txt`: one fact per line: name, its result (`pass`, `fail`
+  with `first_error:`, the first line of its first error, or `no
+  snapshot`), latency counts,
   the outpost crashes it saw, and the optional utterances it heard. The
   latency counts and maxima cover every utterance that carries its
   event's time (the startup speech and the desktop's announcement carry

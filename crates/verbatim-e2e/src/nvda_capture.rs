@@ -274,14 +274,6 @@ pub(crate) struct Nvda {
     pub(crate) version: String,
 }
 
-/// When NVDA had handled a step.
-pub(crate) struct Settled {
-    /// When it said so.
-    pub(crate) handled: i64,
-    /// When it last spoke, or `handled` when it said nothing.
-    pub(crate) spoke: i64,
-}
-
 /// The path of `name` in the installed NVDA's folder.
 fn installed(name: &str) -> PathBuf {
     let files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
@@ -448,12 +440,12 @@ impl Nvda {
         from: usize,
         step: Option<&Step>,
         quiet: Duration,
-    ) -> io::Result<Settled> {
+    ) -> io::Result<()> {
         let deadline = Instant::now() + LIMIT;
         while step.is_some_and(|step| !self.log.received(from, step)) {
             self.next(deadline)?;
         }
-        let (handled, _) = self.answer(deadline)?;
+        self.answer(deadline)?;
         loop {
             let mut until = Instant::now() + quiet;
             while self.next_within(until.min(deadline))? {
@@ -470,12 +462,7 @@ impl Nvda {
                 break;
             }
         }
-        let spoke = self.log.0[from..]
-            .iter()
-            .rev()
-            .find(|entry| matches!(entry.did, Did::Say(..) | Did::Sound(_) | Did::Tone(..)))
-            .map_or(handled, |entry| entry.at);
-        Ok(Settled { handled, spoke })
+        Ok(())
     }
 
     /// Waits until NVDA has said something that holds `text` since `from` in

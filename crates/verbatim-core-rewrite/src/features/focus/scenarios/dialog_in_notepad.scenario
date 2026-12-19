@@ -14,6 +14,6 @@ hold tab 4
 press alt+n
   until focus File name:
 press leftarrow
-  until handled
+  until caret 0
 press escape
   until focus Text editor

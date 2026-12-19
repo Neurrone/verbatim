@@ -181,6 +181,27 @@ impl Keys {
         self.0.split('+').count()
     }
 
+    /// Whether it moves an edit's caret: an arrow, Home, End, Page Up or
+    /// Page Down, with at most Control and Shift held.
+    #[must_use]
+    pub fn is_caret_key(&self) -> bool {
+        let mut keys = self.0.rsplit('+');
+        let moves = keys.next().is_some_and(|key| {
+            matches!(
+                key,
+                "leftarrow"
+                    | "rightarrow"
+                    | "uparrow"
+                    | "downarrow"
+                    | "home"
+                    | "end"
+                    | "pageup"
+                    | "pagedown"
+            )
+        });
+        moves && keys.all(|key| matches!(key, "control" | "shift"))
+    }
+
     /// Whether it is a reader gesture, with the reader's modifier, which
     /// the reader's hook takes so that no application receives it.
     #[must_use]
@@ -429,6 +450,7 @@ impl Scenario {
         scenario.closes_no_notepad()?;
         scenario.focuses_no_item_by_front()?;
         scenario.starts_and_quits_in_its_place()?;
+        scenario.caret_keys_wait_for_the_caret()?;
         Ok(scenario)
     }
 
@@ -483,6 +505,52 @@ impl Scenario {
                     "{}: only the last step ends until exit",
                     step.heading()
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses `until handled` on a step that only moves a text's caret, in
+    /// a scenario whose input goes to its fixtures: its evidence is the
+    /// caret, which the agent reads, and a step that cannot read it fails
+    /// rather than ending on the reader's report, because a measurement
+    /// once ended on that report over a text the agent could no longer
+    /// read (2026-12-19). A key that moves nothing waits for the caret
+    /// where it is.
+    fn caret_keys_wait_for_the_caret(&self) -> Result<(), String> {
+        if self.start == Start::InBody {
+            return Ok(());
+        }
+        let mut front = self.fixtures.last();
+        for step in &self.steps {
+            let in_text = matches!(front, Some(Fixture::Notepad(_) | Fixture::TextBox(_)));
+            let caret_keys = match &step.action {
+                Action::Press(keys) => keys.iter().all(Keys::is_caret_key),
+                Action::Hold(key, _) => key.is_caret_key(),
+                Action::Type(_)
+                | Action::Front(_)
+                | Action::Close
+                | Action::StartReader
+                | Action::QuitReader => false,
+            };
+            if in_text && caret_keys && step.then.is_empty() && step.until == Evidence::Handled {
+                return Err(format!(
+                    "{}: a caret key's step waits until caret, the agent's evidence, not until handled",
+                    step.heading()
+                ));
+            }
+            for action in step.actions() {
+                match action {
+                    Action::Front(name) => {
+                        front = self.fixtures.iter().find(|fixture| fixture.name() == *name);
+                    }
+                    Action::Close => front = None,
+                    Action::Press(_)
+                    | Action::Hold(..)
+                    | Action::Type(_)
+                    | Action::StartReader
+                    | Action::QuitReader => {}
+                }
             }
         }
         Ok(())
@@ -769,6 +837,34 @@ check exit-code 0
         for (text, error) in refused {
             assert_eq!(Scenario::parse("x", text), Err(error.to_owned()), "{text}");
         }
+    }
+
+    #[test]
+    fn a_caret_keys_step_in_a_text_waits_for_the_caret() {
+        let text = |body: &str| format!("fixture text-box text=\"a\"\n\nbody\n{body}");
+        assert_eq!(
+            Scenario::parse("x", &text("press control+end\n  until handled")),
+            Err("step 1: press control+end: a caret key's step waits until caret, the agent's evidence, not until handled".to_owned())
+        );
+        assert!(Scenario::parse("x", &text("hold shift+uparrow 3\n  until handled")).is_err());
+        for allowed in [
+            // Waits for its caret.
+            "press control+end\n  until caret 1",
+            // Not a caret key, or not alone.
+            "press numpad5\n  until handled",
+            "press verbatim+downarrow\n  until handled",
+            "press alt+downarrow\n  until handled",
+            "press verbatim+downarrow\n  then press downarrow\n  until handled",
+        ] {
+            assert!(Scenario::parse("x", &text(allowed)).is_ok(), "{allowed}");
+        }
+        // Another window in front, or the reader's own in a start body
+        // scenario.
+        let explorer =
+            "fixture explorer-folder files=items\n\nbody\npress downarrow\n  until handled";
+        assert!(Scenario::parse("x", explorer).is_ok());
+        let menu = "reference none its own menu\nstart body\nfixture text-box text=\"a\"\n\nbody\nstart-reader\n  until handled\npress downarrow\n  until handled";
+        assert!(Scenario::parse("x", menu).is_ok());
     }
 
     #[test]

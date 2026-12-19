@@ -402,6 +402,14 @@ impl Scenario {
                     "Verbatim exited ({exit_code:?}) before it was ready; see \
                      {STDERR_FILE_NAME} and {VERBATIM_LOG} in the scenario's artifacts"
                 ))),
+                Ok(EventOutcome::JobProcessFailed(exit)) => Err(io::Error::other(format!(
+                    "Verbatim's {} (pid {}) exited before Verbatim was ready, with exit code \
+                     {:?}{}; see {STDERR_FILE_NAME} and {VERBATIM_LOG} in the scenario's artifacts",
+                    exit.image,
+                    exit.pid,
+                    exit.exit_code,
+                    if exit.abnormal { ", abnormally" } else { "" }
+                ))),
                 Ok(EventOutcome::TimedOut) => Err(io::Error::other(format!(
                     "Verbatim did not say it was ready within {waited:?}, and was still \
                      running when the wait ended; see {STDERR_FILE_NAME} and {VERBATIM_LOG} in \

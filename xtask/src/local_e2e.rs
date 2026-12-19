@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
+use verbatim_e2e::artifacts::RunResult;
+
 use crate::agent::{Agent, ENDPOINT, PORT};
 
 /// An agent's address on another machine, and the folder there holding the
@@ -136,31 +138,53 @@ fn run_all(scenarios: &[String], runs: u32, remote: Option<&Remote>) -> Result<b
             let passed = run_one(&root, scenario, &log, remote)?;
             let seconds = started.elapsed().as_secs();
             all_passed &= passed;
-            if passed {
-                println!(
-                    "run {run} {scenario}: pass in {seconds} s ({})",
-                    log.display()
-                );
-            } else {
-                let kept = logs.join(format!("{scenario}-{run}"));
-                keep_artifacts(
-                    &verbatim_e2e::artifacts::scenario_dir(&artifacts, scenario),
-                    &kept,
-                )?;
-                println!(
-                    "run {run} {scenario}: fail in {seconds} s ({}, artifacts in {})",
-                    log.display(),
-                    kept.display()
-                );
-            }
+            // Every run's artifacts are kept, its timeline with them, so a
+            // passing run's time can be explained as a failing one's.
+            let written = verbatim_e2e::artifacts::scenario_dir(&artifacts, scenario);
+            let result = verbatim_e2e::artifacts::read_result(&written);
+            let kept = logs.join(format!("{scenario}-{run}"));
+            keep_artifacts(&written, &kept)?;
+            println!(
+                "run {run} {scenario}: {} in {seconds} s ({}, artifacts in {})",
+                outcome(passed, result.as_ref(), &log),
+                log.display(),
+                kept.display()
+            );
         }
     }
     Ok(all_passed)
 }
 
-/// Moves a failed run's artifacts folder, `written`, to `kept`. A run that
-/// failed before writing any artifacts leaves no folder, and nothing is
-/// moved.
+/// What a batch line says of a run: its summary's result, with a failure's
+/// first error line; a run that wrote no summary, as one that failed to
+/// start, by its test process's status and the first line of the panic in
+/// its `log`. A run whose test process failed is never said to pass.
+fn outcome(passed: bool, result: Option<&RunResult>, log: &Path) -> String {
+    match (passed, result) {
+        (true, Some(result @ (RunResult::Pass | RunResult::NoSnapshot))) => {
+            result.word().to_owned()
+        }
+        (_, Some(RunResult::Fail { first_error })) => format!("fail: {first_error}"),
+        (true, None) => "pass, with no summary".to_owned(),
+        (false, _) => {
+            let text = fs::read_to_string(log).unwrap_or_default();
+            format!("fail: {}", first_panic_line(&text))
+        }
+    }
+}
+
+/// The first line of the first panic's message in a test's output.
+fn first_panic_line(output: &str) -> &str {
+    let mut lines = output.lines();
+    lines
+        .by_ref()
+        .find(|line| line.contains("panicked at"))
+        .and_then(|_| lines.find(|line| !line.trim().is_empty()))
+        .map_or("(no panic message in the log)", str::trim)
+}
+
+/// Moves a run's artifacts folder, `written`, to `kept`. A run that failed
+/// before writing any artifacts leaves no folder, and nothing is moved.
 fn keep_artifacts(written: &Path, kept: &Path) -> Result<(), String> {
     match fs::rename(written, kept) {
         Ok(()) => Ok(()),
@@ -237,7 +261,7 @@ fn run_one(
 mod tests {
     use std::fs;
 
-    use super::{keep_artifacts, parse};
+    use super::{RunResult, first_panic_line, keep_artifacts, outcome, parse};
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|&value| value.to_owned()).collect()
@@ -284,6 +308,32 @@ mod tests {
             "{local:?}"
         );
         assert!(parse(&args(&["a", "--runs", "0"])).is_err());
+    }
+
+    #[test]
+    fn a_batch_line_gives_the_result_and_a_failures_first_line() {
+        let log = std::path::Path::new("no such log");
+        assert_eq!(
+            outcome(true, Some(&RunResult::NoSnapshot), log),
+            "no snapshot"
+        );
+        assert_eq!(outcome(true, Some(&RunResult::Pass), log), "pass");
+        let failed = RunResult::failed("step 1: until caret 3");
+        assert_eq!(
+            outcome(false, Some(&failed), log),
+            "fail: step 1: until caret 3"
+        );
+        // A failed test process is never a pass, whatever its summary says.
+        assert_eq!(
+            outcome(false, Some(&RunResult::Pass), log),
+            "fail: (no panic message in the log)"
+        );
+        assert_eq!(
+            first_panic_line(
+                "ok\nthread 'x' panicked at a.rs:1:2:\n\nscenario \"a\": starting the run failed\nmore"
+            ),
+            "scenario \"a\": starting the run failed"
+        );
     }
 
     #[test]

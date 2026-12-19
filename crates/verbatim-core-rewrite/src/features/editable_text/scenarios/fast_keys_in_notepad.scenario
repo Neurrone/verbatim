@@ -10,7 +10,7 @@ body
 hold downarrow 4
   until caret 40
 press downarrow
-  until handled
+  until caret 40
 press control+home
   until caret 0
 press downarrow a

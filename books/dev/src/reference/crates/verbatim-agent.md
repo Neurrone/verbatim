@@ -89,7 +89,14 @@ Public API:
     `CaretOffset` and `FocusNamed` (private `evidence`
     module: where the focused edit's caret is, and the focused element's
     name, each waited for on UI Automation's events until it is the one a
-    scenario's step names; an element that has gone is waited past),
+    scenario's step names; an element that has gone is waited past. The
+    caret's focus is read once, since the step's input went to a text
+    the reader reported focused: a focus with no text pattern fails at
+    once, and so does the text's process ending during the wait
+    (`focus::ProcessWatch`). A wait that ends unmet, or fails on an
+    element, names the element's facts, `focus::ElementFacts`: control
+    type, framework, class, name, process, window and the patterns it
+    reports),
     `WaitForUiaAnswer` (`WM_GETOBJECT` for
     `UiaRootObjectId` sent to a window with `SendMessageTimeoutW`, blocking
     and returning when its thread ends but not abandoning a thread Windows

@@ -149,13 +149,14 @@ impl Scenario {
     /// Returns an error if the request fails, or, naming the last line
     /// shown, if `line` is not shown within `timeout`.
     pub fn wait_for_last_shown_line(&mut self, line: &str, timeout: Duration) -> io::Result<()> {
-        let (met, last) = self.agent.wait_for_last_shown_line(line, timeout)?;
+        let (met, last, element) = self.agent.wait_for_last_shown_line(line, timeout)?;
         if met {
             Ok(())
         } else {
             Err(io::Error::other(format!(
                 "the terminal did not show {line:?} as its last line within {timeout:?}; \
-                 its last line was {last:?}"
+                 its last line was {last:?}; the text: {}",
+                element.as_deref().unwrap_or("not read")
             )))
         }
     }

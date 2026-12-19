@@ -22,7 +22,8 @@ use windows::Win32::System::JobObjects::{
     SetInformationJobObject,
 };
 use windows::Win32::System::Threading::{
-    INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    CreateEventW, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    ResetEvent, SetEvent,
 };
 
 use crate::protocol::{ProcessExit, ProcessState};
@@ -48,6 +49,9 @@ pub(crate) struct JobRecord {
     /// Whether Windows has said no process in the job is running any more,
     /// since the last process joined it.
     pub(crate) empty: bool,
+    /// A manual-reset event set at every exit in the job, for a wait that
+    /// ends on one ([`failed_exit`]); made by [`watch_job`].
+    exited: Option<OwnedHandle>,
 }
 
 /// Every launched child's job record, by the child's pid.
@@ -80,9 +84,17 @@ fn port() -> io::Result<HANDLE> {
 /// the port under `pid`, before the child is assigned to it, so the child
 /// joining is reported too.
 pub(crate) fn watch_job(job: &OwnedHandle, pid: u32) -> io::Result<()> {
-    JOBS.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(pid, JobRecord::default());
+    // SAFETY: an unnamed manual-reset event, not set; owned below.
+    let exited = unsafe { CreateEventW(None, true, false, None) }.map_err(io::Error::other)?;
+    // SAFETY: a handle just created, owned here alone.
+    let exited = unsafe { OwnedHandle::from_raw_handle(exited.0) };
+    JOBS.lock().unwrap_or_else(PoisonError::into_inner).insert(
+        pid,
+        JobRecord {
+            exited: Some(exited),
+            ..JobRecord::default()
+        },
+    );
     let association = JOBOBJECT_ASSOCIATE_COMPLETION_PORT {
         CompletionKey: pid as usize as *mut _,
         CompletionPort: port()?,
@@ -159,6 +171,17 @@ fn watch(port: HANDLE) {
                 }
                 _ => {}
             }
+            let exit = matches!(
+                message,
+                JOB_OBJECT_MSG_EXIT_PROCESS
+                    | JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS
+                    | JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO
+            );
+            if exit && let Some(event) = &record.exited {
+                // SAFETY: an open event handle, set under the lock that
+                // `failed_exit` resets it under, so no exit is missed.
+                let _ = unsafe { SetEvent(HANDLE(event.as_raw_handle())) };
+            }
         }
         drop(jobs);
         CHANGED.notify_all();
@@ -200,6 +223,32 @@ fn open(pid: u32) -> Option<OwnedHandle> {
     .ok()?;
     // SAFETY: a handle just opened, owned here alone.
     Some(unsafe { OwnedHandle::from_raw_handle(handle.0) })
+}
+
+/// A handle to the event set at every exit in the job of the launched
+/// child `pid`, for a wait to include; `None` when the agent did not
+/// launch it.
+pub(crate) fn exit_event(pid: u32) -> Option<OwnedHandle> {
+    let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+    jobs.get(&pid)?.exited.as_ref()?.try_clone().ok()
+}
+
+/// The first process other than `pid` itself that exited abnormally or with
+/// a code other than 0 in the job of the launched child `pid`, after
+/// resetting [`exit_event`]'s event, under the lock its watcher sets it
+/// under: an exit after this read sets it again.
+pub(crate) fn failed_exit(pid: u32) -> Option<ProcessExit> {
+    let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+    let record = jobs.get(&pid)?;
+    if let Some(event) = &record.exited {
+        // SAFETY: an open event handle.
+        let _ = unsafe { ResetEvent(HANDLE(event.as_raw_handle())) };
+    }
+    record
+        .exits
+        .iter()
+        .find(|exit| exit.pid != pid && (exit.abnormal || exit.exit_code != Some(0)))
+        .cloned()
 }
 
 /// The processes that have exited in the job of the launched child `pid`.
@@ -300,4 +349,47 @@ pub(crate) fn forget(pid: u32) {
     JOBS.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .remove(&pid);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exit(pid: u32, exit_code: Option<i32>, abnormal: bool) -> ProcessExit {
+        ProcessExit {
+            pid,
+            image: "a.exe".to_owned(),
+            exit_code,
+            abnormal,
+        }
+    }
+
+    /// A clean exit waits on; a crash or a failing code of another process
+    /// of the job ends the wait, and the launched process's own exit is
+    /// its process handle's to report.
+    #[test]
+    fn only_another_processs_failed_exit_ends_a_wait() {
+        let launched = u32::MAX - 7;
+        let record = |exits| JobRecord {
+            exits,
+            ..JobRecord::default()
+        };
+        let mut set = |exits| {
+            JOBS.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(launched, record(exits));
+        };
+        set(vec![
+            exit(1, Some(0), false),
+            exit(launched, Some(5), false),
+        ]);
+        assert_eq!(failed_exit(launched), None);
+        set(vec![exit(1, Some(0), false), exit(2, Some(5), false)]);
+        assert_eq!(failed_exit(launched), Some(exit(2, Some(5), false)));
+        set(vec![exit(3, Some(0), true)]);
+        assert_eq!(failed_exit(launched), Some(exit(3, Some(0), true)));
+        JOBS.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&launched);
+    }
 }

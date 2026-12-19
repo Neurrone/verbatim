@@ -22,7 +22,7 @@ use verbatim_model::TraceId;
 mod summary;
 
 pub(crate) use summary::latency_csv;
-pub use summary::{OutpostCrash, ScenarioSummary};
+pub use summary::{OutpostCrash, RunResult, ScenarioSummary, read_result};
 
 /// Environment variable overriding [`artifacts_root`]'s default. Read by both
 /// a scenario subprocess (`crates/verbatim-e2e`) and, when set in the same
@@ -78,9 +78,14 @@ const KEPT_RUNS_PER_SCENARIO: usize = 100;
 ///
 /// Returns an error if the history directory cannot be created or a file
 /// cannot be copied.
-pub fn archive_run(root: &Path, scenario_name: &str, dir: &Path, passed: bool) -> io::Result<()> {
+pub fn archive_run(
+    root: &Path,
+    scenario_name: &str,
+    dir: &Path,
+    result: &RunResult,
+) -> io::Result<()> {
     let runs = root.join("history").join(scenario_name);
-    let result = if passed { "pass" } else { "fail" };
+    let result = result.word().replace(' ', "-");
     let target = runs.join(format!(
         "{}-{result}",
         utc_stamp(std::time::SystemTime::now())
@@ -553,7 +558,7 @@ mod tests {
                 .expect("creates an old run");
         }
 
-        archive_run(&root, "demo", &dir, false).expect("archives");
+        archive_run(&root, "demo", &dir, &RunResult::failed("x")).expect("archives");
 
         let names: Vec<String> = fs::read_dir(&runs)
             .expect("lists")

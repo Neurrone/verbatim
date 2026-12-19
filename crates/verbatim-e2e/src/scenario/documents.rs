@@ -272,13 +272,14 @@ pub(super) fn open_in_front(
         also_exit: Vec::new(),
     });
     bring_launched_forward(agent, run_dir, &marker, launch.pid, Some(&ready), opened)?;
-    let focused = agent.focus_named(text_box.box_name, WINDOW_TIMEOUT)?;
+    let (focused, element) = agent.focus_named(text_box.box_name, WINDOW_TIMEOUT)?;
     if focused == text_box.box_name {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "the text box {:?} did not take the focus within {WINDOW_TIMEOUT:?}: {focused:?} had it",
-            text_box.box_name
+            "the text box {:?} did not take the focus within {WINDOW_TIMEOUT:?}: {focused:?} had it, {}",
+            text_box.box_name,
+            element.as_deref().unwrap_or("not read")
         )))
     }
 }

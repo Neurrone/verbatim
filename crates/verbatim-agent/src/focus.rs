@@ -7,8 +7,10 @@
 //! [`controlled_items`], and [`name_by_automation_id`]
 //! (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.5).
 
+mod facts;
 mod switcher;
 mod text;
+mod watch;
 
 use std::io;
 use std::sync::mpsc;
@@ -33,9 +35,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BSTR, Interface};
 
 use crate::protocol::{FocusedElement, ListPosition};
+pub(crate) use facts::ElementFacts;
 pub use switcher::switcher_items;
 pub use text::{edit_character_position, uia_character_position, wait_for_last_shown_line};
-pub(crate) use text::{focused_text, text_handlers};
+pub(crate) use text::{focused_text_now, process_of, text_handlers};
+pub(crate) use watch::ProcessWatch;
 
 /// How long [`list_view_position`] waits for the list view to answer each
 /// of its messages.

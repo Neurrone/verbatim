@@ -92,9 +92,9 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
         }
         Request::WaitForLastShownLine { line, timeout_us } => {
             match focus::wait_for_last_shown_line(&line, Duration::from_micros(timeout_us)) {
-                Ok((met, last)) => Frame::Reply {
+                Ok((met, last, element)) => Frame::Reply {
                     to: id,
-                    payload: ReplyPayload::LastShownLine { met, last },
+                    payload: ReplyPayload::LastShownLine { met, last, element },
                 },
                 Err(error) => error_frame(id, &error),
             }
@@ -103,12 +103,15 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
             let offset = evidence::caret_offset(want, Duration::from_micros(timeout_us));
             evidence_reply(
                 id,
-                offset.map(|offset| ReplyPayload::CaretOffset { offset }),
+                offset.map(|(offset, element)| ReplyPayload::CaretOffset { offset, element }),
             )
         }
         Request::FocusNamed { name, timeout_us } => {
             let name = evidence::focus_named(&name, Duration::from_micros(timeout_us));
-            evidence_reply(id, name.map(|name| ReplyPayload::FocusNamed { name }))
+            evidence_reply(
+                id,
+                name.map(|(name, element)| ReplyPayload::FocusNamed { name, element }),
+            )
         }
         other @ (Request::Hello { .. }
         | Request::LaunchProcess { .. }

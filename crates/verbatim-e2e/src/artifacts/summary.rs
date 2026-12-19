@@ -13,6 +13,63 @@ use crate::speech::{AfterEvent, LatencyRow, micros_backwards};
 /// File name [`ScenarioSummary::write`] writes, inside [`scenario_dir`](super::scenario_dir).
 const SUMMARY_FILE_NAME: &str = "summary.txt";
 
+/// How a run ended, as its summary's `result:` line says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunResult {
+    /// Every step held to its snapshot, and nothing after the body failed.
+    Pass,
+    /// A local-only scenario with no snapshot ran every step and nothing
+    /// failed, but nothing it said was held to anything: a measurement, or
+    /// a scenario whose snapshot is still to be accepted. Neither a pass
+    /// nor a failure.
+    NoSnapshot,
+    /// The run failed; the first line of its first error.
+    Fail {
+        /// That line.
+        first_error: String,
+    },
+}
+
+impl RunResult {
+    /// The word a summary and a batch line give it.
+    #[must_use]
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::NoSnapshot => "no snapshot",
+            Self::Fail { .. } => "fail",
+        }
+    }
+
+    /// The failure of `message`, by its first line that says anything.
+    #[must_use]
+    pub fn failed(message: &str) -> Self {
+        let first = message.lines().find(|line| !line.trim().is_empty());
+        Self::Fail {
+            first_error: first.unwrap_or("(no message)").trim().to_owned(),
+        }
+    }
+}
+
+/// The result `summary.txt` in `dir` records, or `None` when the run wrote
+/// none, as a run that failed to start does.
+#[must_use]
+pub fn read_result(dir: &Path) -> Option<RunResult> {
+    let text = fs::read_to_string(dir.join(SUMMARY_FILE_NAME)).ok()?;
+    let field = |name: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
+    };
+    match field("result")? {
+        "pass" => Some(RunResult::Pass),
+        "no snapshot" => Some(RunResult::NoSnapshot),
+        "fail" => Some(RunResult::Fail {
+            first_error: field("first_error").unwrap_or("(none recorded)").to_owned(),
+        }),
+        _ => None,
+    }
+}
+
 /// The one-line-per-fact result of running a single scenario: written by
 /// [`ScenarioSummary::write`] at the end of every run (pass or fail), for
 /// people and the workflow's summary to read.
@@ -20,9 +77,9 @@ const SUMMARY_FILE_NAME: &str = "summary.txt";
 pub struct ScenarioSummary {
     /// The scenario's name, matching [`crate::registry::ScenarioDef::name`].
     pub name: String,
-    /// Whether the scenario (setup, body, teardown, and the final clean
-    /// quit) completed without error.
-    pub passed: bool,
+    /// How the scenario (setup, body, teardown, and the final clean quit)
+    /// ended.
+    pub result: RunResult,
     /// How many of the run's utterances carry the time of the event behind
     /// them (the startup speech and the desktop's announcement carry none),
     /// the rows of `latency.csv`
@@ -124,10 +181,10 @@ impl ScenarioSummary {
     /// Builds a summary from a scenario's outcome and, when the run read
     /// its speech, the latency rows of every utterance it heard.
     #[must_use]
-    pub fn new(name: &str, passed: bool, latency: Option<&[LatencyRow]>) -> Self {
+    pub fn new(name: &str, result: RunResult, latency: Option<&[LatencyRow]>) -> Self {
         Self {
             name: name.to_owned(),
-            passed,
+            result,
             latency_records: latency.map(<[LatencyRow]>::len),
             latency_reached_audio: latency.map(|rows| {
                 rows.iter()
@@ -168,11 +225,10 @@ impl ScenarioSummary {
         fs::create_dir_all(dir)?;
         let mut text = String::new();
         let _ = writeln!(text, "name: {}", self.name);
-        let _ = writeln!(
-            text,
-            "result: {}",
-            if self.passed { "pass" } else { "fail" }
-        );
+        let _ = writeln!(text, "result: {}", self.result.word());
+        if let RunResult::Fail { first_error } = &self.result {
+            let _ = writeln!(text, "first_error: {first_error}");
+        }
         let _ = writeln!(
             text,
             "latency_records: {}",
@@ -235,7 +291,7 @@ mod tests {
     #[test]
     fn summary_round_trips_its_outpost_crashes() {
         let dir = TempFolder::new("e2e-artifacts-round-trip-crashes");
-        let mut summary = ScenarioSummary::new("conhost_leave_flood", false, None);
+        let mut summary = ScenarioSummary::new("conhost_leave_flood", RunResult::failed("x"), None);
         summary.outpost_crashes = Some(vec![
             OutpostCrash {
                 pid: 1234,
@@ -261,7 +317,7 @@ mod tests {
     #[test]
     fn summary_round_trips_its_optional_utterances() {
         let dir = TempFolder::new("e2e-artifacts-round-trip-optional");
-        let mut summary = ScenarioSummary::new("explorer_folder_window", true, None);
+        let mut summary = ScenarioSummary::new("explorer_folder_window", RunResult::Pass, None);
         summary.optional_utterances = vec![
             "\"Working on it...\" after keys enter: cut off".to_owned(),
             "\"Working on it...\" after keys enter: absent".to_owned(),
@@ -276,9 +332,28 @@ mod tests {
     }
 
     #[test]
+    fn each_result_reads_back_with_a_failures_first_line() {
+        let dir = TempFolder::new("e2e-artifacts-round-trip-result");
+        assert_eq!(read_result(&dir), None);
+        let failed = RunResult::failed("\nstep 1: press a: until caret 3\nmore detail\n");
+        assert_eq!(
+            failed,
+            RunResult::Fail {
+                first_error: "step 1: press a: until caret 3".to_owned()
+            }
+        );
+        for result in [RunResult::Pass, RunResult::NoSnapshot, failed] {
+            ScenarioSummary::new("scenario", result.clone(), None)
+                .write(&dir)
+                .expect("writes the summary");
+            assert_eq!(read_result(&dir), Some(result));
+        }
+    }
+
+    #[test]
     fn new_counts_reached_audio_among_the_records() {
         let records = sample_records();
-        let summary = ScenarioSummary::new("scenario", true, Some(&records));
+        let summary = ScenarioSummary::new("scenario", RunResult::Pass, Some(&records));
         assert_eq!(summary.latency_records, Some(3));
         assert_eq!(summary.latency_reached_audio, Some(2));
     }
@@ -320,7 +395,7 @@ mod tests {
              \"keys enter\",\"OK button\",out of order by 1.3 ms,20.5\n\
              \"\",\"OK button\",5.0,\n"
         );
-        let summary = ScenarioSummary::new("scenario", true, Some(&rows));
+        let summary = ScenarioSummary::new("scenario", RunResult::Pass, Some(&rows));
         assert_eq!(summary.latency_out_of_order, Some(1));
         assert_eq!(summary.max_event_to_queue_us, Some(5_040));
         assert_eq!(summary.max_event_to_audio_us, Some(20_460));

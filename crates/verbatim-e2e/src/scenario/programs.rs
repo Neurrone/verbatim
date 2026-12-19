@@ -272,6 +272,9 @@ impl Scenario {
             EventOutcome::Exited { exit_code } => Err(io::Error::other(format!(
                 "process {pid} exited ({exit_code:?}) before it set {name:?}"
             ))),
+            EventOutcome::JobProcessFailed(exit) => Err(io::Error::other(format!(
+                "process {pid}'s job had {exit:?} fail before it set {name:?}"
+            ))),
             EventOutcome::TimedOut => Err(io::Error::other(format!(
                 "process {pid} did not set {name:?} within {timeout:?}"
             ))),

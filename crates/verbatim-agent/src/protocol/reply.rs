@@ -148,16 +148,25 @@ pub enum ReplyPayload {
         met: bool,
         /// The last line read, empty when nothing was shown.
         last: String,
+        /// The text element's facts (control type, framework, class,
+        /// process, window and patterns) when the wait ended unmet.
+        element: Option<String>,
     },
     /// Answer to [`Request::CaretOffset`](super::request::Request::CaretOffset).
     CaretOffset {
         /// The last offset read.
         offset: u32,
+        /// The text element's facts (control type, framework, class,
+        /// process, window and patterns) when the wait ended unmet.
+        element: Option<String>,
     },
     /// Answer to [`Request::FocusNamed`](super::request::Request::FocusNamed).
     FocusNamed {
         /// The last name read.
         name: String,
+        /// The focused element's facts (control type, framework, class,
+        /// process, window and patterns) when the wait ended unmet.
+        element: Option<String>,
     },
     /// Answer to [`Request::CloseEmptyUntitledTabs`](super::request::Request::CloseEmptyUntitledTabs).
     TabsClosed {
@@ -387,7 +396,7 @@ pub struct ProcessExit {
 }
 
 /// How a [`Request::WaitForEvent`](super::request::Request::WaitForEvent) ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventOutcome {
     /// The event was set.
     Signalled,
@@ -396,6 +405,10 @@ pub enum EventOutcome {
         /// The exit code.
         exit_code: Option<i32>,
     },
-    /// Neither happened within the timeout.
+    /// Another process of the launched process's job exited abnormally or
+    /// with a code other than 0 first: a part of it failed before it was
+    /// ready.
+    JobProcessFailed(ProcessExit),
+    /// None of these happened within the timeout.
     TimedOut,
 }

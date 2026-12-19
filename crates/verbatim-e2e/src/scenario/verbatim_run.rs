@@ -179,6 +179,15 @@ impl Scenario {
                     "the second Verbatim exited ({exit_code:?}) before it was ready; see {VERBATIM_LOG} and {STDERR_FILE_NAME} in the scenario's artifacts"
                 )));
             }
+            EventOutcome::JobProcessFailed(exit) => {
+                return Err(io::Error::other(format!(
+                    "the second Verbatim's {} (pid {}) exited before it was ready, with exit code {:?}{}; see {VERBATIM_LOG} and {STDERR_FILE_NAME} in the scenario's artifacts",
+                    exit.image,
+                    exit.pid,
+                    exit.exit_code,
+                    if exit.abnormal { ", abnormally" } else { "" }
+                )));
+            }
             EventOutcome::TimedOut => {
                 return Err(io::Error::other(format!(
                     "the second Verbatim did not say it was ready within {waited:?}"

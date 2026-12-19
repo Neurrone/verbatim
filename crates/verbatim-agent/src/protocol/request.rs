@@ -348,7 +348,8 @@ pub enum Request {
     },
     /// Waits up to `timeout_us` for the caret's offset in the focused
     /// element's text, in characters from 0, a line's end as one, to be
-    /// `want`. Answered by [`ReplyPayload::CaretOffset`](super::reply::ReplyPayload::CaretOffset).
+    /// `want`. The focus is read once: one with no text pattern, or a text
+    /// whose process ends, fails the wait at once, naming the element. Answered by [`ReplyPayload::CaretOffset`](super::reply::ReplyPayload::CaretOffset).
     CaretOffset {
         /// The offset waited for.
         want: u32,
@@ -433,8 +434,8 @@ pub enum Request {
         name: String,
     },
     /// Waits up to `timeout_us` for the event [`Request::CreateEvent`]
-    /// made to be set, or for process `pid` to exit first, and then
-    /// forgets the event. Answered by [`ReplyPayload::EventWait`](super::reply::ReplyPayload::EventWait).
+    /// made to be set, or for process `pid` to exit first, or another
+    /// process of its job to fail, and then forgets the event. Answered by [`ReplyPayload::EventWait`](super::reply::ReplyPayload::EventWait).
     WaitForEvent {
         /// The event's name.
         name: String,

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{
@@ -45,7 +45,8 @@ pub(crate) fn create(name: &str) -> io::Result<()> {
 }
 
 /// Waits up to `timeout` for the event `name` to be set, or process `pid`
-/// to exit first, and forgets the event.
+/// to exit first, or another process of its job to exit abnormally or with
+/// a code other than 0, and forgets the event.
 ///
 /// # Errors
 ///
@@ -68,27 +69,42 @@ pub(crate) fn wait(name: &str, pid: u32, timeout: Duration) -> io::Result<EventO
     .map_err(|error| io::Error::other(format!("process {pid} cannot be waited on: {error}")))?;
     // SAFETY: a handle just opened, owned here alone.
     let process = unsafe { OwnedHandle::from_raw_handle(process.0) };
-    let handles = [
+    // A process of the launched process's job that fails, such as the
+    // recording process or Core, ends the wait too: the event cannot come.
+    let job = crate::jobs::exit_event(pid);
+    let mut handles = vec![
         HANDLE(event.as_raw_handle()),
         HANDLE(process.as_raw_handle()),
     ];
-    let milliseconds = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
-    // SAFETY: both handles are open for the call.
-    let waited = unsafe { WaitForMultipleObjects(&handles, false, milliseconds) };
-    if waited == WAIT_OBJECT_0 {
-        return Ok(EventOutcome::Signalled);
+    handles.extend(job.iter().map(|job| HANDLE(job.as_raw_handle())));
+    let deadline = Instant::now() + timeout;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let milliseconds = u32::try_from(left.as_millis()).unwrap_or(u32::MAX - 1);
+        // SAFETY: every handle is open for the call.
+        let waited = unsafe { WaitForMultipleObjects(&handles, false, milliseconds) };
+        if waited == WAIT_OBJECT_0 {
+            return Ok(EventOutcome::Signalled);
+        }
+        if waited.0 == WAIT_OBJECT_0.0 + 1 {
+            let exit_code = match crate::process::exit_state(handles[1])? {
+                ProcessState::Exited { exit_code } => exit_code,
+                ProcessState::Running => None,
+            };
+            return Ok(EventOutcome::Exited { exit_code });
+        }
+        if waited.0 == WAIT_OBJECT_0.0 + 2 {
+            // A clean exit, such as a helper's, waits on.
+            match crate::jobs::failed_exit(pid) {
+                Some(exit) => return Ok(EventOutcome::JobProcessFailed(exit)),
+                None => continue,
+            }
+        }
+        if waited == WAIT_TIMEOUT {
+            return Ok(EventOutcome::TimedOut);
+        }
+        return Err(io::Error::last_os_error());
     }
-    if waited.0 == WAIT_OBJECT_0.0 + 1 {
-        let exit_code = match crate::process::exit_state(handles[1])? {
-            ProcessState::Exited { exit_code } => exit_code,
-            ProcessState::Running => None,
-        };
-        return Ok(EventOutcome::Exited { exit_code });
-    }
-    if waited == WAIT_TIMEOUT {
-        return Ok(EventOutcome::TimedOut);
-    }
-    Err(io::Error::last_os_error())
 }
 
 #[cfg(test)]

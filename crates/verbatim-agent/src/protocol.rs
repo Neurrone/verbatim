@@ -130,10 +130,14 @@ pub use window::{
 /// the harness keeps one time format; version 46 replaced
 /// `ignore_foreign_terminals` with [`Request::LaunchVerbatim`](request::Request::LaunchVerbatim), which also
 /// holds the scenario's windows, and added [`Request::NvdaRunning`](request::Request::NvdaRunning), so a
-/// Verbatim run is refused beside NVDA. A test run
+/// Verbatim run is refused beside NVDA; version 47 ends
+/// [`Request::CaretOffset`](request::Request::CaretOffset) at once on a focus with no text pattern or a
+/// text whose process ended, gives the element's facts with every wait on
+/// an element that ends unmet, and ends [`Request::WaitForEvent`](request::Request::WaitForEvent) on
+/// [`EventOutcome::JobProcessFailed`]. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 46;
+pub const AGENT_PROTOCOL_VERSION: u32 = 47;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).
