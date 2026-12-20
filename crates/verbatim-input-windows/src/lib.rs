@@ -15,7 +15,8 @@
 //! The thread takes nothing else from another thread but the `WM_QUIT`
 //! that stops it: every input it numbers is a key. Its one other message
 //! is its own, [`CoreRestart`]'s, a number registered by name so no
-//! other thread message can be taken for it.
+//! other thread message can be taken for it. Windows also gives it its
+//! raw input and the changes of the window in front, for the count below.
 //!
 //! # A panic on the hook thread
 //!
@@ -39,7 +40,14 @@
 //! transitions raw input reports since the procedure was last called; at
 //! the eleventh it tells Core, which logs that the hook appears removed
 //! (`count`; `docs/design/containment.md`, section 4). Nothing is
-//! reinstalled.
+//! reinstalled. The registration is removed while a window of Core's own
+//! process is in front, since Windows then calls no low-level keyboard hook
+//! of a process that has it, and restored when another's is; the thread
+//! follows the window in front through an out-of-context `WinEvent` hook.
+//!
+//! A change to the hook thread passes `verbatim_menu_exit` (keys in Core's
+//! own popup menu) and `alt_menu_in_notepad` (Notepad's Alt menu beside
+//! the registration) end to end, beside `notepad_caret`.
 //!
 //! # The never-block constraint
 //!
@@ -154,7 +162,8 @@ pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
 /// window it names is still the foreground window, as the hook reads it
 /// locally; until Core catches up with a change, no key is held or
 /// deferred and keys are translated with the layout of the thread Windows
-/// names as the window's owner. The hook itself hooks no event.
+/// names as the window's owner. The hook reads no event for it; its
+/// thread's one event hook is the raw-input count's (`count`).
 #[derive(Debug, Default)]
 pub struct ForegroundView(ArcSwapOption<HookForeground>);
 
@@ -531,8 +540,10 @@ fn hook_thread(
             %error, "the text services' profile manager could not be made"
         );
     }
-    // The count's window; without it the hook runs uncounted.
-    let raw_input = count::RawInputWindow::register()
+    // The count's window, and the changes of the window in front, which
+    // its registration follows; without both the hook runs uncounted.
+    let counted = count::ForegroundChanges::hook()
+        .and_then(|changes| Ok((changes, count::RawInputWindow::register()?)))
         .inspect_err(|error| {
             log::defect!(
                 Category::Keyboard,
@@ -540,6 +551,7 @@ fn hook_thread(
             );
         })
         .ok();
+    let (foreground_changes, raw_input) = counted.unzip();
     // Install this thread's decision state before announcing readiness, so the
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
@@ -550,6 +562,7 @@ fn hook_thread(
             core_restart,
         );
         hook_state.records = records;
+        hook_state.raw_input = raw_input;
         *state.borrow_mut() = Some(hook_state);
     });
 
@@ -561,6 +574,7 @@ fn hook_thread(
         unsafe {
             let _ = UnhookWindowsHookEx(hook);
         }
+        drop(foreground_changes);
         return hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records);
     }
 
@@ -570,7 +584,8 @@ fn hook_thread(
         unsafe {
             let _ = UnhookWindowsHookEx(hook);
         }
-        drop(raw_input);
+        // The raw-input window goes with the state.
+        drop(foreground_changes);
     };
     end_thread(ended, unhook, restart)
 }

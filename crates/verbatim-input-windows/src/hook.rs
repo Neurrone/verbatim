@@ -36,7 +36,7 @@ use verbatim_model::{CoreReading, HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::{Panicked, catching};
 
-use crate::count::{Counted, RawCount, RawInput};
+use crate::count::{Counted, RawCount, RawInput, RawInputWindow};
 use crate::typed::Typed;
 use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, count, typed};
 
@@ -67,6 +67,10 @@ pub(crate) struct HookState {
     pub(crate) records: Option<crate::records::KeyRing>,
     /// Raw input's key transitions since the procedure's last call.
     pub(crate) count: RawCount,
+    /// The window that takes the keyboard's raw input, whose registration
+    /// follows the window in front; none when it could not be made, and
+    /// the hook runs uncounted.
+    pub(crate) raw_input: Option<RawInputWindow>,
     /// The message the procedure posts after a panic.
     core_restart: CoreRestart,
 }
@@ -96,6 +100,7 @@ impl HookState {
             counter: || u64::try_from(verbatim_process::clock::counter()).unwrap_or(0),
             records: None,
             count: RawCount::default(),
+            raw_input: None,
             core_restart,
         }
     }
@@ -143,27 +148,48 @@ pub(crate) fn run_loop(core_restart: CoreRestart) -> LoopEnd {
 
 /// Forgets the thread's state without dropping it: after a panic its
 /// machine unwound part-way, and a drop could run code the unwind left
-/// half-done. The process ends with the restart that follows. Gives back
-/// the restart's message the state held, none when no state was installed.
+/// half-done. The process ends with the restart that follows. Its raw-input
+/// window, which no key's deciding touches, is dropped, so its
+/// registration ends with the count. Gives back the restart's message the
+/// state held, none when no state was installed.
 pub(crate) fn forget_state() -> Option<CoreRestart> {
     HOOK_STATE.with(|state| {
-        let taken = state.try_borrow_mut().ok()?.take()?;
+        let mut taken = state.try_borrow_mut().ok()?.take()?;
         let core_restart = taken.core_restart;
+        let raw_input = taken.raw_input.take();
         std::mem::forget(taken);
+        drop(raw_input);
         Some(core_restart)
     })
+}
+
+/// The window in front changed to `front`: the raw-input registration
+/// follows it ([`RawInputWindow::follow_foreground`]). A refused change is
+/// not told, since the hook thread may not log; the next change decides
+/// again.
+pub(crate) fn follow_foreground(front: HWND) {
+    HOOK_STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        if let Some(window) = state.as_mut().and_then(|state| state.raw_input.as_mut()) {
+            let _refused = window.follow_foreground(front);
+        }
+    });
 }
 
 /// Runs the hook thread's message loop until `WM_QUIT` (or a `GetMessageW`
 /// error) ends it, or `core_restart`. A low-level hook only fires while its installing thread
 /// pumps messages, and Windows calls the hook procedure from within this
 /// loop's waits, so keys are handled one at a time, in the one order the
-/// thread takes them. The thread's only window is its COM apartment's
-/// hidden one, whose messages are dispatched, as Microsoft requires of a
-/// single-threaded apartment. It runs no other loop while the hook is
-/// installed. Each keyboard `WM_INPUT` its raw-input window is posted is
-/// counted before it is dispatched, so Windows' own procedure frees its
-/// data after the read.
+/// thread takes them. The thread's windows are its COM apartment's hidden
+/// one, whose messages are dispatched, as Microsoft requires of a
+/// single-threaded apartment, and the count's raw-input window. It runs no
+/// other loop while the hook is installed. Each keyboard `WM_INPUT` its
+/// raw-input window is posted is counted before it is dispatched, so
+/// Windows' own procedure frees its data after the read. The changes of the
+/// window in front, which the raw-input registration follows, are handed
+/// to their procedure inside `GetMessageW`, between keys (`count`).
 fn pump_messages(core_restart: CoreRestart) -> LoopEnd {
     let mut msg = MSG::default();
     loop {

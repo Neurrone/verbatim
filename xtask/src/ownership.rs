@@ -5,7 +5,8 @@
 //!   thread may name nothing that takes a lock, waits, logs, does I/O or
 //!   dispatches sent messages, and nothing that would have the thread take
 //!   work from another thread as a message: the hook thread takes only
-//!   keys, its raw input, and the restart it posts itself after a panic,
+//!   keys, its raw input, the changes of the window in front its raw-input
+//!   registration follows, and the restart it posts itself after a panic,
 //!   whose number `lib.rs` defines outside the start-up. Their test modules, which collect reports under a lock, are
 //!   skipped. The hook thread's start-up in `lib.rs`, `hook_thread`, is
 //!   read alone by the same rule, but may report on a channel and log once
