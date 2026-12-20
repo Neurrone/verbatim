@@ -35,7 +35,7 @@ use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
-/// kind changes it and ships a one-way converter.
+/// kind changes it; a recording of another version is not read.
 pub const VERSION: u32 = 7;
 
 /// The header: what made the recording, and the clock its times are on.

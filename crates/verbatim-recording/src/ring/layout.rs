@@ -72,7 +72,7 @@ pub(super) const SLOT_OVERWRITTEN: u64 = 2;
 /// A slot whose input was longer than the slot.
 pub(super) const SLOT_TOO_LONG: u64 = 3;
 
-/// A slot whose input is in no ring frame: lost, or in the start region.
+/// A slot whose input is in no ring frame: it was lost.
 pub(super) const SLOT_NOT_IN_RING: u64 = 4;
 
 /// The magic word of a ring whose slots have `slot_words` words.

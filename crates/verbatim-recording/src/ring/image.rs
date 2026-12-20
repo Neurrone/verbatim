@@ -253,8 +253,8 @@ pub enum Input {
     Overwritten,
     /// It was longer than a slot.
     TooLong,
-    /// It is in no ring frame: it was lost, or written before the ring
-    /// began.
+    /// It is in no ring frame: it was lost. No input line is written
+    /// before the ring begins.
     NotInRing,
 }
 

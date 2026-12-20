@@ -48,7 +48,7 @@ The trace is the recording written into a ring. In a recorded run, Core and the 
 
 No system call, no wake-up, no allocation beyond the line's encoding, and the writer never waits: it overwrites the oldest bytes.
 
-**What is never dropped silently.** An overwritten frame shows as a break in the ring's sequence below the window, which the loader turns into a leading `gap` line. A line or blob longer than the ring is `Appended::Lost`, a `gap` by the recorder's existing path. A panic while another thread holds the recorder's lock writes no `panic` line ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
+**What is never dropped silently.** An overwritten frame shows as a break in the ring's sequence below the window, which the loader turns into a leading `gap` line. A line longer than the ring is `Appended::Lost`, a `gap` by the recorder's existing path; a blob longer than the ring fails its `Store::put`, which stops the process's recording with a `stopped` line, as any store's failure does (Claude, 2026-12-21). A panic while another thread holds the recorder's lock writes no `panic` line ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
 
 **The hook's records stay as they are.** The hook thread pushes each key's record into its own in-memory ring (`rtrb`, `crates/verbatim-input-windows/src/records.rs`), which Core's shell drains as `key` lines each time it takes Core's hook ring, before that take's lines, and at Core's end, which also runs after a caught panic on Core's thread. In a traced run those `key` lines go into Core's ring. So every key Core took is in Core's log before the take. What a death loses is the hook's own records after Core's last take, on a native crash, a fast fail, a hang, or a panic on another of Core's threads (Limits). Core's shell also drains before it starts a dump thread, so an on-demand dump holds every key decided so far.
 
@@ -220,7 +220,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 - The ninth panic before a dump overwrites the oldest slot. A dump does not clear the slots, since no writer writes into a child's section, so a later dump repeats them.
 - At dump time the writer parses each slot whose sequence word is even and unchanged across its copy, and writes its input as `<dump name>-panicking-input-<log id>-<n>.jsonl` beside the dump's folder, not in it, since `load_folder` rejects an unknown name (`LoadError::Stray`, `crates/verbatim-recording/src/load.rs`). A slot overwritten, too long, torn or rejected gets no file and is noted in `dump.json`.
 - The slots are the one copy that outlives a lap, which a worker's caught panic needs: it writes no dump and its reader goes on writing. For a worker, the input line is its job's `take`; a poisonous value in a later `returned` answer is held only in the window.
-- The format version (`VERSION`, `crates/verbatim-recording-line/src/line.rs`) goes from 6 to 7 for `input` and the `checkpoint` kind. No converter is needed: the committed recordings are in the old format, awaiting re-recording (`crates/verbatim-scenario-replay/awaiting-recording.txt`).
+- The format version (`VERSION`, `crates/verbatim-recording-line/src/line.rs`) goes from 6 to 7 for `input`, and again for the `checkpoint` kind when it is built. No converter is needed: the committed recordings are in the old format, awaiting re-recording (`crates/verbatim-scenario-replay/awaiting-recording.txt`).
 
 ## 5. Load and replay
 
@@ -454,4 +454,4 @@ Claude's (2026-12-20), recorded in their homes when built:
 - An ended child whose dump is being written when Core dies loses its window.
 - A panic while another thread holds the recorder's lock writes no `panic` line and fills no panic slot ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
 - A dump holds at most the newest 8 panicking inputs per process, each at most 64 KiB.
-- A blob longer than the ring is lost as a `gap`.
+- A blob longer than the ring stops the process's recording.
