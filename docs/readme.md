@@ -148,6 +148,10 @@ captures and troubleshooting.
     native crash ends in each process and thread, the GUI thread's
     rules, the hook's pass-through, its removal as a documented limit, and what
     judges a reader's threads.
+  - [trace.md](design/trace.md) — the skeleton phase: the crash trace,
+    each process's ring in a section its parent creates, the dumps written
+    after a death or on request, Core's state as one saved root, and the
+    checkpoints a dump replays from.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
