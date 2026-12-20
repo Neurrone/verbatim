@@ -11,7 +11,7 @@ use verbatim_process::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
 
-use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, injecting};
+use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, Keyboard, NO_HOOK, injecting};
 use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
 use super::{
@@ -36,6 +36,9 @@ pub(super) struct Plane {
     pub(super) history: History,
     pub(super) life: Life,
     pub(super) core: CoreSink,
+    /// Whether Core installed its keyboard hook, as Core told the plane
+    /// at its start.
+    pub(super) keyboard: Keyboard,
     pub(super) speech: Speech,
 }
 
@@ -594,26 +597,32 @@ impl Plane {
                 connection.session = Session::Ending;
                 Forwarded::Quit
             }
-            Request::InjectFault { fault } => match injecting(fault, BuildKind::THIS) {
-                Injecting::Refused => {
-                    connection.send(&error(FAULTS_REFUSED));
-                    return;
-                }
-                // The hook panics at the key, before it decides it, and
-                // restarts Core: no message of the plane's reaches its
-                // thread.
-                Injecting::Hook => {
-                    match send_keys::inject_fault_key() {
-                        Ok(()) => connection.session = Session::Ending,
-                        Err(failed) => connection.send(&error(&failed.to_string())),
+            Request::InjectFault { fault } => {
+                match injecting(fault, BuildKind::THIS, self.keyboard) {
+                    Injecting::Refused => {
+                        connection.send(&error(FAULTS_REFUSED));
+                        return;
                     }
-                    return;
+                    Injecting::NoHook => {
+                        connection.send(&error(NO_HOOK));
+                        return;
+                    }
+                    // The hook panics at the key, before it decides it, and
+                    // restarts Core: no message of the plane's reaches its
+                    // thread.
+                    Injecting::Hook => {
+                        match send_keys::inject_fault_key() {
+                            Ok(()) => connection.session = Session::Ending,
+                            Err(failed) => connection.send(&error(&failed.to_string())),
+                        }
+                        return;
+                    }
+                    Injecting::Core(fault) => {
+                        connection.session = Session::Ending;
+                        Forwarded::InjectFault(fault)
+                    }
                 }
-                Injecting::Core(fault) => {
-                    connection.session = Session::Ending;
-                    Forwarded::InjectFault(fault)
-                }
-            },
+            }
             Request::Status => {
                 connection.session = Session::Answering { to };
                 Forwarded::Status(responder())

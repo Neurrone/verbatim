@@ -44,12 +44,17 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
+        Self::of(Keyboard::Hooked)
+    }
+
+    /// A plane of a Core whose hook is as `keyboard` says.
+    fn of(keyboard: Keyboard) -> Self {
         let name = pipe_name();
         let (sink, forwarded) = mpsc::channel();
         let core: CoreSink = Box::new(move |item| {
             let _ = sink.send(item);
         });
-        let plane = ControlPlane::start_on(&name, core).expect("the plane starts");
+        let plane = ControlPlane::start_on(&name, keyboard, core).expect("the plane starts");
         Self {
             name,
             plane,
@@ -598,6 +603,23 @@ fn a_quit_or_a_fault_is_forwarded_with_no_reply_and_nothing_after_it_is_read() {
     }
 }
 
+/// The hook's panic of a Core with no hook is answered an error, sends no
+/// key and forwards nothing, and the connection serves the next request.
+#[test]
+fn the_hooks_panic_of_a_core_with_no_hook_is_an_error() {
+    let rig = Rig::of(Keyboard::Unhooked);
+    let mut client = rig.client();
+    let fault = crate::protocol::InjectedFault::PanicHook;
+    client.send(2, Request::InjectFault { fault });
+    let refused = Frame::Error {
+        to: 2,
+        message: NO_HOOK.into(),
+    };
+    assert_eq!(client.frame(), refused);
+    client.send(3, Request::Status);
+    assert!(matches!(rig.forwarded(), Forwarded::Status(_)));
+}
+
 /// `request` is forwarded as `expected`, and the `Status` after it is not.
 fn quit_or_fault(request: Request, expected: &Forwarded) {
     let rig = Rig::new();
@@ -922,7 +944,8 @@ fn finish_returns_at_its_bound_for_a_client_that_reads_nothing() {
 #[test]
 fn a_held_pipe_fails_the_start() {
     let rig = Rig::new();
-    let error = ControlPlane::start_on(&rig.name, Box::new(|_| {})).expect_err("the pipe is held");
+    let error = ControlPlane::start_on(&rig.name, Keyboard::Hooked, Box::new(|_| {}))
+        .expect_err("the pipe is held");
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
 }
 
@@ -941,7 +964,7 @@ fn a_dropped_plane_ends_and_releases_its_pipe() {
         Err(RecvTimeoutError::Disconnected) => {}
         other => panic!("the plane's thread has ended, but {other:?}"),
     }
-    let again = ControlPlane::start_on(&name, Box::new(|_| {}));
+    let again = ControlPlane::start_on(&name, Keyboard::Hooked, Box::new(|_| {}));
     assert!(again.is_ok(), "the pipe is released: {:?}", again.err());
     client.end();
 }

@@ -4,8 +4,8 @@
 //! Newline-delimited compact JSON over the named pipe
 //! `\\.\pipe\verbatim-control`. Clients send [`RequestEnvelope`]s; the
 //! server answers every request with a [`Frame::Reply`] or [`Frame::Error`]
-//! carrying the request's id, but for [`Request::Quit`] and a debug build's
-//! [`Request::InjectFault`], which the connection's end answers, and pushes [`Frame::JobStarted`] frames, and
+//! carrying the request's id, but for [`Request::Quit`] and
+//! [`Request::InjectFault`] as their docs say, and pushes [`Frame::JobStarted`] frames, and
 //! [`Frame::SpeechQueued`], [`Frame::SpeechStarted`], [`Frame::SpeechEnded`],
 //! [`Frame::Sound`], and [`Frame::SpeechPaused`] frames, to connections
 //! that subscribed.
@@ -189,9 +189,17 @@ pub enum Request {
     /// has none: every fault ends Core, so its one answer is the end of
     /// every connection as Core's process ends, and no later request on
     /// the connection is read. A reply sent before the fault could not be
-    /// known to reach the client before the process ended. An
-    /// [`InjectedFault::PanicHook`] whose key Windows refused is answered
-    /// [`Frame::Error`], as [`Request::SendKeys`] is.
+    /// known to reach the client before the process ended.
+    ///
+    /// [`InjectedFault::PanicHook`] is answered [`Frame::Error`], raising
+    /// nothing, when Core has no keyboard hook (a test's Core, under
+    /// `VERBATIM_TEST_HOOK=none`), and when Windows refuses its key, as
+    /// [`Request::SendKeys`] is. A key Windows drops in silence while
+    /// reporting it sent, as for a window of higher integrity in front,
+    /// raises nothing and gets no reply until the connection ends: a limit.
+    ///
+    /// The rules and their reasons: `docs/design/containment.md`, "Faults
+    /// raised for the tests".
     InjectFault {
         /// The fault.
         fault: InjectedFault,

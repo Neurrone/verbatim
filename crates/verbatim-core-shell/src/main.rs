@@ -39,7 +39,7 @@ use std::process::ExitCode;
 
 use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell::first;
-use verbatim_core_shell::harness::{self, Audio, Fault, Keyboard, ReadyEvent};
+use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{Item, Start, Unstarted, run_core};
@@ -190,7 +190,7 @@ fn main() -> ExitCode {
         Ok(audio) => audio,
         Err(error) => cannot_start(&error),
     };
-    let keyboard = match Keyboard::parse(first::variable(&read, harness::TEST_HOOK)) {
+    let keyboard = match harness::keyboard(first::variable(&read, harness::TEST_HOOK)) {
         Ok(keyboard) => keyboard,
         Err(error) => cannot_start(&error),
     };

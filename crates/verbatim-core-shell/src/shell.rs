@@ -59,7 +59,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 
 use crate::control::{Control, answer_open_menu, dump_reply, idle_reply};
-use crate::harness::{Acts, Fault, ReadyEvent};
+use crate::harness::{Acts, Fault, Keyboard, ReadyEvent};
 use crate::launch::Launcher;
 use crate::speech::SpeechEffect;
 use crate::table::Table;
@@ -177,7 +177,7 @@ pub fn run_core(
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
     let core_thread = watched.reader();
-    let control = (pipe.as_str(), ready);
+    let control = (pipe.as_str(), ready, keyboard);
     let mut shell = CoreShell::start(
         launcher,
         ignored,
@@ -286,7 +286,8 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// The shell, with its I/O thread started, the control plane serving
-    /// the pipe `control`'s name, setting its event at readiness, and its
+    /// the pipe `control`'s name, setting its event at readiness, told
+    /// whether `attach` installs the keyboard hook, and its
     /// devices made by `attach` on its port, its inbox and the plane's:
     /// the plane first, so that speech's first frame is in its history.
     /// Its lines are written through `recorder`.
@@ -299,7 +300,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         launcher: Launcher,
         ignored: IgnoredProcesses,
         windows: W,
-        (pipe, ready): (&str, ReadyEvent),
+        (pipe, ready, keyboard): (&str, ReadyEvent, Keyboard),
         (watched, fault): (Watched, Fault),
         recorder: &'static Recorder,
         attach: impl FnOnce(&mut RootPort<ToCore>, (&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
@@ -307,7 +308,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let mut port = RootPort::<ToCore>::new()?;
         let inbox = CoreInbox::new(port.inbox(), recorder);
         let io = start_io(inbox.clone())?;
-        let plane = ControlPlane::start_on(pipe, forward_to(inbox.clone()))
+        let plane = ControlPlane::start_on(pipe, keyboard, forward_to(inbox.clone()))
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let devices = attach(&mut port, (&inbox, &frames))?;

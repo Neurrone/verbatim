@@ -10,11 +10,9 @@
 //! process's own prefix that names no fault of its, or under no process's
 //! prefix, is a harness's mistake, which ends that start.
 //!
-//! The rule beside the control protocol's `InjectFault`: a fault raised now,
-//! in a running Core, comes through the control plane; a fault armed when a
-//! process starts, for its whole life, comes from here, since no plane
-//! reaches Core before its start or at its exit, nor ever the guardian, a
-//! synthesizer host or a reader (Claude, 2026-12-20).
+//! Which faults come from here and which through the control protocol's
+//! `InjectFault`, and why: `docs/design/containment.md`, "Faults raised for
+//! the tests".
 
 use std::ffi::OsStr;
 
@@ -94,7 +92,12 @@ pub fn parse<F: Copy>(
         .iter()
         .find(|(name, _)| *name == fault)
         .map(|(_, fault)| Some(*fault))
-        .ok_or_else(refused)
+        .ok_or_else(|| {
+            format!(
+                "{VARIABLE} is \"{}\"; {prefix} has no fault \"{fault}\"",
+                value.display()
+            )
+        })
 }
 
 /// [`parse`] of this process's [`VARIABLE`] in a debug build; none in a
@@ -144,15 +147,25 @@ mod tests {
     }
 
     /// An unknown fault under a process's own prefix, or a value under no
-    /// process's prefix, ends its start.
+    /// process's prefix, ends its start, saying which.
     #[test]
     fn an_unknown_value_ends_the_start() {
+        let unknown = |value: &str, fault: &str| {
+            Err(format!(
+                "VERBATIM_TEST_FAULT is \"{value}\"; outpost has no fault \"{fault}\""
+            ))
+        };
+        assert_eq!(
+            parsed(Taker::Outpost, "outpost:panic"),
+            unknown("outpost:panic", "panic")
+        );
+        assert_eq!(parsed(Taker::Outpost, "outpost:"), unknown("outpost:", ""));
         let refused = |value: &str| {
             Err(format!(
                 "VERBATIM_TEST_FAULT is \"{value}\"; no process's fault has it"
             ))
         };
-        for value in ["outpost:panic", "outpost:", "crash", "reader:crash"] {
+        for value in ["crash", "reader:crash"] {
             assert_eq!(parsed(Taker::Outpost, value), refused(value), "{value}");
         }
     }

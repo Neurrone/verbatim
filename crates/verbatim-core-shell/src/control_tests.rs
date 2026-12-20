@@ -107,7 +107,11 @@ fn start_with<D: Devices>(
         std::num::NonZeroU32::MIN,
         verbatim_live::core_shell::door::launch::CoreRecording::Off,
     );
-    let control = (pipe, ReadyEvent::Unnamed);
+    let control = (
+        pipe,
+        ReadyEvent::Unnamed,
+        crate::harness::Keyboard::Unhooked,
+    );
     CoreShell::start(
         launcher,
         IgnoredProcesses::none(),

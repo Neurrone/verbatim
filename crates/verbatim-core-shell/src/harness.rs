@@ -114,37 +114,30 @@ impl Audio {
 /// the Verbatim under test.
 pub const TEST_HOOK: &str = "VERBATIM_TEST_HOOK";
 
-/// Whether Core installs its keyboard hook.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Keyboard {
-    /// It does, as Verbatim always does.
-    Hooked,
-    /// It does not: a test's Core, which takes no key.
-    Unhooked,
+/// Whether Core installs its keyboard hook: the control plane's type,
+/// since Core tells the plane as it starts it.
+pub use verbatim_control::plane::Keyboard;
+
+/// Parses [`TEST_HOOK`]: unset is hooked, `none` is unhooked; a release
+/// build reads none, so a variable left set can never start a Verbatim
+/// that hears no keys, or stop it starting.
+///
+/// # Errors
+///
+/// In a debug build, any other value, a harness's mistake, which ends
+/// Core's start.
+pub fn keyboard(value: Option<OsString>) -> Result<Keyboard, String> {
+    keyboard_in(value, cfg!(debug_assertions))
 }
 
-impl Keyboard {
-    /// Parses [`TEST_HOOK`]: unset is hooked, `none` is unhooked; a release
-    /// build reads none, so a variable left set can never start a Verbatim
-    /// that hears no keys, or stop it starting.
-    ///
-    /// # Errors
-    ///
-    /// In a debug build, any other value, a harness's mistake, which ends
-    /// Core's start.
-    pub fn parse(value: Option<OsString>) -> Result<Self, String> {
-        Self::parse_in(value, cfg!(debug_assertions))
-    }
-
-    fn parse_in(value: Option<OsString>, debug: bool) -> Result<Self, String> {
-        match value.filter(|_| debug) {
-            None => Ok(Self::Hooked),
-            Some(value) if value == "none" => Ok(Self::Unhooked),
-            Some(value) => Err(format!(
-                "{TEST_HOOK} is \"{}\"; only \"none\" is understood",
-                value.display()
-            )),
-        }
+fn keyboard_in(value: Option<OsString>, debug: bool) -> Result<Keyboard, String> {
+    match value.filter(|_| debug) {
+        None => Ok(Keyboard::Hooked),
+        Some(value) if value == "none" => Ok(Keyboard::Unhooked),
+        Some(value) => Err(format!(
+            "{TEST_HOOK} is \"{}\"; only \"none\" is understood",
+            value.display()
+        )),
     }
 }
 
@@ -247,7 +240,7 @@ fn act(acts: &mut Acts, fault: TestFault) {
 mod tests {
     use std::ffi::OsString;
 
-    use super::{Audio, Fault, Keyboard, ReadyEvent};
+    use super::{Audio, Fault, Keyboard, ReadyEvent, keyboard_in};
 
     /// Core takes its own start faults, none of another process's, and
     /// refuses a fault under `core:` it has not, such as one now raised
@@ -289,19 +282,19 @@ mod tests {
     #[test]
     fn a_release_build_is_hooked_whatever_test_hook_says() {
         for value in [None, Some("none".into()), Some("off".into())] {
-            assert_eq!(Keyboard::parse_in(value, false), Ok(Keyboard::Hooked));
+            assert_eq!(keyboard_in(value, false), Ok(Keyboard::Hooked));
         }
     }
 
     #[test]
     fn test_hook_is_hooked_unhooked_or_refused() {
-        assert_eq!(Keyboard::parse_in(None, true), Ok(Keyboard::Hooked));
+        assert_eq!(keyboard_in(None, true), Ok(Keyboard::Hooked));
         assert_eq!(
-            Keyboard::parse_in(Some("none".into()), true),
+            keyboard_in(Some("none".into()), true),
             Ok(Keyboard::Unhooked)
         );
         assert_eq!(
-            Keyboard::parse_in(Some("off".into()), true),
+            keyboard_in(Some("off".into()), true),
             Err("VERBATIM_TEST_HOOK is \"off\"; only \"none\" is understood".to_owned())
         );
     }

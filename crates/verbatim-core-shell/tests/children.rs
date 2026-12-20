@@ -30,7 +30,7 @@ use verbatim_core_rewrite::ToChild;
 use verbatim_core_rewrite::{
     ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open, Unopened, Wake,
 };
-use verbatim_core_shell::harness::{Fault, ReadyEvent};
+use verbatim_core_shell::harness::{Fault, Keyboard, ReadyEvent};
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
 use verbatim_core_shell::windows::Windows;
@@ -157,7 +157,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
         std::process::id(),
         std::thread::current().id()
     );
-    let control = (pipe.as_str(), ReadyEvent::Unnamed);
+    let control = (pipe.as_str(), ReadyEvent::Unnamed, Keyboard::Unhooked);
     let watched = (Watched::unwatched().0, Fault::None);
     CoreShell::start(
         launcher,

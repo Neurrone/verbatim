@@ -158,7 +158,8 @@ fn started_speechs_records_are_the_planes_answer() {
     use verbatim_protocol::peer::Time;
 
     let pipe = crate::shell::test_pipe();
-    let plane = ControlPlane::start_on(&pipe, Box::new(drop)).expect("the plane");
+    let plane = ControlPlane::start_on(&pipe, crate::harness::Keyboard::Unhooked, Box::new(drop))
+        .expect("the plane");
     let port = RootPort::<crate::shell::ToCore>::new().expect("Core's port");
     let recorder = verbatim_recording::recorder::unrecorded();
     let core = crate::shell::CoreInbox::new(port.inbox(), recorder);

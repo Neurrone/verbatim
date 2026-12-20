@@ -28,7 +28,7 @@ use verbatim_process::link::RootPort;
 use crate::protocol::{LatencyRecord, OutpostStatus};
 use verbatim_model::Pid;
 
-pub use faults::{CoreFault, FAULTS_REFUSED};
+pub use faults::{CoreFault, FAULTS_REFUSED, Keyboard, NO_HOOK};
 use pipe::{build_owner_only_security_descriptor, pipe_handle};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
@@ -85,8 +85,7 @@ pub enum Forwarded {
     Quit,
     /// [`Request::InjectFault`](crate::protocol::Request::InjectFault) in a
     /// debug build, of a fault Core raises: like `Quit`, it carries no
-    /// responder, since the connection's end as Core's process ends answers
-    /// it.
+    /// responder, for the reason its request's docs give.
     InjectFault(CoreFault),
     /// [`Request::OpenMenu`]: answered with [`ReplyPayload::Ok`](crate::protocol::ReplyPayload::Ok) once the
     /// menu is asked to open, as a click on the tray icon opens it.
@@ -182,13 +181,14 @@ impl ControlPlane {
     /// Starts the plane on the pipe `name`: makes its first instance on the
     /// calling thread, so a pipe another process holds fails the call, then
     /// starts the plane's thread, which hands Core each request through
-    /// `core`.
+    /// `core`. `keyboard` is whether Core installs its keyboard hook, which
+    /// the hook's injected panic needs.
     ///
     /// # Errors
     ///
     /// Returns the error if the pipe is held or cannot be made, or the
     /// thread or its port cannot start.
-    pub fn start_on(name: &str, core: CoreSink) -> io::Result<Self> {
+    pub fn start_on(name: &str, keyboard: Keyboard, core: CoreSink) -> io::Result<Self> {
         let security = build_owner_only_security_descriptor()?;
         let first = pipe_handle(name, &security, true)?;
         let (started, start) = mpsc::channel();
@@ -228,6 +228,7 @@ impl ControlPlane {
                     history: History::Keeping(Vec::new()),
                     life: Life::Serving,
                     core,
+                    keyboard,
                     speech: Speech::NotStarted,
                 };
                 plane.accept(file);

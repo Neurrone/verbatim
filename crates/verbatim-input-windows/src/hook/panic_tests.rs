@@ -125,15 +125,34 @@ fn a_deferred_transition_falls_back_as_it_was_handed_to_core() {
 /// The key the control plane sends for `InjectFault { fault: PanicHook }`,
 /// its tag on a key that would be held, panics before it is decided: it
 /// passes, reporting nothing, the state is forgotten, and the loop is asked
-/// to restart.
+/// to restart. Its record, pushed before the panic, holds it undecided
+/// with its tag.
 #[test]
 fn the_fault_tag_panics_before_the_key_is_decided() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let _publisher = install(&reports);
+    let memory = Box::leak(Box::new(
+        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        })
+        .unwrap(),
+    ));
+    let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    HOOK_STATE.with(|state| state.borrow_mut().as_mut().unwrap().records = Some(ring));
     let (wparam, mut kbd) = right_arrow_struct(true);
     kbd.dwExtraInfo = verbatim_input::extra::FAULT_TAG;
     assert_eq!(transition(wparam, &kbd), KeyDecision::Pass);
     assert!(reports.lock().unwrap().is_empty(), "nothing reported");
+    records.drain();
+    let lines = memory.written().unwrap();
+    let [(kind, line)] = lines.as_slice() else {
+        panic!("one record: {lines:?}");
+    };
+    let line: serde_json::Value = serde_json::from_str(line).unwrap();
+    assert_eq!(*kind, "key");
+    assert_eq!(line["decision"]["decision"], "undecided", "{line}");
+    assert_eq!(line["extra"], verbatim_input::extra::FAULT_TAG, "{line}");
     assert!(
         HOOK_STATE.with(|state| state.borrow().is_none()),
         "forgotten"

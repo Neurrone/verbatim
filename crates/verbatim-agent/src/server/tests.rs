@@ -372,6 +372,7 @@ fn tunnel_reaches_a_real_control_plane() {
     let pipe_name = r"\\.\pipe\verbatim-agent-test-tunnel";
     let control_plane = ControlPlane::start_on(
         pipe_name,
+        verbatim_control::plane::Keyboard::Hooked,
         Box::new(|forwarded| {
             let Forwarded::Status(reply) = forwarded else {
                 panic!("only a status is asked for, not {forwarded:?}");

@@ -115,7 +115,7 @@ fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached>
         launcher,
         IgnoredProcesses::none(),
         NoWindows,
-        (&pipe, ready),
+        (&pipe, ready, crate::harness::Keyboard::Unhooked),
         (super::Watched::unwatched().0, crate::harness::Fault::None),
         verbatim_recording::recorder::unrecorded(),
         Detached::attach,
@@ -305,7 +305,11 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         verbatim_live::core_shell::door::launch::CoreRecording::Off,
     );
     let pipe = super::test_pipe();
-    let control = (pipe.as_str(), crate::harness::ReadyEvent::Unnamed);
+    let control = (
+        pipe.as_str(),
+        crate::harness::ReadyEvent::Unnamed,
+        crate::harness::Keyboard::Unhooked,
+    );
     let watched = (super::Watched::unwatched().0, crate::harness::Fault::None);
     let mut shell = CoreShell::start(
         launcher,
