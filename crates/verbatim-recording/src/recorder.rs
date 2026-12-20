@@ -822,9 +822,9 @@ pub enum Waits {
 /// hook (`verbatim_process::panics`) alone, the one other reader of the
 /// installed recorder besides [`quit`], waiting for the lock as `waits`
 /// says. `backtrace` is called only once the lock is taken while the
-/// process records, so a process that does not record captures none. The line is written but on
-/// a thread inside the recorder's locked section, or one that does not
-/// wait while another holds it.
+/// process records, so a process that does not record captures none. The
+/// line is written on every thread but one inside the recorder's locked
+/// section, or one that does not wait while another holds the lock.
 pub fn panicked(
     message: &str,
     location: &str,
