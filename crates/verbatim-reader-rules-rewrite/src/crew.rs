@@ -130,14 +130,20 @@ fn request<E: Debug, M: Role<E>>(job: &Job<E, M>) -> Option<RequestNumber> {
     }
 }
 
+/// Starts a new worker, numbered from `next`: the crew's start, apart from
+/// its posts, so a post held for its new worker is found first.
+fn start<E: Debug, M: Role<E>>(next: &mut u64, effects: &mut Vec<Effect<E, M>>) -> WorkerId {
+    let worker = WorkerId::mint(*next);
+    // Each worker's number is unique: a u64 counted once per worker
+    // started never wraps in practice.
+    *next = next.wrapping_add(1);
+    effects.push(Effect::Start(worker));
+    worker
+}
+
 impl<E: Debug, M: Role<E>> Crew<E, M> {
     fn start(&mut self) -> WorkerId {
-        let worker = WorkerId::mint(self.next);
-        // Each worker's number is unique: a u64 counted once per worker
-        // started never wraps in practice.
-        self.next = self.next.wrapping_add(1);
-        self.effects.push(Effect::Start(worker));
-        worker
+        start(&mut self.next, &mut self.effects)
     }
 
     fn man(&mut self, slot: Slot, worker: WorkerId, closing: bool) {
@@ -172,6 +178,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     }
 
     /// The slot a worker is at, none for one at no post.
+    #[cfg(test)]
     pub(crate) fn posted(&self, worker: WorkerId) -> Option<Slot> {
         let mut posts = self.posts.iter();
         posts
@@ -272,20 +279,19 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     /// abandoned worker's answer: it leaves `abandoned` and ends, and
     /// nothing is answered.
     pub(crate) fn retire(&mut self, worker: WorkerId, why: Retired) -> Retirement {
-        let Some(slot) = self.posted(worker) else {
+        let mut posts = self.posts.iter_mut();
+        let Some((&slot, post)) = posts.find(|(_, post)| post.worker == worker) else {
             if why == Retired::Panicked && self.abandoned.remove(&worker).is_some() {
                 self.effects.push(Effect::End(worker, Outcome::Done));
             } else {
+                // Only a foreground stop's `withdraw`, which found the
+                // worker at its post in the same step, retires one stuck.
                 let what = "a worker retired that is neither at a post nor abandoned";
                 self.effects.push(Effect::Defect(None, what));
             }
             return Retirement::AtNoPost;
         };
-        let replacement = self.start();
-        let Some(post) = self.posts.get_mut(&slot) else {
-            return Retirement::AtNoPost;
-        };
-        post.worker = replacement;
+        post.worker = start(&mut self.next, &mut self.effects);
         let stage = std::mem::replace(&mut post.stage, Stage::Idle);
         match why {
             Retired::Panicked => {

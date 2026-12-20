@@ -7,7 +7,8 @@
 //! `catching` unwinds to it and the process goes on. The hook writes the
 //! recording's `panic` line after logging's direct line, skipping it when
 //! another thread holds the recorder's lock, and a debug build's failed
-//! lock check aborts even inside a catch.
+//! lock check aborts where its panic stops: at its catch, hook or none, or
+//! in the hook outside any catch.
 
 // Tests may panic and expect freely.
 #![allow(clippy::expect_used, clippy::panic)]
@@ -368,24 +369,72 @@ fn the_hook_skips_the_panic_line_while_the_recorder_is_held() {
 #[cfg(debug_assertions)]
 const ABORTED: u32 = 0xC000_0409;
 
-/// In a debug build a failed lock check aborts the process through the
-/// hook, even inside a catch, before anything unwinds to it.
+/// Panics with a failed lock check's payload inside `catching`, holding a
+/// [`Told`]; reached past the catch only when it did not abort.
+#[cfg(debug_assertions)]
+fn fail_a_lock_check_inside_a_catch() {
+    let caught = catching("the test's edge", || {
+        let _told = Told;
+        std::panic::panic_any(verbatim_win32::held_locks::LockHeldAcrossCall {
+            message: "a failed lock check, on purpose".to_owned(),
+        })
+    });
+    eprintln!("caught at {:?}", caught.map_err(|panicked| panicked.edge));
+}
+
+/// In a debug build a failed lock check inside a catch aborts the process
+/// at the catch, with the hook installed: the panic unwinds to it, and
+/// nothing after it runs.
 #[cfg(debug_assertions)]
 #[test]
-fn a_failed_lock_check_aborts_inside_a_catch() {
+fn a_failed_lock_check_aborts_at_its_catch() {
     if is_child() {
         install(Policy::Ends);
-        let caught = catching("the test's edge", || {
+        fail_a_lock_check_inside_a_catch();
+        return;
+    }
+    let (code, error) = ended(&child("a_failed_lock_check_aborts_at_its_catch"));
+    assert_eq!(code, Some(ABORTED), "{error}");
+    assert!(!error.contains("caught at"), "{error}");
+}
+
+/// With no hook installed, as in the event recorder and the API matrix's
+/// tests, which run UI Automation's handlers under `catching` with none, a
+/// debug build's failed lock check still aborts at the catch.
+#[cfg(debug_assertions)]
+#[test]
+fn a_failed_lock_check_aborts_at_its_catch_with_no_hook() {
+    if is_child() {
+        fail_a_lock_check_inside_a_catch();
+        return;
+    }
+    let (code, error) = ended(&child(
+        "a_failed_lock_check_aborts_at_its_catch_with_no_hook",
+    ));
+    assert_eq!(code, Some(ABORTED), "{error}");
+    assert!(!error.contains("caught at"), "{error}");
+}
+
+/// In a debug build a failed lock check on a thread outside any catch
+/// aborts in the hook, before the policy ends the process.
+#[cfg(debug_assertions)]
+#[test]
+fn a_failed_lock_check_outside_a_catch_aborts_in_the_hook() {
+    if is_child() {
+        install(Policy::Ends);
+        let joined = std::thread::spawn(|| {
             let _told = Told;
             std::panic::panic_any(verbatim_win32::held_locks::LockHeldAcrossCall {
                 message: "a failed lock check, on purpose".to_owned(),
             })
-        });
-        eprintln!("caught at {:?}", caught.map_err(|panicked| panicked.edge));
+        })
+        .join();
+        eprintln!("the panicking thread unwound: {}", joined.is_err());
         return;
     }
-    let (code, error) = ended(&child("a_failed_lock_check_aborts_inside_a_catch"));
+    let (code, error) = ended(&child(
+        "a_failed_lock_check_outside_a_catch_aborts_in_the_hook",
+    ));
     assert_eq!(code, Some(ABORTED), "{error}");
-    assert!(!error.contains("caught at"), "{error}");
     assert!(!error.contains(DROPPED), "{error}");
 }
