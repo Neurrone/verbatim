@@ -15,8 +15,7 @@
 //! The thread takes nothing else from another thread but the `WM_QUIT`
 //! that stops it: every input it numbers is a key. Its one other message
 //! is its own, [`CoreRestart`]'s, a number registered by name so no
-//! other thread message can be taken for it. Windows also gives it its
-//! raw input and the changes of the window in front, for the count below.
+//! other thread message can be taken for it.
 //!
 //! # A panic on the hook thread
 //!
@@ -36,29 +35,24 @@
 //! `verbatim_input::extra::FAULT_TAG`, the control protocol's
 //! `InjectFault { fault: PanicHook }`, before deciding it, so the key passes.
 //!
-//! # The hook's count
+//! # The hook's removal
 //!
-//! Windows removes a low-level hook in silence. The thread's message-only
-//! window takes the keyboard's raw input, and the thread counts the
-//! transitions raw input reports since the procedure was last called; at
-//! the eleventh it tells Core, which logs that the hook appears removed
-//! (`count`; `docs/design/containment.md`, section 4). Nothing is
-//! reinstalled. The registration is removed while a window of Core's own
-//! process is in front, since Windows then calls no low-level keyboard hook
-//! of a process that has it, and restored when another's is; the thread
-//! follows the window in front through an out-of-context `WinEvent` hook.
+//! A removal of the hook by Windows is not detected: Verbatim then hears
+//! no gesture until it restarts, a documented limit
+//! (`docs/design/containment.md`, section 4).
 //!
 //! A change to the hook thread passes `verbatim_menu_exit` (keys in Core's
-//! own popup menu) and `alt_menu_in_notepad` (Notepad's Alt menu beside
-//! the registration) end to end, beside `notepad_caret`.
+//! own popup menu) and `alt_menu_in_notepad` (Notepad's Alt menu) end to
+//! end, beside `notepad_caret`.
 //!
 //! # The never-block constraint
 //!
-//! This is the single most important rule in this crate. Windows silently
-//! removes a low-level hook whose procedure takes longer than
-//! `LowLevelHooksTimeout` (a per-user registry value, 300 ms by default) to
-//! return. If that happens the hook stops firing and Verbatim goes deaf to the
-//! keyboard with no error. Therefore the hook procedure must never block:
+//! This is the single most important rule in this crate. Microsoft says
+//! Windows silently removes a low-level hook whose procedure takes longer than
+//! `LowLevelHooksTimeout` (a per-user registry value, at most 1 second from
+//! Windows 10 version 1709) to return, and a key that waits that long
+//! goes on without the hook's decision. A removed hook stops firing and
+//! Verbatim goes deaf to the keyboard with no error. Therefore the hook procedure must never block:
 //!
 //! - It runs the pure decision machine, which does no I/O and takes
 //!   microseconds against the gesture map it owns.
@@ -117,7 +111,6 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
-mod count;
 mod hook;
 mod ports;
 mod records;
@@ -165,8 +158,7 @@ pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
 /// window it names is still the foreground window, as the hook reads it
 /// locally; until Core catches up with a change, no key is held or
 /// deferred and keys are translated with the layout of the thread Windows
-/// names as the window's owner. The hook reads no event for it; its
-/// thread's one event hook is the raw-input count's (`count`).
+/// names as the window's owner. The hook reads no event for it.
 #[derive(Debug, Default)]
 pub struct ForegroundView(ArcSwapOption<HookForeground>);
 
@@ -361,19 +353,6 @@ pub(crate) enum KeyReport {
     /// hook (`verbatim_input::harness`): everything it caused was reported
     /// before this.
     Handled(u64),
-    /// Raw input reported `transitions` key transitions since the
-    /// procedure's last call: the hook appears removed (`count`).
-    AppearsRemoved {
-        /// The count at its crossing.
-        transitions: u32,
-        /// The window in front, and its process.
-        front: Option<verbatim_input::FrontWindow>,
-    },
-    /// A `WM_INPUT` could not be read, and was not counted: the first such.
-    RawInputUnread {
-        /// The failure's `HRESULT`.
-        os_error: i32,
-    },
 }
 
 /// A running keyboard hook. Dropping it stops the hook thread and unhooks.
@@ -504,8 +483,7 @@ impl Drop for InputHook {
 /// key waiting too long.
 const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
-/// The body of the hook thread: install the hook, register its window for
-/// raw input, publish readiness, pump messages until `WM_QUIT`, then
+/// The body of the hook thread: install the hook, publish readiness, pump messages until `WM_QUIT`, then
 /// unhook, giving back its end of the key records' ring; or, after a
 /// panic, unhook and restart.
 fn hook_thread(
@@ -543,18 +521,6 @@ fn hook_thread(
             %error, "the text services' profile manager could not be made"
         );
     }
-    // The count's window, and the changes of the window in front, which
-    // its registration follows; without both the hook runs uncounted.
-    let counted = count::ForegroundChanges::hook()
-        .and_then(|changes| Ok((changes, count::RawInputWindow::register()?)))
-        .inspect_err(|error| {
-            log::defect!(
-                Category::Keyboard,
-                %error, "the keyboard's raw input could not be registered; the hook's removal is not counted"
-            );
-        })
-        .ok();
-    let (foreground_changes, raw_input) = counted.unzip();
     // Install this thread's decision state before announcing readiness, so the
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
@@ -565,7 +531,6 @@ fn hook_thread(
             core_restart,
         );
         hook_state.records = records;
-        hook_state.raw_input = raw_input;
         *state.borrow_mut() = Some(hook_state);
     });
 
@@ -577,7 +542,6 @@ fn hook_thread(
         unsafe {
             let _ = UnhookWindowsHookEx(hook);
         }
-        drop(foreground_changes);
         return hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records);
     }
 
@@ -587,8 +551,6 @@ fn hook_thread(
         unsafe {
             let _ = UnhookWindowsHookEx(hook);
         }
-        // The raw-input window goes with the state.
-        drop(foreground_changes);
     };
     end_thread(ended, unhook, restart)
 }

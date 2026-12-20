@@ -22,32 +22,6 @@ pub enum FromHook {
         /// Windows' error code, when it gave one.
         os_error: Option<i32>,
     },
-    /// Raw input reported `transitions` key transitions the hook's
-    /// procedure was not called for: the hook appears removed
-    /// (`docs/design/containment.md`, section 4). Core's thread logs it at
-    /// warning; nothing is reinstalled.
-    HookAppearsRemoved {
-        /// The count at its crossing.
-        transitions: u32,
-        /// The window in front, and its process, which say whether a
-        /// window of higher integrity took keys the hook never sees.
-        front: Option<FrontWindow>,
-    },
-    /// A `WM_INPUT` of the hook thread's could not be read, and is not
-    /// counted: told once, logged at warning by Core's thread.
-    RawInputUnread {
-        /// The failure's `HRESULT`.
-        os_error: i32,
-    },
-}
-
-/// The window in front, as the hook read it, and its process.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct FrontWindow {
-    /// Its handle.
-    pub window: isize,
-    /// Its process, `None` once the window has gone.
-    pub process: Option<u32>,
 }
 
 /// What the hook told Core, as Core's `take` line writes it: a key by its
@@ -63,28 +37,12 @@ impl serde::Serialize for FromHook {
         enum Told {
             Key(u64),
             Handled(u64),
-            WakeRefused {
-                os_error: Option<i32>,
-            },
-            HookAppearsRemoved {
-                transitions: u32,
-                front: Option<FrontWindow>,
-            },
-            RawInputUnread {
-                os_error: i32,
-            },
+            WakeRefused { os_error: Option<i32> },
         }
         match self {
             Self::Key(hooked) => Told::Key(hooked.key.get()),
             Self::Handled(number) => Told::Handled(*number),
             Self::WakeRefused { os_error } => Told::WakeRefused {
-                os_error: *os_error,
-            },
-            Self::HookAppearsRemoved { transitions, front } => Told::HookAppearsRemoved {
-                transitions: *transitions,
-                front: *front,
-            },
-            Self::RawInputUnread { os_error } => Told::RawInputUnread {
                 os_error: *os_error,
             },
         }

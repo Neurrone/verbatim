@@ -51,7 +51,7 @@ pub mod state;
 pub mod tables;
 pub mod toggle;
 
-pub use hooked::{FromHook, FrontWindow, HookedKey};
+pub use hooked::{FromHook, HookedKey};
 pub use map::GestureMap;
 pub use scripts::{
     KeyboardLayout, ScriptAction, bindings_for, caret_bindings, clearing_keys, editing_chords,

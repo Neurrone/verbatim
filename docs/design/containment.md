@@ -1,6 +1,6 @@
 # Containment
 
-The design for containment, in [the skeleton phase](../roadmap/skeleton.md), over the rewrite's process reducers ([the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Records, per process" and "Reader reducers and workers"). It decides what a panic or a native crash does in each process and on each thread, how the keyboard hook keeps keys flowing while Core's thread is stuck, how often Windows removes the hook in real use is measured, and how a reader's callbacks are kept, by type, from calling into an application. Restarting Core, Core's one panic path, the busy stamp, the Core page and the processes of a generation are [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)'s, which this design builds on. Decided with Dickson on 2026-11-05, after an adversarial review.
+The design for containment, in [the skeleton phase](../roadmap/skeleton.md), over the rewrite's process reducers ([the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Records, per process" and "Reader reducers and workers"). It decides what a panic or a native crash does in each process and on each thread, how the keyboard hook keeps keys flowing while Core's thread is stuck, what a removal of the hook costs, and how a reader's callbacks are kept, by type, from calling into an application. Restarting Core, Core's one panic path, the busy stamp, the Core page and the processes of a generation are [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)'s, which this design builds on. Decided with Dickson on 2026-11-05, after an adversarial review.
 
 Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker generation) and the guardian's (Core page, busy stamp, turn, generation):
 
@@ -16,7 +16,7 @@ Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker
 
 - A panic in a reader's worker, or on its main thread, ended the reader at once in a panic hook keyed on thread names, `ReaderEnd::Panicked`, while its other workers might be inside an application's call; Core's own hook did the same for Core.
 - The listener's WinEvent procedure (legacy:crates/verbatim-ia2/src/hook.rs, `win_event_proc`) and the keyboard hook procedure (`crates/verbatim-input-windows/src/hook.rs`, `keyboard_hook`) catch nothing; only UI Automation's handlers do (`crates/verbatim-uia/src/com.rs`, `guarded`).
-- Windows removes a low-level keyboard hook that times out and tells nobody, and nothing counts how often it happens.
+- Microsoft says Windows removes a low-level keyboard hook that times out and tells nobody.
 - A UI Automation callback makes no call into an application only by convention: its platform can make live reads and walks, and one run-time filter keeps a calling property out of an event's cached set (`crates/verbatim-reader-rules-rewrite/src/event.rs`, `uia_cached`).
 - A native crash in a child ends it with no record but its exit code.
 
@@ -148,13 +148,11 @@ Core's end leaves no key down: its unsent keys are sent in order, then the relea
 
 ## 4. The hook's removal, and keys another hook skips
 
-Microsoft says a low-level keyboard hook whose procedure runs past its timeout, at most 1 second from Windows 10 version 1709, is "silently removed", and "There is no way for the application to know whether the hook is removed" ([`LowLevelKeyboardProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc)). The procedure never waits (section 3.2), so a removal of Verbatim's own hook needs its hook thread to go unscheduled for more than a second, or to be suspended.
+Microsoft says a low-level keyboard hook whose procedure runs past its timeout, at most 1 second from Windows 10 version 1709, is "silently removed", and "There is no way for the application to know whether the hook is removed" ([`LowLevelKeyboardProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc)). The procedure never waits (section 3.2), so a removal of Verbatim's own hook needs its hook thread to go unscheduled for more than a second, or to be suspended. A removal is not detected: Verbatim then hears no gesture until it restarts, a documented limit, revisited once real use shows removals (Limitations). NVDA's hook thread checks only `UnhookWindowsHookEx`'s result at its end (`nvda/source/winInputHook.py` lines 125 to 128).
 
-Verbatim also loses keys with its own hook thread running and its hook still installed. A stuck hook of another process, installed after Verbatim's, is called before it; Windows waits about 300 milliseconds on that hook for each key transition, then goes on without calling the rest of the chain, Verbatim's hook among them, although the same Microsoft page says that on a timeout "the system passes the message to the next hook". Measured with a test program's hook installed first and the guardian's integration tests running beside it, whose Cores each install a hook and some of which are suspended or frozen while dumped: most injected keys, a press and a release each, took about 560 to 700 milliseconds to send, and of the 35 keys sent while the tests ran, the earlier hook was called for neither transition of 26 and for only one of 3 more, yet was called for both transitions of every key after, so it had not been removed (`a3.log` and `loop3.out` in [the experiment](../../experiments/a-stuck-hook-skips-the-hooks-installed-before-it/readme.md)). The end-to-end suite's agent met this as keys Core never recorded; a test's Core now installs no hook (`VERBATIM_TEST_HOOK=none`, set by the guardian's tests; [troubleshooting](../../books/dev/src/how-to/troubleshooting.md)). Any program on the user's desktop with a stuck hook does the same to Verbatim, and nothing in Verbatim can prevent it. NVDA has the same exposure: its hook thread installs its hooks once and runs a message loop, with no reinstall and no check (`nvda/source/winInputHook.py`, `hookThreadFunc`). So Verbatim builds no watcher and no reinstall now; it counts:
+Measured on Windows 11 build 26300, with `LowLevelHooksTimeout` unset, a test program's hook was never removed (Claude, 2026-12-20): its procedure took 1.6 seconds for each of 40 injected keys, and its thread stopped taking messages for 2.5 seconds around each of 40 keys, for 6 seconds around each of 8, and for 12 seconds around 10 keys at a time, 3 times. Each transition that waited past the timeout never reached the procedure, yet the next key always did, and `UnhookWindowsHookEx` succeeded at the end, as for a hook never made to wait. So no removal could be made to compare a check against, and none is built.
 
-- **The count.** The hook thread holds one counter, the key transitions raw input has reported since the hook procedure was last called: each keyboard `WM_INPUT` adds one, and each call of the procedure sets it to 0. Raw input is registered to a message-only window with `RIDEV_INPUTSINK`, which "enables the caller to receive the input even when the caller is not in the foreground. Note that hwndTarget must be specified", and without `RIDEV_NOLEGACY`, which would stop the legacy keyboard messages ([`RAWINPUTDEVICE`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice)). `alt_menu_in_notepad` passed with `RIDEV_NOLEGACY` added as well as without it, so it shows Notepad's Alt menu works beside the registration, not which flags it carries (Claude, 2026-12-20). "Only one window per raw input device class may be registered to receive raw input within a process" ([`RegisterRawInputDevices`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)), so no other part of Core registers for the keyboard. The hook thread holds the window. The registration follows the window in front (Claude, 2026-12-20): it is held while the window in front belongs to another process or there is none, and removed while one of Core's own process is, such as its popup menu or a dialog, decided at each `EVENT_SYSTEM_FOREGROUND` of an out-of-context `WinEvent` hook on the hook thread from the window the event names. Reason: measured, Windows calls no low-level keyboard hook of a process while a window of that process is in front and the process has the keyboard's raw input registered, with `RIDEV_INPUTSINK`, `RIDEV_EXINPUTSINK`, `RIDEV_NOLEGACY` or `RIDEV_DEVNOTIFY`, and registered from the window's own thread as from another, and calls it again as soon as the registration is removed; Microsoft's pages do not say so. A registration held throughout left Verbatim deaf in its own menu (`verbatim_menu_exit` failed every run) and would count the keys typed in its dialogs towards a false warning. The event's window decides, not `GetForegroundWindow` read in the event's procedure, which, measured, still gave the window before for a change a thread of Core's own process made (`verbatim-input-windows`' `a_window_of_the_hooks_process_in_front_still_has_its_keys_hooked`, run by hand since it injects keys and takes the foreground). Windows calls the procedure "by sending a message to the thread that installed the hook" (section 3.2), and `GetMessageW` delivers sent messages before it retrieves posted and input ones: "During this call, the system delivers pending, nonqueued messages", in the order "Sent messages, Posted messages, Input (hardware) messages" ([`GetMessageW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagew)). So a pending call is handled before a `WM_INPUT` already queued, both on the hook thread, which keeps the counter with no value shared with another thread; which of a key's two Windows delivers first is not documented, and the margin covers either. Microsoft's pages do not say whether a message-only window receives `WM_INPUT`; it does, for an injected key's two transitions while another window is in front, and without `RIDEV_INPUTSINK` it receives none (`verbatim-input-windows`' `a_message_only_window_takes_the_keyboards_raw_input`, run by hand since it injects a key). The loop reads each `WM_INPUT`'s header before dispatching it, and the window's procedure is Windows' own, which frees the input's data. A probe build that registered a window on the hook thread for raw input received `WM_INPUT` there, injected keys included: in 19 of its 20 runs of the Notepad caret measurement, the hook was called 165 times and raw input reported 84 transitions, one for each transition the hook passed on, and none for the 81 it swallowed; in the other, the hook swallowed none, and both counts were 84 (the experiment's `probe-runs/`).
-- **The log.** When the counter reaches 11, more transitions than keys in flight between the two can explain (Claude, 2026-12-08), the hook thread tells Core, through `KeyPorts`, that the hook appears removed, with the window in front and its process, and Core's thread logs it at warning, since the hook thread may not log (`FromHook::HookAppearsRemoved`; Claude, 2026-12-20), which the measurement needs since a higher-integrity window may give raw input keys the hook never sees. The counter goes on counting, so the warning is told once per crossing, and the next call of the procedure resets it, so a past lead, a false warning or keys only the hook sees cannot hide a later removal. Nothing is reinstalled and nothing is spoken. On the hook thread the count falls under section 3.2's never-block rule.
-- **What would bring a watcher back.** Only a removal shown in real use. A watcher, if one is built, keeps these points: the evidence is raw input seeing a key the hook was not called for, never a periodic probe, whose injected keys reach applications; a window of higher or unreadable integrity in front, and the quiet after a suspend, lock or desktop switch, give no evidence; the hook thread alone decides and reinstalls, unhooking before it installs so no key is seen twice; and at a reinstall the hook's machine keeps the places of the keys Core has yet to send and reads the rest from `GetAsyncKeyState`, outside the procedure, since inside it "the asynchronous state of the key cannot be determined" (the same page).
+Verbatim also loses keys with its own hook thread running and its hook still installed. A stuck hook of another process, installed after Verbatim's, is called before it; Windows waits about 300 milliseconds on that hook for each key transition, then goes on without calling the rest of the chain, Verbatim's hook among them, although the same Microsoft page says that on a timeout "the system passes the message to the next hook". Measured with a test program's hook installed first and the guardian's integration tests running beside it, whose Cores each install a hook and some of which are suspended or frozen while dumped: most injected keys, a press and a release each, took about 560 to 700 milliseconds to send, and of the 35 keys sent while the tests ran, the earlier hook was called for neither transition of 26 and for only one of 3 more, yet was called for both transitions of every key after, so it had not been removed (`a3.log` and `loop3.out` in [the experiment](../../experiments/a-stuck-hook-skips-the-hooks-installed-before-it/readme.md)). The end-to-end suite's agent met this as keys Core never recorded; a test's Core now installs no hook (`VERBATIM_TEST_HOOK=none`, set by the guardian's tests; [troubleshooting](../../books/dev/src/how-to/troubleshooting.md)). Any program on the user's desktop with a stuck hook does the same to Verbatim, and nothing in Verbatim can prevent it. NVDA has the same exposure: its hook thread installs its hooks once and runs a message loop, with no reinstall and no check while it runs (`nvda/source/winInputHook.py`, `hookThreadFunc`). So Verbatim builds no watcher and no reinstall.
 
 ## 5. A reader's threads, and its clean shutdown
 
@@ -187,15 +185,11 @@ It is the path taken when Core's pipe closes, a frame does not decode, a write f
 - **It carries no busy stamp**. Its turn waits on nothing: it takes a completion, decodes one frame of bounded size, hands it on with a channel send and a post to Core's port, and issues its next read (`crates/verbatim-process/src/link/read_set.rs`, `ReadSet::serve`). A loop in it leaves every reader silent; Core's liveness rule then ends each, logged.
 - A Core restart ends its readers: they find their pipes closed and shut down cleanly, and a reader still in a call at the shutdown limit is terminated with the generation's job before the next Core starts ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)).
 
-## 7. The containment scan
-
-`xtask/src/containment.rs` (planned) runs in `cargo xtask ci`. It parses the shipped crates' non-test sources with `syn` and fails on an edge in a module named as a callback's, the readers' `events`, `verbatim-ia2`'s `hook` and `verbatim-uia`'s handlers, whose body is not one call to `panics::catching`. An allow-list holds each exception with its reason. The scan reads syntax only, and finds the `implement` macro's edges by the `_Impl` trait's name. Every other edge needs no catch, since the hook ends the process before a panic on a thread that does not catch unwinds.
-
-## 8. What the types hold
+## 7. What the types hold
 
 The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!Send` token, as `MayBlock` and `Mta` are (`crates/verbatim-win32/src/threads.rs`); an obligation is a value consumed by its one discharge, whose drop is the defect or the answer, as `Open` and `Effect::ClosePipe`, `UnopenedElement` and `InFlight` are; a child is held as one `Kept`; the hook's outputs are one concrete type, `KeyPorts`; a lock is a `CheckedLock`; a COM release on a thread that must stay responsive ends a debug build (`verbatim_win32::calls::forbid_com`); and what a thread may call is the trait its platform implements, as `CallbackApis` is for a callback. Types are plain enums and structs, with no generic associated types and no emulated higher-kinded types, and their tests are scripted, never generated.
 
-### 8.1 Lifecycles
+### 7.1 Lifecycles
 
 - **`panics::Policy`**: `Core`, `Ends`, captured once by the hook `install` sets.
 - **The catching mark**: `Catching`, `Outside` and `Inside { edge }`, one thread-local value written only by `catching`.
@@ -209,10 +203,8 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 - **`CoreResponsiveness`**: `Responsive`, `Unresponsive`, an input field of each key, never stored.
 - **`HandedToCore`**: `No`, `Yes`, one hook procedure call's local.
 - **The hook thread's mark**: `KeyHookThread`, set once at its start.
-- **The hook's count**: one integer of the hook thread, the raw transitions since the procedure's last call, in its `HookState`, so a panic's forgetting of the state ends the count too; beside it only whether a raw input that could not be read has been told (`crates/verbatim-input-windows/src/count.rs`; Claude, 2026-12-20).
-- **The raw-input registration**: `Registration`, `Registered` or `Removed`, a field of the `RawInputWindow` that `HookState` holds, changed only by `follow_foreground` with the window a change of the window in front names; the window's drop removes a registration it holds, and a panic's forgetting of the state drops the window (Claude, 2026-12-20).
 
-### 8.2 Order
+### 7.2 Order
 
 | Rule | What keeps it |
 |---|---|
@@ -228,33 +220,29 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | A callback makes no call into an application | a UI Automation callback holds a `CallbackCalls`, which implements only `CallbackApis`, its rule functions are bound by `CallbackApis`, and the WinEvent procedure holds a `System` (a concrete type and a trait bound; the `compile_fail` doctests) |
 | No event kind's cache names a calling conversion | the cached set is a list of `CachedId`, which has no variant for one (a type) |
 
-### 8.3 Threads
+### 7.3 Threads
 
 | Resource | Used on | Blocked on | Dropped on |
 |---|---|---|---|
 | The keyboard hook's handle | the hook thread, which made it; not `Send` | never | the hook thread, at `WM_QUIT` or a restart, after which nothing is hooked |
 | `HookState`, its machine and `KeyPorts` | the hook thread | never | the hook thread |
 | `StampReader` of `reducer_busy` | the hook thread | never | the hook thread |
-| The hook's count, the raw-input window, and the `WinEvent` hook its registration follows | the hook thread | never | the hook thread: the event hook at the unhook, the window with `HookState` at `WM_QUIT` or at a panic's forgetting |
 | A crashed child's trace-writing thread, and its view of the ring's section | a `MayBlock` thread Core's shell starts at an exit parsed `ChildEnd::Crashed`; the view is that thread's, unmapped at its drop | its write | itself, at the write's end, after which it posts its end and the shell joins it; at Core's end it dies with Core's process |
 | A worker's arena and lent elements | the worker, a `MayBlock` thread | its calls | the worker, after a panic as at its end |
 | An `UnopenedElement` unwound on a main thread | none | none | the registration thread, a `MayBlock` thread, through `Platform::stray` |
 | A UI Automation callback's `CallbackCalls` | its callback thread | never | its callback thread |
 
-### 8.4 Failures from Windows
+### 7.4 Failures from Windows
 
 | Failure | Parsed into | What it becomes |
 |---|---|---|
 | A panic's payload | `Panicked { edge, payload }` | written in the panic line; then section 1's rule |
 | A native exception in a child | its exception code as the exit code | `ChildEnd::Crashed(code)` in Core |
-| `RegisterRawInputDevices` or `SetWinEventHook` at the hook thread's start | `Result` | logged as a defect; the hook runs uncounted |
-| `RegisterRawInputDevices` at a change of the window in front | `Result` | the registration stays as it was, and the next change decides again; not told, since the hook thread may not log (Claude, 2026-12-20) |
 | `RegisterWindowMessageW`, the hook thread's restart message | `CoreRestart::register`'s `Result`, its number a `NonZeroU32` | the hook is not installed and `InputHook::start` returns the error, as for `SetWindowsHookExW` |
-| `GetRawInputData` | `Result` | the first failure told to Core, which logs it at warning (`FromHook::RawInputUnread`; Claude, 2026-12-20); the transition is not counted |
 | A replacement worker's thread that cannot start | `Result` | the reader ends `StartFailed`, as built |
 | A worker channel closed when the reducer ends a worker | as built, `defect_holding` | the reader ends `Defect`; after this design only a defect can close it, since a panicked worker waits for its end |
 
-### 8.5 One answer path per request
+### 7.5 One answer path per request
 
 - **A job's request**: answered once, by its outcome, by `Outcome::Ended` at `retire(worker, Panicked)`, by its withdrawal, or by the reader's end (`ReaderEnded`, Core's), never two of them, since the crew takes the job from its post at the first.
 - **A worker's end**: the reducer's one `Effect::End` or `Effect::Abandon`, which a panicked worker waits for.
@@ -272,8 +260,6 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | A process's panic policy | its `main`, once, in the hook's capture | the panic hook |
 | Core's turn as the hook sees it, `CoreResponsiveness` | no stored fact: read per key from `reducer_busy` | the decision machine, for that key |
 | The machine's unsent keys, `keys_down` and modifiers | the hook thread's machine, as built; Core's `Unsent` also holds their transitions to send, as before this design | the hook thread |
-| Raw input's key transitions since the hook's last call | the hook thread | the hook thread, which logs a crossing |
-| Whether the keyboard's raw input is registered | the hook thread's `RawInputWindow`, by `follow_foreground` | the hook thread |
 | `Vitals { abandoned }` | the reader's reducer, in the `Ping`'s answer | Core's reducer |
 | Whether each of Core's ids is backed by a worker, `Ids`' `Backing` | the reader's reducer; `lose_worker` at each retirement | the reducer, routing each batch |
 | Whether the thread is the keyboard hook's | the hook thread, once, by `KeyHookThread` | the panic hook on that thread |
@@ -284,8 +270,6 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | Decision | Decider | Facts | Seen in order? |
 |---|---|---|---|
 | Pass a key while Core is stale | the hook | `reducer_busy`, the performance counter, the machine's unsent keys | yes: one load per key, and the unsent keys are its own |
-| Log that the hook appears removed | the hook thread | the counter | yes: the procedure's calls and `WM_INPUT` are one thread's messages |
-| Hold or remove the keyboard's raw-input registration | the hook thread | the window each change of the window in front names | the changes, yes, in the order Windows made them, on the hook thread; a key against them, no: a key Windows handles before the change is handled meets the registration before (Limitations) |
 | A job panicked, answered `Ended`; a worker retired | the reader's reducer | the worker's `Done::Panicked` or Core's `Cancel(ForegroundStop)`, and the crew's post | yes |
 | End the reader at a panic | the panic hook or the main thread's catch | the thread's catching mark, the process's policy | yes: both the thread's own |
 
@@ -301,8 +285,6 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 |---|---|---|
 | The panic hook | the process | with the process |
 | The keyboard hook | the hook thread | at `WM_QUIT`, at a restart (unhooked first) |
-| The raw-input window and its registration | the hook thread | at its `WM_QUIT`, which destroys the window; the registration also while a window of Core's process is in front |
-| The `WinEvent` hook of the changes of the window in front | the hook thread | at the unhook, with the keyboard hook |
 | A crashed child's trace-writing thread | Core's shell, which keeps its `JoinHandle` in its resource table | at its write's end, joined by the shell; at Core's end, with Core's process |
 | A panicked worker's thread | the reader's shell table | at the reducer's `Effect::End`, then joined |
 | A replacement worker | its slot in the crew | as any worker |
@@ -310,47 +292,40 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 
 ### Test tools
 
-- **Scripted unit tests** over the pure parts, with exact postconditions after each step: `CoreResponsiveness` with and without a line; `retire` for a running, a withdrawn and an abandoned worker's job, `Panicked` and `Stuck`, with the abandonment count after each; `retire(W, Stuck)` then `Done::Panicked` from W, the replacement and its job untouched, and the reverse order, the request answered once; the counter's crossing at 11 and its reset at the next call. They cannot produce a hook's removal or a real panic's unwind across a COM call.
+- **Scripted unit tests** over the pure parts, with exact postconditions after each step: `CoreResponsiveness` with and without a line; `retire` for a running, a withdrawn and an abandoned worker's job, `Panicked` and `Stuck`, with the abandonment count after each; `retire(W, Stuck)` then `Done::Panicked` from W, the replacement and its job untouched, and the reverse order, the request answered once. They cannot produce a hook's removal or a real panic's unwind across a COM call.
 - **Compile tests**: `compile_fail` doctests of `current` and of `walk` on a `CallbackCalls`.
-- **Integration tests** over real threads and processes: the cached runtime id read through a `CallbackCalls`, with mockapp's provider calls counted at none; a reader shell whose test root panics while an `UnopenedElement` is in flight, exiting `Panicked` after its registration thread releases the element; a worker whose job panics, answered `Ended`, ended and replaced; a child that faults on purpose, its exit code the exception's; a message-only window receiving `WM_INPUT`; the real hook thread called for an injected key while a window of its own process is in front; a panic in the hook procedure passing or swallowing as `HandedToCore` says. A test root's panic is a step a recording does not show; it stands for a defect, which no recording can show either.
-- **End-to-end**: `verbatim_menu_exit`, whose Down Arrow in Core's own popup menu the hook must decide; the Alt menu scenario, which opens and closes Notepad's menu with Alt and holds Alt for autorepeat, asserting the exact speech and the menu's state with raw input registered, since registering it must change nothing applications see; the guardian's fault scenarios for Core.
+- **Integration tests** over real threads and processes: the cached runtime id read through a `CallbackCalls`, with mockapp's provider calls counted at none; a reader shell whose test root panics while an `UnopenedElement` is in flight, exiting `Panicked` after its registration thread releases the element; a worker whose job panics, answered `Ended`, ended and replaced; a child that faults on purpose, its exit code the exception's; a panic in the hook procedure passing or swallowing as `HandedToCore` says. A test root's panic is a step a recording does not show; it stands for a defect, which no recording can show either.
+- **End-to-end**: `verbatim_menu_exit`, whose Down Arrow in Core's own popup menu the hook must decide; the Alt menu scenario, which opens and closes Notepad's menu with Alt and holds Alt for autorepeat, asserting the exact speech and the menu's state; the guardian's fault scenarios for Core.
 
 ## Costs
 
 - **Event path**: `catch_unwind` at each caught edge, free when nothing panics. No lock, call, store or wake-up.
-- **Key path**: one load and one store in the hook per transition; on the hook thread, one `WM_INPUT` and one `GetRawInputData` per key transition the hook passes, since raw input reports none it swallows (section 4), and no timer.
-- **Foreground changes**: on the hook thread, one wake per change of the window in front, and one `RegisterRawInputDevices` when the change crosses between Core's own windows and another process's (section 4).
+- **Key path**: one load in the hook per transition, and no timer.
 - **Speech path and idle**: none.
-- **Size**: no NVDA counterpart is ported; NVDA's `winInputHook.py` (161 lines) has no reinstall and no count.
+- **Size**: no NVDA counterpart is ported; NVDA's `winInputHook.py` (161 lines) has no reinstall and checks only the unhook's result.
 
-Measured before and after: `measure_keys_notepad`'s wake-ups and processor time per thread, which gives the count's cost; whether injected keys produce `WM_INPUT`; whether the hook or raw input sees keys sent to a higher-integrity window, since a difference would raise the warning falsely; and, in real use, how often the warning is logged, which decides whether a watcher is built.
-
-The count's cost, measured on `fast_keys_in_notepad` in a debug build, five traced runs each way (Claude, 2026-12-20): the hook thread's wake-ups went from a median of 84 to 129 per run, and its processor time from 4.3 to 5.8 ms; Core's thread and the process totals moved within the runs' spread. Injected keys produce `WM_INPUT`.
+With no count, measured on `fast_keys_in_notepad` in a debug build, three traced runs each way (Claude, 2026-12-20): the hook thread's wake-ups went from a median of 130 to 92 per run, and its processor time from 5.8 to 4.6 ms. A fourth run replaced the first, which compiled the scenario's test inside its trace window, took 19 seconds against 7, and caught 7 of the hook's wake-ups.
 
 ## Limitations
 
 - Keys passed under bypass reach the application ahead of a held key still waiting, with no echo or caret speech, which can change the text typed: a key can pass ahead of a deferred modifier, so Shift deferred behind a held key, then `x` typed while Core's thread is stale, gives `x` where the user typed `X`. An Alt release with no entry of its own among the unsent keys can pass ahead of its gesture's queued mask when Core passes the limit while Alt is held, so the application sees Alt alone and activates its menu bar. Both are accepted and logged rather than given ordering machinery, since each needs a stall of over a second in the middle of a chord (Claude, 2026-12-20).
 - After a panic on the hook thread, keys typed before Core's end reach the application ahead of Core's unsent keys, which go only after the crash handshake, up to 2 seconds later, so text can be reordered, as at a dead Core's end ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), "Limits"); accepted, since it needs a panic in the hook while a key is held (Claude, 2026-12-20).
 - A legitimate turn over 1 second, such as a terminal flood's diff not yet measured, passes keys ahead of a held key and, past four of the guardian's reads, restarts Core; until terminal floods are measured, the overrun's warning is the only sign.
-- When Windows removes the keyboard hook, every gesture stops until Verbatim restarts, as in NVDA; the warning is logged, but nothing is reinstalled or spoken.
+- A removal of the keyboard hook by Windows is not detected: every gesture stops until Verbatim restarts, as in NVDA, and nothing is logged, reinstalled or spoken (section 4). Revisited once real use shows removals.
 - While another process's hook installed after Verbatim's is stuck, each key transition waits about 300 milliseconds on it and Verbatim's hook never sees it, as in NVDA (section 4).
 - A loop inside Core's shell I/O thread's turn is not detected as a hang: Core stays up and mute, with every reader ended by liveness and logged.
 - A panic a reader's worker or callback absorbs drops the request or event it was handling and whatever it would have spoken; a dropped focus event leaves the old focus until the next one. A panic that recurs on every job of an application starts a new worker for each.
 - A panic on a reader's WinEvent loop or exit-wait callback ends the reader at once, possibly with a worker inside an application's call.
 - A panic on the speech reducer or the audio thread costs a Core restart, about a second of silence, and their faults, WASAPI's and an audio driver's included, land in Core's process. An audio thread stuck in a driver is not judged; the guardian's design measures how often it happens.
-- Other code in Core's process, such as an input method or another program's global hook DLL, that registers keyboard raw input takes the registration from the hook thread's window in silence, and the count stops with no failure seen; while that registration is held, Windows calls no hook of Core's for a key typed in a window of Core's own (section 4).
-- A key Windows handles after a window of Core's process comes to the front, and before the hook thread handles that change, reaches the window without Verbatim's hook: no gesture fires for it and it cancels no speech. Accepted, since the key has to come within the hook thread's wake after Core's own window comes forward; a key in the same gap after another process's window comes forward is only not counted (Claude, 2026-12-20).
-- While a window of Core's own process is in front nothing is counted, so a removal of the hook shows once eleven transitions reach another process's window.
 - A guardian defect ends Verbatim with nothing to restart it, and its job's close kills Core and the readers at once, a reader possibly mid-call, without the shutdown limit (section 1.1).
 - A double panic or a fast-fail skips every handler; the guardian's inherited error mode keeps Windows Error Reporting's dialog away ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)).
 - Core loads third-party native code through its GUI thread and its message-pumping threads (section 2).
-- The containment scan reads syntax.
 - An injected fault that reaches Core after a `Quit` on another connection has been taken turns the quit into a restart (section 1.7); accepted, since only a test sends faults (Claude, 2026-12-20).
 
 ## Decided
 
-- The hook thread holds the hook's count: its message-only window takes raw input, so both counts are that thread's own and compared in order.
-- No hook watcher and no reinstall are built now; the hook's removal is counted against raw input and logged, and a watcher is built only if Windows is shown to remove the hook in real use.
+- No hook watcher and no reinstall after a removal (2026-12-15). A removed hook is a documented limit for now, not detected, since no check that tells a removal was found (section 4) (2026-12-20).
+- No containment scan of the caught edges: the tests that panic at each kind of edge are kept (2026-12-20).
 - No thread of a reader carries a busy stamp and the answer to `Ping` carries no stall report: a callback cannot call into an application by the type it calls through (section 5.1). This reverses the ruling of 2026-12-04 that the answer carries a stall report.
 - Core's shell I/O thread carries no busy stamp.
 - `InjectFault` goes in the control protocol, one request with six faults, refused with an error by a release build and with no reply in a debug build: control protocol version 9 (2026-12-15, its shape 2026-12-20). Faults armed at a process's start stay in `VERBATIM_TEST_FAULT`, read only in debug builds (2026-12-20). The hook's fault is answered `Frame::Error` when its key's `SendInput` is refused and when Core has no hook (2026-12-20).
@@ -360,4 +335,4 @@ The count's cost, measured on `fast_keys_in_notepad` in a debug build, five trac
 - A panic on a reader's registration thread is caught per item on that thread, and the main thread runs the clean shutdown without closing the registrations, so workers finish their calls.
 - The hook's bypass is always on, since a key held for good is worse than one reordered; the guardian's judgement of the Core activity limit is on in normal use too (2026-12-20), revisited once terminal floods can be measured.
 - A panicked job, in a reader's worker, is answered plain `Ended`, with no reason, and the panic is written to the reader's log as a defect.
-- Recorded as Claude's (2026-12-08), for Dickson to reverse: one `catching` and one panic hook per process in place of a spawner and an edge guard, the hook ending or restarting before any unwind on a thread that does not catch; the hook procedure's fallback read from a per-call `HandedToCore`; `CoreResponsiveness` in place of a bypass flag; `CallbackCalls` with `CallbackApis` and `CachedId`, the runtime id read from the cache, and `ParentAutomationId` left to the check worker; `retire` keyed by the worker on `Reader`; the count reset at each call of the procedure, and its crossing at 11; the types of section 8.
+- Recorded as Claude's (2026-12-08), for Dickson to reverse: one `catching` and one panic hook per process in place of a spawner and an edge guard, the hook ending or restarting before any unwind on a thread that does not catch; the hook procedure's fallback read from a per-call `HandedToCore`; `CoreResponsiveness` in place of a bypass flag; `CallbackCalls` with `CallbackApis` and `CachedId`, the runtime id read from the cache, and `ParentAutomationId` left to the check worker; `retire` keyed by the worker on `Reader`; the types of section 7.

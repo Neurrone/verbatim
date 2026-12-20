@@ -403,8 +403,6 @@ fn described(reports: &[KeyReport]) -> Vec<String> {
             KeyReport::Gesture { gesture, .. } => format!("gesture {}", gesture.gesture),
             KeyReport::Handled(number) => format!("handled {number}"),
             KeyReport::Alt { down } => format!("alt {}", if *down { "down" } else { "up" }),
-            KeyReport::AppearsRemoved { transitions, .. } => format!("removed {transitions}"),
-            KeyReport::RawInputUnread { .. } => "unread".to_owned(),
         })
         .collect()
 }
@@ -766,8 +764,6 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
             | KeyReport::Typed { .. }
             | KeyReport::Control { .. }
             | KeyReport::Alt { .. }
-            | KeyReport::AppearsRemoved { .. }
-            | KeyReport::RawInputUnread { .. }
             | KeyReport::Handled(_) => None,
         })
         .collect();

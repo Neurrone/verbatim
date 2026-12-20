@@ -21,24 +21,23 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, VK_LMENU, VK_NUMLOCK, VK_RMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-    HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG, PostThreadMessageW,
-    TranslateMessage, WM_INPUT, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT,
+    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, PostThreadMessageW, TranslateMessage, WM_KEYDOWN,
+    WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use verbatim_input::extra::{FAULT_TAG, passed_on_sequence, source_of};
 use verbatim_input::state::{
     Act, DecisionMachine, HoldPermit, KeyInput, PressReport, VK_MASK, Verdict,
 };
-use verbatim_input::{FrontWindow, KeyDecision, KeyEvent};
+use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{CoreReading, HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::{Panicked, catching};
 
-use crate::count::{Counted, RawCount, RawInput, RawInputWindow};
 use crate::typed::Typed;
-use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, count, typed};
+use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, typed};
 
 /// Per-hook-thread state reached by the hook procedure.
 ///
@@ -65,12 +64,6 @@ pub(crate) struct HookState {
     counter: fn() -> u64,
     /// The ring of key records, while the run is recorded.
     pub(crate) records: Option<crate::records::KeyRing>,
-    /// Raw input's key transitions since the procedure's last call.
-    pub(crate) count: RawCount,
-    /// The window that takes the keyboard's raw input, whose registration
-    /// follows the window in front; none when it could not be made, and
-    /// the hook runs uncounted.
-    pub(crate) raw_input: Option<RawInputWindow>,
     /// The message the procedure posts after a panic.
     core_restart: CoreRestart,
 }
@@ -99,8 +92,6 @@ impl HookState {
             // negative.
             counter: || u64::try_from(verbatim_process::clock::counter()).unwrap_or(0),
             records: None,
-            count: RawCount::default(),
-            raw_input: None,
             core_restart,
         }
     }
@@ -148,34 +139,15 @@ pub(crate) fn run_loop(core_restart: CoreRestart) -> LoopEnd {
 
 /// Forgets the thread's state without dropping it: after a panic its
 /// machine unwound part-way, and a drop could run code the unwind left
-/// half-done. The process ends with the restart that follows. Its raw-input
-/// window, which no key's deciding touches, is dropped, so its
-/// registration ends with the count. Gives back the restart's message the
-/// state held, none when no state was installed.
+/// half-done. The process ends with the restart that follows. Gives back
+/// the restart's message the state held, none when no state was installed.
 pub(crate) fn forget_state() -> Option<CoreRestart> {
     HOOK_STATE.with(|state| {
-        let mut taken = state.try_borrow_mut().ok()?.take()?;
+        let taken = state.try_borrow_mut().ok()?.take()?;
         let core_restart = taken.core_restart;
-        let raw_input = taken.raw_input.take();
         std::mem::forget(taken);
-        drop(raw_input);
         Some(core_restart)
     })
-}
-
-/// The window in front changed to `front`: the raw-input registration
-/// follows it ([`RawInputWindow::follow_foreground`]). A refused change is
-/// not told, since the hook thread may not log; the next change decides
-/// again.
-pub(crate) fn follow_foreground(front: HWND) {
-    HOOK_STATE.with(|state| {
-        let Ok(mut state) = state.try_borrow_mut() else {
-            return;
-        };
-        if let Some(window) = state.as_mut().and_then(|state| state.raw_input.as_mut()) {
-            let _refused = window.follow_foreground(front);
-        }
-    });
 }
 
 /// Runs the hook thread's message loop until `WM_QUIT` (or a `GetMessageW`
@@ -184,12 +156,8 @@ pub(crate) fn follow_foreground(front: HWND) {
 /// loop's waits, so keys are handled one at a time, in the one order the
 /// thread takes them. The thread's windows are its COM apartment's hidden
 /// one, whose messages are dispatched, as Microsoft requires of a
-/// single-threaded apartment, and the count's raw-input window. It runs no
-/// other loop while the hook is installed. Each keyboard `WM_INPUT` its
-/// raw-input window is posted is counted before it is dispatched, so
-/// Windows' own procedure frees its data after the read. The changes of the
-/// window in front, which the raw-input registration follows, are handed
-/// to their procedure inside `GetMessageW`, between keys (`count`).
+/// single-threaded apartment. It runs no other loop while the hook is
+/// installed.
 fn pump_messages(core_restart: CoreRestart) -> LoopEnd {
     let mut msg = MSG::default();
     loop {
@@ -205,9 +173,6 @@ fn pump_messages(core_restart: CoreRestart) -> LoopEnd {
         panic_point(PanicStage::InLoop);
         if msg.message == core_restart.number() && msg.hwnd.is_invalid() {
             return LoopEnd::Restart;
-        }
-        if msg.message == WM_INPUT {
-            counted(count::read(msg.lParam));
         }
         // SAFETY: `msg` is the message just taken.
         let _ = unsafe { TranslateMessage(&raw const msg) };
@@ -337,8 +302,6 @@ fn decide_transition(
         let Some(state) = state.as_mut() else {
             return KeyDecision::Pass;
         };
-        // Each call starts the raw-input count again.
-        state.count.called();
         let raw = state.records.is_some().then(raw);
         // The control protocol's `InjectFault { fault: PanicHook }`: a
         // debug build panics at the key's tag before deciding the key, so
@@ -357,49 +320,6 @@ fn decide_transition(
             KeyDecision::Pass
         }
     })
-}
-
-/// Counts a `WM_INPUT` read as `read`: a keyboard's transition adds one,
-/// and the crossing tells Core the hook appears removed, with the window
-/// in front and its process; an input that could not be read is told once.
-pub(crate) fn counted(read: windows::core::Result<RawInput>) {
-    HOOK_STATE.with(|state| {
-        let Ok(mut state) = state.try_borrow_mut() else {
-            return;
-        };
-        let Some(state) = state.as_mut() else {
-            return;
-        };
-        match read {
-            Ok(RawInput::Keyboard) => {
-                if state.count.reported() == Counted::Crossed {
-                    let window = (state.front)();
-                    let front = typed::window_handle(window).map(|_| {
-                        let mut process = 0;
-                        // SAFETY: a local read into this frame's integer.
-                        let thread =
-                            unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
-                        FrontWindow {
-                            window: window.0.addr().cast_signed(),
-                            process: (thread != 0).then_some(process),
-                        }
-                    });
-                    state.ports.report(KeyReport::AppearsRemoved {
-                        transitions: count::APPEARS_REMOVED,
-                        front,
-                    });
-                }
-            }
-            Ok(RawInput::Other) => {}
-            Err(error) => {
-                if state.count.unread() {
-                    state.ports.report(KeyReport::RawInputUnread {
-                        os_error: error.code().0,
-                    });
-                }
-            }
-        }
-    });
 }
 
 /// What Core's `view` lets the machine do with a key of virtual-key code

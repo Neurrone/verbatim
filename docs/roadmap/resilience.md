@@ -52,7 +52,7 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 
 ### Moved from the skeleton
 
-- [ ] The hook's removal measured in real use.
+- [ ] The hook's removal, a documented limit that nothing detects ([containment](../design/containment.md), section 4), revisited once real use shows removals.
 
 ### The old product's features
 

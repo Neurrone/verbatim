@@ -73,8 +73,6 @@ enum Told {
     Key(u64),
     Handled(u64),
     WakeRefused(serde::de::IgnoredAny),
-    HookAppearsRemoved(serde::de::IgnoredAny),
-    RawInputUnread(serde::de::IgnoredAny),
 }
 
 /// Where Core's reducer is.
@@ -466,9 +464,7 @@ impl Replaying {
                 }
                 Ok(Told::Handled(number)) => vec![Input::HarnessKey(HarnessNumber::new(number))],
                 // Logged live, stepping nothing.
-                Ok(
-                    Told::WakeRefused(_) | Told::HookAppearsRemoved(_) | Told::RawInputUnread(_),
-                ) => Vec::new(),
+                Ok(Told::WakeRefused(_)) => Vec::new(),
                 Err(error) => {
                     self.miss(format_args!(
                         "a hook's post that does not read back: {error}"

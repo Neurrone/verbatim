@@ -146,8 +146,8 @@ captures and troubleshooting.
     Dickson has vetted it.
   - [containment.md](design/containment.md) — the skeleton phase: what a panic or a
     native crash ends in each process and thread, the GUI thread's
-    rules, the hook's pass-through and the count of its removal, what judges a reader's threads and
-    the containment scan.
+    rules, the hook's pass-through, its removal as a documented limit, and what
+    judges a reader's threads.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
