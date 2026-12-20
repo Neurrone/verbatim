@@ -127,7 +127,7 @@ Next action (Claude, 2026-12-21): the crash trace's "The readers' checkpoints wr
  - [x] Core's state refactor: one root, ready to be saved ([the design](../design/trace.md), "2. Core's state: one root"). Built: 503b498b2 through 2f59a08c1.
  - [x] Core's records saved through the `saved` module ([the design](../design/trace.md), "2. Core's state: one root"). Built: 13f53d416 through 69160bcef.
  - [x] Core's checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 57fd44ad4 and 4966bedb7.
- - [ ] Core replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule").
+ - [x] Core replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule"). Built: d81a220fb through 9b3d44d33.
  - [ ] The readers' checkpoints written ([the design](../design/trace.md), "3. Checkpoints").
  - [ ] The readers replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule").
  - [ ] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay").
