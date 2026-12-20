@@ -6,6 +6,7 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
+use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Foundation::{
     DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE, S_FALSE, TRUE,
 };
@@ -27,7 +28,8 @@ use windows::Win32::System::Diagnostics::ProcessSnapshotting::{
     PssQuerySnapshot,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessId, PROCESS_TERMINATE, TerminateProcess,
+    GetCurrentProcess, GetProcessId, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::{BOOL, HSTRING};
 
@@ -212,10 +214,20 @@ impl Drop for Snapshot {
     /// so it never exits by itself, and freeing the snapshot only closes
     /// its handle: a job the clone is in, such as the one a launcher put
     /// the guardian in, holds it, so it outlived the dump and kept that
-    /// job from emptying (the fault scenarios, 2026-12-20).
+    /// job from emptying (the fault scenarios, 2026-12-20). A clone found
+    /// ended already is no failure; any other failure to end it, or to
+    /// read its handle, is a defect.
     fn drop(&mut self) {
-        if let Ok(clone) = self.clone_handle() {
-            end_clone(clone);
+        let failed = match self.clone_handle() {
+            Ok(clone) => end_clone(clone).err().map(|error| error.to_string()),
+            Err(code) => Some(format!("its handle is unread: error {code}")),
+        };
+        if let Some(error) = failed {
+            log::defect!(
+                Category::Processes,
+                %error,
+                "a snapshot's clone could not be ended; a job it is in, such as a launcher's, holds it until that job ends"
+            );
         }
         // SAFETY: this process's pseudo-handle; no precondition.
         let own = unsafe { GetCurrentProcess() };
@@ -225,9 +237,24 @@ impl Drop for Snapshot {
     }
 }
 
+/// How a snapshot's clone was found as it was ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloneEnd {
+    /// It was ended here.
+    Ended,
+    /// It had ended already: `TerminateProcess` refuses a process that
+    /// has, with access denied, as its documentation says.
+    AlreadyEnded,
+}
+
 /// Ends the clone whose handle is `clone`, through a handle of its own
-/// with the right to end it, which the snapshot's handle lacks.
-fn end_clone(clone: HANDLE) {
+/// with the rights to end it and to read its end, which the snapshot's
+/// handle lacks.
+///
+/// # Errors
+///
+/// The duplication's error, or the end's when the clone has not ended.
+fn end_clone(clone: HANDLE) -> windows::core::Result<CloneEnd> {
     let mut ending = HANDLE::default();
     // SAFETY: this process's pseudo-handle; no precondition.
     let own = unsafe { GetCurrentProcess() };
@@ -239,23 +266,28 @@ fn end_clone(clone: HANDLE) {
             clone,
             own,
             &raw mut ending,
-            PROCESS_TERMINATE.0,
+            PROCESS_TERMINATE.0 | PROCESS_SYNCHRONIZE.0,
             false,
             DUPLICATE_HANDLE_OPTIONS(0),
         )
     };
-    let ended = duplicated.and_then(|()| {
-        // SAFETY: a handle just duplicated, owned here alone.
-        let ending = unsafe { OwnedHandle::from_raw_handle(ending.0) };
-        // SAFETY: a handle with the right to end the process.
-        unsafe { TerminateProcess(HANDLE(ending.as_raw_handle()), 0) }
-    });
-    if let Err(error) = ended {
-        log::defect!(
-            Category::Processes,
-            %error,
-            "a snapshot's clone could not be ended; it lives until a job it is in ends"
-        );
+    duplicated?;
+    // SAFETY: a handle just duplicated, owned here alone.
+    let ending = unsafe { OwnedHandle::from_raw_handle(ending.0) };
+    // SAFETY: a handle with the right to end the process.
+    let ended = unsafe { TerminateProcess(HANDLE(ending.as_raw_handle()), 0) };
+    match ended {
+        Ok(()) => Ok(CloneEnd::Ended),
+        Err(error) => {
+            // SAFETY: a handle with the right to wait on the process; a
+            // wait of no time.
+            let now = unsafe { WaitForSingleObject(HANDLE(ending.as_raw_handle()), 0) };
+            if now == WAIT_OBJECT_0 {
+                Ok(CloneEnd::AlreadyEnded)
+            } else {
+                Err(error)
+            }
+        }
     }
 }
 
@@ -318,6 +350,25 @@ mod tests {
         let size = std::fs::metadata(&path).expect("the dump's file").len();
         assert!(size > 4096, "a dump of {size} bytes");
         let _ = std::fs::remove_file(&path);
+        job.terminate(1).expect("ended");
+    }
+
+    /// A clone ended already is found ended, not failed.
+    #[test]
+    fn a_clone_ended_already_is_no_failure() {
+        use super::{CloneEnd, end_clone};
+
+        let job = GenerationJob::create().expect("a job");
+        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let exe = Path::new(&system).join("System32").join("PING.EXE");
+        let (process, pid) = job
+            .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
+            .expect("started");
+        let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+        let clone = snapshot.clone_handle().expect("the clone's handle");
+        assert_eq!(end_clone(clone), Ok(CloneEnd::Ended));
+        assert_eq!(end_clone(clone), Ok(CloneEnd::AlreadyEnded));
+        drop(snapshot);
         job.terminate(1).expect("ended");
     }
 

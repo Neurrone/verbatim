@@ -282,17 +282,19 @@ pub enum Request {
         turn_within_us: u64,
     },
     /// Waits up to `timeout_us`, on the job's own messages, for a process
-    /// whose image is `image` (such as `verbatim-listener.exe`) and whose
-    /// id is not in `known` to have joined the job of the process `pid` the
-    /// agent launched and still be running: how a test knows one of
-    /// Verbatim's processes it ended has been replaced. Answered by
+    /// whose image is `image` (such as `verbatim-listener.exe`) and that
+    /// joined more times than `known` names its id, so a known id Windows
+    /// gave again to a later process counts, to have joined the job of the
+    /// process `pid` the agent launched and still be running: how a test
+    /// knows one of Verbatim's processes it ended has been replaced. Answered by
     /// [`ReplyPayload::Joined`](super::reply::ReplyPayload::Joined).
     WaitForJobProcess {
         /// The launched process's OS pid.
         pid: u32,
         /// The image name of the process waited for.
         image: String,
-        /// The processes of that image already known, which do not count.
+        /// The processes of that image already known, each join of whose
+        /// id named here does not count.
         known: Vec<u32>,
         /// How long to wait, in microseconds.
         timeout_us: u64,

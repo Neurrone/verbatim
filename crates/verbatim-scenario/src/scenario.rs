@@ -622,7 +622,9 @@ impl Scenario {
     /// NVDA has no counterpart of Core's restart; and before the reader's
     /// start or after its quit nowhere, so in a scenario that starts the
     /// reader before the body and opens a fixture, whose window the focus
-    /// spoken again is in.
+    /// spoken again is in. Such a scenario neither starts nor quits the
+    /// reader in its body ([`Scenario::starts_and_quits_in_its_place`]),
+    /// so the restart's generations count from one launch.
     fn faults_in_their_place(&self) -> Result<(), String> {
         let faulted = |action: &Action| matches!(action, Action::Fault(_));
         for step in &self.steps {

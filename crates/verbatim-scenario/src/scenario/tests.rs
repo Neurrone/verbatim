@@ -327,6 +327,16 @@ fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
             "reference none a restart\nbody\nfault hang\n  until handled".to_owned(),
             "step 1: fault hang: a fault's scenario starts the reader before the body and opens a fixture, whose focus is spoken again",
         ),
+        // The restart's generations count one launch: a fault's scenario
+        // neither starts nor quits the reader in its body.
+        (
+            "reference none a restart\nstart body\nfixture text-box text=a\nbody\nstart-reader\n  until handled\nfault hang\n  until handled".to_owned(),
+            "step 2: fault hang: a fault's scenario starts the reader before the body and opens a fixture, whose focus is spoken again",
+        ),
+        (
+            format!("{HEAD}fault hang\n  until handled\nquit-reader\n  until exit"),
+            "step 2: quit-reader: quit-reader comes only in a start body scenario",
+        ),
     ];
     for (text, error) in refused {
         assert_eq!(Scenario::parse("x", &text), Err(error.to_owned()), "{text}");

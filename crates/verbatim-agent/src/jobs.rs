@@ -303,10 +303,10 @@ pub(crate) fn wait_until_empty(
     )))
 }
 
-/// Waits up to `timeout` for a process whose image is `image` and whose
-/// id is not in `known` to be running in the job of the launched child
-/// `pid`, on the job watcher's notifications, and returns its id with
-/// every process that joined the job before it, running or exited.
+/// Waits up to `timeout` for a process whose image is `image` and that
+/// is new ([`newly_joined`]) to be running in the job of the launched
+/// child `pid`, on the job watcher's notifications, and returns its id
+/// with every process that joined the job before it, running or exited.
 ///
 /// # Errors
 ///
@@ -318,29 +318,17 @@ pub(crate) fn wait_for_joined(
     known: &[u32],
     timeout: std::time::Duration,
 ) -> io::Result<(u32, Vec<u32>)> {
-    let joined = |record: &JobRecord| {
-        record
-            .running
-            .iter()
-            .filter(|(id, (_, name))| !known.contains(id) && name.eq_ignore_ascii_case(image))
-            .map(|(id, _)| *id)
-            .min()
-    };
     let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
     let (jobs, _) = CHANGED
         .wait_timeout_while(jobs, timeout, |jobs| {
             jobs.get(&pid)
-                .is_some_and(|record| joined(record).is_none())
+                .is_some_and(|record| newly_joined(record, image, known).is_none())
         })
         .unwrap_or_else(PoisonError::into_inner);
     let record = jobs
         .get(&pid)
         .ok_or_else(|| io::Error::other(format!("the agent did not launch process {pid}")))?;
-    let before = |joined: u32| {
-        let order = record.joined.iter().take_while(|pid| **pid != joined);
-        (joined, order.copied().collect())
-    };
-    joined(record).map(before).ok_or_else(|| {
+    newly_joined(record, image, known).ok_or_else(|| {
         let running: Vec<(u32, &str)> = record
             .running
             .iter()
@@ -349,6 +337,27 @@ pub(crate) fn wait_for_joined(
         io::Error::other(format!(
             "no new {image} joined the job of {pid} within {timeout:?}; running: {running:?}"
         ))
+    })
+}
+
+/// The first process of `record`'s job, in join order, whose image is
+/// `image`, that is still running, and that joined more times than
+/// `known` names its id, with every process that joined before it: so a
+/// process Windows gave a known process's id again, once that one had
+/// exited, is new (Claude, 2026-12-20). Its running entry is its last
+/// join, since the entry of an earlier one went at that one's exit.
+fn newly_joined(record: &JobRecord, image: &str, known: &[u32]) -> Option<(u32, Vec<u32>)> {
+    let mut seen: HashMap<u32, usize> = HashMap::new();
+    record.joined.iter().enumerate().find_map(|(index, id)| {
+        let times = seen.entry(*id).or_default();
+        *times += 1;
+        let last = !record.joined[index + 1..].contains(id);
+        let running = record
+            .running
+            .get(id)
+            .is_some_and(|(_, name)| name.eq_ignore_ascii_case(image));
+        let new = *times > known.iter().filter(|known| *known == id).count();
+        (last && running && new).then(|| (*id, record.joined[..index].to_vec()))
     })
 }
 
@@ -399,5 +408,33 @@ mod tests {
         JOBS.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&launched);
+    }
+
+    /// The process waited for is the first new one to join: a known id
+    /// does not count, unless Windows gave it again to a process that
+    /// joined after the known one exited; and every process that joined
+    /// before it comes with it.
+    #[test]
+    fn a_known_id_given_again_to_a_later_process_counts_as_new() {
+        let record = |joined: Vec<u32>, running: &[(u32, &str)]| JobRecord {
+            joined,
+            running: running
+                .iter()
+                .map(|(id, image)| (*id, (None, (*image).to_owned())))
+                .collect(),
+            ..JobRecord::default()
+        };
+        let core = "core.exe";
+        let started = record(vec![1, 7, 8, 9], &[(1, "g.exe"), (8, core), (9, core)]);
+        assert_eq!(newly_joined(&started, core, &[7]), Some((8, vec![1, 7])));
+        assert_eq!(
+            newly_joined(&started, core, &[7, 8]),
+            Some((9, vec![1, 7, 8]))
+        );
+        let waiting = record(vec![1, 7], &[(1, "g.exe"), (7, core)]);
+        assert_eq!(newly_joined(&waiting, core, &[7]), None);
+        let reused = record(vec![1, 7, 3, 7], &[(1, "g.exe"), (7, core)]);
+        assert_eq!(newly_joined(&reused, core, &[7]), Some((7, vec![1, 7, 3])));
+        assert_eq!(newly_joined(&reused, "G.EXE", &[]), Some((1, Vec::new())));
     }
 }

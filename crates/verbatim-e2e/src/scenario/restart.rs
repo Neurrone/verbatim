@@ -1,7 +1,7 @@
 //! A scenario file's `fault` step: the fault raised in Verbatim's Core
 //! through its control plane, the Core its guardian starts in the faulted
-//! one's place waited for and connected to, and the time from the request
-//! to the new Core's first speech, reported for each run and never
+//! one's place waited for and connected to, and the time from Core's end
+//! to the new Core's focus utterance, reported for each run and never
 //! asserted.
 //!
 //! Every wait ends on evidence within a bound: the control connection's
@@ -17,7 +17,7 @@ use verbatim_agent::protocol::EventOutcome;
 use verbatim_log::Line;
 
 use verbatim_control::client::Client as ControlClient;
-use verbatim_control::protocol::{Frame, InjectedFault, Request};
+use verbatim_control::protocol::{InjectedFault, Request};
 use verbatim_scenario::scenario::Fault;
 
 use super::images::REWRITE_CORE;
@@ -47,12 +47,11 @@ pub(super) struct Restart {
 /// `None` for what was not heard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Spoken {
-    /// Its first utterance that is not a sound began to play: the
-    /// recording's announcement in a recorded run, which the silence
-    /// budget does not count, played where the focus utterance would
-    /// have.
-    first_audio: Option<u64>,
-    /// The focus utterance, its first that is neither a sound nor the
+    /// The recording's announcement, which a recorded run's every Core
+    /// speaks first and the silence budget does not count, began to play;
+    /// the focus utterance waits behind it.
+    announcement_audio: Option<u64>,
+    /// The focus utterance, the first that is neither a sound nor the
     /// recording's announcement, was queued.
     focus_queued: Option<u64>,
     /// The focus utterance began to play.
@@ -103,6 +102,14 @@ impl ScenarioRun {
             Reader::Nvda => return Err(no_verbatim("raise a fault in (fault)")),
         };
         let folder = self.run_folders.last().map(|(_, folder)| folder.clone());
+        // Read before the request: an exit recorded already was not the
+        // fault's.
+        let exited_before: Vec<u32> = self
+            .agent
+            .job_exits(pid)?
+            .iter()
+            .map(|exit| exit.pid)
+            .collect();
         // Made before the fault, so the new Core finds it whenever it is
         // ready. It is a new event, not yet set: the launch's wait closed
         // the agent's handle of the first, and each Core closes its own as
@@ -138,12 +145,6 @@ impl ScenarioRun {
         let (started, before) =
             self.agent
                 .wait_for_job_process(pid, REWRITE_CORE, &[faulted], waited)?;
-        // The guardian starts a Core only once the faulted generation's
-        // processes have all exited, so every process that joined the job
-        // before the new Core, but the guardian and its living children,
-        // such as its recording process, is that generation's or its
-        // snapshot's clone, which the guardian ends once Core's dump is
-        // written: each ended by the fault.
         let living: Vec<u32> = self
             .verbatim_children()?
             .iter()
@@ -151,7 +152,7 @@ impl ScenarioRun {
             .chain([pid])
             .collect();
         self.expected_exits
-            .extend(before.into_iter().filter(|joined| !living.contains(joined)));
+            .extend(ended_by_fault(&before, &living, &exited_before));
         match self.agent.wait_for_event(&ready_event, started, waited)? {
             EventOutcome::Signalled => {}
             outcome @ (EventOutcome::Exited { .. }
@@ -184,18 +185,21 @@ impl ScenarioRun {
         Ok(())
     }
 
-    /// Notes when `heard`, the speech of a `fault` step, came: its first
-    /// utterance that is not a sound, and its focus utterance, which ends
-    /// the restart's silence (ADR 0010, "Decisions", the silence budget).
+    /// Notes when `heard`, the speech of a `fault` step, came: the
+    /// recording's announcement, and the focus utterance, whose first
+    /// audio ends the restart's silence (ADR 0010, "Decisions", the
+    /// silence budget).
     pub(crate) fn restart_spoken(&mut self, heard: &[Heard]) {
         let announcement = self.recording_announcement();
-        let mut said = heard
+        let said = heard
             .iter()
             .filter(|heard| !heard.text.starts_with("sound: "));
-        let first = said.clone().next();
-        let focus = said.find(|heard| Some(heard.text.trim()) != announcement);
+        let (announced, mut focus) =
+            said.partition::<Vec<&Heard>, _>(|heard| Some(heard.text.trim()) == announcement);
+        let focus = (!focus.is_empty()).then(|| focus.remove(0));
         let spoken = Spoken {
-            first_audio: first
+            announcement_audio: announced
+                .first()
                 .and_then(|heard| self.speech.audio_started_at(heard))
                 .map(|at| at.0),
             focus_queued: focus
@@ -223,53 +227,70 @@ impl ScenarioRun {
 
 /// Sends `fault` on `control` and reads the connection to its end, the
 /// request's one answer as the faulted Core's process ends, within the
-/// connection's read bound.
+/// connection's read bound. Any frame read before the end fails it.
 fn faulted_end(control: &mut ControlClient, fault: InjectedFault, faulted: u32) -> io::Result<()> {
     let id = control.send(Request::InjectFault { fault })?;
-    loop {
-        match control.next_frame() {
-            Ok(frame @ (Frame::Reply { to, .. } | Frame::Error { to, .. })) if to == id => {
-                return Err(io::Error::other(format!(
-                    "Core (pid {faulted}) answered {fault:?}, which only its end answers: {frame:?}"
-                )));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                ) =>
-            {
-                return Err(io::Error::other(format!(
-                    "Core (pid {faulted}) did not end after {fault:?}: its control connection was still open when the wait for its end ran out ({error})"
-                )));
-            }
-            Err(error) => return Err(error),
+    match control.next_frame() {
+        Ok(frame) => Err(io::Error::other(format!(
+            "Core (pid {faulted}) sent a frame after {fault:?} (request {id}), which only its end answers: {frame:?}"
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ) =>
+        {
+            Err(io::Error::other(format!(
+                "Core (pid {faulted}) did not end after {fault:?}: its control connection was still open when the wait for its end ran out ({error})"
+            )))
         }
+        Err(error) => Err(error),
     }
+}
+
+/// The processes a fault ended, whose exits are expected: of those that
+/// joined Verbatim's job before the new Core, `before`, each that is not
+/// `living` (the guardian and its children, such as its recording
+/// process) and whose exit was not recorded before the request,
+/// `exited_before`. The guardian starts a Core only once the faulted
+/// generation's processes have exited, so these are that generation's and
+/// its snapshot's clone; a reader that ended before the fault is not
+/// among them, so its exit still fails the run.
+fn ended_by_fault(before: &[u32], living: &[u32], exited_before: &[u32]) -> Vec<u32> {
+    before
+        .iter()
+        .copied()
+        .filter(|joined| !living.contains(joined) && !exited_before.contains(joined))
+        .collect()
 }
 
 impl ScenarioRun {
     /// Writes the report of each restart into `dir`, against `log`, the
     /// text of Verbatim's log, and prints it: how long after the request
-    /// the guardian saw the faulted Core end, and how long after that, and
-    /// after the request, the new Core's first speech began to play. The
-    /// times are reported, never asserted. Returns the problem when the
-    /// report cannot be written.
-    pub(super) fn report_restarts(&self, dir: &Path, log: &str) -> Option<String> {
+    /// the guardian saw the faulted Core end, and how long after that the
+    /// new Core's focus utterance was queued and began to play, and the
+    /// recording's announcement it waited behind, if any. The times
+    /// are reported, never asserted. Returns the problems: each line the
+    /// guardian must have written of a fault's Core and did not, so a fault
+    /// that took another path fails the run, and a report that cannot be
+    /// written.
+    pub(super) fn report_restarts(&self, dir: &Path, log: &str) -> Vec<String> {
         if self.restarts.is_empty() {
-            return None;
+            return Vec::new();
         }
+        let mut problems = Vec::new();
         let mut report = String::new();
         for restart in &self.restarts {
+            problems.extend(restart.missing_lines(log));
             let line = restart.report(ended_us(log, restart.faulted));
             println!("{line}");
             let _ = writeln!(report, "{line}");
         }
-        fs::write(dir.join(RESTARTS_FILE_NAME), report)
-            .err()
-            .map(|error| format!("could not write {RESTARTS_FILE_NAME}: {error}"))
+        if let Err(error) = fs::write(dir.join(RESTARTS_FILE_NAME), report) {
+            problems.push(format!("could not write {RESTARTS_FILE_NAME}: {error}"));
+        }
+        problems
     }
 }
 
@@ -307,14 +328,21 @@ impl Restart {
             )
         };
         let Spoken {
-            first_audio,
+            announcement_audio,
             focus_queued,
             focus_audio,
         } = self.spoken;
+        // Said only when the announcement played first, so a figure past
+        // the goal is not misread as Core's.
+        let behind = announcement_audio.map_or_else(String::new, |us| {
+            format!(
+                ", behind the recording's announcement, which played {} after {since}",
+                ms(from, us)
+            )
+        });
         format!(
-            "restart after fault {fault} (Core pid {}): {ended}; {}; {}; {} (goal: at most 1 second from Core's end to the first audio, the recording's announcement not counted)",
+            "restart after fault {fault} (Core pid {}): {ended}; {}; {}{behind} (goal: at most 1 second from Core's end to the focus utterance's first audio, the recording's announcement not counted)",
             self.faulted,
-            at("the new Core's first speech played", first_audio),
             at("the focus utterance queued", focus_queued),
             at("the focus utterance played", focus_audio),
         )
@@ -323,10 +351,12 @@ impl Restart {
 
 impl ScenarioRun {
     /// `text`, a log of Verbatim's, without the lines each fault the
-    /// scenario raised caused, which are expected: the guardian's lines
-    /// naming the faulted Core's process id, the faulted Core's own lines
-    /// from the request on, and the panic line whose message, on the next
-    /// line, is the fault's own. Any other defect still fails the run.
+    /// scenario raised caused, which are expected: the guardian's lines its
+    /// fault must produce of the faulted Core ([`guardian_lines`]), the
+    /// faulted Core's own lines from the request on, and the panic line
+    /// whose message, on the next line, is the fault's own. Any other
+    /// defect, a guardian line of the faulted Core that another path wrote
+    /// among them, still fails the run.
     pub(super) fn without_fault_lines(&self, text: &str) -> String {
         if self.restarts.is_empty() {
             return text.to_owned();
@@ -352,9 +382,7 @@ impl Restart {
     /// Whether the fault caused `line`, followed by `next`.
     fn caused(&self, line: &str, next: Option<&str>) -> bool {
         match Line::parse(line) {
-            Some(read) if read.head.process == "guardian" => {
-                crate::artifacts::field(read.said, "pid") == Some(self.faulted.to_string().as_str())
-            }
+            Some(read) if read.head.process == "guardian" => self.guardian_wrote(read.said),
             Some(read) => {
                 read.head.process == format!("core-{}", self.generation)
                     && crate::artifacts::parse_utc_us(read.head.time)
@@ -365,6 +393,74 @@ impl Restart {
                     && next.is_some_and(|next| Some(next) == panic_message(self.fault))
             }
         }
+    }
+}
+
+impl Restart {
+    /// Whether `said`, the text of a guardian's line, is one its fault
+    /// must produce of the faulted Core.
+    fn guardian_wrote(&self, said: &str) -> bool {
+        guardian_lines(self.fault)
+            .iter()
+            .any(|wanted| self.is_line(said, *wanted))
+    }
+
+    /// Whether `said`, the text of a guardian's line, is `message` of the
+    /// faulted Core, its fields holding `holds`.
+    fn is_line(&self, said: &str, (message, holds): (&str, &str)) -> bool {
+        said.strip_prefix(message).is_some_and(|fields| {
+            crate::artifacts::field(fields, "pid") == Some(self.faulted.to_string().as_str())
+                && fields.contains(holds)
+        })
+    }
+
+    /// A problem for each line its fault must produce of the faulted Core
+    /// that the guardian did not write in `log`.
+    fn missing_lines(&self, log: &str) -> Vec<String> {
+        guardian_lines(self.fault)
+            .iter()
+            .filter(|wanted| {
+                !log.lines()
+                    .filter_map(Line::parse)
+                    .any(|line| line.head.process == "guardian" && self.is_line(line.said, **wanted))
+            })
+            .map(|(message, holds)| {
+                format!(
+                    "after fault {}, the guardian wrote no {message:?} holding {holds:?} for Core pid {}: the fault took another path",
+                    self.fault.word(),
+                    self.faulted
+                )
+            })
+            .collect()
+    }
+}
+
+/// The lines the guardian writes of a Core each fault ends, as each
+/// message and the text its fields hold: a panic's crash record and exit
+/// (`CoreExit::Ended(CoreEnd::Panicked)`); a crash's record of its
+/// exception and its exit code, `STATUS_ACCESS_VIOLATION`; a fast fail's
+/// exit code alone, `STATUS_STACK_BUFFER_OVERRUN`, which no handler sees;
+/// and a hang's judgement and the guardian's own end of it
+/// (`verbatim-guardian`'s `run/generations.rs`).
+const fn guardian_lines(fault: Fault) -> &'static [(&'static str, &'static str)] {
+    const SNAPSHOTTED: &str = "Core crashed; it is snapshotted";
+    match fault {
+        Fault::PanicCore | Fault::PanicThread | Fault::PanicHook => &[
+            (SNAPSHOTTED, "reason: Panicked })"),
+            (CORE_ENDED, "exit=Ended(Panicked) then=Restart"),
+        ],
+        Fault::Crash => &[
+            (SNAPSHOTTED, "reason: Exception {"),
+            (CORE_ENDED, "exit=Crashed(3221225477) then=Restart"),
+        ],
+        Fault::FastFail => &[(CORE_ENDED, "exit=Crashed(3221226505) then=Restart")],
+        Fault::Hang => &[
+            ("Core's thread is stuck in a turn; it is ended", ""),
+            (
+                CORE_ENDED,
+                "reason=\"hang\" exit=EndedByGuardian then=Restart",
+            ),
+        ],
     }
 }
 
@@ -400,7 +496,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use verbatim_control::protocol::{PROTOCOL_VERSION, ReplyPayload, write_message};
+    use verbatim_control::protocol::{Frame, PROTOCOL_VERSION, ReplyPayload, write_message};
 
     use super::*;
 
@@ -410,6 +506,8 @@ mod tests {
         End,
         /// It answers the request with an error.
         Refuse,
+        /// It sends a reply to another request.
+        Other,
         /// It says nothing and stays connected, as a Core the fault did not
         /// end does.
         Silence,
@@ -447,6 +545,16 @@ mod tests {
                     write_message(&mut stream, &refused).expect("refuses");
                     let _ = released.recv();
                 }
+                Answer::Other => {
+                    let other = Frame::Reply {
+                        to: 1,
+                        payload: ReplyPayload::Hello {
+                            protocol_version: PROTOCOL_VERSION,
+                        },
+                    };
+                    write_message(&mut stream, &other).expect("answers another");
+                    let _ = released.recv();
+                }
                 Answer::Silence => {
                     let _ = released.recv();
                 }
@@ -475,7 +583,7 @@ mod tests {
         assert!(
             answered
                 .to_string()
-                .starts_with("Core (pid 7) answered Crash"),
+                .starts_with("Core (pid 7) sent a frame after Crash"),
             "{answered}"
         );
 
@@ -491,19 +599,45 @@ mod tests {
         );
     }
 
-    /// The guardian's lines naming the faulted Core and the panic line
-    /// carrying the fault's own message are taken out; another Core's,
-    /// another panic and the rest are kept.
+    /// A frame read before the connection's end fails the step, even
+    /// one answering another request.
     #[test]
-    fn only_the_lines_the_fault_caused_are_taken_out() {
-        let restart = Restart {
-            fault: Fault::PanicCore,
+    fn any_frame_before_the_connections_end_fails_a_fault() {
+        let (mut control, _hold) = connected(Answer::Other, Duration::from_secs(5));
+        let sent = faulted_end(&mut control, InjectedFault::Crash, 7).unwrap_err();
+        assert!(
+            sent.to_string()
+                .starts_with("Core (pid 7) sent a frame after Crash"),
+            "{sent}"
+        );
+    }
+
+    /// Of the processes that joined before the new Core, a living one and
+    /// one whose exit was recorded before the request are not the fault's.
+    #[test]
+    fn only_exits_after_the_request_of_processes_gone_are_the_faults() {
+        assert_eq!(ended_by_fault(&[1, 2, 3, 4, 5], &[1, 5], &[2]), [3, 4]);
+    }
+
+    /// A restart after `fault` of Core pid 9, requested at 10:00.
+    fn restart(fault: Fault) -> Restart {
+        Restart {
+            fault,
             requested_us: crate::artifacts::parse_utc_us("2026-12-20T10:00:00.000000Z")
                 .expect("parses"),
             faulted: 9,
             generation: 1,
             spoken: Spoken::default(),
-        };
+        }
+    }
+
+    /// The guardian lines each fault must produce of the faulted Core,
+    /// the faulted Core's own lines after the request and the panic line
+    /// carrying the fault's own message are taken out; another Core's,
+    /// another path's, another panic and the rest are kept.
+    #[test]
+    fn only_the_lines_the_fault_caused_are_taken_out() {
+        let restart = restart(Fault::PanicCore);
         let caused = [
             "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core crashed; it is snapshotted pid=9 record=Ok(CrashRecord { thread: ThreadId(14960), reason: Panicked })",
             "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=9 exit=Ended(Panicked) then=Restart",
@@ -512,6 +646,9 @@ mod tests {
         let panic = "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\verbatim-live\\src\\core_shell\\mod.rs:68:37:";
         let kept = [
             "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=10 exit=Ended(Panicked) then=Restart",
+            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=9 exit=Crashed(3221225477) then=Restart",
+            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core's thread is stuck in a turn; it is ended pid=9",
+            "2026-12-20T10:00:00.000000Z guardian defect processes [-] a process of the old generation outlived its bound; the next Core starts beside it pid=9",
             "2026-12-20T10:00:00.000000Z core-2 defect processes [-] Core found a defect pid=9",
             "2026-12-20T09:59:59.999999Z core-1 defect processes [-] Core found a defect before the fault",
             "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\a.rs:1:1:",
@@ -528,6 +665,66 @@ mod tests {
         );
     }
 
+    /// Each fault's lines, as the guardian wrote them in the fault
+    /// scenarios' runs, are its own and no other fault's; a line its fault
+    /// must produce and the guardian did not write is a problem.
+    #[test]
+    fn each_fault_takes_out_its_own_guardian_lines_and_misses_none() {
+        let snapshotted = |reason: &str| {
+            format!(
+                "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core crashed; it is snapshotted pid=9 record=Ok(CrashRecord {{ thread: ThreadId(5100), reason: {reason} }})"
+            )
+        };
+        let ended = |fields: &str| {
+            format!(
+                "2026-12-20T10:00:00.100000Z guardian defect processes [-] Core exited abnormally pid=9 {fields} then=Restart"
+            )
+        };
+        let panicked = [snapshotted("Panicked"), ended("exit=Ended(Panicked)")];
+        let crashed = [
+            snapshotted("Exception { pointers: Some(932397934480) }"),
+            ended("exit=Crashed(3221225477)"),
+        ];
+        let fast_failed = [ended("exit=Crashed(3221226505)")];
+        let hung = [
+            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core's thread is stuck in a turn; it is ended pid=9".to_owned(),
+            ended("reason=\"hang\" exit=EndedByGuardian"),
+        ];
+        let logs: [(Fault, &[String]); 6] = [
+            (Fault::PanicCore, &panicked),
+            (Fault::PanicThread, &panicked),
+            (Fault::PanicHook, &panicked),
+            (Fault::Crash, &crashed),
+            (Fault::FastFail, &fast_failed),
+            (Fault::Hang, &hung),
+        ];
+        for (fault, lines) in logs {
+            let restart = restart(fault);
+            assert!(
+                lines.iter().all(|line| restart.caused(line, None)),
+                "{fault:?}"
+            );
+            assert_eq!(
+                restart.missing_lines(&lines.join("\n")),
+                Vec::<String>::new()
+            );
+            for (other, other_lines) in logs {
+                if guardian_lines(other) != guardian_lines(fault) {
+                    assert!(
+                        !other_lines.iter().all(|line| restart.caused(line, None)),
+                        "{fault:?} takes out {other:?}'s lines"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            restart(Fault::Hang).missing_lines(&hung[0]),
+            [
+                "after fault hang, the guardian wrote no \"Core exited abnormally\" holding \"reason=\\\"hang\\\" exit=EndedByGuardian then=Restart\" for Core pid 9: the fault took another path"
+            ]
+        );
+    }
+
     /// The faulted Core's end is read from the guardian's line naming its
     /// process id alone, and the report gives each time in milliseconds,
     /// or says what is missing.
@@ -541,19 +738,29 @@ mod tests {
         assert_eq!(ended_us(log, 9), Some(ended));
         assert_eq!(ended_us(log, 10), None);
         let restart = Restart {
-            fault: Fault::PanicCore,
             requested_us: ended - 2_500,
-            faulted: 9,
-            generation: 1,
             spoken: Spoken {
-                first_audio: Some(ended + 812_345),
+                announcement_audio: None,
                 focus_queued: Some(ended + 300_000),
-                focus_audio: Some(ended + 2_000_000),
+                focus_audio: Some(ended + 812_345),
             },
+            ..restart(Fault::PanicCore)
         };
         assert_eq!(
             restart.report(Some(ended)),
-            "restart after fault panic-core (Core pid 9): it ended 2.5 ms after the request; the new Core's first speech played 812.3 ms after Core's end; the focus utterance queued 300.0 ms after Core's end; the focus utterance played 2000.0 ms after Core's end (goal: at most 1 second from Core's end to the first audio, the recording's announcement not counted)"
+            "restart after fault panic-core (Core pid 9): it ended 2.5 ms after the request; the focus utterance queued 300.0 ms after Core's end; the focus utterance played 812.3 ms after Core's end (goal: at most 1 second from Core's end to the focus utterance's first audio, the recording's announcement not counted)"
+        );
+        let announced = Restart {
+            spoken: Spoken {
+                announcement_audio: Some(ended + 412_400),
+                focus_queued: Some(ended + 358_400),
+                focus_audio: Some(ended + 1_680_000),
+            },
+            ..restart.clone()
+        };
+        assert_eq!(
+            announced.report(Some(ended)),
+            "restart after fault panic-core (Core pid 9): it ended 2.5 ms after the request; the focus utterance queued 358.4 ms after Core's end; the focus utterance played 1680.0 ms after Core's end, behind the recording's announcement, which played 412.4 ms after Core's end (goal: at most 1 second from Core's end to the focus utterance's first audio, the recording's announcement not counted)"
         );
         let unheard = Restart {
             spoken: Spoken::default(),
@@ -561,7 +768,7 @@ mod tests {
         };
         assert_eq!(
             unheard.report(None),
-            "restart after fault panic-core (Core pid 9): the guardian logged no \"Core exited abnormally\" for it; the new Core's first speech played: not heard; the focus utterance queued: not heard; the focus utterance played: not heard (goal: at most 1 second from Core's end to the first audio, the recording's announcement not counted)"
+            "restart after fault panic-core (Core pid 9): the guardian logged no \"Core exited abnormally\" for it; the focus utterance queued: not heard; the focus utterance played: not heard (goal: at most 1 second from Core's end to the focus utterance's first audio, the recording's announcement not counted)"
         );
     }
 }
