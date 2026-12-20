@@ -17,7 +17,10 @@ use crate::windows::{IgnoredProcesses, Windows};
 #[test]
 fn an_unreadable_exit_code_is_an_end_naming_the_miss() {
     let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
-    let read = Some(verbatim_core_shell_logic::ExitRead::Unopened(5));
+    let read = Some((
+        Pid::of::<4>(),
+        verbatim_core_shell_logic::ExitRead::Unopened(5),
+    ));
     let inputs = super::children::exit_input(generation, read);
     assert_eq!(
         format!("{inputs:?}"),

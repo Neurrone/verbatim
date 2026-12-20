@@ -15,7 +15,7 @@ use verbatim_live::core_shell::door::process::{
 };
 use verbatim_live::core_shell::door::run::{counter, frequency};
 use verbatim_log::{self as log, Category};
-use verbatim_model::{CoreThread, TraceId};
+use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
@@ -504,25 +504,26 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let read = self.table.exited(generation, |child| {
             let read = live(self.windows.exit_code(child.pid));
             crate::log::exit_read(&child.log_name, &read);
-            read
+            (child.pid, read)
         });
         exit_input(generation, read)
     }
 }
 
-/// The input of a closing child's exit, given what was read of its code:
-/// `None` when no child of the generation awaited its exit.
-pub(super) fn exit_input(generation: PeerGeneration, read: Option<ExitRead>) -> Vec<Input> {
+/// The input of a closing child's exit, given its pid and what was read of
+/// its code: `None` when no child of the generation awaited its exit.
+pub(super) fn exit_input(generation: PeerGeneration, read: Option<(Pid, ExitRead)>) -> Vec<Input> {
     match read {
-        Some(ExitRead::Code(code)) => {
+        Some((pid, ExitRead::Code(code))) => {
             let end = ChildEnd::parse(code);
-            crate::log::child_end(generation, end);
+            crate::log::child_end(generation, pid, end);
             vec![Input::Exited(generation, end)]
         }
-        Some(read @ (ExitRead::Unopened(_) | ExitRead::Unread(_))) => {
+        Some((pid, read @ (ExitRead::Unopened(_) | ExitRead::Unread(_)))) => {
             log::defect!(
                 Category::Processes,
                 ?generation,
+                pid = pid.get(),
                 ?read,
                 "a child's exit code could not be read"
             );

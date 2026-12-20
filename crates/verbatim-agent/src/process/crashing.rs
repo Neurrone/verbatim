@@ -5,15 +5,16 @@
 use std::ffi::c_void;
 use std::io;
 
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{
-    CreateRemoteThread, LPTHREAD_START_ROUTINE, PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
+    CreateRemoteThread, LPTHREAD_START_ROUTINE, OpenProcess, PROCESS_CREATE_THREAD,
+    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_OPERATION,
+    PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows::core::{s, w};
 
-use super::{already_exited, close, open_process};
+use super::{already_exited, close};
 use crate::protocol::KillOutcome;
 
 /// The access violation's code, which the crash raises.
@@ -29,8 +30,9 @@ const ACCESS_VIOLATION: usize = 0xC000_0005;
 ///
 /// # Errors
 ///
-/// When the process cannot be opened to start a thread in, or the thread
-/// cannot be started.
+/// When the process exists but cannot be opened to start a thread in,
+/// such as when its mandatory label refuses the access, naming the cause;
+/// or when the thread cannot be started.
 pub fn crash(pid: u32) -> io::Result<KillOutcome> {
     let access = PROCESS_CREATE_THREAD
         | PROCESS_QUERY_INFORMATION
@@ -38,7 +40,9 @@ pub fn crash(pid: u32) -> io::Result<KillOutcome> {
         | PROCESS_VM_OPERATION
         | PROCESS_VM_READ
         | PROCESS_VM_WRITE;
-    let Some(handle) = open_process(pid, access) else {
+    // SAFETY: `OpenProcess` fails safely on any pid; a handle it returns
+    // is closed below.
+    let Some(handle) = opened(pid, unsafe { OpenProcess(access, false, pid) })? else {
         return Ok(KillOutcome::AlreadyExited);
     };
     if already_exited(handle) {
@@ -75,6 +79,21 @@ pub fn crash(pid: u32) -> io::Result<KillOutcome> {
     outcome
 }
 
+/// What opening process `pid` answered: its handle, `None` when the pid
+/// names no process (`ERROR_INVALID_PARAMETER`, the one code
+/// `OpenProcess` gives a pid with no process), or an error naming any
+/// other cause, such as access refused by the process's mandatory label,
+/// which is not the process's end.
+fn opened(pid: u32, result: windows::core::Result<HANDLE>) -> io::Result<Option<HANDLE>> {
+    match result {
+        Ok(handle) => Ok(Some(handle)),
+        Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => Ok(None),
+        Err(error) => Err(io::Error::other(format!(
+            "process {pid} could not be opened to crash it: {error}"
+        ))),
+    }
+}
+
 /// `ntdll`'s `RtlRaiseStatus`, as a thread's start.
 fn raise_status() -> io::Result<LPTHREAD_START_ROUTINE> {
     // SAFETY: `ntdll` is loaded in every process; the name is a valid
@@ -91,4 +110,31 @@ fn raise_status() -> io::Result<LPTHREAD_START_ROUTINE> {
             unsafe extern "system" fn(*mut c_void) -> u32,
         >(function)
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER};
+    use windows::core::Error;
+
+    use super::opened;
+
+    #[test]
+    fn only_a_pid_with_no_process_is_answered_as_gone() {
+        let gone = opened(
+            7,
+            Err(Error::from_hresult(ERROR_INVALID_PARAMETER.to_hresult())),
+        );
+        assert!(matches!(gone, Ok(None)), "{gone:?}");
+        let refused = opened(
+            7,
+            Err(Error::from_hresult(ERROR_ACCESS_DENIED.to_hresult())),
+        )
+        .expect_err("a refused open is an error, not the process's end");
+        let message = refused.to_string();
+        assert!(
+            message.contains("process 7 could not be opened to crash it"),
+            "{message}"
+        );
+    }
 }

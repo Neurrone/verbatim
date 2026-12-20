@@ -8,6 +8,7 @@ use verbatim_core_shell_logic::ExitRead;
 use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::run::{ProcessName, ended};
 use verbatim_log::{self as log, Category};
+use verbatim_model::Pid;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
@@ -37,13 +38,15 @@ pub const fn end_is_defect(end: ChildEnd) -> bool {
     end.is_defect()
 }
 
-/// Writes a child's end when it is a defect; the
+/// Writes a child's end when it is a defect, with the child's `pid`, by
+/// which the end-to-end harness binds a reader it crashed to the line; the
 /// reducer's `Decision::Exited` writes every end as information.
-pub fn child_end(generation: PeerGeneration, end: ChildEnd) {
+pub fn child_end(generation: PeerGeneration, pid: Pid, end: ChildEnd) {
     if end_is_defect(end) {
         log::defect!(
             Category::Processes,
             ?generation,
+            pid = pid.get(),
             ?end,
             "a child ended at a defect"
         );
