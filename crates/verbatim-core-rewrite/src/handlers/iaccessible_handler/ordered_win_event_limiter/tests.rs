@@ -306,3 +306,23 @@ fn a_place_that_leaves_naming_no_event_held_is_reported_lost() {
     assert!(!added.lost());
     assert_eq!(added.replaced, [cause(2)]);
 }
+
+/// A limiter holding events in each cache, saved and restored, flushes as
+/// the one it was saved from.
+#[test]
+fn a_limiter_restored_holds_each_cache_as_it_was_saved() {
+    let mut kept = Limiter::default();
+    kept.add(heard(EventKind::MsaaFocus, CLIENT, 1));
+    kept.add(heard(EventKind::Foreground, (10, -4, 0), 2));
+    kept.add(heard(EventKind::MenuStart, (11, -4, 0), 3));
+    kept.add(heard(EventKind::NameChange, CLIENT, 4));
+    let restored = crate::machinery::saved::round_trip(&kept);
+    assert_eq!(restored.causes(), kept.causes());
+    let restored = restored.flush(None);
+    let kept = kept.flush(None);
+    assert_eq!(traces(&restored.events), traces(&kept.events));
+    assert_eq!(
+        traces(&kept.events),
+        [cause(1), cause(2), cause(2), cause(3), cause(4)]
+    );
+}

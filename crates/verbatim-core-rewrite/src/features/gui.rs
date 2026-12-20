@@ -39,6 +39,14 @@ pub struct Job {
 }
 
 impl Job {
+    /// The job of the fixture's press, for a test of a job Core saves.
+    #[cfg(test)]
+    pub(crate) const fn fixture() -> Self {
+        Self {
+            press: Pressed::fixture(),
+        }
+    }
+
     /// The press it was bound to.
     pub(crate) const fn pressed(&self) -> &Pressed {
         &self.press

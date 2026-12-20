@@ -88,6 +88,42 @@ fn two_references_to_one_record_share_one_after_a_restore_and_two_records_of_one
     );
 }
 
+/// What Core holds of two runs, each with its references.
+#[derive(Serialize, Deserialize)]
+struct TwoRuns {
+    first: References,
+    second: References,
+}
+
+#[test]
+fn what_core_holds_of_each_run_is_restored_from_that_runs_records_alone() {
+    let of = |run: u64, ids: &[u64]| {
+        let mut objects = HeldObjects::of(PeerGeneration(request(run)));
+        let nodes = ids.iter().map(|id| fixtures::node(*id, 1));
+        let nodes = nodes.map(|node| node.into_core(&mut objects.holding(None)));
+        References {
+            nodes: nodes.collect(),
+            objects,
+        }
+    };
+    let runs = TwoRuns {
+        first: of(4, &[9, 10]),
+        second: of(5, &[9, 11]),
+    };
+    let (restored, _notices, _heard, _saved) = round_trip(&runs);
+    for (restored, kept) in [
+        (&restored.first, &runs.first),
+        (&restored.second, &runs.second),
+    ] {
+        assert_eq!(restored.objects.run(), kept.objects.run());
+        assert_eq!(restored.objects.ids(), kept.objects.ids());
+    }
+    // Each run's id 9 is its own record.
+    let (first, second) = (&restored.first.nodes[0], &restored.second.nodes[0]);
+    assert_eq!(first.id(), second.id());
+    assert!(!std::ptr::eq(first.object(), second.object()));
+}
+
 #[test]
 fn a_restored_ticket_answers_through_the_reducers_new_channel() {
     let (old, _old_notices) = channel();

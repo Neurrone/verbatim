@@ -1,0 +1,327 @@
+//! Core saved at quiet turns that hold what its hand-written saved forms
+//! write: each restored saves the same, and goes on as the Core it was
+//! saved from.
+
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::{KeySeq, SpeechMark, UtteranceId};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::step::Caret;
+use verbatim_protocol::peer::{EventKind, Executable, fixtures};
+
+use super::{alike, ends_alike, restore_into, restoring};
+use crate::features::gui;
+use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::settings::{Profile, ProfileName, Trigger};
+use crate::tests::control::await_idle;
+use crate::tests::drain::win;
+use crate::tests::effects::Reply as Said;
+use crate::tests::inputs::{caret_read, first, registered};
+use crate::tests::peers::{opening, starts};
+use crate::tests::pool::pooled;
+use crate::tests::rig::Rig;
+use crate::tests::{APP, rig};
+use crate::{
+    Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Restoring, Speech,
+    SpeechProgress, TextPos, probe,
+};
+use crate::commands::{Resolved, SayAllMode};
+
+/// The rig `make` makes, twice: the first kept, the second given the
+/// reducer restored from the first's saved form, which holds `holds`.
+#[track_caller]
+fn twins(make: impl Fn() -> Rig, holds: &[&str]) -> (Rig, Rig) {
+    let kept = make();
+    let mut restored = make();
+    restore_into(&kept, &mut restored, holds, restoring());
+    (kept, restored)
+}
+
+/// The ids of client object `child` of window 9.
+fn client(child: i32) -> MsaaIds {
+    crate::tests::drain::ids(9, -4, child)
+}
+
+/// The job of a press that opens the menu, which a timer, the direct table
+/// or a mark holds, and Core saves.
+fn shows_menu() -> gui::Job {
+    gui::Job::fixture()
+}
+
+#[test]
+fn msaa_events_waiting_for_the_pump_in_each_cache() {
+    let make = || {
+        let mut rig = Rig::listening_with(&[APP]);
+        rig.heard(win(EventKind::Foreground, client(0))).nothing();
+        rig.heard(win(EventKind::MenuStart, client(1))).nothing();
+        rig.heard(win(EventKind::NameChange, client(2))).nothing();
+        rig
+    };
+    let holds = [r#""pump":{"Asked":{"by":{"At""#, r#""menu":{"#];
+    let (mut kept, mut restored) = twins(make, &holds);
+    let pumped = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
+    assert!(!pumped.is_empty());
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn an_idle_waiter_with_a_round_out_and_one_waiting_for_its_key() {
+    let make = || {
+        let mut rig = Rig::listening_with(&[APP]);
+        let (input, first) = await_idle(None, Duration::from_mins(1));
+        let round = ["ask Listener Barrier", "ask 40 Barrier"];
+        assert_eq!(rig.step(input), round);
+        let (input, second) = await_idle(Some(3), Duration::from_mins(1));
+        rig.step(input).nothing();
+        (rig, [first, second])
+    };
+    let (mut kept, answers) = make();
+    let (mut restored, _unread) = make();
+    let (answer, restored_answers) = channel();
+    let answer = Mutex::new(answer);
+    let supplied = Restoring::new(
+        Arc::new(rig::stray),
+        Arc::new(move |number, answered| {
+            let _ = answer.lock().expect("one test").send((number, answered));
+        }),
+    );
+    let holds = [r#""waiters":[["#, r#""Asking""#, r#""Barrier""#, r#""Idle""#];
+    restore_into(&kept, &mut restored, &holds, supplied);
+    for _ in 0..2 {
+        for rig in [&mut kept, &mut restored] {
+            rig.answer(Peer::Listener, Said::Idle).nothing();
+        }
+        alike(kept.answer(APP, Said::Idle), restored.answer(APP, Said::Idle)).clear();
+    }
+    let given: Vec<_> = answers.iter().map(|each| each.try_recv().ok()).collect();
+    assert_eq!(given, [Some(Answered::Given(Idleness::Idle)), None]);
+    let mut restored_given: Vec<_> = restored_answers.try_iter().collect();
+    restored_given.sort_by_key(|(number, _)| *number);
+    let restored_given: Vec<_> = restored_given.into_iter().map(|(_, answered)| answered).collect();
+    assert_eq!(restored_given, [Answered::Given(Idleness::Idle)]);
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn a_timed_job_and_a_direct_job_holding_presses() {
+    const SOON: Duration = Duration::from_millis(10);
+    let make = || {
+        let mut rig = Rig::new();
+        rig.does(|cx| {
+            cx.run_ahead_after(SOON, shows_menu);
+            cx.queue_after(SOON * 2, shows_menu)
+                .keep(|core, due| core.features.probe.keep_due(Some(due)));
+        })
+        .nothing();
+        rig
+    };
+    let holds = [r#""direct":[{"Timed""#, r#""Gui""#, r#""Probe""#];
+    let (mut kept, mut restored) = twins(make, &holds);
+    let direct = alike(kept.pass(SOON), restored.pass(SOON));
+    assert_eq!(direct, ["show menu"]);
+    // The press count, written as a pressed command's entry starts.
+    let pressed = |rig: &mut Rig| {
+        let press = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Untouched, false);
+        rig.step(Input::Pressed(press, Resolved::Runs(shows_menu().into())))
+    };
+    alike(pressed(&mut kept), pressed(&mut restored)).clear();
+    restore_into(&kept, &mut restored, &[r#""tally":{"Last""#], restoring());
+    let timed = |rig: &mut Rig| {
+        let fired = rig.pass(SOON);
+        fired.and(rig.pass(PUMP_MAX_DELAY))
+    };
+    assert_eq!(alike(timed(&mut kept), timed(&mut restored)), ["show menu"]);
+    ends_alike(&mut kept, &mut restored);
+}
+
+/// Say-all reads from the focus's caret, in a profile it enters, and keeps
+/// the ticket of a timer's job a minute away, as of an utterance unspoken.
+fn reading(rig: &mut Rig) {
+    rig.change(|core| {
+        let name = ProfileName::new("reading".to_owned());
+        let app = Trigger::App(Executable::new("notepad").expect("a name"));
+        core.add_profile(name, Profile::default(), vec![Trigger::SayAll, app]);
+    })
+    .nothing();
+    let asked = rig.probe(|mut cx: Cx| async move {
+        let focus = cx.read(|core| core.focus().node()).expect("a focus");
+        let mut question = focus.plan();
+        let caret = question
+            .about_text(|subject| Caret {
+                subject,
+                char_offset: false,
+            })
+            .expect("the focus has a text");
+        let mut got = cx.ask_focus(question).await?;
+        let at = got.get(caret)?.caret;
+        let reader = HeldRange::collapsed(TextPos::new(at, 0));
+        let node = focus.keep();
+        cx.change(move |core| core.features.say_all.start(SayAllMode::Caret, node, reader));
+        cx.queue_after(Duration::from_mins(1), shows_menu)
+            .keep(|core, ticket| core.features.say_all.keep(UtteranceId(1), ticket));
+        Ok(())
+    });
+    assert_eq!(asked, ["ask 40 Caret"]);
+    assert_eq!(rig.answer(APP, caret_read()), ["profiles reading"]);
+}
+
+#[test]
+fn say_all_running_with_its_ticket_and_its_range_in_a_profile() {
+    let make = || {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        reading(&mut rig);
+        rig
+    };
+    let holds = [r#""Running""#, r#""reading""#, r#""apps":{"notepad""#];
+    let (mut kept, mut restored) = twins(make, &holds);
+    let pressed = |rig: &mut Rig| {
+        let press = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Cancels, false);
+        let job = probe::Job::command("command", crate::Pressed::fixture(), |_cx, _press| async {
+            Ok(())
+        });
+        rig.step(Input::Pressed(press, Resolved::Runs(job.into())))
+    };
+    let stopped = alike(pressed(&mut kept), pressed(&mut restored));
+    assert_eq!(stopped, ["profiles "]);
+    let minute = Duration::from_mins(1);
+    alike(kept.pass(minute), restored.pass(minute)).clear();
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn an_utterance_sent_with_a_mark() {
+    let make = || {
+        let mut rig = Rig::listening_with(&[APP]);
+        let said = rig.does(|cx| {
+            cx.say_marked(Speech::at_mark(shows_menu()).then("text"))
+                .keep(|core, speech| core.features.probe.keep_speech(5, speech));
+        });
+        assert_eq!(said, ["say text"]);
+        rig
+    };
+    let (mut kept, mut restored) = twins(make, &[r#""Plain""#]);
+    let reached = |rig: &mut Rig| {
+        let mark = SpeechProgress::Mark {
+            utterance: UtteranceId(1),
+            mark: SpeechMark(1),
+            reached: rig.now,
+        };
+        rig.step(Input::SpeechProgress(mark))
+    };
+    alike(reached(&mut kept), reached(&mut restored)).clear();
+    let shown = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
+    assert_eq!(shown, ["show menu"]);
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn a_child_closing_then_starting_and_the_pool() {
+    let ends = |rig: &Rig| pooled(rig)[0];
+    let closing = || {
+        let mut rig = Rig::pooled();
+        rig.hold_pool = true;
+        let ends = ends(&rig);
+        rig.lingering.insert(ends);
+        assert_eq!(rig.step(Input::PipeEnded(ends)), ["close unassigned"]);
+        rig
+    };
+    let (mut kept, mut restored) = twins(closing, &[r#""Ending""#]);
+    let exited = |rig: &mut Rig| {
+        let ended = *rig.lingering.iter().next().expect("one ends");
+        let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+        rig.step(Input::Exited(ended, closed))
+    };
+    let launched = alike(exited(&mut kept), exited(&mut restored));
+    assert_eq!(launched, ["launch Outpost"]);
+    restore_into(&kept, &mut restored, &[r#""Starting""#], restoring());
+    let minute = Duration::from_mins(1);
+    alike(kept.pass(minute), restored.pass(minute)).clear();
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn a_ping_out_to_an_outpost_of_the_pool() {
+    let make = || {
+        let mut rig = Rig::pooled();
+        let oldest = pooled(&rig)[0];
+        rig.silent.insert(oldest);
+        let pinged = rig.pass(crate::machinery::reducer::SILENT_FOR);
+        assert_eq!(pinged, ["ask unassigned Ping"]);
+        rig
+    };
+    let (mut kept, mut restored) = twins(make, &[r#""Ping""#, r#""pool":{"5""#]);
+    for rig in [&mut kept, &mut restored] {
+        let oldest = pooled(rig)[0];
+        let ping = rig.asked.last().copied().expect("a ping");
+        let answer =
+            crate::tests::effects::reply(oldest, rig, ping.1, crate::tests::inputs::vitals(0));
+        rig.sending(oldest, answer);
+    }
+    alike(kept.done(), restored.done()).clear();
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn a_listener_launched_and_not_yet_heard() {
+    let make = || {
+        let mut rig = Rig::new();
+        let listener = rig.generation(Peer::Listener);
+        rig.silent.insert(listener);
+        rig.ready(Peer::Listener).lines.clear();
+        rig
+    };
+    let (mut kept, mut restored) = twins(make, &[r#""Launched""#]);
+    let minute = Duration::from_mins(1);
+    alike(kept.pass(minute), restored.pass(minute)).clear();
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn a_listeners_registration_out() {
+    let make = || {
+        let mut rig = Rig::new();
+        assert_eq!(starts(&mut rig), opening());
+        rig
+    };
+    let (mut kept, mut restored) = twins(make, &[r#""Registration""#]);
+    let answered = alike(
+        kept.answer(Peer::Listener, registered()),
+        restored.answer(Peer::Listener, registered()),
+    );
+    assert_eq!(answered, [""; 0]);
+    let minute = Duration::from_mins(1);
+    alike(kept.pass(minute), restored.pass(minute)).clear();
+    ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn the_recordings_message_owed_and_core_ready() {
+    let owed = || {
+        let mut rig = Rig::pooled();
+        rig.reducer
+            .announce_recording(verbatim_model::Message::RecordingVideoEnabled);
+        rig.listening();
+        rig
+    };
+    let (mut kept, mut restored) = twins(owed, &[r#""Owed""#]);
+    let hooked = alike(kept.step(Input::Hooked), restored.step(Input::Hooked));
+    assert_eq!(hooked, ["work FocusWindow(Focus)"]);
+    ends_alike(&mut kept, &mut restored);
+    let ready = || {
+        let mut rig = Rig::pooled();
+        rig.listening();
+        assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
+        crate::tests::startup::finds_none(&mut rig);
+        let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
+        assert_eq!(rig.change(commit), ["ready"]);
+        rig
+    };
+    let (mut kept, mut restored) = twins(ready, &[r#""readiness":"Said""#]);
+    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
+    alike(kept.change(commit), restored.change(commit)).clear();
+    ends_alike(&mut kept, &mut restored);
+}

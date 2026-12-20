@@ -2,6 +2,8 @@
 //! on, the same as the Core it was saved from; and the quiet token refused
 //! while anything is under way, for each reason.
 
+mod filled;
+
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,7 +15,7 @@ use verbatim_protocol::peer::{Time, fixtures};
 use super::effects::{at, plan};
 use super::focus::{entered, gained, held, live};
 use super::inputs::{activated, ask, first, gains, joined, reacted};
-use super::rig::{Rig, stray};
+use super::rig::{Did, Rig, stray};
 use super::{APP, INTEGRITY, OWN};
 use crate::machinery::harness::{ControlInput, Reply};
 use crate::probe::{self, Job};
@@ -21,13 +23,13 @@ use crate::{Busy, Drain, Input, Integrity, Pressed, Reducer, Restoring, Saved};
 
 /// What a test's restore supplies: the rig's stray, and a sink no test
 /// reads.
-fn restoring() -> Restoring {
+pub(super) fn restoring() -> Restoring {
     Restoring::new(Arc::new(stray), Arc::new(|_, _| {}))
 }
 
 /// Core's saved form, at a quiet turn.
 #[track_caller]
-fn saved(rig: &Rig) -> Saved {
+pub(super) fn saved(rig: &Rig) -> Saved {
     let quiet = rig.reducer.quiet().expect("Core is quiet");
     rig.reducer.core().save(quiet).expect("saved")
 }
@@ -154,4 +156,39 @@ fn core_outside_a_save_has_no_saved_form() {
     let mut text = Vec::new();
     let written = crate::Core::serialize(&core, &mut serde_json::Serializer::new(&mut text));
     assert!(written.is_err());
+}
+
+
+/// `twin`, made as `kept` was, takes the reducer restored with `supplied`
+/// from what `kept` saves at this quiet turn, which holds each of `holds`:
+/// the restored saves the same.
+#[track_caller]
+pub(super) fn restore_into(kept: &Rig, twin: &mut Rig, holds: &[&str], supplied: Restoring) {
+    let saving = saved(kept);
+    for held in holds {
+        assert!(saving.as_str().contains(held), "{held} is not saved: {saving:?}");
+    }
+    twin.reducer = Reducer::restore(&saving, supplied).expect("restored");
+    assert_eq!(saved(twin), saving, "saved again, the same");
+}
+
+/// What a step taken alike did on the kept and the restored, which is the
+/// same: its lines.
+#[track_caller]
+pub(super) fn alike(kept: Did, restored: Did) -> Vec<String> {
+    let lines = kept.lines.clone();
+    assert_eq!(kept, lines);
+    assert_eq!(restored, lines, "the restored did as the kept");
+    lines
+}
+
+/// What the kept and the restored decided and saw end, the same, and their
+/// saved forms, when quiet, the same.
+#[track_caller]
+pub(super) fn ends_alike(kept: &mut Rig, restored: &mut Rig) {
+    assert_eq!(restored.decided(), kept.decided());
+    assert_eq!(restored.ended(), kept.ended());
+    if kept.reducer.quiet().is_ok() {
+        assert_eq!(saved(restored), saved(kept));
+    }
 }

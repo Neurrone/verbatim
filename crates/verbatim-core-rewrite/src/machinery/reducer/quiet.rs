@@ -101,6 +101,13 @@ impl Reducer {
     /// # Errors
     ///
     /// [`Unrestorable`] when `saved` is not a saved form of Core's root.
+    ///
+    /// A restore that fails part-way drops what it had restored, and that
+    /// acts as a live drop does: a restored pipe goes to `supplied`'s
+    /// stray, a restored idle waiter answers abandoned into its answer
+    /// sink, and a restored token sends its notice to a reducer no one
+    /// runs. The corrupt part is reported first, as the error; what is
+    /// reported after it is noise of the parts dropped.
     pub fn restore(saved: &Saved, supplied: Restoring) -> Result<Self, Unrestorable> {
         let (notice, notices) = channel();
         let core = Core::restore(saved, notice, supplied)?;
