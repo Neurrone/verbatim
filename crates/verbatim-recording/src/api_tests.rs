@@ -299,4 +299,11 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     assert_ne!(unknown, early);
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("a delivery to o1.9"), "{error}");
+    // A dump's window may stop before the answer that gives its id.
+    let id = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    let window = crate::load::load_window(id, unknown.as_bytes(), &memory.store().blobs());
+    assert!(window.is_ok(), "{window:?}");
 }

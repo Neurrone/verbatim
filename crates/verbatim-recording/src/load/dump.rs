@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use super::check::check;
-use super::{Cuts, LoadError, Log, header_of};
+use super::{Cuts, LoadError, Log, Span, header_of};
 use crate::ids::LogId;
 use crate::line::{Header, Kind, Line};
 use crate::ring::{Frame, FrameKind, parse};
@@ -130,7 +130,7 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
         None,
         &store,
         Cuts::Unfinalized,
-        overwritten,
+        Span::Window(overwritten),
     )?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
         if expected != numbered.n {

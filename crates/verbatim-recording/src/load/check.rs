@@ -7,7 +7,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_windows_calls::api::Call;
 
 use super::blobs::{BlobSource, Blobs, cut_at};
-use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten};
+use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten, Span};
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, Kind, Line, Origin, Returned, Sent, Take, Typed};
 use crate::raw::Raw;
@@ -99,8 +99,8 @@ fn skip(
 }
 
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
-/// format's rules; a dump's `overwritten` numbers are skipped where they
-/// begin, and counted lost as a `gap`'s are.
+/// format's rules; a dump's window's overwritten numbers ([`Span`]) are
+/// skipped where they begin, and counted lost as a `gap`'s are.
 pub(super) fn check(
     id: LogId,
     header: Header,
@@ -108,8 +108,9 @@ pub(super) fn check(
     torn: Option<NonZeroU64>,
     store: &dyn BlobSource,
     cuts: Cuts,
-    mut overwritten: Option<Overwritten>,
+    span: Span,
 ) -> Result<Log, LoadError> {
+    let mut overwritten = span.overwritten();
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
     let mut handed: BTreeSet<NonZeroU64> = BTreeSet::new();
@@ -272,7 +273,7 @@ pub(super) fn check(
         }
         numbered.push(Numbered { n, line });
     }
-    refuse_early(id, early, &given)?;
+    refuse_early(id, (early, span), &given)?;
     let ending = match (ended, unstored) {
         (Some(exit), _) => Ending::Finalized { exit },
         (None, Some(unstored)) => unstored,
@@ -423,12 +424,16 @@ fn object_line(
 /// Refuses a delivery of `early`, each written before an answer gave its
 /// registration's id, whose id no line of the log gave: a handler's id is
 /// minted before its call, so Windows may invoke it before the call
-/// returns.
+/// returns. A dump's window, whose `span` stops where the copy did, keeps
+/// every one.
 fn refuse_early(
     log: LogId,
-    early: BTreeMap<ObjectId, NonZeroU64>,
+    (early, span): (BTreeMap<ObjectId, NonZeroU64>, Span),
     given: &BTreeSet<ObjectId>,
 ) -> Result<(), LoadError> {
+    if span != Span::Whole {
+        return Ok(());
+    }
     match early.into_iter().find(|(to, _)| !given.contains(to)) {
         Some((to, n)) => Err(LoadError::Rule {
             log,
