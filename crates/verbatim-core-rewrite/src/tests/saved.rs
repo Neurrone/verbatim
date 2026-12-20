@@ -56,7 +56,8 @@ fn core_restored_at_a_quiet_turn_saves_the_same_and_goes_on_as_the_core_it_was_s
     assert_eq!(saved(&kept), saving, "two runs alike save alike");
     restored.reducer = Reducer::restore(&saving, restoring())
         .expect("restored")
-        .reducer;
+        .into_parts()
+        .0;
     assert_eq!(saved(&restored), saving);
     // The rest of a focus test, on both: a focus that joins the ancestry,
     // whose watch replaces the first's.
@@ -174,7 +175,8 @@ pub(super) fn restore_into(kept: &Rig, twin: &mut Rig, holds: &[&str], supplied:
     }
     twin.reducer = Reducer::restore(&saving, supplied)
         .expect("restored")
-        .reducer;
+        .into_parts()
+        .0;
     assert_eq!(saved(twin), saving, "saved again, the same");
 }
 

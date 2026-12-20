@@ -178,7 +178,8 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
     assert_eq!(part, saved);
     let restored = Reducer::restore(&part, Restoring::new(Arc::new(|_| {}), Arc::new(|_, _| {})))
         .expect("Core restores")
-        .reducer;
+        .into_parts()
+        .0;
     let again = restored
         .saved()
         .expect("a restored Core is quiet")

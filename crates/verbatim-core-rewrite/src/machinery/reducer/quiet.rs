@@ -141,8 +141,14 @@ impl Reducer {
 /// launch's is.
 #[derive(Debug)]
 pub struct Restored {
-    /// The reducer.
-    pub reducer: Reducer,
-    /// The pending launches' tickets.
-    pub launches: Vec<LaunchTicket>,
+    reducer: Reducer,
+    launches: Vec<LaunchTicket>,
+}
+
+impl Restored {
+    /// The reducer, and the pending launches' tickets.
+    #[must_use]
+    pub fn into_parts(self) -> (Reducer, Vec<LaunchTicket>) {
+        (self.reducer, self.launches)
+    }
 }

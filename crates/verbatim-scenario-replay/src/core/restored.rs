@@ -7,9 +7,7 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use verbatim_core_rewrite::{
-    Answered, Idleness, Reducer, Restored, Restoring, Saved, Unrestorable,
-};
+use verbatim_core_rewrite::{Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
 use verbatim_core_shell_logic::checkpoint::{Pipe, RootRead};
 use verbatim_core_shell_logic::serve::Steps as _;
 use verbatim_protocol::peer::RequestNumber;
@@ -119,7 +117,7 @@ impl Replaying {
             let _ = replies.send(format!("{answered:?}"));
         };
         let supplied = Restoring::new(Arc::new(stray), Arc::new(answers));
-        let Restored { reducer, launches } = Reducer::restore(saved, supplied)?;
+        let (reducer, launches) = Reducer::restore(saved, supplied)?.into_parts();
         self.tickets = launches
             .into_iter()
             .map(|ticket| (ticket.generation(), ticket))
