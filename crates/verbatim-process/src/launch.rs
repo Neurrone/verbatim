@@ -10,6 +10,7 @@ use std::path::Path;
 use verbatim_model::Pid;
 use verbatim_win32::integrity::ProcessLabel;
 use verbatim_win32::process::QueryHandle;
+use verbatim_win32::section::Section;
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -51,7 +52,7 @@ pub struct ChildEnds {
 /// Returns the error of whichever step failed: creating the job or
 /// spawning the process.
 pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Contained> {
-    let (job, process, pid) = launch_in_job(spec, ends, JobEnd::KillOnClose)?;
+    let (job, process, pid) = launch_in_job(spec, ends, None, JobEnd::KillOnClose)?;
     Ok(Contained {
         job,
         process,
@@ -62,8 +63,8 @@ pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Con
 }
 
 /// A child launched by [`launch_kept`]: its job, which does not kill on
-/// close, and its process. Dropping it lets the child run; its owner ends
-/// it with [`Kept::terminate`].
+/// close, its process, and the section of its trace. Dropping it lets the
+/// child run; its owner ends it with [`Kept::terminate`].
 #[derive(Debug)]
 pub struct Kept {
     /// The child's job, by which it is ended.
@@ -74,6 +75,9 @@ pub struct Kept {
     pub pid: Pid,
     /// Its name in the log.
     pub log_name: ProcessName,
+    /// The section its trace is in, which it inherited; none when it is
+    /// not traced.
+    pub ring: Option<Section>,
 }
 
 impl Kept {
@@ -93,14 +97,22 @@ impl Kept {
 /// Launches a child as [`launch_with_ends`] does, but in a job that does
 /// not kill on close, so that the child outlives the handles its launcher
 /// holds: Core's shell ends a child by closing its pipe, or by
-/// [`Kept::terminate`].
+/// [`Kept::terminate`]. The child inherits `ring`, its trace's section,
+/// too, which [`Kept`] keeps.
 ///
 /// # Errors
 ///
 /// Returns the error of whichever step failed: creating the job or
 /// spawning the process; or says that Windows gave the process no id.
-pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Kept> {
-    let (job, process, pid) = launch_in_job(spec, ends, JobEnd::Kept)?;
+pub fn launch_kept(
+    spec: &ChildSpec<'_>,
+    ends: ChildEnds,
+    ring: Option<Section>,
+) -> io::Result<Kept> {
+    let inherited = ring
+        .as_ref()
+        .map(|ring| HANDLE(ring.handle().as_raw_handle()));
+    let (job, process, pid) = launch_in_job(spec, ends, inherited, JobEnd::Kept)?;
     let pid = Pid::known(pid)
         .ok_or_else(|| io::Error::other("Windows gave the launched process no id"))?;
     Ok(Kept {
@@ -108,6 +120,7 @@ pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Kept> {
         process,
         pid,
         log_name: spec.log_name.clone(),
+        ring,
     })
 }
 
@@ -125,17 +138,19 @@ pub(super) enum JobEnd {
     Generation,
 }
 
-/// Launches `spec` over `ends` in a job of its own, and returns the job,
-/// the process and its id.
+/// Launches `spec` over `ends` in a job of its own, the child inheriting
+/// `also` too, which the caller keeps, and returns the job, the process
+/// and its id.
 fn launch_in_job(
     spec: &ChildSpec<'_>,
     ends: ChildEnds,
+    also: Option<HANDLE>,
     end: JobEnd,
 ) -> io::Result<(OwnedHandle, QueryHandle, u32)> {
     let child_in = HANDLE(ends.commands.into_raw_handle());
     let child_out = HANDLE(ends.messages.into_raw_handle());
     match create_job(end) {
-        Ok(job) => spawn_contained(spec, job, [child_in, child_out])
+        Ok(job) => spawn_contained(spec, job, [child_in, child_out], also)
             .map(|(job, process, pid)| (job, QueryHandle::from(process), pid)),
         Err(error) => {
             close_handle(child_in);
@@ -147,11 +162,12 @@ fn launch_in_job(
 
 /// Spawns `spec`'s executable in `job`, inheriting `pipe_ends` (the end it
 /// reads commands from, then the end it writes messages to), which are
-/// closed here whatever the outcome.
+/// closed here whatever the outcome, and `also`, which is not.
 fn spawn_contained(
     spec: &ChildSpec<'_>,
     job: OwnedHandle,
     pipe_ends: [HANDLE; 2],
+    also: Option<HANDLE>,
 ) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
     let [child_in, child_out] = pipe_ends;
     let arguments = (spec.arguments)(
@@ -162,7 +178,7 @@ fn spawn_contained(
     // Best-effort: a failed log open leaves the child unredirected, never
     // unspawned.
     let log = child_log_handle(spec.exe, spec.log_name);
-    let spawned = spawn_in_job(&command_line, &job, pipe_ends, log);
+    let spawned = spawn_in_job(&command_line, &job, pipe_ends, also, log);
     if let Some(log) = log {
         // The child inherited its own copy; drop ours whether or not the
         // spawn succeeded.
@@ -275,7 +291,7 @@ pub(super) struct Spawned {
 
 /// Creates the child inside `job`. The child inherits only the handles
 /// named in a `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`:
-/// its two pipe ends, `pipe_ends`, and,
+/// its two pipe ends, `pipe_ends`, `also` when given, and,
 /// when `log` is `Some`, the log file its standard output and error are
 /// redirected to (its standard input too, harmlessly — a child reads its
 /// command pipe, never stdin).
@@ -283,9 +299,11 @@ fn spawn_in_job(
     command_line: &OsStr,
     job: &OwnedHandle,
     pipe_ends: [HANDLE; 2],
+    also: Option<HANDLE>,
     log: Option<HANDLE>,
 ) -> io::Result<Spawned> {
     let mut inherited = pipe_ends.to_vec();
+    inherited.extend(also);
     inherited.extend(log);
     spawn_listed(
         command_line,

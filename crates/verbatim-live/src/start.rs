@@ -1,20 +1,20 @@
 //! A process's start, the one door that reads its command line and hands
 //! out its recorder: the line is parsed once, by [`Live::arguments`], and the
 //! recorder is started and installed once, by [`Live::start`], before any
-//! thread but its log's writer and its segment thread, its `process` line
+//! thread but its log's writer and its segment thread, into the segments
+//! of a recorded run or the ring of a traced one, its `process` line
 //! holding the process's `Start`, then given to `Recorded` and the shells'
 //! neutral halves, so that no writer reads a process-wide recorder.
 
 use std::ffi::OsString;
 use std::num::NonZeroU32;
-use std::path::Path;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::ReaderGeneration;
 use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::rewrite::{LineRefused, ListenerLine, OutpostLine};
 use verbatim_process::recording::args::ChildRecording;
-use verbatim_process::recording::start::{Build, Starting};
+use verbatim_process::recording::start::{Build, Recording, Starting};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::recorder::{self, Recorder};
 
@@ -35,29 +35,30 @@ pub trait Line: Sized {
 
 /// What a process's line says of its recording.
 pub trait Logged {
-    /// The folder and the log it records into, as the process `pid`;
-    /// none when it does not record.
-    fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)>;
+    /// Where its lines go, and the log they are, as the process `pid`.
+    fn recording(&self, pid: NonZeroU32) -> Recording<'_>;
 }
 
-/// The log of a reader of `role` that `recording` says records.
-fn reader_log(
+/// Where the lines of a reader of `role` go, as `recording` says.
+fn reader_recording(
     recording: &ChildRecording,
     role: ReaderRole,
     generation: ReaderGeneration,
     pid: NonZeroU32,
-) -> Option<(&Path, LogId)> {
+) -> Recording<'_> {
+    let id = LogId::Reader {
+        role,
+        pid,
+        generation: generation.core,
+        peer: generation.peer,
+    };
     match recording {
-        ChildRecording::On { folder } => Some((
-            folder,
-            LogId::Reader {
-                role,
-                pid,
-                generation: generation.core,
-                peer: generation.peer,
-            },
-        )),
-        ChildRecording::Off => None,
+        ChildRecording::On { folder } => Recording::Recorded { folder, id },
+        ChildRecording::Traced { section } => Recording::Traced {
+            section: *section,
+            id,
+        },
+        ChildRecording::Off => Recording::Off,
     }
 }
 
@@ -71,8 +72,8 @@ impl Line for (InheritedPipes, OutpostLine) {
 }
 
 impl Logged for OutpostLine {
-    fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)> {
-        reader_log(&self.recording, ReaderRole::Outpost, self.generation, pid)
+    fn recording(&self, pid: NonZeroU32) -> Recording<'_> {
+        reader_recording(&self.recording, ReaderRole::Outpost, self.generation, pid)
     }
 }
 
@@ -86,8 +87,8 @@ impl Line for (InheritedPipes, ListenerLine) {
 }
 
 impl Logged for ListenerLine {
-    fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)> {
-        reader_log(&self.recording, ReaderRole::Listener, self.generation, pid)
+    fn recording(&self, pid: NonZeroU32) -> Recording<'_> {
+        reader_recording(&self.recording, ReaderRole::Listener, self.generation, pid)
     }
 }
 
@@ -102,11 +103,11 @@ impl Live {
         L::parse(std::env::args_os().skip(1).collect())
     }
 
-    /// Starts the process's recorder as `line` says, its `process` line
-    /// holding `starting`'s `Start`, `Recorder::Off` when it does not
-    /// record or its recorder cannot start, and hands it out. Called once,
-    /// on the process's main thread, before any other thread but its log's
-    /// writer.
+    /// Starts the process's recorder as `line` says, into segments or its
+    /// ring, its `process` line holding `starting`'s `Start`,
+    /// `Recorder::Off` when it neither records nor traces or its recorder
+    /// cannot start, and hands it out. Called once, on the process's main
+    /// thread, before any other thread but its log's writer.
     #[must_use]
     pub fn start(line: &impl Logged, build: Build, starting: Starting) -> &'static Recorder {
         let Some(pid) = NonZeroU32::new(std::process::id()) else {
@@ -116,12 +117,7 @@ impl Live {
             );
             return off();
         };
-        match line.log(pid) {
-            Some((folder, id)) => {
-                verbatim_process::recording::start::start(folder, id, build, starting)
-            }
-            None => off(),
-        }
+        verbatim_process::recording::start::start(line.recording(pid), build, starting)
     }
 }
 
@@ -147,9 +143,20 @@ mod tests {
 
     use verbatim_process::InheritedPipes;
     use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
+    use verbatim_process::recording::start::Recording;
     use verbatim_recording::ids::{LogId, ReaderRole};
 
     use super::{Line, Logged};
+
+    /// The folder and log a recording names, or the section and log a
+    /// trace names; neither when off.
+    fn named(recording: Recording<'_>) -> Option<(Result<&Path, usize>, LogId)> {
+        match recording {
+            Recording::Recorded { folder, id } => Some((Ok(folder), id)),
+            Recording::Traced { section, id } => Some((Err(section), id)),
+            Recording::Off => None,
+        }
+    }
 
     fn line(text: &str) -> Vec<OsString> {
         text.split(' ').map(OsString::from).collect()
@@ -167,13 +174,13 @@ mod tests {
         let (_, outpost) = <(InheritedPipes, OutpostLine)>::parse(line(RECORDING)).unwrap();
         let (_, listener) = <(InheritedPipes, ListenerLine)>::parse(line(RECORDING)).unwrap();
         for (parsed, role) in [
-            (outpost.log(pid), ReaderRole::Outpost),
-            (listener.log(pid), ReaderRole::Listener),
+            (named(outpost.recording(pid)), ReaderRole::Outpost),
+            (named(listener.recording(pid)), ReaderRole::Listener),
         ] {
             assert_eq!(
                 parsed,
                 Some((
-                    Path::new("runs"),
+                    Ok(Path::new("runs")),
                     LogId::Reader {
                         role,
                         pid,
@@ -185,7 +192,8 @@ mod tests {
         }
     }
 
-    /// A line with no recording has no log.
+    /// A line with no recording has no log, and a traced one names its
+    /// section with the log.
     #[test]
     fn a_line_with_no_recording_has_no_log() {
         let pid = NonZeroU32::new(7).unwrap();
@@ -193,6 +201,14 @@ mod tests {
             "--pipe-in 412 --pipe-out 416 --generation 2.5",
         ))
         .unwrap();
-        assert_eq!(parsed.log(pid), None);
+        assert_eq!(named(parsed.recording(pid)), None);
+        let (_, traced) = <(InheritedPipes, ListenerLine)>::parse(line(
+            "--pipe-in 412 --pipe-out 416 --generation 2.5 --trace 420",
+        ))
+        .unwrap();
+        let Some((Err(420), LogId::Reader { role, .. })) = named(traced.recording(pid)) else {
+            panic!("traced into section 420");
+        };
+        assert_eq!(role, ReaderRole::Listener);
     }
 }

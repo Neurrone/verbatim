@@ -1,13 +1,16 @@
 //! How each process learns whether it records: a launch's `--record <level>` and `--record-folder
 //! <path>`, parsed once into [`Record`]; what the guardian hands each Core
 //! generation on its command line, [`CoreRecording`]; and what Core's
-//! shell hands each reader on its own, [`ChildRecording`]. Each is parsed
-//! from the process's own `args_os`, so a folder whose name is not valid
-//! Unicode arrives whole.
+//! shell hands each reader on its own, [`ChildRecording`]: recorded, traced
+//! into the section whose inherited handle `--trace` names, or neither.
+//! Each is parsed from the process's own `args_os`, so a folder whose name
+//! is not valid Unicode arrives whole.
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::path::{Path, PathBuf};
+
+use verbatim_win32::section::Section;
 
 use crate::arguments::quote;
 
@@ -234,9 +237,15 @@ impl Recorded {
 /// What the guardian hands one Core generation, on its command line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CoreRecording {
-    /// The generation does not record.
+    /// The generation neither records nor traces: its guardian could not
+    /// make its section.
     #[default]
     Off,
+    /// It traces into the section whose inherited handle this is.
+    Traced {
+        /// The handle's raw value.
+        section: usize,
+    },
     /// It records.
     On {
         /// The recording's folder.
@@ -250,6 +259,9 @@ pub enum CoreRecording {
 pub const RECORDING: &str = "--recording";
 /// Core's and a reader's flag of the recording's folder.
 pub const RECORDING_FOLDER: &str = "--recording-folder";
+/// Core's and a reader's flag of its trace's section: the raw value of the
+/// handle it inherited.
+pub const TRACE: &str = "--trace";
 
 /// Why recording arguments were refused, naming the flag: a launch's,
 /// given by a user, or those another process handed on.
@@ -288,6 +300,7 @@ fn set_once(
 struct Values {
     recording: Option<OsString>,
     folder: Option<OsString>,
+    trace: Option<OsString>,
 }
 
 impl Values {
@@ -301,6 +314,8 @@ impl Values {
                 &mut values.recording
             } else if argument == RECORDING_FOLDER {
                 &mut values.folder
+            } else if argument == TRACE {
+                &mut values.trace
             } else {
                 rest.push(argument);
                 continue;
@@ -312,21 +327,49 @@ impl Values {
     }
 }
 
+/// The value of `--trace`: a handle's raw value, in decimal.
+fn section_value(value: &OsStr) -> Result<usize, Refused> {
+    value
+        .to_str()
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| Refused(format!("{TRACE} {} is no handle", value.display())))
+}
+
+/// The raw value of `section`'s handle, which a child inherits.
+fn raw_value(section: &Section) -> usize {
+    use std::os::windows::io::AsRawHandle as _;
+    section.handle().as_raw_handle().expose_provenance()
+}
+
 impl CoreRecording {
+    /// A generation traced into `section`, which Core inherits.
+    #[must_use]
+    pub fn traced(section: &Section) -> Self {
+        Self::Traced {
+            section: raw_value(section),
+        }
+    }
+
     /// The arguments it adds to Core's command line, each quoted, with a
     /// leading space; none when off.
     #[must_use]
     pub fn arguments(&self) -> OsString {
         let mut line = OsString::new();
-        if let Self::On { folder, recorded } = self {
-            push(&mut line, RECORDING, OsStr::new(recorded.name()));
-            push(&mut line, RECORDING_FOLDER, folder.as_os_str());
+        match self {
+            Self::On { folder, recorded } => {
+                push(&mut line, RECORDING, OsStr::new(recorded.name()));
+                push(&mut line, RECORDING_FOLDER, folder.as_os_str());
+            }
+            Self::Traced { section } => {
+                push(&mut line, TRACE, OsStr::new(&section.to_string()));
+            }
+            Self::Off => {}
         }
         line
     }
 
-    /// Takes the recording's arguments out of Core's `args`, the two
-    /// together or none, giving the rest.
+    /// Takes the recording's arguments out of Core's `args`: the
+    /// recording's two together, `--trace` alone, or none, giving the rest.
     ///
     /// # Errors
     ///
@@ -337,10 +380,19 @@ impl CoreRecording {
             Values {
                 recording: None,
                 folder: None,
+                trace: None,
             } => Self::Off,
+            Values {
+                recording: None,
+                folder: None,
+                trace: Some(section),
+            } => Self::Traced {
+                section: section_value(&section)?,
+            },
             Values {
                 recording: Some(recorded),
                 folder: Some(folder),
+                trace: None,
             } => Self::On {
                 recorded: Recorded::parse(&recorded).ok_or_else(|| {
                     Refused(format!("{RECORDING} {} is not known", recorded.display()))
@@ -349,7 +401,7 @@ impl CoreRecording {
             },
             Values { .. } => {
                 return Err(Refused(format!(
-                    "Core takes {RECORDING} and {RECORDING_FOLDER} together"
+                    "Core takes {RECORDING} and {RECORDING_FOLDER} together, or {TRACE} alone"
                 )));
             }
         };
@@ -360,9 +412,15 @@ impl CoreRecording {
 /// What Core's shell hands one reader on its command line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ChildRecording {
-    /// It does not record.
+    /// It neither records nor traces: Core does not trace, or could not
+    /// make its section.
     #[default]
     Off,
+    /// It traces into the section whose inherited handle this is.
+    Traced {
+        /// The handle's raw value.
+        section: usize,
+    },
     /// It records.
     On {
         /// The recording's folder.
@@ -371,13 +429,23 @@ pub enum ChildRecording {
 }
 
 impl ChildRecording {
+    /// A reader traced into `section`, which it inherits.
+    #[must_use]
+    pub fn traced(section: &Section) -> Self {
+        Self::Traced {
+            section: raw_value(section),
+        }
+    }
+
     /// The arguments it adds to a reader's command line, each quoted, with
     /// a leading space; none when off.
     #[must_use]
     pub fn arguments(&self) -> OsString {
         let mut line = OsString::new();
-        if let Self::On { folder } = self {
-            push(&mut line, RECORDING_FOLDER, folder.as_os_str());
+        match self {
+            Self::On { folder } => push(&mut line, RECORDING_FOLDER, folder.as_os_str()),
+            Self::Traced { section } => push(&mut line, TRACE, OsStr::new(&section.to_string())),
+            Self::Off => {}
         }
         line
     }
@@ -394,15 +462,35 @@ impl ChildRecording {
             Values {
                 recording: None,
                 folder: None,
+                trace: None,
             } => Self::Off,
             Values {
                 recording: None,
                 folder: Some(folder),
+                trace: None,
             } => Self::On {
                 folder: PathBuf::from(folder),
             },
-            Values { .. } => {
+            Values {
+                recording: None,
+                folder: None,
+                trace: Some(section),
+            } => Self::Traced {
+                section: section_value(&section)?,
+            },
+            Values {
+                recording: Some(_), ..
+            } => {
                 return Err(Refused(format!("a reader takes no {RECORDING}")));
+            }
+            Values {
+                folder: Some(_),
+                trace: Some(_),
+                ..
+            } => {
+                return Err(Refused(format!(
+                    "a reader takes {RECORDING_FOLDER} or {TRACE}, not both"
+                )));
             }
         };
         Ok((recording, rest))
@@ -525,6 +613,27 @@ mod tests {
         assert_eq!(back, core);
         assert_eq!(rest, os(&["--extensions-off"]));
         assert!(CoreRecording::take(os(&["--recording", "video"])).is_err());
+        let traced = CoreRecording::Traced { section: 412 };
+        assert_eq!(traced.arguments(), OsString::from(" --trace 412"));
+        assert_eq!(
+            CoreRecording::take(os(&["--trace", "412"])).unwrap().0,
+            traced
+        );
+        for refused in [
+            &["--trace", "x"][..],
+            &["--trace"],
+            &["--trace", "4", "--trace", "4"],
+            &[
+                "--trace",
+                "4",
+                "--recording",
+                "video",
+                "--recording-folder",
+                "r",
+            ],
+        ] {
+            assert!(CoreRecording::take(os(refused)).is_err(), "{refused:?}");
+        }
         let child = ChildRecording::On {
             folder: PathBuf::from(r"C:\r"),
         };
@@ -533,6 +642,12 @@ mod tests {
         assert_eq!(back, child);
         assert_eq!(rest, os(&["--pipe-in", "4"]));
         assert!(ChildRecording::take(os(&["--recording-folder"])).is_err());
+        let traced = ChildRecording::Traced { section: 7 };
+        let (back, rest) = ChildRecording::take(os(&["--trace", "7", "--pipe-in", "4"])).unwrap();
+        assert_eq!((back, rest), (traced.clone(), os(&["--pipe-in", "4"])));
+        assert_eq!(traced.arguments(), OsString::from(" --trace 7"));
+        let both = ChildRecording::take(os(&["--trace", "7", "--recording-folder", "r"]));
+        assert!(both.unwrap_err().0.contains("not both"));
         assert_eq!(
             ChildRecording::take(os(&[])).unwrap().0,
             ChildRecording::Off

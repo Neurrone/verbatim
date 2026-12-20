@@ -50,7 +50,7 @@ use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
-use verbatim_live::core_shell::door::launch::{CoreRecording, Refused};
+use verbatim_live::core_shell::door::launch::{CoreRecording, Recording, Refused};
 use verbatim_live::core_shell::door::launch::{GENERATION, OutpostOptions};
 use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
@@ -360,16 +360,18 @@ impl verbatim_live::Line for Arguments {
 }
 
 impl verbatim_live::Logged for Arguments {
-    fn log(&self, pid: std::num::NonZeroU32) -> Option<(&Path, verbatim_recording::ids::LogId)> {
+    fn recording(&self, pid: std::num::NonZeroU32) -> Recording<'_> {
+        let id = verbatim_recording::ids::LogId::Core {
+            pid,
+            generation: self.generation,
+        };
         match &self.recording {
-            CoreRecording::On { folder, .. } => Some((
-                folder,
-                verbatim_recording::ids::LogId::Core {
-                    pid,
-                    generation: self.generation,
-                },
-            )),
-            CoreRecording::Off => None,
+            CoreRecording::On { folder, .. } => Recording::Recorded { folder, id },
+            CoreRecording::Traced { section } => Recording::Traced {
+                section: *section,
+                id,
+            },
+            CoreRecording::Off => Recording::Off,
         }
     }
 }
@@ -476,7 +478,7 @@ fn sound_file(generation: NonZeroU32, recording: &CoreRecording) -> Option<PathB
         CoreRecording::On { folder, recorded } if recorded.taps_sound() => Some(folder.join(
             format!("speech-core-{}-{generation}.wav", std::process::id()),
         )),
-        CoreRecording::On { .. } | CoreRecording::Off => None,
+        CoreRecording::On { .. } | CoreRecording::Traced { .. } | CoreRecording::Off => None,
     }
 }
 
@@ -486,33 +488,37 @@ mod tests {
     use std::num::NonZeroU32;
     use std::path::Path;
 
+    use verbatim_live::core_shell::door::launch::Recording;
     use verbatim_live::{Line as _, Logged as _};
     use verbatim_recording::ids::LogId;
 
     use super::Arguments;
 
-    /// Core's line that records names its log by Core's generation, and one
-    /// that does not has none.
+    /// Core's line that records or traces names its log by Core's
+    /// generation, and one that does neither has none.
     #[test]
     fn cores_recording_line_names_its_log_by_its_generation() {
         let pid = NonZeroU32::new(7).unwrap();
         let line = |text: &str| -> Vec<OsString> { text.split(' ').map(OsString::from).collect() };
+        let core = LogId::Core {
+            pid,
+            generation: NonZeroU32::new(3).unwrap(),
+        };
         let recording = Arguments::parse(line(
             "--guardian 1 --generation 3 --recording detailed --recording-folder runs",
         ))
         .unwrap();
-        assert_eq!(
-            recording.log(pid),
-            Some((
-                Path::new("runs"),
-                LogId::Core {
-                    pid,
-                    generation: NonZeroU32::new(3).unwrap()
-                }
-            ))
-        );
+        let Recording::Recorded { folder, id } = recording.recording(pid) else {
+            panic!("recorded");
+        };
+        assert_eq!((folder, id), (Path::new("runs"), core));
+        let traced = Arguments::parse(line("--guardian 1 --generation 3 --trace 9")).unwrap();
+        let Recording::Traced { section: 9, id } = traced.recording(pid) else {
+            panic!("traced into section 9");
+        };
+        assert_eq!(id, core);
         let plain = Arguments::parse(line("--guardian 1 --generation 3")).unwrap();
-        assert_eq!(plain.log(pid), None);
+        assert!(matches!(plain.recording(pid), Recording::Off));
     }
 
     /// Core takes its generation from its guardian, and refuses to start

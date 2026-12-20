@@ -195,7 +195,7 @@ fn pinging() -> (
         commands: theirs_in,
         messages: theirs_out,
     };
-    let child = launch_kept(&spec, ends).expect("ping starts");
+    let child = launch_kept(&spec, ends, None).expect("ping starts");
     (commands, messages, child)
 }
 

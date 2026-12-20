@@ -2463,6 +2463,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-test-temp",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "windows",
  "workspace-hack",
 ]

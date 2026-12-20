@@ -20,6 +20,8 @@
 //! - [`duplication`]: Desktop Duplication of the screen, for a video.
 //! - [`machine`]: the Windows a recording is made on.
 //! - [`segment`]: a recording's memory-mapped segment files.
+//! - [`section`]: a section a parent shares with its child: the Core
+//!   page and each process's ring.
 //! - [`token`]: a recording's token of a finalizer.
 //! - [`threads`]: proofs of what a thread is: that work that may block is
 //!   allowed on it, or that it is in COM's multithreaded apartment.
@@ -58,6 +60,7 @@ pub mod keyboard;
 pub mod machine;
 pub mod process;
 pub mod provider;
+pub mod section;
 pub mod segment;
 pub mod threads;
 pub mod token;

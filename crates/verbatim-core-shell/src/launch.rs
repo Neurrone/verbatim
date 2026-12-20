@@ -122,7 +122,7 @@ impl Launcher {
         use verbatim_live::core_shell::door::launch::Recorded;
         use verbatim_model::Message;
         match &self.recording {
-            CoreRecording::Off => None,
+            CoreRecording::Off | CoreRecording::Traced { .. } => None,
             CoreRecording::On { recorded, .. } => Some(match recorded {
                 Recorded::Detailed => Message::RecordingEnabled,
                 Recorded::Video => Message::RecordingVideoEnabled,
@@ -140,7 +140,7 @@ impl Launcher {
     /// The recording a reader is handed.
     fn child_recording(&self) -> ChildRecording {
         match &self.recording {
-            CoreRecording::Off => ChildRecording::Off,
+            CoreRecording::Off | CoreRecording::Traced { .. } => ChildRecording::Off,
             CoreRecording::On { folder, .. } => ChildRecording::On {
                 folder: folder.clone(),
             },
@@ -222,7 +222,7 @@ fn start(
         commands: theirs_in,
         messages: theirs_out,
     };
-    let child = launch_kept(&spec, ends)?;
+    let child = launch_kept(&spec, ends, None)?;
     log::info!(
         Category::Processes,
         pid = child.pid.get(), exe = %exe.display(), "a child was launched"

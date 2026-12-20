@@ -18,18 +18,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{
-    GetHandleInformation, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
-};
-use windows::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_ALL_ACCESS, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
-    PAGE_READWRITE, UnmapViewOfFile,
-};
+use windows::Win32::Foundation::{GetHandleInformation, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForSingleObject};
 
 use super::raw;
 use crate::overlapped::win32_error;
 use verbatim_model::{CoreThread, ThreadId};
+use verbatim_win32::section::{Section, Shared, Typed};
 
 /// The Core page's layout: each field has one writer
 /// (ADR 0010, "The guardian"). Zeroed memory, as a new section
@@ -49,41 +44,9 @@ struct Page {
     crash_pointers: AtomicU64,
 }
 
-/// A mapped view of a section holding a [`Page`], unmapped at its drop.
-struct View {
-    address: MEMORY_MAPPED_VIEW_ADDRESS,
-}
-
-impl View {
-    /// Maps `section` whole.
-    fn map(section: &OwnedHandle) -> io::Result<Self> {
-        // SAFETY: a section handle this process holds, mapped for reading
-        // and writing over the page's size; the view is checked below.
-        let address =
-            unsafe { MapViewOfFile(raw(section), FILE_MAP_ALL_ACCESS, 0, 0, size_of::<Page>()) };
-        if address.Value.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self { address })
-    }
-
-    /// The page.
-    fn page(&self) -> &Page {
-        // SAFETY: the view is mapped while `self` lives, at a page-aligned
-        // address, over at least a `Page`'s size; a section's memory starts
-        // zeroed, a valid `Page`, and every field is an atomic, so shared
-        // access from two processes is sound.
-        unsafe { &*self.address.Value.cast::<Page>() }
-    }
-}
-
-impl Drop for View {
-    fn drop(&mut self) {
-        // SAFETY: the view this value mapped, unmapped once, here; no
-        // reference to its page outlives `self`.
-        let _ = unsafe { UnmapViewOfFile(self.address) };
-    }
-}
+// SAFETY: every field is an atomic; zeroed memory is an idle stamp and no
+// crash; its alignment is 8.
+unsafe impl Shared for Page {}
 
 /// A manual-reset event of one Core's run, made by the guardian.
 #[derive(Debug)]
@@ -155,8 +118,8 @@ impl Signal {
 /// The guardian's side of one Core's link: the Core page and the events of
 /// its run, all made anew for each Core (ADR 0010, "The guardian").
 pub struct CoreLink {
-    section: OwnedHandle,
-    view: View,
+    section: Section,
+    page: Typed<Page>,
     /// Set by Core's thread just before its first turn.
     pub started: Signal,
     /// Set by the thread of Core's that begins its exit.
@@ -228,19 +191,11 @@ impl CoreLink {
     ///
     /// The error of a section, a view or an event that cannot be made.
     pub fn new() -> io::Result<Self> {
-        let size = u32::try_from(size_of::<Page>()).map_err(io::Error::other)?;
-        // SAFETY: a section backed by the paging file, unnamed, of the
-        // page's size, with default security; owned below.
-        let section = unsafe {
-            CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, size, None)
-        }
-        .map_err(win32_error)?;
-        // SAFETY: a valid handle just made, owned by nothing else.
-        let section = unsafe { OwnedHandle::from_raw_handle(section.0) };
-        let view = View::map(&section)?;
+        let section = Section::new(size_of::<Page>())?;
+        let page = Typed::map(&section)?;
         Ok(Self {
             section,
-            view,
+            page,
             started: Signal::new()?,
             exiting: Signal::new()?,
             snapshot_wanted: Signal::new()?,
@@ -255,7 +210,7 @@ impl CoreLink {
     pub fn stamp(&self) -> CoreThread {
         // Relaxed: the guardian acts on the value alone
         // (ADR 0010, "The guardian").
-        CoreThread::of_stamp(self.view.page().reducer_busy.load(Ordering::Relaxed))
+        CoreThread::of_stamp(self.page.reducer_busy.load(Ordering::Relaxed))
     }
 
     /// The crash record, read once `snapshot_wanted` is set, whose set and
@@ -265,7 +220,7 @@ impl CoreLink {
     ///
     /// [`UnwrittenRecord`] for a record Core did not write whole.
     pub fn crash(&self) -> Result<CrashRecord, UnwrittenRecord> {
-        let page = self.view.page();
+        let page = &self.page;
         CrashRecord::parse(
             page.crash_thread.load(Ordering::Acquire),
             page.crash_reason.load(Ordering::Acquire),
@@ -278,7 +233,7 @@ impl CoreLink {
     #[must_use]
     pub const fn inherited(&self) -> [&OwnedHandle; 7] {
         [
-            &self.section,
+            self.section.handle(),
             self.started.handle(),
             self.exiting.handle(),
             self.snapshot_wanted.handle(),
@@ -481,11 +436,11 @@ impl GuardianLink {
         ];
         let raw_all: Vec<HANDLE> = all.iter().map(|handle| raw(handle)).collect();
         crate::inherited::set_inheritable(&raw_all, false).map_err(LinkMiss::Unmapped)?;
-        let view = View::map(&section).map_err(LinkMiss::Unmapped)?;
+        let section = Section::of(section);
+        let page = Typed::<Page>::map(&section).map_err(LinkMiss::Unmapped)?;
         // Core's page lives as long as Core's process.
-        let view: &'static View = Box::leak(Box::new(view));
+        let page: &'static Page = Box::leak(Box::new(page));
         drop(section);
-        let page = view.page();
         crash::install(page, wanted, taken);
         Ok(Self {
             stamp: StampWriter(&page.reducer_busy),
@@ -813,7 +768,7 @@ mod tests {
             unsafe {
                 windows::Win32::Foundation::DuplicateHandle(
                     own,
-                    raw(&link.section),
+                    raw(link.section.handle()),
                     own,
                     &raw mut copy,
                     0,
@@ -825,8 +780,8 @@ mod tests {
             // SAFETY: the copy just made.
             unsafe { OwnedHandle::from_raw_handle(copy.0) }
         };
-        let core = View::map(&section).expect("Core's view");
-        let writer = StampWriter(&Box::leak(Box::new(core)).page().reducer_busy);
+        let core = Typed::<Page>::map(&Section::of(section)).expect("Core's view");
+        let writer = StampWriter(&Box::leak(Box::new(core)).reducer_busy);
         assert_eq!(link.stamp(), CoreThread::Waiting, "a new page is idle");
         writer.busy();
         let busy = link.stamp();
