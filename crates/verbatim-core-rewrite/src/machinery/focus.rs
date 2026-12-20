@@ -736,7 +736,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) 
     }
     // The recording's announcement, owed to the first focus, after its
     // cancel and before its speech.
-    if let Some(said) = cx.with(false, |shared| shared.core.recording.take()) {
+    if let Some(said) = cx.with(false, |shared| shared.core.reducer.recording.take()) {
         cx.say([crate::machinery::speech::Span::message(said)]);
     }
     let (focus, gained, behaviours) = gained;

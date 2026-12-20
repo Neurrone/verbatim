@@ -88,20 +88,20 @@ impl Shared {
     /// Has the next check made while it would judge anything.
     pub(super) fn plan_check(&mut self) {
         let judges = self.works() || !self.core.links.judged().is_empty();
-        match self.core.check {
+        match self.core.reducer.check {
             Next::None if judges => {
                 let at = after(self.core.now, CHECK);
                 let timer = self.core.timers.at(at, Timed::Check);
-                self.core.check = Next::Due { _timer: timer };
+                self.core.reducer.check = Next::Due { _timer: timer };
             }
-            Next::Due { .. } if !judges => self.core.check = Next::None,
+            Next::Due { .. } if !judges => self.core.reducer.check = Next::None,
             Next::None | Next::Due { .. } | Next::Asked => {}
         }
     }
 
     /// The check is due.
     pub(super) fn ask_check(&mut self) {
-        self.core.check = Next::Asked;
+        self.core.reducer.check = Next::Asked;
         let judged = self.core.links.judged().into_iter();
         let windows = judged.map(|(number, window)| (number, window.handle));
         self.effects.push(Effect::Check(windows.collect()));
@@ -110,7 +110,7 @@ impl Shared {
     /// The shell answers the check: the windows of the requests `hung` are
     /// hung, and `in_use` says which are in use, `None` with none in front.
     pub(super) fn checked(&mut self, hung: Vec<RequestNumber>, in_use: Option<InUse>) {
-        self.core.check = Next::None;
+        self.core.reducer.check = Next::None;
         for number in hung {
             let why = Unanswered::NotResponding.into();
             self.withdraw(number, CancelReason::Withdrawn, why);

@@ -4,7 +4,7 @@
 
 mod arrivals;
 mod calls;
-pub(crate) mod check;
+mod check;
 mod decisions;
 mod inputs;
 mod launches;
@@ -35,8 +35,9 @@ use super::links::{Integrity, Peer};
 #[cfg(any(test, feature = "sim"))]
 use super::pump::Urgency;
 use super::queue::Jobs;
+use super::settings::Stack;
 use super::tickets::{Notice, Timers, Wake};
-use crate::core::Core;
+use crate::core::{Core, NotSend};
 
 pub(crate) use self::verdicts::Verdicts;
 
@@ -90,6 +91,46 @@ pub(super) struct Shared {
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
+}
+
+/// The reducer's own facts of Core's life, one record of Core's root.
+#[derive(Debug)]
+pub(crate) struct ReducerFacts {
+    /// Core's own integrity level, read by its shell once at its start: no
+    /// key is held for a window whose program's level is higher.
+    pub(super) own_integrity: Integrity,
+    /// The next check of what waits.
+    pub(super) check: check::Next,
+    /// The profile stack the speech root was last told, which it starts
+    /// with Core's own.
+    pub(super) told_stack: Stack,
+    /// Whether Core has said it is ready, and the facts of its readiness
+    /// that only an input gives.
+    pub(super) readiness: Readiness,
+    /// Whether Core quits.
+    pub(super) lifetime: Lifetime,
+    /// The recording's message, owed until the first focus Core speaks.
+    pub(super) recording: OwedRecordingMessage,
+    _not_send: NotSend,
+}
+
+impl ReducerFacts {
+    /// Core's at its start, its own integrity level `own_integrity`, the
+    /// speech root told the stack `told_stack`.
+    pub(crate) fn new(own_integrity: Integrity, told_stack: Stack) -> Self {
+        Self {
+            own_integrity,
+            check: check::Next::None,
+            told_stack,
+            readiness: Readiness::Waiting {
+                hooked: false,
+                registered: false,
+            },
+            lifetime: Lifetime::Running,
+            recording: OwedRecordingMessage::None,
+            _not_send: NotSend::default(),
+        }
+    }
 }
 
 /// How many outposts with no program Core keeps ready (ADR 0001, "Spare
@@ -165,10 +206,10 @@ impl Shared {
     /// child still launching ends as its pipe to Core closes with Core's
     /// process.
     fn quit(&mut self, leaving: Leaving) {
-        if self.core.lifetime != Lifetime::Running {
+        if self.core.reducer.lifetime != Lifetime::Running {
             return;
         }
-        self.core.lifetime = Lifetime::Quitting(leaving);
+        self.core.reducer.lifetime = Lifetime::Quitting(leaving);
         for generation in self.core.links.generations() {
             if !self.core.links.launching(generation) {
                 self.close(generation, Unanswered::ReaderEnded);
@@ -178,7 +219,7 @@ impl Shared {
 
     /// Whether Core is quitting, so runs no child.
     pub(super) fn quitting(&self) -> bool {
-        self.core.lifetime != Lifetime::Running
+        self.core.reducer.lifetime != Lifetime::Running
     }
 
     /// The exit rule, at the end of every step: once Core quits, the keys
@@ -188,10 +229,10 @@ impl Shared {
     /// cancels speech and then plays its exit sound (`core.py` 1138 to
     /// 1145).
     fn exit_rule(&mut self) {
-        let Lifetime::Quitting(leaving) = self.core.lifetime else {
+        let Lifetime::Quitting(leaving) = self.core.reducer.lifetime else {
             return;
         };
-        self.core.lifetime = Lifetime::Exiting;
+        self.core.reducer.lifetime = Lifetime::Exiting;
         let released = self.core.keys.exit();
         if !released.is_empty() {
             self.effects.push(Effect::ReleaseAtExit(released));
@@ -213,10 +254,10 @@ impl Shared {
     /// later speech.
     pub(super) fn tell_stack(&mut self) {
         let stack = self.core.stack();
-        if self.core.told_stack == stack {
+        if self.core.reducer.told_stack == stack {
             return;
         }
-        self.core.told_stack = stack.clone();
+        self.core.reducer.told_stack = stack.clone();
         self.effects.push(Effect::Profiles(stack));
     }
 
@@ -274,7 +315,7 @@ impl Reducer {
     /// resolves from the level it was handed before Core's first step,
     /// to the first focus Core commits ([`OwedRecordingMessage`]).
     pub fn announce_recording(&mut self, said: verbatim_model::Message) {
-        self.shared.borrow_mut().core.recording = OwedRecordingMessage::Owed(said);
+        self.shared.borrow_mut().core.reducer.recording = OwedRecordingMessage::Owed(said);
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.
@@ -311,7 +352,7 @@ impl Reducer {
     #[must_use]
     pub fn hook_view(&self) -> Option<HookForeground> {
         let core = self.core();
-        let own = core.own_integrity;
+        let own = core.reducer.own_integrity;
         let (window, served) = core.foreground.in_front()?;
         let holds_keys = match served {
             ServedBy::Process(ProcessKey::Run(run)) => matches!(
@@ -482,7 +523,7 @@ impl Shared {
             Input::Unopened(generation, why) => self.unopened(generation, why),
             Input::Exited(generation, end) => self.exited(generation, end),
             Input::Hooked => {
-                if let Readiness::Waiting { hooked, .. } = &mut self.core.readiness {
+                if let Readiness::Waiting { hooked, .. } = &mut self.core.reducer.readiness {
                     *hooked = true;
                 }
             }

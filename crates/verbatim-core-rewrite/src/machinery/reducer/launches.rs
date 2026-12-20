@@ -101,8 +101,11 @@ impl Shared {
     /// Says Core is ready, once, when every fact of its readiness holds;
     /// checked at the end of every step, since children come up out of turn.
     pub(super) fn say_ready(&mut self) {
-        if self.core.readiness == Readiness::Focusing && self.up() && self.core.focus.committed() {
-            self.core.readiness = Readiness::Said;
+        if self.core.reducer.readiness == Readiness::Focusing
+            && self.up()
+            && self.core.focus.committed()
+        {
+            self.core.reducer.readiness = Readiness::Said;
             self.effects.push(Effect::Ready);
         }
     }
@@ -123,8 +126,8 @@ impl Shared {
             hooked: true,
             registered: true,
         };
-        if self.core.readiness == waiting && self.up() {
-            self.core.readiness = Readiness::Focusing;
+        if self.core.reducer.readiness == waiting && self.up() {
+            self.core.reducer.readiness = Readiness::Focusing;
             self.queue(focus::Job::initial().into());
         }
     }

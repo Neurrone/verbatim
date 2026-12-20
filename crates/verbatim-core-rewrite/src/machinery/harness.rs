@@ -8,6 +8,7 @@
 //! been stepped; and Core's queue, requests, timers, children and
 //! utterances.
 
+use crate::core::NotSend;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
@@ -316,6 +317,7 @@ pub(crate) struct Harness {
     /// order.
     waiters: BTreeMap<RequestNumber, Waiter>,
     round: Round,
+    _not_send: NotSend,
 }
 
 #[derive(Debug)]

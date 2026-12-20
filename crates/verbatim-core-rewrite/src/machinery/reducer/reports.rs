@@ -201,7 +201,7 @@ impl Reducer {
     #[must_use]
     pub fn status(&self) -> Status {
         let shared = self.shared.borrow();
-        let ready = shared.core.readiness == Readiness::Said;
+        let ready = shared.core.reducer.readiness == Readiness::Said;
         Status::read(&shared.core.links, &shared.core.peers, ready)
     }
 

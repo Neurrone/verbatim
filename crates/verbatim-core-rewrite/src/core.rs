@@ -19,9 +19,8 @@ use crate::machinery::harness::Harness;
 use crate::machinery::keys::UnsentKeys;
 use crate::machinery::links::{Integrity, Links, Peers};
 use crate::machinery::queue::Queue;
-use crate::machinery::reducer::check;
-use crate::machinery::reducer::{Lifetime, OwedRecordingMessage, Readiness, Verdicts};
-use crate::machinery::settings::{MultiPressTimeout, Settings, Stack};
+use crate::machinery::reducer::{ReducerFacts, Verdicts};
+use crate::machinery::settings::{MultiPressTimeout, Settings};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
@@ -58,23 +57,12 @@ pub struct Core {
     pub(crate) now: Time,
     /// Core's own process, whose outpost runs from Core's start.
     pub(crate) own: ProcessRun,
-    /// Core's own integrity level, read by its shell once at its start: no
-    /// key is held for a window whose program's level is higher.
-    pub(crate) own_integrity: Integrity,
-    /// The next check of what waits.
-    pub(crate) check: check::Next,
-    /// The profile stack the speech root was last told, which it starts
-    /// with Core's own.
-    pub(crate) told_stack: Stack,
-    /// Whether Core has said it is ready, and the facts of its readiness
-    /// that only an input gives.
-    pub(crate) readiness: Readiness,
+    /// The reducer's own facts of Core's life: its integrity level, its
+    /// readiness, whether it quits, the check, the stack speech was told
+    /// and the recording's message owed.
+    pub(crate) reducer: ReducerFacts,
     /// The harness's records: its keys, its idle waiters and their round.
     pub(crate) harness: Harness,
-    /// Whether Core quits.
-    pub(crate) lifetime: Lifetime,
-    /// The recording's message, owed until the first focus Core speaks.
-    pub(crate) recording: OwedRecordingMessage,
     last_request: NonZeroU64,
     _not_send: NotSend,
 }
@@ -108,16 +96,8 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
-            own_integrity,
-            check: check::Next::None,
-            told_stack,
-            readiness: Readiness::Waiting {
-                hooked: false,
-                registered: false,
-            },
+            reducer: ReducerFacts::new(own_integrity, told_stack),
             harness: Harness::default(),
-            lifetime: Lifetime::Running,
-            recording: OwedRecordingMessage::None,
             last_request: NonZeroU64::MIN,
             _not_send: NotSend::default(),
         }

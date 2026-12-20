@@ -122,7 +122,7 @@ impl Shared {
             }
             Owner::Ping(probed) => self.judge(probed, asked, &ending),
             Owner::Registration(_) if matches!(ending, Ok(Replied::Idle)) => {
-                if let Readiness::Waiting { registered, .. } = &mut self.core.readiness {
+                if let Readiness::Waiting { registered, .. } = &mut self.core.reducer.readiness {
                     *registered = true;
                 }
             }
