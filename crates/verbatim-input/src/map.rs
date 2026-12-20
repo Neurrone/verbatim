@@ -139,8 +139,8 @@ impl GestureMap {
         matches!(self.uses.get(gesture), Some(Use::Bound))
     }
 
-    /// Whether the given gesture is observed, held among them, and not
-    /// bound.
+    /// Whether the given gesture is observed, held among them, and neither
+    /// bound nor held only.
     #[must_use]
     pub fn observes(&self, gesture: &GestureId) -> bool {
         matches!(self.uses.get(gesture), Some(Use::Observed | Use::Held(_)))

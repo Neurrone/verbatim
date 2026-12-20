@@ -93,11 +93,11 @@ struct KeyDown {
     /// press, and delivered once it is true, so a key one of whose presses
     /// reached the application is seen to come up.
     reached: bool,
-    /// The key went down acting as a modifier, the Verbatim modifier or a
-    /// normal one, so a later key-down forms a chord with it. A press of it
-    /// handed to the operating system leaves this false; a later press
-    /// acting as the modifier, an auto-repeat among them, sets it until the
-    /// key comes up.
+    /// A press of the key since it went down acted as a modifier, the
+    /// Verbatim modifier or a normal one, so a later key-down forms a chord
+    /// with it. A press handed to the operating system does not set it; a
+    /// press acting as the modifier, an auto-repeat among them, sets it
+    /// until the key comes up.
     modifier: bool,
 }
 
