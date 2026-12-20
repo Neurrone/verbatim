@@ -307,7 +307,7 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 
 ## Limitations
 
-- Keys passed under bypass reach the application ahead of a held key still waiting, with no echo or caret speech, which can change the text typed: Shift deferred behind a held key, then `x` typed while Core's thread is stale, gives `x` where the user typed `X`.
+- Keys passed under bypass reach the application ahead of a held key still waiting, with no echo or caret speech, which can change the text typed: a key can pass ahead of a deferred modifier, so Shift deferred behind a held key, then `x` typed while Core's thread is stale, gives `x` where the user typed `X`. An Alt release with no entry of its own among the unsent keys can pass ahead of its gesture's queued mask when Core passes the limit while Alt is held, so the application sees Alt alone and activates its menu bar. Both are accepted and logged rather than given ordering machinery, since each needs a stall of over a second in the middle of a chord (Claude, 2026-12-20).
 - A legitimate turn over 1 second, such as a terminal flood's diff not yet measured, passes keys ahead of a held key and, past four of the guardian's reads, restarts Core; until terminal floods are measured, the overrun's warning is the only sign.
 - When Windows removes the keyboard hook, every gesture stops until Verbatim restarts, as in NVDA; the warning is logged, but nothing is reinstalled or spoken.
 - While another process's hook installed after Verbatim's is stuck, each key transition waits about 300 milliseconds on it and Verbatim's hook never sees it, as in NVDA (section 4).

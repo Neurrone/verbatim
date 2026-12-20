@@ -132,3 +132,25 @@ fn a_release_passes_only_when_its_press_did() {
         decided(None, passes(PressReport::Nothing), false)
     );
 }
+
+/// A held caret key's release, with no auto-repeat between, is swallowed
+/// around Core: its press did not reach the application, and Core sends
+/// the key again, press and release, once its caret is read.
+#[test]
+fn a_held_keys_release_is_swallowed_around_core() {
+    let mut m = holding_machine();
+    assert_eq!(
+        m.on_key(with(HOLD, down(RIGHT, true), START)).act,
+        Act::Held {
+            gesture: raised("kb:rightarrow", 0),
+            key: RIGHT_KEY,
+            place: 1
+        }
+    );
+    assert_eq!(
+        m.on_key(with(HOLD, up(RIGHT, true), START).unresponsive()),
+        decided(None, Act::Swallowed, false)
+    );
+    assert!(m.has_outstanding());
+    assert_eq!(m.deferred_transitions().count(), 0);
+}

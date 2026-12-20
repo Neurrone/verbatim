@@ -73,7 +73,7 @@ pub enum CoreResponsiveness {
 /// it: the busy stamp, and, only for a busy one, the performance counter
 /// it was compared with. The replay judges a recorded key from this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CoreReading {
     /// The stamp said waiting, and the counter was not read.
     Waiting,
@@ -186,6 +186,16 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<CoreReading>(&text).unwrap(),
             busy(3, 4)
+        );
+    }
+
+    /// A reading with a field it does not hold is refused, not read as
+    /// the reading without it.
+    #[test]
+    fn a_reading_with_an_unknown_field_is_refused() {
+        assert!(
+            serde_json::from_str::<CoreReading>(r#"{"busy":{"since":3,"counter":4,"x":1}}"#)
+                .is_err()
         );
     }
 }

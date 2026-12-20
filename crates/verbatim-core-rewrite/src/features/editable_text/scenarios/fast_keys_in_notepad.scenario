@@ -9,8 +9,10 @@ fixture notepad text=five-lines.txt
 body
 hold downarrow 4
   until caret 40
+# Down on Notepad's last line moves the caret to the line's end: 48, the
+# fixture's length, which ends without a newline.
 press downarrow
-  until caret 40
+  until caret 48
 press control+home
   until caret 0
 press downarrow a
