@@ -37,7 +37,9 @@ pub trait Sink: Send {
 pub trait Store: Send + Sync {
     /// Keeps `bytes` under `hash`, unless the store holds that name
     /// already, written first under `part`, a name no other writer uses,
-    /// so that the name `hash` appears only over whole bytes.
+    /// so that the name `hash` appears only over whole bytes. A ring
+    /// writes the bytes again each time, after the call whose answer
+    /// names them, so that a window holding that call holds them too.
     ///
     /// # Errors
     ///
