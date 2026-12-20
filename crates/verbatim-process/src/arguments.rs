@@ -271,15 +271,17 @@ pub mod rewrite {
     use super::{GENERATION, IGNORE_PIDS_ARG, OutpostOptions, Pipes};
     use crate::InheritedPipes;
     use crate::log::ProcessName;
-    use crate::recording::args::ChildRecording;
+    use crate::recording::args::Recording;
+    use crate::recording::trace::{InheritedSection, SectionValue};
     use verbatim_model::{Origin, Pid, ReaderGeneration};
+    use verbatim_recording::ids::{LogId, ReaderRole};
 
     /// The flag of an outpost whose workers read by plain calls.
     const CLASSIC_UIA_ARG: &str = "--classic-uia";
 
     /// The focus listener's line: `--pipe-in <handle> --pipe-out <handle>
     /// --generation <core>.<reader>`, then `--ignore-pids <pids>` when any process is ignored, then its
-    /// recording's arguments when it records.
+    /// recording's arguments, which [`Inherited`] holds.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ListenerLine {
         /// Its generation.
@@ -287,21 +289,43 @@ pub mod rewrite {
         /// The processes Verbatim ignores entirely, whose facts the
         /// listener drops.
         pub ignored: Vec<Pid>,
-        /// Whether it records, and where.
-        pub recording: ChildRecording,
     }
 
     /// An outpost's line: `--pipe-in <handle> --pipe-out <handle>
     /// --generation <core>.<reader>`, then `--classic-uia` when remote operations are off, then its
-    /// recording's arguments when it records.
+    /// recording's arguments, which [`Inherited`] holds.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct OutpostLine {
         /// Its generation.
         pub generation: ReaderGeneration,
         /// How it reads its application.
         pub options: OutpostOptions,
-        /// Whether it records, and where.
-        pub recording: ChildRecording,
+    }
+
+    /// What the parse of a reader's line hands it to take, each once: the
+    /// pipes it inherited, and where its lines go, with the section it
+    /// inherited when it is traced.
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Inherited {
+        /// Its pipes.
+        pub pipes: InheritedPipes,
+        /// Where its lines go.
+        pub recording: Recording<InheritedSection>,
+    }
+
+    /// The log a reader of `role` and `generation` writes, as the process
+    /// `pid`.
+    const fn reader_log(
+        role: ReaderRole,
+        generation: ReaderGeneration,
+        pid: std::num::NonZeroU32,
+    ) -> LogId {
+        LogId::Reader {
+            role,
+            pid,
+            generation: generation.core,
+            peer: generation.peer,
+        }
     }
 
     /// Why a reader's line was refused.
@@ -327,9 +351,16 @@ pub mod rewrite {
             Origin::Listener(self.generation)
         }
 
-        /// The command line, given the child's pipe ends.
+        /// The log it writes, as the process `pid`.
         #[must_use]
-        pub fn command_line(&self, pipes: Pipes) -> OsString {
+        pub const fn log_id(&self, pid: std::num::NonZeroU32) -> LogId {
+            reader_log(ReaderRole::Listener, self.generation, pid)
+        }
+
+        /// The command line, given the child's pipe ends and its
+        /// recording.
+        #[must_use]
+        pub fn command_line(&self, pipes: Pipes, recording: &Recording<SectionValue>) -> OsString {
             let Pipes { pipe_in, pipe_out } = pipes;
             let generation = self.generation;
             let mut line = OsString::from(format!(
@@ -343,7 +374,7 @@ pub mod rewrite {
                     .collect();
                 line.push(format!(" {IGNORE_PIDS_ARG} {}", pids.join(",")));
             }
-            line.push(self.recording.arguments());
+            line.push(recording.arguments());
             line
         }
 
@@ -354,9 +385,9 @@ pub mod rewrite {
         ///
         /// A pipe or the generation is missing or malformed, an argument is not the listener's, or its
         /// recording's arguments are malformed.
-        pub fn parse(args: Vec<OsString>) -> Result<(InheritedPipes, Self), LineRefused> {
+        pub fn parse(args: Vec<OsString>) -> Result<(Inherited, Self), LineRefused> {
             let (recording, args) =
-                ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
+                Recording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut ignored = Vec::new();
             let (pipes, generation) = parse(&args, |argument, value| match argument {
                 IGNORE_PIDS_ARG => {
@@ -369,9 +400,12 @@ pub mod rewrite {
             let line = Self {
                 generation,
                 ignored,
+            };
+            let inherited = Inherited {
+                pipes: InheritedPipes::named(pipes),
                 recording,
             };
-            Ok((InheritedPipes::named(pipes), line))
+            Ok((inherited, line))
         }
     }
 
@@ -388,9 +422,16 @@ pub mod rewrite {
             Origin::Outpost(self.generation)
         }
 
-        /// The command line, given the child's pipe ends.
+        /// The log it writes, as the process `pid`.
         #[must_use]
-        pub fn command_line(&self, pipes: Pipes) -> OsString {
+        pub const fn log_id(&self, pid: std::num::NonZeroU32) -> LogId {
+            reader_log(ReaderRole::Outpost, self.generation, pid)
+        }
+
+        /// The command line, given the child's pipe ends and its
+        /// recording.
+        #[must_use]
+        pub fn command_line(&self, pipes: Pipes, recording: &Recording<SectionValue>) -> OsString {
             let Pipes { pipe_in, pipe_out } = pipes;
             let generation = self.generation;
             let mut line = OsString::from(format!(
@@ -399,7 +440,7 @@ pub mod rewrite {
             if !self.options.remote_operations {
                 line.push(format!(" {CLASSIC_UIA_ARG}"));
             }
-            line.push(self.recording.arguments());
+            line.push(recording.arguments());
             line
         }
 
@@ -410,9 +451,9 @@ pub mod rewrite {
         ///
         /// A pipe or the generation is missing or malformed, an argument is not an outpost's, or its
         /// recording's arguments are malformed.
-        pub fn parse(args: Vec<OsString>) -> Result<(InheritedPipes, Self), LineRefused> {
+        pub fn parse(args: Vec<OsString>) -> Result<(Inherited, Self), LineRefused> {
             let (recording, args) =
-                ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
+                Recording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut options = OutpostOptions::default();
             let (pipes, generation) = parse(&args, |argument, _| match argument {
                 CLASSIC_UIA_ARG => {
@@ -425,9 +466,12 @@ pub mod rewrite {
             let line = Self {
                 generation,
                 options,
+            };
+            let inherited = Inherited {
+                pipes: InheritedPipes::named(pipes),
                 recording,
             };
-            Ok((InheritedPipes::named(pipes), line))
+            Ok((inherited, line))
         }
     }
 
@@ -479,7 +523,7 @@ mod tests {
 
     use super::rewrite::{ListenerLine, OutpostLine};
     use super::*;
-    use crate::recording::args::ChildRecording;
+    use crate::recording::args::Recording;
     use verbatim_model::ReaderGeneration;
 
     const PIPES: Pipes = Pipes {
@@ -589,40 +633,46 @@ mod tests {
     /// arguments and the old lines' roles, programs and generations.
     #[test]
     fn the_rewrite_lines_round_trip_and_refuse_the_others() {
-        let listener = |ignored, recording| ListenerLine {
+        /// A line's recording into `folder`, written or parsed.
+        fn recorded<S>(folder: &str) -> Recording<S> {
+            Recording::Recorded {
+                folder: PathBuf::from(folder),
+            }
+        }
+        let listener = |ignored| ListenerLine {
             generation: GENERATION_7,
             ignored,
-            recording,
         };
         let outpost = |remote_operations| OutpostLine {
             generation: GENERATION_7,
             options: OutpostOptions { remote_operations },
-            recording: ChildRecording::Off,
         };
-        for (line, text) in [
+        let inherited = |recording| super::rewrite::Inherited {
+            pipes: crate::InheritedPipes::named(PIPES),
+            recording,
+        };
+        for (line, (written, parsed), text) in [
             (
-                listener(Vec::new(), ChildRecording::Off),
+                listener(Vec::new()),
+                (Recording::Off, Recording::Off),
                 "--pipe-in 412 --pipe-out 416 --generation 2.7".to_owned(),
             ),
             (
-                listener(vec![Pid::of::<30>(), Pid::of::<31>()], ChildRecording::Off),
+                listener(vec![Pid::of::<30>(), Pid::of::<31>()]),
+                (Recording::Off, Recording::Off),
                 "--pipe-in 412 --pipe-out 416 --generation 2.7 --ignore-pids 30,31".to_owned(),
             ),
             (
-                listener(
-                    Vec::new(),
-                    ChildRecording::On {
-                        folder: PathBuf::from(r"C:\rec"),
-                    },
-                ),
+                listener(Vec::new()),
+                (recorded(r"C:\rec"), recorded(r"C:\rec")),
                 r"--pipe-in 412 --pipe-out 416 --generation 2.7 --recording-folder C:\rec"
                     .to_owned(),
             ),
         ] {
-            assert_eq!(line.command_line(PIPES), OsString::from(&text));
+            assert_eq!(line.command_line(PIPES, &written), OsString::from(&text));
             assert_eq!(
                 ListenerLine::parse(os_split(&text)),
-                Ok((crate::InheritedPipes::named(PIPES), line))
+                Ok((inherited(parsed), line))
             );
         }
         let logged = |line: &OutpostLine| (line.log_name(), line.origin().to_string());
@@ -643,10 +693,13 @@ mod tests {
                 "--pipe-in 412 --pipe-out 416 --generation 2.7 --classic-uia",
             ),
         ] {
-            assert_eq!(line.command_line(PIPES), OsString::from(text));
+            assert_eq!(
+                line.command_line(PIPES, &Recording::Off),
+                OsString::from(text)
+            );
             assert_eq!(
                 OutpostLine::parse(os_split(text)),
-                Ok((crate::InheritedPipes::named(PIPES), line))
+                Ok((inherited(Recording::Off), line))
             );
         }
         for refused in [

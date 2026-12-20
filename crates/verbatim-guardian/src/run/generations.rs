@@ -10,7 +10,7 @@ use verbatim_process::arguments::GENERATION;
 use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
 use verbatim_process::guardian::page::CoreLink;
 use verbatim_process::log::ProcessName;
-use verbatim_process::recording::args::CoreRecording;
+use verbatim_process::recording::args::{CoreRecording, GenerationRecording};
 use verbatim_process::recording::trace;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::line::GenerationLine;
@@ -418,12 +418,16 @@ impl Guardian<'_> {
         self.generations = generation.get();
         // A generation that does not record traces, into a section its
         // link owns (`docs/design/trace.md`, "1. Rings").
-        let recording = self.options.recording.for_next_core();
-        let ring = match recording {
-            CoreRecording::Off => trace::section(),
-            CoreRecording::On { .. } | CoreRecording::Traced { .. } => None,
+        let (recording, ring) = match self.options.recording.for_next_core() {
+            GenerationRecording::Records { folder, recorded } => {
+                (CoreRecording::Records { folder, recorded }, None)
+            }
+            GenerationRecording::DoesNotRecord => {
+                let ring = trace::section();
+                let section = ring.as_ref().map(trace::SectionValue::of);
+                (CoreRecording::DoesNotRecord { section }, ring)
+            }
         };
-        let recording = ring.as_ref().map_or(recording, CoreRecording::traced);
         let started = (|| {
             let link = CoreLink::new(ring)?;
             let job = GenerationJob::create()?;

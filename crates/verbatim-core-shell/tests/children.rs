@@ -177,7 +177,7 @@ fn launcher(folder: &Path) -> Launcher {
         OutpostOptions::default(),
         Vec::new(),
         std::num::NonZeroU32::MIN,
-        verbatim_process::recording::args::CoreRecording::Off,
+        verbatim_process::recording::args::GenerationRecording::DoesNotRecord,
     )
 }
 

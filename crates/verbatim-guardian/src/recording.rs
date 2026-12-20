@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::ProcessHandle;
-use verbatim_process::recording::args::{CoreRecording, Level, Record, Recorded};
+use verbatim_process::recording::args::{GenerationRecording, Level, Record, Recorded};
 use verbatim_process::recording::link::RecorderLink;
 use verbatim_process::recording::segments::SegmentNames;
 use verbatim_process::recording::start::{Build, Starting, start_over};
@@ -222,12 +222,10 @@ impl GuardianRecording {
         }
     }
 
-    /// What the Core about to start records and says, read now: the
-    /// recording process's handle, `ready` and, at `video`,
-    /// `video_running`. An exit read for the first time is written. `Off`
-    /// for a run that does not record, which the guardian then traces; never
-    /// `Traced`.
-    pub fn for_next_core(&mut self) -> CoreRecording {
+    /// Whether the Core about to start records, and what it says, read
+    /// now: the recording process's handle, `ready` and, at `video`,
+    /// `video_running`. An exit read for the first time is written.
+    pub fn for_next_core(&mut self) -> GenerationRecording {
         self.read_exit();
         let Self::On {
             folder,
@@ -236,7 +234,7 @@ impl GuardianRecording {
             ..
         } = self
         else {
-            return CoreRecording::Off;
+            return GenerationRecording::DoesNotRecord;
         };
         let recorded = match recorder {
             RecorderProcess::Started { link, .. } if link.ready.is_set() => match level {
@@ -248,7 +246,7 @@ impl GuardianRecording {
             | RecorderProcess::Exited
             | RecorderProcess::NotStarted => Recorded::RecorderFailed,
         };
-        CoreRecording::On {
+        GenerationRecording::Records {
             folder: folder.clone(),
             recorded,
         }

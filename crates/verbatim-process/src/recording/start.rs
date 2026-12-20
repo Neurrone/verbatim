@@ -21,8 +21,10 @@ use verbatim_recording::utf16::Utf16;
 use verbatim_win32::machine::windows_facts;
 use verbatim_win32::segment::{self, NewSegment};
 
+use super::args::Recording;
 use super::segments::{SegmentNames, Segments};
 use super::store::BlobFolder;
+use super::trace::InheritedSection;
 
 /// The build a header names, given by the executable, whose build script
 /// knows its commit.
@@ -59,46 +61,35 @@ pub struct Starting {
     pub start: Start<Vec<u8>>,
 }
 
-/// Where a process's lines go, chosen once from its command line.
-#[derive(Clone, Copy, Debug)]
-pub enum Recording<'a> {
-    /// Into segment files in `folder`.
-    Recorded {
-        /// The recording's folder.
-        folder: &'a Path,
-        /// The log.
-        id: LogId,
-    },
-    /// Into its ring, in the section it inherited.
-    Traced {
-        /// The raw value of the section's handle, from `--trace`.
-        section: usize,
-        /// The log.
-        id: LogId,
-    },
-    /// Nowhere.
-    Off,
-}
-
-/// Starts and installs the process's recorder as `recording` says, and
-/// hands it out. A process whose recorder cannot start runs unrecorded with
+/// Starts and installs the recorder of `id`'s log as `recording`, chosen
+/// once from the process's command line, says, and hands it out. A process whose recorder cannot start runs unrecorded with
 /// `Recorder::off()` installed, and logs why: as a warning, or as a defect
 /// when a recording's first segment's name exists already, which only a
 /// naming defect makes (limit 21).
 #[must_use]
-pub fn start(recording: Recording<'_>, build: Build, starting: Starting) -> &'static Recorder {
+pub fn start(
+    recording: Recording<InheritedSection>,
+    id: LogId,
+    build: Build,
+    starting: Starting,
+) -> &'static Recorder {
     match recording {
-        Recording::Recorded { folder, id } => start_recorded(folder, id, build, starting),
-        Recording::Traced { section, id } => start_traced(section, id, build, starting),
+        Recording::Recorded { folder } => start_recorded(&folder, id, build, starting),
+        Recording::Traced { section } => start_traced(section, id, build, starting),
         Recording::Off => install_off(),
     }
 }
 
-/// Starts the recorder over the ring in the section `value` names, which
-/// this process inherited. Its view is the ring's for the process's life;
-/// the handle is closed once mapped.
-fn start_traced(value: usize, id: LogId, build: Build, starting: Starting) -> &'static Recorder {
-    let view = super::trace::take(value).and_then(|section| section.map());
+/// Starts the recorder over the ring in `section`, which this process
+/// inherited. Its view is the ring's for the process's life; the handle is
+/// closed once mapped.
+fn start_traced(
+    section: InheritedSection,
+    id: LogId,
+    build: Build,
+    starting: Starting,
+) -> &'static Recorder {
+    let view = section.take().and_then(|section| section.map());
     let begun = view
         .map_err(|error| format!("its trace's section could not be mapped: {error}"))
         .and_then(|view| ring(view, SLOT_BYTES));

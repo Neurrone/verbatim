@@ -13,7 +13,7 @@ use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
 };
 use verbatim_recording::recorder::Recorder;
-use verbatim_recording::ring::{SLOT_BYTES, copy, ring};
+use verbatim_recording::ring::{SLOT_BYTES, SLOTS, copy, ring};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::section::Section;
@@ -87,6 +87,10 @@ fn report(what: &str, times: &mut [u64]) {
 #[test]
 #[ignore = "a measurement, run by hand in a release build"]
 fn measure_a_rings_costs() {
+    let lines = 1_500_000_usize;
+    // The times, every page written before the first reading of the working
+    // set, so that the figure counts the ring's pages alone.
+    let mut times = vec![u64::MAX; lines];
     let before = working_set();
     let section = Section::new(RING_BYTES).unwrap();
     let view = section.map().unwrap();
@@ -133,34 +137,33 @@ fn measure_a_rings_costs() {
         states: [1_048_576, 0, 7, 3],
         value: "the quick brown fox jumps over the lazy dog",
     };
-    let lines = 1_500_000_usize;
-    let mut first_lap = Vec::new();
-    let mut lapped = Vec::with_capacity(lines);
-    let mut wrapped = false;
-    for step in 0..lines {
+    // The ring's capacity: the section less its start region, which ends
+    // at the byte `start_end`, the header's second word, names, and its
+    // panic slots.
+    let start_end = view.words()[1].load(std::sync::atomic::Ordering::Relaxed);
+    let capacity = u64::try_from(RING_BYTES - SLOTS * SLOT_BYTES).unwrap() - start_end;
+    let mut wrapped_at = None;
+    for (step, time) in times.iter_mut().enumerate() {
         let started = Instant::now();
         if step % 2 == 0 {
             recorder.clock(u64::try_from(step).unwrap());
         } else {
             let _stamped = recorder.send(&message);
         }
-        let took = u64::try_from(started.elapsed().as_nanos()).unwrap();
-        if !wrapped {
-            // The ring's `reserved` word passes the ring's capacity at its
-            // first wrap; the section's size bounds it.
-            let reserved = view.words()[2].load(std::sync::atomic::Ordering::Relaxed);
-            wrapped = reserved > u64::try_from(RING_BYTES).unwrap();
-        }
-        if wrapped {
-            lapped.push(took);
-        } else {
-            first_lap.push(took);
+        *time = u64::try_from(started.elapsed().as_nanos()).unwrap();
+        // The ring's `reserved` word, an absolute offset into the ring,
+        // passes its capacity at its first wrap.
+        if wrapped_at.is_none()
+            && view.words()[2].load(std::sync::atomic::Ordering::Relaxed) > capacity
+        {
+            wrapped_at = Some(step);
         }
     }
-    assert!(wrapped, "the ring wrapped");
     let resident = working_set();
-    report("append, first lap (pages first touched)", &mut first_lap);
-    report("append, after the first wrap", &mut lapped);
+    let wrapped_at = wrapped_at.expect("the ring wrapped");
+    let (first_lap, lapped) = times.split_at_mut(wrapped_at);
+    report("append, first lap (pages first touched)", first_lap);
+    report("append, after the first wrap", lapped);
     let mut copies = Vec::new();
     for _ in 0..20 {
         let started = Instant::now();
@@ -176,8 +179,9 @@ fn measure_a_rings_costs() {
         copies[copies.len() - 1] / 1000
     );
     println!(
-        "working set: {} MiB before the section, {} MiB once wrapped",
+        "working set: {} MiB before the section, {} MiB once wrapped, {} MiB the ring's",
         before >> 20,
-        resident >> 20
+        resident >> 20,
+        resident.saturating_sub(before) >> 20
     );
 }

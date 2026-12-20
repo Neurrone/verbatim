@@ -1,15 +1,15 @@
 //! A traced run's sections and dumps folder (`docs/design/trace.md`,
 //! "1. Rings" and "4. Dumps"): the parent makes each child's section
 //! ([`section`]), of [`RING_BYTES`] or a debug build's
-//! [`TEST_RING_BYTES`]; the child takes the one it inherited once
-//! ([`take`]), and its recorder writes its ring there
-//! ([`super::start::start`]). The guardian hands Core the one dumps folder
+//! [`TEST_RING_BYTES`], and writes its [`SectionValue`] on the child's
+//! line; the child's parse of that line gives it the one
+//! [`InheritedSection`], which it takes once ([`InheritedSection::take`]),
+//! and its recorder writes its ring there ([`super::start::start`]). The guardian hands Core the one dumps folder
 //! with [`DUMPS`].
 
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
-use std::sync::OnceLock;
 
 use verbatim_log::{self as log, Category};
 use verbatim_win32::section::Section;
@@ -82,23 +82,71 @@ pub fn section() -> Option<Section> {
     }
 }
 
-/// Whether this process has taken its section.
-static TAKEN: OnceLock<()> = OnceLock::new();
+/// The parent's side of a section a child inherits: the raw value of its
+/// handle, which the parent writes on the child's line after `--trace`
+/// while it keeps the section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionValue(usize);
 
-/// Takes the section `value` names, which this process inherited for its
-/// trace: once in a process, so that no second owner of its handle is
-/// made.
-///
-/// # Errors
-///
-/// A second take, or a value that names no open handle.
-pub fn take(value: usize) -> io::Result<Section> {
-    if TAKEN.set(()).is_err() {
-        return Err(io::Error::other("this process's section was taken already"));
+impl SectionValue {
+    /// The value of `section`'s handle, which the child inherits.
+    #[must_use]
+    pub fn of(section: &Section) -> Self {
+        use std::os::windows::io::AsRawHandle as _;
+        Self(section.handle().as_raw_handle().expose_provenance())
     }
-    // SAFETY: the value `--trace` names, which the parent made inheritable
-    // for this process alone; `TAKEN` makes this its one take, and
-    // `take_inherited` checks that it names an open handle.
-    let handle = unsafe { crate::guardian::job::take_inherited(value) }?;
-    Ok(Section::of(handle))
+
+    /// A value no section's, for a test of the line.
+    #[cfg(test)]
+    pub(super) const fn raw(value: usize) -> Self {
+        Self(value)
+    }
+
+    /// The value, as the line writes it.
+    #[must_use]
+    pub fn text(self) -> String {
+        self.0.to_string()
+    }
+}
+
+/// The child's side: the section its own line's `--trace` names, which it
+/// inherited. Neither `Clone` nor `Copy`, and made only by the parse of
+/// that line, so it is taken once, by [`Self::take`], and the type, not a
+/// flag, keeps the handle to one owner, as [`crate::InheritedPipes`] does.
+///
+/// ```compile_fail,E0382
+/// fn twice(section: verbatim_process::recording::trace::InheritedSection) {
+///     let _ = section.take();
+///     let _ = section.take();
+/// }
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct InheritedSection(usize);
+
+impl InheritedSection {
+    /// The section `value` names, as the parse of this process's own line
+    /// read it.
+    pub(super) const fn named(value: usize) -> Self {
+        Self(value)
+    }
+
+    /// The handle's raw value, which a log or a test reads.
+    #[must_use]
+    pub const fn value(&self) -> usize {
+        self.0
+    }
+
+    /// Takes the section, which this process inherited for its trace.
+    ///
+    /// # Errors
+    ///
+    /// The value names no open handle.
+    pub fn take(self) -> io::Result<Section> {
+        // SAFETY: the value this process's own line names after `--trace`,
+        // which the parent made inheritable for this process alone; `self`
+        // held it and is consumed here, so this is its one take, and
+        // `take_inherited` checks that it names an open handle.
+        let handle = unsafe { crate::guardian::job::take_inherited(self.0) }?;
+        Ok(Section::of(handle))
+    }
 }

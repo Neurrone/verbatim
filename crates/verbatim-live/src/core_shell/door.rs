@@ -37,9 +37,11 @@ pub mod launch {
     pub use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
     pub use verbatim_process::arguments::{GENERATION, OutpostOptions, Pipes};
     pub use verbatim_process::overlapped::{End, Flow, pipe};
-    pub use verbatim_process::recording::args::{ChildRecording, CoreRecording, Recorded, Refused};
-    pub use verbatim_process::recording::start::{Build, Recording, Starting};
-    pub use verbatim_process::recording::trace::{self, DUMPS};
+    pub use verbatim_process::recording::args::{
+        CoreRecording, GenerationRecording, Recorded, Recording, Refused, set_once,
+    };
+    pub use verbatim_process::recording::start::{Build, Starting};
+    pub use verbatim_process::recording::trace::{self, DUMPS, InheritedSection, SectionValue};
     pub use verbatim_process::transport::EVENT_PIPE_BUFFER;
     pub use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 }

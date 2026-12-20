@@ -14,8 +14,10 @@ use std::path::PathBuf;
 use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
 use verbatim_live::core_shell::door::launch::{ChildEnds, ChildSpec, Kept, launch_kept};
-use verbatim_live::core_shell::door::launch::{ChildRecording, CoreRecording, trace};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
+use verbatim_live::core_shell::door::launch::{
+    GenerationRecording, Recording, SectionValue, trace,
+};
 use verbatim_live::core_shell::door::launch::{ListenerLine, OutpostLine};
 use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
 use verbatim_live::core_shell::door::run::ProcessName;
@@ -92,7 +94,7 @@ pub struct Launcher {
     generation: NonZeroU32,
     /// Whether this generation records, from which each reader's own
     /// recording is made.
-    recording: CoreRecording,
+    recording: GenerationRecording,
 }
 
 impl Launcher {
@@ -103,7 +105,7 @@ impl Launcher {
         options: OutpostOptions,
         ignored: Vec<Pid>,
         generation: NonZeroU32,
-        recording: CoreRecording,
+        recording: GenerationRecording,
     ) -> Self {
         Self {
             listener: folder.join("verbatim-listener-rewrite.exe"),
@@ -123,8 +125,8 @@ impl Launcher {
         use verbatim_live::core_shell::door::launch::Recorded;
         use verbatim_model::Message;
         match &self.recording {
-            CoreRecording::Off | CoreRecording::Traced { .. } => None,
-            CoreRecording::On { recorded, .. } => Some(match recorded {
+            GenerationRecording::DoesNotRecord => None,
+            GenerationRecording::Records { recorded, .. } => Some(match recorded {
                 Recorded::Detailed => Message::RecordingEnabled,
                 Recorded::Video => Message::RecordingVideoEnabled,
                 Recorded::VideoFailed => Message::RecordingVideoFailed,
@@ -138,14 +140,13 @@ impl Launcher {
         self.generation
     }
 
-    /// How a reader is handed its recording.
+    /// How a reader is handed its recording: traced in a run that does
+    /// not record, whether or not Core's own section was made, since the
+    /// reader's parent, Core's shell, makes the reader's.
     fn handed(&self) -> Handed {
         match &self.recording {
-            CoreRecording::Off => Handed::As(ChildRecording::Off),
-            CoreRecording::Traced { .. } => Handed::Traced,
-            CoreRecording::On { folder, .. } => Handed::As(ChildRecording::On {
-                folder: folder.clone(),
-            }),
+            GenerationRecording::DoesNotRecord => Handed::Traced,
+            GenerationRecording::Records { folder, .. } => Handed::Recorded(folder.clone()),
         }
     }
 
@@ -166,32 +167,20 @@ impl Launcher {
                 let line = ListenerLine {
                     generation: readers,
                     ignored: self.ignored.clone(),
-                    recording: ChildRecording::Off,
                 };
                 let log_name = line.log_name();
-                let line: Box<Line> = Box::new(move |pipes, recording| {
-                    ListenerLine {
-                        recording,
-                        ..line.clone()
-                    }
-                    .command_line(pipes)
-                });
+                let line: Box<Line> =
+                    Box::new(move |pipes, recording| line.command_line(pipes, recording));
                 (self.listener.clone(), line, log_name)
             }
             ChildKind::Outpost => {
                 let line = OutpostLine {
                     generation: readers,
                     options: self.options,
-                    recording: ChildRecording::Off,
                 };
                 let log_name = line.log_name();
-                let line: Box<Line> = Box::new(move |pipes, recording| {
-                    OutpostLine {
-                        recording,
-                        ..line.clone()
-                    }
-                    .command_line(pipes)
-                });
+                let line: Box<Line> =
+                    Box::new(move |pipes, recording| line.command_line(pipes, recording));
                 (self.outpost.clone(), line, log_name)
             }
         };
@@ -216,12 +205,12 @@ impl Launcher {
 }
 
 /// A reader's command line, given its pipes and its recording.
-type Line = dyn Fn(Pipes, ChildRecording) -> OsString + Send;
+type Line = dyn Fn(Pipes, &Recording<SectionValue>) -> OsString + Send;
 
 /// How a reader is handed its recording.
 enum Handed {
-    /// As this, Core's own recording's or none.
-    As(ChildRecording),
+    /// Recorded, into the recording's folder.
+    Recorded(PathBuf),
     /// Traced, into a section its launch makes.
     Traced,
 }
@@ -238,12 +227,13 @@ fn start(
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (recording, ring) = match handed {
-        Handed::As(recording) => (recording, None),
-        Handed::Traced => trace::section().map_or((ChildRecording::Off, None), |ring| {
-            (ChildRecording::traced(&ring), Some(ring))
+        Handed::Recorded(folder) => (Recording::Recorded { folder }, None),
+        Handed::Traced => trace::section().map_or((Recording::Off, None), |ring| {
+            let section = SectionValue::of(&ring);
+            (Recording::Traced { section }, Some(ring))
         }),
     };
-    let arguments = |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out }, recording.clone());
+    let arguments = |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out }, &recording);
     let spec = ChildSpec {
         exe,
         arguments: &arguments,

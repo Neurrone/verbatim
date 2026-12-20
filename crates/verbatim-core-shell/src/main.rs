@@ -51,8 +51,9 @@ use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
-use verbatim_live::core_shell::door::launch::{CoreRecording, Recording, Refused};
+use verbatim_live::core_shell::door::launch::{CoreRecording, GenerationRecording, Refused};
 use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions};
+use verbatim_live::core_shell::door::launch::{InheritedSection, Recording, set_once};
 use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
 use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity};
@@ -138,7 +139,8 @@ fn main() -> ExitCode {
         }
     };
     let name = log::ProcessName::core(arguments.generation);
-    let (filter, recorder) = start_log(name, logs, chosen, (&arguments, &read));
+    let own = CoreLog(arguments.generation);
+    let (filter, recorder) = start_log(name, logs, chosen, (own, arguments.own, &read));
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
@@ -348,11 +350,15 @@ struct Arguments {
     generation: NonZeroU32,
     /// `--extensions-off`.
     extensions_off: bool,
-    /// `--dumps`, the folder its guardian derived for every dump.
+    /// `--dumps`, the folder its guardian derived for every dump,
+    /// absolute.
     dumps: PathBuf,
     /// Whether this generation records, from `--recording` and
-    /// `--recording-folder`, or traces, from `--trace`.
-    recording: CoreRecording,
+    /// `--recording-folder`, which its readers' launches follow.
+    recording: GenerationRecording,
+    /// Where Core's own lines go: recorded, or traced into the section
+    /// `--trace` names.
+    own: Recording<InheritedSection>,
 }
 
 impl verbatim_live::Line for Arguments {
@@ -363,19 +369,14 @@ impl verbatim_live::Line for Arguments {
     }
 }
 
-impl verbatim_live::Logged for Arguments {
-    fn recording(&self, pid: std::num::NonZeroU32) -> Recording<'_> {
-        let id = verbatim_recording::ids::LogId::Core {
+/// Core's log, named by its generation.
+struct CoreLog(NonZeroU32);
+
+impl verbatim_live::Logged for CoreLog {
+    fn log_id(&self, pid: NonZeroU32) -> verbatim_recording::ids::LogId {
+        verbatim_recording::ids::LogId::Core {
             pid,
-            generation: self.generation,
-        };
-        match &self.recording {
-            CoreRecording::On { folder, .. } => Recording::Recorded { folder, id },
-            CoreRecording::Traced { section } => Recording::Traced {
-                section: *section,
-                id,
-            },
-            CoreRecording::Off => Recording::Off,
+            generation: self.0,
         }
     }
 }
@@ -386,12 +387,13 @@ impl Arguments {
     ///
     /// # Errors
     ///
-    /// No guardian started this Core, its guardian gave it no generation
-    /// or no dumps folder, or the recording's arguments are partial or
-    /// malformed.
+    /// No guardian started this Core, its guardian gave it no generation,
+    /// a dumps folder twice, none or one not absolute, or the recording's
+    /// arguments are partial or malformed.
     fn read(arguments: Vec<OsString>) -> Result<Self, Refused> {
         let line = arguments.clone();
         let (recording, rest) = CoreRecording::take(arguments)?;
+        let (recording, own) = recording.split();
         let (mut guardian, mut generation, mut extensions_off) = (None, None, false);
         let mut dumps = None;
         let mut arguments = rest.into_iter();
@@ -410,26 +412,36 @@ impl Arguments {
                         .and_then(|value| value.to_str()?.parse().ok());
                 }
                 Some("--extensions-off") => extensions_off = true,
-                Some(DUMPS) => dumps = arguments.next().filter(|value| !value.is_empty()),
+                Some(DUMPS) => set_once(&mut dumps, DUMPS, arguments.next())?,
                 Some(_) | None => {
                     report_error!("Verbatim's Core passes over the argument {argument:?}");
                 }
             }
         }
+        let guardian = guardian.ok_or_else(|| {
+            Refused(format!(
+                "it runs only under its guardian: run {GUARDIAN}.exe"
+            ))
+        })?;
+        let generation =
+            generation.ok_or_else(|| Refused(format!("its guardian gave it no {GENERATION}")))?;
+        let dumps = dumps
+            .map(PathBuf::from)
+            .ok_or_else(|| Refused(format!("its guardian gave it no {DUMPS}")))?;
+        if !dumps.is_absolute() {
+            return Err(Refused(format!(
+                "{DUMPS} {} is not an absolute folder",
+                dumps.display()
+            )));
+        }
         Ok(Self {
             line,
-            guardian: guardian.ok_or_else(|| {
-                Refused(format!(
-                    "it runs only under its guardian: run {GUARDIAN}.exe"
-                ))
-            })?,
-            generation: generation
-                .ok_or_else(|| Refused(format!("its guardian gave it no {GENERATION}")))?,
+            guardian,
+            generation,
             extensions_off,
-            dumps: dumps
-                .map(PathBuf::from)
-                .ok_or_else(|| Refused(format!("its guardian gave it no {DUMPS}")))?,
+            dumps,
             recording,
+            own,
         })
     }
 }
@@ -448,7 +460,7 @@ fn start_log(
     name: log::ProcessName,
     logs: LogFolder,
     chosen: log::Chosen,
-    (arguments, read): (&Arguments, &CoreStart<Vec<u8>>),
+    (log, own, read): (CoreLog, Recording<InheritedSection>, &CoreStart<Vec<u8>>),
 ) -> (String, &'static Recorder) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
@@ -459,15 +471,20 @@ fn start_log(
             "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
         );
     }
-    (filter, start_recorder(arguments, read))
+    (filter, start_recorder(&log, own, read))
 }
 
 /// Starts Core's recorder through `verbatim_live::Live::start`, after its
-/// log's writer and before any other thread, and hands it out: `Recorder::Off` when the generation
-/// does not record.
-fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static Recorder {
+/// log's writer and before any other thread, into `own`, and hands it
+/// out: `Recorder::Off` when Core neither records nor traces.
+fn start_recorder(
+    log: &CoreLog,
+    own: Recording<InheritedSection>,
+    read: &CoreStart<Vec<u8>>,
+) -> &'static Recorder {
     Live::start(
-        arguments,
+        log,
+        own,
         verbatim_live::core_shell::door::launch::Build {
             commit: env!("VERBATIM_COMMIT"),
             profile: verbatim_live::core_shell::door::launch::Build::profile(),
@@ -483,12 +500,15 @@ fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static 
 /// The sound file the speech side's tap writes when the generation
 /// records at the `video` level, `speech-core-<pid>-<generation>.wav` in
 /// the recording's folder; none at any other level, where no tap runs.
-fn sound_file(generation: NonZeroU32, recording: &CoreRecording) -> Option<PathBuf> {
+fn sound_file(generation: NonZeroU32, recording: &GenerationRecording) -> Option<PathBuf> {
     match recording {
-        CoreRecording::On { folder, recorded } if recorded.taps_sound() => Some(folder.join(
-            format!("speech-core-{}-{generation}.wav", std::process::id()),
-        )),
-        CoreRecording::On { .. } | CoreRecording::Traced { .. } | CoreRecording::Off => None,
+        GenerationRecording::Records { folder, recorded } if recorded.taps_sound() => {
+            Some(folder.join(format!(
+                "speech-core-{}-{generation}.wav",
+                std::process::id()
+            )))
+        }
+        GenerationRecording::Records { .. } | GenerationRecording::DoesNotRecord => None,
     }
 }
 
@@ -496,41 +516,57 @@ fn sound_file(generation: NonZeroU32, recording: &CoreRecording) -> Option<PathB
 mod tests {
     use std::ffi::OsString;
     use std::num::NonZeroU32;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use verbatim_live::core_shell::door::launch::Recording;
+    use verbatim_live::core_shell::door::launch::{GenerationRecording, Recorded, Recording};
     use verbatim_live::{Line as _, Logged as _};
     use verbatim_recording::ids::LogId;
 
-    use super::Arguments;
+    use super::{Arguments, CoreLog};
 
-    /// Core's line that records or traces names its log by Core's
-    /// generation, and one that does neither has none.
+    fn line(text: &str) -> Vec<OsString> {
+        text.split(' ').map(OsString::from).collect()
+    }
+
+    /// Core's line that records names its folder and its generation's
+    /// recording; one that does not record says so whether or not it names
+    /// Core's section; its log is named by its generation.
     #[test]
     fn cores_recording_line_names_its_log_by_its_generation() {
         let pid = NonZeroU32::new(7).unwrap();
-        let line = |text: &str| -> Vec<OsString> { text.split(' ').map(OsString::from).collect() };
-        let core = LogId::Core {
-            pid,
-            generation: NonZeroU32::new(3).unwrap(),
-        };
+        let generation = NonZeroU32::new(3).unwrap();
+        assert_eq!(
+            CoreLog(generation).log_id(pid),
+            LogId::Core { pid, generation }
+        );
         let recording = Arguments::parse(line(
-            "--guardian 1 --generation 3 --dumps d --recording detailed --recording-folder runs",
+            r"--guardian 1 --generation 3 --dumps C:\d --recording detailed --recording-folder runs",
         ))
         .unwrap();
-        let Recording::Recorded { folder, id } = recording.recording(pid) else {
-            panic!("recorded");
-        };
-        assert_eq!((folder, id), (Path::new("runs"), core));
+        assert_eq!(
+            recording.own,
+            Recording::Recorded {
+                folder: PathBuf::from("runs")
+            }
+        );
+        assert_eq!(
+            recording.recording,
+            GenerationRecording::Records {
+                folder: PathBuf::from("runs"),
+                recorded: Recorded::Detailed
+            }
+        );
         let traced =
-            Arguments::parse(line("--guardian 1 --generation 3 --dumps d --trace 9")).unwrap();
-        let Recording::Traced { section: 9, id } = traced.recording(pid) else {
-            panic!("traced into section 9");
+            Arguments::parse(line(r"--guardian 1 --generation 3 --dumps C:\d --trace 9")).unwrap();
+        let Recording::Traced { section } = &traced.own else {
+            panic!("traced");
         };
-        assert_eq!(id, core);
-        let plain = Arguments::parse(line("--guardian 1 --generation 3 --dumps d")).unwrap();
-        assert!(matches!(plain.recording(pid), Recording::Off));
-        assert_eq!(plain.dumps, Path::new("d"));
+        assert_eq!(section.value(), 9);
+        assert_eq!(traced.recording, GenerationRecording::DoesNotRecord);
+        let plain = Arguments::parse(line(r"--guardian 1 --generation 3 --dumps C:\d")).unwrap();
+        assert_eq!(plain.own, Recording::Off);
+        assert_eq!(plain.recording, GenerationRecording::DoesNotRecord);
+        assert_eq!(plain.dumps, Path::new(r"C:\d"));
     }
 
     /// Core takes its generation from its guardian, and refuses to start
@@ -544,13 +580,27 @@ mod tests {
                 .map_err(|refused| refused.to_string())
         };
         assert_eq!(
-            parsed(&["--guardian", "1", "--generation", "3", "--dumps", "d"]),
+            parsed(&["--guardian", "1", "--generation", "3", "--dumps", r"C:\d"]),
             Ok(3)
         );
-        assert_eq!(
-            parsed(&["--guardian", "1", "--generation", "3", "--dumps"]),
-            Err("its guardian gave it no --dumps".to_owned())
-        );
+        for (dumps, refused) in [
+            (&["--dumps"][..], "--dumps has no value"),
+            (&[], "its guardian gave it no --dumps"),
+            (&["--dumps", "d"], "--dumps d is not an absolute folder"),
+            (&["--dumps", ""], "--dumps  is not an absolute folder"),
+            (
+                &["--dumps", "--extensions-off"],
+                "--dumps --extensions-off is not an absolute folder",
+            ),
+            (
+                &["--dumps", r"C:\d", "--dumps", r"C:\e"],
+                "--dumps is given twice",
+            ),
+        ] {
+            let mut line = vec!["--guardian", "1", "--generation", "3"];
+            line.extend_from_slice(dumps);
+            assert_eq!(parsed(&line), Err(refused.to_owned()), "{dumps:?}");
+        }
         for missing in [
             &["--extensions-off"][..],
             &["--generation"],

@@ -344,10 +344,10 @@ mod tests {
     fn a_readers_line_takes_only_the_open_pipes_it_names() {
         use arguments::rewrite::OutpostLine;
         let line = |text: String| {
-            let (pipes, _) =
+            let (inherited, _) =
                 OutpostLine::parse(text.split(' ').map(std::ffi::OsString::from).collect())
                     .expect("a reader's line");
-            pipes
+            inherited.pipes
         };
         let (_core_in, child_in) =
             overlapped::pipe(overlapped::Flow::Outbound, 0, overlapped::End::Overlapped)

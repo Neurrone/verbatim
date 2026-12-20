@@ -18,6 +18,11 @@ sha2 = "0.11"
 verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+[features]
+# `Memory::teeing`, for another crate's test of a ring; no product build
+# enables it.
+test-support = []
+
 [dev-dependencies]
 verbatim-model.workspace = true
 verbatim-test-temp.workspace = true

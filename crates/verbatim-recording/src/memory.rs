@@ -99,11 +99,13 @@ impl Sink for Buffer {
 
 /// A ring's sink with a buffer beside it, which takes each line the ring
 /// wrote, so that it holds the log the recorder believes written.
+#[cfg(any(test, feature = "test-support"))]
 struct Tee {
     buffer: Buffer,
     ring: Box<dyn Sink>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl Sink for Tee {
     fn append(&mut self, line: Offered<'_>) -> Appended {
         let appended = self.ring.append(line);
@@ -131,11 +133,13 @@ impl Sink for Tee {
 }
 
 /// A ring's store with a memory store beside it.
+#[cfg(any(test, feature = "test-support"))]
 struct TeeStore {
     memory: MemoryStore,
     ring: Box<dyn Store>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl Store for TeeStore {
     fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<(), String> {
         self.memory.put(hash, part, bytes)?;
@@ -209,6 +213,7 @@ impl Memory {
     /// # Errors
     ///
     /// The recorder could not start ([`Recorder::start`]).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn teeing(
         id: LogId,
         ring: Box<dyn Sink>,

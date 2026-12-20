@@ -39,7 +39,8 @@ use verbatim_process::arguments::{OutpostOptions, Pipes};
 use verbatim_process::link::{decode, encode};
 use verbatim_process::log::ProcessName;
 use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::recording::args::ChildRecording;
+use verbatim_process::recording::args::Recording;
+use verbatim_process::recording::trace::SectionValue;
 use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
@@ -71,11 +72,11 @@ const GENERATION: ReaderGeneration = ReaderGeneration {
 };
 
 fn start(reader: Reader) -> Started {
-    start_recording(reader, ChildRecording::Off)
+    start_recording(reader, Recording::Off)
 }
 
 /// A reader started as [`start`] does, recording as `recording` says.
-fn start_recording(reader: Reader, recording: ChildRecording) -> Started {
+fn start_recording(reader: Reader, recording: Recording<SectionValue>) -> Started {
     let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let log_name = match reader {
@@ -84,20 +85,17 @@ fn start_recording(reader: Reader, recording: ChildRecording) -> Started {
     };
     let arguments = move |pipe_in, pipe_out| {
         let pipes = Pipes { pipe_in, pipe_out };
-        let recording = recording.clone();
         match reader {
             Reader::Listener => ListenerLine {
                 generation: GENERATION,
                 ignored: Vec::new(),
-                recording,
             }
-            .command_line(pipes),
+            .command_line(pipes, &recording),
             Reader::Outpost => OutpostLine {
                 generation: GENERATION,
                 options: OutpostOptions::default(),
-                recording,
             }
-            .command_line(pipes),
+            .command_line(pipes, &recording),
         }
     };
     let exe = match reader {
@@ -345,7 +343,7 @@ fn an_undecodable_frame_ends_the_listener_as_malformed() {
 #[test]
 fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
     let folder = TempFolder::new("reader-start-order");
-    let recording = ChildRecording::On {
+    let recording = Recording::Recorded {
         folder: folder.path().to_owned(),
     };
     let mut started = start_recording(Reader::Listener, recording);

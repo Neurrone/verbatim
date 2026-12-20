@@ -287,7 +287,7 @@ No fact is held twice, by these greps:
 - `git grep -n "struct Shared\|pub struct Core\b"` in `verbatim-core-rewrite` finds the two roots that section 2 merges.
 - `ThreadStart` is not kept in `Log` (`ThreadEntry` holds the serial, the number and the object count), so keeping it adds no copy.
 
-The ring is made only in `start.rs`'s one function, on `Recording::{Recorded, Traced, Off}` parsed from the command line (`crates/verbatim-process/src/recording/args.rs`, whose `CoreRecording` and `ChildRecording` gain `Traced`). The one deliberate copy is the panic slot.
+The ring is made only in `start.rs`'s one function, on `Recording::{Recorded, Traced, Off}` parsed from the command line (`crates/verbatim-process/src/recording/args.rs`). The section's handle is a `SectionValue` on the parent's side and an `InheritedSection` on the child's, which only the parse of the child's own line makes and which is taken by value, so a second take does not compile. Whether a generation records, `GenerationRecording`, is the guardian's decision and Core's shell's copy for its readers; Core's line says it apart from whether Core's own section was made, so a reader is untraced only when its own section cannot be made. The one deliberate copy is the panic slot.
 
 ### Decisions made outside Core's running job
 

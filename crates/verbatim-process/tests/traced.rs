@@ -7,7 +7,11 @@
 //! the section through its own view: the dump's loaded log equals the
 //! memory's, and wrapped, it holds the memory's start and its newest lines
 //! with the numbers between them counted as overwritten; the panic's slot
-//! holds its input line.
+//! holds its input line. A last test launches the child as Core's shell
+//! launches a reader, through `launch_kept` with its section, and the
+//! child starts its recorder as a traced process does, through
+//! `start::start` with the recording its line names: the parent's copy
+//! holds the child's start lines.
 
 // Tests may panic and expect freely.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
@@ -19,11 +23,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use verbatim_process::guardian::job::start_outside_jobs;
-use verbatim_process::recording::trace;
+use verbatim_process::recording::args::Recording;
+use verbatim_process::recording::start::{Build, Starting, start};
+use verbatim_process::recording::trace::SectionValue;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::files::Disk;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Backtrace, PanicCatch};
+use verbatim_recording::line::{Apartment, Backtrace, Kind, PanicCatch};
 use verbatim_recording::load::{Dumped, Log, Numbered, load_dump, load_log};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Waits, hash_of};
@@ -65,19 +71,46 @@ fn argument(key: &str) -> Option<String> {
     })
 }
 
+/// The section this child's line names after `--`, which the test harness
+/// takes as filters that match nothing, taken as a traced process's parse
+/// takes it; none when the line names none.
+fn inherited() -> Option<verbatim_process::recording::trace::InheritedSection> {
+    let line: Vec<OsString> = std::env::args_os()
+        .skip_while(|argument| argument != "--")
+        .skip(1)
+        .collect();
+    match Recording::take(line).expect("the line's recording").0 {
+        Recording::Traced { section } => Some(section),
+        Recording::Recorded { .. } | Recording::Off => None,
+    }
+}
+
+/// The test harness's arguments that run the child test `name` alone,
+/// then `--` and the traced recording of `section`.
+fn child_line(name: &str, section: &Section) -> OsString {
+    let mut line = OsString::from(format!(
+        "{name} --exact --ignored --nocapture --test-threads=1 --"
+    ));
+    line.push(
+        Recording::Traced {
+            section: SectionValue::of(section),
+        }
+        .arguments(),
+    );
+    line
+}
+
 /// Runs this executable as the child, inheriting `section`, writing
 /// `steps` steps, reading its files from `folder` and writing the memory's
 /// log to `out`; waits for its end.
 fn run_child(section: &Section, steps: u64, folder: &Path, out: &Path) {
-    use std::os::windows::io::AsRawHandle as _;
-    let value = section.handle().as_raw_handle().expose_provenance();
-    let mut line = OsString::from(
-        "traced.exe child_writes_a_traced_log --exact --ignored --nocapture --test-threads=1",
-    );
-    line.push(format!(" section={value} steps={steps} folder="));
+    let mut line = OsString::from("traced.exe ");
+    line.push(format!("steps={steps} folder="));
     line.push(folder.as_os_str());
     line.push(" out=");
     line.push(out.as_os_str());
+    line.push(" ");
+    line.push(child_line("child_writes_a_traced_log", section));
     let exe = std::env::current_exe().expect("this test's executable");
     let (child, _) =
         start_outside_jobs(&exe, &line, &[section.handle()]).expect("the child starts");
@@ -98,13 +131,13 @@ fn run_child(section: &Section, steps: u64, folder: &Path, out: &Path) {
 #[test]
 #[ignore = "run by the tests below as their child"]
 fn child_writes_a_traced_log() {
-    let Some(value) = argument("section") else {
+    let Some(section) = inherited() else {
         return;
     };
     let steps: u64 = argument("steps").unwrap().parse().unwrap();
     let folder = PathBuf::from(argument("folder").unwrap());
     let out = PathBuf::from(argument("out").unwrap());
-    let section = trace::take(value.parse().unwrap()).expect("the inherited section");
+    let section = section.take().expect("the inherited section");
     let (sink, store) = ring(section.map().expect("a view"), SLOT_BYTES).unwrap();
     let memory = Memory::teeing(LOG, Box::new(sink), Box::new(store)).unwrap();
     let recorder = memory.recorder;
@@ -231,4 +264,76 @@ fn a_wrapped_trace_loads_its_window_after_the_overwritten_numbers() {
     assert_eq!(log.header, written.header);
     assert_eq!(log.lines, expected, "the start, then the window's lines");
     assert_the_panics_input_held(&written, &slots);
+}
+
+/// The child launched kept: starts its recorder over the section its line
+/// names, as a traced process does, and ends. Run alone, with no section,
+/// it does nothing.
+#[test]
+#[ignore = "run by the test below as its child"]
+fn child_starts_traced() {
+    let Some(section) = inherited() else {
+        return;
+    };
+    let _recorder = start(
+        Recording::Traced { section },
+        LOG,
+        Build {
+            commit: "traced",
+            profile: Build::profile(),
+        },
+        Starting {
+            role: "traced child",
+            apartment: Apartment::None,
+            start: verbatim_recording::start::Start::Unreplayed,
+        },
+    );
+}
+
+/// A child launched as Core's shell launches a reader, through
+/// `launch_kept` with its section, which `Kept` keeps, writes its start
+/// lines into its ring: the parent's copy holds its `process` line, of
+/// its own id, and its starting thread's.
+#[test]
+fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
+    use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
+    use verbatim_process::overlapped::{End, Flow, pipe};
+    use verbatim_process::{ChildEnds, ChildSpec, launch_kept};
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::WaitForSingleObject;
+
+    let section = Section::new(SECTION_BYTES).unwrap();
+    let arguments = child_line("child_starts_traced", &section);
+    let (_commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).unwrap();
+    let (_messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).unwrap();
+    let exe = std::env::current_exe().expect("this test's executable");
+    let spec = ChildSpec {
+        exe: &exe,
+        arguments: &|_, _| arguments.clone(),
+        log_name: &verbatim_process::log::ProcessName::outpost(NonZeroU64::MIN),
+    };
+    let ends = ChildEnds {
+        commands: theirs_in,
+        messages: theirs_out,
+    };
+    let kept = launch_kept(&spec, ends, Some(section)).expect("the child starts");
+    let process = OwnedHandle::from(kept.process);
+    #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
+    // SAFETY: the child's process handle, open while `process` lives.
+    let waited = unsafe { WaitForSingleObject(HANDLE(process.as_raw_handle()), 120_000) };
+    assert_eq!(waited, WAIT_OBJECT_0, "the child ended");
+    let ring = kept.ring.expect("the section Kept keeps");
+    let copied = copy(ring.map().unwrap().words());
+    let Dumped::FromStart(log) = load_dump(LOG, &copied.bytes()).unwrap() else {
+        panic!("a ring with its start lines alone replays from its start");
+    };
+    let kinds: Vec<&Kind> = log.lines.iter().map(|line| &line.line.kind).collect();
+    let [Kind::Process(process), Kind::Thread(thread)] = kinds.as_slice() else {
+        panic!("the start lines: {kinds:?}");
+    };
+    assert_eq!(process.pid.get(), kept.pid.get(), "the child's own process");
+    assert_eq!(
+        thread.role,
+        verbatim_recording::line::ThreadRole::Named("traced child".to_owned())
+    );
 }

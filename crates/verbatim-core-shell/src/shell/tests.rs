@@ -111,7 +111,7 @@ fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached>
         OutpostOptions::default(),
         Vec::new(),
         std::num::NonZeroU32::MIN,
-        verbatim_live::core_shell::door::launch::CoreRecording::Off,
+        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
     );
     let pipe = super::test_pipe();
     CoreShell::start(
@@ -305,7 +305,7 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         OutpostOptions::default(),
         Vec::new(),
         std::num::NonZeroU32::MIN,
-        verbatim_live::core_shell::door::launch::CoreRecording::Off,
+        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
     );
     let pipe = super::test_pipe();
     let control = (

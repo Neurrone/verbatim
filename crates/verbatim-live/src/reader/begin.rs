@@ -8,9 +8,8 @@ use std::collections::BTreeSet;
 use std::os::windows::io::OwnedHandle;
 
 use verbatim_model::{Origin, Pid};
-use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::OutpostOptions;
-use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
+use verbatim_process::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use verbatim_process::log::ProcessName;
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
@@ -73,7 +72,7 @@ pub(crate) enum StartFault {
 /// as `--classic-uia` says, and its link.
 #[must_use]
 pub fn outpost(commit: &'static str) -> (Runs, Started) {
-    let (given, started) = begin::<(InheritedPipes, OutpostLine)>(
+    let (given, started) = begin::<(Inherited, OutpostLine)>(
         Taker::Outpost,
         "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
@@ -91,7 +90,7 @@ pub fn outpost(commit: &'static str) -> (Runs, Started) {
 /// ignores, whose facts it drops, and its link.
 #[must_use]
 pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
-    let (given, started) = begin::<(InheritedPipes, ListenerLine)>(
+    let (given, started) = begin::<(Inherited, ListenerLine)>(
         Taker::Listener,
         "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
@@ -105,19 +104,19 @@ pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
     (given.ignored.into_iter().collect(), started)
 }
 
-/// A reader's line, which names the pipes it inherited.
+/// A reader's line, which names the pipes and the section it inherited.
 trait Piped {
     /// The rest of the line.
     type Rest: Logged + Named;
 
-    /// The pipes the line names, and the rest of it.
-    fn split(self) -> (InheritedPipes, Self::Rest);
+    /// What the line names to take, and the rest of it.
+    fn split(self) -> (Inherited, Self::Rest);
 }
 
-impl<L: Logged + Named> Piped for (InheritedPipes, L) {
+impl<L: Logged + Named> Piped for (Inherited, L) {
     type Rest = L;
 
-    fn split(self) -> (InheritedPipes, L) {
+    fn split(self) -> (Inherited, L) {
         self
     }
 }
@@ -184,7 +183,7 @@ where
             start_failed();
         }
     };
-    let (pipes, line) = line.split();
+    let (Inherited { pipes, recording }, line) = line.split();
     start_log(&line.log_name());
     let fault = match start_fault::read(taker, &[("crash", StartFault::Crash)]) {
         Ok(fault) => fault.unwrap_or(StartFault::None),
@@ -206,6 +205,7 @@ where
     };
     let recorder = Live::start(
         &line,
+        recording,
         Build {
             commit,
             profile: Build::profile(),

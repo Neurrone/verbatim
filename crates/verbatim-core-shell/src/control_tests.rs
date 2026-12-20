@@ -105,7 +105,7 @@ fn start_with<D: Devices>(
         OutpostOptions::default(),
         Vec::new(),
         std::num::NonZeroU32::MIN,
-        verbatim_live::core_shell::door::launch::CoreRecording::Off,
+        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
     );
     let control = (
         pipe,
