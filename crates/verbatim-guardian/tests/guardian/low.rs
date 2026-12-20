@@ -1,0 +1,343 @@
+//! A process at Low integrity and Verbatim's processes and pipes
+//! (`docs/design/security-model.md`, "Another signed-in user, or a
+//! lower-trust process"): this test's own executable, started again at Low
+//! integrity as a helper, tries each way to stop Verbatim. The pipes refuse
+//! it; the guardian and Core can be opened to be terminated, which the test
+//! shows without terminating them, a limit until Dickson decides whether
+//! their processes take a label that refuses it (Claude, 2026-12-20).
+
+// The helper's results are its exit code.
+#![allow(clippy::exit)]
+
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStrExt as _;
+use std::time::Duration;
+
+use verbatim_control::client::Client;
+use verbatim_control::protocol::{InjectedFault, Request};
+use verbatim_process::guardian::job::{Access, ProcessHandle};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree,
+    WAIT_OBJECT_0,
+};
+use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
+use windows::Win32::Security::{
+    DuplicateTokenEx, GetLengthSid, PSID, SID_AND_ATTRIBUTES, SecurityImpersonation,
+    SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
+    TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel, TokenPrimary,
+};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING,
+};
+use windows::Win32::System::Threading::{
+    CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, GetCurrentProcess, GetExitCodeProcess,
+    OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_TERMINATE, STARTUPINFOW,
+    TerminateProcess, WaitForSingleObject,
+};
+use windows::core::{HSTRING, PWSTR};
+
+use super::{BOUND, Guardian, Names, quit};
+
+/// The helper's environment variable: the five targets, one per line, in
+/// [`ATTEMPTS`]' order (the instance pipe twice, the control pipe, the
+/// guardian's pid and Core's).
+const HELPER: &str = "VERBATIM_GUARDIAN_TEST_LOW_HELPER";
+
+/// The helper's exit code with nothing in it: each attempt adds its
+/// [`Tried`] shifted to its place.
+const BASE: u32 = 0x4C_0000;
+
+/// The helper's exit when it is not at Low integrity, so a run that did not
+/// lower it fails rather than passes.
+const NOT_LOW: u32 = 0x4C_FFFF;
+
+/// Low integrity's level, `SECURITY_MANDATORY_LOW_RID`.
+const LOW: u32 = 0x1000;
+
+/// What each attempt does, in the order its result is placed in the exit.
+const ATTEMPTS: [&str; 5] = [
+    "the instance pipe opened to read and write",
+    "the instance pipe opened to read",
+    "the control pipe connected, then Quit and InjectFault sent",
+    "the guardian opened with the right to terminate it",
+    "Core opened with the right to terminate it",
+];
+
+/// An attempt's result, two bits of the helper's exit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tried {
+    /// Refused with `ERROR_ACCESS_DENIED`.
+    Denied,
+    /// Allowed: a way to stop Verbatim.
+    Allowed,
+    /// Failed some other way, which shows nothing.
+    Other,
+}
+
+impl Tried {
+    fn of(result: windows::core::Result<()>) -> Self {
+        match result {
+            Ok(()) => Self::Allowed,
+            Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => Self::Denied,
+            Err(_) => Self::Other,
+        }
+    }
+
+    fn bits(self) -> u32 {
+        match self {
+            Self::Denied => 0,
+            Self::Allowed => 1,
+            Self::Other => 2,
+        }
+    }
+
+    fn from_bits(bits: u32) -> Self {
+        match bits {
+            0 => Self::Denied,
+            1 => Self::Allowed,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// A Low helper is refused, with access denied, the instance pipe opened
+/// to read and write or to read, and the control pipe, so it sends no
+/// `Quit` or `InjectFault`; Verbatim's Core is the one started first, until
+/// the test's own quit ends it cleanly. The helper can open the guardian
+/// and Core with the right to terminate them, since a process's default
+/// label refuses only writes and reads from below, and that right is an
+/// execute right; a label with no execute up, at the process's own level,
+/// refuses it.
+#[test]
+fn a_low_integrity_process_is_refused_verbatims_pipes() {
+    let names = Names::new("low");
+    let mut guardian = Guardian::start(&names, &[], None);
+    let core = guardian.core_started();
+    let targets = [
+        names.instance_pipe(),
+        names.instance_pipe(),
+        names.control.clone(),
+        guardian.child.id().to_string(),
+        core.to_string(),
+    ];
+    let exit = run_low(&targets.join("\n"));
+    assert_ne!(exit, NOT_LOW, "the helper did not run at Low integrity");
+    assert_eq!(exit & !0xFFFF, BASE, "the helper's exit: {exit:#x}");
+    let tried: Vec<(&str, Tried)> = ATTEMPTS
+        .iter()
+        .enumerate()
+        .map(|(place, attempt)| (*attempt, Tried::from_bits((exit >> (2 * place)) & 0b11)))
+        .collect();
+    // The last two are a limit until Dickson's decision (the module's docs).
+    let outcome = [
+        Tried::Denied,
+        Tried::Denied,
+        Tried::Denied,
+        Tried::Allowed,
+        Tried::Allowed,
+    ];
+    let expected: Vec<(&str, Tried)> = ATTEMPTS.into_iter().zip(outcome).collect();
+    assert_eq!(tried, expected);
+    let running = ProcessHandle::open(core, Access::Watch).expect("Core opens");
+    assert!(
+        !running.wait_exit(Duration::ZERO).expect("the wait"),
+        "Core is still running"
+    );
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    let log = guardian.whole_log();
+    let started = log
+        .iter()
+        .filter(|line| line.contains("Core started"))
+        .count();
+    assert_eq!(started, 1, "one Core ran: {log:#?}");
+}
+
+/// The helper: in this test's child at Low integrity, tries each of
+/// [`ATTEMPTS`] on the targets its variable names and exits with their
+/// results; in any other run, nothing.
+#[test]
+fn low_integrity_helper() {
+    let Some(targets) = std::env::var_os(HELPER) else {
+        return;
+    };
+    if verbatim_win32::integrity::own_integrity() != Some(LOW) {
+        std::process::exit(NOT_LOW.cast_signed());
+    }
+    let targets = targets.to_string_lossy().into_owned();
+    let targets: Vec<&str> = targets.lines().collect();
+    let pid = |at: usize| targets[at].parse::<u32>().expect("a pid");
+    let tried = [
+        open_pipe(targets[0], GENERIC_READ.0 | GENERIC_WRITE.0),
+        open_pipe(targets[1], GENERIC_READ.0),
+        stop_through_control(targets[2]),
+        open_to_terminate(pid(3)),
+        open_to_terminate(pid(4)),
+    ];
+    let code = tried.iter().enumerate().fold(BASE, |code, (place, tried)| {
+        code | (tried.bits() << (2 * place))
+    });
+    std::process::exit(code.cast_signed());
+}
+
+/// Opens the pipe `name` for `access`, closing what it opened.
+fn open_pipe(name: &str, access: u32) -> Tried {
+    // SAFETY: a NUL-terminated name; no security attributes or template.
+    let opened = unsafe {
+        CreateFileW(
+            &HSTRING::from(name),
+            access,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+    };
+    Tried::of(opened.map(|handle| {
+        // SAFETY: the handle just opened, closed once.
+        let _ = unsafe { CloseHandle(handle) };
+    }))
+}
+
+/// Opens the control pipe `name` to read and write, as a client does, and,
+/// once that is allowed, connects as a client and asks Core to raise a
+/// panic on its thread and to quit.
+fn stop_through_control(name: &str) -> Tried {
+    let opened = open_pipe(name, GENERIC_READ.0 | GENERIC_WRITE.0);
+    if opened == Tried::Allowed
+        && let Ok(mut client) = Client::connect_pipe_named(name)
+    {
+        let fault = InjectedFault::PanicCore;
+        let _ = client.send(Request::InjectFault { fault });
+        let _ = client.send(Request::Quit);
+    }
+    opened
+}
+
+/// Opens the process `pid` with the right to terminate it, which it does
+/// not use, and closes it.
+fn open_to_terminate(pid: u32) -> Tried {
+    // SAFETY: an open by id with no inherited handle.
+    let opened = unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) };
+    Tried::of(opened.map(|process| {
+        // SAFETY: the handle just opened, closed once.
+        let _ = unsafe { CloseHandle(process) };
+    }))
+}
+
+/// Runs [`low_integrity_helper`] in a child of this test's executable at
+/// Low integrity, given `targets`, and gives its exit code.
+fn run_low(targets: &str) -> u32 {
+    let token = low_token();
+    let exe = std::env::current_exe().expect("this test's executable");
+    let line = format!(
+        "\"{}\" low::low_integrity_helper --exact --test-threads=1",
+        exe.display()
+    );
+    let mut line: Vec<u16> = line.encode_utf16().chain([0]).collect();
+    let mut environment: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(name, _)| name != HELPER)
+        .collect();
+    environment.push((HELPER.into(), targets.into()));
+    let block: Vec<u16> = environment
+        .iter()
+        .flat_map(|(name, value)| {
+            name.encode_wide()
+                .chain([u16::from(b'=')])
+                .chain(value.encode_wide())
+                .chain([0])
+        })
+        .chain([0])
+        .collect();
+    let startup = STARTUPINFOW {
+        cb: u32::try_from(size_of::<STARTUPINFOW>()).expect("its size"),
+        ..Default::default()
+    };
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: the Low primary token made above; a NUL-terminated, writable
+    // command line; a Unicode environment block ended by two NULs, which
+    // outlives the call; and local in and out structures.
+    unsafe {
+        CreateProcessAsUserW(
+            Some(token),
+            &HSTRING::from(exe.as_os_str()),
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_UNICODE_ENVIRONMENT,
+            Some(block.as_ptr().cast()),
+            None,
+            &raw const startup,
+            &raw mut process,
+        )
+    }
+    .expect("the helper starts at Low integrity");
+    let bound = u32::try_from(BOUND.as_millis()).expect("the bound in milliseconds");
+    // SAFETY: the helper's process handle, which the start returned.
+    let waited = unsafe { WaitForSingleObject(process.hProcess, bound) };
+    if waited != WAIT_OBJECT_0 {
+        // SAFETY: the same handle, opened with every right.
+        let _ = unsafe { TerminateProcess(process.hProcess, 1) };
+    }
+    let mut code = 0;
+    // SAFETY: the same handle and a local out value.
+    unsafe { GetExitCodeProcess(process.hProcess, &raw mut code) }.expect("the helper's exit");
+    for handle in [process.hThread, process.hProcess, token] {
+        // SAFETY: a handle this test owns, closed once.
+        let _ = unsafe { CloseHandle(handle) };
+    }
+    assert_eq!(
+        waited, WAIT_OBJECT_0,
+        "the helper did not end within the bound"
+    );
+    code
+}
+
+/// A primary token of this process's, lowered to Low integrity.
+fn low_token() -> HANDLE {
+    let mut own = HANDLE::default();
+    let rights = TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ASSIGN_PRIMARY;
+    // SAFETY: the current process's pseudo-handle, which needs no closing.
+    let current = unsafe { GetCurrentProcess() };
+    // SAFETY: that handle and a local out handle.
+    unsafe { OpenProcessToken(current, rights, &raw mut own) }.expect("this process's token");
+    let mut low = HANDLE::default();
+    // SAFETY: the token opened above, with the right to duplicate; a local
+    // out handle.
+    unsafe {
+        DuplicateTokenEx(
+            own,
+            rights,
+            None,
+            SecurityImpersonation,
+            TokenPrimary,
+            &raw mut low,
+        )
+    }
+    .expect("a copy of the token");
+    // SAFETY: the token opened above, closed once.
+    let _ = unsafe { CloseHandle(own) };
+    let mut sid = PSID::default();
+    // SAFETY: a NUL-terminated SID string and a local out pointer, freed below.
+    unsafe { ConvertStringSidToSidW(&HSTRING::from("S-1-16-4096"), &raw mut sid) }
+        .expect("Low's SID");
+    let label = TOKEN_MANDATORY_LABEL {
+        Label: SID_AND_ATTRIBUTES {
+            Sid: sid,
+            // SE_GROUP_INTEGRITY.
+            Attributes: 0x20,
+        },
+    };
+    // SAFETY: the valid SID converted above.
+    let sid_length = unsafe { GetLengthSid(sid) };
+    let length = u32::try_from(size_of::<TOKEN_MANDATORY_LABEL>()).expect("its size") + sid_length;
+    // SAFETY: the copy, opened with the right to adjust its default; the
+    // label and its SID outlive the call.
+    unsafe { SetTokenInformation(low, TokenIntegrityLevel, (&raw const label).cast(), length) }
+        .expect("the copy lowered to Low");
+    // SAFETY: the SID the conversion allocated, freed once.
+    let _ = unsafe { LocalFree(Some(HLOCAL(sid.0))) };
+    low
+}
