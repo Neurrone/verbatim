@@ -34,6 +34,7 @@ use windows::core::{BOOL, HSTRING};
 use super::job::ProcessHandle;
 use super::page::{CrashReason, CrashRecord};
 use crate::overlapped::win32_error;
+use verbatim_log::{self as log, Category};
 
 /// What a snapshot captures: Microsoft's set for a minidump, the address
 /// space cloned, threads with their contexts, and handles. The clone
@@ -243,13 +244,19 @@ fn end_clone(clone: HANDLE) {
             DUPLICATE_HANDLE_OPTIONS(0),
         )
     };
-    if duplicated.is_err() {
-        return;
+    let ended = duplicated.and_then(|()| {
+        // SAFETY: a handle just duplicated, owned here alone.
+        let ending = unsafe { OwnedHandle::from_raw_handle(ending.0) };
+        // SAFETY: a handle with the right to end the process.
+        unsafe { TerminateProcess(HANDLE(ending.as_raw_handle()), 0) }
+    });
+    if let Err(error) = ended {
+        log::defect!(
+            Category::Processes,
+            %error,
+            "a snapshot's clone could not be ended; it lives until a job it is in ends"
+        );
     }
-    // SAFETY: a handle just duplicated, owned here alone.
-    let ending = unsafe { OwnedHandle::from_raw_handle(ending.0) };
-    // SAFETY: a handle with the right to end the process.
-    let _ = unsafe { TerminateProcess(HANDLE(ending.as_raw_handle()), 0) };
 }
 
 /// The dump's callback: says the handle given is a snapshot.
