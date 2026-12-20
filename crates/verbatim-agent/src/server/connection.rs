@@ -155,6 +155,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 Request::LaunchProcess { .. }
                 | Request::WriteStdin { .. }
                 | Request::KillProcess { .. }
+                | Request::CrashProcess { .. }
                 | Request::EndLaunched { .. }
                 | Request::EndLaunch { .. }
                 | Request::EndLaunchedProcess { .. }

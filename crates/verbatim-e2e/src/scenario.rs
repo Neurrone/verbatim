@@ -48,6 +48,7 @@ mod keys;
 mod launch_evidence;
 mod names;
 mod programs;
+mod reader_crash;
 mod restart;
 mod runner_load;
 mod settings;
@@ -325,6 +326,9 @@ pub struct ScenarioRun {
     /// Each fault a `fault` step raised, with the restart that answered
     /// it, in order ([`ScenarioRun::inject_fault`]).
     restarts: Vec<restart::Restart>,
+    /// Each crash a `fault` step raised in Verbatim's readers, in order
+    /// ([`ScenarioRun::crash_readers`]).
+    reader_crashes: Vec<reader_crash::ReaderCrashed>,
 }
 
 /// What a scenario runs against.

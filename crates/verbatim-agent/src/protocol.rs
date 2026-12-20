@@ -136,10 +136,11 @@ pub use window::{
 /// an element that ends unmet, and ends [`Request::WaitForEvent`](request::Request::WaitForEvent) on
 /// [`EventOutcome::JobProcessFailed`]; version 48 reads a focused
 /// classic edit's caret for [`Request::CaretOffset`](request::Request::CaretOffset) by the edit's own
-/// messages. A test run
+/// messages; version 49 added [`Request::CrashProcess`](request::Request::CrashProcess), so a scenario
+/// crashes one of Verbatim's readers while it runs. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 48;
+pub const AGENT_PROTOCOL_VERSION: u32 = 49;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).

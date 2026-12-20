@@ -28,7 +28,7 @@ Core decides everything that is spoken. If it panics, crashes or hangs, the user
 - Timeouts (2026-11-05), each longer than everything inside it plus a margin: a UIA request 10 seconds and its connection 2; a request's due bounds only Core's wait and ends no call; a reader's clean shutdown 1 second once the product phase retires outposts (2026-11-06), 21 seconds until then; a connection to the instance pipe 1 second; replacing a running instance the old guardian's longest path plus 5 seconds; startup judged hung at about 14 seconds and exiting at about 15.
 - A launch checks the holder's image before trusting any answer: its own `verbatim.exe` path is a genuine Verbatim at any level and is replaced; any other image is a squatter, ended and its name taken. A launch replaces a Verbatim that is starting, so a Verbatim stuck as it starts can always be restarted by launching it again.
 - Restart Manager's close exits as a quit, with no restart registration, as NVDA does.
-- The guardian's inherited error mode keeps Windows Error Reporting away; a native exception ends Core with its own code and no unsent key sent (Claude, 2026-12-08).
+- Each process's unhandled-exception filter keeps Windows Error Reporting away, ending the process before the system's own handling, and the guardian's inherited error mode keeps its dialog away; a native exception ends Core with its own code and no unsent key sent (Claude, 2026-12-08; the filter's part shown by the guardian's `readers` tests, 2026-12-20).
 - Core's end leaves no key down: after its unsent keys it sends the release of each key a deferred press among them leaves down, since Core's end ends its keyboard hook and nothing would swallow the key's physical release (Claude, 2026-12-20).
 
 ## Limits

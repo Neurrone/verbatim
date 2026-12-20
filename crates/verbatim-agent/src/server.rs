@@ -17,7 +17,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use crate::protocol::{
-    AGENT_PROTOCOL_VERSION, AGENT_SELF, Frame, IGNORE_PIDS_ENV, ReplyPayload, Request,
+    AGENT_PROTOCOL_VERSION, AGENT_SELF, Frame, IGNORE_PIDS_ENV, KillOutcome, ReplyPayload, Request,
 };
 use crate::{desktop, diagnostics, events, files, jobs, process, runner_load, session, wait_chain};
 pub use connection::serve;
@@ -48,13 +48,8 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         },
         request @ Request::LaunchProcess { .. } => launch(id, request),
         request @ Request::LaunchVerbatim { .. } => launch_verbatim(connection, id, request),
-        Request::KillProcess { pid, reach } => match process::kill(pid, reach) {
-            Ok(outcome) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Killed(outcome),
-            },
-            Err(error) => error_frame(id, &error),
-        },
+        Request::KillProcess { pid, reach } => killed(id, process::kill(pid, reach)),
+        Request::CrashProcess { pid } => killed(id, process::crash(pid)),
         request @ (Request::EndLaunched { .. }
         | Request::WriteStdin { .. }
         | Request::EndLaunch { .. }
@@ -441,6 +436,7 @@ fn process_request(id: u64, request: Request) -> Frame {
         other @ (Request::Hello { .. }
         | Request::LaunchProcess { .. }
         | Request::KillProcess { .. }
+        | Request::CrashProcess { .. }
         | Request::SetForeground { .. }
         | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
@@ -491,6 +487,18 @@ fn process_request(id: u64, request: Request) -> Frame {
             to: id,
             message: format!("not a process request: {other:?}"),
         },
+    }
+}
+
+/// The answer to a request that ends a process, `KillProcess` or
+/// `CrashProcess`.
+fn killed(id: u64, outcome: io::Result<KillOutcome>) -> Frame {
+    match outcome {
+        Ok(outcome) => Frame::Reply {
+            to: id,
+            payload: ReplyPayload::Killed(outcome),
+        },
+        Err(error) => error_frame(id, &error),
     }
 }
 

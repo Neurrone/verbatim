@@ -294,6 +294,24 @@ impl AgentClient {
         self.kill(pid, KillReach::ProcessAlone)
     }
 
+    /// Crashes process `pid` by an access violation on a new thread of
+    /// its, without waiting for its end.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn crash_process(&mut self, pid: u32) -> io::Result<KillOutcome> {
+        match self.request(Request::CrashProcess { pid })? {
+            Frame::Reply {
+                payload: ReplyPayload::Killed(outcome),
+                ..
+            } => Ok(outcome),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CrashProcess", &other))
+            }
+        }
+    }
+
     fn kill(&mut self, pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
         match self.request(Request::KillProcess { pid, reach })? {
             Frame::Reply {

@@ -24,6 +24,7 @@
 //! Nothing here ends a process by its image name: a process is ended by
 //! its id, and a launched child's by the handle the agent holds.
 
+mod crashing;
 mod ending;
 mod launching;
 
@@ -51,6 +52,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::protocol::ProcessState;
+pub use crashing::crash;
 pub(crate) use ending::in_launched_job;
 pub use ending::{
     child_processes, end_launch, end_launched, end_launched_process, kill, wait_until_job_empty,

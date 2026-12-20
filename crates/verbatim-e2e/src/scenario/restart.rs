@@ -18,7 +18,7 @@ use verbatim_log::Line;
 
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{InjectedFault, Request};
-use verbatim_scenario::scenario::Fault;
+use verbatim_scenario::scenario::CoreFault;
 
 use super::images::REWRITE_CORE;
 use super::starting::{connect_with, no_verbatim, ready_timeout, require_ready};
@@ -30,7 +30,7 @@ use crate::{ENDPOINT_ENV, endpoint};
 #[derive(Clone, Debug)]
 pub(super) struct Restart {
     /// The fault.
-    fault: Fault,
+    fault: CoreFault,
     /// When the request was sent, on the run's clock, in microseconds.
     requested_us: u64,
     /// The faulted Core's process id.
@@ -65,14 +65,14 @@ const RESTARTS_FILE_NAME: &str = "restarts.txt";
 const CORE_ENDED: &str = "Core exited abnormally";
 
 /// The request for `fault`.
-const fn injected(fault: Fault) -> InjectedFault {
+const fn injected(fault: CoreFault) -> InjectedFault {
     match fault {
-        Fault::PanicCore => InjectedFault::PanicCore,
-        Fault::PanicThread => InjectedFault::PanicThread,
-        Fault::PanicHook => InjectedFault::PanicHook,
-        Fault::Crash => InjectedFault::Crash,
-        Fault::FastFail => InjectedFault::FastFail,
-        Fault::Hang => InjectedFault::Hang,
+        CoreFault::PanicCore => InjectedFault::PanicCore,
+        CoreFault::PanicThread => InjectedFault::PanicThread,
+        CoreFault::PanicHook => InjectedFault::PanicHook,
+        CoreFault::Crash => InjectedFault::Crash,
+        CoreFault::FastFail => InjectedFault::FastFail,
+        CoreFault::Hang => InjectedFault::Hang,
     }
 }
 
@@ -92,7 +92,7 @@ impl ScenarioRun {
     /// request is answered or the connection does not end within its
     /// bound, the faulted Core said more, or no new Core becomes ready
     /// within the ready bound.
-    pub(crate) fn inject_fault(&mut self, fault: Fault) -> io::Result<()> {
+    pub(crate) fn inject_fault(&mut self, fault: CoreFault) -> io::Result<()> {
         let pid = self.pid("raise a fault in (fault)")?;
         let agent_addr =
             endpoint().ok_or_else(|| io::Error::other(format!("{ENDPOINT_ENV} is not set")))?;
@@ -215,7 +215,7 @@ impl ScenarioRun {
     }
 
     /// The running Core's process id.
-    fn core(&mut self, what: &str) -> io::Result<u32> {
+    pub(super) fn core(&mut self, what: &str) -> io::Result<u32> {
         let children = self.verbatim_children()?;
         children
             .iter()
@@ -354,22 +354,24 @@ impl ScenarioRun {
     /// scenario raised caused, which are expected: the guardian's lines its
     /// fault must produce of the faulted Core ([`guardian_lines`]), the
     /// faulted Core's own lines from the request on, and the panic line
-    /// whose message, on the next line, is the fault's own. Any other
-    /// defect, a guardian line of the faulted Core that another path wrote
-    /// among them, still fails the run.
+    /// whose message, on the next line, is the fault's own; and Core's
+    /// line of each reader a crash ended. Any other defect, a guardian
+    /// line of the faulted Core that another path wrote among them, still
+    /// fails the run.
     pub(super) fn without_fault_lines(&self, text: &str) -> String {
-        if self.restarts.is_empty() {
+        if self.restarts.is_empty() && self.reader_crashes.is_empty() {
             return text.to_owned();
         }
         let lines: Vec<&str> = text.lines().collect();
         let mut kept = String::new();
         for (index, line) in lines.iter().enumerate() {
             let next = lines.get(index + 1).copied();
-            if !self
+            let caused = self
                 .restarts
                 .iter()
                 .any(|restart| restart.caused(line, next))
-            {
+                || self.reader_crashes.iter().any(|crash| crash.caused(line));
+            if !caused {
                 kept.push_str(line);
                 kept.push('\n');
             }
@@ -442,19 +444,19 @@ impl Restart {
 /// exit code alone, `STATUS_STACK_BUFFER_OVERRUN`, which no handler sees;
 /// and a hang's judgement and the guardian's own end of it
 /// (`verbatim-guardian`'s `run/generations.rs`).
-const fn guardian_lines(fault: Fault) -> &'static [(&'static str, &'static str)] {
+const fn guardian_lines(fault: CoreFault) -> &'static [(&'static str, &'static str)] {
     const SNAPSHOTTED: &str = "Core crashed; it is snapshotted";
     match fault {
-        Fault::PanicCore | Fault::PanicThread | Fault::PanicHook => &[
+        CoreFault::PanicCore | CoreFault::PanicThread | CoreFault::PanicHook => &[
             (SNAPSHOTTED, "reason: Panicked })"),
             (CORE_ENDED, "exit=Ended(Panicked) then=Restart"),
         ],
-        Fault::Crash => &[
+        CoreFault::Crash => &[
             (SNAPSHOTTED, "reason: Exception {"),
             (CORE_ENDED, "exit=Crashed(3221225477) then=Restart"),
         ],
-        Fault::FastFail => &[(CORE_ENDED, "exit=Crashed(3221226505) then=Restart")],
-        Fault::Hang => &[
+        CoreFault::FastFail => &[(CORE_ENDED, "exit=Crashed(3221226505) then=Restart")],
+        CoreFault::Hang => &[
             ("Core's thread is stuck in a turn; it is ended", ""),
             (
                 CORE_ENDED,
@@ -467,12 +469,12 @@ const fn guardian_lines(fault: Fault) -> &'static [(&'static str, &'static str)]
 /// The message a fault's panic carries, for those that panic
 /// (`verbatim-live`'s `ShellApi::fault` and `verbatim-input-windows`'s hook
 /// procedure).
-const fn panic_message(fault: Fault) -> Option<&'static str> {
+const fn panic_message(fault: CoreFault) -> Option<&'static str> {
     match fault {
-        Fault::PanicCore => Some("the injected fault PanicCore"),
-        Fault::PanicThread => Some("the injected fault PanicThread"),
-        Fault::PanicHook => Some("the keyboard hook's fault: a panic on purpose"),
-        Fault::Crash | Fault::FastFail | Fault::Hang => None,
+        CoreFault::PanicCore => Some("the injected fault PanicCore"),
+        CoreFault::PanicThread => Some("the injected fault PanicThread"),
+        CoreFault::PanicHook => Some("the keyboard hook's fault: a panic on purpose"),
+        CoreFault::Crash | CoreFault::FastFail | CoreFault::Hang => None,
     }
 }
 
@@ -620,7 +622,7 @@ mod tests {
     }
 
     /// A restart after `fault` of Core pid 9, requested at 10:00.
-    fn restart(fault: Fault) -> Restart {
+    fn restart(fault: CoreFault) -> Restart {
         Restart {
             fault,
             requested_us: crate::artifacts::parse_utc_us("2026-12-20T10:00:00.000000Z")
@@ -637,7 +639,7 @@ mod tests {
     /// another path's, another panic and the rest are kept.
     #[test]
     fn only_the_lines_the_fault_caused_are_taken_out() {
-        let restart = restart(Fault::PanicCore);
+        let restart = restart(CoreFault::PanicCore);
         let caused = [
             "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core crashed; it is snapshotted pid=9 record=Ok(CrashRecord { thread: ThreadId(14960), reason: Panicked })",
             "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=9 exit=Ended(Panicked) then=Restart",
@@ -690,13 +692,13 @@ mod tests {
             "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core's thread is stuck in a turn; it is ended pid=9".to_owned(),
             ended("reason=\"hang\" exit=EndedByGuardian"),
         ];
-        let logs: [(Fault, &[String]); 6] = [
-            (Fault::PanicCore, &panicked),
-            (Fault::PanicThread, &panicked),
-            (Fault::PanicHook, &panicked),
-            (Fault::Crash, &crashed),
-            (Fault::FastFail, &fast_failed),
-            (Fault::Hang, &hung),
+        let logs: [(CoreFault, &[String]); 6] = [
+            (CoreFault::PanicCore, &panicked),
+            (CoreFault::PanicThread, &panicked),
+            (CoreFault::PanicHook, &panicked),
+            (CoreFault::Crash, &crashed),
+            (CoreFault::FastFail, &fast_failed),
+            (CoreFault::Hang, &hung),
         ];
         for (fault, lines) in logs {
             let restart = restart(fault);
@@ -718,7 +720,7 @@ mod tests {
             }
         }
         assert_eq!(
-            restart(Fault::Hang).missing_lines(&hung[0]),
+            restart(CoreFault::Hang).missing_lines(&hung[0]),
             [
                 "after fault hang, the guardian wrote no \"Core exited abnormally\" holding \"reason=\\\"hang\\\" exit=EndedByGuardian then=Restart\" for Core pid 9: the fault took another path"
             ]
@@ -744,7 +746,7 @@ mod tests {
                 focus_queued: Some(ended + 300_000),
                 focus_audio: Some(ended + 812_345),
             },
-            ..restart(Fault::PanicCore)
+            ..restart(CoreFault::PanicCore)
         };
         assert_eq!(
             restart.report(Some(ended)),

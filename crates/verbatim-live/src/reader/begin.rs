@@ -1,5 +1,5 @@
 //! A reader's start, first thing in its binary's `main`, before any thread
-//! but its log's writer: the panic hook, the log, the run's clock, the command line read
+//! but its log's writer: the panic hook, the native-exception filter, the log, the run's clock, the command line read
 //! once, a debug build's start fault read, the pipes it inherited taken, and the recorder started with the
 //! reader's `Start` in its `process` line. A start that fails is logged and
 //! ends the process as `StartFailed`.
@@ -171,6 +171,12 @@ where
     // The process's one panic hook: a panic outside a catch ends the
     // reader at once with `ReaderEnd::Panicked`.
     verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
+    // The process's unhandled-exception filter: a native crash on any
+    // thread ends the reader with the exception's code, which Core parses
+    // as `ChildEnd::Crashed`, before Windows Error Reporting would report
+    // it. A reader has no crash link to the guardian, so the filter ends
+    // the process at once.
+    verbatim_process::guardian::page::crash::install_exception_filter();
     let line = match Live::arguments::<L>() {
         Ok(line) => line,
         Err(refused) => {

@@ -124,6 +124,16 @@ pub enum Request {
         /// Whether its launch's job ends with it.
         reach: KillReach,
     },
+    /// Crashes a process by pid, as a stray write on one of its threads
+    /// would: an access violation raised on a new thread of its, which its
+    /// unhandled-exception filter takes. Answered at once by
+    /// [`ReplyPayload::Killed`](super::reply::ReplyPayload::Killed), without
+    /// waiting for its end: `Terminated` once the exception's thread has
+    /// started, `AlreadyExited` for a process gone.
+    CrashProcess {
+        /// The OS process id.
+        pid: u32,
+    },
     /// Terminates every process this agent launched that is still running,
     /// with everything each one started (its job object), and reports how
     /// many were running: the pre-launch sweep a test runs, so a process an

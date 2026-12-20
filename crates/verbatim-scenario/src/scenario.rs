@@ -229,17 +229,81 @@ pub enum Action {
     StartReader,
     /// `quit-reader`: quits the reader through its control plane.
     QuitReader,
-    /// `fault`: raises a fault in Verbatim's Core through its control
-    /// plane, which ends Core, and waits for the Core its guardian starts
-    /// in its place.
+    /// `fault`: raises a fault in one of Verbatim's processes, which ends
+    /// it, and waits for what replaces it.
     Fault(Fault),
 }
 
-/// A fault a `fault` step raises in Verbatim's Core, written as the step
-/// names it. Each ends Core; the step's speech is what the Core started in
-/// its place says.
+/// A fault a `fault` step raises, written as the step names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
+    /// A fault in Verbatim's Core, raised through its control plane.
+    Core(CoreFault),
+    /// A crash of Verbatim's readers of one kind, raised from outside.
+    Reader(ReaderCrash),
+}
+
+impl Fault {
+    /// Every fault.
+    pub const ALL: [Self; 8] = [
+        Self::Core(CoreFault::PanicCore),
+        Self::Core(CoreFault::PanicThread),
+        Self::Core(CoreFault::PanicHook),
+        Self::Core(CoreFault::Crash),
+        Self::Core(CoreFault::FastFail),
+        Self::Core(CoreFault::Hang),
+        Self::Reader(ReaderCrash::Listener),
+        Self::Reader(ReaderCrash::Outposts),
+    ];
+
+    /// Its word in a scenario file.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Core(fault) => fault.word(),
+            Self::Reader(crash) => crash.word(),
+        }
+    }
+
+    fn parse(written: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|fault| fault.word() == written)
+            .ok_or_else(|| format!("{written:?} is no fault"))
+    }
+}
+
+/// A crash of Verbatim's readers of one kind: an access violation raised
+/// on a new thread of each, so its own unhandled-exception filter ends it
+/// with the exception's code, as any native crash would. Core replaces
+/// each; the step's speech is what the replacement makes Verbatim say,
+/// which for a reader is nothing until the next event (ADR 0001, the
+/// silent re-take; `docs/design/containment.md`, section 1.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReaderCrash {
+    /// `crash-listener`: the focus listener.
+    Listener,
+    /// `crash-outposts`: every outpost, the one of the program in front
+    /// among them.
+    Outposts,
+}
+
+impl ReaderCrash {
+    /// Its word in a scenario file.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Listener => "crash-listener",
+            Self::Outposts => "crash-outposts",
+        }
+    }
+}
+
+/// A fault a `fault` step raises in Verbatim's Core through its control
+/// plane. Each ends Core; the step's speech is what the Core its guardian
+/// starts in its place says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreFault {
     /// `panic-core`: a panic on Core's thread.
     PanicCore,
     /// `panic-thread`: a panic on another thread of Core's.
@@ -254,16 +318,7 @@ pub enum Fault {
     Hang,
 }
 
-impl Fault {
-    const ALL: [Self; 6] = [
-        Self::PanicCore,
-        Self::PanicThread,
-        Self::PanicHook,
-        Self::Crash,
-        Self::FastFail,
-        Self::Hang,
-    ];
-
+impl CoreFault {
     /// Its word in a scenario file.
     #[must_use]
     pub const fn word(self) -> &'static str {
@@ -275,13 +330,6 @@ impl Fault {
             Self::FastFail => "fast-fail",
             Self::Hang => "hang",
         }
-    }
-
-    fn parse(written: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|fault| fault.word() == written)
-            .ok_or_else(|| format!("{written:?} is no fault"))
     }
 }
 
@@ -616,10 +664,11 @@ impl Scenario {
     }
 
     /// Refuses a `fault` out of its place: a step's only action, ending
-    /// `until handled`, which for a fault is the new Core's readiness and
-    /// its idle report, since the fault sends no input and changes nothing
-    /// the agent reads; in a scenario that says `reference none`, since
-    /// NVDA has no counterpart of Core's restart; and before the reader's
+    /// `until handled`, which for a fault is its replacement's readiness
+    /// and Core's idle report, since the fault sends no input and changes
+    /// nothing the agent reads; in a scenario that says `reference none`,
+    /// since NVDA has no counterpart of Verbatim's own processes; and
+    /// before the reader's
     /// start or after its quit nowhere, so in a scenario that starts the
     /// reader before the body and opens a fixture, whose window the focus
     /// spoken again is in. Such a scenario neither starts nor quits the
@@ -645,7 +694,7 @@ impl Scenario {
             }
             if self.reference == Reference::Nvda {
                 return Err(format!(
-                    "{}: NVDA has no counterpart of Core's restart, so a fault's scenario says reference none",
+                    "{}: NVDA has no counterpart of Verbatim's own processes, so a fault's scenario says reference none",
                     step.heading()
                 ));
             }

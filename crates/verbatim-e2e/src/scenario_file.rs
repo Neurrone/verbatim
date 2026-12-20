@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{Action, Check, Evidence, Fixture, Keys, Start, Step, Text};
+use verbatim_scenario::scenario::{
+    Action, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
+};
 use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
 
 use crate::artifacts;
@@ -278,7 +280,10 @@ impl Windows {
             // parser holds a fault's scenario to opening.
             Action::Fault(fault) => {
                 self.in_front(scenario)?;
-                scenario.inject_fault(*fault)
+                match fault {
+                    Fault::Core(fault) => scenario.inject_fault(*fault),
+                    Fault::Reader(crash) => scenario.crash_readers(*crash),
+                }
             }
             Action::Press(keys) => {
                 self.may_send(keys.iter().all(Keys::is_gesture), scenario)?;
@@ -466,11 +471,14 @@ impl Live {
                 .and_then(|()| {
                     // A Core started after a fault starts as any does,
                     // with the start sound and the recording's announcement.
-                    let starts = matches!(step.action, Action::StartReader | Action::Fault(_));
+                    let starts = matches!(
+                        step.action,
+                        Action::StartReader | Action::Fault(Fault::Core(_))
+                    );
                     self.hear((&heading, starts), heard, end, scenario)
                 })
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
-            if matches!(step.action, Action::Fault(_)) {
+            if matches!(step.action, Action::Fault(Fault::Core(_))) {
                 scenario.restart_spoken(&heard);
             }
         }

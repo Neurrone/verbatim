@@ -470,6 +470,7 @@ impl ScenarioRun {
             runner_load: None,
             replaced: Vec::new(),
             restarts: Vec::new(),
+            reader_crashes: Vec::new(),
         })
     }
 }

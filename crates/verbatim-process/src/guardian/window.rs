@@ -285,8 +285,10 @@ pub fn set_screen_reader_flag(on: bool) -> io::Result<()> {
     .map_err(win32_error)
 }
 
-/// Keeps Windows Error Reporting from this process and every process it
-/// starts: `SEM_NOGPFAULTERRORBOX` is inherited (`SetErrorMode`).
+/// Keeps Windows Error Reporting's dialog from this process and every
+/// process it starts: `SEM_NOGPFAULTERRORBOX` is inherited
+/// (`SetErrorMode`). Its report and Application Error entry are kept away
+/// only by each process's own filter ([`super::page::crash::install_exception_filter`]).
 pub fn keep_error_reporting_away() {
     // SAFETY: reads, then sets, this process's error mode.
     let mode = unsafe { GetErrorMode() };

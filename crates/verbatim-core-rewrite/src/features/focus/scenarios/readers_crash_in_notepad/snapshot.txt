@@ -1,0 +1,22 @@
+# Verbatim's expected speech for readers_crash_in_notepad.
+
+# Each crashed reader's end is a defect line in Core's log, for which Core
+# plays the error sound, as NVDA's log handler plays one for each error.
+step 1: fault crash-listener
+sound error
+
+step 2: front notepad
+say verbatim-e2e-readers_crash_in_notepad-{run}.txt - Notepad
+say Text editor document alpha beta
+
+# Every outpost crashes: Core's own program's, File Explorer's, Notepad's
+# and the two unassigned spares.
+step 3: fault crash-outposts
+sound error
+sound error
+sound error
+sound error
+sound error
+
+step 4: press rightarrow
+say l

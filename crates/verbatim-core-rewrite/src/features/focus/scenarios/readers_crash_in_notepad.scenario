@@ -1,0 +1,22 @@
+# The focus listener, then every outpost, crashed while the run goes on,
+# each by an access violation that its own exception filter ends it at.
+# Core starts each again and says nothing, as the focus has not changed
+# (docs/design/containment.md, section 1.6; ADR 0001, the silent re-take).
+# Notepad brought forward, which only the new listener hears, and then a
+# caret key, which Notepad's new outpost reads, are spoken as without the
+# crashes. NVDA has no processes of this kind, so the speech is Verbatim's
+# own.
+reference none Verbatim's own replacement of a crashed reader, which NVDA has no counterpart of (docs/design/containment.md, section 1.6)
+local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
+fixture notepad text="alpha beta"
+fixture explorer-folder files=items
+
+body
+fault crash-listener
+  until handled
+front notepad
+  until focus Text editor
+fault crash-outposts
+  until handled
+press rightarrow
+  until caret 1

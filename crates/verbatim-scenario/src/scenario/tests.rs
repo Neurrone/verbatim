@@ -293,7 +293,10 @@ fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
     const HEAD: &str = "reference none a restart\nfixture notepad text=a.txt\nbody\n";
     let scenario =
         Scenario::parse("x", &format!("{HEAD}fault panic-hook\n  until handled")).expect("parses");
-    assert_eq!(scenario.steps[0].action, Action::Fault(Fault::PanicHook));
+    assert_eq!(
+        scenario.steps[0].action,
+        Action::Fault(Fault::Core(CoreFault::PanicHook))
+    );
     assert_eq!(scenario.headings(), ["step 1: fault panic-hook"]);
     for fault in Fault::ALL {
         let written = format!("fault {}", fault.word());
@@ -321,7 +324,7 @@ fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
         ),
         (
             "fixture notepad text=a.txt\nbody\nfault hang\n  until handled".to_owned(),
-            "step 1: fault hang: NVDA has no counterpart of Core's restart, so a fault's scenario says reference none",
+            "step 1: fault hang: NVDA has no counterpart of Verbatim's own processes, so a fault's scenario says reference none",
         ),
         (
             "reference none a restart\nbody\nfault hang\n  until handled".to_owned(),
