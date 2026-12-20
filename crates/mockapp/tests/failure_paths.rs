@@ -121,7 +121,7 @@ fn a_group_a_move_failed_to_remove_is_removed_at_close() {
         (1, 1),
         "the old element keeps its group after the move"
     );
-    registration.close();
+    common::close(registration);
     // The close removed both groups.
     for app in &mut apps {
         app.await_advised(UIA_AutomationPropertyChangedEventId.0, 0);
@@ -144,7 +144,7 @@ fn a_group_whose_removals_all_failed_is_removed_when_the_registering_thread_ends
 
     registration.retarget(common::window_subtree(new.0 as isize));
     registration.settle();
-    registration.close();
+    common::close(registration);
     // The new element's removal has reached its provider, and the old
     // element's group, whose removal failed, outlives the close.
     apps[1].await_advised(UIA_AutomationPropertyChangedEventId.0, 0);

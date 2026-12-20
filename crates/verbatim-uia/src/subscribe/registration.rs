@@ -19,7 +19,7 @@ use super::thread::{
 
 /// A live subscription: one or more [`Part`]s registered together as one
 /// event handler group, by the process's registering thread. Dropping it
-/// unregisters it.
+/// unregisters it without waiting; [`Registration::close`] waits.
 pub struct Registration {
     /// Which of the registering thread's registrations this is.
     id: u64,
@@ -194,8 +194,25 @@ impl Registration {
     /// tried once; one that fails leaves its group or handler live on the
     /// registering thread's client until the thread ends (module doc).
     /// Moving or settling a closed registration does nothing; closing it
-    /// again returns at once. Dropping a registration closes it.
-    pub fn close(&self) {
+    /// again returns at once. Since the close waits for callbacks, which
+    /// wait on their applications, it asks for the thread's [`MayBlock`].
+    /// Dropping a registration closes it without waiting, as on the
+    /// registering thread, so that a drop never blocks (Claude,
+    /// 2026-12-20).
+    ///
+    /// ```compile_fail
+    /// fn close_on_any_thread(registration: &verbatim_uia::Registration) {
+    ///     // A close waits for callbacks, so it needs the thread's token.
+    ///     registration.close();
+    /// }
+    /// ```
+    pub fn close(&self, _may_block: &MayBlock) {
+        self.close_with(true);
+    }
+
+    /// Ends the subscription as [`close`](Self::close) does, waiting only
+    /// if `waits` and this is not the registering thread.
+    fn close_with(&self, waits: bool) {
         let Some(commands) = self.lock().take() else {
             return;
         };
@@ -205,7 +222,7 @@ impl Registration {
             done: done_tx,
         });
         drop(commands);
-        if sent.is_ok() && !REGISTERING.with(std::cell::Cell::get) {
+        if waits && sent.is_ok() && !REGISTERING.with(std::cell::Cell::get) {
             // A disconnection means the thread ended, removing everything.
             let _ = done_rx.recv();
         }
@@ -288,7 +305,13 @@ impl Registration {
     /// ends a registration, and returns once that is done (on the
     /// registering thread itself, without waiting, as `close` does). A key
     /// not open, or the registering thread not running, is nothing to do.
-    pub fn close_key(key: u64) {
+    /// It waits for callbacks, so it asks for the thread's [`MayBlock`].
+    ///
+    /// ```compile_fail
+    /// // A keyed close waits for callbacks, so it needs the thread's token.
+    /// verbatim_uia::Registration::close_key(1);
+    /// ```
+    pub fn close_key(key: u64, _may_block: &MayBlock) {
         Self::close_keyed(Some(key), true);
     }
 
@@ -301,8 +324,14 @@ impl Registration {
 
     /// Ends every registration opened by key ([`open`](Self::open)), as a
     /// reader's clean end does once its workers have ended, and returns once
-    /// each removal is made: every callback in progress has returned.
-    pub fn close_every_key() {
+    /// each removal is made: every callback in progress has returned, so
+    /// it asks for the thread's [`MayBlock`].
+    ///
+    /// ```compile_fail
+    /// // Closing every key waits for callbacks, so it needs the token.
+    /// verbatim_uia::Registration::close_every_key();
+    /// ```
+    pub fn close_every_key(_may_block: &MayBlock) {
         Self::close_keyed(None, true);
     }
 
@@ -367,7 +396,8 @@ pub struct Keyed {
 }
 
 impl Drop for Registration {
+    /// Closes it without waiting ([`Registration::close`]).
     fn drop(&mut self) {
-        self.close();
+        self.close_with(false);
     }
 }

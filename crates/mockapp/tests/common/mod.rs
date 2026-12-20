@@ -25,6 +25,18 @@ use windows::Win32::Foundation::{HWND, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{DETACHED_PROCESS, WaitForSingleObject};
 use windows::core::PCWSTR;
 
+/// Closes `registration` on a thread that may block, since a close waits
+/// for its callbacks (`verbatim_uia::Registration::close`), and returns
+/// once it is closed.
+pub fn close(registration: verbatim_uia::Registration) {
+    verbatim_win32::threads::MayBlock::spawn("mockapp-test-close", move |may_block| {
+        registration.close(may_block);
+    })
+    .expect("a closing thread")
+    .join()
+    .expect("the close");
+}
+
 /// Joins this thread to a COM apartment, required before any MSAA call that
 /// retrieves a cross-process `IAccessible` (`AccessibleObjectFromWindow`,
 /// `AccessibleObjectFromEvent`): the marshaling those calls do to unpack the

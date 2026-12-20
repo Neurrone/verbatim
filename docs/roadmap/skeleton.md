@@ -159,7 +159,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work (`verbatim-input`'s ch
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
  - [ ] The panicking input written as a one-line dump.
- - [ ] `MayBlock` passed through the blocking calls that need it.
+ - [x] `MayBlock` passed through the blocking calls that need it: a UI Automation registration's waiting closes (2026-12-20).
  - [x] The hook thread's panic through the restart path.
 - [ ] Containment's and the guardian's tests: a panic or throw at each kind of edge; a native crash in each child leaving its trace window and no Windows Error Reporting entry; each injected Core fault speaking the focus again; the breaker on the third crash in 120 seconds; a Low-integrity process unable to stop Verbatim; wake-ups and processor time before and after. Built: five of the six injected Core faults speaking the focus again, in the fault scenarios of `crates/verbatim-core-rewrite/src/features/focus/scenarios` (2026-12-20); the fast fail has no scenario, only the guardian's `a_fast_fail_is_restarted` (Claude, 2026-12-20).
 - [x] One 1-second Core activity limit, judged from the busy stamp by the guardian, on in normal use, and by the hook's bypass; a legitimate overrun reported.

@@ -1098,6 +1098,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-uia",
+ "verbatim-win32",
  "verbatim-windows-calls",
  "windows",
  "windows-core",

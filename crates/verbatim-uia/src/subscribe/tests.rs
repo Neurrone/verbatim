@@ -172,14 +172,17 @@ fn a_move_is_skipped_only_for_a_later_move_of_its_own_registration() {
 fn a_key_opens_again_while_open_and_once_closed() {
     use super::Registration;
     const KEY: u64 = 0x6b65_7965_6400_0001;
-    let open = || Registration::open(KEY, Vec::new(), Scope::Nothing, Group::Base);
-    open().expect("opened");
-    open().expect("a second under the same key");
-    Registration::close_key(KEY);
-    open().expect("opened again once closed");
-    Registration::close_every_key();
-    open().expect("opened again once every key was closed");
-    Registration::close_key(KEY);
+    let closing = MayBlock::spawn("closing", |may_block| {
+        let open = || Registration::open(KEY, Vec::new(), Scope::Nothing, Group::Base);
+        open().expect("opened");
+        open().expect("a second under the same key");
+        Registration::close_key(KEY, may_block);
+        open().expect("opened again once closed");
+        Registration::close_every_key(may_block);
+        open().expect("opened again once every key was closed");
+        Registration::close_key(KEY, may_block);
+    });
+    closing.expect("a thread").join().expect("the closes");
 }
 
 /// What a thread's drop of it says: the thread's name.

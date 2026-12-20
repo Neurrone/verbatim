@@ -16,13 +16,15 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 ///
 /// A thread that must stay responsive, such as a reader's main or hook
 /// thread, or a callback thread of UI Automation's, is never given one.
-/// Two kinds of work that may block ask for one, so they do not compile
+/// Three kinds of work that may block ask for one, so they do not compile
 /// there: opening a reader's element on its way to a worker
 /// (`verbatim_reader_rules_rewrite::platform::UnopenedElement::open`),
-/// whose last release can call into its application, and
-/// `verbatim_process::Contained::kill`, which waits for a process to end.
-/// Two others do not ask for one: a UI Automation registration's close,
-/// which waits for its callbacks, and the drop of an application's COM
+/// whose last release can call into its application,
+/// `verbatim_process::Contained::kill`, which waits for a process to end,
+/// and the waiting closes of a UI Automation registration
+/// (`verbatim_uia::Registration::close`, `close_key`, `close_every_key`),
+/// which wait for its callbacks; a registration's drop closes it without
+/// waiting. One does not ask for one: the drop of an application's COM
 /// object held some other way, which only a debug build catches, by ending
 /// the process on a thread marked as one that must stay responsive
 /// (`crate::calls::forbid_com`).

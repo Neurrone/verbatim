@@ -157,7 +157,7 @@ fn a_held_subscription_move_returns_at_the_connection_timeout() {
     drop(timeouts);
     assert_eq!(advised(), 1, "the next move registered on the other window");
     held_app.release();
-    registration.close();
+    common::close(registration);
     held_app.quit();
     next_app.quit();
 }
@@ -223,8 +223,8 @@ fn a_second_registrations_commands_wait_behind_the_firsts_held_move() {
         "the second registration's move registered on the other window"
     );
     held_app.release();
-    first.close();
-    second.close();
+    common::close(first);
+    common::close(second);
     held_app.quit();
     next_app.quit();
 }

@@ -231,6 +231,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | A worker's arena and lent elements | the worker, a `MayBlock` thread | its calls | the worker, after a panic as at its end |
 | An `UnopenedElement` unwound on a main thread | none | none | the registration thread, a `MayBlock` thread, through `Platform::stray` |
 | A UI Automation callback's `CallbackCalls` | its callback thread | never | its callback thread |
+| A `verbatim_uia::Registration`'s waiting close (`close`, `close_key`, `close_every_key`) | a `MayBlock` thread, whose token each asks for, so the compiler refuses it elsewhere; as built (Claude, 2026-12-20) | its running callbacks | the registering thread; a registration's drop queues its close without waiting |
 
 ### 7.4 Failures from Windows
 
