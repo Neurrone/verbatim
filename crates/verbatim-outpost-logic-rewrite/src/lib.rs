@@ -40,7 +40,7 @@ use verbatim_protocol::peer::{
     RequestNumber, Spent, ToAssignedOutpost, ToUnassignedOutpost, UiaNode, Worked,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
-use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
+use verbatim_reader_rules_rewrite::crew::{Retired, Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{About, Heard, Object, Said};
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::CallError;
@@ -59,6 +59,9 @@ pub enum Input<E: Debug> {
     /// What a worker's job gave, and the job's figures, which its thread
     /// took around it (ADR 0011, "Logging and latency").
     Completed(WorkerId, Outcome<E, FromOutpost>, Worked),
+    /// A worker's job panicked: the worker is retired
+    /// (`Reader::retire`).
+    Panicked(WorkerId),
     /// Whether a follow's registration was made.
     Registered(FollowRegistered),
     /// An event of a follow, with the facts of its window.
@@ -171,6 +174,13 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             Input::Completed(worker, outcome, figures) => {
                 if let Some((_, outcome)) = self.reader.crew.completed(worker, outcome) {
                     self.completed(outcome, figures);
+                }
+            }
+            // A follow whose opening panicked ends with its answer, `Ended`,
+            // and owes no `Unregister`, as nothing was registered.
+            Input::Panicked(worker) => {
+                if let Some(number) = self.reader.retire(worker, Retired::Panicked) {
+                    self.unfollow(number);
                 }
             }
             Input::Registered(registered) => self.registered(registered),

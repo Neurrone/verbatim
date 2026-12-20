@@ -14,7 +14,7 @@ Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker
 
 ## The problem
 
-- A panic in a reader's worker, or on its main thread, ends the reader at once in its panic hook, `ReaderEnd::Panicked`, while its other workers may be inside an application's call (`crates/verbatim-live/src/reader/shell.rs`, `install_panic_hook`); Core's own hook does the same for Core (`crates/verbatim-core-shell/src/main.rs`).
+- A panic in a reader's worker, or on its main thread, ended the reader at once in a panic hook keyed on thread names, `ReaderEnd::Panicked`, while its other workers might be inside an application's call; Core's own hook did the same for Core.
 - The listener's WinEvent procedure (legacy:crates/verbatim-ia2/src/hook.rs, `win_event_proc`) and the keyboard hook procedure (`crates/verbatim-input-windows/src/hook.rs`, `keyboard_hook`) catch nothing; only UI Automation's handlers do (`crates/verbatim-uia/src/com.rs`, `guarded`).
 - Windows removes a low-level keyboard hook that times out and tells nobody, and nothing counts how often it happens.
 - A UI Automation callback makes no call into an application only by convention: its platform can make live reads and walks, and one run-time filter keeps a calling property out of an event's cached set (`crates/verbatim-reader-rules-rewrite/src/event.rs`, `uia_cached`).
@@ -35,7 +35,7 @@ Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker
 
 - **One catch, one hook.** `verbatim_process::panics::catching(edge, body)` runs `body` under `catch_unwind` and returns `Result<T, Panicked>`, where `Panicked` carries the payload and the edge's name. While `body` runs, a thread-local mark says the thread is catching; `catching` sets it and restores its previous value when `catch_unwind` returns, on both paths. `panics::install(policy)`, the first call of each `main`, sets the one panic hook, which captures its process's `Policy` and on a panic:
   - logs the payload, the location and the thread's name in the panic line, which fails a scenario as a defect does, taking no lock but standard error's, then writes the recording's `panic` line, skipped rather than waited for when another thread holds the recorder's lock;
-  - in a debug build, aborts the process at once when the payload is a failed lock check, `LockHeldAcrossCall`, on every thread, catching or not, as `verbatim_uia::com::guarded` does today through `abort_if_lock_check`, since "a program answered as panicked could still pass a scenario" (`crates/verbatim-win32/src/held_locks.rs`);
+  - in a debug build, aborts the process at once when the payload is a failed lock check, `LockHeldAcrossCall`, on every thread, catching or not, which `verbatim_uia::com::guarded`'s own catch did before it called `catching`, since "a program answered as panicked could still pass a scenario" (`crates/verbatim-win32/src/held_locks.rs`);
   - on a catching thread, returns, so the panic unwinds to its `catching`; in Core it first runs the guardian's crash handshake, on every thread but the keyboard hook thread ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)). After that catch, a Core thread other than Core's own calls `core_exit::release`, which posts `ReleaseHeldKeys` and parks with no second handshake, so the crash record is claimed once;
   - on any other thread, carries out its process's policy at once, never returning, so nothing unwinds: `Policy::Core` runs the crash handshake, then Core's release, `core_exit::release_panicked`, which calls `core_exit::release` ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)), and `Policy::Ends` ends the process with `end_without_detach(ReaderEnd::Panicked.code())`.
 
@@ -65,6 +65,15 @@ Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker
 - **The WinEvent thread's loop outside its procedure** (`verbatim-event`) and **thread-pool exit-wait callbacks**, which only post an exit to the main thread (`verbatim-core-shell`'s shell): not catching, so a panic ends the process at once with `Panicked` in the hook. Reason: the event source and an exit's one report cannot be trusted after an unwind, and the process's end tells Core.
 
 A reader's exit code is its one end report, a `ReaderEnd` (`ChildEnd::parse`).
+
+As built (Claude, 2026-12-20), in `crates/verbatim-live/src/reader` and `crates/verbatim-reader-rules-rewrite/src/{crew,reader,shell}.rs`:
+
+- One `catching` runs around the main thread's whole serving (`neutral::serve`), not one per turn: either way the mark is set for every turn and the root is not stepped after a panic. What is left unstepped is held by the caller outside the catch (`serve` takes the caller's `Left`), so an unwind drops none of it on the main thread.
+- The registration thread's panic reaches the main thread as its own hand-off, `Item::RegistrationPanicked`, beside `Item::Panicked(WorkerId)`, and both main-thread and registration panics end as `Ending::Panicked(PanickedOn)`, whose `Registration` variant makes the clean end skip closing the registrations. The registrar is kept as `Serving::Panicked` on that thread: a registration or removal asked after is dropped, a release is still made, and the end leaves it unclosed.
+- `Reader::retire` returns the request it answered `Ended`, with `Spent::NoWorker`, so the outpost drops a follow whose opening panicked; the listener keeps no record beyond the crew's. The panic is logged as a defect by the root (`Effect::Defect`) and by the worker with its message.
+- A worker given a job after its panic logs a defect and lets the job go on its own thread.
+- The recording's format version is unchanged: the new items are values of a hand-off's content, not line kinds, so every version-4 recording reads as before. The replay runs no catch: a recording whose worker panicked replays by panicking at the same job, which reproduces the defect.
+- The tests raise a test-supplied panic where the panicking code is the test's own (a test root, a `WinEvent` sink, a UI Automation callback) and a fault point where it is not (`ReaderJobPanics`, `RegistrationItemPanics`, compiled only under `cfg(test)`).
 
 ### 1.4 Startup and exit
 

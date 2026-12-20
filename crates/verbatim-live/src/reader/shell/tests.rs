@@ -67,7 +67,9 @@ impl Root<Element> for Overdue {
         self.stepped.push(match input {
             ShellInput::Due => "due",
             ShellInput::Answered(ListenerAnswer::Registered(_)) => "registered",
-            ShellInput::Completed(..) | ShellInput::Delivered(_) => "other",
+            ShellInput::Completed(..) | ShellInput::Panicked(_) | ShellInput::Delivered(_) => {
+                "other"
+            }
         });
         Ok(Vec::new())
     }
@@ -144,7 +146,7 @@ fn an_undecodable_frame_ends_the_reader() {
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let (ending, _) = serve(&mut root, &mut shell);
+        let ending = serve(&mut root, &mut shell, &mut Left::default());
         (ending, root.stepped)
     })
     .join()
@@ -184,7 +186,7 @@ fn a_write_after_cores_close_ends_the_reader_cleanly() {
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let (ending, _) = serve(&mut root, &mut shell);
+        let ending = serve(&mut root, &mut shell, &mut Left::default());
         (ending, root.stepped)
     })
     .join()
@@ -231,7 +233,7 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let (ending, _) = serve(&mut root, &mut shell);
+        let ending = serve(&mut root, &mut shell, &mut Left::default());
         assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
         let at = PipePlace {
             pipe: PipeId {
@@ -378,4 +380,181 @@ fn a_roots_lines_show_the_trace_it_names() {
     .expect("the shell's thread");
     let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
     assert_eq!(traces, [Some(trace), Some(trace), None]);
+}
+
+/// Set in the child of the test below, which runs the case instead of
+/// judging it.
+const PANICKING_CHILD: &str = "VERBATIM_TEST_READER_ROOT_PANICS";
+
+/// What the child's recorder writes before each line on standard error.
+const RECORDED: &str = "recorded: ";
+
+/// A recorder's sink writing each line to standard error after
+/// [`RECORDED`], so the parent reads what the child recorded.
+struct Stderr;
+
+impl verbatim_recording::recorder::Sink for Stderr {
+    fn append(&mut self, line: &[u8]) -> verbatim_recording::recorder::Appended {
+        let mut stderr = std::io::stderr().lock();
+        let _ = stderr.write_all(RECORDED.as_bytes());
+        let _ = stderr.write_all(line);
+        verbatim_recording::recorder::Appended::Written
+    }
+
+    fn append_last(&mut self, lines: &[u8]) -> verbatim_recording::recorder::Appended {
+        self.append(lines)
+    }
+
+    fn abandon(&mut self) {}
+}
+
+/// A store that keeps nothing: the child writes no blob.
+struct NoStore;
+
+impl verbatim_recording::recorder::Store for NoStore {
+    fn put(&self, _: verbatim_recording::blob::Hash, _: &str, _: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// A recorder of a listener's log writing to [`Stderr`], kept for the
+/// process's life.
+fn stderr_recorder() -> &'static verbatim_recording::recorder::Recorder {
+    use verbatim_recording::line::{
+        Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart,
+        Windows,
+    };
+    use verbatim_recording::utf16::Utf16;
+    let header = Header {
+        version: VERSION,
+        commit: "test".to_owned(),
+        profile: Profile::Debug,
+        windows: Windows {
+            build: 1,
+            revision: 0,
+            display_version: Utf16::from("test"),
+            uia_core: Utf16::from("test"),
+        },
+        frequency: NonZeroU64::MIN,
+        offset: 0,
+        video: VideoStart::None,
+    };
+    let started = verbatim_recording::recorder::Recorder::start(
+        Box::new(Stderr),
+        Box::new(NoStore),
+        LogId::Reader {
+            role: ReaderRole::Listener,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        },
+        &header,
+        ProcessStart {
+            pid: NonZeroU32::MIN,
+            image: Utf16::from("test.exe"),
+            created: 1,
+            start: verbatim_recording::start::Start::Unreplayed,
+        },
+        ThreadStart {
+            name: Some("test".to_owned()),
+            role: ThreadRole::Named("test".to_owned()),
+            apartment: Apartment::None,
+        },
+        Box::new(|| 1),
+    )
+    .expect("the child's recorder starts");
+    Box::leak(Box::new(started))
+}
+
+/// A root that panics at its start, holding an element on its way to a
+/// worker, as a root's unwind may drop one.
+struct Panicking(Option<verbatim_reader_rules_rewrite::platform::UnopenedElement<Element>>);
+
+impl Root<Element> for Panicking {
+    type Sent = FromListener;
+
+    fn start(&mut self) -> Vec<Effect<Element, FromListener>> {
+        let _in_flight = self.0.take();
+        panic!("a test root panics, on purpose, with an element in flight");
+    }
+
+    fn message(&mut self, _: &[u8], _: Time) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
+        panic!("a root that panicked at its start is stepped again");
+    }
+
+    fn step(
+        &mut self,
+        _: ShellInput<Element, FromListener>,
+        _: Time,
+    ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
+        panic!("a root that panicked at its start is stepped again");
+    }
+
+    fn next_due(&self) -> Option<Time> {
+        None
+    }
+}
+
+/// A panic in a turn of the main thread, with an element on its way
+/// dropped by the unwind, ends the reader cleanly with `Panicked`'s code:
+/// the element is released on the registration thread, never the main
+/// thread, which a debug build would end at once, and before the process
+/// ends. The test runs itself as its child, which serves the root.
+#[test]
+fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked() {
+    if std::env::var_os(PANICKING_CHILD).is_some() {
+        use verbatim_reader_rules_rewrite::platform::{UnopenedElement, Windows as _};
+        verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
+        let recorder = stderr_recorder();
+        let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
+        let (lease, leased) = crate::Lease::new();
+        let mut platform = crate::reader::platform::worker(mta, Runs::Listener, leased, recorder)
+            .expect("a client");
+        let desktop = platform
+            .desktop()
+            .expect("a live read misses nothing")
+            .expect("the desktop's window");
+        let element = platform
+            .window_element(desktop, &[])
+            .expect("the desktop's element");
+        let in_flight = UnopenedElement::of::<crate::reader::platform::WinApis>(element);
+        // The thread stays in the apartment, as the shell's does.
+        let _in_apartment = crate::reader::platform::end(platform);
+        std::mem::forget(lease);
+        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        // Core's ends stay open, so the reader ends by its panic alone.
+        std::mem::forget((core_writes, core_reads));
+        let shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder,
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        eprintln!("the shell serves");
+        shell.serve(Panicking(Some(in_flight)), |_| Ok(None));
+    }
+    let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args([
+            "--exact",
+            "reader::shell::tests::a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(PANICKING_CHILD, "1")
+        .output()
+        .expect("the child ran");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let code = output.status.code().map(i32::cast_unsigned);
+    assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{stderr}");
+    let serves = stderr.find("the shell serves").expect("the shell served");
+    let released: Vec<_> = stderr
+        .match_indices(RECORDED)
+        .filter_map(|(at, _)| Some((at, stderr.get(at..)?.lines().next()?)))
+        .filter(|(at, line)| *at > serves && line.contains("\"rl\":"))
+        .collect();
+    assert_eq!(released.len(), 1, "the element's one release: {stderr}");
 }

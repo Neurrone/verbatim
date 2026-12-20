@@ -37,6 +37,8 @@ use crate::worker::{Job, Outcome};
 pub enum ShellInput<E: Debug, S: Hears<E>> {
     /// What a worker's job gave, with the job's figures.
     Completed(WorkerId, Box<Outcome<E, S>>, Worked),
+    /// A worker's job panicked: the worker takes nothing more but its end.
+    Panicked(WorkerId),
     /// The process's answer to what the root asked of it beyond the
     /// shared effects: a registration made, or a process's exit.
     Answered(S::Answer),
@@ -118,8 +120,14 @@ pub fn decode<M: DeserializeOwned>(body: &[u8]) -> Result<M, Undecoded> {
 pub enum Item<E: Debug, S: Hears<E>> {
     /// A worker's job ran.
     Completed(WorkerId, Outcome<E, S>, Worked),
+    /// A worker's job panicked, its one word for that job, after which it
+    /// takes nothing but its end.
+    Panicked(WorkerId),
     /// A worker that could not start, with why.
     Unstarted(WorkerId, String),
+    /// An item of the registration thread's panicked: the reader ends,
+    /// leaving its registrations unclosed.
+    RegistrationPanicked,
     /// The process's answer to what the root asked: the registration
     /// thread's to a registration, or a process's exit, told by its wait,
     /// or by the main thread itself for one that had exited.
@@ -273,8 +281,24 @@ pub enum Ending {
     WorkerUnstarted(WorkerId, String),
     /// The root ended the reader.
     Root(ReaderEnd),
+    /// A panic was caught on a thread of the reader's that cannot be
+    /// trusted after it.
+    Panicked(PanickedOn),
     /// A defect of the shell's: the reader ends at once, with no clean end.
     Defect(&'static str),
+}
+
+/// The thread whose panic ends a reader (containment's design, section
+/// 1.3): either way the reader's root is not stepped again, and it ends
+/// cleanly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanickedOn {
+    /// The main thread, in a turn.
+    MainThread,
+    /// The registration thread, in an item: the clean end leaves the
+    /// registrations unclosed, since that thread is not trusted to close
+    /// them.
+    Registration,
 }
 
 /// Why the root's stepping stopped: the reader's end, or a write that found
@@ -330,30 +354,31 @@ impl<E: Debug, S: Hears<E>, P> Default for Left<E, S, P> {
 
 /// Serves `root` until its end: its start's effects, then a [`woken`] for
 /// each wait; after a write that found Core's pipe closed, the read's end
-/// ([`read_to_end`]).
+/// ([`read_to_end`]). What is left unstepped and unmade at the end is put
+/// in `left`, which the caller holds, so that a panic the caller catches
+/// around this drops none of it on this thread.
 pub fn serve<E: Debug, R: Root<E>, L: Waits<E, R::Sent>>(
     root: &mut R,
     link: &mut L,
-) -> (Ending, Left<E, R::Sent, L::Posted>) {
-    let mut left = Left::default();
+    left: &mut Left<E, R::Sent, L::Posted>,
+) -> Ending {
     let started = root.start();
-    let stopped = match make(link, started, &mut left) {
+    let stopped = match make(link, started, left) {
         Err(stopped) => stopped,
         Ok(()) => loop {
             let woke = match link.wait(root.next_due()) {
                 Ok(woke) => woke,
                 Err(error) => break Stopped::Ends(Ending::Port(error)),
             };
-            if let Err(stopped) = woken(root, link, woke, &mut left) {
+            if let Err(stopped) = woken(root, link, woke, left) {
                 break stopped;
             }
         },
     };
-    let ending = match stopped {
+    match stopped {
         Stopped::Ends(ending) => ending,
-        Stopped::PipeClosed => read_to_end(link, &mut left),
-    };
-    (ending, left)
+        Stopped::PipeClosed => read_to_end(link, left),
+    }
 }
 
 /// After a write found Core's pipe closed: steps the root no more,
@@ -444,9 +469,14 @@ pub fn woken<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
                     Item::Completed(worker, outcome, figures) => {
                         ShellInput::Completed(worker, Box::new(outcome), figures)
                     }
+                    Item::Panicked(worker) => ShellInput::Panicked(worker),
                     Item::Unstarted(worker, error) => {
                         left.items.extend(items);
                         return Err(Ending::WorkerUnstarted(worker, error).into());
+                    }
+                    Item::RegistrationPanicked => {
+                        left.items.extend(items);
+                        return Err(Ending::Panicked(PanickedOn::Registration).into());
                     }
                     Item::Answered(answer) => ShellInput::Answered(answer),
                     Item::Delivered(delivered) => ShellInput::Delivered(delivered),
@@ -662,6 +692,10 @@ pub fn exit_code(ending: &Ending) -> ReaderEnd {
                 "a worker could not start; the reader ends"
             );
             ReaderEnd::StartFailed
+        }
+        Ending::Panicked(on) => {
+            log::defect!(Category::Processes, ?on, "a panic ends the reader");
+            ReaderEnd::Panicked
         }
         Ending::Defect(what) => {
             log::defect!(Category::Processes, what, "the reader ends at a defect");

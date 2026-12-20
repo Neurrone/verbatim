@@ -1,6 +1,12 @@
 //! A worker's thread: it runs the jobs the root gives it, one at a time,
 //! over its own `WinPlatform`, and makes no further call into an
 //! application once the root abandons it.
+//!
+//! Each job runs under `catching` (containment's design, section 1.3): a
+//! panic in one answers `Done::Panicked`, its one word for that job, and the
+//! worker then takes nothing but its end ([`await_end`]), after which it
+//! drops its arena on its own thread and leaves the apartment, as at any
+//! end.
 
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
@@ -16,9 +22,10 @@ use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_win32::threads::{MayBlock, Mta};
 
+use verbatim_process::panics::{Panicked, catching};
 use verbatim_reader_rules_rewrite::platform::Runs;
 
-use crate::reader::platform::Element;
+use crate::reader::platform::{Element, WinApis};
 use crate::reader::shell::Served;
 
 /// What a worker tells the root.
@@ -30,6 +37,16 @@ pub enum Done<R: Served> {
     /// The worker could not start, with why: its first and only word, after
     /// which its thread ends.
     Unstarted(String),
+    /// Its job panicked: its last word, after which it takes only its end.
+    Panicked,
+}
+
+/// How a worker's jobs ended ([`serve`]).
+enum JobsEnded {
+    /// At its end, or at its channel's close.
+    Ended,
+    /// At a panic in a job.
+    Panicked(Panicked),
 }
 
 /// What the root sends a worker, stamped by the root's `send` line.
@@ -88,6 +105,34 @@ fn run<R: Served>(
         }
     };
     let mut worker = Worker::new(id, platform, may_block.clone());
+    match serve(id, &mut worker, jobs, done, (may_block, recorder)) {
+        JobsEnded::Ended => {}
+        JobsEnded::Panicked(panicked) => {
+            log::defect!(
+                Category::Processes,
+                worker = id.get(),
+                edge = panicked.edge,
+                message = panicked.message(),
+                "a worker's job panicked"
+            );
+            done(id, Done::Panicked);
+            await_end(jobs, may_block, recorder);
+        }
+    }
+    // Its objects are let go here, before it leaves the apartment.
+    let mta = crate::reader::platform::end(worker.end());
+    mta.leave();
+}
+
+/// Runs each job `jobs` sends, under `catching`, giving `done` its
+/// outcome, until its end or a panic.
+fn serve<R: Served>(
+    id: WorkerId,
+    worker: &mut Worker<WinApis>,
+    jobs: &Receiver<Stamped<ToWorker<R>>>,
+    done: &impl Fn(WorkerId, Done<R>),
+    (may_block, recorder): (&MayBlock, &'static Recorder),
+) -> JobsEnded {
     while let Ok(message) = jobs.recv() {
         match recorder.take(message) {
             ToWorker::Job(job, names) => {
@@ -96,27 +141,64 @@ fn run<R: Served>(
                 // platform's gate let through, which the replay counts
                 // alike.
                 let trace = job.trace();
-                let (outcome, [began, ended], counts) = log::under(SpanKind::Job, trace, || {
-                    let began = worker.platform.now();
-                    let outcome = worker.run(job, names);
-                    let ended = worker.platform.now();
-                    let counts = worker.platform.take_counts();
-                    log::debug!(Category::Processes, worker = id.get(), ?counts, "a job ran");
-                    (outcome, [began, ended], counts)
+                let ran = catching("a reader's worker job", || {
+                    log::under(SpanKind::Job, trace, || {
+                        #[cfg(test)]
+                        assert!(
+                            !verbatim_faults::hit(
+                                verbatim_faults::Fault::ReaderJobPanics,
+                                &id.get()
+                            ),
+                            "a reader's worker job panics at its fault point"
+                        );
+                        let began = worker.platform.now();
+                        let outcome = worker.run(job, names);
+                        let ended = worker.platform.now();
+                        let counts = worker.platform.take_counts();
+                        log::debug!(Category::Processes, worker = id.get(), ?counts, "a job ran");
+                        (outcome, [began, ended], counts)
+                    })
                 });
+                let (outcome, [began, ended], counts) = match ran {
+                    Ok(ran) => ran,
+                    Err(panicked) => return JobsEnded::Panicked(panicked),
+                };
                 let figures = timed(began, ended, counts.total());
                 done(id, Done::Ran(outcome, figures));
             }
             // What the root lets go of is released here, off its thread.
             ToWorker::End(outcome) => {
                 outcome.let_go(may_block);
-                break;
+                return JobsEnded::Ended;
             }
         }
     }
-    // Its objects are let go here, before it leaves the apartment.
-    let mta = crate::reader::platform::end(worker.end());
-    mta.leave();
+    JobsEnded::Ended
+}
+
+/// After a panic: takes nothing but the worker's end, which the root sends
+/// once it has retired the worker. A job sent meanwhile is a defect, let go
+/// here, on this thread, which may block.
+fn await_end<R: Served>(
+    jobs: &Receiver<Stamped<ToWorker<R>>>,
+    may_block: &MayBlock,
+    recorder: &'static Recorder,
+) {
+    while let Ok(message) = jobs.recv() {
+        match recorder.take(message) {
+            ToWorker::Job(job, names) => {
+                log::defect!(
+                    Category::Processes,
+                    "a job was sent to a worker whose job panicked; it is let go"
+                );
+                drop((job, names));
+            }
+            ToWorker::End(outcome) => {
+                outcome.let_go(may_block);
+                return;
+            }
+        }
+    }
 }
 
 /// A job's figures from two readings of the run's clock on this thread,

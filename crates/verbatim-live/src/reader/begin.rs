@@ -19,7 +19,7 @@ use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
 
-use super::shell::{install_panic_hook, start_failed, start_log};
+use super::shell::{start_failed, start_log};
 use crate::Live;
 use crate::start::{Line, Logged};
 
@@ -132,7 +132,9 @@ fn begin<L>(
 where
     L: Line<Refused = verbatim_process::arguments::rewrite::LineRefused> + Piped,
 {
-    install_panic_hook();
+    // The process's one panic hook: a panic outside a catch ends the
+    // reader at once with `ReaderEnd::Panicked`.
+    verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
     let line = match Live::arguments::<L>() {
         Ok(line) => line,
         Err(refused) => {

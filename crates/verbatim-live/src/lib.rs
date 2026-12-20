@@ -8,7 +8,7 @@
 //! so another crate can hold, clone and drop one, never reach inside it. Its
 //! code is safe: every unsafe call is in the wrapper crates it calls.
 //!
-//! Tier: Windows-specific, in no role. Only the readers' binaries, Core's shell and the API matrix may depend on it, so the readers' logic crates never reach Windows. Start reading at `lib.rs` for `Live`, then the `reader` module for the readers' Windows half; its threads are the readers' workers, the registration thread and the callback and hook threads described in their modules.
+//! Tier: Windows-specific, in no role. Only the readers' binaries, Core's shell and the API matrix may depend on it, so the readers' logic crates never reach Windows. Start reading at `lib.rs` for `Live`, then the `reader` module for the readers' Windows half; its threads are the readers' workers, the registration thread and the callback and hook threads described in their modules. A reader's panic hook is `verbatim_process::panics`' `Policy::Ends`, installed first by `reader::begin`; its main thread's serving, each worker's job and each registration item run under `catching` (containment's design, section 1.3).
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

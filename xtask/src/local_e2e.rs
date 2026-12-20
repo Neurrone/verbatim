@@ -19,7 +19,9 @@
 //! where the runs after it cannot overwrite it. The command empties
 //! `target/e2e-runs` as it starts, so everything there is from its own
 //! runs. A line per run, with how long it took, is printed as it ends, and
-//! the command fails when any run failed.
+//! the command fails when any run failed. Verbatim's executables are built
+//! before the first run, so the build the suite makes in its first scenario
+//! finds nothing to do and the runs' times compare (Claude, 2026-12-20).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,6 +29,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 use verbatim_e2e::artifacts::RunResult;
+use verbatim_e2e::scenario::{REWRITE, SHARED_PACKAGES};
 
 use crate::agent::{Agent, ENDPOINT, PORT};
 
@@ -110,6 +113,13 @@ fn run_all(scenarios: &[String], runs: u32, remote: Option<&Remote>) -> Result<b
     let root = workspace();
     if remote.is_none() {
         crate::agent::build(&root)?;
+        // The images the suite builds for a scenario run on this machine
+        // (`verbatim_e2e`'s `build_default_source_binaries`), with the same
+        // arguments, so its build inside the first timed run is a no-op.
+        let mut build = vec!["build"];
+        let packages = REWRITE.packages.iter().chain(&SHARED_PACKAGES);
+        build.extend(packages.flat_map(|package| ["-p", package]));
+        cargo(&root, &build)?;
     }
     cargo(
         &root,

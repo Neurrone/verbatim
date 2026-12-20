@@ -10,10 +10,9 @@
 //! release of the store's removed objects. A check that finds a slot filled writes a message
 //! naming what was made and every lock held to standard error and the log,
 //! then panics with a payload of its own type ([`LockHeldAcrossCall`]); a
-//! process's panic hook (`verbatim_process::panics`), and until the readers
-//! install it UI Automation's handlers' catch, abort the process in debug
-//! builds when the payload is this one ([`abort_if_lock_check`]), so no
-//! caught panic hides it.
+//! process's panic hook (`verbatim_process::panics`) aborts the process in
+//! debug builds when the payload is this one ([`abort_if_lock_check`]), so
+//! no caught panic hides it.
 //!
 //! In release builds nothing is recorded and nothing is checked: [`hold`]
 //! and [`check`] do nothing.

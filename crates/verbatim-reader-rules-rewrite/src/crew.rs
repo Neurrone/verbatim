@@ -42,6 +42,27 @@ impl Posted {
     }
 }
 
+/// Why a worker is retired ([`Crew::retire`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retired {
+    /// Its job panicked: it is ended, uncounted, so no number of panics
+    /// brings a reader to the abandonment limit (Dickson, 2026-12-15).
+    Panicked,
+    /// A foreground stop's: it is abandoned to the call it is in, counted.
+    Stuck,
+}
+
+/// What a retirement did.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Retirement {
+    /// The worker was at a post, which a new worker now holds; `answered`
+    /// is the request its panicked job ran, which Core awaits.
+    AtPost { answered: Option<RequestNumber> },
+    /// The worker was at no post: nothing of the crew's changed but
+    /// `abandoned`.
+    AtNoPost,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Idle,
@@ -150,6 +171,14 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         self.posts.get(&slot).map(|post| post.worker)
     }
 
+    /// The slot a worker is at, none for one at no post.
+    pub(crate) fn posted(&self, worker: WorkerId) -> Option<Slot> {
+        let mut posts = self.posts.iter();
+        posts
+            .find(|(_, post)| post.worker == worker)
+            .map(|(slot, _)| *slot)
+    }
+
     /// Gives a slot a job, the rest of a batch that has begun before the
     /// others. One whose worker has ended gets another for it.
     pub fn give(&mut self, slot: Slot, job: Job<E, M>) {
@@ -196,8 +225,9 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     }
 
     /// Takes a request's job back, or leaves it to its worker to finish for
-    /// no one. A foreground stop, of a request withdrawn before too, abandons
-    /// that worker to its call, and gives it.
+    /// no one. A foreground stop of a running request, withdrawn before too,
+    /// gives its worker, for the reader to retire as stuck
+    /// ([`Crew::retire`]), while its slot may abandon one more.
     pub(crate) fn withdraw(
         &mut self,
         number: RequestNumber,
@@ -226,16 +256,52 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
             }
             return None;
         }
-        // A running job, which only a foreground stop abandons.
+        // A running job, whose worker only a foreground stop abandons.
         if reason != CancelReason::ForegroundStop || !self.may_abandon(slot) {
             return None;
         }
-        let worker = self.start();
-        let post = self.posts.get_mut(&slot)?;
-        post.stage = Stage::Idle;
-        let old = std::mem::replace(&mut post.worker, worker);
-        self.abandoned.insert(old, slot);
-        Some(old)
+        self.worker(slot)
+    }
+
+    /// Retires `worker` for `why`, acting only on the worker a post holds
+    /// now (containment's design, section 1.3). At its post, a new worker
+    /// takes its slot and the slot's jobs; `Panicked` ends it uncounted and
+    /// gives the request its job ran, which Core awaits, to be answered
+    /// `Ended`; `Stuck` abandons it, counted. A worker at no post, one
+    /// already abandoned, whose job then panicked, takes the path of an
+    /// abandoned worker's answer: it leaves `abandoned` and ends, and
+    /// nothing is answered.
+    pub(crate) fn retire(&mut self, worker: WorkerId, why: Retired) -> Retirement {
+        let Some(slot) = self.posted(worker) else {
+            if why == Retired::Panicked && self.abandoned.remove(&worker).is_some() {
+                self.effects.push(Effect::End(worker, Outcome::Done));
+            } else {
+                let what = "a worker retired that is neither at a post nor abandoned";
+                self.effects.push(Effect::Defect(None, what));
+            }
+            return Retirement::AtNoPost;
+        };
+        let replacement = self.start();
+        let Some(post) = self.posts.get_mut(&slot) else {
+            return Retirement::AtNoPost;
+        };
+        post.worker = replacement;
+        let stage = std::mem::replace(&mut post.stage, Stage::Idle);
+        match why {
+            Retired::Panicked => {
+                self.effects.push(Effect::End(worker, Outcome::Done));
+                let answered = match stage {
+                    Stage::Running(number) => Some(number),
+                    Stage::Idle | Stage::Busy | Stage::Withdrawn(_) => None,
+                };
+                Retirement::AtPost { answered }
+            }
+            Retired::Stuck => {
+                self.abandoned.insert(worker, slot);
+                self.effects.push(Effect::Abandon(worker));
+                Retirement::AtPost { answered: None }
+            }
+        }
     }
 
     fn may_abandon(&self, slot: Slot) -> bool {
@@ -354,7 +420,7 @@ mod tests {
     use verbatim_protocol::peer::fixtures::{TRACE, request, text};
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
-    use super::{Crew, Posted, Slot, WorkerId};
+    use super::{Crew, Posted, Retired, Retirement, Slot, WorkerId};
     use crate::arena::Names;
     use crate::reader::Effect;
     use crate::run::Run;
@@ -477,8 +543,14 @@ mod tests {
         crew.close(slot);
         let abandoned = crew.withdraw(request(3), CancelReason::ForegroundStop);
         assert_eq!(abandoned, Some(FIRST));
+        let retired = crew.retire(FIRST, Retired::Stuck);
+        assert_eq!(retired, Retirement::AtPost { answered: None });
         let next = WorkerId::mint(1);
-        let replaced: &Effects = &[Effect::Start(next), Effect::End(next, Outcome::Done)];
+        let replaced: &Effects = &[
+            Effect::Start(next),
+            Effect::Abandon(FIRST),
+            Effect::End(next, Outcome::Done),
+        ];
         assert_eq!(dispatched(&mut crew), text(&replaced));
         let ran = crew.completed(FIRST, Outcome::Ran(run(3)));
         assert_eq!(format!("{ran:?}"), "None");
@@ -500,8 +572,10 @@ mod tests {
         assert_eq!(dispatched(&mut crew), given(steps(3)));
         let abandoned = crew.withdraw(request(3), CancelReason::ForegroundStop);
         assert_eq!(abandoned, Some(FIRST));
+        let retired = crew.retire(FIRST, Retired::Stuck);
+        assert_eq!(retired, Retirement::AtPost { answered: None });
         let next = WorkerId::mint(1);
-        let replaced: &Effects = &[Effect::Start(next)];
+        let replaced: &Effects = &[Effect::Start(next), Effect::Abandon(FIRST)];
         assert_eq!(dispatched(&mut crew), text(&replaced));
         let ran = crew.completed(FIRST, Outcome::Abandoned(run(3)));
         assert_eq!(format!("{ran:?}"), "None");

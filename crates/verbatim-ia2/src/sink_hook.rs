@@ -23,6 +23,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use windows::Win32::System::SystemInformation::GetTickCount;
 
+use verbatim_log::{self as log, Category};
+use verbatim_process::panics::catching;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_win32::window::handle_value;
 use verbatim_windows_calls::api::{MsaaCallback, WinEventSink};
@@ -112,14 +114,26 @@ unsafe extern "system" fn sink_proc(
     let Some(sink) = SINKS.with(|sinks| sinks.borrow().get(&hook.0.addr()).cloned()) else {
         return;
     };
-    sink.deliver(MsaaCallback::WinEvent {
-        event,
-        window: handle_value(hwnd),
-        object: id_object,
-        child: id_child,
-        thread,
-        time,
+    // A panic must not unwind into Windows, which aborts: it is caught per
+    // event, which is dropped (containment's design, section 1.3).
+    let delivered = catching("the WinEvent procedure", || {
+        sink.deliver(MsaaCallback::WinEvent {
+            event,
+            window: handle_value(hwnd),
+            object: id_object,
+            child: id_child,
+            thread,
+            time,
+        });
     });
+    if let Err(panicked) = delivered {
+        log::defect!(
+            Category::Events,
+            event,
+            message = panicked.message(),
+            "a WinEvent's sink panicked; the event is dropped"
+        );
+    }
 }
 
 /// A thread that runs a message loop for the hooks its start sets, at the
@@ -302,6 +316,62 @@ mod tests {
         assert_eq!((event, window, object, child), (EVENT, hwnd, -4, 7));
         drop(thread);
         // The thread ended, removing its hooks: its sink is gone.
+        assert!(heard.recv().is_err());
+    }
+
+    /// An event whose sink panics is dropped, caught in the procedure, and
+    /// the next event on the same hook is delivered.
+    #[test]
+    fn a_sinks_panic_drops_its_event_and_the_next_is_heard() {
+        const PANICKING: u32 = EVENT + 1;
+        let (heard_tx, heard) = mpsc::channel();
+        let (window_tx, window) = mpsc::channel();
+        let thread = HookThread::spawn("sink-hook-panic-test", move || {
+            // SAFETY: a message-only window of a system class, with no
+            // parameter that points anywhere, on this thread.
+            let made = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("STATIC"),
+                    w!(""),
+                    WINDOW_STYLE::default(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .map_err(|error| error.to_string())?;
+            let made = Window(made);
+            // SAFETY: always sound.
+            let process = unsafe { GetCurrentProcessId() };
+            let first = std::cell::Cell::new(true);
+            let hook = set(
+                PANICKING,
+                process,
+                WinEventSink::new(move |callback| {
+                    assert!(!first.replace(false), "a sink's panic, on purpose");
+                    let _ = heard_tx.send(callback);
+                }),
+            )
+            .ok_or("the hook was refused")?;
+            let _ = window_tx.send(handle_value(made.0));
+            Ok((hook, made))
+        })
+        .unwrap();
+        let hwnd = window.recv().unwrap();
+        for child in [1, 2] {
+            // SAFETY: raising an event only names the window.
+            unsafe { NotifyWinEvent(PANICKING, verbatim_win32::window::hwnd(hwnd), -4, child) };
+        }
+        let callback = heard.recv_timeout(Duration::from_secs(10)).unwrap();
+        let MsaaCallback::WinEvent { child, .. } = callback;
+        assert_eq!(child, 2, "the second event, after the first's panic");
+        drop(thread);
         assert!(heard.recv().is_err());
     }
 }

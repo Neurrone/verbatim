@@ -146,3 +146,43 @@ fn a_jobs_lines_show_the_trace_that_asked() {
     let last = lines.last().map(|line| line.message.as_str());
     assert_eq!(last, Some("a job ran"));
 }
+
+/// A job that panics is answered `Panicked`, its worker's one word for it;
+/// the worker then lets go of a job sent after, which only a defect sends,
+/// and ends at its end, its thread joined.
+#[test]
+fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
+    let panics = verbatim_faults::arm(
+        verbatim_faults::Fault::ReaderJobPanics,
+        |worker: &u64| *worker == 9,
+        1,
+    );
+    let (_lease, leased) = Lease::new();
+    let (to, jobs) = mpsc::channel();
+    let (answers, answered) = mpsc::channel();
+    let send = move |id: WorkerId, done| answers.send((id, done)).expect("the test waits");
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let thread = spawn(
+        WorkerId::mint(9),
+        Runs::Listener,
+        leased,
+        jobs,
+        send,
+        recorder,
+    )
+    .expect("a thread");
+    for message in [
+        ToWorker::Job(reads(), Names::new()),
+        ToWorker::Job(reads(), Names::new()),
+        ToWorker::End(Outcome::Done),
+    ] {
+        to.send(recorder.send(message)).expect("the worker waits");
+    }
+    thread.join().expect("the worker ends, not unwound");
+    let words: Vec<_> = answered.try_iter().collect();
+    let [(id, Done::Panicked)] = words.as_slice() else {
+        panic!("{words:?}");
+    };
+    assert_eq!(*id, WorkerId::mint(9));
+    drop(panics);
+}

@@ -121,6 +121,14 @@ pub enum Fault {
     /// answer in time, as a busy window's does (`verbatim-uia`'s
     /// `raw_probe`). Subject: the window's handle, an `isize`.
     RawProbeTimesOut,
+    /// A reader's worker's job panics before it runs, as a defect in a job
+    /// does (`verbatim-live`'s reader worker). Subject: the worker's
+    /// number, a `u64`.
+    ReaderJobPanics,
+    /// An item a reader's registration thread takes panics before it is
+    /// made, as a defect in one does (`verbatim-live`'s `Registering`).
+    /// Subject: the registrations' id, a `u64`.
+    RegistrationItemPanics,
 }
 
 /// Whether a subject is the one a test names: false for a subject of

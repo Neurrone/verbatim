@@ -147,7 +147,9 @@ impl Root<E> for Writing {
                 "due"
             }
             ShellInput::Answered(ListenerAnswer::Registered(_)) => "registered",
-            ShellInput::Completed(..) | ShellInput::Delivered(_) => "other",
+            ShellInput::Completed(..) | ShellInput::Panicked(_) | ShellInput::Delivered(_) => {
+                "other"
+            }
         });
         Ok(self.effects())
     }
@@ -436,7 +438,9 @@ fn serving_steps_each_wake_until_the_reader_ends() {
         .into(),
         ..Scripted::default()
     };
-    let (ending, left) = super::serve(&mut root, &mut link);
+    let mut left = Left::default();
+
+    let ending = super::serve(&mut root, &mut link, &mut left);
     assert!(matches!(ending, Ending::Port(_)), "{ending:?}");
     assert_eq!(exit_code(&ending), ReaderEnd::Defect);
     assert_eq!(root.stepped, ["registered"]);
@@ -451,7 +455,9 @@ fn serving_steps_each_wake_until_the_reader_ends() {
         wakes: [Ok(Woke::Items(vec![registered(), registered()]))].into(),
         ..Scripted::default()
     };
-    let (ending, left) = super::serve(&mut root, &mut link);
+    let mut left = Left::default();
+
+    let ending = super::serve(&mut root, &mut link, &mut left);
     assert!(
         matches!(ending, Ending::Defect("no such worker")),
         "{ending:?}"
@@ -490,7 +496,9 @@ fn a_write_to_a_closed_pipe_waits_for_the_reads_end() {
             wakes: wakes.into(),
             ..Scripted::default()
         };
-        let (ending, left) = super::serve(&mut root, &mut link);
+        let mut left = Left::default();
+
+        let ending = super::serve(&mut root, &mut link, &mut left);
         assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
         assert_eq!(exit_code(&ending), ReaderEnd::PipeClosed);
         assert_eq!(root.stepped, ["registered"]);
@@ -521,7 +529,7 @@ fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
         .into(),
         ..Scripted::default()
     };
-    let (ending, _) = super::serve(&mut root, &mut link);
+    let ending = super::serve(&mut root, &mut link, &mut Left::default());
     assert!(matches!(ending, Ending::PipeFailed(_)), "{ending:?}");
     assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
 
@@ -541,7 +549,7 @@ fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
             wakes: wakes.into(),
             ..Scripted::default()
         };
-        let (ending, _) = super::serve(&mut root, &mut link);
+        let ending = super::serve(&mut root, &mut link, &mut Left::default());
         assert!(matches!(ending, Ending::WriteFailed(_)), "{ending:?}");
         assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
     }
@@ -565,7 +573,7 @@ fn a_closed_write_read_with_the_pipes_end_ends_at_once() {
         wakes: [Ok(Woke::Io(read))].into(),
         ..Scripted::default()
     };
-    let (ending, _) = super::serve(&mut root, &mut link);
+    let ending = super::serve(&mut root, &mut link, &mut Left::default());
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
     assert_eq!(link.made, ["wait", "received", "send"]);

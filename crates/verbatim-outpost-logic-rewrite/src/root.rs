@@ -118,6 +118,7 @@ impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, *outcome, figures)
             }
+            ShellInput::Panicked(worker) => Input::Panicked(worker),
             ShellInput::Answered(registered) => Input::Registered(registered),
             ShellInput::Delivered(FollowHeard {
                 number,

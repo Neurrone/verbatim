@@ -63,6 +63,7 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, *outcome, figures)
             }
+            ShellInput::Panicked(worker) => Input::Panicked(worker),
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
             ShellInput::Delivered(Listened::Uia(heard)) => Input::Heard(heard),
             ShellInput::Delivered(Listened::WinEvent(tell)) => Input::WinEvent(tell),

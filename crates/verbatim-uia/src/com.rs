@@ -50,17 +50,18 @@ impl<T> Called<T> for windows::core::Result<T> {
     }
 }
 
-/// Runs the body of the UIA event handler `handler`, catching a panic, which
-/// would otherwise abort the whole process at the COM boundary: a panic is
-/// logged and the event dropped, as the outpost's worker drops an entry
-/// whose handling panicked.
-pub(crate) fn guarded(handler: &str, body: impl FnOnce()) {
-    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
-        // A failed lock check is never hidden by the catch.
-        verbatim_win32::held_locks::abort_if_lock_check(&*payload);
+/// Runs the body of the UIA event handler `handler` under
+/// `verbatim_process::panics::catching`, since a panic would otherwise
+/// abort the whole process at the COM boundary: a panic is logged and the
+/// event dropped (containment's design, section 1.3). A failed lock check
+/// is never hidden by the catch: the process's panic hook aborts a debug
+/// build at it before it unwinds here.
+pub(crate) fn guarded(handler: &'static str, body: impl FnOnce()) {
+    if let Err(panicked) = verbatim_process::panics::catching(handler, body) {
         log::defect!(
             Category::Uia,
             handler,
+            message = panicked.message(),
             "a UIA event callback panicked; the event is dropped"
         );
     }

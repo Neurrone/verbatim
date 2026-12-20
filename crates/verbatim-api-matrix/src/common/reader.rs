@@ -49,10 +49,16 @@ impl Reader {
     fn hearing(hearing: Hearing<FollowHeard<Element>>) -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
         let (answered, answers) = mpsc::channel();
-        let registering = Registering::start(&hearing, move |registered| {
-            // The test may have stopped waiting.
-            let _ = answered.send(registered);
-        })
+        let registering = Registering::start(
+            &hearing,
+            move |registered| {
+                // The test may have stopped waiting.
+                let _ = answered.send(registered);
+            },
+            // A panicked item is logged as a defect, and its answer never
+            // comes, which fails the test that waits for it.
+            || {},
+        )
         .expect("the registration thread starts");
         Self {
             worker: OnWorker::start(verbatim_recording::recorder::unrecorded()),

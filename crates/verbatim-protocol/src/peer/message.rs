@@ -160,8 +160,8 @@ impl Worked {
 pub enum Spent {
     /// The worker job that answered it.
     Worker(Worked),
-    /// No worker job: a `Ping`, a `Barrier`, the filters, or an ask
-    /// refused before a step ran.
+    /// No worker job: a `Ping`, a `Barrier`, the filters, an ask refused
+    /// before a step ran, or a request whose job panicked.
     NoWorker,
 }
 

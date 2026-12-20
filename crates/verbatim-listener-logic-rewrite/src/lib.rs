@@ -45,7 +45,7 @@ use verbatim_protocol::peer::{
     ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell, Worked,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
-use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
+use verbatim_reader_rules_rewrite::crew::{Retired, Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedElement, CheckedEvent, EventCheck, Heard, Object, Programs, Said,
 };
@@ -67,6 +67,9 @@ pub enum Input<E: Debug> {
     /// What a worker's job gave, and the job's figures, which its thread
     /// took around it (ADR 0011, "Logging and latency").
     Completed(WorkerId, Outcome<E, FromListener>, Worked),
+    /// A worker's job panicked: the worker is retired
+    /// (`Reader::retire`).
+    Panicked(WorkerId),
     /// Whether a registration was made.
     Registered(Call<()>),
     /// A UI Automation event.
@@ -183,6 +186,11 @@ impl<E: Clone + Debug> Listener<E> {
                 if let Some((slot, outcome)) = self.reader.crew.completed(worker, outcome) {
                     self.completed(slot, outcome, figures, now);
                 }
+            }
+            // Its requests keep no record beyond the crew's, so its answer
+            // is the reader's alone.
+            Input::Panicked(worker) => {
+                self.reader.retire(worker, Retired::Panicked);
             }
             Input::Registered(Ok(())) => self.registered(),
             Input::Registered(Err(

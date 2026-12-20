@@ -24,6 +24,7 @@ on:
       - "crates/verbatim-log/**"
       - "crates/verbatim-model/**"
       - "crates/verbatim-names-ids/**"
+      - "crates/verbatim-process/**"
       - "crates/verbatim-protocol/**"
       - "crates/verbatim-reader-rules-rewrite/**"
       - "crates/verbatim-recording/**"

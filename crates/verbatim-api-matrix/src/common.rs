@@ -324,6 +324,9 @@ pub fn abandoned(
     let send = move |_: WorkerId, done: Done<FromOutpost>| match done {
         Done::Ran(outcome, _) => answers.send(outcome).expect("the test waits"),
         Done::Unstarted(error) => panic!("the worker did not start: {error}"),
+        // The worker logged its job's panic as a defect; no answer comes,
+        // which fails the test's wait for it.
+        Done::Panicked => {}
     };
     let thread = spawn(
         WorkerId::mint(2),

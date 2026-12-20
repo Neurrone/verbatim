@@ -68,3 +68,38 @@ mod handler {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use windows::Win32::UI::Accessibility::IUIAutomationFocusChangedEventHandler;
+
+    use super::FocusHandler;
+
+    /// A callback's panic is caught in the handler, through `catching`:
+    /// its event is dropped, the handler answers UI Automation, and the
+    /// next event reaches the callback.
+    #[test]
+    fn a_callbacks_panic_drops_its_event_and_the_next_is_heard() {
+        let uia = crate::Uia::new().expect("a client");
+        let root = uia.root_element().expect("the desktop's root");
+        let calls = Arc::new(AtomicU32::new(0));
+        let counted = Arc::clone(&calls);
+        let handler: IUIAutomationFocusChangedEventHandler = FocusHandler {
+            callback: Arc::new(move |_| {
+                let before = counted.fetch_add(1, Ordering::SeqCst);
+                assert_ne!(before, 0, "a callback's panic, on purpose");
+            }),
+            registration: 0,
+        }
+        .into();
+        for _ in 0..2 {
+            // SAFETY: a live handler of this process, given a live element.
+            let answered = unsafe { handler.HandleFocusChangedEvent(&root) };
+            assert!(answered.is_ok(), "{answered:?}");
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+}

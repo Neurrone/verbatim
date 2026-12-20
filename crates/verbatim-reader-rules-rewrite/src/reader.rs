@@ -10,7 +10,7 @@ use verbatim_protocol::peer::{
 };
 
 use crate::arena::Names;
-use crate::crew::{Crew, Posted, Slot, WorkerId};
+use crate::crew::{Crew, Posted, Retired, Retirement, Slot, WorkerId};
 use crate::ids::{Ids, Kept, Released};
 use crate::outbox::Outbox;
 use crate::platform::UnopenedElement;
@@ -117,12 +117,36 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     }
 
     /// Takes back a request Core awaits no more, with what waits to be sent
-    /// of it.
+    /// of it. A foreground stop of a running request retires its worker as
+    /// stuck, while its slot may abandon one more.
     pub fn cancel(&mut self, number: RequestNumber, reason: CancelReason) {
         self.outbox.cancel(number, &mut self.ids);
         if let Some(worker) = self.crew.withdraw(number, reason) {
-            self.ids.lose_worker(worker);
-            self.effect(Effect::Abandon(worker));
+            self.retire(worker, Retired::Stuck);
+        }
+    }
+
+    /// The one transition that retires a worker, for a panic in its job or
+    /// a foreground stop's abandonment (containment's design, section
+    /// 1.3), keyed by the worker and acting only on the worker a post holds
+    /// now: the crew's retirement and the loss of every id the worker kept,
+    /// together, so that no later batch is routed to the new worker by an
+    /// id it does not have. A panicked job's request that Core awaits is
+    /// answered plain `Ended`, and given back, for a root that keeps a
+    /// record of it; the panic is logged as a defect.
+    pub fn retire(&mut self, worker: WorkerId, why: Retired) -> Option<RequestNumber> {
+        if why == Retired::Panicked {
+            self.effect(Effect::Defect(None, "a worker's job panicked"));
+        }
+        match self.crew.retire(worker, why) {
+            Retirement::AtPost { answered } => {
+                self.ids.lose_worker(worker);
+                if let Some(number) = answered {
+                    self.end(number, Ending::Ended, Spent::NoWorker);
+                }
+                answered
+            }
+            Retirement::AtNoPost => None,
         }
     }
 
@@ -178,7 +202,7 @@ mod tests {
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
     use super::{Effect, Reader};
-    use crate::crew::WorkerId;
+    use crate::crew::{Retired, WorkerId};
     use crate::run::Run;
     use crate::worker::Job;
 
@@ -229,6 +253,130 @@ mod tests {
         );
         assert_eq!(posted.worker(), WorkerId::mint(1));
         assert_eq!(waiting.number, request(2));
+    }
+
+    /// Each effect in short: whom it names, and a request's number.
+    fn kinds(effects: &[Effect<String, FromOutpost>]) -> Vec<String> {
+        effects
+            .iter()
+            .map(|effect| match effect {
+                Effect::Start(worker) => format!("start {}", worker.get()),
+                Effect::End(worker, _) => format!("end {}", worker.get()),
+                Effect::Abandon(worker) => format!("abandon {}", worker.get()),
+                Effect::Job(posted, Job::Steps(run), _) => {
+                    format!("job {} on {}", run.number.0, posted.worker().get())
+                }
+                Effect::Send(FromOutpost::Answer(answer)) => {
+                    format!("answer {} {:?}", answer.number.0, answer.outcome)
+                }
+                Effect::Defect(_, what) => format!("defect: {what}"),
+                other @ (Effect::Send(_)
+                | Effect::Job(..)
+                | Effect::Own(_)
+                | Effect::ReleaseOnRegistration(_)
+                | Effect::Log(..)) => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    const PANICKED: &str = "defect: a worker's job panicked";
+
+    /// A running job's panic answers its request `Ended`, ends its worker
+    /// uncounted and gives the waiting job to the new worker.
+    #[test]
+    fn a_running_jobs_panic_answers_it_ended_and_replaces_its_worker_uncounted() {
+        let mut reader = running();
+        let answered = reader.retire(WorkerId::mint(0), Retired::Panicked);
+        assert_eq!(answered, Some(request(1)));
+        assert_eq!(
+            kinds(&reader.finish()),
+            [PANICKED, "start 1", "end 0", "answer 1 Ended", "job 2 on 1"]
+        );
+        assert_eq!(reader.vitals().abandoned, 0);
+    }
+
+    /// A running job's foreground stop abandons its worker, counted.
+    #[test]
+    fn a_running_jobs_foreground_stop_abandons_its_worker_counted() {
+        let mut reader = running();
+        reader.cancel(request(1), CancelReason::ForegroundStop);
+        assert_eq!(
+            kinds(&reader.finish()),
+            ["start 1", "abandon 0", "job 2 on 1"]
+        );
+        assert_eq!(reader.vitals().abandoned, 1);
+    }
+
+    /// A withdrawn job's panic answers nothing, since Core awaits it no
+    /// more; its foreground stop still abandons its worker.
+    #[test]
+    fn a_withdrawn_jobs_panic_answers_nothing_and_its_stop_abandons() {
+        let mut reader = running();
+        reader.cancel(request(1), CancelReason::Withdrawn);
+        assert_eq!(reader.retire(WorkerId::mint(0), Retired::Panicked), None);
+        assert_eq!(
+            kinds(&reader.finish()),
+            [PANICKED, "start 1", "end 0", "job 2 on 1"]
+        );
+        assert_eq!(reader.vitals().abandoned, 0);
+        let mut reader = running();
+        reader.cancel(request(1), CancelReason::Withdrawn);
+        reader.cancel(request(1), CancelReason::ForegroundStop);
+        assert_eq!(
+            kinds(&reader.finish()),
+            ["start 1", "abandon 0", "job 2 on 1"]
+        );
+        assert_eq!(reader.vitals().abandoned, 1);
+    }
+
+    /// An abandoned worker's panic ends it and lowers the count, and a
+    /// second foreground stop of its job abandons nothing more.
+    #[test]
+    fn an_abandoned_jobs_panic_ends_its_worker_and_a_second_stop_does_nothing() {
+        let mut reader = running();
+        reader.cancel(request(1), CancelReason::ForegroundStop);
+        reader.finish();
+        reader.cancel(request(1), CancelReason::ForegroundStop);
+        assert!(reader.finish().is_empty());
+        assert_eq!(reader.vitals().abandoned, 1);
+        assert_eq!(reader.retire(WorkerId::mint(0), Retired::Panicked), None);
+        assert_eq!(kinds(&reader.finish()), [PANICKED, "end 0"]);
+        assert_eq!(reader.vitals().abandoned, 0);
+    }
+
+    /// Core's foreground stop and the worker's panic, stepped in either
+    /// order: stopped first, the panic only ends the abandoned worker, and
+    /// the new worker and its job are untouched; panicked first, the request
+    /// is answered once, and the stop finds no job.
+    #[test]
+    fn a_stop_and_a_panic_of_one_job_in_either_order_answer_it_once() {
+        let mut reader = running();
+        reader.cancel(request(1), CancelReason::ForegroundStop);
+        assert_eq!(
+            kinds(&reader.finish()),
+            ["start 1", "abandon 0", "job 2 on 1"]
+        );
+        assert_eq!(reader.retire(WorkerId::mint(0), Retired::Panicked), None);
+        assert_eq!(kinds(&reader.finish()), [PANICKED, "end 0"]);
+        let slot = reader.crew.posted(WorkerId::mint(1));
+        assert_eq!(
+            slot.map(|slot| reader.crew.requests(slot)),
+            Some(vec![request(2)])
+        );
+        assert_eq!(reader.vitals().abandoned, 0);
+
+        let mut reader = running();
+        assert_eq!(
+            reader.retire(WorkerId::mint(0), Retired::Panicked),
+            Some(request(1))
+        );
+        assert_eq!(
+            kinds(&reader.finish()),
+            [PANICKED, "start 1", "end 0", "answer 1 Ended", "job 2 on 1"]
+        );
+        reader.cancel(request(1), CancelReason::ForegroundStop);
+        assert!(reader.finish().is_empty());
+        assert_eq!(reader.vitals().abandoned, 0);
     }
 
     #[test]

@@ -2279,6 +2279,7 @@ dependencies = [
 name = "verbatim-ia2"
 version = "0.1.0"
 dependencies = [
+ "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-win32",
@@ -2347,6 +2348,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "verbatim-faults",
  "verbatim-ia2",
  "verbatim-input",
  "verbatim-log",
@@ -2715,6 +2717,7 @@ dependencies = [
  "verbatim-faults",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-process",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",

@@ -8,7 +8,10 @@
 //! undecodable frame or a failed write it stops stepping and ends cleanly:
 //! every registration closed, every
 //! worker ended and waited for, abandoned ones included, and the process
-//! ended without running DLLs' detach code.
+//! ended without running DLLs' detach code. A panic in a turn of the main
+//! thread is caught, around them all (`verbatim_process::panics::catching`),
+//! and ends the reader the same clean way with `ReaderEnd::Panicked`; the
+//! root is not stepped again (containment's design, section 1.3).
 //!
 //! The main thread holds no fact but the root: the worker table holds only
 //! each live worker's channel, lease and thread.
@@ -24,6 +27,7 @@ use verbatim_model::TraceId;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
 use verbatim_process::log;
+use verbatim_process::panics::catching;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_protocol::peer::Time;
@@ -34,7 +38,7 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
 use verbatim_reader_rules_rewrite::role::{ListenerAsks, OutpostAsks};
 use verbatim_reader_rules_rewrite::shell::{
-    self as neutral, Defect, Ending, Io, Item, Link, Reading, Root, Unsent, Waits, Woke,
+    self as neutral, Defect, Ending, Io, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 use verbatim_win32::threads::Mta;
@@ -152,28 +156,6 @@ enum Leased {
     Dropped,
 }
 
-/// Ends the process at a panic on one of the reader's own threads (its main
-/// thread, which runs the root, and its workers, hook thread and log
-/// writer, each named `verbatim-â€¦`), writing the panic line straight to
-/// standard error first, never waiting for the writer, which may be the
-/// thread that panicked, and before any unwinding, so
-/// that no object the root holds is released on the main thread. A panic on one of
-/// UI Automation's threads goes on to the default hook and is caught by the
-/// handler's guard, which drops the event, as a callback's thread is UI
-/// Automation's to keep.
-pub(crate) fn install_panic_hook() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let thread = std::thread::current();
-        let name = thread.name().unwrap_or("");
-        if name == "main" || name.starts_with("verbatim-") {
-            log::write_panic_line(info);
-            end_without_detach(ReaderEnd::Panicked.code());
-        }
-        default(info);
-    }));
-}
-
 /// Starts the reader's log, whose lines name it `name`, on standard error, which Core made its log
 /// file (ADR 0011, "Logging and latency").
 pub(crate) fn start_log(name: &log::ProcessName) {
@@ -281,9 +263,16 @@ impl<S: Served> Shell<S> {
         // start.
         verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
         let answering = inbox.clone();
-        let registering = Registering::start(&hearing, move |answer| {
-            let _ = answering.send(Item::Answered(answer));
-        })?;
+        let ending = inbox.clone();
+        let registering = Registering::start(
+            &hearing,
+            move |answer| {
+                let _ = answering.send(Item::Answered(answer));
+            },
+            move || {
+                let _ = ending.send(Item::RegistrationPanicked);
+            },
+        )?;
         let reader = PortReader::new(port.associate(commands)?);
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
@@ -334,7 +323,13 @@ impl<S: Served> Shell<S> {
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
-        let (ending, left) = neutral::serve(&mut root, &mut self);
+        let mut left = neutral::Left::default();
+        let served = catching("a reader's main thread", || {
+            neutral::serve(&mut root, &mut self, &mut left)
+        });
+        // After a panic the root is not stepped again: its records are the
+        // process's state, and none can be trusted after an unwind.
+        let ending = served.unwrap_or(Ending::Panicked(PanickedOn::MainThread));
         self.end(&ending, hooks, (root, left))
     }
 
@@ -391,7 +386,8 @@ impl<S: Served> Shell<S> {
     /// abandoned ones included, so that no call is cut off; then every
     /// registration closed, which waits for running callbacks, after every
     /// registration asked before, which the registration thread makes in
-    /// order; the hooks removed; and the process
+    /// order, unless that thread panicked, whose registrations are left
+    /// as they are; the hooks removed; and the process
     /// ended without detach code, which releases nothing the root holds, nor
     /// what was left unstepped and unmade, `held`. At a defect the process
     /// ends at once, holding everything.
@@ -409,7 +405,9 @@ impl<S: Served> Shell<S> {
         for join in std::mem::take(&mut self.ended) {
             let _ = join.join();
         }
-        self.process.registering.end();
+        if !matches!(ending, Ending::Panicked(PanickedOn::Registration)) {
+            self.process.registering.end();
+        }
         drop(hooks);
         log::finish(verbatim_recording::recorder::quit());
         let _held = held;
@@ -482,6 +480,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         let done = move |worker, done| {
             let _ = inbox.send(match done {
                 Done::Ran(outcome, worked) => Item::Completed(worker, outcome, worked),
+                Done::Panicked => Item::Panicked(worker),
                 Done::Unstarted(error) => Item::Unstarted(worker, error),
             });
         };
@@ -520,8 +519,8 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         let Some(live) = self.workers.remove(&worker) else {
             return Err(Defect("the end of a worker the shell has no channel for"));
         };
-        // A worker's thread ends only at its end, or at a panic, which ends
-        // the process.
+        // A worker's thread ends only at its end: after a panic it waits for
+        // that end.
         if let Err(unsent) = live.jobs.send(ToWorker::End(outcome)) {
             self.unsent.push(unsent.0);
             return Err(Defect("the end of a worker whose thread has ended"));

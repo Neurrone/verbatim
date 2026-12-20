@@ -15,7 +15,7 @@ How to run the end-to-end suite and read what a run leaves. [The end-to-end suit
 cargo xtask e2e <scenario>... --runs <n>
 ```
 
-This builds the agent and the test binary, starts the agent, runs each scenario once per round, prints a line per run (`pass`, `fail` with its first error, or `no snapshot`) and ends the agent. Each run's log is `target/e2e-runs/<scenario>-<run>.log` and its artifacts `target/e2e-runs/<scenario>-<run>`; the folder is emptied as the command starts. Stopping the command by any means ends the agent, Verbatim and what they launched. Scripts use this command rather than starting an agent, which would outlive them.
+This builds the agent, the test binary and Verbatim's executables, so the first run's time holds no build, starts the agent, runs each scenario once per round, prints a line per run (`pass`, `fail` with its first error, or `no snapshot`) and ends the agent. Each run's log is `target/e2e-runs/<scenario>-<run>.log` and its artifacts `target/e2e-runs/<scenario>-<run>`; the folder is emptied as the command starts. Stopping the command by any means ends the agent, Verbatim and what they launched. Scripts use this command rather than starting an agent, which would outlive them.
 
 `cargo xtask e2e --local-only` runs every local-only scenario, with any others named beside it.
 

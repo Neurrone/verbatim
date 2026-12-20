@@ -117,9 +117,13 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             recorder,
         );
         let (answer, answers) = mpsc::channel();
-        let registering = Registering::<FromOutpost>::start(&hearing, move |made| {
-            let _ = answer.send(made);
-        })
+        let registering = Registering::<FromOutpost>::start(
+            &hearing,
+            move |made| {
+                let _ = answer.send(made);
+            },
+            || panic!("no registration item panics here"),
+        )
         .expect("the registration thread");
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform = worker(
