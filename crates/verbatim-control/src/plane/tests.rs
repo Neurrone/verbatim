@@ -613,7 +613,7 @@ fn the_hooks_panic_of_a_core_with_no_hook_is_an_error() {
     let fault = crate::protocol::InjectedFault::PanicHook;
     client.send(2, Request::InjectFault { fault });
     let (answer, answered) = mpsc::channel();
-    let reading = thread::spawn(move || answer.send(client.frame()).map(|()| client));
+    let reading = thread::spawn(move || answer.send(client.frame()).ok().map(|()| client));
     let answer = answered
         .recv_timeout(BOUND)
         .expect("answered within the bound");
