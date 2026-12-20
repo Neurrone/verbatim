@@ -55,8 +55,9 @@ thread_local! {
     static KEY_HOOK: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The thread's catching mark now; `Outside` while its locals are being
-/// destroyed, when nothing catches.
+/// The thread's catching mark now. Both locals are `const` and need no
+/// drop, so they stay readable while the thread's other locals are
+/// destroyed; `try_with` only keeps a read in the hook from panicking.
 #[must_use]
 pub fn mark() -> Catching {
     MARK.try_with(Cell::get).unwrap_or(Catching::Outside)
@@ -103,8 +104,7 @@ impl std::fmt::Debug for Panicked {
 /// `body` panicked.
 pub fn catching<T>(edge: &'static str, body: impl FnOnce() -> T) -> Result<T, Panicked> {
     let before = mark();
-    // A thread whose locals are being destroyed keeps no mark, and its
-    // panic carries out the policy.
+    // Never refused, since the mark needs no drop (`mark`).
     let _ = MARK.try_with(|mark| mark.set(Catching::Inside { edge }));
     let ran = std::panic::catch_unwind(AssertUnwindSafe(body));
     let _ = MARK.try_with(|mark| mark.set(before));
