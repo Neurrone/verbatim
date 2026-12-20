@@ -12,9 +12,10 @@
 //!   answered as panicked could still pass a scenario. On a catching thread
 //!   it returns, so the panic unwinds to its `catching`; on any other it
 //!   carries out the policy and never returns, so nothing unwinds there.
-//! - [`KeyHookThread`] marks the keyboard hook's thread, on which the hook
-//!   captures no backtrace and runs no crash handshake, since either would
-//!   hold every key system-wide while the hook is installed.
+//! - [`KeyHookThread`] marks the keyboard hook's thread, the only thread
+//!   installing the hook compiles on. There the panic hook captures no
+//!   backtrace and runs no crash handshake, since either would hold every
+//!   key system-wide while the hook is installed.
 //!
 //! A logic crate cannot reach this one, so Core's thread is marked by one
 //! `catching` around its whole run, and `serve_to_end`'s own catch inside
@@ -182,8 +183,10 @@ fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
 }
 
 /// The keyboard hook's thread, by the only token that marks it: made at
-/// that thread's start by [`KeyHookThread::spawn`], and not `Send`, so it
-/// stays the thread's own.
+/// that thread's start by [`KeyHookThread::spawn`], and neither `Send` nor
+/// `Sync`, so it stays the thread's own. Installing the keyboard hook
+/// (`verbatim_input_windows::install_keyboard_hook`) takes it by
+/// reference, so the hook is installed only on a thread `spawn` marked.
 #[derive(Debug)]
 pub struct KeyHookThread {
     _thread: PhantomData<*const ()>,

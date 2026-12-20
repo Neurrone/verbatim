@@ -9,7 +9,9 @@
 //! ring.
 //! The code that runs on the thread is in the `hook` and `ports` modules;
 //! this one holds what other threads call: [`InputHook`], and Core's view
-//! the thread reads ([`ForegroundView`]).
+//! the thread reads ([`ForegroundView`]), and the hook's installation,
+//! [`install_keyboard_hook`], which takes the thread's `KeyHookThread`
+//! token, so it compiles only on the thread that token marks.
 //! The thread takes nothing else from another thread but the `WM_QUIT`
 //! that stops it: every input it numbers is a key.
 //!
@@ -94,7 +96,7 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUn
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
+    HHOOK, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
 };
 
 use verbatim_input::map::GestureMap;
@@ -341,8 +343,15 @@ impl InputHook {
 
         // Marked as the keyboard hook's, so the panic hook runs no
         // handshake on it (`verbatim_process::panics`).
-        let join = KeyHookThread::spawn("verbatim-input-hook", move |_marked| {
-            hook_thread(config, map, (ports, foreground), records, &ready_tx)
+        let join = KeyHookThread::spawn("verbatim-input-hook", move |thread| {
+            hook_thread(
+                &thread,
+                config,
+                map,
+                (ports, foreground),
+                records,
+                &ready_tx,
+            )
         })?;
 
         match ready_rx.recv() {
@@ -405,6 +414,7 @@ const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 /// messages until `WM_QUIT`, then unhook, giving back its end of the key
 /// records' ring.
 fn hook_thread(
+    thread: &KeyHookThread,
     config: DecisionConfig,
     map: GestureMap,
     effects: Effects,
@@ -416,28 +426,7 @@ fn hook_thread(
     // keyboard profile is active (`typed`); it lives as long as the thread
     // and is released before COM is uninitialized.
     let _apartment = Apartment::enter();
-    // SAFETY: `GetModuleHandleW(None)` takes no pointer and returns this
-    // process's module handle, the standard `hmod` for a low-level hook
-    // whose procedure lives in this module; a failure is reported below.
-    let hinstance = match unsafe { GetModuleHandleW(None) } {
-        Ok(module) => HINSTANCE(module.0),
-        Err(error) => {
-            let _ = ready_tx.send(Err(io::Error::from_raw_os_error(error.code().0)));
-            return records;
-        }
-    };
-
-    // SAFETY: `keyboard_hook` has the required `HOOKPROC` signature and lives
-    // for the process lifetime; `hinstance` is this module. On success we own
-    // the returned hook and must unhook it before returning.
-    let hook = match unsafe {
-        SetWindowsHookExW(
-            WH_KEYBOARD_LL,
-            Some(hook::keyboard_hook),
-            Some(hinstance),
-            0,
-        )
-    } {
+    let hook = match install_keyboard_hook(thread) {
         Ok(hook) => hook,
         Err(error) => {
             let _ = ready_tx.send(Err(io::Error::from_raw_os_error(error.code().0)));
@@ -479,6 +468,54 @@ fn hook_thread(
         let _ = UnhookWindowsHookEx(hook);
     }
     hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records)
+}
+
+/// Installs Verbatim's low-level keyboard hook procedure on the calling
+/// thread, which the token proves is the keyboard hook's: the token is made
+/// only by [`KeyHookThread::spawn`] at that thread's start and is neither
+/// `Send` nor `Sync`, so a hook installed on any other thread fails to
+/// compile, and the panic hook's rule for that thread (no backtrace, no
+/// handshake) holds wherever the procedure runs. The caller owns the
+/// returned hook and unhooks it on the same thread.
+///
+/// A token cannot be made outside `spawn`:
+///
+/// ```compile_fail,E0451
+/// use verbatim_process::panics::KeyHookThread;
+/// let thread = KeyHookThread { _thread: std::marker::PhantomData };
+/// let _ = verbatim_input_windows::install_keyboard_hook(&thread);
+/// ```
+///
+/// nor taken to another thread:
+///
+/// ```compile_fail,E0277
+/// use verbatim_process::panics::KeyHookThread;
+/// let _ = KeyHookThread::spawn("verbatim-input-hook", |thread| {
+///     std::thread::spawn(move || {
+///         let _ = verbatim_input_windows::install_keyboard_hook(&thread);
+///     });
+/// });
+/// ```
+///
+/// # Errors
+///
+/// This module's handle could not be read, or `SetWindowsHookExW` failed.
+pub fn install_keyboard_hook(_thread: &KeyHookThread) -> windows::core::Result<HHOOK> {
+    // SAFETY: `GetModuleHandleW(None)` takes no pointer and returns this
+    // process's module handle, the standard `hmod` for a low-level hook
+    // whose procedure lives in this module.
+    let module = unsafe { GetModuleHandleW(None) }?;
+    // SAFETY: `keyboard_hook` has the required `HOOKPROC` signature and lives
+    // for the process lifetime; `module` is this module. The caller owns the
+    // returned hook and unhooks it before its thread ends.
+    unsafe {
+        SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(hook::keyboard_hook),
+            Some(HINSTANCE(module.0)),
+            0,
+        )
+    }
 }
 
 /// COM initialized on this thread as a single-threaded apartment, until

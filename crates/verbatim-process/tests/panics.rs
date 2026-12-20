@@ -4,16 +4,34 @@
 //!
 //! A panic on a thread that does not catch ends the process, or releases
 //! it in Core, before anything on that thread unwinds; a panic inside
-//! `catching` unwinds to it and the process goes on.
+//! `catching` unwinds to it and the process goes on. The hook writes the
+//! recording's `panic` line after logging's direct line, skipping it when
+//! another thread holds the recorder's lock, and a debug build's failed
+//! lock check aborts even inside a catch.
 
 // Tests may panic and expect freely.
 #![allow(clippy::expect_used, clippy::panic)]
 
-use std::process::{Command, Output};
+use std::io::{Read as _, Write as _};
+use std::num::{NonZeroU32, NonZeroU64};
+use std::os::windows::io::AsRawHandle as _;
+use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 
 use verbatim_process::child::end_without_detach;
 use verbatim_process::panics::{KeyHookThread, Policy, catching, install};
 use verbatim_protocol::peer::end::{CoreEnd, ReaderEnd};
+use verbatim_recording::ids::LogId;
+use verbatim_recording::line::{
+    Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
+};
+use verbatim_recording::recorder::{self, Appended, Recorder, Sink, Store};
+use verbatim_recording::start::Start;
+use verbatim_recording::utf16::Utf16;
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::WaitForSingleObject;
 
 /// Set in a child, which runs the case instead of judging it.
 const CHILD: &str = "VERBATIM_PANICS_TEST_CHILD";
@@ -39,13 +57,47 @@ fn is_child() -> bool {
     std::env::var_os(CHILD).is_some()
 }
 
-/// Runs the test `name` of this executable again as a child.
+/// How long a child may take before it is taken as hung: a hook that
+/// waited for the recorder's lock would never end.
+const HUNG_MS: u32 = 60_000;
+
+/// Runs the test `name` of this executable again as a child, ending it as
+/// hung, and failing, when it has not ended within [`HUNG_MS`].
 fn child(name: &str) -> Output {
-    Command::new(std::env::current_exe().expect("this test's executable"))
+    let mut child = Command::new(std::env::current_exe().expect("this test's executable"))
         .args([name, "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, "1")
-        .output()
-        .expect("the child runs")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the child runs");
+    // Read on a thread of its own, so a child writing more than the pipe
+    // holds is never stopped by it.
+    let mut stderr = child.stderr.take().expect("the child's standard error");
+    let read = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+    #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
+    // SAFETY: the handle is the child's, open while `child` lives.
+    let waited = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), HUNG_MS) };
+    let hung = waited != WAIT_OBJECT_0;
+    if hung {
+        let _ = child.kill();
+    }
+    let status = child.wait().expect("the child's exit");
+    let stderr = read.join().expect("the child's standard error is read");
+    assert!(
+        !hung,
+        "the child did not end within {HUNG_MS} ms: {}",
+        String::from_utf8_lossy(&stderr)
+    );
+    Output {
+        status,
+        stdout: Vec::new(),
+        stderr,
+    }
 }
 
 /// The child's exit code and its standard error.
@@ -155,5 +207,185 @@ fn core_s_policy_ends_at_once_on_the_key_hook_thread() {
     let (code, error) = ended(&child("core_s_policy_ends_at_once_on_the_key_hook_thread"));
     assert_eq!(code, Some(CoreEnd::Panicked.code()), "{error}");
     assert!(!error.contains("released"), "{error}");
+    assert!(!error.contains(DROPPED), "{error}");
+}
+
+/// What the test's sink writes before each recorded line on standard
+/// error.
+const RECORDED: &str = "recorded: ";
+
+/// The test's recorder's sink: each line is written to standard error
+/// after [`RECORDED`], so its order beside the hook's direct line shows.
+/// Once `hold` is set, the next append tells `entered` and never returns,
+/// holding the recorder's lock for good.
+struct Stderr {
+    hold: Arc<AtomicBool>,
+    entered: mpsc::Sender<()>,
+}
+
+impl Sink for Stderr {
+    fn append(&mut self, line: &[u8]) -> Appended {
+        let mut stderr = std::io::stderr().lock();
+        let _ = stderr.write_all(RECORDED.as_bytes());
+        let _ = stderr.write_all(line);
+        drop(stderr);
+        if self.hold.load(Ordering::SeqCst) {
+            let _ = self.entered.send(());
+            loop {
+                std::thread::park();
+            }
+        }
+        Appended::Written
+    }
+
+    fn append_last(&mut self, lines: &[u8]) -> Appended {
+        self.append(lines)
+    }
+
+    fn abandon(&mut self) {}
+}
+
+/// A store that keeps nothing: the test writes no blob.
+struct NoStore;
+
+impl Store for NoStore {
+    fn put(&self, _: verbatim_recording::blob::Hash, _: &str, _: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Installs a recorder writing to [`Stderr`], giving it, the flag that
+/// makes its next append hold the lock, and where that append tells it
+/// has.
+fn install_recorder() -> (&'static Recorder, Arc<AtomicBool>, mpsc::Receiver<()>) {
+    let hold = Arc::new(AtomicBool::new(false));
+    let (entered, entering) = mpsc::channel();
+    let header = Header {
+        version: VERSION,
+        commit: "test".to_owned(),
+        profile: Profile::Debug,
+        windows: Windows {
+            build: 1,
+            revision: 0,
+            display_version: Utf16::from("test"),
+            uia_core: Utf16::from("test"),
+        },
+        frequency: NonZeroU64::MIN,
+        offset: 0,
+        video: VideoStart::None,
+    };
+    let started = Recorder::start(
+        Box::new(Stderr {
+            hold: Arc::clone(&hold),
+            entered,
+        }),
+        Box::new(NoStore),
+        LogId::Guardian,
+        &header,
+        ProcessStart {
+            pid: NonZeroU32::MIN,
+            image: Utf16::from("test.exe"),
+            created: 1,
+            start: Start::Unreplayed,
+        },
+        ThreadStart {
+            name: Some("test".to_owned()),
+            role: ThreadRole::Named("test".to_owned()),
+            apartment: Apartment::None,
+        },
+        Box::new(|| 1),
+    )
+    .expect("the test's recorder starts");
+    let Ok(installed) = recorder::install(started) else {
+        panic!("a recorder was installed before");
+    };
+    (installed, hold, entering)
+}
+
+/// The index in `error` of logging's direct line for the test's panic.
+fn direct_line(error: &str) -> usize {
+    error
+        .find("thread 'verbatim-test-panics' panicked at ")
+        .unwrap_or_else(|| panic!("no direct line: {error}"))
+}
+
+/// The recorded `panic` lines (kind `pn`) of the test's panic in `error`,
+/// each with its index.
+fn recorded_panics(error: &str) -> Vec<(usize, &str)> {
+    error
+        .match_indices(RECORDED)
+        .filter_map(|(at, _)| Some((at, error.get(at..)?.lines().next()?)))
+        .filter(|(_, line)| {
+            line.contains("\"pn\":") && line.contains("a panic outside a catch, on purpose")
+        })
+        .collect()
+}
+
+/// The hook writes the recording's `panic` line, after logging's direct
+/// line, before the policy ends the process.
+#[test]
+fn the_hook_records_the_panic_after_the_direct_line() {
+    if is_child() {
+        let _recorder = install_recorder();
+        install(Policy::Ends);
+        panic_outside_a_catch();
+        return;
+    }
+    let (code, error) = ended(&child("the_hook_records_the_panic_after_the_direct_line"));
+    assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{error}");
+    let direct = direct_line(&error);
+    let recorded = recorded_panics(&error);
+    assert_eq!(recorded.len(), 1, "{error}");
+    assert!(recorded[0].0 > direct, "{error}");
+}
+
+/// While another thread holds the recorder's lock, the hook skips the
+/// `panic` line rather than waiting, and the policy ends the process.
+#[test]
+fn the_hook_skips_the_panic_line_while_the_recorder_is_held() {
+    if is_child() {
+        let (recorder, hold, entering) = install_recorder();
+        install(Policy::Ends);
+        hold.store(true, Ordering::SeqCst);
+        std::thread::Builder::new()
+            .name("verbatim-test-holder".to_owned())
+            .spawn(move || recorder.clock(1))
+            .expect("the holding thread starts");
+        entering.recv().expect("the holding thread holds the lock");
+        panic_outside_a_catch();
+        return;
+    }
+    let (code, error) = ended(&child(
+        "the_hook_skips_the_panic_line_while_the_recorder_is_held",
+    ));
+    assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{error}");
+    let _ = direct_line(&error);
+    assert!(recorded_panics(&error).is_empty(), "{error}");
+}
+
+/// `std::process::abort`'s exit code on Windows, a fast fail's
+/// `STATUS_STACK_BUFFER_OVERRUN`.
+#[cfg(debug_assertions)]
+const ABORTED: u32 = 0xC000_0409;
+
+/// In a debug build a failed lock check aborts the process through the
+/// hook, even inside a catch, before anything unwinds to it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_failed_lock_check_aborts_inside_a_catch() {
+    if is_child() {
+        install(Policy::Ends);
+        let caught = catching("the test's edge", || {
+            let _told = Told;
+            std::panic::panic_any(verbatim_win32::held_locks::LockHeldAcrossCall {
+                message: "a failed lock check, on purpose".to_owned(),
+            })
+        });
+        eprintln!("caught at {:?}", caught.map_err(|panicked| panicked.edge));
+        return;
+    }
+    let (code, error) = ended(&child("a_failed_lock_check_aborts_inside_a_catch"));
+    assert_eq!(code, Some(ABORTED), "{error}");
+    assert!(!error.contains("caught at"), "{error}");
     assert!(!error.contains(DROPPED), "{error}");
 }
