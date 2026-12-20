@@ -69,7 +69,9 @@ impl ScenarioRun {
         timeout: Duration,
     ) -> io::Result<u32> {
         let pid = self.pid("wait for a process of (wait_for_verbatim_process)")?;
-        self.agent.wait_for_job_process(pid, image, known, timeout)
+        self.agent
+            .wait_for_job_process(pid, image, known, timeout)
+            .map(|(joined, _)| joined)
     }
 
     /// Starts a second Verbatim, as a user starting it again does, which
@@ -144,6 +146,7 @@ impl ScenarioRun {
         self.replaced.push((replaced, replaced_stderr));
         run.pid = launched.pid;
         run.state = VerbatimState::Unconnected;
+        run.ready_event.clone_from(&ready_event);
         self.ignored = ignored;
         self.last_input = None;
         match self.agent.wait_for_exit(replaced, QUIT_TIMEOUT)? {

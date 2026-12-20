@@ -274,6 +274,12 @@ impl Windows {
             // reader, with nothing between: its speech is this step's.
             Action::StartReader => Ok(()),
             Action::QuitReader => scenario.send_quit(),
+            // The focus spoken again is in the fixture's window, which the
+            // parser holds a fault's scenario to opening.
+            Action::Fault(fault) => {
+                self.in_front(scenario)?;
+                scenario.inject_fault(*fault)
+            }
             Action::Press(keys) => {
                 self.may_send(keys.iter().all(Keys::is_gesture), scenario)?;
                 let keys: Vec<String> = keys.iter().map(Keys::pressed).collect();
@@ -453,14 +459,20 @@ impl Live {
                 | Evidence::LastLine(_)
                 | Evidence::Handled => StepEnd::Idle,
             };
-            self.windows
+            let heard = self
+                .windows
                 .step(step, scenario, speaking)
                 .map_err(|error| error.to_string())
                 .and_then(|()| {
-                    let starts = matches!(step.action, Action::StartReader);
+                    // A Core started after a fault starts as any does,
+                    // with the start sound and the recording's announcement.
+                    let starts = matches!(step.action, Action::StartReader | Action::Fault(_));
                     self.hear((&heading, starts), heard, end, scenario)
                 })
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
+            if matches!(step.action, Action::Fault(_)) {
+                scenario.restart_spoken(&heard);
+            }
         }
         // Once the reader has exited, its speech was taken to the
         // connection's end at the last step.
@@ -492,18 +504,20 @@ impl Live {
     }
 
     /// Takes the rest of one step's speech after what was `heard` as it was
-    /// done, keeps it among the artifacts, and holds it to the snapshot of
-    /// some world that the steps before it met too.
+    /// done, keeps it among the artifacts, holds it to the snapshot of
+    /// some world that the steps before it met too, and returns it all.
     fn hear(
         &mut self,
         (heading, starts): (&str, bool),
         mut heard: Vec<Heard>,
         end: StepEnd,
         scenario: &mut ScenarioRun,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<Heard>, String> {
         if end == StepEnd::End {
             heard.extend(scenario.take_to_the_end()?);
-            return self.keep((heading, starts), &heard, Duration::ZERO, scenario);
+            return self
+                .keep((heading, starts), &heard, Duration::ZERO, scenario)
+                .map(|()| heard);
         }
         heard.extend(scenario.speech().take_collected());
         let expected = self.expected(heading)?;
@@ -524,6 +538,7 @@ impl Live {
             scenario.speech().bound(),
             scenario,
         )
+        .map(|()| heard)
     }
 
     /// The snapshot's speech for the step headed `heading`, in both

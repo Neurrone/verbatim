@@ -132,7 +132,11 @@ impl Log {
             Action::Press(keys) => keys.iter().map(Keys::count).sum(),
             Action::Hold(_, times) => *times as usize,
             Action::Type(text) => text.chars().count(),
-            Action::Front(_) | Action::Close | Action::StartReader | Action::QuitReader => 0,
+            Action::Front(_)
+            | Action::Close
+            | Action::StartReader
+            | Action::QuitReader
+            | Action::Fault(_) => 0,
         });
         // Only for some objects does a typed character come from NVDA's hook;
         // for others its helper in the application sends it
@@ -146,7 +150,8 @@ impl Log {
                 | Action::Front(_)
                 | Action::Close
                 | Action::StartReader
-                | Action::QuitReader => true,
+                | Action::QuitReader
+                | Action::Fault(_) => true,
             });
         let event = match &step.until {
             // `eventHandler.executeEvent` runs each focus event, and its

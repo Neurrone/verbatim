@@ -485,7 +485,8 @@ impl AgentClient {
 
     /// Waits up to `timeout` for a process of `image`, not one of `known`,
     /// to be running in the job of `pid`, which the agent launched, and
-    /// returns its pid.
+    /// returns its pid with every process that joined the job before it,
+    /// running or exited.
     ///
     /// # Errors
     ///
@@ -496,7 +497,7 @@ impl AgentClient {
         image: &str,
         known: &[u32],
         timeout: Duration,
-    ) -> io::Result<u32> {
+    ) -> io::Result<(u32, Vec<u32>)> {
         match self.request_waiting(
             Request::WaitForJobProcess {
                 pid,
@@ -507,9 +508,9 @@ impl AgentClient {
             timeout,
         )? {
             Frame::Reply {
-                payload: ReplyPayload::Joined { pid },
+                payload: ReplyPayload::Joined { pid, before },
                 ..
-            } => Ok(pid),
+            } => Ok((pid, before)),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("WaitForJobProcess", &other))
             }

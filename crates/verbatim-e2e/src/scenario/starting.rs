@@ -424,6 +424,7 @@ impl ScenarioRun {
                     state: VerbatimState::Connected(control),
                     exe: exe_str,
                     env: launch_env,
+                    ready_event,
                     level,
                 }),
                 ignored,
@@ -468,6 +469,7 @@ impl ScenarioRun {
             to_dump: ToDump::default(),
             runner_load: None,
             replaced: Vec::new(),
+            restarts: Vec::new(),
         })
     }
 }

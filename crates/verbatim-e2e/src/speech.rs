@@ -606,6 +606,21 @@ impl SpeechCollector {
         }
     }
 
+    /// When `heard` began to play, on the run's clock, once its audio has
+    /// started: a restart's end of silence ([`crate::scenario::ScenarioRun::restart_spoken`]).
+    #[must_use]
+    pub(crate) fn audio_started_at(&self, heard: &Heard) -> Option<Time> {
+        self.timings.get(&heard.utterance)?.audio_started_at
+    }
+
+    /// When `heard` was queued, on the run's clock.
+    #[must_use]
+    pub(crate) fn queued_at(&self, heard: &Heard) -> Option<Time> {
+        self.timings
+            .get(&heard.utterance)
+            .map(|timing| timing.queued_at)
+    }
+
     /// One row per utterance heard so far that carries the time of the
     /// event behind it, in the order they were queued: the latency report
     /// a run's artifacts keep. An utterance's time to audio includes any

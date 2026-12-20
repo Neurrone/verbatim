@@ -1,0 +1,12 @@
+# An access violation on Core's thread, raised through the control plane while
+# Notepad is in front: the guardian starts a new Core, which speaks Notepad's
+# focus again, as a cold start does. NVDA has no restart of this kind, so the
+# speech is Verbatim's own (ADR 0010, "Decisions", the silence budget). The
+# time from the fault to the focus speech is in the run's restarts.txt.
+reference none Verbatim's own restart of Core after a fault, which NVDA has no counterpart of (ADR 0010)
+local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
+fixture notepad text="alpha beta"
+
+body
+fault crash
+  until handled

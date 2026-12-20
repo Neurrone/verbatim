@@ -128,6 +128,10 @@ pub enum ReplyPayload {
     Joined {
         /// Its OS pid.
         pid: u32,
+        /// Every process that joined the job before it, running or
+        /// exited, in the order they joined: after a fault, the faulted
+        /// Core's generation and its snapshot's clone.
+        before: Vec<u32>,
     },
     /// Answer to [`Request::EditCharacterPosition`](super::request::Request::EditCharacterPosition) and
     /// [`Request::UiaCharacterPosition`]: a point on the screen.

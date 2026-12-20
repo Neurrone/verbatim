@@ -48,6 +48,7 @@ mod keys;
 mod launch_evidence;
 mod names;
 mod programs;
+mod restart;
 mod runner_load;
 mod settings;
 mod starting;
@@ -321,6 +322,9 @@ pub struct ScenarioRun {
     /// path of its stderr log, whose artifacts are collected with the
     /// run's.
     replaced: Vec<(u32, String)>,
+    /// Each fault a `fault` step raised, with the restart that answered
+    /// it, in order ([`ScenarioRun::inject_fault`]).
+    restarts: Vec<restart::Restart>,
 }
 
 /// What a scenario runs against.
@@ -343,6 +347,11 @@ struct VerbatimRun {
     /// The environment it was launched with, but for its readiness event,
     /// for a second start.
     env: Vec<(String, String)>,
+    /// The name of the readiness event it was launched with, which each
+    /// Core its guardian starts sets once it is ready: after a fault, the
+    /// evidence that the Core started in the faulted one's place is ready
+    /// ([`ScenarioRun::inject_fault`]).
+    ready_event: String,
     /// The level its recording was asked at, for a second start's folder.
     level: crate::run_recording::Level,
 }

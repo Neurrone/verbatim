@@ -375,7 +375,9 @@ mod tests {
             (false, false, false),
         )
         .expect("spawns powershell");
-        let ping = crate::jobs::wait_for_joined(pid, "PING.EXE", &[], WAIT).expect("ping starts");
+        let ping = crate::jobs::wait_for_joined(pid, "PING.EXE", &[], WAIT)
+            .expect("ping starts")
+            .0;
         assert_eq!(
             kill(pid, KillReach::ProcessAlone).expect("kills powershell"),
             KillOutcome::Terminated

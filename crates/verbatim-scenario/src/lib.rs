@@ -10,6 +10,7 @@
 //! - A `Scenario` holds only what is valid: every step has its evidence, and `front` names a fixture the scenario has.
 //! - `start-reader`, `quit-reader` and `until exit` are refused out of their place.
 //! - A `start body` scenario says `reference none` and opens at most one fixture, a text box, the one its reader starts on.
+//! - A `fault` is a step of its own, ending `until handled`, in a scenario that says `reference none`, starts the reader before the body and opens a fixture.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

@@ -42,6 +42,7 @@
 //! - Every live test is ignored and fails when no endpoint is set, so a scenario that cannot reach an agent has not passed.
 //! - A scenario is taken off GitHub's runs only by its file's `local-only` line, which cannot be written without a reason.
 //! - The workspace's run lock, `target/e2e-run.lock`, allows one live run at a time.
+//! - A `fault` step's waits each end on evidence within a bound: the control connection's end, a new Core in Verbatim's job, its readiness event. The faulted generation's exits and the lines the guardian logs of its end are expected from then on; the time from the request to the new Core's first speech is written to the run's `restarts.txt` and printed, never asserted (`scenario::restart`).
 
 // A test-only crate, which may panic as test code does.
 #![allow(

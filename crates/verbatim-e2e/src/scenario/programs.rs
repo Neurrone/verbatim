@@ -236,7 +236,9 @@ impl ScenarioRun {
         image: &str,
         timeout: Duration,
     ) -> io::Result<u32> {
-        self.agent.wait_for_job_process(pid, image, &[], timeout)
+        self.agent
+            .wait_for_job_process(pid, image, &[], timeout)
+            .map(|(joined, _)| joined)
     }
 
     /// Creates the named event `name` on the agent's machine, not yet set,

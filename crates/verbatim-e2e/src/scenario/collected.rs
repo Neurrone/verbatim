@@ -104,7 +104,7 @@ impl ScenarioRun {
             Ok(bytes) => {
                 problems.extend(log_failures(
                     &dir.join(STDERR_FILE_NAME),
-                    &String::from_utf8_lossy(&bytes),
+                    &self.without_fault_lines(&String::from_utf8_lossy(&bytes)),
                 ));
                 if let Err(error) = fs::write(dir.join(STDERR_FILE_NAME), bytes) {
                     problems.push(format!("could not write Verbatim's stderr log: {error}"));
@@ -179,7 +179,7 @@ impl ScenarioRun {
                     continue;
                 }
             };
-            problems.extend(log_failures(&path, &text));
+            problems.extend(log_failures(&path, &self.without_fault_lines(&text)));
             problems.extend(fallbacks(&path, &text));
             logs.push((path.display().to_string(), text));
         }
@@ -193,6 +193,11 @@ impl ScenarioRun {
                 None
             }
         };
+        // A fault's restart is the current launch's.
+        let log = logs.iter().find(|(path, _)| path.ends_with(VERBATIM_LOG));
+        if let Some((_, log)) = log.filter(|_| self.verbatim_pid() == Some(pid)) {
+            problems.extend(self.report_restarts(dir, log));
+        }
         let known = crate::artifacts::known_ends(guardian, self.run_folder(pid).is_some());
         problems.extend(crate::artifacts::end_problems(&logs, known));
         for pid in &self.ignored {

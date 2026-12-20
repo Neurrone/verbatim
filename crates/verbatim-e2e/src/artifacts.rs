@@ -366,7 +366,7 @@ pub fn assigns(log: &str, pid: u32) -> bool {
 /// The value of the field `name` among `fields`, a line's after its
 /// message, for a value of one word: the last so named, since the outpost's
 /// `exe`, whose name can hold any word, comes before its other fields.
-fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
     fields
         .split_whitespace()
         .rev()
@@ -404,7 +404,7 @@ pub fn native_modal_lines(text: &str, title: &str) -> Vec<&'static str> {
 }
 
 /// `2026-10-09T10:42:19.268605Z` as microseconds since the Unix epoch.
-fn parse_utc_us(stamp: &str) -> Option<u64> {
+pub(crate) fn parse_utc_us(stamp: &str) -> Option<u64> {
     let stamp = stamp.strip_suffix('Z')?;
     let (date, time) = stamp.split_once('T')?;
     let mut date = date.split('-').map(str::parse::<i64>);

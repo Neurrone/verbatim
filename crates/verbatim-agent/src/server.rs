@@ -370,9 +370,12 @@ fn process_request(id: u64, request: Request) -> Frame {
             known,
             timeout_us,
         } => match jobs::wait_for_joined(pid, &image, &known, Duration::from_micros(timeout_us)) {
-            Ok(joined) => Frame::Reply {
+            Ok((joined, before)) => Frame::Reply {
                 to: id,
-                payload: ReplyPayload::Joined { pid: joined },
+                payload: ReplyPayload::Joined {
+                    pid: joined,
+                    before,
+                },
             },
             Err(error) => error_frame(id, &error),
         },

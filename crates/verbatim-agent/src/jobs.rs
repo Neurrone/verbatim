@@ -46,6 +46,8 @@ pub(crate) struct JobRecord {
     pub(crate) running: HashMap<u32, (Option<OwnedHandle>, String)>,
     /// The processes that have exited, in the order they exited.
     pub(crate) exits: Vec<ProcessExit>,
+    /// Every process that has joined the job, in the order it joined.
+    joined: Vec<u32>,
     /// Whether Windows has said no process in the job is running any more,
     /// since the last process joined it.
     pub(crate) empty: bool,
@@ -146,6 +148,7 @@ fn watch(port: HANDLE) {
                         .and_then(crate::process::image_name_of)
                         .unwrap_or_else(|| "(exited before it could be opened)".to_owned());
                     record.running.insert(pid, (handle, image));
+                    record.joined.push(pid);
                 }
                 JOB_OBJECT_MSG_EXIT_PROCESS | JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS => {
                     let entry = record
@@ -302,7 +305,8 @@ pub(crate) fn wait_until_empty(
 
 /// Waits up to `timeout` for a process whose image is `image` and whose
 /// id is not in `known` to be running in the job of the launched child
-/// `pid`, on the job watcher's notifications, and returns its id.
+/// `pid`, on the job watcher's notifications, and returns its id with
+/// every process that joined the job before it, running or exited.
 ///
 /// # Errors
 ///
@@ -313,7 +317,7 @@ pub(crate) fn wait_for_joined(
     image: &str,
     known: &[u32],
     timeout: std::time::Duration,
-) -> io::Result<u32> {
+) -> io::Result<(u32, Vec<u32>)> {
     let joined = |record: &JobRecord| {
         record
             .running
@@ -332,7 +336,11 @@ pub(crate) fn wait_for_joined(
     let record = jobs
         .get(&pid)
         .ok_or_else(|| io::Error::other(format!("the agent did not launch process {pid}")))?;
-    joined(record).ok_or_else(|| {
+    let before = |joined: u32| {
+        let order = record.joined.iter().take_while(|pid| **pid != joined);
+        (joined, order.copied().collect())
+    };
+    joined(record).map(before).ok_or_else(|| {
         let running: Vec<(u32, &str)> = record
             .running
             .iter()
