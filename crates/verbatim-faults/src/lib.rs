@@ -139,6 +139,10 @@ pub enum Fault {
     /// (`verbatim-live`'s `events::sink`). Subject: the event's kind, an
     /// `EventKind`.
     UiaCallbackPanics,
+    /// A reader's main thread panics in its clean end, after its last
+    /// turn and outside its catch, as a defect in the end does
+    /// (`verbatim-live`'s shell). Subject: none, a `()`.
+    ReaderEndPanics,
 }
 
 /// Whether a subject is the one a test names: false for a subject of

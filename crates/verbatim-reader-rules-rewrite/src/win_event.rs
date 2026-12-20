@@ -806,7 +806,10 @@ mod hooks_tests {
     #[test]
     fn the_listener_hooks_each_event_nvda_hooks() {
         let mut api = Replayed::new(every_event(Script::default()));
-        let hooks = set_hooks(&mut api, || WinEventSink::new(|_| {})).unwrap();
+        let hooks = set_hooks(&mut api, || {
+            WinEventSink::new(std::sync::Arc::default(), |_, _| {})
+        })
+        .unwrap();
         assert_eq!(hooks.len(), LISTENER_EVENTS.len());
         let calls: Vec<Call> = LISTENER_EVENTS
             .iter()
@@ -823,10 +826,12 @@ mod hooks_tests {
         let (first, _) = LISTENER_EVENTS[0];
         let script =
             Script::default().answers(hook(first, HookScope::AllProcesses), &None::<ObjectId>);
-        let made = set_hooks(&mut Replayed::new(script), || WinEventSink::new(|_| {}));
+        let made = set_hooks(&mut Replayed::new(script), || {
+            WinEventSink::new(std::sync::Arc::default(), |_, _| {})
+        });
         assert_eq!(made.unwrap_err(), HooksFailed::Refused { event: first });
         let made = set_hooks(&mut Replayed::new(Script::default()), || {
-            WinEventSink::new(|_| {})
+            WinEventSink::new(std::sync::Arc::default(), |_, _| {})
         });
         assert!(matches!(made.unwrap_err(), HooksFailed::Missed(_)));
     }

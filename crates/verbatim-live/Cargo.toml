@@ -6,6 +6,12 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# The replay's fault point in the code it shares with the live reader, for
+# the contained-panic tests that need a panic only the replay has; only
+# `cargo xtask faults` turns it on.
+faults = ["verbatim-reader-rules-rewrite/faults"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

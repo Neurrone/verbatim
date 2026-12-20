@@ -26,8 +26,9 @@ pub struct Log {
     pub(super) clock: ClockFn,
     /// Where its blobs go, outside the lock.
     pub(super) store: Box<dyn Store>,
-    /// The log's state, under its lock.
-    pub(super) state: Mutex<State>,
+    /// The log's state, under its lock, private to this file so that only
+    /// [`Held`] takes it and no thread holds it unmarked (Claude, 2026-12-20).
+    state: Mutex<State>,
 }
 
 /// A log's state.
@@ -169,6 +170,30 @@ pub(super) enum Minted {
 }
 
 impl Log {
+    /// The log numbered `serial` of `id`, timed by `clock`, storing its
+    /// blobs in `store`, in `state`.
+    pub(super) fn new(
+        (serial, id): (u64, LogId),
+        clock: ClockFn,
+        store: Box<dyn Store>,
+        state: State,
+    ) -> Self {
+        Self {
+            serial,
+            id,
+            clock,
+            store,
+            state: Mutex::new(state),
+        }
+    }
+
+    /// Its state, once no thread can hold its lock: the log is given up.
+    pub(super) fn into_state(self) -> State {
+        self.state
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Writes the log's first lines, the `process` line and the starting
     /// thread's `thread` line, by the starting thread, the process's
     /// first.

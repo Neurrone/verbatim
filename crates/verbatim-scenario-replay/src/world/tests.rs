@@ -606,3 +606,80 @@ fn a_program_that_selects_is_a_deed_and_one_that_reads_is_not() {
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
+
+/// The world over a turn whose live thread opened processes 7 and 8 and
+/// then panicked, its `panic` line written by the recorder as the hook
+/// writes it, with the past-panic rule of that turn and its judge.
+fn past_a_panic() -> (Turns, super::PastPanic, Rc<RefCell<Judge>>) {
+    use verbatim_recording::line::{Backtrace, PanicCatch};
+    use verbatim_recording::recorder::Waits;
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    let mut api = Recorded::new(Fake::default(), memory.recorder);
+    api.open(&Pid::of::<7>()).unwrap().unwrap();
+    api.open(&Pid::of::<8>()).unwrap().unwrap();
+    memory.recorder.panic(
+        ("a job's defect", "job.rs:1:1"),
+        PanicCatch::Caught {
+            edge: "a reader's worker job".to_owned(),
+        },
+        || Backtrace::NotCaptured,
+        Waits::ForTheLock,
+    );
+    let process = Process::of(memory.log().unwrap());
+    let (thread, lines) = process.threads.iter().next().unwrap();
+    let thread = *thread;
+    let from = lines.lines[0];
+    let panic = (0..process.lines.len())
+        .find(|place| matches!(process.lines[*place].kind, Kind::Panic(_)))
+        .unwrap();
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    world.resume(thread, 0);
+    let past = super::PastPanic::At {
+        thread,
+        from,
+        panic,
+    };
+    (Turns(Rc::new(RefCell::new(world))), past, judge)
+}
+
+/// Code that may go past a live panic has what it reads past it unlisted
+/// only once it has used every call before the panic: a call the turn
+/// lacks, made after both recorded opens, is not listed.
+#[test]
+fn a_call_past_the_live_panic_is_not_listed() {
+    let (turns, past, judge) = past_a_panic();
+    let world = Rc::clone(&turns.0);
+    World::running(&world, past, || {
+        let mut replayed = Replayed::new(turns);
+        assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
+        assert!(replayed.open(&Pid::of::<8>()).unwrap().is_ok());
+        assert!(replayed.open(&Pid::of::<9>()).is_err());
+    });
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+}
+
+/// A call the turn lacks, made before the replay reached the live panic,
+/// with the open of process 8 before it still unused, is a departure the
+/// live thread never made, so it is listed.
+#[test]
+fn a_call_before_the_live_panic_is_listed() {
+    let (turns, past, judge) = past_a_panic();
+    let world = Rc::clone(&turns.0);
+    World::running(&world, past, || {
+        let mut replayed = Replayed::new(turns);
+        assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
+        assert!(replayed.open(&Pid::of::<9>()).is_err());
+    });
+    assert_eq!(
+        judge.borrow().misses.len(),
+        1,
+        "{:?}",
+        judge.borrow().misses
+    );
+}

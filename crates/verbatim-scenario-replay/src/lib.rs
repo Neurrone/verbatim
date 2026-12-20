@@ -8,12 +8,12 @@
 //!
 //! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks.
 //! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
-//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs). Any other panic stops the replay there. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
-//! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end. Limit: it takes its trace number as its thread's turn runs, so a callback on another thread whose `delivered` line falls between that turn's start and its own takes its number in the other order, a departure of two ids.
+//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code reads that the recording lacks is listed until it has reached the live panic. Any other panic stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
+//! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
 //! - A hand-off is compared with its objects named by the reference each was first received as, as a call is (`World::by_origin`): a live thread hands on a cloned reference's own id, which the replay's ids, cloning as themselves, never mint. Limit: a text equal to a cloned reference's id is read as that id.
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - Each recording is replayed twice, and the two must say and depart alike.
-//! - Hand-offs and messages are compared whole, trace ids among them: the replay numbers each callback's event as the live reader did, one count per reader in the order of its recorded `delivered` lines, a dropped event's number included, so an event skipped or handled twice shows as every later id differing. Limit: a live callback takes its number just after its `delivered` line is written, outside the recorder's lock, so two callbacks on two threads entering together could take theirs in the other order, a departure of two ids.
+//! - Hand-offs and messages are compared whole, trace ids among them: each callback's event takes the number its `delivered` line holds, the one the live sink took before writing it (`World::number_of`); a number given twice is a departure, and a recorded callback never delivered a miss (`World::undelivered`).
 //! - A scenario with no recording is listed in `awaiting-recording.txt`; one with no recording off it, one on it with a recording, and a name on it that is no scenario each fail.
 //! - Not replayed: an input method's composition, the Alt keys down at a desktop switch, remote programs, and the speech side, whose progress comes from the recorded `Spoke` items.
 
@@ -202,6 +202,7 @@ impl Replay {
         for world in &self.worlds {
             let world = world.borrow();
             world.unmade_deeds();
+            world.undelivered();
             world.unreached_failures();
         }
         let unread = std::mem::take(&mut self.unread);

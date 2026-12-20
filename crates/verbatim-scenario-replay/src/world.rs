@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -15,7 +16,6 @@ use verbatim_windows_calls::api::{Call as Typed, Copies, ReplayedSink, Source, W
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::judge::Judge;
-use verbatim_reader_rules_rewrite::event::EventTraces;
 use verbatim_windows_calls::api::Callback;
 
 use crate::recording::Process;
@@ -57,29 +57,38 @@ pub struct World {
     /// message it was woken with (`serve` in `verbatim-core-shell`), so its
     /// lines are used in order across the turns' bounds.
     on_from_last: Option<ThreadNo>,
-    /// Whether the code running now is past a panic the recording holds
-    /// as contained, whose live thread stopped there: a call or a clock
-    /// read the turn has no line for is then not listed.
+    /// Whether the code running now may go past a panic the recording
+    /// holds as contained, whose live thread stopped there.
     past_panic: PastPanic,
     /// The `delivered` lines of the callbacks delivered inside the call
     /// answered last, until they are delivered at its return.
     inside: Vec<usize>,
-    /// The traces the process's events begin, which a callback delivered
-    /// inside a call that the recording holds panicking takes its number
-    /// from; none for a process that hears none.
-    traces: Option<Rc<EventTraces>>,
+    /// The event numbers given to the callbacks delivered, each its
+    /// `delivered` line's.
+    numbered: BTreeSet<NonZeroU64>,
 }
 
-/// Whether the code the replay runs now is past a panic the live thread
+/// Whether the code the replay runs now may go past a panic the live thread
 /// had, which the recording holds as contained.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PastPanic {
-    /// It is not: every call and clock read the turn lacks is listed.
+    /// It may not: every call and clock read the turn lacks is listed.
     No,
-    /// It may be: the live thread stopped at its panic, so the replay's
-    /// code may go on past where the recording does, and what it reads
-    /// there the turn does not hold.
-    Maybe,
+    /// It may: the live thread, in its turn that its line at `from` on
+    /// `thread` begins, stopped at its `panic` line at `panic`. A call or a
+    /// clock read the turn lacks is listed until the replay has reached
+    /// that point, every call and clock line before it used, those of the
+    /// callbacks delivered inside its calls among them, and not after,
+    /// since the replay's code goes on where the live thread stopped
+    /// (Claude, 2026-12-20).
+    At {
+        /// The thread.
+        thread: ThreadNo,
+        /// The place of the line that begins the turn.
+        from: usize,
+        /// The place of its `panic` line.
+        panic: usize,
+    },
 }
 
 impl World {
@@ -108,7 +117,7 @@ impl World {
             on_from_last: None,
             past_panic: PastPanic::No,
             inside: Vec::new(),
-            traces: None,
+            numbered: BTreeSet::new(),
         }
     }
 
@@ -238,12 +247,6 @@ impl World {
     #[must_use]
     pub fn hook_sink(&self, hook: ObjectId) -> Option<Rc<WinEventSink>> {
         self.hooks.get(&hook).cloned()
-    }
-
-    /// Numbers the events of the callbacks it delivers inside a call by
-    /// `traces`, the reader's.
-    pub fn number_events_by(&mut self, traces: Rc<EventTraces>) {
-        self.traces = Some(traces);
     }
 
     /// Makes `thread`'s turns run on from where its last one stopped.
@@ -442,8 +445,9 @@ impl World {
             .count()
     }
 
-    /// Runs `body` as code that may be past a panic the recording holds as
-    /// contained, `past`: what it reads that its turn lacks is not listed.
+    /// Runs `body` as code that may go past a panic the recording holds as
+    /// contained, `past`: what it reads that its turn lacks once it has
+    /// reached the live panic is not listed.
     pub fn running<T>(world: &RefCell<Self>, past: PastPanic, body: impl FnOnce() -> T) -> T {
         world.borrow_mut().past_panic = past;
         // The replay's catch returns on both paths, so this runs after it.
@@ -474,21 +478,83 @@ impl World {
     }
 
     /// The recorded `panic` line of `thread`'s turn that its line at
-    /// `place` begins, when its thread panicked there: the panic hook
-    /// writes one for every panic but one inside the recorder's locked
-    /// section.
+    /// `place` begins, with its place, when its thread panicked there: the
+    /// panic hook writes one for every panic but one inside the recorder's
+    /// locked section.
     #[must_use]
     pub fn panic_in_turn(
         &self,
         thread: ThreadNo,
         place: usize,
-    ) -> Option<verbatim_recording::line::Panic> {
+    ) -> Option<(usize, verbatim_recording::line::Panic)> {
         self.turn_of(thread, place).into_iter().find_map(|place| {
             match self.process.lines.get(place).map(|line| &line.kind) {
-                Some(Kind::Panic(panic)) => Some(panic.clone()),
+                Some(Kind::Panic(panic)) => Some((place, panic.clone())),
                 Some(_) | None => None,
             }
         })
+    }
+
+    /// Whether what the code running now reads that its turn lacks goes
+    /// unlisted: only once it has reached the live panic ([`PastPanic`]).
+    fn unlisted(&self) -> bool {
+        match self.past_panic {
+            PastPanic::No => false,
+            PastPanic::At {
+                thread,
+                from,
+                panic,
+            } => self.reached(thread, (from, panic)),
+        }
+    }
+
+    /// Whether the replay has used every call and clock line of `thread`'s
+    /// lines from its line at `from` to the one at `panic`, the lines of a
+    /// callback delivered inside a call that the recording holds panicking
+    /// aside, since the replay drops it.
+    fn reached(&self, thread: ThreadNo, (from, panic): (usize, usize)) -> bool {
+        let Some(lines) = self
+            .process
+            .threads
+            .get(&thread)
+            .map(|thread| &thread.lines)
+        else {
+            return false;
+        };
+        let mut dropped_until: Option<usize> = None;
+        for place in lines.iter().copied().skip_while(|place| *place != from) {
+            if place >= panic {
+                return true;
+            }
+            if dropped_until.is_some_and(|end| place < end) {
+                continue;
+            }
+            dropped_until = self
+                .process
+                .callback_end(place)
+                .filter(|end| self.panics_between(lines, (place, *end)));
+            let kind = self.process.lines.get(place).map(|line| &line.kind);
+            if matches!(kind, Some(Kind::Typed(_) | Kind::Clock(_))) && !self.used.contains(&place)
+            {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// Whether `lines`, a thread's, hold a `panic` line from the place
+    /// `from` to before `end`.
+    fn panics_between(&self, lines: &[usize], (from, end): (usize, usize)) -> bool {
+        lines
+            .iter()
+            .copied()
+            .filter(|place| (from..end).contains(place))
+            .any(|place| {
+                matches!(
+                    self.process.lines.get(place).map(|line| &line.kind),
+                    Some(Kind::Panic(_))
+                )
+            })
     }
 
     /// The sink of the handler the replay added under recorded id
@@ -609,17 +675,18 @@ impl World {
         let ahead = self.ahead();
         let clock = ahead.into_iter().find_map(|(at, place)| {
             if let Some(Kind::Clock(clock)) = self.process.lines.get(place).map(|line| &line.kind) {
-                Some((at, clock.us))
+                Some((at, place, clock.us))
             } else {
                 None
             }
         });
-        if let Some((at, us)) = clock {
+        if let Some((at, place, us)) = clock {
             self.reach(at);
+            self.used.insert(place);
             return us;
         }
         let time = self.turn.map_or(0, |turn| turn.time);
-        if self.past_panic == PastPanic::No {
+        if !self.unlisted() {
             self.judge.borrow_mut().departure(
                 &self.process.id,
                 format_args!("a clock read its turn has no clock line for, at {time}"),
@@ -642,7 +709,7 @@ impl World {
                     .is_some_and(|(_, recorded)| recorded == call)
         });
         let Some((at, place)) = found else {
-            if self.past_panic == PastPanic::No {
+            if !self.unlisted() {
                 self.judge
                     .borrow_mut()
                     .miss(&self.process.id, format_args!("{call:?}: none in its turn"));
@@ -659,7 +726,7 @@ impl World {
         {
             return Some(returned.answer.clone());
         }
-        if self.past_panic == PastPanic::No {
+        if !self.unlisted() {
             self.judge.borrow_mut().miss(
                 &self.process.id,
                 format_args!("{call:?}: its recorded call never returned"),
@@ -679,18 +746,30 @@ impl Turns {
     /// Windows ran them on its thread before it returned: each in its
     /// order, its turn's place moved to its `delivered` line and, once it
     /// ran, past its lines, so that the call's thread goes on at the call's
-    /// answer. A callback whose lines hold a `panic` line is dropped
-    /// undelivered, taking its trace number, as the live one was. What each
-    /// heard waits in its sink's builder for its thread's turn to hand it
-    /// over.
+    /// answer, each with the event number its line holds. A callback
+    /// whose lines hold a `panic` line is dropped undelivered, as the live
+    /// one was. What each heard waits in its sink's builder for its
+    /// thread's turn to hand it over.
+    ///
+    /// Each delivery runs under the replay's catch: a panic in it, whose
+    /// lines hold none, is listed as a miss before it unwinds on, so that
+    /// the catch of a job or a registration item around the call, which
+    /// the recording holds panicking, cannot take it for its own
+    /// (Claude, 2026-12-20).
     fn called_back(&self) {
         let inside = std::mem::take(&mut self.0.borrow_mut().inside);
         for delivered in inside {
             let sink = self.0.borrow_mut().entered_callback(delivered);
-            match sink {
-                Some(Inside::Uia(sink, callback)) => sink.deliver(callback),
-                Some(Inside::Hook(sink, callback)) => sink.deliver(callback),
+            let ran = crate::caught::catching(|| match sink {
+                Some(Inside::Uia(sink, callback, number)) => sink.deliver(callback, number),
+                Some(Inside::Hook(sink, callback, number)) => sink.numbered(callback, number),
                 Some(Inside::Dropped) | None => {}
+            });
+            if let Err(caught) = ran {
+                self.0.borrow().miss(format_args!(
+                    "a callback inside a call, at place {delivered}, panicked where the recording holds none: {caught:?}"
+                ));
+                caught.resume();
             }
             self.0.borrow_mut().left_callback(delivered);
         }
@@ -699,13 +778,18 @@ impl Turns {
 
 /// What a callback delivered inside a call is delivered into.
 enum Inside {
-    /// A UI Automation handler's sink.
+    /// A UI Automation handler's sink, with the event's number.
     Uia(
         Rc<ReplayedSink>,
         verbatim_windows_calls::api::UiaCallback<ObjectId>,
+        NonZeroU64,
     ),
-    /// A hook's sink.
-    Hook(Rc<WinEventSink>, verbatim_windows_calls::api::MsaaCallback),
+    /// A hook's sink, with the event's number.
+    Hook(
+        Rc<WinEventSink>,
+        verbatim_windows_calls::api::MsaaCallback,
+        NonZeroU64,
+    ),
     /// None: the live one panicked, and its event was dropped.
     Dropped,
 }
@@ -732,6 +816,7 @@ impl World {
             return None;
         };
         self.reach(at);
+        let number = self.number_of(delivered)?;
         let end = self.process.callback_end(delivered).unwrap_or(usize::MAX);
         let panicked = self
             .process
@@ -744,23 +829,17 @@ impl World {
                 )
             });
         if panicked {
-            match &self.traces {
-                Some(traces) => {
-                    let _ = traces.next();
-                }
-                None => self.miss("a callback inside a call of a process that hears no events"),
-            }
             return Some(Inside::Dropped);
         }
         let sink = match line.callback {
             Callback::Uia(callback) => self
                 .handlers
                 .get(&line.to)
-                .map(|sink| Inside::Uia(Rc::clone(sink), callback)),
+                .map(|sink| Inside::Uia(Rc::clone(sink), callback, number)),
             Callback::Msaa(callback) => self
                 .hooks
                 .get(&line.to)
-                .map(|sink| Inside::Hook(Rc::clone(sink), callback)),
+                .map(|sink| Inside::Hook(Rc::clone(sink), callback, number)),
         };
         if sink.is_none() {
             self.miss(format_args!(
@@ -769,6 +848,46 @@ impl World {
             ));
         }
         sink
+    }
+
+    /// The event number of the callback whose `delivered` line is at
+    /// `delivered`, which the replay gives it, as the live callback took
+    /// it before its line was written; a number given before is a
+    /// departure, an event delivered twice, and a line that is no
+    /// `delivered` one a miss, none.
+    pub fn number_of(&mut self, delivered: usize) -> Option<NonZeroU64> {
+        let Some(Kind::Delivered(line)) = self.process.lines.get(delivered).map(|line| &line.kind)
+        else {
+            self.miss(format_args!("no callback at place {delivered} to number"));
+            return None;
+        };
+        let number = line.trace;
+        if !self.numbered.insert(number) {
+            self.departure(format_args!(
+                "event {number} was delivered twice, the second at place {delivered}"
+            ));
+        }
+        Some(number)
+    }
+
+    /// Lists as a miss each recorded callback the replay never delivered,
+    /// by its line's number and its event's: a skipped event. Asked once
+    /// the replay has run every turn.
+    pub fn undelivered(&self) {
+        for (place, line) in self.process.lines.iter().enumerate() {
+            if let Kind::Delivered(delivered) = &line.kind
+                && !self.numbered.contains(&delivered.trace)
+            {
+                let line = match self.process.numbers.get(place) {
+                    Some(number) => format!("line {number}"),
+                    None => format!("place {place}"),
+                };
+                self.miss(format_args!(
+                    "a recorded callback the replay never delivered, {line}: event {}",
+                    delivered.trace
+                ));
+            }
+        }
     }
 
     /// Moves the current turn past the lines of the callback delivered

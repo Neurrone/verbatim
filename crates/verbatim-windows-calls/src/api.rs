@@ -44,8 +44,8 @@ use crate::object::ObjectId;
 use crate::utf16::Utf16;
 
 pub use callback::{
-    Callback, Handled, HookScope, MsaaCallback, Registration, ReplayedSink, Route, TreeScope,
-    UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    Callback, EventNumbers, Handled, HookScope, MsaaCallback, Registration, ReplayedSink, Route,
+    TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
 pub use msaa::{Ia2Api, MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
@@ -89,9 +89,16 @@ pub trait Writes: Debug + Sync {
     fn clock(&self, us: u64, only: Only);
 
     /// Writes a `delivered` line: the callback `callback` gives, delivered
-    /// to the registration `to`. Writes nothing, with `callback` not asked,
-    /// when nothing is recorded or the registration has no id.
-    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> Callback, only: Only);
+    /// to the registration `to`, its event numbered `number`. Writes
+    /// nothing, with `callback` not asked, when nothing is recorded or the
+    /// registration has no id.
+    fn delivered(
+        &self,
+        to: ObjectRef,
+        callback: &mut dyn FnMut() -> Callback,
+        number: std::num::NonZeroU64,
+        only: Only,
+    );
 
     /// Writes a `refused` line: the gate refused a counted call, since its
     /// worker was abandoned.

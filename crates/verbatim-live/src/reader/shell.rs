@@ -392,6 +392,11 @@ impl<S: Served> Shell<S> {
     /// what was left unstepped and unmade, `held`. At a defect the process
     /// ends at once, holding everything.
     fn end<H>(mut self, ending: &Ending, hooks: Option<Hooks>, held: H) -> ! {
+        #[cfg(test)]
+        assert!(
+            !verbatim_faults::hit(verbatim_faults::Fault::ReaderEndPanics, &()),
+            "a reader's main thread panics in its clean end at its fault point"
+        );
         let code = neutral::exit_code(ending).code();
         if let Ending::Defect(_) = ending {
             let _held = (held, self);

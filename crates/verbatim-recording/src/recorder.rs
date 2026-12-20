@@ -34,15 +34,15 @@ mod log;
 
 use std::num::NonZeroU64;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 
 use crate::ids::{LogId, PipePlace};
 use crate::line::{
     Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, GenerationLine, Header, Json,
-    KeyRecord, Kind, Panic, Pass, ProcessStart, Receive, Recorded, Refused, Release, Returned,
-    Sent, StopWhy, Synth, Take, ThreadRole, ThreadStart, Typed, header_text,
+    KeyRecord, Kind, Panic, PanicCatch, Pass, ProcessStart, Receive, Recorded, Refused, Release,
+    Returned, Sent, StopWhy, Synth, Take, ThreadRole, ThreadStart, Typed, header_text,
 };
 pub use verbatim_windows_calls::api::ObjectRef;
 use verbatim_windows_calls::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
@@ -267,12 +267,19 @@ impl Writes for Recorder {
         Self::clock(self, us);
     }
 
-    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> ApiCallback, _: Only) {
+    fn delivered(
+        &self,
+        to: ObjectRef,
+        callback: &mut dyn FnMut() -> ApiCallback,
+        trace: NonZeroU64,
+        _: Only,
+    ) {
         let (Self::On(log), ObjectRef::Id(to)) = (self, to) else {
             return;
         };
         log.write(&Kind::Delivered(Delivered {
             to,
+            trace,
             callback: callback(),
         }));
     }
@@ -372,27 +379,22 @@ impl Recorder {
                 return Err(why);
             }
         }
-        let log = Log {
-            serial: SERIALS.fetch_add(1, Ordering::Relaxed),
-            id,
+        let log = Log::new(
+            (SERIALS.fetch_add(1, Ordering::Relaxed), id),
             clock,
             store,
-            state: Mutex::new(State::Recording(Writing {
+            State::Recording(Writing {
                 sink,
                 next: NonZeroU64::MIN,
                 lost: 0,
                 threads: 0,
                 stores: 1,
-            })),
-        };
+            }),
+        );
         match log.first_lines(&process, &thread) {
             Ok(()) => Ok(Self::On(Arc::new(log))),
             Err(why) => {
-                let state = log
-                    .state
-                    .into_inner()
-                    .unwrap_or_else(PoisonError::into_inner);
-                if let State::Recording(mut writing) = state {
+                if let State::Recording(mut writing) = log.into_state() {
                     writing.sink.abandon();
                 }
                 Err(why)
@@ -670,8 +672,8 @@ impl Recorder {
     /// is taken as it is.
     pub fn panic(
         &self,
-        message: &str,
-        location: &str,
+        (message, location): (&str, &str),
+        catch: PanicCatch,
         backtrace: impl FnOnce() -> Backtrace,
         waits: Waits,
     ) {
@@ -681,6 +683,9 @@ impl Recorder {
         if log::holding() {
             return;
         }
+        // Captured before the lock is taken, so no recording thread waits
+        // on its symbolization (Claude, 2026-12-20).
+        let backtrace = backtrace();
         let held = match waits {
             Waits::ForTheLock => Some(log.lock()),
             Waits::Never => log.try_lock(),
@@ -694,7 +699,8 @@ impl Recorder {
         let kind = Kind::Panic(Panic {
             message: message.to_owned(),
             location: location.to_owned(),
-            backtrace: backtrace(),
+            catch,
+            backtrace,
         });
         let content = kind.content();
         let outcome = content
@@ -821,19 +827,19 @@ pub enum Waits {
 /// Writes the installed recorder's `panic` line, from the process's panic
 /// hook (`verbatim_process::panics`) alone, the one other reader of the
 /// installed recorder besides [`quit`], waiting for the lock as `waits`
-/// says. `backtrace` is called only once the lock is taken while the
-/// process records, so a process that does not record captures none. The
+/// says. `backtrace` is called only while the process records, before the
+/// lock is taken, so a process that does not record captures none. The
 /// line is written on every thread but one inside the recorder's locked
 /// section, or one that does not wait while another holds the lock.
 pub fn panicked(
-    message: &str,
-    location: &str,
+    (message, location): (&str, &str),
+    catch: PanicCatch,
     backtrace: impl FnOnce() -> Backtrace,
     waits: Waits,
 ) {
     let recorder = get();
     if let Recorder::On(_) = recorder {
-        recorder.panic(message, location, backtrace, waits);
+        recorder.panic((message, location), catch, backtrace, waits);
     }
 }
 

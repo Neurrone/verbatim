@@ -421,17 +421,26 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
 
 /// The crates with a `faults` feature, each linted with it on.
 #[cfg(windows)]
-const FAULT_CRATES: &[&str] = &["verbatim-audio", "verbatim-uia", "mockapp"];
+const FAULT_CRATES: &[&str] = &[
+    "verbatim-audio",
+    "verbatim-uia",
+    "mockapp",
+    "verbatim-reader-rules-rewrite",
+    "verbatim-live",
+];
 
-/// The fault test targets, each its package's and its name: test targets
-/// with `required-features = ["faults"]`, which the ordinary steps skip,
-/// and `verbatim-audio`'s `mixer`, whose tests that wait on the mixer's
-/// observation point are compiled only with the feature.
+/// The fault tests, each its package's and cargo's arguments naming them:
+/// test targets with `required-features = ["faults"]`, which the ordinary
+/// steps skip, `verbatim-audio`'s `mixer`, whose tests that wait on the
+/// mixer's observation point are compiled only with the feature, and
+/// `verbatim-live`'s contained-panic tests, one of which arms the replay's
+/// fault point.
 #[cfg(windows)]
-const FAULT_TESTS: &[(&str, &str)] = &[
-    ("verbatim-audio", "mixer"),
-    ("mockapp", "failure_paths"),
-    ("mockapp", "time_limits"),
+const FAULT_TESTS: &[(&str, &[&str])] = &[
+    ("verbatim-audio", &["--test", "mixer"]),
+    ("mockapp", &["--test", "failure_paths"]),
+    ("mockapp", &["--test", "time_limits"]),
+    ("verbatim-live", &["--lib", "reader::shell::contained"]),
 ];
 
 /// The fault step's cargo invocations: clippy of each of [`FAULT_CRATES`]
@@ -470,16 +479,10 @@ pub(super) fn fault_steps() -> Vec<Step> {
 pub(super) fn fault_test_steps(prefix: &[&str]) -> Vec<Step> {
     FAULT_TESTS
         .iter()
-        .map(|(package, test)| {
+        .map(|(package, tests)| {
             let mut cargo_args = args(prefix);
-            cargo_args.extend(args(&[
-                "-p",
-                package,
-                "--features",
-                "faults",
-                "--test",
-                test,
-            ]));
+            cargo_args.extend(args(&["-p", package, "--features", "faults"]));
+            cargo_args.extend(args(tests));
             ("fault tests", cargo_args)
         })
         .collect()

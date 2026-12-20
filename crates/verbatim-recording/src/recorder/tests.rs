@@ -31,16 +31,18 @@ fn writing() -> Writing {
 }
 
 fn log() -> Log {
-    Log {
-        serial: SERIALS.fetch_add(1, Ordering::Relaxed),
-        id: LogId::Core {
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-        },
-        clock: Box::new(|| 0),
-        store: Box::new(crate::memory::MemoryStore::default()),
-        state: Mutex::new(State::Stopped(StopWhy::Quit)),
-    }
+    Log::new(
+        (
+            SERIALS.fetch_add(1, Ordering::Relaxed),
+            LogId::Core {
+                pid: NonZeroU32::MIN,
+                generation: NonZeroU32::MIN,
+            },
+        ),
+        Box::new(|| 0),
+        Box::new(crate::memory::MemoryStore::default()),
+        State::Stopped(StopWhy::Quit),
+    )
 }
 
 #[test]

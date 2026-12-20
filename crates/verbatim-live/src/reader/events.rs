@@ -19,6 +19,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -40,7 +41,7 @@ use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
-use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaSink, WinEventSink};
+use verbatim_windows_calls::api::{EventNumbers, MsaaCallback, Recorded, UiaSink, WinEventSink};
 
 use crate::reader::platform::{Element, WinApis};
 
@@ -85,11 +86,18 @@ impl<D> Hearing<D> {
         }
     }
 
-    /// Runs `callback` for one event Windows delivers, with the event's
-    /// trace, which each line it logs shows.
-    fn event<T>(&self, callback: impl FnOnce(TraceId) -> T) -> T {
-        let trace = self.traces.next();
+    /// Runs `callback` for one event Windows delivers, numbered `number`
+    /// as its sink was entered, with the event's trace, which each line it
+    /// logs shows.
+    fn event<T>(&self, number: NonZeroU64, callback: impl FnOnce(TraceId) -> T) -> T {
+        let trace = self.traces.of(number);
         log::under(SpanKind::Event, trace, || callback(trace))
+    }
+
+    /// The count its events are numbered from, which each of its sinks
+    /// takes.
+    fn numbers(&self) -> Arc<EventNumbers> {
+        self.traces.numbers()
     }
 
     /// The process's recorder.
@@ -203,8 +211,8 @@ where
         api.into_api().end().leave();
         delivered
     };
-    UiaSink::new(move |callback| {
-        hearing.event(|trace| {
+    UiaSink::new(hearing.numbers(), move |callback, number| {
+        hearing.event(number, |trace| {
             #[cfg(test)]
             assert!(
                 !verbatim_faults::hit(verbatim_faults::Fault::UiaCallbackPanics, &kind),
@@ -557,7 +565,7 @@ fn win_event_sink(
         };
         hooked_tell(&mut *api, callback, trace)
     };
-    WinEventSink::new(move |callback| {
+    WinEventSink::new(hearing.numbers(), move |callback, number| {
         let MsaaCallback::WinEvent {
             event,
             window,
@@ -569,7 +577,7 @@ fn win_event_sink(
         // How long ago Windows raised it, which only the log shows: delivery
         // to an out-of-context hook waits for this thread's message loop.
         let raised_ago = Tenths(u64::from(event_clock().wrapping_sub(time)) * 1_000);
-        hearing.event(|trace| {
+        hearing.event(number, |trace| {
             let tell = heard(callback, trace);
             log::debug!(
                 Category::Events,
@@ -631,8 +639,9 @@ mod tests {
     fn a_dropped_events_line_shows_the_events_trace() {
         let hearing = hearing();
         let (begun, lines) = logged(|| {
+            let numbers = hearing.numbers();
             [1, 2].map(|event| {
-                hearing.event(|trace| {
+                hearing.event(numbers.next(), |trace| {
                     log::handled!(Category::Uia, event, "an event is dropped");
                     trace
                 })

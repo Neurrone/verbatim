@@ -147,6 +147,9 @@ fn every_kind_reads_back_as_written() {
         Kind::Panic(Panic {
             message: "boom".to_owned(),
             location: "a.rs:1:1".to_owned(),
+            catch: PanicCatch::Caught {
+                edge: "an edge".to_owned(),
+            },
             backtrace: Backtrace::NotCaptured,
         }),
         Kind::Gap(Gap {

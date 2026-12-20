@@ -40,6 +40,8 @@ mod edit;
 pub mod event;
 pub mod event_source;
 pub mod execute;
+#[cfg(feature = "faults")]
+pub mod faults;
 pub mod ids;
 mod node;
 pub mod outbox;

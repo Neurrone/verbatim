@@ -7,7 +7,9 @@
 //! - [`install`], the first call of a process's `main`, sets the one panic
 //!   hook, which captures the process's [`Policy`]. On every panic it writes
 //!   logging's direct line on standard error, then the recording's `panic`
-//!   line, waiting for the recorder's lock, so the line is definitive:
+//!   line, naming the edge of the catch the panic unwinds to, or none,
+//!   its backtrace captured before the lock is taken, waiting for the
+//!   recorder's lock, so the line is definitive:
 //!   written on every thread but one inside the recorder's locked section,
 //!   which would wait for itself, and the keyboard hook's while another
 //!   thread holds the lock, which never waits. On a catching thread it
@@ -36,7 +38,7 @@ use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, PanicHookInfo};
 
 use verbatim_protocol::peer::end::{CoreEnd, ReaderEnd};
-use verbatim_recording::line::Backtrace;
+use verbatim_recording::line::{Backtrace, PanicCatch};
 use verbatim_recording::recorder::Waits;
 
 use crate::child::end_without_detach;
@@ -166,9 +168,15 @@ fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
             location.column()
         )
     });
+    let catch = match mark() {
+        Catching::Inside { edge } => PanicCatch::Caught {
+            edge: edge.to_owned(),
+        },
+        Catching::Outside => PanicCatch::Uncaught,
+    };
     verbatim_recording::recorder::panicked(
-        info.payload_as_str().unwrap_or("Box<dyn Any>"),
-        &location,
+        (info.payload_as_str().unwrap_or("Box<dyn Any>"), &location),
+        catch,
         || {
             if key_hook {
                 Backtrace::NotCaptured

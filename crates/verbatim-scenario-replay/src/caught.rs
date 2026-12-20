@@ -33,6 +33,13 @@ impl Caught {
     }
 }
 
+impl Caught {
+    /// Unwinds on with its payload, past the catch that caught it.
+    pub fn resume(self) -> ! {
+        std::panic::resume_unwind(self.payload)
+    }
+}
+
 impl std::fmt::Debug for Caught {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter

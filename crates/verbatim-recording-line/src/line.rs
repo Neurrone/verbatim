@@ -36,7 +36,7 @@ pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it and ships a one-way converter.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,6 +321,10 @@ pub struct Delivered {
     pub to: ObjectId,
     /// The callback.
     pub callback: verbatim_windows_calls::api::Callback,
+    /// The number of the trace its event begins, which the callback took
+    /// as it was entered, before this line was written: the replay gives
+    /// it to the callback it delivers.
+    pub trace: NonZeroU64,
 }
 
 /// A new reference to an object, with its own id.
@@ -500,8 +504,26 @@ pub struct Panic {
     pub message: String,
     /// Where it panicked.
     pub location: String,
+    /// Whether a catch contained it.
+    pub catch: PanicCatch,
     /// Its backtrace.
     pub backtrace: Backtrace,
+}
+
+/// Whether a catch contained a panic: the replay takes a reader's main
+/// thread as having contained one only on its catch's word, so that a
+/// panic in the reader's clean end, after its last turn, is not taken for
+/// that turn's (Claude, 2026-12-20).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanicCatch {
+    /// It unwound to the catch of this edge.
+    Caught {
+        /// The edge's name.
+        edge: String,
+    },
+    /// No catch ran on its thread: the process's policy ended it.
+    Uncaught,
 }
 
 /// A panic's backtrace.

@@ -284,7 +284,7 @@ mod tests {
             let ours = set(
                 EVENT,
                 process,
-                WinEventSink::new(move |callback| {
+                WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
                     let _ = heard_tx.send(callback);
                 }),
             )
@@ -293,7 +293,7 @@ mod tests {
             let theirs = set(
                 EVENT,
                 process.wrapping_add(4),
-                WinEventSink::new(|callback| {
+                WinEventSink::new(std::sync::Arc::default(), |callback, _| {
                     panic!("a hook scoped to another process heard {callback:?}");
                 }),
             )
@@ -353,7 +353,7 @@ mod tests {
             let hook = set(
                 PANICKING,
                 process,
-                WinEventSink::new(move |callback| {
+                WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
                     assert!(!first.replace(false), "a sink's panic, on purpose");
                     let _ = heard_tx.send(callback);
                 }),

@@ -112,6 +112,7 @@ struct Clock {
 struct Delivered {
     to: ObjectId,
     callback: Callback,
+    trace: std::num::NonZeroU64,
 }
 
 /// A call the gate refused.
@@ -206,10 +207,17 @@ impl Writes for Written {
         self.push(Kind::Clock(Clock { us }));
     }
 
-    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> Callback, _: Only) {
+    fn delivered(
+        &self,
+        to: ObjectRef,
+        callback: &mut dyn FnMut() -> Callback,
+        trace: std::num::NonZeroU64,
+        _: Only,
+    ) {
         if let ObjectRef::Id(to) = to {
             self.push(Kind::Delivered(Delivered {
                 to,
+                trace,
                 callback: callback(),
             }));
         }

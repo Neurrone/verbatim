@@ -1,8 +1,15 @@
 //! Callbacks: a registration takes a sink for its callbacks, and the sink
 //! receives each as a typed value. [`Recorded`] wraps the sink, so that each
-//! delivery writes its `delivered` line, naming the registration, before it
-//! is handed on; [`Replayed`] keeps the sink by the registration's recording
-//! id, so that the replay delivers each recorded callback into it.
+//! delivery writes its `delivered` line, naming the registration and the
+//! event's number, before it is handed on; [`Replayed`] keeps the sink by the
+//! registration's recording id, so that the replay delivers each recorded
+//! callback into it with the number its line holds.
+//!
+//! A live sink numbers each event from its reader's one count
+//! ([`EventNumbers`]) as the platform enters it, before the `delivered`
+//! line is written, so the line holds the number the callback took and two
+//! callbacks entering together on two threads cannot be replayed with each
+//! other's (Claude, 2026-12-20).
 //!
 //! A registration is not declared by `api!`, since a sink is no shape: its
 //! call and its two implementations are written here, beside the module's
@@ -22,6 +29,9 @@ use crate::json::Json;
 use crate::object::ObjectId;
 use crate::raw::Raw;
 use crate::utf16::Utf16;
+
+mod sinks;
+pub use sinks::{EventNumbers, ReplayedSink, UiaSink, WinEventSink};
 
 /// A registration's call, as its `typed` line holds it: a call that takes a
 /// sink, or makes or ends what a sink is registered in.
@@ -442,77 +452,6 @@ impl Callback {
     }
 }
 
-/// Where a UI Automation handler's invocations go, on UI Automation's
-/// threads, each with its sender an object of `E`'s.
-pub struct UiaSink<E>(std::sync::Arc<dyn Fn(UiaCallback<E>) + Send + Sync>);
-
-impl<E> UiaSink<E> {
-    /// A sink that hands each invocation to `deliver`.
-    pub fn new(deliver: impl Fn(UiaCallback<E>) + Send + Sync + 'static) -> Self {
-        Self(std::sync::Arc::new(deliver))
-    }
-
-    /// Delivers `callback` into it.
-    pub fn deliver(&self, callback: UiaCallback<E>) {
-        (self.0)(callback);
-    }
-}
-
-impl<E> Clone for UiaSink<E> {
-    fn clone(&self) -> Self {
-        Self(std::sync::Arc::clone(&self.0))
-    }
-}
-
-impl<E> std::fmt::Debug for UiaSink<E> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("UiaSink")
-    }
-}
-
-/// Where a replayed UI Automation handler's invocations go: the replay's
-/// one thread, so its sink need not cross threads.
-pub struct ReplayedSink(Box<dyn Fn(UiaCallback<ObjectId>)>);
-
-impl ReplayedSink {
-    /// A sink that hands each invocation to `deliver`.
-    pub fn new(deliver: impl Fn(UiaCallback<ObjectId>) + 'static) -> Self {
-        Self(Box::new(deliver))
-    }
-
-    /// Delivers `callback` into it.
-    pub fn deliver(&self, callback: UiaCallback<ObjectId>) {
-        (self.0)(callback);
-    }
-}
-
-impl std::fmt::Debug for ReplayedSink {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("ReplayedSink")
-    }
-}
-
-/// Where a hook's `WinEvent`s go, on the thread that set the hook.
-pub struct WinEventSink(Box<dyn Fn(MsaaCallback)>);
-
-impl WinEventSink {
-    /// A sink that hands each callback to `deliver`.
-    pub fn new(deliver: impl Fn(MsaaCallback) + 'static) -> Self {
-        Self(Box::new(deliver))
-    }
-
-    /// Delivers `callback` into it.
-    pub fn deliver(&self, callback: MsaaCallback) {
-        (self.0)(callback);
-    }
-}
-
-impl std::fmt::Debug for WinEventSink {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("WinEventSink")
-    }
-}
-
 /// The processes a `WinEvent` hook is scoped to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -574,9 +513,9 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
         let call = Call::Registration(Registration::WinEvent { event, process });
         let typed = recorder.typed(&mut || Some(call.clone()), Only(()));
         let id = recorder.mint(Only(()));
-        let wrapped = WinEventSink::new(move |callback| {
-            recorder.delivered(id, &mut || Callback::Msaa(callback), Only(()));
-            sink.deliver(callback);
+        let wrapped = WinEventSink::new(sink.numbers(), move |callback, number| {
+            recorder.delivered(id, &mut || Callback::Msaa(callback), number, Only(()));
+            sink.numbered(callback, number);
         });
         let made = api.set_win_event_hook(event, process, wrapped)?;
         let held = made.map(|hook| Held {
@@ -684,17 +623,18 @@ fn recorded_sink<E: 'static>(
     id: ObjectRef,
     recorder: &'static dyn Writes,
 ) -> UiaSink<E> {
-    UiaSink::new(move |callback: UiaCallback<E>| {
+    UiaSink::new(sink.numbers(), move |callback: UiaCallback<E>, number| {
         let (shape, sender) = callback.with_sender(());
         let sender = Held::minted(sender, recorder);
         if let Some(sender_id) = sender.id() {
             recorder.delivered(
                 id,
                 &mut || Callback::Uia(shape.clone().with_sender(sender_id).0),
+                number,
                 Only(()),
             );
         }
-        sink.deliver(shape.with_sender(sender).0);
+        sink.numbered(shape.with_sender(sender).0, number);
     })
 }
 

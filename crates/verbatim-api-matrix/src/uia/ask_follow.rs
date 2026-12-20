@@ -99,7 +99,7 @@ fn the_senders_runtime_id_is_read_with_no_call() {
     let (registered, registration) = mpsc::channel();
     let (finish, finished) = mpsc::channel::<()>();
     let held = Mutex::new(held);
-    let sink = UiaSink::new(move |callback| {
+    let sink = UiaSink::new(std::sync::Arc::default(), move |callback, _| {
         let UiaCallback::Property { sender, .. } = callback else {
             panic!("a property's handler heard {callback:?}");
         };

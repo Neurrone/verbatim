@@ -4,8 +4,8 @@
 //! fault point armed where its edge's panic stands and a thread of its own
 //! playing Core on the pipes; the parent replays the recorded log alone
 //! (`verbatim_scenario_replay::alone`) and judges that the replay goes past
-//! the panic with no miss and no departure but the reader's end, writing
-//! Core what the live reader wrote.
+//! the panic with no miss and no departure but the reader's end where the
+//! panic ended it, writing Core what the live reader wrote.
 
 use std::io::{BufReader, Write as _};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -62,6 +62,9 @@ enum Case {
     Plain,
     /// The focus handler's invocation panics: Core asks a ping once it has.
     Callback,
+    /// As `Plain`, but the main thread panics in the reader's clean end,
+    /// outside its catch, once Core has closed its end.
+    End,
 }
 
 impl Case {
@@ -72,6 +75,7 @@ impl Case {
             Self::MainThread => "main",
             Self::Plain => "plain",
             Self::Callback => "callback",
+            Self::End => "end",
         }
     }
 
@@ -82,6 +86,7 @@ impl Case {
             Self::MainThread,
             Self::Plain,
             Self::Callback,
+            Self::End,
         ]
         .into_iter()
         .find(|case| case.name() == name)
@@ -95,7 +100,7 @@ impl Case {
             // Core asks nothing and keeps its end open.
             Self::Registration => Vec::new(),
             Self::MainThread => vec![ping(2), ping(3)],
-            Self::Plain | Self::Callback => vec![ping(2)],
+            Self::Plain | Self::Callback | Self::End => vec![ping(2)],
         }
     }
 }
@@ -317,12 +322,21 @@ fn child(case: Case, folder: &Path) -> ! {
             |place: &u32| *place == 2,
             1,
         )),
+        Case::End => Some(verbatim_faults::arm(
+            verbatim_faults::Fault::ReaderEndPanics,
+            |(): &()| true,
+            1,
+        )),
     };
     let pacing = match case {
-        Case::Plain => Pacing {
-            after: None,
-            until_focus: true,
-        },
+        Case::Plain | Case::End => {
+            // The process ends without dropping it, as the reader ends.
+            std::mem::forget(armed);
+            Pacing {
+                after: None,
+                until_focus: true,
+            }
+        }
         Case::Callback => Pacing {
             after: armed,
             until_focus: false,
@@ -357,6 +371,34 @@ fn child(case: Case, folder: &Path) -> ! {
     )
 }
 
+/// What a case's child recorded: its log, its blobs, what its Core read,
+/// and its exit code.
+struct Recorded {
+    /// The log's bytes.
+    bytes: Vec<u8>,
+    /// The blobs, by hash.
+    blobs: std::collections::BTreeMap<Hash, Vec<u8>>,
+    /// What Core read, in order.
+    read: Vec<serde_json::Value>,
+    /// The child's exit code.
+    code: Option<u32>,
+    /// The child's error output, which a log that does not load shows.
+    stderr: String,
+}
+
+impl Recorded {
+    /// Its log, loaded.
+    fn log(&self) -> verbatim_recording::load::Log {
+        verbatim_recording::load::load_log(LISTENER, &[(NonZeroU32::MIN, &self.bytes)], &self.blobs)
+            .unwrap_or_else(|error| panic!("the log loads: {error:?}\n{}", self.stderr))
+    }
+
+    /// Its log replayed alone, as its Core read it.
+    fn replay(&self) -> ReaderReplayed {
+        replay_reader(self.log(), &self.read, self.code).expect("a reader's log")
+    }
+}
+
 /// What a case's run gave: the replay of its log, what its Core read, its
 /// exit code, and its log's shape.
 struct Ran {
@@ -372,16 +414,17 @@ struct Ran {
     panics: usize,
 }
 
-/// Runs `case` in a child recording into a new folder, and replays its
-/// log alone, with what its Core read and its exit code.
-fn run(case: Case, test: &str) -> Ran {
+/// Runs `case` in a child recording into a new folder, the test `test`
+/// run again, and gives what it recorded.
+fn record(case: Case, test: &str) -> Recorded {
     if let Some(name) = std::env::var_os(CHILD) {
         let folder = PathBuf::from(std::env::var_os(FOLDER).expect("the child's folder"));
         child(Case::of(&name.to_string_lossy()), &folder);
     }
+    // Named by the test, since two tests may record one case at once.
     let folder = std::env::temp_dir().join(format!(
         "verbatim-contained-{}-{}",
-        case.name(),
+        test.rsplit("::").next().unwrap_or(test),
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&folder);
@@ -412,16 +455,21 @@ fn run(case: Case, test: &str) -> Ran {
         }
     }
     let bytes = std::fs::read(folder.join("log.jsonl")).expect("the log");
-    let load = || {
-        verbatim_recording::load::load_log(LISTENER, &[(NonZeroU32::MIN, &bytes)], &blobs)
-            .unwrap_or_else(|error| {
-                panic!(
-                    "the log loads: {error:?}\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                )
-            })
-    };
-    let indexed = Process::of(load());
+    let _ = std::fs::remove_dir_all(&folder);
+    Recorded {
+        bytes,
+        blobs,
+        read,
+        code,
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+}
+
+/// Runs `case` in a child recording into a new folder, and replays its
+/// log alone, with what its Core read and its exit code.
+fn run(case: Case, test: &str) -> Ran {
+    let recorded = record(case, test);
+    let indexed = Process::of(recorded.log());
     let places = 0..indexed.lines.len();
     let inside = places
         .clone()
@@ -430,12 +478,10 @@ fn run(case: Case, test: &str) -> Ran {
     let panics = places
         .filter(|place| matches!(indexed.lines[*place].kind, Kind::Panic(_)))
         .count();
-    let _ = std::fs::remove_dir_all(&folder);
-    let replayed = replay_reader(load(), &read, code).expect("a reader's log");
     Ran {
-        replayed,
-        read,
-        code,
+        replayed: recorded.replay(),
+        read: recorded.read,
+        code: recorded.code,
         inside,
         panics,
     }
@@ -459,18 +505,19 @@ fn told_focus(read: &[serde_json::Value]) -> bool {
     })
 }
 
-/// The replay missed nothing and departed only at the reader's end, and
-/// wrote Core what the live reader wrote.
-fn went_past(ran: &Ran) {
+/// The replay missed nothing and departed only as `departed` says, the
+/// reader's end where a panic ended it, and wrote Core what the live
+/// reader wrote.
+fn went_past(ran: &Ran, departed: &[String]) {
     let judge = &ran.replayed.judge;
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-    let departed: Vec<_> = judge
-        .departures
-        .iter()
-        .filter(|departure| !departure.contains(" ended: "))
-        .collect();
-    assert!(departed.is_empty(), "{departed:?}");
+    assert_eq!(judge.departures, departed);
     assert_eq!(ran.replayed.written, ran.read);
+}
+
+/// The departure of the listener's end, `ending`, as the replay lists it.
+fn ended(ending: &str) -> String {
+    format!("departure {LISTENER}: the listener ended: {ending}")
 }
 
 /// UI Automation calls the focus handler with the focus as the listener
@@ -488,12 +535,7 @@ fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
         ran.inside >= 1,
         "the focus was not delivered inside its registration"
     );
-    went_past(&ran);
-    assert!(
-        ran.replayed.judge.departures.is_empty(),
-        "{:?}",
-        ran.replayed.judge.departures
-    );
+    went_past(&ran, &[]);
     assert!(told_focus(&ran.read), "{:?}", ran.read);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 1, "{:?}", ran.read);
@@ -504,7 +546,7 @@ fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
 /// A worker's job that panicked live is answered `Ended` in the replay
 /// too, and Core's next request is answered as live: the panic was in code
 /// only the live worker runs, its fault point, so the replay's job runs
-/// whole, its reads past the panic unlisted.
+/// whole, its reads past the panic unlisted, and the reader goes on.
 #[test]
 fn a_contained_worker_panic_replays_past_it() {
     let ran = run(
@@ -512,7 +554,8 @@ fn a_contained_worker_panic_replays_past_it() {
         "reader::shell::contained::a_contained_worker_panic_replays_past_it",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran);
+    went_past(&ran, &[]);
+    assert!(!ran.replayed.ended);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 2, "{:?}", ran.read);
     assert!(answered[0].contains("\"Ended\""), "{:?}", ran.read);
@@ -529,7 +572,7 @@ fn a_contained_registration_panic_replays_past_it() {
         "reader::shell::contained::a_contained_registration_panic_replays_past_it",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran);
+    went_past(&ran, &[ended("Panicked(Registration)")]);
     assert!(ran.replayed.ended);
     assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
 }
@@ -543,7 +586,7 @@ fn a_contained_main_thread_panic_ends_the_reader_where_it_ended_live() {
         "reader::shell::contained::a_contained_main_thread_panic_ends_the_reader_where_it_ended_live",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran);
+    went_past(&ran, &[ended("Panicked(MainThread)")]);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 1, "{:?}", ran.read);
     assert!(answered[0].contains("Pong"), "{:?}", ran.read);
@@ -551,8 +594,24 @@ fn a_contained_main_thread_panic_ends_the_reader_where_it_ended_live() {
     assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
 }
 
+/// A panic in the reader's clean end, after its last turn, is no catch's:
+/// the replay does not take it for that turn's contained panic, though Core
+/// read the reader ending panicked, so the reader ends there as Core's
+/// closed end ended it live, with no departure.
+#[test]
+fn a_panic_in_the_clean_end_is_not_taken_for_the_last_turns() {
+    let ran = run(
+        Case::End,
+        "reader::shell::contained::a_panic_in_the_clean_end_is_not_taken_for_the_last_turns",
+    );
+    assert_eq!(ran.panics, 1);
+    went_past(&ran, &[]);
+    assert!(told_focus(&ran.read), "{:?}", ran.read);
+    assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
+}
+
 /// The focus handler's panic, inside the listener's registration call,
-/// drops the focus's event in the replay as it did live, taking its trace
+/// drops the focus's event in the replay as it did live, taking its event
 /// number, and the reader goes on: Core's ping is answered.
 #[test]
 fn a_contained_callback_panic_replays_past_it() {
@@ -565,15 +624,37 @@ fn a_contained_callback_panic_replays_past_it() {
         "the focus was not delivered inside its registration"
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran);
-    assert!(
-        ran.replayed.judge.departures.is_empty(),
-        "{:?}",
-        ran.replayed.judge.departures
-    );
+    went_past(&ran, &[]);
     assert!(!told_focus(&ran.read), "{:?}", ran.read);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 1, "{:?}", ran.read);
     assert!(answered[0].contains("Pong"), "{:?}", ran.read);
     assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
+}
+
+/// A panic only the replay has, which the recording holds no `panic` line
+/// for, fails the replay: here the focus callback delivered inside its
+/// registration call, of a live run with no fault, panics at the replay's
+/// fault point, armed on the replaying thread alone, and its catch lists a
+/// miss and unwinds on, out of the replay.
+#[cfg(feature = "faults")]
+#[test]
+fn a_panic_only_the_replay_has_fails_the_replay() {
+    let recorded = record(
+        Case::Plain,
+        "reader::shell::contained::a_panic_only_the_replay_has_fails_the_replay",
+    );
+    verbatim_reader_rules_rewrite::faults::arm_heard_panics();
+    let replayed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| recorded.replay()));
+    let Err(payload) = replayed else {
+        panic!("the replay went past a panic the recording does not hold");
+    };
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    assert_eq!(
+        message,
+        Some("a UI Automation callback panics at the replay's fault point")
+    );
 }

@@ -13,7 +13,8 @@ use super::{
 };
 use crate::ids::{Dir, LogId, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Gap, Kind, Origin, Sent, StopWhy, Stopped, Take, ThreadRole,
+    Answer, Apartment, Backtrace, Gap, Kind, Origin, PanicCatch, Sent, StopWhy, Stopped, Take,
+    ThreadRole,
 };
 use crate::load::Ending;
 use crate::memory::MemoryStore;
@@ -414,8 +415,8 @@ fn a_panic_on_the_thread_holding_the_lock_writes_nothing_and_waits_for_nothing()
     script.push(Step::Then(Box::new(move || {
         let recorder = inner.lock().unwrap().clone().unwrap();
         recorder.panic(
-            "inside",
-            "sink.rs:1:1",
+            ("inside", "sink.rs:1:1"),
+            PanicCatch::Uncaught,
             || Backtrace::NotCaptured,
             Waits::ForTheLock,
         );
@@ -444,14 +445,19 @@ fn a_panic_on_another_thread_while_the_lock_is_held_waits_unless_it_never_waits(
         let recorder = inner.lock().unwrap().clone().unwrap();
         let never = recorder.clone();
         std::thread::spawn(move || {
-            never.panic("never", "a.rs:1:1", || Backtrace::NotCaptured, Waits::Never);
+            never.panic(
+                ("never", "a.rs:1:1"),
+                PanicCatch::Uncaught,
+                || Backtrace::NotCaptured,
+                Waits::Never,
+            );
         })
         .join()
         .unwrap();
         *started.lock().unwrap() = Some(std::thread::spawn(move || {
             recorder.panic(
-                "waits",
-                "a.rs:2:2",
+                ("waits", "a.rs:2:2"),
+                PanicCatch::Uncaught,
                 || Backtrace::NotCaptured,
                 Waits::ForTheLock,
             );
@@ -480,8 +486,8 @@ fn a_panic_after_a_panic_inside_an_append_is_written_through_the_poisoned_lock()
     let panicked = std::panic::catch_unwind(AssertUnwindSafe(|| recorder.clock(1)));
     assert!(panicked.is_err());
     recorder.panic(
-        "after",
-        "a.rs:2:2",
+        ("after", "a.rs:2:2"),
+        PanicCatch::Uncaught,
         || Backtrace::NotCaptured,
         Waits::ForTheLock,
     );

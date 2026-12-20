@@ -7,7 +7,7 @@ mod check;
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -27,36 +27,40 @@ use crate::node::top;
 use crate::platform::{Access, Ancestor, UnopenedElement, Value, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
-use verbatim_windows_calls::api::{ClockApi, Missed, ProcessApi, WindowsApi};
+use verbatim_windows_calls::api::{ClockApi, EventNumbers, Missed, ProcessApi, WindowsApi};
 
 use check::facet;
 pub use check::{CheckedElement, CheckedEvent, EventCheck};
 
-/// The traces a reader's events begin, each numbered as its callback is
-/// entered: one count for the reader, shared by its threads, since Windows
-/// chooses the thread that delivers an event. A dropped event leaves a gap
-/// in the numbers.
+/// The traces a reader's events begin: `origin`'s, each numbered as its
+/// callback is entered from the reader's one count ([`EventNumbers`]),
+/// which its live sinks share and its `delivered` lines hold.
 #[derive(Debug)]
 pub struct EventTraces {
     origin: Origin,
-    last: AtomicU64,
+    numbers: Arc<EventNumbers>,
 }
 
 impl EventTraces {
     /// The traces of `origin`'s events, none begun yet.
     #[must_use]
-    pub const fn new(origin: Origin) -> Self {
+    pub fn new(origin: Origin) -> Self {
         Self {
             origin,
-            last: AtomicU64::new(0),
+            numbers: Arc::default(),
         }
     }
 
-    /// The next event's trace.
-    pub fn next(&self) -> TraceId {
-        // Only that each number is given once matters, so no order is kept.
-        let last = self.last.fetch_add(1, Ordering::Relaxed);
-        TraceId::new(self.origin, NonZeroU64::MIN.saturating_add(last))
+    /// The count its events are numbered from, which its sinks take.
+    #[must_use]
+    pub fn numbers(&self) -> Arc<EventNumbers> {
+        Arc::clone(&self.numbers)
+    }
+
+    /// The trace of the event numbered `number`.
+    #[must_use]
+    pub const fn of(&self, number: NonZeroU64) -> TraceId {
+        TraceId::new(self.origin, number)
     }
 }
 

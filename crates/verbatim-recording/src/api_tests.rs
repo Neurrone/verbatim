@@ -172,8 +172,8 @@ impl WinEventApi for Fake {
     }
 }
 
-/// A hook's delivery is a `delivered` line naming the hook's id, which the
-/// loader takes after the registration's answer gave it, and refuses
+/// A hook's delivery is a `delivered` line naming the hook's id and the
+/// event's number, the sink's first, which the loader takes after the registration's answer gave it, and refuses
 /// naming an id no line gave.
 #[test]
 fn the_loader_takes_a_delivery_only_to_a_registration_made() {
@@ -183,7 +183,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
         .set_win_event_hook(
             0x8005,
             verbatim_windows_calls::api::HookScope::AllProcesses,
-            WinEventSink::new(|_| {}),
+            WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
         )
         .unwrap()
         .unwrap();
@@ -202,7 +202,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     assert_eq!(kinds, ["typed", "returned", "delivered", "release"]);
     assert_eq!(
         written[2].1,
-        r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}}}"#
+        r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}},"trace":1}"#
     );
     let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
     let good = text(&memory);
@@ -224,7 +224,7 @@ fn a_delivered_line_gives_its_callbacks_sender() {
         .set_win_event_hook(
             0x8005,
             verbatim_windows_calls::api::HookScope::AllProcesses,
-            WinEventSink::new(|_| {}),
+            WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
         )
         .unwrap()
         .unwrap();
@@ -266,7 +266,7 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
         .set_win_event_hook(
             0x8005,
             verbatim_windows_calls::api::HookScope::AllProcesses,
-            WinEventSink::new(|_| {}),
+            WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
         )
         .unwrap()
         .unwrap();

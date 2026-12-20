@@ -190,8 +190,9 @@ fn a_cached_value_of_another_kind_drops_its_event_as_a_defect() {
 fn each_event_begins_a_trace_of_its_readers() {
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let traces = super::EventTraces::new(trace.origin());
-    assert_eq!(traces.next(), trace);
-    assert_eq!(traces.next().to_string(), "listener-1.1:2");
+    let numbers = traces.numbers();
+    assert_eq!(traces.of(numbers.next()), trace);
+    assert_eq!(traces.of(numbers.next()).to_string(), "listener-1.1:2");
 }
 
 /// Every event's cache request holds its sender's runtime id and process.

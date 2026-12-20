@@ -411,9 +411,12 @@ fn the_hook_records_the_panic_after_the_direct_line() {
 /// While another thread holds the recorder's lock, the hook waits for it
 /// and writes the `panic` line, after logging's direct line, then the
 /// policy ends the process: the holder lets the lock go only once the
-/// direct line is out, and the hook goes from that line to the lock,
-/// capturing its backtrace only once it holds it, so it found the lock
-/// held, and a hook that only tried it once writes no line.
+/// direct line is out. The hook captures its backtrace before it takes the
+/// lock, so no recording thread waits on symbolization, and the capture
+/// can outlast the holder's release: this proves the line is written with
+/// the lock held elsewhere when the hook began, and that the hook ends the
+/// process only after it, not that the hook found the lock still held
+/// (Claude, 2026-12-20).
 #[test]
 fn the_hook_waits_for_the_recorder_another_thread_holds() {
     if is_child() {

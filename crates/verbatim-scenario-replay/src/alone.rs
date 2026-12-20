@@ -105,6 +105,7 @@ pub fn replay_reader(
     {
         let world = world.borrow();
         world.unmade_deeds();
+        world.undelivered();
         world.unreached_failures();
         for (place, (replayed, recorded)) in written.iter().zip(read).enumerate() {
             if replayed != recorded {

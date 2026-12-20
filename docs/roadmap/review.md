@@ -69,7 +69,7 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 
 ## Verification
 
-- Recorded here for the first time, since they use this piece's commands: `review_word`, `say_all_in_notepad`, `say_all_stopped`, and `fast_keys_in_notepad`, which also uses the typed character echo of [text](text.md).
+- Recorded here for the first time, since they use this piece's commands: `review_word`, `say_all_in_notepad`, `say_all_stopped`, and `fast_keys_in_notepad`, which also uses the typed character echo of [text](text.md). Its step 2 no longer tests a caret key that moves nothing: Down on Notepad's last line moves the caret to the line's end, 48, and speaks "nine ten", so its wait is `until caret 48` (2026-12-20); covering that case needs a key that really moves nothing, such as a second Down at the end, decided with the scenario's NVDA runs.
 - Scenarios: the review cursor and say-all in Notepad and the text box, object navigation over UI Automation and System Information's tree, and the navigator on a dead object.
 
 ## Exit

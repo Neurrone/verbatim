@@ -278,9 +278,10 @@ fn sink<S: Source + Clone + 'static, O: Of + 'static>(
     traces: Rc<EventTraces>,
     heard: Rc<RefCell<Vec<O::Delivered<Element>>>>,
 ) -> ReplayedSink {
-    ReplayedSink::new(move |callback| {
+    ReplayedSink::new(move |callback, number| {
         let mut api = Replayed::new(answers.clone());
-        if let Some(delivered) = registration::heard(&mut api, of, kind, callback, traces.next()) {
+        let trace = traces.of(number);
+        if let Some(delivered) = registration::heard(&mut api, of, kind, callback, trace) {
             heard.borrow_mut().push(delivered);
         }
     })
