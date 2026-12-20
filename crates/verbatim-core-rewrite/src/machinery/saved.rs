@@ -96,9 +96,18 @@ pub type AnswerSink = Arc<dyn Fn(RequestNumber, Answered<Idleness>) + Send + Syn
 /// What a restore supplies that the saved form holds nothing of.
 pub struct Restoring {
     /// What a drop of a restored `Open` undischarged does.
-    pub stray: RestoredStray,
+    stray: RestoredStray,
     /// Where a restored idle waiter's reply goes.
-    pub answers: AnswerSink,
+    answers: AnswerSink,
+}
+
+impl Restoring {
+    /// A restore whose `Open`s, dropped undischarged, go to `stray`, and
+    /// whose idle waiters' replies go to `answers`.
+    #[must_use]
+    pub fn new(stray: RestoredStray, answers: AnswerSink) -> Self {
+        Self { stray, answers }
+    }
 }
 
 impl fmt::Debug for Restoring {

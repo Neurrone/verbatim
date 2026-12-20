@@ -28,31 +28,23 @@ pub struct Quiet<'a>(PhantomData<&'a Reducer>);
 /// What keeps Core from being quiet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Busy {
-    /// A job is paused under the front ([ADR 0007]'s "a paused job is not
+    /// A job is paused under the front (ADR 0007, "a paused job is not
     /// data").
-    ///
-    /// [ADR 0007]: https://github.com/dicksontan/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md
     Paused,
     /// A job is at the front.
     Running,
     /// A job waits in the queue.
     Queued,
-    /// A request out is awaited by a closure, which has no saved form.
-    Awaited(Awaiter),
-}
-
-/// Who awaits a request with a closure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Awaiter {
-    /// The running job.
-    Front,
-    /// A record, by its ticket.
-    Call,
-    /// A control request.
-    Control,
-    /// A test's watch.
+    /// A request out is awaited by the running job's closure, which has no
+    /// saved form.
+    AwaitedByFront,
+    /// A request out is awaited by a record's closure, by its ticket.
+    AwaitedByCall,
+    /// A request out is awaited by a control request's closure.
+    AwaitedByControl,
+    /// A watch out is a test's, by a closure.
     #[cfg(test)]
-    TestWatch,
+    AwaitedByTestWatch,
 }
 
 /// Why the reducer gave no quiet token: each thing under way, jobs first,
@@ -84,17 +76,17 @@ impl Reducer {
             // A closure owner is classed here to compile, so saving one is
             // never reached.
             let awaiter = match &out.owner {
-                Owner::Front(..) => Awaiter::Front,
-                Owner::Call(_) => Awaiter::Call,
-                Owner::Control(_) => Awaiter::Control,
+                Owner::Front(..) => Busy::AwaitedByFront,
+                Owner::Call(_) => Busy::AwaitedByCall,
+                Owner::Control(_) => Busy::AwaitedByControl,
                 #[cfg(test)]
-                Owner::Watch(Watcher::Test(_)) => Awaiter::TestWatch,
+                Owner::Watch(Watcher::Test(_)) => Busy::AwaitedByTestWatch,
                 Owner::Watch(Watcher::Focus(_))
                 | Owner::Ping(_)
                 | Owner::Registration(_)
                 | Owner::Barrier(_) => return None,
             };
-            Some(Busy::Awaited(awaiter))
+            Some(awaiter)
         }));
         if busy.is_empty() {
             Ok(Quiet(PhantomData))

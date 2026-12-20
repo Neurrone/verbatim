@@ -779,9 +779,8 @@ pub use machinery::links::{
 };
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
-    AskedRequest, Awaiter, Busy, Decision, Defect, Dump, Effect, InUse, Input, Leaving, NotKept,
-    NotQuiet, PlanFault, QueueReport, Quiet, Reducer, Severity, SpeechProgress, Spent, Unopened,
-    WatchEnd,
+    AskedRequest, Busy, Decision, Defect, Dump, Effect, InUse, Input, Leaving, NotKept, NotQuiet,
+    PlanFault, QueueReport, Quiet, Reducer, Severity, SpeechProgress, Spent, Unopened, WatchEnd,
 };
 pub use machinery::saved::{AnswerSink, RestoredStray, Restoring, Saved, Unrestorable, Unsaved};
 pub use machinery::settings;

@@ -17,15 +17,12 @@ use super::rig::{Rig, stray};
 use super::{APP, INTEGRITY, OWN};
 use crate::machinery::harness::{ControlInput, Reply};
 use crate::probe::{self, Job};
-use crate::{Awaiter, Busy, Drain, Input, Integrity, Pressed, Reducer, Restoring, Saved};
+use crate::{Busy, Drain, Input, Integrity, Pressed, Reducer, Restoring, Saved};
 
 /// What a test's restore supplies: the rig's stray, and a sink no test
 /// reads.
 fn restoring() -> Restoring {
-    Restoring {
-        stray: Arc::new(stray),
-        answers: Arc::new(|_, _| {}),
-    }
+    Restoring::new(Arc::new(stray), Arc::new(|_, _| {}))
 }
 
 /// Core's saved form, at a quiet turn.
@@ -81,12 +78,12 @@ fn a_job_queued_refuses_quiet() {
 fn a_job_asking_refuses_quiet_and_one_queued_behind_it_too() {
     let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    assert_eq!(busy(&rig), [Busy::Running, Busy::Awaited(Awaiter::Front)]);
+    assert_eq!(busy(&rig), [Busy::Running, Busy::AwaitedByFront]);
     rig.step(Input::Probe(Job::new("second", |cx| ask(cx, APP, 2))))
         .nothing();
     assert_eq!(
         busy(&rig),
-        [Busy::Running, Busy::Queued, Busy::Awaited(Awaiter::Front)]
+        [Busy::Running, Busy::Queued, Busy::AwaitedByFront]
     );
 }
 
@@ -112,7 +109,7 @@ fn a_job_paused_under_a_pump_refuses_quiet() {
     assert_eq!(pumps, ["ask 40 Activate"]);
     assert_eq!(
         busy(&rig),
-        [Busy::Paused, Busy::Running, Busy::Awaited(Awaiter::Front)]
+        [Busy::Paused, Busy::Running, Busy::AwaitedByFront]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert!(rig.reducer.quiet().is_ok());
@@ -126,7 +123,7 @@ fn a_records_request_refuses_quiet() {
             .keep(|core, call| core.features.probe.keep_call(Some(call)));
     });
     assert_eq!(calls, ["ask 40 Activate"]);
-    assert_eq!(busy(&rig), [Busy::Awaited(Awaiter::Call)]);
+    assert_eq!(busy(&rig), [Busy::AwaitedByCall]);
 }
 
 #[test]
@@ -140,14 +137,14 @@ fn a_control_requests_read_refuses_quiet() {
         reply: Reply::new(|_| {}),
     };
     assert_eq!(rig.step(Input::Control(dump)), ["ask 40 Read Subtree"]);
-    assert_eq!(busy(&rig), [Busy::Awaited(Awaiter::Control)]);
+    assert_eq!(busy(&rig), [Busy::AwaitedByControl]);
 }
 
 #[test]
 fn a_tests_watch_refuses_quiet() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.focus_app();
-    assert_eq!(busy(&rig), [Busy::Awaited(Awaiter::TestWatch)]);
+    assert_eq!(busy(&rig), [Busy::AwaitedByTestWatch]);
 }
 
 #[test]

@@ -53,7 +53,7 @@ pub use decisions::{
 };
 pub use inputs::{Effect, Input, SpeechProgress, Unopened};
 use launches::EndedBy;
-pub use quiet::{Awaiter, Busy, NotQuiet, Quiet};
+pub use quiet::{Busy, NotQuiet, Quiet};
 pub use reports::{AskedRequest, Dump, QueueReport};
 
 /// How long a peer may be silent before it is probed.

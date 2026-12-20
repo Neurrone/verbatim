@@ -30,10 +30,10 @@ fn supplied() -> (Restoring, Heard) {
     let strays = Arc::new(Mutex::new(Vec::new()));
     let answers = Arc::new(Mutex::new(Vec::new()));
     let (stray, answered) = (Arc::clone(&strays), Arc::clone(&answers));
-    let restoring = Restoring {
-        stray: Arc::new(move |generation| stray.lock().unwrap().push(generation)),
-        answers: Arc::new(move |number, answer| answered.lock().unwrap().push((number, answer))),
-    };
+    let restoring = Restoring::new(
+        Arc::new(move |generation| stray.lock().unwrap().push(generation)),
+        Arc::new(move |number, answer| answered.lock().unwrap().push((number, answer))),
+    );
     (restoring, (strays, answers))
 }
 
