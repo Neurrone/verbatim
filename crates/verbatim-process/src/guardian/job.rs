@@ -522,9 +522,11 @@ fn start_listed(
 /// Whether a job's list read with room for `room` ids, which listed
 /// `listed` of the `assigned` processes the job counts, is read again with
 /// more room: only when the list filled its room. A job counts a process
-/// it no longer lists, such as one whose end is under way, which no room
-/// lists, so growing then never ended until the room passed 4 GB (a panic
-/// in Core's keyboard hook, 2026-12-20).
+/// whose exit is under way until that exit completes, but no longer lists
+/// it, so the count can exceed what any room lists; growing on the count
+/// alone then never ended until the room passed 4 GB (a panic in Core's
+/// keyboard hook, 2026-12-20). Such a process runs no more code, and the
+/// generation wait does not wait on it.
 const fn needs_more_room(room: usize, listed: usize, assigned: usize) -> bool {
     assigned > listed && listed >= room
 }

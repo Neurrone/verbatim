@@ -104,8 +104,10 @@ impl ScenarioRun {
         };
         let folder = self.run_folders.last().map(|(_, folder)| folder.clone());
         // Made before the fault, so the new Core finds it whenever it is
-        // ready. Each Core sets it once, at its start, and the faulted one
-        // set it long before, so only the new Core sets it now.
+        // ready. It is a new event, not yet set: the launch's wait closed
+        // the agent's handle of the first, and each Core closes its own as
+        // soon as it has set it once, at its start, so only the new Core
+        // sets this one.
         self.agent.create_event(&ready_event)?;
         let Reader::Verbatim(run) = &mut self.reader else {
             return Err(no_verbatim("raise a fault in (fault)"));
