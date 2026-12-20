@@ -1,7 +1,8 @@
 //! The one dump function (`docs/design/trace.md`, "4. Dumps"): a parent
 //! copies whole sections of processes it traced, its own or its
 //! children's, and writes one dump folder of their raw images and what it
-//! observed, then each panicking input its copies hold beside the folder.
+//! observed, and each panicking input its copies hold beside the folder,
+//! each written as a part and renamed whole after the folder.
 //! Its format, its names and its pruning are
 //! [`verbatim_recording::dump`]'s. The dying process writes nothing: its
 //! section outlives it and its parent copies it.
@@ -45,8 +46,11 @@ impl Kind {
     }
 }
 
-/// A dump's name, `<kind>-<UTC time>-<pid>-<reason>`, which sorts by
-/// time; `pid` keeps apart two dumps of one millisecond.
+/// A dump's name, `<kind>-<UTC time>-<pid>-<n>-<reason>`, which sorts by
+/// time. `pid` is the writer's process, or for the guardian the dead
+/// Core's, whose entries still being written its pruning keeps; `n` is
+/// the writer's own count of its dumps, which keeps apart by
+/// construction any two dumps it names, however close in time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DumpName {
     kind: Kind,
@@ -54,13 +58,13 @@ pub struct DumpName {
 }
 
 impl DumpName {
-    /// The name of a dump of `kind` made now, for the process `pid`, for
-    /// `reason`.
+    /// The name of the writer's `n`th dump of `kind`, made now, for the
+    /// process `pid`, for `reason`.
     #[must_use]
-    pub fn now(kind: Kind, pid: u32, reason: &str) -> Self {
+    pub fn now(kind: Kind, pid: u32, n: u64, reason: &str) -> Self {
         Self {
             kind,
-            name: format!("{}{}-{pid}-{reason}", kind.prefix(), utc_now()),
+            name: format!("{}{}-{pid}-{n}-{reason}", kind.prefix(), utc_now()),
         }
     }
 
@@ -92,15 +96,19 @@ pub enum Writers {
 
 /// Copies `sections` and writes them as the dump `name` in `folder`,
 /// after pruning the folder's dumps of `name`'s kind to make room for
-/// one: the folder written as a part and renamed whole, then each
-/// panicking input beside it. Gives the folder's path.
+/// one: each panicking input beside the folder as a part, then the folder
+/// as a part, renamed whole, then each input's part renamed whole, so a
+/// dump that fails leaves only parts, which the next pruning deletes.
+/// Gives the folder's path.
 ///
 /// # Errors
 ///
 /// The folder, its part, a ring's file or the record could not be
 /// written, or the part could not be renamed. A section that cannot be
 /// mapped is noted in the record, and an input that cannot be written in
-/// its slot's note; neither fails the dump.
+/// its slot's note; neither fails the dump. An input's part that cannot
+/// be renamed once the folder is whole is logged, and left to the
+/// pruning.
 pub fn write(
     folder: &Path,
     name: &DumpName,
@@ -114,13 +122,19 @@ pub fn write(
     let mut record = DumpRecord {
         sections: Vec::with_capacity(sections.len()),
     };
+    let mut inputs = Vec::new();
     for section in sections {
         let copy = match copy_section(&section.traced, &part) {
             Ok((clock_us, copied, (written, reserved))) => CopyRecord::Copied {
                 clock_us,
                 written,
                 reserved,
-                slots: write_inputs(folder, name.as_str(), section.traced.log(), &copied),
+                slots: write_inputs(
+                    (folder, name.as_str()),
+                    section.traced.log(),
+                    &copied,
+                    &mut inputs,
+                ),
             },
             Err(why) => CopyRecord::Failed { why },
         };
@@ -134,6 +148,14 @@ pub fn write(
     std::fs::write(part.join(DUMP_FILE), text)?;
     let whole = folder.join(name.as_str());
     rename_new(&part, &whole)?;
+    for input in inputs {
+        if let Err(error) = rename_new(&part_of(&input), &input) {
+            log::warning!(
+                Category::Recording,
+                %error, path = %input.display(), "a panicking input's part could not be renamed"
+            );
+        }
+    }
     Ok(whole)
 }
 
@@ -160,10 +182,11 @@ fn copy_section(traced: &Traced, part: &Path) -> Result<(u64, Copied, (u64, u64)
     Ok((clock_us, copied, (written, reserved)))
 }
 
-/// Writes `copied`'s words, little-endian, to `path`.
+/// Writes the words of `copied` a dump holds ([`Copied::used`]),
+/// little-endian, to `path`.
 fn write_image(path: &Path, copied: &Copied) -> io::Result<()> {
     let mut file = BufWriter::new(File::create_new(path)?);
-    for word in &copied.image {
+    for word in copied.used() {
         file.write_all(&word.to_le_bytes())?;
     }
     file.into_inner()
@@ -172,9 +195,15 @@ fn write_image(path: &Path, copied: &Copied) -> io::Result<()> {
 }
 
 /// Writes each panicking input `copied`'s slots hold beside the dump
-/// `dump` in `folder`, as a part renamed whole, and gives each slot's
-/// note: none for an empty slot.
-fn write_inputs(folder: &Path, dump: &str, log: LogId, copied: &Copied) -> Vec<SlotRecord> {
+/// `dump` in `folder` as a part, each written one's path pushed to
+/// `written` for its rename, and gives each slot's note: none for an empty
+/// slot.
+fn write_inputs(
+    (folder, dump): (&Path, &str),
+    log: LogId,
+    copied: &Copied,
+    written: &mut Vec<PathBuf>,
+) -> Vec<SlotRecord> {
     let slots = match parse_slots(copied) {
         Ok(slots) => slots,
         Err(why) => return vec![SlotRecord::Unread { why }],
@@ -196,13 +225,17 @@ fn write_inputs(folder: &Path, dump: &str, log: LogId, copied: &Copied) -> Vec<S
                 Some(match held.content {
                     Input::Copied(bytes) => {
                         let file = input_file(dump, log, held.panic);
-                        match write_whole(&folder.join(&file), &bytes) {
-                            Ok(()) => SlotRecord::Written {
-                                slot,
-                                panic: held.panic,
-                                input: held.input,
-                                file,
-                            },
+                        let path = folder.join(&file);
+                        match std::fs::write(part_of(&path), &bytes) {
+                            Ok(()) => {
+                                written.push(path);
+                                SlotRecord::Written {
+                                    slot,
+                                    panic: held.panic,
+                                    input: held.input,
+                                    file,
+                                }
+                            }
                             Err(error) => unwritten(Unwritten::Failed(error.to_string())),
                         }
                     }
@@ -219,13 +252,11 @@ fn write_inputs(folder: &Path, dump: &str, log: LogId, copied: &Copied) -> Vec<S
     notes
 }
 
-/// Writes `bytes` to `path` through a part renamed whole.
-fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// The part `path` is written as before its rename.
+fn part_of(path: &Path) -> PathBuf {
     let mut part = path.as_os_str().to_owned();
     part.push(PART);
-    let part = PathBuf::from(part);
-    std::fs::write(&part, bytes)?;
-    rename_new(&part, path)
+    PathBuf::from(part)
 }
 
 /// Deletes `folder`'s dumps of `kind` older than the newest kept less

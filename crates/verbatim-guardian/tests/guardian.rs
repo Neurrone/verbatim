@@ -482,6 +482,7 @@ fn a_core_plays_the_start_sound_first_and_the_exit_sound_last() {
     quit(&names);
     assert_eq!(sounds_to_the_end(&sounds), ["sound: exit"]);
     assert_eq!(guardian.exited(), 0);
+    traces::assert_no_core_dump(&names);
 }
 
 /// A Core restarted after it was ended from outside plays the start sound
@@ -589,6 +590,7 @@ fn a_replaced_core_plays_no_exit_sound() {
     let mut new = Guardian::start(&names, &[], None);
     assert_eq!(sounds_to_the_end(&old_sounds), Vec::<String>::new());
     assert_eq!(old.exited(), 0);
+    traces::assert_no_core_dump(&names);
     new.core_started();
     let new_sounds = sounds(&names);
     assert_eq!(next_sound(&new_sounds), "sound: start");
@@ -692,7 +694,7 @@ fn a_crash_is_restarted_and_dumped() {
 fn a_fast_fail_is_restarted() {
     let names = breaker_trips("fast-fail", InjectedFault::FastFail, "Crashed(3221226505)");
     assert_eq!(names.dmps(), Vec::<String>::new());
-    traces::assert_core_traces(&names, 3, "ended", false);
+    traces::assert_core_traces(&names, 3, "fast-fail", false);
 }
 
 /// A Core stuck in the turn that takes the fault is judged after four
@@ -727,6 +729,7 @@ fn a_launch_replaces_a_running_verbatim() {
     }
     quit(&names);
     assert_eq!(new.exited(), 0);
+    traces::assert_no_core_dump(&names);
     // Written as it happened, before the launch had a log.
     let given = given_to(&mut new.child);
     assert!(given.contains("handed over and exited"), "{given}");
@@ -770,7 +773,7 @@ fn a_fast_fail_as_core_exits_stops_verbatim() {
     assert!(line.contains("then=Exit"), "{line}");
     assert_eq!(guardian.exited(), 0);
     assert_eq!(names.dmps(), Vec::<String>::new());
-    traces::assert_core_traces(&names, 1, "ended", false);
+    traces::assert_core_traces(&names, 1, "fast-fail", false);
 }
 
 /// A Verbatim stuck as it starts is replaced by a launch at once, not

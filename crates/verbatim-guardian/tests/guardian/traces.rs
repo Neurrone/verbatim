@@ -10,10 +10,13 @@ use std::path::{Path, PathBuf};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+use verbatim_process::arguments::GENERATION;
 use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, ring_file};
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{Dumped, Log, load_dump};
+use verbatim_recording::start::Start;
+use verbatim_recording::utf16::Utf16;
 
 use super::{Guardian, Names, quit};
 
@@ -67,7 +70,8 @@ fn load(folder: &Path, log: LogId) -> Log {
 }
 
 /// Loads `log`'s ring from `folder` and checks its start lines: its
-/// `process` line, of the log's own process, then its starting thread's.
+/// `process` line, of the log's own process and role, and for Core of its
+/// own generation, then its starting thread's.
 fn assert_starts(folder: &Path, log: LogId) {
     let loaded = load(folder, log);
     let kinds: Vec<&Kind> = loaded.lines.iter().map(|line| &line.line.kind).collect();
@@ -75,6 +79,61 @@ fn assert_starts(folder: &Path, log: LogId) {
         panic!("{log}'s start lines: {kinds:?}");
     };
     assert_eq!(Some(process.pid), log.pid(), "{log}'s own process");
+    match (log, &process.start) {
+        (LogId::Core { generation, .. }, Start::Core(core)) => {
+            let given = core
+                .arguments
+                .iter()
+                .skip_while(|argument| **argument != Utf16::from(GENERATION))
+                .nth(1);
+            assert_eq!(
+                given,
+                Some(&Utf16::from(generation.to_string().as_str())),
+                "{log}'s own generation: {:?}",
+                core.arguments
+            );
+        }
+        (
+            LogId::Reader {
+                role: ReaderRole::Listener,
+                ..
+            },
+            Start::Listener { .. },
+        )
+        | (
+            LogId::Reader {
+                role: ReaderRole::Outpost,
+                ..
+            },
+            Start::Outpost { .. },
+        ) => {}
+        (log, start) => panic!("{log}'s ring holds another role's start: {start:?}"),
+    }
+}
+
+/// Each reader's section in `record` names the Core generation of the
+/// dump's Core section.
+fn assert_one_generation(record: &DumpRecord) {
+    let generations: Vec<_> = record
+        .sections
+        .iter()
+        .map(|section| section.log.generation())
+        .collect();
+    assert!(
+        generations.windows(2).all(|pair| pair[0] == pair[1]),
+        "{record:?}"
+    );
+}
+
+/// No dump of Core's trace was written: Core ended as asked, or was
+/// replaced.
+pub(super) fn assert_no_core_dump(names: &Names) {
+    let core: Vec<String> = names
+        .dumps()
+        .into_iter()
+        .filter(|name| name.starts_with("core-"))
+        .collect();
+    assert_eq!(core, Vec::<String>::new());
 }
 
 /// Every one of the guardian's `count` dumps of Core's trace, named for
@@ -164,6 +223,7 @@ pub(super) fn assert_a_reader_s_dump(guardian: &mut Guardian, names: &Names, rol
         reader.log.to_string().starts_with(role),
         "{role}: {record:?}"
     );
+    assert_one_generation(&record);
     for section in &record.sections {
         assert!(
             matches!(section.copy, CopyRecord::Copied { .. }),
@@ -180,8 +240,10 @@ fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
     let names = Names::new("dump-asked");
     let mut guardian = Guardian::start(&names, &[], None);
     let pid = guardian.core_started();
-    // The listener's start, so that a reader's section is live.
-    guardian.expect("a child was launched");
+    // Readiness: the listener and the spare outposts run, so that each
+    // reader's ring has begun; a launch alone left the listener's section
+    // unbegun at the copy.
+    guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
     let frame = client.request(Request::DumpRecorder).expect("the reply");
     let Frame::Reply {
@@ -200,10 +262,49 @@ fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
     );
     let core = record.sections.first().expect("Core's section first");
     assert_eq!(core.log.pid(), NonZeroU32::new(pid), "{record:?}");
+    assert_one_generation(&record);
     for section in &record.sections {
         assert!(!section.ended, "every process runs: {record:?}");
         assert_starts(&folder, section.log);
     }
     quit(&names);
     assert_eq!(guardian.exited(), 0);
+}
+
+/// `DumpRecorder` on one connection, then `Quit` on another, the dump's
+/// request read first since its bytes reached the plane first: Core's
+/// exit waits for the dump's thread, so the dump is answered before the
+/// connection closes, its folder is whole, and no part is left. A
+/// connection's own requests are answered one at a time, so a `Quit` on
+/// the dump's connection would wait for its answer.
+#[test]
+fn a_dump_asked_as_core_quits_is_written_and_answered() {
+    let names = Names::new("dump-quit");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    client
+        .send(Request::DumpRecorder)
+        .expect("the dump is asked");
+    quit(&names);
+    let path = loop {
+        match client.next_frame() {
+            Ok(Frame::Reply {
+                payload: ReplyPayload::DumpRecorder { path },
+                ..
+            }) => break PathBuf::from(path),
+            Ok(_) => {}
+            Err(error) => panic!("the connection closed with no dump's answer: {error}"),
+        }
+    };
+    assert_eq!(guardian.exited(), 0);
+    let record = record(&path);
+    assert_one_generation(&record);
+    let parts: Vec<String> = names
+        .dumps()
+        .into_iter()
+        .filter(|name| name.ends_with(verbatim_recording::dump::PART))
+        .collect();
+    assert_eq!(parts, Vec::<String>::new());
 }

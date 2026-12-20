@@ -429,7 +429,11 @@ pub fn ended(process: &ProcessName) {
 /// It waits at most 1.1 seconds, the bounds of `tracing-appender`'s guard:
 /// 0.1 for a full queue to take the guard's shutdown, then 1 for the writer.
 /// A write that blocks for longer loses the lines after it, the closing one
-/// among them, and nothing says so here. A writer that panicked is not
+/// among them, since the closing line is queued before the shutdown: every
+/// way the bound runs out loses it, and its absence is the sign, which the
+/// end-to-end harness fails a log for. Nothing else says so, since any
+/// other write to the log or standard error could stall on what stalled
+/// the writer. A writer that panicked is not
 /// waited for. The guard says that its first wait ran out with `println!`,
 /// which would wait without limit where standard output is the stalled log,
 /// as a reader's is, so the process's standard output is taken away first,

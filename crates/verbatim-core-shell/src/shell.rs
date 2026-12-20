@@ -56,7 +56,6 @@ use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_model::{HookForeground, TraceId};
-use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
 use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
@@ -431,9 +430,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
             Waking::Item(Item::ProgramExited(run)) => self.program_exited(run),
-            Waking::Item(Item::Unwaited(generation)) => {
-                vec![Input::Exited(generation, ChildEnd::EndedByCore)]
-            }
+            Waking::Item(Item::Unwaited(generation)) => self.unwaited(generation),
             Waking::Item(Item::Unjoined(generation)) => vec![Input::PipeEnded(generation)],
             Waking::Item(Item::Strayed(generation)) => self.strayed(generation),
             Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
@@ -670,9 +667,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
             // Between turns, never stepped: the shell's own work.
             Control::DumpRecorder(reply) => {
-                self.devices.drain_keys();
                 let live = self.table.each(None, |child: &Kept| child.ring.clone());
-                self.dumps.asked(reply, live);
+                let devices = &mut self.devices;
+                self.dumps.asked(reply, live, || devices.drain_keys());
                 Vec::new()
             }
             // Raised in this turn, the stamp busy: each fault ends Core,

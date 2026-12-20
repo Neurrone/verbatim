@@ -3,8 +3,9 @@
 //! entries of a dumps folder a writer prunes. The writing is
 //! `verbatim_process::recording::dump`'s.
 //!
-//! A dump is a folder, `<kind>-<UTC time>-<pid>-<reason>`, holding
-//! [`DUMP_FILE`] and one [`ring_file`] per section; each panicking input
+//! A dump is a folder, `<kind>-<UTC time>-<pid>-<n>-<reason>`, holding
+//! [`DUMP_FILE`] and one [`ring_file`] per section, each the section's
+//! image up to its ring's extent ([`crate::ring::Copied::used`]); each panicking input
 //! it holds is a file beside it, [`input_file`], named after it, since
 //! `load_folder` refuses an unknown name in a folder. A folder or a file
 //! is written under its name and [`PART`], then renamed whole.
@@ -212,12 +213,12 @@ mod tests {
     use super::*;
 
     fn name(n: usize) -> String {
-        format!("trace-20261221T0000{n:02}.000Z-40-asked")
+        format!("trace-20261221T0000{n:02}.000Z-40-0-asked")
     }
 
     #[test]
     fn an_entry_belongs_to_its_dump_by_name() {
-        let dump = "trace-20261221T000000.000Z-40-asked";
+        let dump = "trace-20261221T000000.000Z-40-0-asked";
         let log = LogId::Core {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
@@ -225,7 +226,7 @@ mod tests {
         let input = input_file(dump, log, NonZeroU64::MIN);
         assert_eq!(
             input,
-            "trace-20261221T000000.000Z-40-asked-panicking-input-core-1-1-1.jsonl"
+            "trace-20261221T000000.000Z-40-0-asked-panicking-input-core-1-1-1.jsonl"
         );
         for entry in [
             dump.to_owned(),
@@ -247,8 +248,8 @@ mod tests {
     fn a_writer_keeps_its_newest_and_its_own_parts() {
         let names: Vec<String> = (0..KEPT).map(name).collect();
         let input = format!("{}{INPUT_INFIX}core-1-1-5.jsonl", names[0]);
-        let other = "trace-20261221T000100.000Z-41-asked.part".to_owned();
-        let own = "trace-20261221T000101.000Z-40-asked.part".to_owned();
+        let other = "trace-20261221T000100.000Z-41-0-asked.part".to_owned();
+        let own = "trace-20261221T000101.000Z-40-0-asked.part".to_owned();
         let dmp = "core-20261221T000000.000Z-40-crash.dmp".to_owned();
         let mut entries: Vec<&str> = names.iter().map(String::as_str).collect();
         entries.extend([input.as_str(), other.as_str(), own.as_str(), dmp.as_str()]);

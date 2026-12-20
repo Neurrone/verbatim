@@ -88,12 +88,14 @@ impl Windows for NoWindows {
 }
 
 fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
-    start_with(pipe, Detached::attach)
+    start_with(pipe, Dumps::untraced(), Detached::attach)
 }
 
-/// A shell serving `pipe`, with the devices `attach` makes.
+/// A shell serving `pipe`, writing `dumps`, with the devices `attach`
+/// makes.
 fn start_with<D: Devices>(
     pipe: &str,
+    dumps: Dumps,
     attach: impl FnOnce(
         &mut verbatim_live::core_shell::door::link::RootPort<crate::shell::ToCore>,
         (
@@ -119,7 +121,7 @@ fn start_with<D: Devices>(
         IgnoredProcesses::none(),
         NoWindows,
         control,
-        (Watched::unwatched().0, Fault::None, Dumps::untraced()),
+        (Watched::unwatched().0, Fault::None, dumps),
         verbatim_recording::recorder::unrecorded(),
         attach,
     )
@@ -429,8 +431,10 @@ fn an_entrys_start_reaches_an_event_subscriber() {
 type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
 /// Devices that note what Core's shell asks of them, whose menu takes every
-/// post, and that do nothing else.
-struct Noting(Noted);
+/// post, and that do nothing else; with a channel a dump's answer is told
+/// on, their drain of the hook's ring waits a second for it, and notes
+/// whether it came.
+struct Noting(Noted, Option<std::sync::mpsc::Receiver<()>>);
 
 impl Noting {
     fn note(&self, what: String) {
@@ -443,7 +447,13 @@ impl Devices for Noting {
 
     fn speak(&self, _: crate::speech::SpeechEffect) {}
 
-    fn drain_keys(&mut self) {}
+    fn drain_keys(&mut self) {
+        let answered = self
+            .1
+            .as_ref()
+            .map(|told| told.recv_timeout(Duration::from_secs(1)).is_ok());
+        self.note(format!("drain keys; a dump answered first: {answered:?}"));
+    }
 
     fn keys(
         &mut self,
@@ -491,10 +501,58 @@ impl Devices for Noting {
 /// the test's own, that pipe's name and what the devices noted.
 fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted));
+    let devices = Noting(std::sync::Arc::clone(&noted), None);
     let pipe = test_pipe();
-    let shell = start_with(&pipe, |_, _| Ok(devices)).expect("the shell starts");
+    let shell = start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
     (shell, pipe, noted)
+}
+
+/// `DumpRecorder` drains the keyboard hook's ring before its dump's thread
+/// starts, so that Core's ring holds every key decided before the copy:
+/// the drain, which waits a second for the dump's answer, finds none, and
+/// the dump is answered after it.
+#[test]
+fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
+    let folder = verbatim_test_temp::TempFolder::new("control-dump-drain");
+    let own = verbatim_live::core_shell::door::dump::Traced::new(
+        verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::new(std::process::id()).expect("a process id"),
+            generation: std::num::NonZeroU32::MIN,
+        },
+        verbatim_win32::section::Section::new(64 * 1024).expect("a section"),
+    );
+    let (tell, told) = std::sync::mpsc::channel();
+    let noted = Noted::default();
+    let devices = Noting(std::sync::Arc::clone(&noted), Some(told));
+    let pipe = test_pipe();
+    let dumps = Dumps::traced(folder.to_path_buf(), Some(own));
+    let mut shell = start_with(&pipe, dumps, |_, _| Ok(devices)).expect("the shell starts");
+    let reducer = reducer(&mut shell);
+    let client = std::thread::spawn(move || {
+        let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+        let frame = client.request(Request::DumpRecorder).expect("an answer");
+        let _ = tell.send(());
+        frame
+    });
+    let inputs = taken(&mut shell, &reducer);
+    assert!(inputs.is_empty(), "{inputs:?}");
+    let frame = client.join().expect("the client");
+    let Frame::Reply {
+        payload: ReplyPayload::DumpRecorder { path },
+        ..
+    } = frame
+    else {
+        panic!("a dump's folder: {frame:?}");
+    };
+    assert_eq!(
+        std::path::Path::new(&path).parent(),
+        Some(folder.path()),
+        "{path}"
+    );
+    assert_eq!(
+        *noted.lock().expect("noted"),
+        ["drain keys; a dump answered first: Some(false)"]
+    );
 }
 
 /// An error logged in Core's process, posted to Core's thread as the log's

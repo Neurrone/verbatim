@@ -156,6 +156,32 @@ fn a_ring_loads_as_the_log_its_recorder_wrote() {
     assert_eq!(log.blobs.len(), 1);
 }
 
+/// A dump writes an unwrapped ring's image only up to the bytes written,
+/// which loads as the whole image does; a wrapped ring's whole.
+#[test]
+fn a_dump_writes_an_unwrapped_rings_image_up_to_its_written_bytes() {
+    let (recorder, section) = traced(4096, 1024);
+    recorder.clock(5);
+    let copied = copy(&*section);
+    let used = copied.used();
+    assert!(used.len() < copied.image.len() / 2, "{}", used.len());
+    let whole = load_dump(CORE, &copied.bytes()).unwrap();
+    assert_eq!(load_dump(CORE, &bytes(used)).unwrap(), whole);
+    let (recorder, section) = traced(640, 64);
+    for us in 1..=70 {
+        recorder.clock(us);
+    }
+    let copied = copy(&*section);
+    assert_eq!(copied.used().len(), copied.image.len(), "a wrapped ring");
+    let (_, section) = traced(4096, 1024);
+    let copied = copy(&*section);
+    assert_eq!(
+        load_dump(CORE, &bytes(copied.used())).unwrap(),
+        load_dump(CORE, &copied.bytes()).unwrap(),
+        "a ring with nothing past its start"
+    );
+}
+
 #[test]
 fn a_ring_before_its_start_is_in_or_abandoned_loads_nothing() {
     let section = section(512);

@@ -32,7 +32,7 @@
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
-use super::layout::{Layout, RESERVED, START_END, WRITTEN};
+use super::layout::{Layout, MIN_RING_WORDS, RESERVED, START_END, WRITTEN};
 
 /// A word the writer stores and its fence: std's, or `loom`'s in the
 /// model.
@@ -227,6 +227,37 @@ impl Copied {
     #[must_use]
     pub fn reserved(&self) -> Option<u64> {
         self.image.get(RESERVED).copied()
+    }
+
+    /// The words a dump writes: the header, the start region, the panic
+    /// slots and the ring up to `max(written, reserved)`, while the ring
+    /// has not wrapped; the whole image once it has, or when its layout
+    /// does not parse. The loader reads either as it reads the whole
+    /// image: the ring's capacity it derives from the shorter image still
+    /// holds every byte written, so no offset wraps.
+    #[must_use]
+    pub fn used(&self) -> &[u64] {
+        let whole = self.image.as_slice();
+        let (Some(&magic), Some(&start_end), Some(written), Some(reserved)) = (
+            whole.first(),
+            whole.get(START_END),
+            self.written(),
+            self.reserved(),
+        ) else {
+            return whole;
+        };
+        let Ok(layout) = Layout::of(magic, start_end, whole.len()) else {
+            return whole;
+        };
+        let reached = written.max(reserved);
+        if reached >= layout.capacity_bytes() {
+            return whole;
+        }
+        let ring_words = usize::try_from(reached.div_ceil(8))
+            .unwrap_or(usize::MAX)
+            .max(MIN_RING_WORDS);
+        let end = layout.ring.saturating_add(ring_words).min(whole.len());
+        whole.get(..end).unwrap_or(whole)
     }
 }
 

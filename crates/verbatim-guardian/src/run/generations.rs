@@ -18,7 +18,7 @@ use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Observed, Recorder};
 use verbatim_win32::section::Section;
 
-use super::dumps::{Dump, snapshot};
+use super::dumps::{Dump, exit_reason, snapshot};
 use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
 use crate::logic::{
     After, Asked, CRASH_EXIT_BOUND, Extensions, Generation, GenerationEvent, GenerationGone,
@@ -229,7 +229,7 @@ impl Guardian<'_> {
                 CoreExit::Ended(CoreEnd::Stopped | CoreEnd::StartFailed)
             );
         let trace = traced.then(|| core_trace(ring, pid, generation)).flatten();
-        let dump = Dump::of(minidump, trace, pid);
+        let dump = Dump::of((minidump, trace), pid, exit_reason(exit));
         match GenerationWait::after_exit(
             &JobView(&job, self.options.recording.log()),
             now,
@@ -313,7 +313,11 @@ impl Guardian<'_> {
             End::Hung(_) => core_trace(ring, pid, generation),
             End::Replaced => None,
         };
-        let dump = Dump::of(minidump, trace, pid);
+        let ended = match why {
+            End::Hung(reason) => reason,
+            End::Replaced => "replaced",
+        };
+        let dump = Dump::of((minidump, trace), pid, ended);
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
             log::defect!(Category::Processes, %error, "Core could not be ended");
         }

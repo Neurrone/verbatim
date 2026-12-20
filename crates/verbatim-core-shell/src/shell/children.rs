@@ -26,6 +26,7 @@ use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
 use crate::table::Closed;
 use crate::windows::Windows;
+use verbatim_live::core_shell::door::dump::Traced;
 use verbatim_live::core_shell::door::launch::Kept;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's
@@ -113,8 +114,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
     /// exiting, so that it judges only its exiting limit; the GUI is asked
     /// to end; the exit sound is played and waited for, unless Core is
-    /// replaced, and then the GUI's end, each bounded by [`EXIT_LIMIT`] from
-    /// the exit's start ([`EXIT_LIMIT`] says how); the control plane writes what
+    /// replaced, and then the GUI's end, the readers' exits and the dumps
+    /// being written, each bounded by [`EXIT_LIMIT`] from the exit's start
+    /// ([`EXIT_LIMIT`] says how); the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. Nothing is applied after it.
@@ -158,6 +160,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
         }
         self.await_exits(deadline);
+        self.dumps.finish(deadline);
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
@@ -511,16 +514,38 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         });
         let (read, ring) = read.map(|(pid, read, ring)| ((pid, read), ring)).unzip();
         let inputs = exit_input(generation, read);
-        if let [Input::Exited(_, end)] = inputs.as_slice()
-            && self.dumps.dumps_at(*end)
-        {
-            self.devices.drain_keys();
-            let live = self
-                .table
-                .each(Some(generation), |child: &Kept| child.ring.clone());
-            self.dumps.child_ended(*end, ring.flatten(), live);
+        if let [Input::Exited(_, end)] = inputs.as_slice() {
+            self.dump_at(generation, *end, ring.flatten());
         }
         inputs
+    }
+
+    /// The input of the exit of `generation`'s child, whose exit could not
+    /// be awaited and which Core ended; and its dump, as at any end Core
+    /// made.
+    pub(super) fn unwaited(&mut self, generation: PeerGeneration) -> Vec<Input> {
+        let end = ChildEnd::EndedByCore;
+        let ring = self
+            .table
+            .child(generation)
+            .and_then(|child: &Kept| child.ring.clone());
+        self.dump_at(generation, end, ring);
+        vec![Input::Exited(generation, end)]
+    }
+
+    /// At `end`, the end of `generation`'s child, whose section is `ring`:
+    /// when it is dumped, a dump of its section, Core's and every live
+    /// child's, the hook's ring drained first.
+    fn dump_at(&mut self, generation: PeerGeneration, end: ChildEnd, ring: Option<Traced>) {
+        if !self.dumps.dumps_at(end) {
+            return;
+        }
+        let live = self
+            .table
+            .each(Some(generation), |child: &Kept| child.ring.clone());
+        let devices = &mut self.devices;
+        self.dumps
+            .child_ended(end, (ring, live), || devices.drain_keys());
     }
 }
 

@@ -1,6 +1,6 @@
 //! Core's crash dumps: the worker that writes them, their names, and how many
 //! are kept. At a Core's end that warrants one, the guardian writes its
-//! minidump, `core-<UTC time>-<pid>-<reason>.dmp`, and a dump of Core's
+//! minidump, `core-<UTC time>-<pid>-<n>-<reason>.dmp`, and a dump of Core's
 //! trace's section beside it under the same name
 //! (`docs/design/trace.md`, "4. Dumps"), the minidump first.
 
@@ -16,6 +16,7 @@ use verbatim_process::guardian::snapshot::Snapshot;
 use verbatim_process::recording::dump::{self, DumpName, Kind, ToCopy, Writers};
 use verbatim_process::recording::trace::Traced;
 use verbatim_process::scheduling::ThreadPriority;
+use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
 use verbatim_win32::threads::MayBlock;
 
 use super::Guardian;
@@ -40,26 +41,57 @@ pub(super) struct Dump {
     minidump: Option<Minidump>,
     trace: Option<Traced>,
     pid: u32,
+    /// The reason its name gives with no minidump: how Core ended.
+    ended: &'static str,
 }
 
 impl Dump {
-    /// The dump of the Core `pid`: none when there is neither a minidump
-    /// nor a trace to write.
-    pub(super) fn of(minidump: Option<Minidump>, trace: Option<Traced>, pid: u32) -> Option<Self> {
+    /// The dump of the Core `pid`, which `ended` says how it ended: none
+    /// when there is neither a minidump nor a trace to write.
+    pub(super) fn of(
+        (minidump, trace): (Option<Minidump>, Option<Traced>),
+        pid: u32,
+        ended: &'static str,
+    ) -> Option<Self> {
         (minidump.is_some() || trace.is_some()).then_some(Self {
             minidump,
             trace,
             pid,
+            ended,
         })
     }
 
-    /// Its name's reason: its minidump's, or `ended` for a trace alone.
+    /// Its name's reason: its minidump's, or how Core ended for a trace
+    /// alone.
     fn reason(&self) -> &'static str {
         self.minidump
             .as_ref()
-            .map_or("ended", |minidump| minidump.reason)
+            .map_or(self.ended, |minidump| minidump.reason)
     }
 }
+
+/// How `exit` says Core ended, as a dump's name gives it: a fast fail's
+/// code apart from any other crash, so no crash reads as a normal end.
+pub(super) const fn exit_reason(exit: CoreExit) -> &'static str {
+    match exit {
+        CoreExit::Ended(end) => match end {
+            CoreEnd::Stopped => "stopped",
+            CoreEnd::Defect => "defect",
+            CoreEnd::Panicked => "panicked",
+            CoreEnd::StartFailed => "start-failed",
+            CoreEnd::NoSpeech => "no-speech",
+        },
+        CoreExit::EndedByGuardian => "ended-by-guardian",
+        CoreExit::Crashed(FAST_FAIL) => "fast-fail",
+        CoreExit::Crashed(_) => "crashed",
+        CoreExit::Unknown(_) => "unknown-end",
+        CoreExit::Unread => "unread",
+    }
+}
+
+/// The exit code of a fast fail, `STATUS_STACK_BUFFER_OVERRUN`, which
+/// `__fastfail` ends a process with.
+const FAST_FAIL: u32 = 0xC000_0409;
 
 /// The one thread that writes Core's dumps, one at a time and in order,
 /// since the debug help library's functions, `MiniDumpWriteDump` among them, are
@@ -118,8 +150,9 @@ fn spawn_dumps(folder: &Path) -> io::Result<(Sender<Dump>, JoinHandle<()>)> {
     let folder = folder.to_owned();
     let thread = MayBlock::spawn("verbatim-guardian-dump", move |_| {
         verbatim_process::scheduling::prioritize_role("dump", ThreadPriority::BelowNormal);
-        for dump in receiver {
-            write_dump(&folder, dump);
+        // The count of its dumps, which keeps their names apart.
+        for (n, dump) in (0_u64..).zip(receiver) {
+            write_dump(&folder, n, dump);
         }
     })?;
     Ok((sender, thread))
@@ -164,9 +197,9 @@ pub(super) fn snapshot(
     }
 }
 
-/// Writes a dump into `folder`, keeping the newest: its minidump, then its
-/// trace's.
-fn write_dump(folder: &Path, dump: Dump) {
+/// Writes the thread's `n`th dump into `folder`, keeping the newest: its
+/// minidump, then its trace's.
+fn write_dump(folder: &Path, n: u64, dump: Dump) {
     if let Err(error) = std::fs::create_dir_all(folder) {
         log::error!(
             Category::Processes,
@@ -174,9 +207,7 @@ fn write_dump(folder: &Path, dump: Dump) {
         );
         return;
     }
-    // Core's pid keeps apart the dumps of Cores that end within one
-    // millisecond.
-    let name = DumpName::now(Kind::Core, dump.pid, dump.reason());
+    let name = DumpName::now(Kind::Core, dump.pid, n, dump.reason());
     let Dump {
         minidump, trace, ..
     } = dump;

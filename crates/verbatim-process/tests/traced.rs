@@ -281,7 +281,7 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
     let section = Section::new(SECTION_BYTES).unwrap();
     run_child(&section, 400, folder.path(), &out);
     let dumps = folder.path().join("dumps");
-    let name = DumpName::now(DumpKind::Trace, 7, "test");
+    let name = DumpName::now(DumpKind::Trace, 7, 0, "test");
     let sections = [ToCopy {
         traced: Traced::new(LOG, section),
         ended: true,
