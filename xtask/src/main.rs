@@ -60,9 +60,9 @@
 //! changed. See `xtask/src/check.rs` and `xtask/src/reach.rs`.
 //!
 //! `clean-targets` deletes the `target` folder of each worktree whose work
-//! is on main and the main checkout's stale build output, and `flaky` matches a GitHub Actions run's failed tests to
-//! the known failures. See `xtask/src/clean_targets.rs` and
-//! `xtask/src/flaky.rs`.
+//! is on main and the main checkout's stale build output, and `flaky`
+//! matches a GitHub Actions run's failed tests to the known failures. See
+//! `xtask/src/clean_targets.rs` and `xtask/src/flaky.rs`.
 //!
 //! `selfcheck` is the builder's self-check over the same change: the
 //! patterns the rules name that no Clippy lint catches, merge-conflict

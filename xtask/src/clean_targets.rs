@@ -523,7 +523,7 @@ prunable gitdir file points to non-existent location
 
     /// Makes `link` a directory junction to `folder`, which needs no
     /// privilege.
-    fn junction(link: &Path, folder: &Path) {
+    pub(super) fn junction(link: &Path, folder: &Path) {
         let status = Command::new("cmd")
             .arg("/C")
             .arg("mklink")

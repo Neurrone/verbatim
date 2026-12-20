@@ -7,13 +7,15 @@
 //! - eSpeak NG's output, slow to rebuild: its shared build,
 //!   `target/espeak-ng`, the compiled data the build script copies beside
 //!   the executables, `<profile>/espeak-ng-data`, and its package's unit
-//!   folders under `<profile>/build`, where it builds when its submodule
-//!   has changes (`crates/verbatim-synth-espeak/build.rs`).
+//!   folder, `<profile>/build/verbatim-synth-espeak`, whose output folder
+//!   holds the build when its submodule has changes
+//!   (`crates/verbatim-synth-espeak/build.rs`).
 //! - wxWidgets' shared build, `target/wxwidgets`, the GUI's C++ library,
 //!   slow to rebuild.
 //! - Cargo's lock files, which this command holds while it deletes.
-//! - The running command's own executable and its unit folders, so it
-//!   never deletes the program it runs.
+//! - The running command's own executable, which Windows does not let
+//!   anyone delete while it runs (`cargo xtask` runs `target/debug/xtask.exe`
+//!   and cargo holds no lock meanwhile).
 //! - Everything outside a profile folder: logs, maps, run archives and
 //!   other files that are not cargo's build output.
 //!
@@ -55,7 +57,7 @@ pub(super) enum Kept {
     WxWidgets,
     /// A cargo lock file, held while cleaning.
     CargoLock,
-    /// The running command's executable or its unit folder.
+    /// The running command's executable.
     Running,
     /// An entry of `target` outside every profile folder.
     NotBuildOutput,
@@ -156,11 +158,6 @@ fn profile(
     selection: &mut Selection,
 ) -> io::Result<()> {
     let mut delete = Vec::new();
-    // The running executable, when it is this profile's, and its stem,
-    // which names its package's unit folders under `build`.
-    let running = running
-        .filter(|exe| exe.parent() == Some(path))
-        .and_then(|exe| Some((exe.file_name()?, exe.file_stem()?)));
     for child in children {
         let child_path = path.join(&child.name);
         let name = child.name.to_str();
@@ -168,7 +165,7 @@ fn profile(
             Some(Kept::CargoLock)
         } else if name == Some("espeak-ng-data") {
             Some(Kept::Espeak)
-        } else if running.is_some_and(|(file, _)| file == child.name) {
+        } else if running == Some(child_path.as_path()) {
             Some(Kept::Running)
         } else {
             None
@@ -176,18 +173,14 @@ fn profile(
         if let Some(kept) = kept {
             selection.keep.push((child_path, kept));
         } else if child.folder && name == Some("build") {
+            // Cargo 1.100's layout, `build/<package>/<hash>`; the toolchain
+            // is pinned (`rust-toolchain.toml`).
             for unit in list(&child_path)? {
                 let unit_path = child_path.join(&unit.name);
-                match unit_package(&unit.name) {
-                    Some("verbatim-synth-espeak") => {
-                        selection.keep.push((unit_path, Kept::Espeak));
-                    }
-                    Some(package)
-                        if running.is_some_and(|(_, stem)| OsStr::new(package) == stem) =>
-                    {
-                        selection.keep.push((unit_path, Kept::Running));
-                    }
-                    _ => delete.push(unit_path),
+                if unit.name == "verbatim-synth-espeak" {
+                    selection.keep.push((unit_path, Kept::Espeak));
+                } else {
+                    delete.push(unit_path);
                 }
             }
         } else {
@@ -199,18 +192,6 @@ fn profile(
         delete,
     });
     Ok(())
-}
-
-/// The package a folder of a profile's `build` belongs to: its name in
-/// Cargo 1.100's layout, `build/<package>/<hash>`, or its name less the
-/// hash in the older one, `build/<package>-<hash>`. `None` for a name
-/// that is not text.
-fn unit_package(name: &OsStr) -> Option<&str> {
-    let name = name.to_str()?;
-    let old_layout = name
-        .rsplit_once('-')
-        .filter(|(_, hash)| hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    Some(old_layout.map_or(name, |(package, _)| package))
 }
 
 /// Lists `folder`'s entries, a link counting as a file.
@@ -263,11 +244,17 @@ fn take_locks(target: &Path, profiles: &[Profile]) -> Result<Vec<File>, String> 
 /// succeeded.
 pub(super) fn clean(main: &Path, dry_run: bool) -> Result<(u64, bool), String> {
     let target = main.join("target");
-    let is_folder = fs::symlink_metadata(&target)
-        .is_ok_and(|data| data.is_dir() && !data.file_type().is_symlink());
-    if !is_folder {
-        println!("{}: the main checkout has no target folder", main.display());
-        return Ok((0, true));
+    match fs::symlink_metadata(&target) {
+        Ok(data) if data.is_dir() && !data.file_type().is_symlink() => {}
+        Ok(_) => {
+            println!("kept {}: a link or a file, left alone", target.display());
+            return Ok((0, true));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            println!("{}: the main checkout has no target folder", main.display());
+            return Ok((0, true));
+        }
+        Err(error) => return Err(format!("could not read {}: {error}", target.display())),
     }
     let running = std::env::current_exe()
         .and_then(fs::canonicalize)
@@ -459,11 +446,7 @@ mod tests {
                 ),
                 (
                     "x86_64-unknown-linux-gnu/debug/build",
-                    &[
-                        "serde-0123456789abcdef/",
-                        "verbatim-synth-espeak-0123456789abcdef/",
-                        "xtask-0123456789abcdef/",
-                    ],
+                    &["serde/", "verbatim-synth-espeak/"],
                 ),
             ],
             Some("debug/xtask.exe"),
@@ -475,6 +458,7 @@ mod tests {
                     path: Path::new("target").join("debug"),
                     delete: paths(&[
                         "debug/build/serde",
+                        "debug/build/xtask",
                         "debug/incremental",
                         "debug/xtask.pdb",
                         "debug/verbatim.exe",
@@ -483,8 +467,7 @@ mod tests {
                 Profile {
                     path: Path::new("target").join("x86_64-unknown-linux-gnu/debug"),
                     delete: paths(&[
-                        "x86_64-unknown-linux-gnu/debug/build/serde-0123456789abcdef",
-                        "x86_64-unknown-linux-gnu/debug/build/xtask-0123456789abcdef",
+                        "x86_64-unknown-linux-gnu/debug/build/serde",
                         "x86_64-unknown-linux-gnu/debug/incremental",
                     ]),
                 },
@@ -501,7 +484,6 @@ mod tests {
             ("debug/.cargo-build-lock", Kept::CargoLock),
             ("debug/.cargo-artifact-lock", Kept::CargoLock),
             ("debug/build/verbatim-synth-espeak", Kept::Espeak),
-            ("debug/build/xtask", Kept::Running),
             ("debug/espeak-ng-data", Kept::Espeak),
             ("debug/xtask.exe", Kept::Running),
             (
@@ -513,7 +495,7 @@ mod tests {
                 Kept::CargoLock,
             ),
             (
-                "x86_64-unknown-linux-gnu/debug/build/verbatim-synth-espeak-0123456789abcdef",
+                "x86_64-unknown-linux-gnu/debug/build/verbatim-synth-espeak",
                 Kept::Espeak,
             ),
         ]
@@ -547,23 +529,6 @@ mod tests {
                 ),
             ]
         );
-    }
-
-    /// The older layout's unit folders carry their package's name before
-    /// a 16-digit hash; the newer layout's are the name itself.
-    #[test]
-    fn a_unit_folder_names_its_package_in_either_layout() {
-        for (name, package) in [
-            ("verbatim-synth-espeak", "verbatim-synth-espeak"),
-            (
-                "verbatim-synth-espeak-0123456789abcdef",
-                "verbatim-synth-espeak",
-            ),
-            ("serde-1", "serde-1"),
-            ("windows-sys", "windows-sys"),
-        ] {
-            assert_eq!(unit_package(OsStr::new(name)), Some(package), "{name}");
-        }
     }
 
     /// Makes a main checkout's `target` with one profile, each kept and
@@ -648,5 +613,20 @@ mod tests {
         }
         assert_eq!(clean(temp.path(), false), Ok((12, true)));
         assert!(cleared(&target));
+    }
+
+    /// A main checkout whose `target` is a junction is left alone, and so
+    /// is the folder it points at.
+    #[test]
+    fn a_linked_target_is_left_alone() {
+        let temp = verbatim_test_temp::TempFolder::new("xtask-clean-targets-linked");
+        let elsewhere = temp.path().join("elsewhere");
+        make_target(&elsewhere);
+        let main = temp.path().join("main");
+        fs::create_dir_all(&main).expect("make the main checkout");
+        super::super::tests::junction(&main.join("target"), &elsewhere);
+        assert_eq!(clean(&main, false), Ok((0, true)));
+        assert!(fs::symlink_metadata(main.join("target")).is_ok());
+        assert!(!cleared(&elsewhere));
     }
 }
