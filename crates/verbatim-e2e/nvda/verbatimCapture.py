@@ -87,7 +87,10 @@ def _text(speechSequence):
 	of the join already has white space, as Verbatim reports its own
 	(`verbatim-speech`'s `SpeechSequence::text`), so the two speech files differ
 	only where the readers do: a shortcut's "Alt, " before its key is one space
-	in both, not two (Claude, 2026-12-20)."""
+	in both, not two (Claude, 2026-12-20). Only white space between strings
+	changes, which nothing heard depends on: NVDA's `speak` ends every string
+	outside character mode with two spaces before the synthesizer has it
+	(`nvda/source/speech/speech.py`, `CHUNK_SEPARATOR`)."""
 	joined = ""
 	for item in speechSequence:
 		if not isinstance(item, str):
