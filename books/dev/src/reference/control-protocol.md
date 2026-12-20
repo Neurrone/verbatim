@@ -40,7 +40,8 @@ for any other version.
   does not keep. A tree dump that has no tree has a reply of its own.
   `Frame::Error` answers a fault of the protocol or of the plane, a request
   Core dropped unanswered (`ABANDONED`), `OpenMenu` once Verbatim's menu has
-  ended, and a `DumpRecorder` whose dump could not be written.
+  ended, and a `DumpRecorder` whose dump could not be written or, in a run
+  that records nothing, that has no traced process to dump.
 - **`DumpTree`.** The reply, `TreeDump`, holds the root node and how the walk
   ended (`DumpEnd`): whole, paused at its budget and let go, or stopped at a
   node it had read or one too deep. Each `DumpedNode` is `Uia`, `Msaa` or

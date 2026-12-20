@@ -151,7 +151,7 @@ pub enum Request {
     /// [`ReplyPayload::DumpRecorder`] once the dump is written, naming its
     /// folder, or at once naming the recording's folder in a recorded run,
     /// where nothing is copied; with [`Frame::Error`] saying why when it
-    /// cannot be written.
+    /// cannot be written, or when no process is traced.
     DumpRecorder,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is
     /// the end of every connection as the process exits, after every frame
