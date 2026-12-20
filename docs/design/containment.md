@@ -184,7 +184,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 
 - **`panics::Policy`**: `Core`, `Ends`, captured once by the hook `install` sets.
 - **The catching mark**: `Catching`, `Outside` and `Inside { edge }`, one thread-local value written only by `catching`.
-- **A worker's loop**: two functions in turn, `serve(worker, jobs)`, which returns `JobsEnded::Ended(outcome)` at its end or `JobsEnded::Panicked(Panicked)`, and `await_end(jobs)` after a panic, which takes only `ToWorker::End`; neither stores the other's state.
+- **A worker's loop**: two functions in turn, `serve(worker, jobs)`, which returns `JobsEnded::Ended` at its end or `JobsEnded::Panicked(Panicked)`, and `await_end(jobs)` after a panic, which takes only `ToWorker::End`; neither stores the other's state.
 - **`Done`**, what a worker tells the root: `Ran(outcome)`, `Unstarted(why)`, `Panicked`.
 - **`Retired`**, why a worker is retired: `Panicked`, uncounted, ended with `Effect::End(worker, Outcome::Done)`; `Stuck`, counted, abandoned with `Effect::Abandon`. `Reader::retire(worker, why)` is the one transition for both, in place of the abandoning half of `withdraw`, and acts only on the worker a post holds now.
 - **`Item`**, what a reader's threads post its main thread, gains `Panicked(WorkerId)`.
@@ -238,7 +238,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 
 ### 8.5 One answer path per request
 
-- **A job's request**: answered once, by its outcome, by `Outcome::Ended` at `retire(slot, Panicked)`, by its withdrawal, or by the reader's end (`ReaderEnded`, Core's), never two of them, since the crew takes the job from its post at the first.
+- **A job's request**: answered once, by its outcome, by `Outcome::Ended` at `retire(worker, Panicked)`, by its withdrawal, or by the reader's end (`ReaderEnded`, Core's), never two of them, since the crew takes the job from its post at the first.
 - **A worker's end**: the reducer's one `Effect::End` or `Effect::Abandon`, which a panicked worker waits for.
 - **A `Ping`**: answered by the root in the step that reads it, as built, with `Vitals { abandoned }`.
 

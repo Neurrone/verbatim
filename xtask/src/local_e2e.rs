@@ -21,7 +21,9 @@
 //! runs. A line per run, with how long it took, is printed as it ends, and
 //! the command fails when any run failed. Verbatim's executables are built
 //! before the first run, so the build the suite makes in its first scenario
-//! finds nothing to do and the runs' times compare (Claude, 2026-12-20).
+//! finds nothing to do (Claude, 2026-12-20). The first run after a build
+//! is still slower than the rest: it is the first launch of each new
+//! executable, each of Verbatim's processes starting later.
 
 use std::fs;
 use std::path::{Path, PathBuf};
