@@ -75,7 +75,7 @@ impl Shared {
     /// go on, its chain of requests ended, as another kind of wait ends it.
     fn slept(&mut self, by: TimerNumber) {
         let now = self.core.now;
-        let woken = self.core.queue.front().and_then(|front| {
+        let woken = self.jobs.front().and_then(|front| {
             let mut turn = front.turn.borrow_mut();
             let (slept_at, wake) = turn.run.waits.take_sleep(by)?;
             let counted = turn.slept(slept_at, now);
@@ -116,7 +116,7 @@ impl Shared {
             Awaited::Timer(timer) => self.core.timers.cancel(timer),
             Awaited::Utterance(utterance) => self.core.utterances.unwanted(utterance),
         }
-        self.core.queue.forget(of);
+        self.jobs.forget(of);
     }
 
     fn ticket(&self, of: Awaited) -> Ticket {

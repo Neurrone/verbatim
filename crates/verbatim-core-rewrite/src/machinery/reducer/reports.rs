@@ -201,16 +201,17 @@ impl Reducer {
     #[must_use]
     pub fn status(&self) -> Status {
         let shared = self.shared.borrow();
-        let ready = shared.readiness == Readiness::Said;
+        let ready = shared.core.readiness == Readiness::Said;
         Status::read(&shared.core.links, &shared.core.peers, ready)
     }
 
     /// What a dump shows.
     #[must_use]
     pub fn dump(&self) -> Dump {
-        let core = self.core();
+        let shared = self.shared.borrow();
+        let (core, jobs) = (&shared.core, &shared.jobs);
         // Between steps no job is polled, so the front is in the queue.
-        let front = core.queue.front();
+        let front = jobs.front();
         let requests = core.links.requests().into_iter();
         Dump {
             front: front.and_then(Front::point),
@@ -221,8 +222,8 @@ impl Reducer {
                 | Waits::Sleep { .. }
                 | Waits::Paused { .. } => None,
             }),
-            paused: core.queue.paused(),
-            waiting: core.queue.len(),
+            paused: jobs.paused(),
+            waiting: jobs.len(&core.queue),
             requests: requests.map(|(number, _)| number).collect(),
             utterances: core.utterances.awaited(),
             subjects: core.utterances.subjects(),
@@ -246,9 +247,9 @@ impl Reducer {
     /// control plane's `DumpQueue`, read between two steps.
     #[must_use]
     pub fn queue_report(&self) -> QueueReport {
-        let core = self.core();
-        let asked = core
-            .queue
+        let shared = self.shared.borrow();
+        let (core, jobs) = (&shared.core, &shared.jobs);
+        let asked = jobs
             .front()
             .and_then(|front| match front.turn.borrow().run.waits {
                 Waits::Answer { number, .. } | Waits::CaretPass { number, .. } => Some(number),
@@ -266,7 +267,7 @@ impl Reducer {
             None => AskedRequest::NotFound { number },
         });
         QueueReport {
-            pending: core.queue.entries(),
+            pending: jobs.entries(),
             asked,
             held: core.links.held(),
         }

@@ -309,7 +309,7 @@ impl IdleAnswer {
 
 /// The reducer's records of the harness's requests.
 #[derive(Debug, Default)]
-pub(super) struct Harness {
+pub(crate) struct Harness {
     /// The highest numbered key Core has taken; `None` before the first.
     handled: Option<HarnessNumber>,
     /// Keyed by the number minted at each one's arrival, answered in that
@@ -348,7 +348,7 @@ impl Shared {
     /// The harness's key numbered `number` reached Core, after every
     /// transition of its stroke.
     pub(super) fn harness_key(&mut self, number: HarnessNumber) {
-        self.harness.handled = self.harness.handled.max(Some(number));
+        self.core.harness.handled = self.core.harness.handled.max(Some(number));
     }
 
     pub(super) fn control(&mut self, input: ControlInput) {
@@ -366,7 +366,7 @@ impl Shared {
                     _due: due,
                     reply,
                 };
-                self.harness.waiters.insert(key, waiter);
+                self.core.harness.waiters.insert(key, waiter);
             }
             ControlInput::DumpTree { locations, reply } => self.dump_tree(locations, reply),
         }
@@ -374,7 +374,7 @@ impl Shared {
 
     /// A waiter's time ran out.
     pub(super) fn idle_due(&mut self, key: RequestNumber) {
-        if let Some(waiter) = self.harness.waiters.remove(&key) {
+        if let Some(waiter) = self.core.harness.waiters.remove(&key) {
             let outstanding = self.outstanding(waiter.after);
             self.answer(waiter, Idleness::NotIdle(outstanding));
         }
@@ -387,19 +387,20 @@ impl Shared {
         if answered {
             return;
         }
-        let Round::Asking { from, .. } = self.harness.round else {
+        let Round::Asking { from, .. } = self.core.harness.round else {
             return;
         };
-        self.harness.round = Round::None;
+        self.core.harness.round = Round::None;
         let pid = self.core.links.pid_of(reader);
         let failed: Vec<RequestNumber> = self
+            .core
             .harness
             .waiters
             .range(..from)
             .map(|(key, _)| *key)
             .collect();
         for key in failed {
-            let Some(waiter) = self.harness.waiters.remove(&key) else {
+            let Some(waiter) = self.core.harness.waiters.remove(&key) else {
                 continue;
             };
             let mut outstanding = self.outstanding(waiter.after);
@@ -411,11 +412,13 @@ impl Shared {
     /// The idle rules, at the end of every step.
     pub(super) fn idle_rules(&mut self) {
         let barriers = self.barriers_out();
-        if let (Round::Asking { from, last }, true) = (self.harness.round, barriers.is_empty()) {
-            self.harness.round = Round::None;
+        if let (Round::Asking { from, last }, true) = (self.core.harness.round, barriers.is_empty())
+        {
+            self.core.harness.round = Round::None;
             if self.quiet() && self.core.last_minted() == last {
-                let handled = self.harness.handled;
+                let handled = self.core.harness.handled;
                 let idle: Vec<RequestNumber> = self
+                    .core
                     .harness
                     .waiters
                     .range(..from)
@@ -423,19 +426,20 @@ impl Shared {
                     .map(|(key, _)| *key)
                     .collect();
                 for key in idle {
-                    if let Some(waiter) = self.harness.waiters.remove(&key) {
+                    if let Some(waiter) = self.core.harness.waiters.remove(&key) {
                         self.answer(waiter, Idleness::Idle);
                     }
                 }
             }
         }
-        let handled = self.harness.handled;
+        let handled = self.core.harness.handled;
         let wanted = self
+            .core
             .harness
             .waiters
             .values()
             .any(|waiter| waiter.takes(handled));
-        if self.harness.round == Round::None && barriers.is_empty() && wanted && self.quiet() {
+        if self.core.harness.round == Round::None && barriers.is_empty() && wanted && self.quiet() {
             self.ask_barriers();
         }
     }
@@ -458,8 +462,9 @@ impl Shared {
             })
             .collect();
         if readers.is_empty() {
-            let handled = self.harness.handled;
+            let handled = self.core.harness.handled;
             let idle: Vec<RequestNumber> = self
+                .core
                 .harness
                 .waiters
                 .iter()
@@ -467,7 +472,7 @@ impl Shared {
                 .map(|(key, _)| *key)
                 .collect();
             for key in idle {
-                if let Some(waiter) = self.harness.waiters.remove(&key) {
+                if let Some(waiter) = self.core.harness.waiters.remove(&key) {
                     self.answer(waiter, Idleness::Idle);
                 }
             }
@@ -481,7 +486,7 @@ impl Shared {
             return;
         };
         let last = numbers.last().unwrap_or(from);
-        self.harness.round = Round::Asking { from, last };
+        self.core.harness.round = Round::Asking { from, last };
     }
 
     /// The `Barrier`s out, by their readers.
@@ -516,7 +521,7 @@ impl Shared {
     /// What is outstanding, for a waiter of `awaited`.
     fn outstanding(&self, awaited: Option<HarnessNumber>) -> Outstanding {
         let core = &self.core;
-        let front = core.queue.front();
+        let front = self.jobs.front();
         let requests = core.links.requests();
         let unanswered = requests.iter().filter_map(|(_, out)| match out.owner {
             Owner::Barrier(reader) => Some(reader),
@@ -529,13 +534,13 @@ impl Shared {
         });
         Outstanding {
             awaited_input: awaited,
-            handled_input: self.harness.handled,
+            handled_input: self.core.harness.handled,
             unanswered: unanswered
                 .filter_map(|reader| core.links.pid_of(reader))
                 .collect(),
             queue: usize::from(front.is_some())
-                .saturating_add(core.queue.paused().len())
-                .saturating_add(core.queue.len()),
+                .saturating_add(self.jobs.paused().len())
+                .saturating_add(self.jobs.len(&core.queue)),
             front: front
                 .and_then(super::queue::Front::point)
                 .map(|point| point.job()),

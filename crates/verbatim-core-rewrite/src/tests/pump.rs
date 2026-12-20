@@ -150,16 +150,16 @@ fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waitin
     probe::script([ASKS]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
-    assert!(!rig.reducer.core().focus_waits());
+    assert!(!rig.reducer.focus_waits());
     assert_eq!(
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Activate"]
     );
     // The value change's probe waits for the application.
-    assert!(rig.reducer.core().focus_waits());
+    assert!(rig.reducer.focus_waits());
     item(&mut rig, watch, EventKind::StateChange).nothing();
     assert_eq!(rig.answer(APP, activated()), ["ask 40 Read"]);
-    assert!(!rig.reducer.core().focus_waits());
+    assert!(!rig.reducer.focus_waits());
     let pumped = [EventKind::ValueChange, EventKind::NameChange];
     assert_eq!(watched(&mut rig), pumped);
     // The commit drops the old watch, and the state change with it.

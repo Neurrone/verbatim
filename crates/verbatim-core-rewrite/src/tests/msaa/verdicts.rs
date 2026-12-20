@@ -31,7 +31,7 @@ fn a_ui_automation_focus_whose_windows_class_says_msaa_never_waits_as_a_focus() 
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let edit = fixtures::window_of_class(WINDOW, "Edit");
     uia_focus(&mut rig, 7, edit, None);
-    assert!(!rig.reducer.core().focus_waits());
+    assert!(!rig.reducer.focus_waits());
     assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
@@ -41,7 +41,7 @@ fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus()
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     // It waits for the pump, unsorted, behind the focus job.
     msaa_tell(&mut rig, client(0)).nothing();
-    assert!(!rig.reducer.core().focus_waits());
+    assert!(!rig.reducer.focus_waits());
     assert_eq!(
         hears(&mut rig, 1, 1, &[], ReaderCrossingWalkEnd::Exhausted),
         ["ask 40 Read"]
@@ -54,7 +54,7 @@ fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus()
     assert_eq!(finds(&mut rig, 1, 1), did);
     let rail = fixtures::window_of_class(WINDOW, "RAIL_WINDOW");
     rig.accepts(vec![rail]).nothing();
-    assert!(!rig.reducer.core().focus_waits());
+    assert!(!rig.reducer.focus_waits());
     assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
@@ -469,7 +469,7 @@ fn a_ui_automation_focus_whose_probe_found_no_provider_never_waits_as_a_focus() 
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     uia_focus(&mut rig, 7, undecided(), Some(false));
-    assert!(!rig.reducer.core().focus_waits());
+    assert!(!rig.reducer.focus_waits());
     assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 

@@ -316,7 +316,7 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
     };
     rig.heard(ListenerTell::UiaFocus(tell)).nothing();
     assert_eq!(rig.decided(), ["refused NoKeyboardFocus"]);
-    assert!(!rig.reducer.core().focus_waits());
+    assert!(!rig.reducer.focus_waits());
 }
 
 #[test]

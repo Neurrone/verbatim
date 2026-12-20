@@ -393,12 +393,13 @@ impl Shared {
             | WinEvent::Ia2AttributeChanged
             | WinEvent::Ia2PageChanged => Urgency::Delayed,
         };
+        let runs = self.jobs.round_runs(&self.core.queue);
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
         let heard = (from, Heard::new(tell, cause));
         let added = core
             .queue
-            .add_unsorted(heard, asks, || core.timers.at(at, Timed::Pump));
+            .add_unsorted(heard, (asks, runs), || core.timers.at(at, Timed::Pump));
         if added.menu_bar() {
             self.log_of(trace, Decision::Refused(Refusal::MenuBar));
         }
@@ -445,7 +446,7 @@ impl Shared {
         cause: Cause,
     ) {
         self.ask_pump(asks);
-        let replaced = self.core.queue.replace(&kind);
+        let replaced = self.jobs.replace(&self.core.queue, &kind);
         match kind {
             Kind::Event(teller, ..) => {
                 for trace in replaced {
@@ -455,9 +456,10 @@ impl Shared {
             // It replaces none.
             Kind::Command | Kind::Focus | Kind::Other => {}
         }
-        self.core
-            .queue
-            .join((kind, job), (key, of), (cause, Placed::Back), self.core.now);
+        let now = self.core.now;
+        let joined = ((kind, job), (key, of), (cause, Placed::Back));
+        self.jobs
+            .join(&mut self.core.queue, joined.0, joined.1, joined.2, now);
     }
 
     /// Queues `job`, a desktop switch the drain chose, ahead of every
@@ -466,14 +468,16 @@ impl Shared {
     pub(in crate::machinery) fn arrive_front(&mut self, job: Job, cause: Cause) {
         let now = self.core.now;
         let joined = ((Kind::Focus, job), (None, None), (cause, Placed::Front));
-        self.core.queue.join(joined.0, joined.1, joined.2, now);
+        self.jobs
+            .join(&mut self.core.queue, joined.0, joined.1, joined.2, now);
     }
 
     /// Asks for a pump, as `asks` says, NVDA's `requestPump`.
     pub(in crate::machinery) fn ask_pump(&mut self, asks: Urgency) {
+        let runs = self.jobs.round_runs(&self.core.queue);
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
         core.queue
-            .ask_pump(asks, || core.timers.at(at, Timed::Pump));
+            .ask_pump(asks, runs, || core.timers.at(at, Timed::Pump));
     }
 }

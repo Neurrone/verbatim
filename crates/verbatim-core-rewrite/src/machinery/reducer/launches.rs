@@ -17,8 +17,8 @@ use super::{POOL, Readiness, SILENT_FOR, Shared};
 use crate::machinery::focus;
 use crate::machinery::links::{
     Bound, Child, ChildKind, ChildState, Closing, Deadline, Ending, GenerationRecord, Halt,
-    Integrity, Launch, LaunchTicket, Launched, Life, Open, Out, Owner, Pair, Peer, Pooled,
-    Replied, ToChild, Unsent,
+    Integrity, Launch, LaunchTicket, Launched, Life, Open, Out, Owner, Pair, Peer, Pooled, Replied,
+    ToChild, Unsent,
 };
 use crate::machinery::peers::{self, Became};
 use crate::machinery::tickets::{Timed, after};
@@ -101,8 +101,8 @@ impl Shared {
     /// Says Core is ready, once, when every fact of its readiness holds;
     /// checked at the end of every step, since children come up out of turn.
     pub(super) fn say_ready(&mut self) {
-        if self.readiness == Readiness::Focusing && self.up() && self.core.focus.committed() {
-            self.readiness = Readiness::Said;
+        if self.core.readiness == Readiness::Focusing && self.up() && self.core.focus.committed() {
+            self.core.readiness = Readiness::Said;
             self.effects.push(Effect::Ready);
         }
     }
@@ -123,8 +123,8 @@ impl Shared {
             hooked: true,
             registered: true,
         };
-        if self.readiness == waiting && self.up() {
-            self.readiness = Readiness::Focusing;
+        if self.core.readiness == waiting && self.up() {
+            self.core.readiness = Readiness::Focusing;
             self.queue(focus::Job::initial().into());
         }
     }

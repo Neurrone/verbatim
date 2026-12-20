@@ -1,5 +1,6 @@
-//! Core's state: one root, whose records only the running job changes, and
-//! the reducer's own, which the reducer changes as things arrive.
+//! Core's state: one root. Its features' and machinery's records only the
+//! running job changes; the reducer's own it changes as things arrive. What
+//! runs on them, the queue's jobs, is the reducer's `Shared`, not a record.
 
 use std::marker::PhantomData;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -14,11 +15,13 @@ use crate::machinery::commands::Presses;
 use crate::machinery::desktop::DesktopReturn;
 use crate::machinery::focus::Focus;
 use crate::machinery::foreground::Foreground;
+use crate::machinery::harness::Harness;
 use crate::machinery::keys::UnsentKeys;
-use crate::machinery::links::{Links, Peers};
+use crate::machinery::links::{Integrity, Links, Peers};
 use crate::machinery::queue::Queue;
-use crate::machinery::reducer::Verdicts;
-use crate::machinery::settings::{MultiPressTimeout, Settings};
+use crate::machinery::reducer::check;
+use crate::machinery::reducer::{Lifetime, OwedRecordingMessage, Readiness, Verdicts};
+use crate::machinery::settings::{MultiPressTimeout, Settings, Stack};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
@@ -55,6 +58,23 @@ pub struct Core {
     pub(crate) now: Time,
     /// Core's own process, whose outpost runs from Core's start.
     pub(crate) own: ProcessRun,
+    /// Core's own integrity level, read by its shell once at its start: no
+    /// key is held for a window whose program's level is higher.
+    pub(crate) own_integrity: Integrity,
+    /// The next check of what waits.
+    pub(crate) check: check::Next,
+    /// The profile stack the speech root was last told, which it starts
+    /// with Core's own.
+    pub(crate) told_stack: Stack,
+    /// Whether Core has said it is ready, and the facts of its readiness
+    /// that only an input gives.
+    pub(crate) readiness: Readiness,
+    /// The harness's records: its keys, its idle waiters and their round.
+    pub(crate) harness: Harness,
+    /// Whether Core quits.
+    pub(crate) lifetime: Lifetime,
+    /// The recording's message, owed until the first focus Core speaks.
+    pub(crate) recording: OwedRecordingMessage,
     last_request: NonZeroU64,
     _not_send: NotSend,
 }
@@ -65,7 +85,12 @@ impl Core {
         timers: Timers,
         file: &ReaderSettings,
         (own, generation): (ProcessRun, NonZeroU32),
+        own_integrity: Integrity,
     ) -> Self {
+        let settings = Settings::new(file);
+        // The speech root starts with the stack Core starts with: no
+        // say-all reads, and no focus is committed.
+        let told_stack = settings.stack(false, std::iter::empty());
         Self {
             peers: Peers::default(),
             features: Features::default(),
@@ -74,7 +99,7 @@ impl Core {
             desktop: DesktopReturn::default(),
             applications: Applications::default(),
             presses: Presses::default(),
-            settings: Settings::new(file),
+            settings,
             queue: Queue::new(Origin::Core(generation)),
             keys: UnsentKeys::default(),
             links: Links::default(),
@@ -83,6 +108,16 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
+            own_integrity,
+            check: check::Next::None,
+            told_stack,
+            readiness: Readiness::Waiting {
+                hooked: false,
+                registered: false,
+            },
+            harness: Harness::default(),
+            lifetime: Lifetime::Running,
+            recording: OwedRecordingMessage::None,
             last_request: NonZeroU64::MIN,
             _not_send: NotSend::default(),
         }
@@ -117,14 +152,6 @@ impl Core {
         self.verdicts.standing(window, self.now)
     }
 
-    /// Whether a focus waits: one queued, or the focus job paused while the
-    /// committed focus's waiting changes run, as NVDA's queue holds the focus
-    /// behind them.
-    #[must_use]
-    pub fn focus_waits(&self) -> bool {
-        self.queue.focus_waits()
-    }
-
     /// The press count.
     #[must_use]
     pub const fn presses(&self) -> &Presses {
@@ -138,12 +165,6 @@ impl Core {
     pub fn press_count(&self) -> u32 {
         let timeout = self.setting::<MultiPressTimeout>();
         self.presses.count(self.now, timeout)
-    }
-
-    /// Whether a command waits, NVDA's `isScriptWaiting`.
-    #[must_use]
-    pub fn command_waits(&self) -> bool {
-        self.queue.command_waits()
     }
 
     /// Which peers Core wants run.

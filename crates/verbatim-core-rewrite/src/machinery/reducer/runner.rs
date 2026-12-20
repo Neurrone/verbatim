@@ -91,7 +91,7 @@ impl Drop for Reducer {
     /// The started entries hold their jobs, and each job holds Core's
     /// records: they are dropped with the records free.
     fn drop(&mut self) {
-        let started = self.shared.borrow_mut().core.queue.take_started();
+        let started = self.shared.borrow_mut().jobs.take_started();
         drop(started);
     }
 }
@@ -100,12 +100,12 @@ impl Shared {
     /// What the reducer does next; a job begun is made a task by `task`.
     fn next(&mut self, task: &dyn Fn(Job, SharedTurn) -> Task) -> Next {
         self.take_notices();
-        if let Some(front) = self.core.queue.take_polled() {
+        if let Some(front) = self.jobs.take_polled() {
             return Next::Poll(front);
         }
-        let more = if self.core.queue.front().is_some() {
+        let more = if self.jobs.front().is_some() {
             self.aborted()
-        } else if self.core.queue.direct_first()
+        } else if self.jobs.direct_first(&self.core.queue)
             && let Some(direct) = self.core.queue.take_ready_direct()
         {
             // No job runs: a ready direct job goes ahead of the paused and
@@ -113,7 +113,8 @@ impl Shared {
             self.begin_entry(direct, task);
             true
         } else {
-            let (resumed, spoiled) = self.core.queue.resume(self.core.now);
+            let now = self.core.now;
+            let (resumed, spoiled) = self.jobs.resume(&mut self.core.queue, now);
             if let Some((trace, backwards)) = spoiled {
                 self.spoiled(trace, Err(backwards));
             }
@@ -125,7 +126,7 @@ impl Shared {
     /// Puts the next entry at the front, its job made a task by `task`;
     /// whether there was one.
     fn start(&mut self, task: &dyn Fn(Job, SharedTurn) -> Task) -> bool {
-        let Some(next) = self.core.queue.next() else {
+        let Some(next) = self.jobs.next(&self.core.queue) else {
             return false;
         };
         // NVDA counts a press as its script starts (`scriptHandler.py` 283
@@ -149,7 +150,7 @@ impl Shared {
     /// delayed one asked during the round starts its timer; whether there is
     /// more to run.
     fn pump(&mut self, task: &dyn Fn(Job, SharedTurn) -> Task) -> bool {
-        if self.core.queue.any_paused() {
+        if self.jobs.any_paused() {
             return false;
         }
         let direct = self.core.queue.ready_direct_order();
@@ -189,7 +190,7 @@ impl Shared {
         }));
         let turn = Rc::new(RefCell::new(turn));
         let task = task(job, Rc::clone(&turn));
-        self.core.queue.begin(Front { task, turn });
+        self.jobs.begin(Front { task, turn });
     }
 
     /// Moves the polled `front` on as `polled` says: one paused goes under
@@ -201,7 +202,7 @@ impl Shared {
             if let Err(why) = ended {
                 self.gave_up(&front.turn.borrow(), why);
             }
-            self.core.queue.pump_ended();
+            self.jobs.pump_ended(&mut self.core.queue);
             return Some(front);
         }
         // A pause ends the job's chain.
@@ -213,7 +214,9 @@ impl Shared {
             Waits::Paused { resume, runs } => {
                 #[cfg(feature = "sim")]
                 self.judge_reads(&front.turn, Reads::stopped);
-                self.core.queue.hold(front, resume, runs, self.core.now);
+                let now = self.core.now;
+                self.jobs
+                    .hold(&mut self.core.queue, (front, resume, runs), now);
                 None
             }
             Waits::Nothing { .. } => {
@@ -228,7 +231,7 @@ impl Shared {
                 front.turn.borrow_mut().run.waits = waits;
                 #[cfg(feature = "sim")]
                 self.judge_reads(&front.turn, Reads::stopped);
-                self.core.queue.begin(front);
+                self.jobs.begin(front);
                 None
             }
         }
@@ -381,13 +384,13 @@ impl Shared {
         let Waits::CaretPass { number, .. } = *waits else {
             return None;
         };
-        self.core.queue.command_waits().then_some(number)
+        self.jobs.command_waits().then_some(number)
     }
 
     /// Withdraws the front entry's caret pass's ask if a command waits;
     /// whether it did. It runs between polls.
     fn aborted(&mut self) -> bool {
-        let front = self.core.queue.front();
+        let front = self.jobs.front();
         let ends = front.and_then(|front| {
             let turn = front.turn.borrow();
             Some((self.withdraws(&turn.run.waits)?, turn.trace()))
@@ -405,7 +408,7 @@ impl Shared {
     /// logged as late.
     pub(super) fn worked(&mut self, answered: WorkAnswered) {
         let (number, done) = answered.into_parts();
-        let front = self.core.queue.front();
+        let front = self.jobs.front();
         let now = self.core.now;
         let taken = front.and_then(|front| {
             let mut turn = front.turn.borrow_mut();
@@ -426,14 +429,12 @@ impl Shared {
 /// The world-change check.
 #[cfg(feature = "sim")]
 impl Shared {
-    /// Has the reads of the job of `turn` judged by Core, without its
-    /// waiting jobs: what a job reads of those says what to do next, as
-    /// whether to pump.
+    /// Has the reads of the job of `turn` judged by Core's records, which
+    /// hold no job: what a job reads of the queue's jobs says what to do
+    /// next, as whether to pump, and is no read of Core's records.
     fn judge_reads(&mut self, turn: &SharedTurn, judge: impl FnOnce(&mut Reads, &crate::Core)) {
         let mut reads = std::mem::take(&mut turn.borrow_mut().run.reads);
-        let waiting = std::mem::take(self.core.queue.waiting());
         judge(&mut reads, &self.core);
-        *self.core.queue.waiting() = waiting;
         turn.borrow_mut().run.reads = reads;
     }
 

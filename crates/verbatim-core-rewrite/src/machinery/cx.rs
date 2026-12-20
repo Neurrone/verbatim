@@ -33,7 +33,7 @@ use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::last_focus::{JoinRule, Joining, QueuedObject};
-use super::queue::{Pause, SharedTurn, Waits};
+use super::queue::{Jobs, Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
 use super::speech::{Marked, Speech};
@@ -199,6 +199,13 @@ impl Cx {
     /// stack if what it did changed it.
     pub(super) fn with<T>(&self, acts: bool, run: impl FnOnce(&mut Shared) -> T) -> T {
         self.with_turn(acts, |shared, _turn| run(shared))
+    }
+
+    /// Reads the queue's jobs: what waits, which a job's next step may turn
+    /// on. They are no record of Core's, so the world-change check takes no
+    /// read of them.
+    pub(crate) fn queued<T>(&self, read: impl FnOnce(&Jobs) -> T) -> T {
+        self.with(false, |shared| read(&shared.jobs))
     }
 
     /// Runs `run` on the reducer's state and the job's own turn, as

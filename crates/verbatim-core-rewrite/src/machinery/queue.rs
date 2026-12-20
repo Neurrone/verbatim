@@ -87,7 +87,8 @@ enum Direct {
     },
 }
 
-/// The queue and what it knows of arrivals.
+/// The queue's records: what it knows of arrivals, the pump's request, the
+/// round and the direct table. Its jobs are [`Jobs`].
 #[derive(Debug)]
 pub struct Queue {
     last: EntryId,
@@ -104,13 +105,19 @@ pub struct Queue {
     order: Order,
     /// NVDA's last queued focus.
     pub(super) last_focus: LastQueuedFocus,
-    waiting: VecDeque<Waiting>,
-    front: Option<Front>,
-    paused: Vec<Paused>,
     /// The direct table, its ready jobs in the order their times came.
     direct: Vec<Direct>,
     newest_key: KeySeq,
     _not_send: NotSend,
+}
+
+/// The queue's jobs, beside Core's records, which they hold while they run:
+/// the waiting entries, the one at the front and those paused under it.
+#[derive(Debug, Default)]
+pub(crate) struct Jobs {
+    waiting: VecDeque<Waiting>,
+    front: Option<Front>,
+    paused: Vec<Paused>,
 }
 
 impl Queue {
@@ -123,9 +130,6 @@ impl Queue {
             pump: Pump::default(),
             order: Order::default(),
             last_focus: LastQueuedFocus::default(),
-            waiting: VecDeque::new(),
-            front: None,
-            paused: Vec::new(),
             direct: Vec::new(),
             newest_key: KeySeq::default(),
             _not_send: NotSend::default(),
@@ -155,50 +159,10 @@ impl Queue {
         }
     }
 
-    /// Queues `job` behind every entry at the step of `now`, with its
-    /// press's key, what it is a result of, and what began its trace.
-    pub(super) fn join(
-        &mut self,
-        (kind, job): (Kind, Job),
-        (key, of): (Option<HeldKey>, Option<Awaited>),
-        (cause, placed): (Cause, Placed),
-        now: Time,
-    ) {
+    /// The next entry's id.
+    fn next_id(&mut self) -> EntryId {
         self.last = EntryId(self.last.0.saturating_add(1));
-        let waiting = Waiting {
-            id: self.last,
-            kind,
-            latest_key: self.newest_key,
-            key,
-            of,
-            job,
-            cause,
-            joined: now,
-            placed,
-        };
-        match placed {
-            Placed::Front => self.waiting.push_front(waiting),
-            Placed::Back => {
-                // One that joins while nothing runs is claimed for the
-                // coming round, as an idle queue began its round at once,
-                // so the pump's delay adds no merging.
-                if !self.round_runs() {
-                    self.round = Round::Claimed { last: self.last };
-                }
-                self.waiting.push_back(waiting);
-            }
-        }
-    }
-
-    /// Whether a round runs: a job at the front or paused, the pump job's,
-    /// or an entry of the open round waiting.
-    fn round_runs(&self) -> bool {
-        let open = self.round.runs_to();
-        let waits = |last| self.waiting.iter().any(|entry: &Waiting| entry.id <= last);
-        self.front.is_some()
-            || !self.paused.is_empty()
-            || self.round == Round::Pumping
-            || open.is_some_and(waits)
+        self.last
     }
 
     /// The next order among the inputs that ask for a pump or make a direct
@@ -212,16 +176,17 @@ impl Queue {
     /// A pump is asked for, as `asks` says, NVDA's `requestPump`
     /// (`core.py` 1180 to 1199): at once; or, from no request, at the
     /// timer `timer` makes when nothing runs and 10 ms after the round's
-    /// end when one runs. A later delayed request moves no due.
-    pub(super) fn ask_pump(&mut self, asks: Urgency, timer: impl FnOnce() -> Due) {
-        let (by, unsorted) = self.asked(asks, timer);
+    /// end when one `runs` ([`Jobs::round_runs`]). A later delayed request
+    /// moves no due.
+    pub(super) fn ask_pump(&mut self, asks: Urgency, runs: bool, timer: impl FnOnce() -> Due) {
+        let (by, unsorted) = self.asked(asks, runs, timer);
         self.pump = Pump::Asked { by, unsorted };
     }
 
-    /// When the pump runs once `asks` asked for it, and the unsorted events,
-    /// taken from the pump, which is left idle for the caller to set.
-    fn asked(&mut self, asks: Urgency, timer: impl FnOnce() -> Due) -> (By, Unsorted) {
-        let runs = self.round_runs();
+    /// When the pump runs once `asks` asked for it, a round running as
+    /// `runs` says, and the unsorted events, taken from the pump, which is
+    /// left idle for the caller to set.
+    fn asked(&mut self, asks: Urgency, runs: bool, timer: impl FnOnce() -> Due) -> (By, Unsorted) {
         match std::mem::replace(&mut self.pump, Pump::Idle) {
             Pump::Idle => {
                 let by = match asks {
@@ -309,25 +274,18 @@ impl Queue {
         }
     }
 
-    /// The pump job ended: its round opens on what it queued and what
-    /// joined while it ran.
-    pub(super) fn pump_ended(&mut self) {
-        if self.round == Round::Pumping && self.front.is_none() {
-            self.round = Round::Open { last: self.last };
-        }
-    }
-
     /// Adds `heard`, an MSAA tell of the listener `of`, to the unsorted
-    /// events, asking for the pump `asks` says first, as NVDA's callback
-    /// adds it to the limiter and then asks (`internalWinEventHandler.py`
-    /// 164 to 193): a foreground sets #3831's deferral on its window.
+    /// events, asking for the pump `asks` says first, a round running as
+    /// `runs` says, as NVDA's callback adds it to the limiter and then asks
+    /// (`internalWinEventHandler.py` 164 to 193): a foreground sets #3831's
+    /// deferral on its window.
     pub(super) fn add_unsorted(
         &mut self,
         (of, heard): (PeerGeneration, Heard),
-        asks: Urgency,
+        (asks, runs): (Urgency, bool),
         timer: impl FnOnce() -> Due,
     ) -> Added {
-        let (by, unsorted) = self.asked(asks, timer);
+        let (by, unsorted) = self.asked(asks, runs, timer);
         let (of, mut limiter, mut defer) = match unsorted {
             Unsorted::Empty => (of, Limiter::default(), Defer::None),
             Unsorted::Heard { of, limiter, defer } => (of, limiter, defer),
@@ -399,188 +357,6 @@ impl Queue {
         }
     }
 
-    /// Drops the waiting results of `of`, whose ticket was dropped.
-    pub(super) fn forget(&mut self, of: Awaited) {
-        self.waiting.retain(|entry| entry.of != Some(of));
-    }
-
-    /// Drops the waiting jobs that one of kind `newer` replaces, none of them
-    /// of the current round; the traces of those it dropped.
-    pub(super) fn replace(&mut self, newer: &Kind) -> Vec<TraceId> {
-        let round = self.round;
-        let replaced = |entry: &Waiting| round.past(entry) && newer.replaces(&entry.kind);
-        let dropped = self.waiting.iter().filter(|entry| replaced(entry));
-        let traces = dropped.map(|entry| entry.cause.trace()).collect();
-        self.waiting.retain(|entry| !replaced(entry));
-        traces
-    }
-
-    /// Whether an event of one of `kinds` waits, as NVDA's
-    /// `isPendingEvents(name)` asks of its queue (`eventHandler.py` 77 to
-    /// 87).
-    pub(crate) fn events_waiting(&self, kinds: &[EventKind]) -> bool {
-        let mut waiting = self.waiting.iter();
-        waiting.any(|entry| matches!(entry.kind, Kind::Event(_, kind, _) if kinds.contains(&kind)))
-    }
-
-    /// Whether a desktop switch waits, the one entry the drain places at
-    /// the front.
-    pub(crate) fn switch_waits(&self) -> bool {
-        let mut waiting = self.waiting.iter();
-        waiting.any(|entry| entry.placed == Placed::Front)
-    }
-
-    /// Whether a focus waits: one queued, or the focus job paused while it
-    /// runs its watch's items, as NVDA's queue holds the focus behind those
-    /// changes.
-    pub(crate) fn focus_waits(&self) -> bool {
-        let queued = self.waiting.iter().any(|entry| entry.kind == Kind::Focus);
-        queued || self.focus_pumps()
-    }
-
-    /// Whether a command's job waits.
-    pub(crate) fn command_waits(&self) -> bool {
-        self.waiting.iter().any(|entry| entry.kind == Kind::Command)
-    }
-
-    /// Whether the focus job is paused in its pump, the only `Runs::Of`.
-    fn focus_pumps(&self) -> bool {
-        let mut paused = self.paused.iter();
-        paused.any(|paused| matches!(paused.runs, Runs::Of { .. }))
-    }
-
-    /// Takes the first entry of the open round, or a desktop switch placed
-    /// at the front, as a paused job's pause takes them. Only a pump begins
-    /// a round.
-    pub(super) fn next(&mut self) -> Option<Waiting> {
-        let runs = self.paused.last().map_or(Runs::Round, |paused| paused.runs);
-        let last = self.round.runs_to();
-        let taken = |entry: &Waiting| runs.takes(entry, last);
-        let next = self.waiting.iter().position(taken)?;
-        self.waiting.remove(next)
-    }
-
-    /// Puts an entry at the front: one begun, or one polled that waits.
-    pub(super) fn begin(&mut self, front: Front) {
-        self.front = Some(front);
-    }
-
-    /// Takes the front out, to be polled, if its job can go on.
-    pub(super) fn take_polled(&mut self) -> Option<Front> {
-        let front = self.front.as_ref()?;
-        let goes = matches!(front.turn.borrow().run.waits, Waits::Nothing { .. });
-        if goes { self.front.take() } else { None }
-    }
-
-    /// Takes the front and every paused entry out, to be dropped with the
-    /// records free as the reducer goes: each holds its job, which holds the
-    /// records.
-    pub(super) fn take_started(&mut self) -> Vec<Front> {
-        let paused = std::mem::take(&mut self.paused).into_iter();
-        let paused = paused.map(|paused| paused.front);
-        self.front.take().into_iter().chain(paused).collect()
-    }
-
-    /// Pauses `front`, polled, to run what its pause runs: for
-    /// [`Pause::Round`], what waits now and nothing that arrives later,
-    /// which is a round; for [`Pause::Of`], the waiting results of its watch
-    /// that arrived before now, and nothing else, the round widened to reach
-    /// them and set back as the job resumes. Nothing arrives between its
-    /// pause call and the end of its poll, as the job awaits its pause at
-    /// once.
-    pub(super) fn hold(&mut self, front: Front, resume: Resume, pause: Pause, now: Time) {
-        let runs = match pause {
-            Pause::Round => Runs::Round,
-            Pause::Of(of) => Runs::Of {
-                of: of.of(),
-                before: self.round,
-            },
-        };
-        self.round = Round::Open { last: self.last };
-        self.paused.push(Paused {
-            front,
-            resume,
-            runs,
-            since: now,
-        });
-    }
-
-    /// Brings the last paused job back to the front at the step of `now`
-    /// once none of what it waits for is queued, counting the time it was
-    /// paused in its figures; whether it did, and the stamps out of order
-    /// that spoiled its figures, if they did. A job paused inside a pump
-    /// began a later round, which held what the outer one waits for too.
-    pub(super) fn resume(&mut self, now: Time) -> (bool, Option<(TraceId, Backwards)>) {
-        let Some(runs) = self.paused.last().map(|paused| paused.runs) else {
-            return (false, None);
-        };
-        let last = self.round.runs_to();
-        if self.waiting.iter().any(|entry| runs.takes(entry, last)) {
-            return (false, None);
-        }
-        let Some(paused) = self.paused.pop() else {
-            return (false, None);
-        };
-        if let Runs::Of { before, .. } = paused.runs {
-            self.round = before;
-        }
-        let spoiled = {
-            let mut turn = paused.front.turn.borrow_mut();
-            let counted = turn.count(|asks| {
-                let ran = now.since(paused.since)?;
-                asks.running_others_us = asks.running_others_us.saturating_add(ran);
-                Ok(())
-            });
-            counted.err().map(|backwards| (turn.trace(), backwards))
-        };
-        // The job waits at its pause, holding the receiver.
-        let _ = paused.resume.0.send(());
-        self.front = Some(paused.front);
-        (true, spoiled)
-    }
-
-    /// What the world-change check judges the front job's reads by: Core
-    /// without the waiting jobs, which a pump exists to run.
-    #[cfg(feature = "sim")]
-    pub(super) const fn waiting(&mut self) -> &mut VecDeque<Waiting> {
-        &mut self.waiting
-    }
-
-    /// How many entries wait, the ready direct jobs among them.
-    pub(crate) fn len(&self) -> usize {
-        self.waiting.len().saturating_add(self.ready_direct())
-    }
-
-    /// The entry at the front between polls, which waits for something
-    /// outside: what reaches Core from outside may come with none.
-    pub(super) const fn front(&self) -> Option<&Front> {
-        self.front.as_ref()
-    }
-
-    /// Where the paused jobs wait, the first to resume first.
-    pub(super) fn paused(&self) -> Vec<WaitPoint> {
-        let paused = self.paused.iter().rev();
-        paused.filter_map(|paused| paused.front.point()).collect()
-    }
-
-    /// Every entry, the front first, then the paused jobs, the first to
-    /// resume first, then those waiting: each one's job, and where a job
-    /// started waits.
-    pub(super) fn entries(&self) -> Vec<(&'static str, Option<WaitPoint>)> {
-        let started = self
-            .front
-            .iter()
-            .chain(self.paused.iter().rev().map(|paused| &paused.front));
-        let started = started
-            .filter_map(Front::point)
-            .map(|point| (point.job(), Some(point)));
-        let waiting = self
-            .waiting
-            .iter()
-            .map(|waiting| (waiting.job.name(), None));
-        started.chain(waiting).collect()
-    }
-
     /// Puts `job` in the direct table, until `due`, for the job of trace
     /// `asked`.
     pub(super) fn run_ahead(&mut self, due: Due, job: Job, asked: TraceId) {
@@ -627,9 +403,8 @@ impl Queue {
         else {
             return None;
         };
-        self.last = EntryId(self.last.0.saturating_add(1));
         Some(Waiting {
-            id: self.last,
+            id: self.next_id(),
             kind: Kind::Other,
             latest_key: self.newest_key,
             key: None,
@@ -641,27 +416,10 @@ impl Queue {
         })
     }
 
-    /// Whether a ready direct job runs next: one is ready, and no pump
-    /// asked for before it is due with nothing left to run before it.
-    pub(super) fn direct_first(&self) -> bool {
-        let Some(direct) = self.ready_direct_order() else {
-            return false;
-        };
-        let runs = self.paused.last().map_or(Runs::Round, |paused| paused.runs);
-        let last = self.round.runs_to();
-        let runnable = self.waiting.iter().any(|entry| runs.takes(entry, last));
-        let pump_first = matches!(
-            self.pump,
-            Pump::Asked { by: By::Now { since }, .. } if since < direct
-        );
-        !(self.paused.is_empty() && !runnable && pump_first)
-    }
-
     /// The pump job's entry, `job`, on the trace of `cause`.
     pub(super) fn pump_entry(&mut self, job: Job, cause: Cause, now: Time) -> Waiting {
-        self.last = EntryId(self.last.0.saturating_add(1));
         Waiting {
-            id: self.last,
+            id: self.next_id(),
             kind: Kind::Other,
             latest_key: self.newest_key,
             key: None,
@@ -671,11 +429,6 @@ impl Queue {
             joined: now,
             placed: Placed::Back,
         }
-    }
-
-    /// Whether a job is paused.
-    pub(super) fn any_paused(&self) -> bool {
-        !self.paused.is_empty()
     }
 
     /// The order of the first ready direct job, if one is ready.
@@ -697,5 +450,267 @@ impl Queue {
     /// A key was pressed: what arrives from now on is fenced by it.
     pub(super) fn pressed(&mut self, key: KeySeq) {
         self.newest_key = self.newest_key.max(key);
+    }
+}
+
+impl Jobs {
+    /// Queues `job` behind every entry at the step of `now`, with its
+    /// press's key, what it is a result of, and what began its trace.
+    pub(super) fn join(
+        &mut self,
+        queue: &mut Queue,
+        (kind, job): (Kind, Job),
+        (key, of): (Option<HeldKey>, Option<Awaited>),
+        (cause, placed): (Cause, Placed),
+        now: Time,
+    ) {
+        let waiting = Waiting {
+            id: queue.next_id(),
+            kind,
+            latest_key: queue.newest_key,
+            key,
+            of,
+            job,
+            cause,
+            joined: now,
+            placed,
+        };
+        match placed {
+            Placed::Front => self.waiting.push_front(waiting),
+            Placed::Back => {
+                // One that joins while nothing runs is claimed for the
+                // coming round, as an idle queue began its round at once,
+                // so the pump's delay adds no merging.
+                if !self.round_runs(queue) {
+                    queue.round = Round::Claimed { last: queue.last };
+                }
+                self.waiting.push_back(waiting);
+            }
+        }
+    }
+
+    /// Whether a round of `queue` runs: a job at the front or paused, the
+    /// pump job's, or an entry of the open round waiting.
+    pub(super) fn round_runs(&self, queue: &Queue) -> bool {
+        let open = queue.round.runs_to();
+        let waits = |last| self.waiting.iter().any(|entry: &Waiting| entry.id <= last);
+        self.front.is_some()
+            || !self.paused.is_empty()
+            || queue.round == Round::Pumping
+            || open.is_some_and(waits)
+    }
+
+    /// The pump job ended: its round opens on what it queued and what
+    /// joined while it ran.
+    pub(super) fn pump_ended(&self, queue: &mut Queue) {
+        if queue.round == Round::Pumping && self.front.is_none() {
+            queue.round = Round::Open { last: queue.last };
+        }
+    }
+
+    /// Drops the waiting results of `of`, whose ticket was dropped.
+    pub(super) fn forget(&mut self, of: Awaited) {
+        self.waiting.retain(|entry| entry.of != Some(of));
+    }
+
+    /// Drops the waiting jobs that one of kind `newer` replaces, none of them
+    /// of `queue`'s current round; the traces of those it dropped.
+    pub(super) fn replace(&mut self, queue: &Queue, newer: &Kind) -> Vec<TraceId> {
+        let round = queue.round;
+        let replaced = |entry: &Waiting| round.past(entry) && newer.replaces(&entry.kind);
+        let dropped = self.waiting.iter().filter(|entry| replaced(entry));
+        let traces = dropped.map(|entry| entry.cause.trace()).collect();
+        self.waiting.retain(|entry| !replaced(entry));
+        traces
+    }
+
+    /// Whether an event of one of `kinds` waits, as NVDA's
+    /// `isPendingEvents(name)` asks of its queue (`eventHandler.py` 77 to
+    /// 87).
+    pub(crate) fn events_waiting(&self, kinds: &[EventKind]) -> bool {
+        let mut waiting = self.waiting.iter();
+        waiting.any(|entry| matches!(entry.kind, Kind::Event(_, kind, _) if kinds.contains(&kind)))
+    }
+
+    /// Whether a desktop switch waits, the one entry the drain places at
+    /// the front.
+    pub(crate) fn switch_waits(&self) -> bool {
+        let mut waiting = self.waiting.iter();
+        waiting.any(|entry| entry.placed == Placed::Front)
+    }
+
+    /// Whether a focus waits: one queued, or the focus job paused while it
+    /// runs its watch's items, as NVDA's queue holds the focus behind those
+    /// changes.
+    pub(crate) fn focus_waits(&self) -> bool {
+        let queued = self.waiting.iter().any(|entry| entry.kind == Kind::Focus);
+        queued || self.focus_pumps()
+    }
+
+    /// Whether a command's job waits, NVDA's `isScriptWaiting`.
+    pub(crate) fn command_waits(&self) -> bool {
+        self.waiting.iter().any(|entry| entry.kind == Kind::Command)
+    }
+
+    /// Whether the focus job is paused in its pump, the only `Runs::Of`.
+    fn focus_pumps(&self) -> bool {
+        let mut paused = self.paused.iter();
+        paused.any(|paused| matches!(paused.runs, Runs::Of { .. }))
+    }
+
+    /// Takes the first entry of `queue`'s open round, or a desktop switch
+    /// placed at the front, as a paused job's pause takes them. Only a pump
+    /// begins a round.
+    pub(super) fn next(&mut self, queue: &Queue) -> Option<Waiting> {
+        let runs = self.paused.last().map_or(Runs::Round, |paused| paused.runs);
+        let last = queue.round.runs_to();
+        let taken = |entry: &Waiting| runs.takes(entry, last);
+        let next = self.waiting.iter().position(taken)?;
+        self.waiting.remove(next)
+    }
+
+    /// Puts an entry at the front: one begun, or one polled that waits.
+    pub(super) fn begin(&mut self, front: Front) {
+        self.front = Some(front);
+    }
+
+    /// Takes the front out, to be polled, if its job can go on.
+    pub(super) fn take_polled(&mut self) -> Option<Front> {
+        let front = self.front.as_ref()?;
+        let goes = matches!(front.turn.borrow().run.waits, Waits::Nothing { .. });
+        if goes { self.front.take() } else { None }
+    }
+
+    /// Takes the front and every paused entry out, to be dropped with the
+    /// records free as the reducer goes: each holds its job, which holds the
+    /// records.
+    pub(super) fn take_started(&mut self) -> Vec<Front> {
+        let paused = std::mem::take(&mut self.paused).into_iter();
+        let paused = paused.map(|paused| paused.front);
+        self.front.take().into_iter().chain(paused).collect()
+    }
+
+    /// Pauses `front`, polled, to run what its pause runs: for
+    /// [`Pause::Round`], what waits now and nothing that arrives later,
+    /// which is a round of `queue`; for [`Pause::Of`], the waiting results
+    /// of its watch that arrived before now, and nothing else, the round
+    /// widened to reach them and set back as the job resumes. Nothing
+    /// arrives between its pause call and the end of its poll, as the job
+    /// awaits its pause at once.
+    pub(super) fn hold(
+        &mut self,
+        queue: &mut Queue,
+        (front, resume, pause): (Front, Resume, Pause),
+        now: Time,
+    ) {
+        let runs = match pause {
+            Pause::Round => Runs::Round,
+            Pause::Of(of) => Runs::Of {
+                of: of.of(),
+                before: queue.round,
+            },
+        };
+        queue.round = Round::Open { last: queue.last };
+        self.paused.push(Paused {
+            front,
+            resume,
+            runs,
+            since: now,
+        });
+    }
+
+    /// Brings the last paused job back to the front at the step of `now`
+    /// once none of what it waits for is queued, counting the time it was
+    /// paused in its figures; whether it did, and the stamps out of order
+    /// that spoiled its figures, if they did. A job paused inside a pump
+    /// began a later round of `queue`, which held what the outer one waits
+    /// for too.
+    pub(super) fn resume(
+        &mut self,
+        queue: &mut Queue,
+        now: Time,
+    ) -> (bool, Option<(TraceId, Backwards)>) {
+        let Some(runs) = self.paused.last().map(|paused| paused.runs) else {
+            return (false, None);
+        };
+        let last = queue.round.runs_to();
+        if self.waiting.iter().any(|entry| runs.takes(entry, last)) {
+            return (false, None);
+        }
+        let Some(paused) = self.paused.pop() else {
+            return (false, None);
+        };
+        if let Runs::Of { before, .. } = paused.runs {
+            queue.round = before;
+        }
+        let spoiled = {
+            let mut turn = paused.front.turn.borrow_mut();
+            let counted = turn.count(|asks| {
+                let ran = now.since(paused.since)?;
+                asks.running_others_us = asks.running_others_us.saturating_add(ran);
+                Ok(())
+            });
+            counted.err().map(|backwards| (turn.trace(), backwards))
+        };
+        // The job waits at its pause, holding the receiver.
+        let _ = paused.resume.0.send(());
+        self.front = Some(paused.front);
+        (true, spoiled)
+    }
+
+    /// How many entries wait, the ready direct jobs of `queue` among them.
+    pub(crate) fn len(&self, queue: &Queue) -> usize {
+        self.waiting.len().saturating_add(queue.ready_direct())
+    }
+
+    /// The entry at the front between polls, which waits for something
+    /// outside: what reaches Core from outside may come with none.
+    pub(super) const fn front(&self) -> Option<&Front> {
+        self.front.as_ref()
+    }
+
+    /// Where the paused jobs wait, the first to resume first.
+    pub(super) fn paused(&self) -> Vec<WaitPoint> {
+        let paused = self.paused.iter().rev();
+        paused.filter_map(|paused| paused.front.point()).collect()
+    }
+
+    /// Every entry, the front first, then the paused jobs, the first to
+    /// resume first, then those waiting: each one's job, and where a job
+    /// started waits.
+    pub(super) fn entries(&self) -> Vec<(&'static str, Option<WaitPoint>)> {
+        let started = self
+            .front
+            .iter()
+            .chain(self.paused.iter().rev().map(|paused| &paused.front));
+        let started = started
+            .filter_map(Front::point)
+            .map(|point| (point.job(), Some(point)));
+        let waiting = self
+            .waiting
+            .iter()
+            .map(|waiting| (waiting.job.name(), None));
+        started.chain(waiting).collect()
+    }
+
+    /// Whether a ready direct job of `queue` runs next: one is ready, and no
+    /// pump asked for before it is due with nothing left to run before it.
+    pub(super) fn direct_first(&self, queue: &Queue) -> bool {
+        let Some(direct) = queue.ready_direct_order() else {
+            return false;
+        };
+        let runs = self.paused.last().map_or(Runs::Round, |paused| paused.runs);
+        let last = queue.round.runs_to();
+        let runnable = self.waiting.iter().any(|entry| runs.takes(entry, last));
+        let pump_first = matches!(
+            queue.pump,
+            Pump::Asked { by: By::Now { since }, .. } if since < direct
+        );
+        !(self.paused.is_empty() && !runnable && pump_first)
+    }
+
+    /// Whether a job is paused.
+    pub(super) fn any_paused(&self) -> bool {
+        !self.paused.is_empty()
     }
 }

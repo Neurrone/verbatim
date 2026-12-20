@@ -16,7 +16,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{FocusNode, Review};
-use crate::machinery::queue::{Entry, Running};
+use crate::machinery::queue::{Entry, Jobs, Running};
 use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
 use crate::machinery::speech::Span;
 use crate::machinery::started::StartedPlace;
@@ -166,7 +166,7 @@ async fn post_moved(
     (unit, press): (TextUnit, &Pressed),
     at: Option<CaretAt>,
 ) -> Result<(), GaveUp> {
-    if cx.read(Core::command_waits) {
+    if cx.queued(Jobs::command_waits) {
         return Ok(());
     }
     let at = match at {

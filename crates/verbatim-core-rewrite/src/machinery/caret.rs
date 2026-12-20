@@ -18,7 +18,7 @@ use super::cx::Cx;
 use super::drain::Drain;
 use super::failure::{GaveUp, KeyEffect};
 use super::focus::{FocusNode, FocusPlan};
-use crate::core::Core;
+use crate::machinery::queue::Jobs;
 
 /// NVDA's `caretMoveTimeoutMs`, whose default this is (`editableText.py`
 /// 87, `config/configSpec.py` 364).
@@ -156,23 +156,23 @@ pub async fn has_caret_moved(
     let mut elapsed = Duration::ZERO;
     let mut retries = 0_u32;
     let at = loop {
-        if cx.read(Core::command_waits) {
+        if cx.queued(Jobs::command_waits) {
             return Ok(Waited {
                 moved: false,
                 at: None,
             });
         }
         cx.drain(Drain::Only).await;
-        if cx.read(|core| core.queue.switch_waits()) {
+        if cx.queued(Jobs::switch_waits) {
             return Err(Silent::DesktopSwitch);
         }
-        if cx.read(Core::focus_waits) {
+        if cx.queued(Jobs::focus_waits) {
             return Ok(Waited {
                 moved: true,
                 at: None,
             });
         }
-        let events = || cx.read(|core| core.queue.events_waiting(&CARET_EVENTS));
+        let events = || cx.queued(|jobs| jobs.events_waiting(&CARET_EVENTS));
         if elapsed <= USE_EVENTS_MAX && uses_events && events() {
             // The caret is read after the events' test, so that an event
             // queued as it is read is not missed (108 to 111).

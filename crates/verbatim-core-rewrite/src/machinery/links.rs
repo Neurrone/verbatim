@@ -317,8 +317,7 @@ impl Pooled {
         program: ProcessRun,
         effects: &mut Vec<Effect>,
     ) -> Child {
-        self.open
-            .send(effects, ToChild::assignment(program), None);
+        self.open.send(effects, ToChild::assignment(program), None);
         self.into_child()
     }
 
@@ -375,7 +374,10 @@ impl Links {
 
     /// Every child with an address, the listener first.
     fn addressed_mut(&mut self) -> impl Iterator<Item = (Address, &mut Child)> {
-        let listener = self.listener.iter_mut().map(|child| (Address::Listener, child));
+        let listener = self
+            .listener
+            .iter_mut()
+            .map(|child| (Address::Listener, child));
         let outposts = self.outposts.iter_mut();
         listener.chain(outposts.map(|(run, child)| (Address::Outpost(*run), child)))
     }

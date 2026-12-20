@@ -4,7 +4,7 @@
 
 mod arrivals;
 mod calls;
-mod check;
+pub(crate) mod check;
 mod decisions;
 mod inputs;
 mod launches;
@@ -29,13 +29,12 @@ use verbatim_protocol::peer::{
 };
 
 use super::applications;
-use super::harness::Harness;
 #[cfg(any(test, feature = "sim"))]
 use super::kinds::Kind;
 use super::links::{Integrity, Peer};
 #[cfg(any(test, feature = "sim"))]
 use super::pump::Urgency;
-use super::settings::Stack;
+use super::queue::Jobs;
 use super::tickets::{Notice, Timers, Wake};
 use crate::core::Core;
 
@@ -78,30 +77,16 @@ pub struct Reducer {
     shared: Rc<RefCell<Shared>>,
 }
 
-/// What the reducer and its running job take turns to use.
+/// What the reducer and its running job take turns to use: Core's records,
+/// one root, and what runs on them, which no record holds: the queue's jobs,
+/// the notices of dropped tokens, and the effects of the step.
 pub(super) struct Shared {
     pub(super) core: Core,
+    /// The queue's jobs: those waiting, the one at the front and those
+    /// paused under it.
+    pub(super) jobs: Jobs,
     notices: Receiver<Notice>,
-    check: check::Next,
     pub(super) effects: Vec<Effect>,
-    /// The profile stack the speech root was last told, which it starts
-    /// with Core's own.
-    told_stack: Stack,
-    /// Whether Core has said it is ready, and the facts of its readiness
-    /// that only an input gives.
-    readiness: Readiness,
-    /// The harness's records: its keys, its idle waiters and their round.
-    pub(super) harness: Harness,
-    /// Whether Core quits.
-    pub(super) lifetime: Lifetime,
-    /// The recording's announcement, owed until the first focus Core
-    /// speaks.
-    pub(super) recording: Announcement,
-    /// Core's own integrity level, read by its shell once at its start: no
-    /// key is held for a window whose program's level is higher.
-    /// The reducer's, beside Core's records, as only its view
-    /// reads it (Claude, 2026-12-18).
-    own_integrity: Integrity,
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
@@ -113,7 +98,7 @@ const POOL: usize = 2;
 
 /// Whether Core has said it is ready.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Readiness {
+pub(crate) enum Readiness {
     /// Not yet: whether its keyboard hook is installed, and whether a
     /// listener has answered the `Barrier` that follows its desktop
     /// registration. Its other facts are read from Core's records as it is
@@ -127,12 +112,12 @@ enum Readiness {
     Said,
 }
 
-/// The recording's announcement of its level: owed from Core's start until the first focus it commits,
-/// which says it after that focus's cancel and before its own speech, so
-/// nothing cuts it; Core's startup always commits a focus before it says
-/// it is ready.
+/// The recording's message of its level: owed from Core's start until the
+/// first focus it commits, which says it after that focus's cancel and
+/// before its own speech, so nothing cuts it; Core's startup always commits
+/// a focus before it says it is ready.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Announcement {
+pub(crate) enum OwedRecordingMessage {
     /// Said with the first focus.
     Owed(verbatim_model::Message),
     /// None is owed: the run is not recorded, or it was said.
@@ -140,8 +125,8 @@ pub(super) enum Announcement {
     None,
 }
 
-impl Announcement {
-    /// The announcement owed, which is then no longer owed.
+impl OwedRecordingMessage {
+    /// The message owed, which is then no longer owed.
     pub(super) fn take(&mut self) -> Option<verbatim_model::Message> {
         match std::mem::take(self) {
             Self::Owed(said) => Some(said),
@@ -162,7 +147,7 @@ pub enum Leaving {
 
 /// Whether Core is quitting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Lifetime {
+pub(crate) enum Lifetime {
     #[default]
     Running,
     /// Every child's pipe is closed; Core exits at the end of the step, in
@@ -180,10 +165,10 @@ impl Shared {
     /// child still launching ends as its pipe to Core closes with Core's
     /// process.
     fn quit(&mut self, leaving: Leaving) {
-        if self.lifetime != Lifetime::Running {
+        if self.core.lifetime != Lifetime::Running {
             return;
         }
-        self.lifetime = Lifetime::Quitting(leaving);
+        self.core.lifetime = Lifetime::Quitting(leaving);
         for generation in self.core.links.generations() {
             if !self.core.links.launching(generation) {
                 self.close(generation, Unanswered::ReaderEnded);
@@ -193,7 +178,7 @@ impl Shared {
 
     /// Whether Core is quitting, so runs no child.
     pub(super) fn quitting(&self) -> bool {
-        self.lifetime != Lifetime::Running
+        self.core.lifetime != Lifetime::Running
     }
 
     /// The exit rule, at the end of every step: once Core quits, the keys
@@ -203,10 +188,10 @@ impl Shared {
     /// cancels speech and then plays its exit sound (`core.py` 1138 to
     /// 1145).
     fn exit_rule(&mut self) {
-        let Lifetime::Quitting(leaving) = self.lifetime else {
+        let Lifetime::Quitting(leaving) = self.core.lifetime else {
             return;
         };
-        self.lifetime = Lifetime::Exiting;
+        self.core.lifetime = Lifetime::Exiting;
         let released = self.core.keys.exit();
         if !released.is_empty() {
             self.effects.push(Effect::ReleaseAtExit(released));
@@ -228,10 +213,10 @@ impl Shared {
     /// later speech.
     pub(super) fn tell_stack(&mut self) {
         let stack = self.core.stack();
-        if self.told_stack == stack {
+        if self.core.told_stack == stack {
             return;
         }
-        self.told_stack = stack.clone();
+        self.core.told_stack = stack.clone();
         self.effects.push(Effect::Profiles(stack));
     }
 
@@ -263,23 +248,13 @@ impl Reducer {
         own_integrity: Integrity,
     ) -> Self {
         let (notice, notices) = channel();
-        let core = Core::new(now, Timers::new(notice), settings, (own, generation));
-        // The speech root starts with the stack Core starts with.
-        let told_stack = core.stack();
+        let timers = Timers::new(notice);
+        let core = Core::new(now, timers, settings, (own, generation), own_integrity);
         let mut shared = Shared {
             core,
+            jobs: Jobs::default(),
             notices,
-            check: check::Next::None,
             effects: Vec::new(),
-            told_stack,
-            readiness: Readiness::Waiting {
-                hooked: false,
-                registered: false,
-            },
-            harness: Harness::default(),
-            lifetime: Lifetime::Running,
-            recording: Announcement::None,
-            own_integrity,
             #[cfg(feature = "sim")]
             calls: 0,
         };
@@ -297,9 +272,9 @@ impl Reducer {
 
     /// Owes the recording's announcement, `said`, which Core's shell
     /// resolves from the level it was handed before Core's first step,
-    /// to the first focus Core commits ([`Announcement`]).
+    /// to the first focus Core commits ([`OwedRecordingMessage`]).
     pub fn announce_recording(&mut self, said: verbatim_model::Message) {
-        self.shared.borrow_mut().recording = Announcement::Owed(said);
+        self.shared.borrow_mut().core.recording = OwedRecordingMessage::Owed(said);
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.
@@ -335,8 +310,8 @@ impl Reducer {
     /// (`keyboardHandler.py` 311 to 315, `inputCore.py` 564 to 569).
     #[must_use]
     pub fn hook_view(&self) -> Option<HookForeground> {
-        let own = self.shared.borrow().own_integrity;
         let core = self.core();
+        let own = core.own_integrity;
         let (window, served) = core.foreground.in_front()?;
         let holds_keys = match served {
             ServedBy::Process(ProcessKey::Run(run)) => matches!(
@@ -375,6 +350,14 @@ impl Reducer {
     #[must_use]
     pub fn unsettled(&self) -> usize {
         self.core().links.unsettled()
+    }
+
+    /// Whether a focus waits: one queued, or the focus job paused while the
+    /// committed focus's waiting changes run, as NVDA's queue holds the focus
+    /// behind them.
+    #[cfg(test)]
+    pub(crate) fn focus_waits(&self) -> bool {
+        self.shared.borrow().jobs.focus_waits()
     }
 
     /// Core's records, let go of before the next step.
@@ -499,7 +482,7 @@ impl Shared {
             Input::Unopened(generation, why) => self.unopened(generation, why),
             Input::Exited(generation, end) => self.exited(generation, end),
             Input::Hooked => {
-                if let Readiness::Waiting { hooked, .. } = &mut self.readiness {
+                if let Readiness::Waiting { hooked, .. } = &mut self.core.readiness {
                     *hooked = true;
                 }
             }

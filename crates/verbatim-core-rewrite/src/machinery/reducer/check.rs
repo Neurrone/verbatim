@@ -38,7 +38,7 @@ impl InUse {
 
 /// The next check.
 #[derive(Debug)]
-pub(super) enum Next {
+pub(crate) enum Next {
     /// Nothing waits that it would judge.
     None,
     /// It is made once this timer is due.
@@ -81,27 +81,27 @@ impl Shared {
     /// Whether the running job waits for blocking work. It is asked between
     /// polls, as a step ends, when no job may be running.
     fn works(&self) -> bool {
-        let front = self.core.queue.front();
+        let front = self.jobs.front();
         front.is_some_and(|front| matches!(front.turn.borrow().run.waits, Waits::Work { .. }))
     }
 
     /// Has the next check made while it would judge anything.
     pub(super) fn plan_check(&mut self) {
         let judges = self.works() || !self.core.links.judged().is_empty();
-        match self.check {
+        match self.core.check {
             Next::None if judges => {
                 let at = after(self.core.now, CHECK);
                 let timer = self.core.timers.at(at, Timed::Check);
-                self.check = Next::Due { _timer: timer };
+                self.core.check = Next::Due { _timer: timer };
             }
-            Next::Due { .. } if !judges => self.check = Next::None,
+            Next::Due { .. } if !judges => self.core.check = Next::None,
             Next::None | Next::Due { .. } | Next::Asked => {}
         }
     }
 
     /// The check is due.
     pub(super) fn ask_check(&mut self) {
-        self.check = Next::Asked;
+        self.core.check = Next::Asked;
         let judged = self.core.links.judged().into_iter();
         let windows = judged.map(|(number, window)| (number, window.handle));
         self.effects.push(Effect::Check(windows.collect()));
@@ -110,7 +110,7 @@ impl Shared {
     /// The shell answers the check: the windows of the requests `hung` are
     /// hung, and `in_use` says which are in use, `None` with none in front.
     pub(super) fn checked(&mut self, hung: Vec<RequestNumber>, in_use: Option<InUse>) {
-        self.check = Next::None;
+        self.core.check = Next::None;
         for number in hung {
             let why = Unanswered::NotResponding.into();
             self.withdraw(number, CancelReason::Withdrawn, why);
@@ -143,7 +143,7 @@ impl Shared {
     /// It runs between polls, from the check's answer, which can come with
     /// no job running.
     fn give_up(&mut self, in_use: Option<InUse>, focus: Option<NodeWindow>) {
-        let Some(front) = self.core.queue.front() else {
+        let Some(front) = self.jobs.front() else {
             return;
         };
         let now = self.core.now;
