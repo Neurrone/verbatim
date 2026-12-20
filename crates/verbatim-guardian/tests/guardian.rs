@@ -445,12 +445,12 @@ fn a_quit_ends_core_and_its_gui() {
 }
 
 /// Core plays the start sound before anything else, and, at a quit, the
-/// exit sound last; the guardian, judging Core's steps, takes the exit's
+/// exit sound last; the guardian, judging Core's turns, takes the exit's
 /// waits for no hang and exits cleanly.
 #[test]
 fn a_core_plays_the_start_sound_first_and_the_exit_sound_last() {
     let names = Names::new("sounds");
-    let mut guardian = Guardian::start(&names, &["--judge-steps"], None);
+    let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     // The first frame of any kind, so nothing said or played comes before
     // the start sound.
@@ -652,11 +652,12 @@ fn a_fast_fail_is_restarted() {
     assert_eq!(names.dumps(), Vec::<String>::new());
 }
 
-/// With `--judge-steps`, a Core stuck in its first turn is judged after
-/// four reads, snapshotted, ended with the guardian's code and restarted.
+/// A Core stuck in its first turn is judged after four reads, a Core
+/// activity limit apart, snapshotted, ended with the guardian's code and
+/// restarted.
 #[test]
 fn a_hung_core_is_judged_ended_and_dumped() {
-    let names = breaker_trips("hang", "hang", &["--judge-steps"], "EndedByGuardian");
+    let names = breaker_trips("hang", "hang", &[], "EndedByGuardian");
     let dumps = names.dumps();
     assert_eq!(dumps.len(), 3, "{dumps:?}");
     assert!(

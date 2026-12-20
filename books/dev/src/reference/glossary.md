@@ -81,6 +81,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Control plane** — the one authenticated protocol (JSON over the
   control pipe) serving dev tooling now and remote support later
   (D8). [verbatim-control](control-protocol.md).
+- **Core activity limit** — how long Core may take over one thing at most: 1 second for one turn of Core's thread, judged from the busy stamp by the guardian, which restarts a Core stuck past it, and by the keyboard hook, which passes keys around it; a legitimate turn over it is reported as a budget overrun.
+  [ADR 0010](adr/0010-the-guardian.md).
 - **Core's inbox** — the one place on Core's thread where everything arrives, in arrival order; nothing waits there.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Due time** — when Core stops waiting for a request's answer, counted from when Core decides to ask: `HANDLING_DEADLINE`, for one request or a job's whole chain of requests, a focus read's included ([verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs)).

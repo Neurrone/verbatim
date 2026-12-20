@@ -56,6 +56,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         settings: Settings::default(),
         ignored: vec![Pid::of::<7>()],
         ready: None,
+        frequency: std::num::NonZeroU64::MIN,
     };
     let mut core = Core::new(
         LogId::Core {

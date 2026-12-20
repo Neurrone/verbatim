@@ -3,79 +3,90 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::num::NonZeroU64;
 use std::time::Duration;
+
+use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread};
 
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 use super::{
     After, Asked, Breaker, Confirm, Extensions, Generation, GenerationEvent, GenerationWait,
-    Judging, MOST_WATCHED, Opened, Progress, STEP_LIMIT, Session, StampWatch, Then, Verdict,
-    after_generation, judge_exit,
+    Judging, MOST_WATCHED, Opened, Progress, Session, StampWatch, Then, Verdict, after_generation,
+    judge_exit,
 };
 
 const fn at(seconds: u64) -> Duration {
     Duration::from_secs(seconds)
 }
 
+const fn stamp(value: u64) -> CoreThread {
+    CoreThread::of_stamp(value)
+}
+
+fn nz(value: u64) -> NonZeroU64 {
+    NonZeroU64::new(value).unwrap()
+}
+
 #[test]
 fn a_value_is_stuck_only_at_its_fourth_read() {
     let watch = StampWatch::Idle;
-    let (watch, verdict) = watch.read(7);
+    let (watch, verdict) = watch.read(stamp(7));
     assert_eq!(
         (watch, verdict),
-        (StampWatch::Busy { value: 7 }, Verdict::Fine)
+        (StampWatch::Busy { value: nz(7) }, Verdict::Fine)
     );
-    let (watch, verdict) = watch.read(7);
+    let (watch, verdict) = watch.read(stamp(7));
     assert_eq!(
         (watch, verdict),
         (
             StampWatch::Confirming {
-                value: 7,
+                value: nz(7),
                 read: Confirm::First
             },
             Verdict::Fine
         )
     );
-    let (watch, verdict) = watch.read(7);
+    let (watch, verdict) = watch.read(stamp(7));
     assert_eq!(
         (watch, verdict),
         (
             StampWatch::Confirming {
-                value: 7,
+                value: nz(7),
                 read: Confirm::Second
             },
             Verdict::Fine
         )
     );
-    let (watch, verdict) = watch.read(7);
+    let (watch, verdict) = watch.read(stamp(7));
     assert_eq!((watch, verdict), (StampWatch::Idle, Verdict::Stuck));
 }
 
 #[test]
 fn a_changed_value_or_a_zero_starts_again() {
-    let (watch, _) = StampWatch::Idle.read(7);
-    let (watch, _) = watch.read(7);
-    let (watch, _) = watch.read(7);
-    let (watch, verdict) = watch.read(8);
+    let (watch, _) = StampWatch::Idle.read(stamp(7));
+    let (watch, _) = watch.read(stamp(7));
+    let (watch, _) = watch.read(stamp(7));
+    let (watch, verdict) = watch.read(stamp(8));
     assert_eq!(
         (watch, verdict),
-        (StampWatch::Busy { value: 8 }, Verdict::Fine)
+        (StampWatch::Busy { value: nz(8) }, Verdict::Fine)
     );
-    let (watch, _) = watch.read(8);
-    let (watch, verdict) = watch.read(0);
+    let (watch, _) = watch.read(stamp(8));
+    let (watch, verdict) = watch.read(stamp(0));
     assert_eq!((watch, verdict), (StampWatch::Idle, Verdict::Fine));
-    let (watch, verdict) = watch.read(8);
+    let (watch, verdict) = watch.read(stamp(8));
     assert_eq!(
         (watch, verdict),
-        (StampWatch::Busy { value: 8 }, Verdict::Fine)
+        (StampWatch::Busy { value: nz(8) }, Verdict::Fine)
     );
 }
 
 #[test]
 fn a_resume_discards_the_reads_under_way() {
-    let mut judging = Judging::starting(true, at(0));
+    let mut judging = Judging::starting(at(0));
     for second in 1..=3 {
-        assert_eq!(judging.read_if_due(at(second), || 5), Verdict::Fine);
+        assert_eq!(judging.read_if_due(at(second), || stamp(5)), Verdict::Fine);
     }
     judging.resume();
     assert_eq!(
@@ -86,25 +97,25 @@ fn a_resume_discards_the_reads_under_way() {
         }
     );
     for second in 4..=6 {
-        assert_eq!(judging.read_if_due(at(second), || 5), Verdict::Fine);
+        assert_eq!(judging.read_if_due(at(second), || stamp(5)), Verdict::Fine);
     }
-    assert_eq!(judging.read_if_due(at(7), || 5), Verdict::Stuck);
+    assert_eq!(judging.read_if_due(at(7), || stamp(5)), Verdict::Stuck);
 }
 
 #[test]
-fn reads_come_a_step_limit_apart() {
-    let mut judging = Judging::starting(true, at(10));
-    assert_eq!(judging.due(), Some(at(10) + STEP_LIMIT));
+fn reads_come_a_core_activity_limit_apart() {
+    let mut judging = Judging::starting(at(10));
+    assert_eq!(judging.due(), Some(at(10) + CORE_ACTIVITY_LIMIT));
     // A wake before the read is due reads nothing.
     let mut reads = 0;
     let _ = judging.read_if_due(at(10), || {
         reads += 1;
-        5
+        stamp(5)
     });
     assert_eq!(reads, 0);
     let _ = judging.read_if_due(at(11), || {
         reads += 1;
-        5
+        stamp(5)
     });
     assert_eq!(reads, 1);
     assert_eq!(judging.due(), Some(at(12)));
@@ -112,8 +123,7 @@ fn reads_come_a_step_limit_apart() {
 
 #[test]
 fn judging_off_takes_no_read_and_sets_no_timer() {
-    let mut judging = Judging::starting(false, at(0));
-    assert_eq!(judging, Judging::Off);
+    let mut judging = Judging::Off;
     assert_eq!(judging.due(), None);
     for second in 0..10 {
         let verdict = judging.read_if_due(at(second), || panic!("no read while off"));

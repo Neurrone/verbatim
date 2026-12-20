@@ -27,7 +27,8 @@ use verbatim_input::state::{
 };
 use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
-use verbatim_model::{HookForeground, KeySeq};
+use verbatim_model::{CoreReading, HookForeground, KeySeq};
+use verbatim_process::guardian::page::StampReader;
 
 use crate::typed::Typed;
 use crate::{Effects, ForegroundView, KeyPorts, KeyReport, typed};
@@ -50,6 +51,11 @@ pub(crate) struct HookState {
     /// Reads the window in front: `GetForegroundWindow`, a local read, or
     /// a fixed window in tests.
     front: fn() -> HWND,
+    /// Core's busy stamp, read once for each key the machine decides.
+    stamp: StampReader,
+    /// Reads the performance counter the stamp is compared with, or a
+    /// scripted one in tests.
+    counter: fn() -> u64,
     /// The ring of key records, while the run is recorded.
     pub(crate) records: Option<crate::records::KeyRing>,
 }
@@ -58,7 +64,7 @@ impl HookState {
     /// A hook state with nothing held, deciding with `machine`.
     pub(crate) fn new(
         machine: DecisionMachine,
-        (ports, foreground): Effects,
+        (ports, foreground, stamp): Effects,
         typing: typed::Typing,
     ) -> Self {
         Self {
@@ -71,6 +77,10 @@ impl HookState {
                 // SAFETY: a local read with no preconditions.
                 unsafe { GetForegroundWindow() }
             },
+            stamp,
+            // The counter counts from the system's start, so it is never
+            // negative.
+            counter: || u64::try_from(verbatim_process::clock::counter()).unwrap_or(0),
             records: None,
         }
     }
@@ -418,6 +428,9 @@ fn decide_reading(
     let view = read_view(state);
     let (permit, window) = key_permit(state, view, event.vk);
     let num_lock = num_lock_on();
+    // One relaxed load, and the counter only while Core's thread is busy
+    // (`docs/design/containment.md`, section 3.1).
+    let core = CoreReading::of(state.stamp.read(), state.counter);
     let decision = state.machine.on_key(KeyInput {
         event,
         now: now_us,
@@ -429,6 +442,7 @@ fn decide_reading(
         // new one, and every transition behind it reads the window in
         // front for its own permit, since a key is then unsent.
         may_mask: view.is_some_and(|view| view.holds_keys),
+        core: core.responsiveness(verbatim_process::clock::frequency()),
     });
     let stroke = |sequence| Stroke {
         vk: event.vk,
@@ -456,6 +470,7 @@ fn decide_reading(
         view,
         window: window.map(|window| window.0.addr().cast_signed()),
         num_lock,
+        core,
     };
     record(state, raw, decided);
     let alt_down = state.machine.alt_down();

@@ -69,7 +69,7 @@ pub mod panics {
 
 /// The process's log, its clock and its threads' priorities.
 pub mod run {
-    pub use verbatim_process::clock::{Unplaced, at_us, hand_on, now_us};
+    pub use verbatim_process::clock::{Unplaced, at_us, counter, frequency, hand_on, now_us};
     pub use verbatim_process::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
     };

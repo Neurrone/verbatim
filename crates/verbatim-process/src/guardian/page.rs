@@ -29,7 +29,7 @@ use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, Wait
 
 use super::raw;
 use crate::overlapped::win32_error;
-use verbatim_model::ThreadId;
+use verbatim_model::{CoreThread, ThreadId};
 
 /// The Core page's layout: each field has one writer
 /// (ADR 0010, "The guardian"). Zeroed memory, as a new section
@@ -37,7 +37,9 @@ use verbatim_model::ThreadId;
 #[repr(C)]
 struct Page {
     /// Core's busy stamp: the performance counter as Core's thread's wait
-    /// returned, 0 while it waits. Written only by Core's thread.
+    /// returned, 0 while it waits. Written only by Core's thread; read as a
+    /// [`CoreThread`], which the guardian and the keyboard hook judge by the
+    /// one Core activity limit ([`verbatim_model::CORE_ACTIVITY_LIMIT`]).
     reducer_busy: AtomicU64,
     /// The thread that claimed the crash record.
     crash_thread: AtomicU32,
@@ -248,12 +250,12 @@ impl CoreLink {
         })
     }
 
-    /// Core's busy stamp as it is now: 0 while Core's thread waits.
+    /// Core's thread as its busy stamp shows it now.
     #[must_use]
-    pub fn stamp(&self) -> u64 {
+    pub fn stamp(&self) -> CoreThread {
         // Relaxed: the guardian acts on the value alone
         // (ADR 0010, "The guardian").
-        self.view.page().reducer_busy.load(Ordering::Relaxed)
+        CoreThread::of_stamp(self.view.page().reducer_busy.load(Ordering::Relaxed))
     }
 
     /// The crash record, read once `snapshot_wanted` is set, whose set and
@@ -346,9 +348,18 @@ impl StampWriter {
         self.0.store(now, Ordering::Relaxed);
     }
 
-    /// Marks Core's thread idle, just before it waits.
-    pub fn idle(&self) {
-        self.0.store(0, Ordering::Relaxed);
+    /// Marks Core's thread idle, just before it waits, giving the turn
+    /// it ends as the stamp held it.
+    #[must_use = "the turn it ends is Core's overrun report's"]
+    pub fn idle(&self) -> CoreThread {
+        // Relaxed, as the store; this thread is the stamp's one writer.
+        CoreThread::of_stamp(self.0.swap(0, Ordering::Relaxed))
+    }
+
+    /// A reader of this stamp, for the keyboard hook's thread.
+    #[must_use]
+    pub const fn reader(&self) -> StampReader {
+        StampReader(self.0)
     }
 }
 
@@ -357,10 +368,10 @@ impl StampWriter {
 pub struct StampReader(&'static AtomicU64);
 
 impl StampReader {
-    /// The stamp as it is now.
+    /// Core's thread as the stamp shows it now: one relaxed load.
     #[must_use]
-    pub fn read(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
+    pub fn read(&self) -> CoreThread {
+        CoreThread::of_stamp(self.0.load(Ordering::Relaxed))
     }
 }
 
@@ -816,12 +827,13 @@ mod tests {
         };
         let core = View::map(&section).expect("Core's view");
         let writer = StampWriter(&Box::leak(Box::new(core)).page().reducer_busy);
-        assert_eq!(link.stamp(), 0, "a new page is idle");
+        assert_eq!(link.stamp(), CoreThread::Waiting, "a new page is idle");
         writer.busy();
         let busy = link.stamp();
-        assert_ne!(busy, 0, "busy is never 0");
-        writer.idle();
-        assert_eq!(link.stamp(), 0);
+        assert!(matches!(busy, CoreThread::Busy { .. }), "{busy:?}");
+        assert_eq!(writer.reader().read(), busy, "Core's own reader agrees");
+        assert_eq!(writer.idle(), busy, "the idle gives the turn it ends");
+        assert_eq!(link.stamp(), CoreThread::Waiting);
     }
 
     /// The argument names seven distinct open handles; anything else is

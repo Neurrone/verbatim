@@ -8,7 +8,7 @@
 //! serde derives exist so the same types travel over the Core-outpost pipe,
 //! the control plane, and the flight recorder unchanged.
 //!
-//! Tier: vocabulary. It has no I/O and no thread; serde derives let the same types travel over the Core and reader pipes and the control plane unchanged. Start reading at `lib.rs`'s module list; `limits` and `responder` hold the two rules every process shares.
+//! Tier: vocabulary. It has no I/O and no thread; serde derives let the same types travel over the Core and reader pipes and the control plane unchanged. Start reading at `lib.rs`'s module list; `limits`, `responder` and `core_thread` hold the rules every process shares.
 //!
 //! - A number a window or a process is named by is parsed once into a type that refuses 0 (`Pid::known`), and `property::Number` refuses a value that is not finite, so no later code checks either.
 //! - `TraceId` has one text form, which serde writes too, so one search finds a trace in every log, message and recording.
@@ -39,6 +39,7 @@
 pub mod act;
 mod calls;
 pub mod class;
+mod core_thread;
 mod event;
 mod gesture;
 mod key_seq;
@@ -61,6 +62,7 @@ mod tree;
 pub mod window;
 
 pub use calls::{CallCounts, CallKind};
+pub use core_thread::{CORE_ACTIVITY_LIMIT, CoreReading, CoreResponsiveness, CoreThread};
 pub use event::{
     ActionName, Earcon, FocusTextKind, HookForeground, LockKey, NotificationKind,
     NotificationProcessing, Percent, Pid, Script, ThreadId, WindowHandle,

@@ -36,7 +36,7 @@ pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it and ships a one-way converter.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

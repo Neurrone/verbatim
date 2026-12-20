@@ -216,7 +216,7 @@ impl Core {
                 children: BTreeMap::new(),
                 closed: BTreeSet::new(),
                 places: BTreeMap::new(),
-                keys: Keys::new(&started.settings)?,
+                keys: Keys::new(&started.settings, started.frequency)?,
                 ignored,
                 outbox: Vec::new(),
                 spoken: Vec::new(),
@@ -865,6 +865,9 @@ pub struct Started {
     pub ignored: Vec<Pid>,
     /// The harness's ready event it sets at readiness, when one was named.
     pub ready: Option<Utf16>,
+    /// The performance counter's frequency its log's header gives, by
+    /// which the hook's reads of Core's busy stamp are judged.
+    pub frequency: std::num::NonZeroU64,
 }
 
 /// What Core started with ([`Started`]).
@@ -894,6 +897,7 @@ pub fn started(process: &Process) -> Result<Started, String> {
         settings,
         ignored,
         ready,
+        frequency: process.frequency,
     })
 }
 

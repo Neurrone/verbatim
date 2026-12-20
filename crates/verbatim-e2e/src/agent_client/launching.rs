@@ -12,14 +12,10 @@ use super::{AgentClient, Launched, micros, unexpected};
 use crate::run_recording::RunFolder;
 
 /// Verbatim's launch arguments, which only [`AgentClient::launch_verbatim`]
-/// makes, so that no launch leaves a part out: `--judge-steps`, so that the
-/// guardian ends a Core stuck in one step (ADR 0010, "The guardian"), and the recording's folder when the run is recorded.
+/// makes, so that no launch leaves a part out: the recording's folder when
+/// the run is recorded, and none otherwise.
 fn verbatim_arguments(folder: Option<&RunFolder>) -> Vec<String> {
-    let mut arguments = vec!["--judge-steps".to_owned()];
-    if let Some(folder) = folder {
-        arguments.extend(folder.arguments());
-    }
-    arguments
+    folder.map_or_else(Vec::new, |folder| folder.arguments().to_vec())
 }
 
 impl AgentClient {
@@ -527,13 +523,12 @@ mod tests {
     use crate::run_recording::{Level, RunFolder};
 
     #[test]
-    fn verbatim_is_launched_judging_its_steps_recorded_or_not() {
-        assert_eq!(verbatim_arguments(None), vec!["--judge-steps".to_owned()]);
+    fn verbatim_is_launched_recorded_or_not() {
+        assert_eq!(verbatim_arguments(None), Vec::<String>::new());
         let folder = RunFolder::new(r"C:\run", "recording", Level::Detailed);
         assert_eq!(
             verbatim_arguments(folder.as_ref()),
             vec![
-                "--judge-steps".to_owned(),
                 "--record".to_owned(),
                 "detailed".to_owned(),
                 "--record-folder".to_owned(),

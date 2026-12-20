@@ -3,9 +3,10 @@
 //! (`verbatim-core-rewrite.exe`, beside it) in a kill-on-close generation
 //! job, judges Core's exits and hangs, restarts it under the restart
 //! breaker, writes Core's dumps from outside, and follows the end of the
-//! session. It takes `--judge-steps`, which turns on the step-limit
-//! judgement of Core's thread, and `--record <detailed|video>
-//! --record-folder <folder>`, which records the run.
+//! session. It judges Core's thread by the Core activity limit
+//! (`verbatim_model::CORE_ACTIVITY_LIMIT`) from Core's start, and takes
+//! `--record <detailed|video> --record-folder <folder>`, which records the
+//! run.
 //!
 //! It is `verbatim-guardian.exe` while `verbatim-app` builds
 //! `verbatim.exe` (Claude, 2026-12-09); its image check compares the
@@ -134,22 +135,16 @@ fn main() -> ExitCode {
     };
     start_log(&folder);
     met.log();
-    let mut judge_steps = false;
     for argument in rest {
-        if argument.to_str() == Some("--judge-steps") {
-            judge_steps = true;
-        } else {
-            verbatim_log::warning!(
-                Category::Processes,
-                ?argument,
-                "an argument the guardian does not know is passed over"
-            );
-        }
+        verbatim_log::warning!(
+            Category::Processes,
+            ?argument,
+            "an argument the guardian does not know is passed over"
+        );
     }
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
-        judge_steps,
         "Verbatim's guardian starting"
     );
     assert!(
@@ -173,7 +168,6 @@ fn main() -> ExitCode {
     let options = Options {
         core: folder.join(CORE),
         dumps: test_setting(TEST_DUMPS).map_or_else(|| folder.join("dumps"), PathBuf::from),
-        judge_steps,
         recording,
     };
     let ended = run::run(pipe, options);

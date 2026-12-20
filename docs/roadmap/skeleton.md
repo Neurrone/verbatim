@@ -155,14 +155,14 @@ Next action (Claude, 2026-12-19): step 7's remaining work (`verbatim-input`'s ch
 - [x] The guardian refuses a non-interactive session.
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
  - [ ] Core's one panic path releasing the keys the hook holds. Built: Core's end sends its unsent keys (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions" item 1). Left: the hook thread's panic path (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions").
- - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)). Built: the harness launches the guardian with `--judge-steps` (`AgentClient::launch_verbatim`).
+ - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)). Built: the guardian judges Core's turns in normal use, the harness's runs included (2026-12-20).
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
  - [ ] The panicking input written as a one-line dump.
  - [ ] `MayBlock` passed through the blocking calls that need it.
  - [ ] The hook thread's panic through the restart path.
 - [ ] Containment's and the guardian's tests: a panic or throw at each kind of edge; raw input changing nothing in the Alt menu scenario; a native crash in each child leaving its trace window and no Windows Error Reporting entry; each injected Core fault speaking the focus again; the breaker on the third crash in 120 seconds; a Low-integrity process unable to stop Verbatim; wake-ups and processor time before and after.
-- [ ] One 1-second step limit, judged from the busy stamp by the guardian (built) and by the hook's bypass; a legitimate overrun reported.
+- [x] One 1-second Core activity limit, judged from the busy stamp by the guardian, on in normal use, and by the hook's bypass; a legitimate overrun reported.
 - [ ] After a restart, the first focus read's stated outcome shown by a test; the wait for the old generation is built (10a0a53b3, a84ac587f).
 - [x] The panic-free lints workspace-wide, `unsafe_code` denied outside the wrapper crates. Built: e5dd4b73e and 45efb00f7.
 - [ ] The compile-time hardening ([lints and unsafe](../design/lints-and-unsafe.md), section 3).

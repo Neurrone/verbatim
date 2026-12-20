@@ -18,7 +18,7 @@ mod decision;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use verbatim_model::{CaretKey, GestureId, KeyPart};
+use verbatim_model::{CaretKey, CoreResponsiveness, GestureId, KeyPart};
 
 use crate::keys;
 use crate::map::GestureMap;
@@ -122,14 +122,22 @@ struct Waiting {
     transition: Unsent,
 }
 
-/// A key transition held back or deferred.
+/// A key transition held back or deferred, each with its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Unsent {
     /// A held caret key's press, whose release Core sends with it.
-    Held,
-    /// A deferred transition: its virtual-key code and whether it is a
-    /// press.
-    Deferred(u16, bool),
+    Held(KeyCode),
+    /// A deferred transition: its key and whether it is a press.
+    Deferred(KeyCode, bool),
+}
+
+impl Unsent {
+    /// The key it is a transition of.
+    const fn key(self) -> KeyCode {
+        match self {
+            Self::Held(key) | Self::Deferred(key, _) => key,
+        }
+    }
 }
 
 /// The part a key plays in the press currently being decided.
@@ -264,6 +272,16 @@ impl LoneModifier {
 ///   the modifier's release does not open a menu, Start, or switch the
 ///   keyboard layout, as in NVDA; while it waits, the modifier's release
 ///   is deferred behind it like any other transition.
+/// - While Core's thread has run past the Core activity limit
+///   ([`CoreResponsiveness::Unresponsive`], `docs/design/containment.md`,
+///   section 3.1), a key of the user's with nothing among the unsent keys
+///   reaches the application now, the gesture map unread, and its release
+///   reaches it when its press did; one with a transition among them is
+///   deferred behind them, its release swallowed if its press was held.
+///   Modifier tracking, the double tap, key numbering and the press's
+///   effect on speech go on; nothing else is reported, since a gesture or
+///   a caret report handled late would act on a key that already reached
+///   the application.
 /// - Injected keys are decided exactly like physical ones, which is what lets
 ///   the control plane drive real gestures with synthetic input.
 /// - In share mode ([`DecisionConfig::share_modifier`]) the modifier's own
@@ -341,7 +359,11 @@ impl DecisionMachine {
             source,
             permit,
             may_mask,
+            core,
         } = input;
+        if core == CoreResponsiveness::Unresponsive {
+            return self.around_core(event, now, source);
+        }
         let (speech, pressed, modifier) = if event.pressed {
             let speech = self.speech_effect(event);
             let (pressed, modifier) = self.on_press(event, now, num_lock);
@@ -369,8 +391,8 @@ impl DecisionMachine {
             (Pressed::Emit(gesture), _) => {
                 let mask = (user && may_mask && self.modifiers_may_act_alone()).then(|| {
                     (
-                        self.queue(Unsent::Deferred(VK_MASK, true)),
-                        self.queue(Unsent::Deferred(VK_MASK, false)),
+                        self.queue(Unsent::Deferred((VK_MASK, false), true)),
+                        self.queue(Unsent::Deferred((VK_MASK, false), false)),
                     )
                 });
                 Act::Gesture { gesture, mask }
@@ -409,6 +431,59 @@ impl DecisionMachine {
         Decision {
             speech,
             act,
+            modifier,
+        }
+    }
+
+    /// Decides a key while Core's thread is unresponsive (the rule above):
+    /// it reaches the application now unless the user's key has a
+    /// transition among the unsent keys, when it is deferred behind them,
+    /// or its press did not reach the application, when its release is
+    /// swallowed. It raises, observes, types and toggles nothing.
+    fn around_core(&mut self, event: KeyEvent, now: u64, source: KeySource) -> Decision {
+        let key: KeyCode = (event.vk, event.extended);
+        let user = source == KeySource::User;
+        let waits = user
+            && self
+                .unsent
+                .iter()
+                .any(|waiting| waiting.transition.key() == key);
+        let (speech, modifier) = if event.pressed {
+            let speech = self.speech_effect(event).filter(|_| user);
+            let hands_to_os =
+                self.lone_modifier
+                    .hands_press_to_os(key, now, self.config.multi_press_timeout);
+            let role = self.role_of(key, hands_to_os);
+            self.lone_modifier = LoneModifier::after_press(key, hands_to_os, role);
+            let modifier = role == KeyRole::Modifier || is_normal_modifier(event.vk);
+            if !modifier {
+                self.last_gesture = None;
+            }
+            let down = self.keys_down.entry(key).or_default();
+            down.reached = true;
+            down.modifier |= modifier;
+            (speech, modifier)
+        } else {
+            self.on_release(event, now);
+            let reached = self.keys_down.remove(&key).is_some_and(|down| down.reached);
+            if !reached {
+                return Decision {
+                    speech: None,
+                    act: Act::Swallowed,
+                    modifier: false,
+                };
+            }
+            (None, false)
+        };
+        let place = waits.then(|| self.queue(Unsent::Deferred(key, event.pressed)));
+        Decision {
+            speech,
+            act: Act::Reaches {
+                place,
+                observed: None,
+                typing: PressReport::Nothing,
+                toggle: None,
+            },
             modifier,
         }
     }
@@ -504,8 +579,8 @@ impl DecisionMachine {
         self.unsent
             .iter()
             .filter_map(|waiting| match waiting.transition {
-                Unsent::Deferred(vk, pressed) => Some((vk, pressed)),
-                Unsent::Held => None,
+                Unsent::Deferred((vk, _), pressed) => Some((vk, pressed)),
+                Unsent::Held(_) => None,
             })
     }
 
@@ -534,7 +609,7 @@ impl DecisionMachine {
             // leaves nothing of this key down in the application.
             down.reached = held.is_none();
             if let Some((gesture, caret)) = held {
-                return Placed::Hold(self.queue(Unsent::Held), gesture, caret);
+                return Placed::Hold(self.queue(Unsent::Held(key)), gesture, caret);
             }
         } else if self
             .keys_down
@@ -547,7 +622,7 @@ impl DecisionMachine {
             && ToggleKey::from_vk(event.vk).is_none()
             && permit != HoldPermit::None
             && !self.unsent.is_empty();
-        Placed::Reach(deferred.then(|| self.queue(Unsent::Deferred(event.vk, event.pressed))))
+        Placed::Reach(deferred.then(|| self.queue(Unsent::Deferred(key, event.pressed))))
     }
 
     /// Puts a transition held back or deferred among the unsent keys, giving

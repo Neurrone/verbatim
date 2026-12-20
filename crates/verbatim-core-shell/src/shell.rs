@@ -21,6 +21,7 @@
 
 mod children;
 mod devices;
+mod overrun;
 mod sending;
 mod start;
 mod to_core;
@@ -175,6 +176,7 @@ pub fn run_core(
     fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
+    let core_thread = watched.reader();
     let control = (pipe.as_str(), ready);
     let mut shell = CoreShell::start(
         launcher,
@@ -183,7 +185,7 @@ pub fn run_core(
         control,
         (watched, fault),
         recorder,
-        |port, core| Attached::start(((keys, keyboard), speech, menu), port, core),
+        |port, core| Attached::start(((keys, keyboard, core_thread), speech, menu), port, core),
     )?;
     crate::core_exit::connect(shell.inbox.clone());
     let errors = shell.inbox.clone();
@@ -395,6 +397,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
     /// Each effect of a trace's is made under it, so that every line its
     /// making writes shows it.
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
+        self.watched.traced(trace_of(&effect));
         verbatim_log::under(SpanKind::Effect, trace_of(&effect), || {
             self.make(effect, inline);
         });
@@ -481,7 +484,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
         // The stamp covers the whole turn: 0 just before the wait, busy as
         // it returns (ADR 0010, "The guardian"). This is the
         // one place Core's thread waits.
-        self.watched.stamp.idle();
+        self.watched.idle();
         // A sleep's end is timed on its own high-resolution timer; every
         // other wake keeps the port's whole milliseconds.
         let woke = match due {

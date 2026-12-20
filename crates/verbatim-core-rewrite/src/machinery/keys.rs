@@ -706,6 +706,7 @@ mod tests {
             source: KeySource::User,
             permit,
             may_mask,
+            core: verbatim_model::CoreResponsiveness::Responsive,
         }
     }
 

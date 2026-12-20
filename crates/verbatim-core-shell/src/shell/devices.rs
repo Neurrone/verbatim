@@ -9,6 +9,7 @@ use verbatim_core_rewrite::IdleAnswer;
 use verbatim_gui::MenuHandle;
 use verbatim_input::FromHook;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, LastKey, ViewPublisher};
+use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Earcon, HookForeground, TraceId};
@@ -199,7 +200,11 @@ impl Attached {
     /// The error of a port that could not be made, of speech that could
     /// not start or of a hook that could not be installed.
     pub fn start(
-        ((keys, keyboard), speech, menu): ((KeysStart, Keyboard), SpeechStart, MenuHandle),
+        ((keys, keyboard, stamp), speech, menu): (
+            (KeysStart, Keyboard, StampReader),
+            SpeechStart,
+            MenuHandle,
+        ),
         port: &mut RootPort<ToCore>,
         (core, plane): (&CoreInbox, &PlaneInbox),
     ) -> std::io::Result<Self> {
@@ -216,8 +221,12 @@ impl Attached {
         let (view, reader) = ForegroundView::new();
         let hook = match keyboard {
             Keyboard::Hooked => {
-                let (held, records) =
-                    crate::keys::start(keys, (ring, cuts), (last_key, reader), core.recorder())?;
+                let (held, records) = crate::keys::start(
+                    keys,
+                    (ring, cuts),
+                    (last_key, reader, stamp),
+                    core.recorder(),
+                )?;
                 Hook::Installed { held, records }
             }
             Keyboard::Unhooked => {

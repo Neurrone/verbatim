@@ -13,8 +13,9 @@ use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encod
 use verbatim_live::core_shell::door::process::{
     ExitWait, Exiting, RunState, end_without_detach, run_state,
 };
+use verbatim_live::core_shell::door::run::{counter, frequency};
 use verbatim_log::{self as log, Category};
-use verbatim_model::TraceId;
+use verbatim_model::{CoreThread, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
@@ -27,11 +28,14 @@ use crate::table::Closed;
 use crate::windows::Windows;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's
-/// thread, and the exiting event (ADR 0010, "The guardian").
+/// thread, and the exiting event (ADR 0010, "The guardian"); and the first
+/// trace the turn under way made an effect for, which its overrun report
+/// names.
 #[derive(Debug)]
 pub struct Watched {
     pub(super) stamp: StampWriter,
     exiting: ExitTold,
+    turn: Option<TraceId>,
 }
 
 /// Who Core's exit is told to.
@@ -50,7 +54,34 @@ impl Watched {
         Self {
             stamp,
             exiting: ExitTold::Guardian(exiting),
+            turn: None,
         }
+    }
+
+    /// Notes that the turn under way made an effect for `trace`.
+    pub(super) fn traced(&mut self, trace: Option<TraceId>) {
+        if self.turn.is_none() {
+            self.turn = trace;
+        }
+    }
+
+    /// Marks Core's thread idle, just before it waits, and reports the turn
+    /// it ends if it ran past the Core activity limit.
+    pub(super) fn idle(&mut self) {
+        let ended = self.stamp.idle();
+        let trace = self.turn.take();
+        if let CoreThread::Busy { .. } = ended {
+            // The counter counts from the system's start, so it is never
+            // negative.
+            let counter = u64::try_from(counter()).unwrap_or(0);
+            super::overrun::report(ended, (counter, frequency()), trace);
+        }
+    }
+
+    /// A reader of the busy stamp, for the keyboard hook.
+    #[must_use]
+    pub fn reader(&self) -> StampReader {
+        self.stamp.reader()
     }
 
     /// No guardian's, for a shell tested alone, with a reader of its stamp.
@@ -61,6 +92,7 @@ impl Watched {
             Self {
                 stamp,
                 exiting: ExitTold::Unwatched,
+                turn: None,
             },
             reader,
         )

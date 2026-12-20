@@ -1,16 +1,20 @@
 //! The keyboard hook's stand-in:
 //! each recorded key decided again by the product's `DecisionMachine` from
 //! what its decision read, its decision held against the recorded one,
-//! and what reaches Core kept for Core's `take` of it.
+//! and what reaches Core kept for Core's `take` of it. Core's
+//! responsiveness is judged again from the busy stamp and counter the hook
+//! recorded, by the one Core activity limit, never read live.
 
 use std::collections::BTreeMap;
 
+use std::num::NonZeroU64;
 use verbatim_config::Settings;
 use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_input::extra::{passed_on_sequence, source_of};
 use verbatim_input::state::Act;
 use verbatim_input::{DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, Verdict};
-use verbatim_model::{GestureParseError, HookForeground, KeySeq, WindowHandle};
+
+use verbatim_model::{CoreReading, GestureParseError, HookForeground, KeySeq, WindowHandle};
 use verbatim_recording::line::KeyRecord;
 
 /// The `LLKHF_EXTENDED` flag of a key's record.
@@ -22,31 +26,37 @@ const UP: u32 = 0x80;
 
 /// What the hook's decision read, as its record writes it.
 #[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Read {
     num_lock: bool,
     view: Option<HookForeground>,
     window: Option<isize>,
+    core: CoreReading,
 }
 
 /// The hook's stand-in.
 #[derive(Debug)]
 pub struct Keys {
     machine: DecisionMachine,
+    /// The performance counter's frequency, from Core's log's header.
+    frequency: NonZeroU64,
     last_key: KeySeq,
     /// What each key gives Core, by its number, until Core takes it.
     hooked: BTreeMap<u64, HookedKey>,
 }
 
 impl Keys {
-    /// The hook as `settings` start it, by Core's own start of it.
+    /// The hook as `settings` start it, by Core's own start of it, its
+    /// counter reads at `frequency` counts a second.
     ///
     /// # Errors
     ///
     /// When the menu's gesture does not parse.
-    pub fn new(settings: &Settings) -> Result<Self, GestureParseError> {
+    pub fn new(settings: &Settings, frequency: NonZeroU64) -> Result<Self, GestureParseError> {
         let (config, tables) = KeysStart::new(settings)?.into_parts();
         Ok(Self {
             machine: DecisionMachine::new(config, tables.gesture_map()),
+            frequency,
             last_key: KeySeq::NONE_YET,
             hooked: BTreeMap::new(),
         })
@@ -110,6 +120,7 @@ impl Keys {
             source,
             permit,
             may_mask: read.view.is_some_and(|view| view.holds_keys),
+            core: read.core.responsiveness(self.frequency),
         });
         if event.pressed {
             self.last_key = KeySeq::after(self.last_key);
@@ -153,5 +164,57 @@ fn same(recorded: &serde_json::Value, replayed: &serde_json::Value) -> Result<()
         Ok(())
     } else {
         Err(format!("decided {replayed}, recorded {recorded}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_recording::line::Json;
+
+    use super::*;
+
+    const FREQUENCY: NonZeroU64 = NonZeroU64::new(10_000_000).unwrap();
+
+    /// Caps Lock's press, numbered `seq`, as the hook recorded it: its
+    /// decision `decided`, and what it read of Core's thread, `core`.
+    fn caps(seq: u64, core: CoreReading, decided: &serde_json::Value) -> KeyRecord {
+        KeyRecord {
+            seq: Some(seq),
+            arrived: 1,
+            vk: 0x14,
+            scan: 0x3A,
+            flags: 0,
+            time: 0,
+            extra: 0,
+            decision: Json::of(decided).unwrap(),
+            read: Json::of(&serde_json::json!({
+                "num_lock": false, "view": null, "window": null, "core": core,
+            }))
+            .unwrap(),
+        }
+    }
+
+    /// The replay judges Core's responsiveness from the stamp and counter
+    /// the hook recorded, by the header's frequency: the Verbatim modifier
+    /// is swallowed while Core waits and passes around it past the Core
+    /// activity limit; a record judged otherwise is a departure.
+    #[test]
+    fn core_s_responsiveness_is_judged_from_the_recorded_reads() {
+        let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+        let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+        let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
+        assert_eq!(
+            keys.decide(&caps(1, CoreReading::Waiting, &swallowed)),
+            Ok(())
+        );
+        let past = CoreReading::Busy {
+            since: NonZeroU64::new(100).unwrap(),
+            counter: 100 + 2 * FREQUENCY.get(),
+        };
+        assert_eq!(keys.decide(&caps(2, past, &passed)), Ok(()));
+        assert!(
+            keys.decide(&caps(3, CoreReading::Waiting, &passed))
+                .is_err()
+        );
     }
 }

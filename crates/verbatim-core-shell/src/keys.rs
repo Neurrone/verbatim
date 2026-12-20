@@ -10,6 +10,7 @@ use std::sync::Arc;
 pub use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_input::FromHook;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, LastKey};
+use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::link::RingPoster;
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -25,7 +26,8 @@ pub const RING_KEYS: usize = 1024;
 /// noting each key in `last_key`, which the latency ledger reads, and
 /// reading `view`, the view of the window in front that Core's shell
 /// publishes after each step, to decide which keys it holds or defers
-/// ([`crate::Steps::hook_view`]).
+/// ([`crate::Steps::hook_view`]), and `stamp`, the busy stamp of Core's
+/// thread, by which it passes keys around a Core past its activity limit.
 ///
 /// # Errors
 ///
@@ -33,14 +35,14 @@ pub const RING_KEYS: usize = 1024;
 pub fn start(
     start: KeysStart,
     (core, speech): (RingPoster<Stamped<FromHook>>, Poster<QueueItem>),
-    (last_key, view): (Arc<LastKey>, Arc<ForegroundView>),
+    (last_key, view, stamp): (Arc<LastKey>, Arc<ForegroundView>, StampReader),
     recorder: &'static Recorder,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
     let (config, tables) = start.into_parts();
     InputHook::start_recorded(
         config,
         tables.gesture_map(),
-        (KeyPorts::to_core(core, speech, last_key), view),
+        (KeyPorts::to_core(core, speech, last_key), view, stamp),
         recorder,
     )
 }

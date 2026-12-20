@@ -37,7 +37,12 @@
 //! Besides bound gestures the hook reports what a passed key did that the
 //! reducer needs to know: an observed gesture (a caret key) and the text a
 //! key types. With each key it gives the decision machine whether Num
-//! Lock is on, who made the key, and what Core's view lets it hold.
+//! Lock is on, who made the key, what Core's view lets it hold, and
+//! whether Core's thread keeps up: one relaxed load of Core's busy stamp
+//! and, while it is busy, the performance counter, judged by the one Core
+//! activity limit (`verbatim_model::CORE_ACTIVITY_LIMIT`), so that keys
+//! pass around a stuck Core (`docs/design/containment.md`, section 3.1).
+//! Both reads go into the key's record, from which the replay judges it.
 //!
 //! # Key numbers
 //!
@@ -103,6 +108,7 @@ use verbatim_input::map::GestureMap;
 use verbatim_input::state::{DecisionConfig, DecisionMachine, RaisedGesture};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
+use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::KeyHookThread;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 
@@ -168,8 +174,9 @@ impl ViewPublisher {
 }
 
 /// What the hook thread is given to act on and report keys through, and
-/// Core's view it reads: the ports, and the foreground.
-type Effects = (KeyPorts, Arc<ForegroundView>);
+/// what of Core's it reads: the ports, the foreground, and the busy stamp
+/// of Core's thread.
+pub type Effects = (KeyPorts, Arc<ForegroundView>, StampReader);
 
 /// What a key the hook handled caused, reported after the key's effect on
 /// speech. Every report of a press carries its key number.
@@ -299,19 +306,17 @@ impl InputHook {
     /// speech it causes is never the speech it cancels, and then hands
     /// Core each key it takes something from, on the hook thread
     /// ([`KeyPorts`]). `foreground` is Core's
-    /// view of the window in front ([`ForegroundView`]).
+    /// view of the window in front ([`ForegroundView`]), and `stamp` the
+    /// busy stamp of Core's thread, read for each key, by which keys pass
+    /// around a Core past its activity limit (`docs/design/containment.md`,
+    /// section 3.1).
     ///
     /// # Errors
     ///
     /// Returns an error if the hook thread cannot be spawned, or
     /// `SetWindowsHookExW` fails.
-    pub fn start(
-        config: DecisionConfig,
-        map: GestureMap,
-        ports: KeyPorts,
-        foreground: Arc<ForegroundView>,
-    ) -> io::Result<Self> {
-        Self::start_with(config, map, (ports, foreground), None)
+    pub fn start(config: DecisionConfig, map: GestureMap, effects: Effects) -> io::Result<Self> {
+        Self::start_with(config, map, effects, None)
     }
 
     /// [`InputHook::start`], recording each key the hook receives through
@@ -324,17 +329,17 @@ impl InputHook {
     pub fn start_recorded(
         config: DecisionConfig,
         map: GestureMap,
-        (ports, foreground): (KeyPorts, Arc<ForegroundView>),
+        effects: Effects,
         recorder: &'static verbatim_recording::recorder::Recorder,
     ) -> io::Result<(Self, Option<KeyRecords>)> {
         let (ring, records) = records::ends(recorder).unzip();
-        Self::start_with(config, map, (ports, foreground), ring).map(|hook| (hook, records))
+        Self::start_with(config, map, effects, ring).map(|hook| (hook, records))
     }
 
     fn start_with(
         config: DecisionConfig,
         map: GestureMap,
-        (ports, foreground): Effects,
+        effects: Effects,
         records: Option<records::KeyRing>,
     ) -> io::Result<Self> {
         // The thread reports back either its id (hook installed) or the error
@@ -344,14 +349,7 @@ impl InputHook {
         // Marked as the keyboard hook's, so the panic hook runs no
         // handshake on it (`verbatim_process::panics`).
         let join = KeyHookThread::spawn("verbatim-input-hook", move |thread| {
-            hook_thread(
-                &thread,
-                config,
-                map,
-                (ports, foreground),
-                records,
-                &ready_tx,
-            )
+            hook_thread(&thread, config, map, effects, records, &ready_tx)
         })?;
 
         match ready_rx.recv() {

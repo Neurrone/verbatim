@@ -69,7 +69,11 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
-        (Recorded::untyped(&reports), ForegroundView::new().1),
+        (
+            Recorded::untyped(&reports),
+            ForegroundView::new().1,
+            waiting(),
+        ),
         typed::Typing::default(),
     );
     state.front = counted_front;
@@ -82,7 +86,11 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
 
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
-        (Recorded::ports(&reports), ForegroundView::new().1),
+        (
+            Recorded::ports(&reports),
+            ForegroundView::new().1,
+            waiting(),
+        ),
         typed::Typing::default(),
     );
     state.front = counted_front;
@@ -108,7 +116,7 @@ fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
     let (publisher, view) = ForegroundView::new();
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), map),
-        (Recorded::ports(&Arc::default()), view),
+        (Recorded::ports(&Arc::default()), view, waiting()),
         typed::Typing::default(),
     );
     assert_eq!(decide(&mut state, key(CAPS), 0, 0), KeyDecision::Swallow);
@@ -140,7 +148,7 @@ fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState, ViewPublis
     publisher.set(Some(in_front()));
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), map),
-        (Recorded::ports(&sink), foreground),
+        (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
     );
     state.front = window_in_front;
@@ -239,7 +247,7 @@ fn a_keys_record_is_pushed_before_its_posts() {
     let map = GestureMap::new([]).with_observed([escape_id]);
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), map),
-        (ports, foreground),
+        (ports, foreground, waiting()),
         typed::Typing::default(),
     );
     state.front = window_in_front;
@@ -260,6 +268,101 @@ fn a_keys_record_is_pushed_before_its_posts() {
         seen.iter().all(|&keys| keys == 1),
         "the key's line was written before each post: {seen:?}"
     );
+}
+
+/// A stamp no Core's thread writes, which reads waiting.
+fn waiting() -> StampReader {
+    verbatim_process::guardian::page::StampWriter::private().1
+}
+
+/// The counter two seconds after now: twice the Core activity limit.
+fn two_seconds_on() -> u64 {
+    let now = u64::try_from(verbatim_process::clock::counter()).unwrap();
+    now + 2 * verbatim_process::clock::frequency().get()
+}
+
+/// A bound gesture is raised while Core's thread waits or is in a turn
+/// within the Core activity limit, and passes around it once the turn is
+/// past the limit; each key's `key` line holds the busy stamp the hook
+/// read and the counter it compared it with, none while Core waits.
+#[test]
+fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
+    let memory = Box::leak(Box::new(
+        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        })
+        .unwrap(),
+    ));
+    let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    let (stamp, reader) = verbatim_process::guardian::page::StampWriter::private();
+    let map = GestureMap::new([GestureId::parse("kb:escape").expect("valid id")]);
+    let mut state = HookState::new(
+        DecisionMachine::new(DecisionConfig::default(), map),
+        (
+            Recorded::ports(&Arc::default()),
+            ForegroundView::new().1,
+            reader,
+        ),
+        typed::Typing::default(),
+    );
+    state.records = Some(ring);
+    let escape = |state: &mut HookState, pressed| {
+        let raw = crate::records::Raw {
+            vk: 0x1B,
+            scan: 0x01,
+            flags: if pressed { 0 } else { 0x80 },
+            time: 0,
+            extra: 0,
+            arrived: 0,
+        };
+        let event = KeyEvent::new(0x1B, false, pressed).scanned(0x01);
+        decide_reading(state, event, 0x01, 0, Some(raw))
+    };
+    assert_eq!(escape(&mut state, true), KeyDecision::Swallow);
+    assert_eq!(escape(&mut state, false), KeyDecision::Swallow);
+    stamp.busy();
+    let since = reader.read();
+    assert_eq!(
+        escape(&mut state, true),
+        KeyDecision::Swallow,
+        "within the limit"
+    );
+    assert_eq!(escape(&mut state, false), KeyDecision::Swallow);
+    state.counter = two_seconds_on;
+    assert_eq!(
+        escape(&mut state, true),
+        KeyDecision::Pass,
+        "past the limit"
+    );
+    assert_eq!(escape(&mut state, false), KeyDecision::Pass);
+    records.drain();
+    let cores: Vec<CoreReading> = memory
+        .written()
+        .unwrap()
+        .iter()
+        .filter(|(kind, _)| *kind == "key")
+        .map(|(_, line)| {
+            let line: serde_json::Value = serde_json::from_str(line).unwrap();
+            serde_json::from_value(line["read"]["core"].clone()).unwrap()
+        })
+        .collect();
+    let verbatim_model::CoreThread::Busy { since } = since else {
+        panic!("busy: {since:?}");
+    };
+    assert_eq!(cores[..2], [CoreReading::Waiting, CoreReading::Waiting]);
+    for (core, past) in cores[2..].iter().zip([false, false, true, true]) {
+        let CoreReading::Busy {
+            since: read,
+            counter,
+        } = *core
+        else {
+            panic!("busy: {core:?}");
+        };
+        assert_eq!(read, since);
+        let frequency = verbatim_process::clock::frequency().get();
+        assert_eq!(counter > since.get() + frequency, past, "{core:?}");
+    }
 }
 
 /// The letter X, a key neither held nor observed, pressed or released.
@@ -356,7 +459,7 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
                 },
             )),
         ),
-        (Recorded::ports(&sink), foreground),
+        (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
     );
     state.front = window_in_front;
@@ -578,7 +681,7 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
     let map = GestureMap::new([GestureId::parse("kb:verbatim+alt+home").expect("valid id")]);
     let mut state = HookState::new(
         DecisionMachine::new(DecisionConfig::default(), map),
-        (Recorded::ports(&sink), foreground),
+        (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
     );
     state.front = window_in_front;

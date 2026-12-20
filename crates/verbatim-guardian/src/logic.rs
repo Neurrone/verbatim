@@ -6,13 +6,11 @@
 //! every rule.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::time::Duration;
 
+use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
-
-/// Core's step limit: a turn of Core's thread longer than it is a defect
-/// (ADR 0010, "The guardian").
-pub const STEP_LIMIT: Duration = Duration::from_secs(1);
 
 /// How long the breaker remembers an abnormal exit: NVDA's window.
 pub const BREAKER_WINDOW: Duration = Duration::from_secs(120);
@@ -115,14 +113,14 @@ impl Breaker {
 /// Which confirming read the watch is at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
-    /// The second read of the value, past the step limit.
+    /// The second read of the value, past the Core activity limit.
     First,
     /// The third.
     Second,
 }
 
-/// The watch of `reducer_busy`, moved by one periodic read a step limit
-/// apart.
+/// The watch of `reducer_busy`, moved by one periodic read a Core activity
+/// limit apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StampWatch {
     /// Core's thread was waiting at the last read.
@@ -130,12 +128,12 @@ pub enum StampWatch {
     /// The last read saw this turn for the first time.
     Busy {
         /// The turn's stamp.
-        value: u64,
+        value: NonZeroU64,
     },
     /// Later reads saw the same turn.
     Confirming {
         /// The turn's stamp.
-        value: u64,
+        value: NonZeroU64,
         /// The read reached.
         read: Confirm,
     },
@@ -151,12 +149,13 @@ pub enum Verdict {
 }
 
 impl StampWatch {
-    /// Moves the watch by a read of `value`.
+    /// Moves the watch by a read of Core's thread, `thread`.
     #[must_use]
-    pub fn read(self, value: u64) -> (Self, Verdict) {
-        if value == 0 {
-            return (Self::Idle, Verdict::Fine);
-        }
+    pub fn read(self, thread: CoreThread) -> (Self, Verdict) {
+        let value = match thread {
+            CoreThread::Waiting => return (Self::Idle, Verdict::Fine),
+            CoreThread::Busy { since } => since,
+        };
         let next = match self {
             Self::Busy { value: seen } if seen == value => Self::Confirming {
                 value,
@@ -179,11 +178,11 @@ impl StampWatch {
     }
 }
 
-/// Whether the step-limit judgement is on for this Core: only with
-/// `--judge-steps`.
+/// Whether the guardian judges this Core's turns by the Core activity
+/// limit: from Core's `started`, in normal use (2026-12-20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Judging {
-    /// Off: no reads and no reading timer.
+    /// Off, before Core has started: no reads and no reading timer.
     Off,
     /// On, with its watch and the time of its next read.
     On {
@@ -195,16 +194,12 @@ pub enum Judging {
 }
 
 impl Judging {
-    /// The judgement for a Core started at `now`, on when `on`.
+    /// The judgement for a Core started at `now`.
     #[must_use]
-    pub const fn starting(on: bool, now: Duration) -> Self {
-        if on {
-            Self::On {
-                watch: StampWatch::Idle,
-                next: now.saturating_add(STEP_LIMIT),
-            }
-        } else {
-            Self::Off
+    pub const fn starting(now: Duration) -> Self {
+        Self::On {
+            watch: StampWatch::Idle,
+            next: now.saturating_add(CORE_ACTIVITY_LIMIT),
         }
     }
 
@@ -218,14 +213,14 @@ impl Judging {
     }
 
     /// Reads the stamp through `read` if a read is due at `now`.
-    pub fn read_if_due(&mut self, now: Duration, read: impl FnOnce() -> u64) -> Verdict {
+    pub fn read_if_due(&mut self, now: Duration, read: impl FnOnce() -> CoreThread) -> Verdict {
         match self {
             Self::Off => Verdict::Fine,
             Self::On { next, .. } if now < *next => Verdict::Fine,
             Self::On { watch, next } => {
                 let (moved, verdict) = watch.read(read());
                 *watch = moved;
-                *next = now.saturating_add(STEP_LIMIT);
+                *next = now.saturating_add(CORE_ACTIVITY_LIMIT);
                 verdict
             }
         }

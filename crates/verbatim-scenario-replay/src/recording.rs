@@ -3,6 +3,7 @@
 //! steps its reducers at.
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
@@ -60,6 +61,8 @@ pub struct Process {
     /// The blobs its lines name, by hash, as the loader read them from the
     /// recording's blob store.
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
+    /// The performance counter's frequency, as its header gives it.
+    pub frequency: NonZeroU64,
 }
 
 impl Process {
@@ -78,7 +81,10 @@ impl Process {
     /// The loaded log `log`, indexed.
     #[must_use]
     pub fn of(log: verbatim_recording::load::Log) -> Self {
-        let mut process = index(log.id, log.lines.into_iter().map(|n| (n.n.get(), n.line)));
+        let mut process = index(
+            (log.id, log.header.frequency),
+            log.lines.into_iter().map(|n| (n.n.get(), n.line)),
+        );
         process.blobs = log.blobs;
         process
     }
@@ -207,7 +213,10 @@ impl Recording {
 }
 
 /// Indexes one log's lines.
-fn index(id: LogId, numbered: impl Iterator<Item = (u64, Line)>) -> Process {
+fn index(
+    (id, frequency): (LogId, NonZeroU64),
+    numbered: impl Iterator<Item = (u64, Line)>,
+) -> Process {
     let mut lines = Vec::new();
     let mut numbers = Vec::new();
     for (number, line) in numbered {
@@ -229,6 +238,7 @@ fn index(id: LogId, numbered: impl Iterator<Item = (u64, Line)>) -> Process {
         threads: BTreeMap::new(),
         answers: HashMap::new(),
         blobs: BTreeMap::new(),
+        frequency,
     };
     for (place, line) in lines.iter().enumerate() {
         let answered = if let Kind::Answer(answer) = &line.kind {

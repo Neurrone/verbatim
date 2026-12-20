@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use verbatim_model::{
-    CaretKey, FocusTextKind, GestureId, HookForeground, VerbatimKeys, WindowHandle,
+    CaretKey, CoreResponsiveness, FocusTextKind, GestureId, HookForeground, VerbatimKeys,
+    WindowHandle,
 };
 
 use super::VK_RETURN;
@@ -170,6 +171,10 @@ pub struct KeyInput {
     /// bound gesture swallowed while it is set gets a mask
     /// ([`Act::Gesture`]'s mask).
     pub may_mask: bool,
+    /// Whether Core's thread keeps up, read by the hook for this key from
+    /// Core's busy stamp: while it does not, keys pass around Core
+    /// ([`DecisionMachine`](super::DecisionMachine)'s rules).
+    pub core: CoreResponsiveness,
 }
 
 #[cfg(any(test, feature = "fixtures"))]
@@ -185,6 +190,16 @@ impl KeyInput {
             source: KeySource::User,
             permit: HoldPermit::None,
             may_mask: false,
+            core: CoreResponsiveness::Responsive,
+        }
+    }
+
+    /// The same, while Core's thread has run past the Core activity limit.
+    #[must_use]
+    pub const fn unresponsive(self) -> Self {
+        Self {
+            core: CoreResponsiveness::Unresponsive,
+            ..self
         }
     }
 

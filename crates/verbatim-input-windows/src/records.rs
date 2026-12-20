@@ -13,7 +13,7 @@ use std::num::NonZeroU64;
 
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::json;
-use verbatim_model::{HookForeground, KeySeq};
+use verbatim_model::{CoreReading, HookForeground, KeySeq};
 use verbatim_recording::line::{Json, KeyRecord};
 use verbatim_recording::recorder::{Observed, Recorder};
 
@@ -61,6 +61,9 @@ pub(crate) enum Decided {
         window: Option<isize>,
         /// Num Lock's state, as read.
         num_lock: bool,
+        /// Core's busy stamp and the counter it was compared with, as
+        /// read, from which the replay judges Core's responsiveness again.
+        core: CoreReading,
     },
 }
 
@@ -142,10 +145,11 @@ fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
             view,
             window,
             num_lock,
+            core,
         } => (
             Some(seq.get()),
             json!({"decision": if passed { "pass" } else { "swallow" }, "act": act}),
-            json!({"view": view, "window": window, "num_lock": num_lock}),
+            json!({"view": view, "window": window, "num_lock": num_lock, "core": core}),
         ),
     };
     Ok(KeyRecord {
@@ -204,6 +208,10 @@ mod tests {
                 view: None,
                 window: Some(7),
                 num_lock: true,
+                core: CoreReading::Busy {
+                    since: NonZeroU64::new(40).unwrap(),
+                    counter: 52,
+                },
             },
         );
         ring.dropped = 2;
@@ -223,7 +231,7 @@ mod tests {
                 ),
                 (
                     "key",
-                    r#"{"seq":1,"arrived":9,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"act":"gesture","decision":"swallow"},"read":{"num_lock":true,"view":null,"window":7}}"#.to_owned()
+                    r#"{"seq":1,"arrived":9,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"act":"gesture","decision":"swallow"},"read":{"core":{"busy":{"counter":52,"since":40}},"num_lock":true,"view":null,"window":7}}"#.to_owned()
                 ),
                 ("gap", r#"{"lost":2}"#.to_owned()),
                 (

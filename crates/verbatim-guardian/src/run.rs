@@ -39,8 +39,6 @@ pub struct Options {
     pub core: PathBuf,
     /// The folder dumps of Core are written to.
     pub dumps: PathBuf,
-    /// Whether the step-limit judgement is on: `--judge-steps`.
-    pub judge_steps: bool,
     /// The run's recording.
     pub recording: GuardianRecording,
 }
@@ -515,7 +513,7 @@ impl Guardian<'_> {
             Wake::Started => match phase {
                 Phase::Starting { mut core, .. } => {
                     log::info!(Category::Processes, pid = core.pid, "Core started");
-                    core.judging = Judging::starting(self.options.judge_steps, now);
+                    core.judging = Judging::starting(now);
                     (instance, Next::Go(Phase::Running { core }))
                 }
                 phase @ (Phase::Running { .. }

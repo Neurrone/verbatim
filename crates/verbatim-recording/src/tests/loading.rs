@@ -212,7 +212,8 @@ fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
     let text = log_text_with(&later, &opening(core));
     assert!(matches!(
         load_log(core, &[(NonZeroU32::MIN, text.as_bytes())], &empty()),
-        Err(LoadError::Header { why }) if why.contains("its version is 5")
+        Err(LoadError::Header { why })
+            if why.contains(&format!("its version is {}", VERSION + 1))
     ));
 }
 

@@ -51,9 +51,13 @@ fn main() {
     let _hook = InputHook::start(
         DecisionConfig::default(),
         tables.gesture_map(),
-        KeyPorts::to_core(ring, speech, Arc::new(LastKey::new())),
-        // No view is published, so no key is held.
-        ForegroundView::new().1,
+        (
+            KeyPorts::to_core(ring, speech, Arc::new(LastKey::new())),
+            // No view is published, so no key is held.
+            ForegroundView::new().1,
+            // No Core's thread stamps it, so it always reads waiting.
+            verbatim_process::guardian::page::StampWriter::private().1,
+        ),
     )
     .expect("install hook");
 

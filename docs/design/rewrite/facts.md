@@ -70,7 +70,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | The hook's held-key mode, hold permit and sleep mode | Core's published view | Core's thread after every input | the hook, one lock-free load (the listed exception) | "Core"; key holding, "The hook" |
 | Keys down, modifiers, sticky and pass-through state, and the places it held or deferred and has not seen come back | the hook's decision machine | the hook thread, a place cleared as its sent stroke comes back through the hook | the hook; reported to Core per transition | "Core"; key holding, "Keys behind a held key" |
-| The busy stamp | the Core page | Core's thread | the guardian; the hook's bypass, by the one step limit | the guardian, sections 2.1, 4 and 6; containment, section 3 |
+| The busy stamp | the Core page | Core's thread | the guardian; the hook's bypass, by the one Core activity limit | the guardian, sections 2.1, 4 and 6; containment, section 3 |
 | The GUI's open dialogs, menus and boxes, and the shell list dialog's window and chosen row | `Gui` | the GUI thread | the GUI thread; the chosen row told to Core | the state plan |
 | The update check | `Updater` | its jobs | Core | the state plan |
 | A blocking work's `not_after` | the work, set by Core | Core | the shell's worker before acting | "Core's queue", `cx.blocking` |
@@ -143,7 +143,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | An extension's call order and cancellation by the order rule | extension monitor | its own record: the calls due and the one running | yes; an effect, a `Wants` and a command's start are judged in turn, so are not here |
 | Refuse a send to a hung window | Core's shell | the window's live hang state; the request's window | yes: a live read at the moment it acts |
 | Hold a key, or defer one behind a held key | the hook | the published hold permit and its window, checked against the window in front; its own unsent keys | the permit by the listed exception; its unsent keys yes: it sees each key it swallows and each stroke that comes back |
-| Pass keys while Core is stale | the hook | the busy stamp, against Core's one step limit; its own unsent keys | yes: it defers only behind a key it holds and reads no view of Core's; the guardian alone decides a restart |
+| Pass keys while Core is stale | the hook | the busy stamp, against the one Core activity limit; its own unsent keys | yes: it defers only behind a key it holds and reads no view of Core's; the guardian alone decides a restart |
 | Drop an utterance by `StopAllSpeech`, `DropStaleSpeech` or its `latest_key` | speech reducer | `StopAllSpeech` and `DropStaleSpeech` from Core; each utterance's `latest_key` | yes: Core's shell posts them in order |
 | A synthesizer host's start, end and fallback | speech reducer | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
 | Filter an event, coalesce it, hold it for the window | listener | Core's filters and `handled`, from Core's pipe; the model's table of what merges; the event's own stamps | yes: by the pipe's order |

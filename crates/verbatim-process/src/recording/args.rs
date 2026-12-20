@@ -420,7 +420,7 @@ mod tests {
     #[test]
     fn a_launch_takes_its_recording_and_leaves_the_rest() {
         let (record, rest) = Record::take(os(&[
-            "--judge-steps",
+            "--unknown",
             "--record",
             "video",
             "--record-folder",
@@ -434,8 +434,8 @@ mod tests {
                 folder: PathBuf::from(r"C:\r")
             }
         );
-        assert_eq!(rest, os(&["--judge-steps"]));
-        assert_eq!(Record::take(os(&["--judge-steps"])).unwrap().0, Record::Off);
+        assert_eq!(rest, os(&["--unknown"]));
+        assert_eq!(Record::take(os(&["--unknown"])).unwrap().0, Record::Off);
         let (relative, _) =
             Record::take(os(&["--record", "detailed", "--record-folder", "rel"])).unwrap();
         let Record::On { folder, .. } = relative else {
