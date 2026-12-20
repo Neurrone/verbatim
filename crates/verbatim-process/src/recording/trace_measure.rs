@@ -62,16 +62,48 @@ fn working_set() -> usize {
     counters.working_set
 }
 
+/// The calling thread's processor cycles so far, which stop while the
+/// thread is descheduled.
+fn thread_cycles() -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> isize;
+        fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32;
+    }
+    let mut cycles = 0;
+    // SAFETY: the pseudo handle of the current thread needs no closing.
+    let thread = unsafe { GetCurrentThread() };
+    // SAFETY: `cycles` is writable.
+    let ok = unsafe { QueryThreadCycleTime(thread, &raw mut cycles) };
+    assert_ne!(ok, 0);
+    cycles
+}
+
+/// The calling thread's processor cycles per microsecond, from a spin of
+/// 100 ms.
+fn cycles_per_us() -> u64 {
+    let cycles = thread_cycles();
+    let started = Instant::now();
+    while started.elapsed().as_millis() < 100 {}
+    let us = u64::try_from(started.elapsed().as_micros()).unwrap();
+    (thread_cycles() - cycles) / us
+}
+
 /// The percentile `p` of sorted `times`, in nanoseconds.
 fn percentile(times: &[u64], p: usize) -> u64 {
     times[(times.len() - 1) * p / 100]
 }
 
 /// Prints the percentiles of `times`, unsorted, as microseconds, and where
-/// the slowest came.
-fn report(what: &str, times: &mut [u64]) {
+/// the slowest came with its time on the processor, from `cycles`, the
+/// thread's cycles over each time's window, at `per_us`: far less than
+/// its time when the thread was descheduled.
+fn report(what: &str, times: &mut [u64], cycles: &[u64], per_us: u64) {
     let slowest = (0..times.len()).max_by_key(|&k| times[k]).unwrap();
-    println!("{what}: the slowest is line {slowest}");
+    println!(
+        "{what}: the slowest is line {slowest}, {} us of it on the processor",
+        cycles[slowest] / per_us
+    );
     times.sort_unstable();
     #[expect(clippy::cast_precision_loss, reason = "a figure a person reads")]
     let ms = |ns: u64| ns as f64 / 1000.0;
@@ -142,8 +174,13 @@ fn measure_a_rings_costs() {
     // panic slots.
     let start_end = view.words()[1].load(std::sync::atomic::Ordering::Relaxed);
     let capacity = u64::try_from(RING_BYTES - SLOTS * SLOT_BYTES).unwrap() - start_end;
+    let per_us = cycles_per_us();
+    // Each window's thread cycles, read outside the timed window but
+    // around it, so they overcount it by two reads.
+    let mut cycles = vec![u64::MAX; lines];
     let mut wrapped_at = None;
     for (step, time) in times.iter_mut().enumerate() {
+        let cycles_before = thread_cycles();
         let started = Instant::now();
         if step % 2 == 0 {
             recorder.clock(u64::try_from(step).unwrap());
@@ -151,6 +188,7 @@ fn measure_a_rings_costs() {
             let _stamped = recorder.send(&message);
         }
         *time = u64::try_from(started.elapsed().as_nanos()).unwrap();
+        cycles[step] = thread_cycles() - cycles_before;
         // The ring's `reserved` word, an absolute offset into the ring,
         // passes its capacity at its first wrap.
         if wrapped_at.is_none()
@@ -162,8 +200,19 @@ fn measure_a_rings_costs() {
     let resident = working_set();
     let wrapped_at = wrapped_at.expect("the ring wrapped");
     let (first_lap, lapped) = times.split_at_mut(wrapped_at);
-    report("append, first lap (pages first touched)", first_lap);
-    report("append, after the first wrap", lapped);
+    let (first_cycles, lapped_cycles) = cycles.split_at(wrapped_at);
+    report(
+        "append, first lap (pages first touched)",
+        first_lap,
+        first_cycles,
+        per_us,
+    );
+    report(
+        "append, after the first wrap",
+        lapped,
+        lapped_cycles,
+        per_us,
+    );
     let mut copies = Vec::new();
     for _ in 0..20 {
         let started = Instant::now();
