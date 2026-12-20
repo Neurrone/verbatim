@@ -205,6 +205,11 @@ where
     };
     UiaSink::new(move |callback| {
         hearing.event(|trace| {
+            #[cfg(test)]
+            assert!(
+                !verbatim_faults::hit(verbatim_faults::Fault::UiaCallbackPanics, &kind),
+                "a UI Automation callback panics at its fault point"
+            );
             if let Some(delivered) = heard(callback, trace) {
                 hearing.deliver(delivered);
             }

@@ -17,7 +17,8 @@
 //!   releases from then on.
 //! - A callback whose turn holds a `panic` line drops its event undelivered,
 //!   which takes its trace number, as the live callback took it before its
-//!   body ran.
+//!   body ran; so does a callback delivered inside a call whose own lines
+//!   hold one (`World`'s `entered_callback`).
 //! - A main thread's turn that holds a `panic` line, of a reader whose
 //!   process Core read ending with `ReaderEnd::Panicked`'s code, ends the
 //!   reader there as `Ending::Panicked(PanickedOn::MainThread)`, keeping
@@ -40,13 +41,13 @@ use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
+use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
-use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
 use verbatim_reader_rules_rewrite::shell::{
     self, Ending, Io, Item, Left, PanickedOn, Root, Stopped, Woke,
@@ -192,6 +193,7 @@ where
         (runs, end): (Runs, RecordedEnd),
     ) -> (Self, Written) {
         let traces = Rc::new(EventTraces::new(origin));
+        world.borrow_mut().number_events_by(Rc::clone(&traces));
         let mut reading = Self {
             root,
             generation,
@@ -260,7 +262,10 @@ where
                 .to_owned()
         };
         let replayed = (caught.message(), caught.location.as_deref().map(file));
-        let live = (Some(recorded.message.as_str()), Some(file(&recorded.location)));
+        let live = (
+            Some(recorded.message.as_str()),
+            Some(file(&recorded.location)),
+        );
         if replayed != live {
             self.world.borrow().departure(format_args!(
                 "a contained panic differs: replayed {replayed:?}, recorded {live:?}"
@@ -366,8 +371,11 @@ where
         };
         self.world.borrow_mut().enter(thread, place);
         let item = Item::RegistrationPanicked;
-        let held = serde_json::to_value(&item)
-            .is_ok_and(|content| self.world.borrow().holds_send_in_turn((thread, place), &content));
+        let held = serde_json::to_value(&item).is_ok_and(|content| {
+            self.world
+                .borrow()
+                .holds_send_in_turn((thread, place), &content)
+        });
         if held {
             let bench = &mut self.bench;
             let made = World::running(&self.world, PastPanic::Maybe, || {
@@ -376,12 +384,14 @@ where
             if let Err(caught) = &made {
                 self.held_against_turn((thread, place), caught);
             }
+            self.hand_heard(thread);
             self.bench.registration_unwound();
             return self.hand(thread, item);
         }
         let Ok(made) = self
             .bench
             .register(|run| Ok::<_, std::convert::Infallible>(run()));
+        self.hand_heard(thread);
         let Some((asked, answer)) = made else {
             self.world.borrow().miss(format_args!(
                 "the registration thread took {recorded}, which its root never asked"
@@ -422,6 +432,13 @@ where
             return;
         }
         sink.deliver(callback);
+        self.hand_heard(thread);
+    }
+
+    /// Hands the root what the handlers' sinks heard on `thread`, each
+    /// matched to the thread's recorded `send`: a callback's, or those of
+    /// the callbacks delivered inside the calls of the thread's turn.
+    fn hand_heard(&mut self, thread: ThreadNo) {
         for heard in self.bench.heard() {
             self.hand(thread, Item::Delivered(heard));
         }
@@ -463,8 +480,11 @@ where
                 .miss(format_args!("worker {number}'s job does not read: {error}")),
         }
         let item = Item::Panicked(id);
-        let held = serde_json::to_value(&item)
-            .is_ok_and(|content| self.world.borrow().holds_send_in_turn((thread, place), &content));
+        let held = serde_json::to_value(&item).is_ok_and(|content| {
+            self.world
+                .borrow()
+                .holds_send_in_turn((thread, place), &content)
+        });
         let (world, bench) = (&self.world, &mut self.bench);
         if held {
             let ran = World::running(world, PastPanic::Maybe, || {
@@ -473,11 +493,13 @@ where
             if let Err(caught) = &ran {
                 self.held_against_turn((thread, place), caught);
             }
+            self.hand_heard(thread);
             self.bench.unwound(id);
             return self.hand(thread, item);
         }
         let began = world.borrow_mut().now();
         let Ok(ran) = bench.run_on(id, |run| Ok::<_, std::convert::Infallible>(run()));
+        self.hand_heard(thread);
         let Some((_, outcome, counts)) = ran else {
             // `given_to` found the job, and a job is given only to a worker
             // the bench started.
@@ -790,6 +812,7 @@ fn delivered_to_hooks(
     for heard in made {
         reading.hand(thread, Item::Delivered(heard));
     }
+    reading.hand_heard(thread);
 }
 
 /// Sets the listener's hooks over the recording, from the start of the

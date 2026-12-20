@@ -416,7 +416,7 @@ fn a_panic_on_the_thread_holding_the_lock_writes_nothing_and_waits_for_nothing()
         recorder.panic(
             "inside",
             "sink.rs:1:1",
-            Backtrace::NotCaptured,
+            || Backtrace::NotCaptured,
             Waits::ForTheLock,
         );
     })));
@@ -444,12 +444,17 @@ fn a_panic_on_another_thread_while_the_lock_is_held_waits_unless_it_never_waits(
         let recorder = inner.lock().unwrap().clone().unwrap();
         let never = recorder.clone();
         std::thread::spawn(move || {
-            never.panic("never", "a.rs:1:1", Backtrace::NotCaptured, Waits::Never);
+            never.panic("never", "a.rs:1:1", || Backtrace::NotCaptured, Waits::Never);
         })
         .join()
         .unwrap();
         *started.lock().unwrap() = Some(std::thread::spawn(move || {
-            recorder.panic("waits", "a.rs:2:2", Backtrace::NotCaptured, Waits::ForTheLock);
+            recorder.panic(
+                "waits",
+                "a.rs:2:2",
+                || Backtrace::NotCaptured,
+                Waits::ForTheLock,
+            );
         }));
     })));
     let Recorded {
@@ -474,7 +479,12 @@ fn a_panic_after_a_panic_inside_an_append_is_written_through_the_poisoned_lock()
     } = recorder(core, script, 0);
     let panicked = std::panic::catch_unwind(AssertUnwindSafe(|| recorder.clock(1)));
     assert!(panicked.is_err());
-    recorder.panic("after", "a.rs:2:2", Backtrace::NotCaptured, Waits::ForTheLock);
+    recorder.panic(
+        "after",
+        "a.rs:2:2",
+        || Backtrace::NotCaptured,
+        Waits::ForTheLock,
+    );
     let log = load(core, &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "panic")]);
 }

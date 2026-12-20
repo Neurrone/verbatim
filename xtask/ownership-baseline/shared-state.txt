@@ -113,7 +113,11 @@ crates/verbatim-reader-rules-rewrite/src/rig.rs 2
 # what its recorder stored.
 crates/verbatim-recording/src/memory.rs 3
 crates/verbatim-recording/src/recorder.rs 1
-crates/verbatim-recording/src/recorder/log.rs 3
+# reason: the panic hook is called with nothing of its caller's, so a
+# thread's mark that it holds the recorder's lock, set and cleared by the
+# guard of that lock alone, is how the hook knows not to wait for a lock its
+# own thread holds, which would never end.
+crates/verbatim-recording/src/recorder/log.rs 4
 # reason: a panic's location reaches the replay's catch only through the
 # panic hook, a plain function apart from the catch; the thread's last
 # location is the hand-off the catch takes.

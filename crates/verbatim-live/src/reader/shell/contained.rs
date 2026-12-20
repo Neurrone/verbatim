@@ -24,8 +24,10 @@ use verbatim_protocol::peer::{
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ReaderRole};
+use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::{Appended, Recorder, Sink, Store};
 use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
+use verbatim_scenario_replay::recording::Process;
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
@@ -55,6 +57,11 @@ enum Case {
     /// The main thread panics reading Core's second message, a ping after
     /// a ping, which ends the reader.
     MainThread,
+    /// No fault: Core asks a ping, and closes its end once it has read the
+    /// focus's event.
+    Plain,
+    /// The focus handler's invocation panics: Core asks a ping once it has.
+    Callback,
 }
 
 impl Case {
@@ -63,22 +70,32 @@ impl Case {
             Self::Job => "job",
             Self::Registration => "registration",
             Self::MainThread => "main",
+            Self::Plain => "plain",
+            Self::Callback => "callback",
         }
     }
 
     fn of(name: &str) -> Self {
-        [Self::Job, Self::Registration, Self::MainThread]
-            .into_iter()
-            .find(|case| case.name() == name)
-            .expect("a case")
+        [
+            Self::Job,
+            Self::Registration,
+            Self::MainThread,
+            Self::Plain,
+            Self::Callback,
+        ]
+        .into_iter()
+        .find(|case| case.name() == name)
+        .expect("a case")
     }
 
     /// Core's messages, each sent once the reader answered the one before.
     fn asks(self) -> Vec<ToListener> {
         match self {
             Self::Job => vec![plain_read(2), ping(3)],
+            // Core asks nothing and keeps its end open.
             Self::Registration => Vec::new(),
             Self::MainThread => vec![ping(2), ping(3)],
+            Self::Plain | Self::Callback => vec![ping(2)],
         }
     }
 }
@@ -201,40 +218,72 @@ fn install_recorder(folder: &Path) -> &'static Recorder {
     installed
 }
 
+/// When Core plays its part.
+struct Pacing {
+    /// A fault point whose firing Core waits for before its first ask.
+    after: Option<verbatim_faults::Guard>,
+    /// Whether Core keeps its end open, once answered, until it has read the
+    /// focus's event.
+    until_focus: bool,
+}
+
 /// Core's side, on a thread of the child's: sends each of `asks` once the
 /// reader answered the one before, writing every message it reads to
 /// `read.jsonl` in `folder` as it reads it, then closes its end after the
-/// last answer and reads until the reader's end.
-fn play_core(asks: Vec<ToListener>, (writes, reads): (OwnedHandle, OwnedHandle), folder: &Path) {
+/// last answer, as `pacing` says, or keeps it open when it asks nothing,
+/// and reads until the reader's end.
+fn play_core(
+    asks: Vec<ToListener>,
+    (writes, reads): (OwnedHandle, OwnedHandle),
+    folder: &Path,
+    pacing: Pacing,
+) {
     let mut core = Some(BlockingWriter::new(writes).expect("a writer"));
     let mut reader = BufReader::new(BlockingReader::new(reads).expect("a reader"));
-    let mut read = std::fs::File::create(folder.join("read.jsonl")).expect("the read file");
-    let mut asks = asks.into_iter();
-    let send = |core: &mut Option<BlockingWriter>, ask: Option<ToListener>| match ask {
-        Some(ask) => {
-            let mut frame = Vec::new();
-            put_frame(&mut frame, |body| {
-                serde_json::to_writer(body, &ask).map_err(std::io::Error::other)
-            })
-            .expect("framed");
-            if let Some(core) = core {
-                core.write_all(&frame).expect("written");
-            }
+    let mut file = std::fs::File::create(folder.join("read.jsonl")).expect("the read file");
+    let send = |core: &mut Option<BlockingWriter>, ask: &ToListener| {
+        let mut frame = Vec::new();
+        put_frame(&mut frame, |body| {
+            serde_json::to_writer(body, ask).map_err(std::io::Error::other)
+        })
+        .expect("framed");
+        if let Some(core) = core {
+            core.write_all(&frame).expect("written");
         }
-        None => drop(core.take()),
     };
-    let first = asks.next();
-    let more = first.is_some();
-    send(&mut core, first);
+    if let Some(after) = pacing.after {
+        assert!(
+            after.wait_fired(std::time::Duration::from_secs(30)),
+            "the fault point never fired"
+        );
+        // The process ends without dropping it, as the reader ends.
+        std::mem::forget(after);
+    }
+    let mut asks = asks.into_iter();
+    // With nothing to ask, Core keeps its end open until the reader's own
+    // end, so that the reader ends by what happened to it, not by Core.
+    let Some(first) = asks.next() else {
+        while let Ok(Some(_)) = read_frame(&mut reader) {}
+        return;
+    };
+    send(&mut core, &first);
+    let mut answered = false;
+    let mut read = Vec::new();
     while let Ok(Some(frame)) = read_frame(&mut reader) {
         let body = frame.parts().body.to_vec();
-        read.write_all(&body).expect("written");
-        read.write_all(b"\n").expect("written");
-        read.flush().expect("flushed");
-        let answer = serde_json::from_slice::<serde_json::Value>(&body)
-            .is_ok_and(|message| message.get("Answer").is_some());
-        if more && answer {
-            send(&mut core, asks.next());
+        file.write_all(&body).expect("written");
+        file.write_all(b"\n").expect("written");
+        file.flush().expect("flushed");
+        let message: serde_json::Value = serde_json::from_slice(&body).expect("a message");
+        if message.get("Answer").is_some() {
+            match asks.next() {
+                Some(ask) => send(&mut core, &ask),
+                None => answered = true,
+            }
+        }
+        read.push(message);
+        if answered && (!pacing.until_focus || told_focus(&read)) {
+            drop(core.take());
         }
     }
 }
@@ -245,28 +294,54 @@ fn child(case: Case, folder: &Path) -> ! {
     verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
     let recorder = install_recorder(folder);
     let armed = match case {
-        Case::Job => verbatim_faults::arm(
+        Case::Plain => None,
+        Case::Callback => Some(verbatim_faults::arm(
+            verbatim_faults::Fault::UiaCallbackPanics,
+            |kind: &verbatim_protocol::peer::EventKind| {
+                *kind == verbatim_protocol::peer::EventKind::UiaFocus
+            },
+            1,
+        )),
+        Case::Job => Some(verbatim_faults::arm(
             verbatim_faults::Fault::ReaderJobPanics,
             |_: &u64| true,
             1,
-        ),
-        Case::Registration => verbatim_faults::arm(
+        )),
+        Case::Registration => Some(verbatim_faults::arm(
             verbatim_faults::Fault::RegistrationItemPanics,
             |_: &u64| true,
             1,
-        ),
-        Case::MainThread => verbatim_faults::arm(
+        )),
+        Case::MainThread => Some(verbatim_faults::arm(
             verbatim_faults::Fault::ReaderMessagePanics,
             |place: &u32| *place == 2,
             1,
-        ),
+        )),
     };
-    // The process ends without dropping it, as the reader ends.
-    std::mem::forget(armed);
+    let pacing = match case {
+        Case::Plain => Pacing {
+            after: None,
+            until_focus: true,
+        },
+        Case::Callback => Pacing {
+            after: armed,
+            until_focus: false,
+        },
+        Case::Job | Case::Registration | Case::MainThread => {
+            // The process ends without dropping it, as the reader ends.
+            std::mem::forget(armed);
+            Pacing {
+                after: None,
+                until_focus: false,
+            }
+        }
+    };
     let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let playing = folder.to_owned();
-    std::thread::spawn(move || play_core(case.asks(), (core_writes, core_reads), &playing));
+    std::thread::spawn(move || {
+        play_core(case.asks(), (core_writes, core_reads), &playing, pacing);
+    });
     let shell = Shell::<FromListener>::new(
         Started {
             pipes: (commands, messages),
@@ -276,15 +351,30 @@ fn child(case: Case, folder: &Path) -> ! {
         Runs::Listener,
     )
     .expect("a shell");
-    shell.serve(ListenerRoot::<Element>::new(std::collections::BTreeSet::new()), |_| {
-        Ok(None)
-    })
+    shell.serve(
+        ListenerRoot::<Element>::new(std::collections::BTreeSet::new()),
+        |_| Ok(None),
+    )
+}
+
+/// What a case's run gave: the replay of its log, what its Core read, its
+/// exit code, and its log's shape.
+struct Ran {
+    /// What the replay did.
+    replayed: ReaderReplayed,
+    /// What Core read, in order.
+    read: Vec<serde_json::Value>,
+    /// The child's exit code.
+    code: Option<u32>,
+    /// How many callbacks the log holds delivered inside a call.
+    inside: usize,
+    /// How many `panic` lines the log holds.
+    panics: usize,
 }
 
 /// Runs `case` in a child recording into a new folder, and replays its
-/// log alone, with what its Core read and its exit code: what the replay
-/// did, what Core read, and the exit code.
-fn run(case: Case, test: &str) -> (ReaderReplayed, Vec<serde_json::Value>, Option<u32>) {
+/// log alone, with what its Core read and its exit code.
+fn run(case: Case, test: &str) -> Ran {
     if let Some(name) = std::env::var_os(CHILD) {
         let folder = PathBuf::from(std::env::var_os(FOLDER).expect("the child's folder"));
         child(Case::of(&name.to_string_lossy()), &folder);
@@ -297,7 +387,13 @@ fn run(case: Case, test: &str) -> (ReaderReplayed, Vec<serde_json::Value>, Optio
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("the folder");
     let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
-        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .args([
+            test,
+            "--exact",
+            "--include-ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env(CHILD, case.name())
         .env(FOLDER, &folder)
         .output()
@@ -316,21 +412,57 @@ fn run(case: Case, test: &str) -> (ReaderReplayed, Vec<serde_json::Value>, Optio
         }
     }
     let bytes = std::fs::read(folder.join("log.jsonl")).expect("the log");
-    let log = verbatim_recording::load::load_log(LISTENER, &[(NonZeroU32::MIN, &bytes)], &blobs)
-        .unwrap_or_else(|error| {
-            panic!(
-                "the log loads: {error:?}\n{}",
-                String::from_utf8_lossy(&output.stderr)
-            )
-        });
+    let load = || {
+        verbatim_recording::load::load_log(LISTENER, &[(NonZeroU32::MIN, &bytes)], &blobs)
+            .unwrap_or_else(|error| {
+                panic!(
+                    "the log loads: {error:?}\n{}",
+                    String::from_utf8_lossy(&output.stderr)
+                )
+            })
+    };
+    let indexed = Process::of(load());
+    let places = 0..indexed.lines.len();
+    let inside = places
+        .clone()
+        .filter(|place| indexed.callback_end(*place).is_some())
+        .count();
+    let panics = places
+        .filter(|place| matches!(indexed.lines[*place].kind, Kind::Panic(_)))
+        .count();
     let _ = std::fs::remove_dir_all(&folder);
-    let replayed = replay_reader(log, &read, code).expect("a reader's log");
-    (replayed, read, code)
+    let replayed = replay_reader(load(), &read, code).expect("a reader's log");
+    Ran {
+        replayed,
+        read,
+        code,
+        inside,
+        panics,
+    }
 }
 
-/// The replay missed nothing and departed only at the reader's end.
-fn went_past(replayed: &ReaderReplayed) {
-    let judge = &replayed.judge;
+/// Core's answers among what it read, in order: the listener also writes
+/// its focus's process and event, at a time the desktop decides.
+fn answers(read: &[serde_json::Value]) -> Vec<String> {
+    read.iter()
+        .filter_map(|message| message.get("Answer"))
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Whether Core read the focus's event.
+fn told_focus(read: &[serde_json::Value]) -> bool {
+    read.iter().any(|message| {
+        message
+            .get("Event")
+            .is_some_and(|event| event.get("UiaFocus").is_some())
+    })
+}
+
+/// The replay missed nothing and departed only at the reader's end, and
+/// wrote Core what the live reader wrote.
+fn went_past(ran: &Ran) {
+    let judge = &ran.replayed.judge;
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     let departed: Vec<_> = judge
         .departures
@@ -338,6 +470,35 @@ fn went_past(replayed: &ReaderReplayed) {
         .filter(|departure| !departure.contains(" ended: "))
         .collect();
     assert!(departed.is_empty(), "{departed:?}");
+    assert_eq!(ran.replayed.written, ran.read);
+}
+
+/// UI Automation calls the focus handler with the focus as the listener
+/// registers it, on the registering thread inside
+/// `AddFocusChangedEventHandler`; the replay delivers it inside that call,
+/// so the registration's turn goes on whole, each later registration is
+/// answered, and the focus's event reaches Core as it did live.
+#[test]
+fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
+    let ran = run(
+        Case::Plain,
+        "reader::shell::contained::a_callback_delivered_inside_its_registration_call_replays_inside_it",
+    );
+    assert!(
+        ran.inside >= 1,
+        "the focus was not delivered inside its registration"
+    );
+    went_past(&ran);
+    assert!(
+        ran.replayed.judge.departures.is_empty(),
+        "{:?}",
+        ran.replayed.judge.departures
+    );
+    assert!(told_focus(&ran.read), "{:?}", ran.read);
+    let answered = answers(&ran.read);
+    assert_eq!(answered.len(), 1, "{:?}", ran.read);
+    assert!(answered[0].contains("Pong"), "{:?}", ran.read);
+    assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
 }
 
 /// A worker's job that panicked live is answered `Ended` in the replay
@@ -345,48 +506,74 @@ fn went_past(replayed: &ReaderReplayed) {
 /// only the live worker runs, its fault point, so the replay's job runs
 /// whole, its reads past the panic unlisted.
 #[test]
-#[ignore = "blocked by the replay's open item in docs/roadmap/skeleton.md: UI Automation delivers the focus inside the listener's registration call, which splits the registration thread's turn"]
 fn a_contained_worker_panic_replays_past_it() {
-    let (replayed, read, code) = run(
+    let ran = run(
         Case::Job,
         "reader::shell::contained::a_contained_worker_panic_replays_past_it",
     );
-    went_past(&replayed);
-    assert_eq!(read.len(), 2, "{read:?}");
-    assert!(read[0].to_string().contains("Ended"), "{read:?}");
-    assert!(read[1].to_string().contains("Pong"), "{read:?}");
-    assert_eq!(replayed.written, read);
-    assert_eq!(code, Some(ReaderEnd::PipeClosed.code()));
+    assert_eq!(ran.panics, 1);
+    went_past(&ran);
+    let answered = answers(&ran.read);
+    assert_eq!(answered.len(), 2, "{:?}", ran.read);
+    assert!(answered[0].contains("\"Ended\""), "{:?}", ran.read);
+    assert!(answered[1].contains("Pong"), "{:?}", ran.read);
+    assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
 }
 
 /// The registration thread's panic, at the desktop's registration, ends the
 /// reader in the replay as it did live.
 #[test]
-#[ignore = "fails: the replayed reader does not end after the registration thread's panic; root cause not yet found"]
 fn a_contained_registration_panic_replays_past_it() {
-    let (replayed, read, code) = run(
+    let ran = run(
         Case::Registration,
         "reader::shell::contained::a_contained_registration_panic_replays_past_it",
     );
-    went_past(&replayed);
-    assert_eq!(replayed.written, read);
-    assert!(replayed.ended);
-    assert_eq!(code, Some(ReaderEnd::Panicked.code()));
+    assert_eq!(ran.panics, 1);
+    went_past(&ran);
+    assert!(ran.replayed.ended);
+    assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
 }
 
 /// The main thread's panic reading Core's second message ends the reader in
 /// the replay where it ended live, after the first message's answer.
 #[test]
-#[ignore = "blocked by the replay's open item in docs/roadmap/skeleton.md: UI Automation delivers the focus inside the listener's registration call, which splits the registration thread's turn"]
 fn a_contained_main_thread_panic_ends_the_reader_where_it_ended_live() {
-    let (replayed, read, code) = run(
+    let ran = run(
         Case::MainThread,
         "reader::shell::contained::a_contained_main_thread_panic_ends_the_reader_where_it_ended_live",
     );
-    went_past(&replayed);
-    assert_eq!(read.len(), 1, "{read:?}");
-    assert!(read[0].to_string().contains("Pong"), "{read:?}");
-    assert_eq!(replayed.written, read);
-    assert!(replayed.ended);
-    assert_eq!(code, Some(ReaderEnd::Panicked.code()));
+    assert_eq!(ran.panics, 1);
+    went_past(&ran);
+    let answered = answers(&ran.read);
+    assert_eq!(answered.len(), 1, "{:?}", ran.read);
+    assert!(answered[0].contains("Pong"), "{:?}", ran.read);
+    assert!(ran.replayed.ended);
+    assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
+}
+
+/// The focus handler's panic, inside the listener's registration call,
+/// drops the focus's event in the replay as it did live, taking its trace
+/// number, and the reader goes on: Core's ping is answered.
+#[test]
+fn a_contained_callback_panic_replays_past_it() {
+    let ran = run(
+        Case::Callback,
+        "reader::shell::contained::a_contained_callback_panic_replays_past_it",
+    );
+    assert!(
+        ran.inside >= 1,
+        "the focus was not delivered inside its registration"
+    );
+    assert_eq!(ran.panics, 1);
+    went_past(&ran);
+    assert!(
+        ran.replayed.judge.departures.is_empty(),
+        "{:?}",
+        ran.replayed.judge.departures
+    );
+    assert!(!told_focus(&ran.read), "{:?}", ran.read);
+    let answered = answers(&ran.read);
+    assert_eq!(answered.len(), 1, "{:?}", ran.read);
+    assert!(answered[0].contains("Pong"), "{:?}", ran.read);
+    assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
 }

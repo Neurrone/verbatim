@@ -58,6 +58,14 @@ pub struct Process {
     pub threads: BTreeMap<ThreadNo, Thread>,
     /// Each call's answer's place, by the call's place.
     answers: HashMap<usize, usize>,
+    /// The places of the `delivered` lines of the callbacks delivered
+    /// inside each call, on the call's thread between its call line and its
+    /// answer, by the call's place.
+    inside: HashMap<usize, Vec<usize>>,
+    /// The place each callback delivered inside a call ends before: the
+    /// next callback delivered inside the same call, or the call's answer,
+    /// by its `delivered` line's place.
+    callback_ends: HashMap<usize, usize>,
     /// The blobs its lines name, by hash, as the loader read them from the
     /// recording's blob store.
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
@@ -102,6 +110,64 @@ impl Process {
         self.answers.get(&call).copied()
     }
 
+    /// The places of the `delivered` lines of the callbacks delivered inside
+    /// the call at `call`, in order: Windows ran each on the call's thread
+    /// while the call was running, as UI Automation runs the focus handler
+    /// inside `AddFocusChangedEventHandler`.
+    #[must_use]
+    pub fn delivered_inside(&self, call: usize) -> &[usize] {
+        self.inside.get(&call).map_or(&[], Vec::as_slice)
+    }
+
+    /// The place the callback delivered inside a call at its `delivered`
+    /// line at `delivered` ends before; none for a callback that is not.
+    #[must_use]
+    pub fn callback_end(&self, delivered: usize) -> Option<usize> {
+        self.callback_ends.get(&delivered).copied()
+    }
+
+    /// Whether the line at `place` begins a turn of its thread: a line
+    /// [`begins_turn`] names, but a callback delivered inside a call, which
+    /// runs inside that call's turn.
+    #[must_use]
+    pub fn begins_turn_at(&self, place: usize) -> bool {
+        !self.callback_ends.contains_key(&place)
+            && self
+                .lines
+                .get(place)
+                .is_some_and(|line| begins_turn(&line.kind))
+    }
+
+    /// The places of `lines`, a thread's, after its line at `at` that are
+    /// `at`'s own: up to the first place `ends` says ends them, without
+    /// the lines of a callback delivered inside a call there, which are
+    /// that callback's.
+    #[must_use]
+    pub fn own_lines(
+        &self,
+        lines: &[usize],
+        at: usize,
+        ends: impl Fn(usize) -> bool,
+    ) -> Vec<usize> {
+        let mut own = Vec::new();
+        let mut skipping: Option<usize> = None;
+        for place in lines.iter().skip(at.saturating_add(1)).copied() {
+            if skipping.is_some_and(|end| place < end) {
+                continue;
+            }
+            skipping = None;
+            if let Some(end) = self.callback_end(place) {
+                skipping = Some(end);
+                continue;
+            }
+            if ends(place) {
+                break;
+            }
+            own.push(place);
+        }
+        own
+    }
+
     /// The thread of the line at `place`.
     #[must_use]
     pub fn thread_of(&self, place: usize) -> Option<ThreadNo> {
@@ -121,10 +187,11 @@ impl Process {
     }
 }
 
-/// Whether a line begins a thread's turn: a hand-off it takes, a pipe
-/// message it reads, a callback that runs on it, a key Core's thread takes
-/// from the hook's records, or a reader's write in flight that failed as it
-/// completed, which woke its main thread.
+/// Whether a line of this kind begins a thread's turn: a hand-off it
+/// takes, a pipe message it reads, a callback that runs on it, a key Core's
+/// thread takes from the hook's records, or a reader's write in flight that
+/// failed as it completed, which woke its main thread. A callback delivered
+/// inside a call does not ([`Process::begins_turn_at`]).
 #[must_use]
 pub const fn begins_turn(kind: &Kind) -> bool {
     matches!(
@@ -237,6 +304,8 @@ fn index(
         by_number,
         threads: BTreeMap::new(),
         answers: HashMap::new(),
+        inside: HashMap::new(),
+        callback_ends: HashMap::new(),
         blobs: BTreeMap::new(),
         frequency,
     };
@@ -274,10 +343,61 @@ fn index(
         });
         thread.role = role(reader, thread.name.as_deref(), calls_back);
     }
+    let inside = delivered_inside(&lines, &threads, &answers);
+    let mut callback_ends = HashMap::new();
+    for (call, delivered) in &inside {
+        let Some(answer) = answers.get(call) else {
+            continue;
+        };
+        let mut ends = delivered.iter().skip(1).chain(std::iter::once(answer));
+        for place in delivered {
+            if let Some(end) = ends.next() {
+                callback_ends.insert(*place, *end);
+            }
+        }
+    }
     process.lines = lines;
     process.threads = threads;
     process.answers = answers;
+    process.inside = inside;
+    process.callback_ends = callback_ends;
     process
+}
+
+/// The `delivered` lines of the callbacks delivered inside each call, by
+/// the call's place: those on the call's thread between its call line and
+/// its answer, outside any call made inside it. A call with no answer is
+/// none's, since nothing says where it ended.
+fn delivered_inside(
+    lines: &[Line],
+    threads: &BTreeMap<ThreadNo, Thread>,
+    answers: &HashMap<usize, usize>,
+) -> HashMap<usize, Vec<usize>> {
+    let mut inside: HashMap<usize, Vec<usize>> = HashMap::new();
+    for thread in threads.values() {
+        // The calls running at each line, innermost last, each with its
+        // answer's place.
+        let mut running: Vec<(usize, usize)> = Vec::new();
+        for place in thread.lines.iter().copied() {
+            while running.last().is_some_and(|(_, answer)| place >= *answer) {
+                running.pop();
+            }
+            match lines.get(place).map(|line| &line.kind) {
+                Some(Kind::Typed(_) | Kind::Call(_)) => {
+                    if let Some(answer) = answers.get(&place) {
+                        running.push((place, *answer));
+                    }
+                }
+                Some(Kind::Delivered(_)) => {
+                    if let Some((call, _)) = running.last() {
+                        inside.entry(*call).or_default().push(place);
+                    }
+                }
+                Some(_) | None => {}
+            }
+        }
+    }
+    inside
 }
 
 /// What a thread named `name` is to the replay, in a reader's process or

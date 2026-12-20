@@ -15,7 +15,10 @@ use verbatim_windows_calls::api::{Call as Typed, Copies, ReplayedSink, Source, W
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::judge::Judge;
-use crate::recording::{Process, begins_turn};
+use verbatim_reader_rules_rewrite::event::EventTraces;
+use verbatim_windows_calls::api::Callback;
+
+use crate::recording::Process;
 
 /// Where a thread is in its recorded lines: the turn it is replaying.
 #[derive(Clone, Copy, Debug)]
@@ -40,6 +43,9 @@ pub struct World {
     /// Each typed call, with its objects named by the reference each was
     /// first received as, by place in log order.
     typed: Vec<(usize, Typed)>,
+    /// The log's `copy` lines, by which a hand-off's objects are named by
+    /// the reference each was first received as too.
+    copies: Copies,
     /// The sinks of the hooks the replay set, by each hook's recorded id.
     hooks: BTreeMap<ObjectId, Rc<WinEventSink>>,
     /// The sinks of the UI Automation handlers the replay added, by each
@@ -55,6 +61,13 @@ pub struct World {
     /// as contained, whose live thread stopped there: a call or a clock
     /// read the turn has no line for is then not listed.
     past_panic: PastPanic,
+    /// The `delivered` lines of the callbacks delivered inside the call
+    /// answered last, until they are delivered at its return.
+    inside: Vec<usize>,
+    /// The traces the process's events begin, which a callback delivered
+    /// inside a call that the recording holds panicking takes its number
+    /// from; none for a process that hears none.
+    traces: Option<Rc<EventTraces>>,
 }
 
 /// Whether the code the replay runs now is past a panic the live thread
@@ -88,11 +101,14 @@ impl World {
             turn: None,
             used: BTreeSet::new(),
             typed,
+            copies,
             hooks: BTreeMap::new(),
             handlers: BTreeMap::new(),
             judge,
             on_from_last: None,
             past_panic: PastPanic::No,
+            inside: Vec::new(),
+            traces: None,
         }
     }
 
@@ -224,6 +240,12 @@ impl World {
         self.hooks.get(&hook).cloned()
     }
 
+    /// Numbers the events of the callbacks it delivers inside a call by
+    /// `traces`, the reader's.
+    pub fn number_events_by(&mut self, traces: Rc<EventTraces>) {
+        self.traces = Some(traces);
+    }
+
     /// Makes `thread`'s turns run on from where its last one stopped.
     pub fn on_from_last(&mut self, thread: ThreadNo) {
         self.on_from_last = Some(thread);
@@ -274,13 +296,14 @@ impl World {
             .enumerate()
             .skip(after)
             .find(|(_, place)| {
-                self.process.lines.get(**place).is_some_and(|line| {
-                    if core {
-                        matches!(line.kind, Kind::Take(_))
-                    } else {
-                        begins_turn(&line.kind)
-                    }
-                })
+                if core {
+                    self.process
+                        .lines
+                        .get(**place)
+                        .is_some_and(|line| matches!(line.kind, Kind::Take(_)))
+                } else {
+                    self.process.begins_turn_at(**place)
+                }
             })
             .map_or(lines.len(), |(at, _)| at)
     }
@@ -325,11 +348,9 @@ impl World {
         let sends: Vec<(usize, serde_json::Value)> = lines
             .iter()
             .filter(|place| !self.used.contains(place))
-            .filter_map(|place| {
-                let text = crate::recording::hand_of(&self.process.lines.get(*place)?.kind)?;
-                Some((*place, serde_json::from_str(text).ok()?))
-            })
+            .filter_map(|place| Some((*place, self.sent(*place)?)))
             .collect();
+        let content = &self.by_origin(content.clone());
         if let Some((place, _)) = sends.iter().find(|(_, sent)| sent == content) {
             self.used.insert(*place);
             return Some(*place);
@@ -355,16 +376,54 @@ impl World {
         (thread, place): (ThreadNo, usize),
         content: &serde_json::Value,
     ) -> bool {
+        let content = self.by_origin(content.clone());
         self.turn_of(thread, place).into_iter().any(|place| {
-            !self.used.contains(&place)
-                && self
-                    .process
-                    .lines
-                    .get(place)
-                    .and_then(|line| crate::recording::hand_of(&line.kind))
-                    .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
-                    .is_some_and(|sent| sent == *content)
+            !self.used.contains(&place) && self.sent(place).is_some_and(|sent| sent == content)
         })
+    }
+
+    /// The content of the hand-off the `send` line at `place` gave, its
+    /// objects named by origin ([`Self::by_origin`]); none for another line.
+    fn sent(&self, place: usize) -> Option<serde_json::Value> {
+        let text = crate::recording::hand_of(&self.process.lines.get(place)?.kind)?;
+        Some(self.by_origin(serde_json::from_str(text).ok()?))
+    }
+
+    /// A hand-off's content `content` with each object named by the
+    /// reference it was first received as, as typed calls are compared: a
+    /// live thread that cloned a reference handed on the clone's id, which
+    /// the replay's references, ids that clone as themselves, never mint.
+    /// Any text equal to a cloned reference's id is read as that id.
+    fn by_origin(&self, mut content: serde_json::Value) -> serde_json::Value {
+        fn walk(value: &mut serde_json::Value, copies: &Copies) {
+            match value {
+                serde_json::Value::String(text) => {
+                    if let Ok(id) =
+                        serde_json::from_value::<ObjectId>(serde_json::Value::String(text.clone()))
+                    {
+                        let origin = copies.origin(id);
+                        if origin != id {
+                            *text = origin.to_string();
+                        }
+                    }
+                }
+                serde_json::Value::Array(values) => {
+                    for value in values {
+                        walk(value, copies);
+                    }
+                }
+                serde_json::Value::Object(values) => {
+                    for value in values.values_mut() {
+                        walk(value, copies);
+                    }
+                }
+                serde_json::Value::Null
+                | serde_json::Value::Bool(_)
+                | serde_json::Value::Number(_) => {}
+            }
+        }
+        walk(&mut content, &self.copies);
+        content
     }
 
     /// How many writes to Core `thread`'s turn that its line at `place`
@@ -394,7 +453,8 @@ impl World {
     }
 
     /// The places of the lines of `thread`'s turn that its line at `place`
-    /// begins, to the next line that begins one.
+    /// begins, to the next line that begins one, without the lines of the
+    /// callbacks delivered inside its calls, which are theirs.
     fn turn_of(&self, thread: ThreadNo, place: usize) -> Vec<usize> {
         let Some(lines) = self
             .process
@@ -407,16 +467,10 @@ impl World {
         let Some(at) = lines.iter().position(|each| *each == place) else {
             return Vec::new();
         };
-        let begins = |place: &usize| {
-            self.process
-                .lines
-                .get(*place)
-                .is_some_and(|line| begins_turn(&line.kind))
-        };
-        let rest = lines.iter().skip(at.saturating_add(1));
-        std::iter::once(place)
-            .chain(rest.take_while(|place| !begins(place)).copied())
-            .collect()
+        let own = self
+            .process
+            .own_lines(lines, at, |place| self.process.begins_turn_at(place));
+        std::iter::once(place).chain(own).collect()
     }
 
     /// The recorded `panic` line of `thread`'s turn that its line at
@@ -597,6 +651,7 @@ impl World {
         };
         self.reach(at);
         self.used.insert(place);
+        self.inside = self.process.delivered_inside(place).to_vec();
         let answer = self.process.answer_of(place);
         if let Some(Kind::Returned(returned)) = answer
             .and_then(|answer| self.process.lines.get(answer))
@@ -619,9 +674,141 @@ impl World {
 #[derive(Clone, Debug)]
 pub struct Turns(pub Rc<RefCell<World>>);
 
+impl Turns {
+    /// Delivers the callbacks delivered inside the call answered last, as
+    /// Windows ran them on its thread before it returned: each in its
+    /// order, its turn's place moved to its `delivered` line and, once it
+    /// ran, past its lines, so that the call's thread goes on at the call's
+    /// answer. A callback whose lines hold a `panic` line is dropped
+    /// undelivered, taking its trace number, as the live one was. What each
+    /// heard waits in its sink's builder for its thread's turn to hand it
+    /// over.
+    fn called_back(&self) {
+        let inside = std::mem::take(&mut self.0.borrow_mut().inside);
+        for delivered in inside {
+            let sink = self.0.borrow_mut().entered_callback(delivered);
+            match sink {
+                Some(Inside::Uia(sink, callback)) => sink.deliver(callback),
+                Some(Inside::Hook(sink, callback)) => sink.deliver(callback),
+                Some(Inside::Dropped) | None => {}
+            }
+            self.0.borrow_mut().left_callback(delivered);
+        }
+    }
+}
+
+/// What a callback delivered inside a call is delivered into.
+enum Inside {
+    /// A UI Automation handler's sink.
+    Uia(
+        Rc<ReplayedSink>,
+        verbatim_windows_calls::api::UiaCallback<ObjectId>,
+    ),
+    /// A hook's sink.
+    Hook(Rc<WinEventSink>, verbatim_windows_calls::api::MsaaCallback),
+    /// None: the live one panicked, and its event was dropped.
+    Dropped,
+}
+
+impl World {
+    /// Moves the current turn to the callback delivered inside a call at
+    /// its `delivered` line at `delivered`, and says what it is delivered
+    /// into; none, listed, for a callback of a sink the replay never kept.
+    fn entered_callback(&mut self, delivered: usize) -> Option<Inside> {
+        let Some(Kind::Delivered(line)) = self.process.lines.get(delivered).map(|line| &line.kind)
+        else {
+            self.miss(format_args!("no callback at place {delivered}"));
+            return None;
+        };
+        let line = line.clone();
+        let lines = self
+            .turn
+            .and_then(|turn| self.process.threads.get(&turn.thread))
+            .map_or_else(Vec::new, |thread| thread.lines.clone());
+        let Some(at) = lines.iter().position(|each| *each == delivered) else {
+            self.miss(format_args!(
+                "a callback at place {delivered} inside a call of another thread's"
+            ));
+            return None;
+        };
+        self.reach(at);
+        let end = self.process.callback_end(delivered).unwrap_or(usize::MAX);
+        let panicked = self
+            .process
+            .own_lines(&lines, at, |place| place >= end)
+            .into_iter()
+            .any(|place| {
+                matches!(
+                    self.process.lines.get(place).map(|line| &line.kind),
+                    Some(Kind::Panic(_))
+                )
+            });
+        if panicked {
+            match &self.traces {
+                Some(traces) => {
+                    let _ = traces.next();
+                }
+                None => self.miss("a callback inside a call of a process that hears no events"),
+            }
+            return Some(Inside::Dropped);
+        }
+        let sink = match line.callback {
+            Callback::Uia(callback) => self
+                .handlers
+                .get(&line.to)
+                .map(|sink| Inside::Uia(Rc::clone(sink), callback)),
+            Callback::Msaa(callback) => self
+                .hooks
+                .get(&line.to)
+                .map(|sink| Inside::Hook(Rc::clone(sink), callback)),
+        };
+        if sink.is_none() {
+            self.miss(format_args!(
+                "a callback inside a call, of {}, which the replay never registered",
+                line.to
+            ));
+        }
+        sink
+    }
+
+    /// Moves the current turn past the lines of the callback delivered
+    /// inside a call at its `delivered` line at `delivered`, to the line
+    /// before the next callback inside the call, or before the call's
+    /// answer.
+    fn left_callback(&mut self, delivered: usize) {
+        let Some(end) = self.process.callback_end(delivered) else {
+            return;
+        };
+        let last = self
+            .turn
+            .and_then(|turn| self.process.threads.get(&turn.thread))
+            .and_then(|thread| thread.lines.iter().rposition(|place| *place < end));
+        if let Some(last) = last {
+            self.reach(last);
+        }
+    }
+}
+
 impl Source for Turns {
+    /// Answers `call`, and delivers the callbacks delivered inside it at
+    /// once, or, for a registration that takes a sink and made it, once the
+    /// sink is kept (`handled`, `hooked`), since Windows held the sink
+    /// before it ran them.
     fn answer(&mut self, call: &Typed) -> Option<Json> {
-        self.0.borrow_mut().typed(call)
+        let answer = self.0.borrow_mut().typed(call);
+        let takes_sink = match (call, &answer) {
+            (Typed::Registration(registration), Some(answer)) => {
+                registration.takes_sink()
+                    && registration
+                        .answered(answer)
+                        .is_ok_and(|made| !made.is_empty())
+            }
+            _ => false,
+        };
+        if !takes_sink {
+            self.called_back();
+        }
+        answer
     }
 
     fn unparsed(&mut self, call: &Typed, error: &serde_json::Error) {
@@ -636,10 +823,12 @@ impl Source for Turns {
 
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {
         self.0.borrow_mut().hooks.insert(hook, Rc::new(sink));
+        self.called_back();
     }
 
     fn handled(&mut self, handler: ObjectId, sink: ReplayedSink) {
         self.0.borrow_mut().handlers.insert(handler, Rc::new(sink));
+        self.called_back();
     }
     fn refused(&mut self) -> bool {
         self.0.borrow_mut().refused()

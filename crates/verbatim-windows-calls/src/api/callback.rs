@@ -172,6 +172,16 @@ impl Registration {
         }))
     }
 
+    /// Whether it takes a sink, which Windows holds from inside the call
+    /// on, so that a callback may reach it before the call returns.
+    #[must_use]
+    pub const fn takes_sink(&self) -> bool {
+        matches!(
+            self,
+            Self::WinEvent { .. } | Self::UiaHandler { .. } | Self::UiaFocus { .. }
+        )
+    }
+
     /// The objects its arguments name.
     #[must_use]
     pub fn objects(&self) -> Vec<ObjectId> {

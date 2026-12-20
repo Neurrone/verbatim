@@ -662,22 +662,25 @@ impl Recorder {
     }
 
     /// Writes a panic from the panic hook, waiting for the lock as `waits`
-    /// says. On a thread that holds the lock itself, the panic came from
-    /// inside its locked section, so nothing is written: waiting would never
-    /// end. A lock poisoned by an earlier panic is taken as it is.
-    pub fn panic(&self, message: &str, location: &str, backtrace: Backtrace, waits: Waits) {
+    /// says, its backtrace captured by `backtrace` once the lock is taken,
+    /// so that the line's place in the log is where the hook reached the
+    /// lock, not where a capture ended. On a thread that holds the lock
+    /// itself, the panic came from inside its locked section, so nothing is
+    /// written: waiting would never end. A lock poisoned by an earlier panic
+    /// is taken as it is.
+    pub fn panic(
+        &self,
+        message: &str,
+        location: &str,
+        backtrace: impl FnOnce() -> Backtrace,
+        waits: Waits,
+    ) {
         let Self::On(log) = self else {
             return;
         };
         if log::holding() {
             return;
         }
-        let kind = Kind::Panic(Panic {
-            message: message.to_owned(),
-            location: location.to_owned(),
-            backtrace,
-        });
-        let content = kind.content();
         let held = match waits {
             Waits::ForTheLock => Some(log.lock()),
             Waits::Never => log.try_lock(),
@@ -688,6 +691,12 @@ impl Recorder {
         let State::Recording(writing) = &mut *state else {
             return;
         };
+        let kind = Kind::Panic(Panic {
+            message: message.to_owned(),
+            location: location.to_owned(),
+            backtrace: backtrace(),
+        });
+        let content = kind.content();
         let outcome = content
             .map_err(unwritable)
             .and_then(|content| log.append(writing, &Naming::Unnamed, kind.key(), &content));
@@ -812,8 +821,8 @@ pub enum Waits {
 /// Writes the installed recorder's `panic` line, from the process's panic
 /// hook (`verbatim_process::panics`) alone, the one other reader of the
 /// installed recorder besides [`quit`], waiting for the lock as `waits`
-/// says. `backtrace` is called only while the process records, so a
-/// process that does not record captures none. The line is written but on
+/// says. `backtrace` is called only once the lock is taken while the
+/// process records, so a process that does not record captures none. The line is written but on
 /// a thread inside the recorder's locked section, or one that does not
 /// wait while another holds it.
 pub fn panicked(
@@ -824,7 +833,7 @@ pub fn panicked(
 ) {
     let recorder = get();
     if let Recorder::On(_) = recorder {
-        recorder.panic(message, location, backtrace(), waits);
+        recorder.panic(message, location, backtrace, waits);
     }
 }
 

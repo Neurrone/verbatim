@@ -9,6 +9,8 @@
 //! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks.
 //! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
 //! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs). Any other panic stops the replay there. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
+//! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end. Limit: it takes its trace number as its thread's turn runs, so a callback on another thread whose `delivered` line falls between that turn's start and its own takes its number in the other order, a departure of two ids.
+//! - A hand-off is compared with its objects named by the reference each was first received as, as a call is (`World::by_origin`): a live thread hands on a cloned reference's own id, which the replay's ids, cloning as themselves, never mint. Limit: a text equal to a cloned reference's id is read as that id.
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - Each recording is replayed twice, and the two must say and depart alike.
 //! - Hand-offs and messages are compared whole, trace ids among them: the replay numbers each callback's event as the live reader did, one count per reader in the order of its recorded `delivered` lines, a dropped event's number included, so an event skipped or handled twice shows as every later id differing. Limit: a live callback takes its number just after its `delivered` line is written, outside the recorder's lock, so two callbacks on two threads entering together could take theirs in the other order, a departure of two ids.
@@ -51,15 +53,15 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
+use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy};
-use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::load::Folder;
 
 use crate::core::{Core, Spoken};
 use crate::judge::Judge;
 use crate::reader::{Reader, RecordedEnd, Written};
-use crate::recording::{Process, Recording, Role, Unloaded, begins_turn};
+use crate::recording::{Process, Recording, Role, Unloaded};
 use crate::world::World;
 
 /// A turn of a thread the replay runs, at its first line's recorded time:
@@ -422,7 +424,7 @@ pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
                 // A step of Core's own timer, which its loop took between or
                 // before the inputs it was woken with.
                 let due = thread.role == Role::Core && matches!(line.kind, Kind::Due(_));
-                if start || due || begins_turn(&line.kind) {
+                if start || due || process.begins_turn_at(*place) {
                     turns.push(Turn {
                         time: line.t,
                         process: at,

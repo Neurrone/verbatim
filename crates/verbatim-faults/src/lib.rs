@@ -134,6 +134,11 @@ pub enum Fault {
     /// (`verbatim-live`'s shell). Subject: the message's place on its pipe,
     /// a `u32`.
     ReaderMessagePanics,
+    /// A UI Automation handler's invocation panics after taking its event's
+    /// trace, before it builds what it heard, as a defect in a handler does
+    /// (`verbatim-live`'s `events::sink`). Subject: the event's kind, an
+    /// `EventKind`.
+    UiaCallbackPanics,
 }
 
 /// Whether a subject is the one a test names: false for a subject of
