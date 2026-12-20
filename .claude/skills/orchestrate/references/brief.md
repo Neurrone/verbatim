@@ -31,7 +31,7 @@ A build step reaches at most about four crates or 40 files; a wider change is sp
 
 1. The rulings, ADRs and parity entries that apply, by name. Where the work replaces old code, the old entry points to follow (gesture, command or event), so the subagent lists the old behaviour and its tests across every crate; a review brief asks the reviewer to follow them independently.
 2. For NVDA behaviour, the functions under `nvda/` it is ported from, in both layers: those that decide the output, and the NVDAObject class methods that compute each value it reads ([the tracing page](../../../../docs/porting/research.md)). A review brief names the same two.
-3. The reviewed design, where the step calls for one.
+3. The reviewed design, where the step calls for one. A step that starts a thread or holds a resource quotes the design's Threads and Lifetimes rows for it, and asks for a test of how each such thread ends when its process exits, and for any departure from those rows to be reported as a gap, because a dump thread built against its row was killed mid-write at Core's quit and the departure went unreported (2026-12-21).
 4. The kinds of test it gets.
 
 ## Standing rulings
