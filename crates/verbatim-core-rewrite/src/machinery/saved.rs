@@ -15,8 +15,14 @@
 //!   they share, keyed by the `Arc`'s pointer ([`held`]): two references to
 //!   one record share one after a restore, and two records of one id stay
 //!   two. `HeldObjects` is saved as its run alone and rebuilt from the
-//!   records the restore made ([`held_objects`]).
-//! - A press's command is saved by its name ([`command`]).
+//!   records the restore made ([`held_objects`]). A reference is restored
+//!   only from the protocol's `RestoredObjects`, the table read back.
+//! - A press ([`Pressed`](super::commands::Pressed)), with its command by
+//!   name, and a kept fact's stamp, [`AsOf`](super::as_of::AsOf) and
+//!   [`Generation`](super::as_of::Generation), have no serde of their own:
+//!   each is a [`Held`], which nothing outside the crate can name, saved
+//!   only in a save's scope and made only in a restore's ([`saving`],
+//!   [`restoring`]).
 //!
 //! The table and what a restore supplies are in a scope of this thread's,
 //! set by [`Core::save`] and [`Reducer::restore`](super::reducer::Reducer::restore) for their call alone;
@@ -35,7 +41,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 use verbatim_protocol::peer::{
     ActionNodeRef, CoreRef, HeldObjects, KeptRef, MsaaNodeRef, NodeRef, Object, PeerGeneration,
-    RequestNumber, TextNodeRef,
+    RequestNumber, RestoredObject, RestoredObjects, TextNodeRef,
 };
 
 use super::harness::{Answered, Idleness, Reply};
@@ -126,7 +132,7 @@ enum Scope {
     /// Restoring: the records the save shared, and what the restore
     /// supplies.
     Restoring {
-        objects: Vec<Arc<Object>>,
+        objects: RestoredObjects,
         notices: Sender<Notice>,
         supplied: Restoring,
     },
@@ -186,7 +192,7 @@ struct Form<'a> {
 /// The same, read back.
 #[derive(Deserialize)]
 struct Read<'a> {
-    objects: Vec<Object>,
+    objects: RestoredObjects,
     #[serde(borrow)]
     core: &'a RawValue,
 }
@@ -264,9 +270,8 @@ fn restored_form<T>(
     ) -> Result<T, serde_json::Error>,
 ) -> Result<T, Unrestorable> {
     let form: Read<'_> = serde_json::from_str(&saved.0).map_err(Unrestorable)?;
-    let objects = form.objects.into_iter().map(Arc::new).collect();
     let restoring = Scope::Restoring {
-        objects,
+        objects: form.objects,
         notices,
         supplied,
     };
@@ -275,6 +280,22 @@ fn restored_form<T>(
     })
     .map_err(Unrestorable)?;
     Ok(restored)
+}
+
+/// Refuses outside a save's scope: what only Core's save writes.
+pub(crate) fn saving<E: serde::ser::Error>() -> Result<(), E> {
+    in_scope(|scope| match scope {
+        Some(Scope::Saving { .. }) => Ok(()),
+        Some(Scope::Restoring { .. }) | None => Err(E::custom("saved only by Core::save")),
+    })
+}
+
+/// Refuses outside a restore's scope: what only Core's restore makes.
+pub(crate) fn restoring<E: serde::de::Error>() -> Result<(), E> {
+    in_scope(|scope| match scope {
+        Some(Scope::Restoring { .. }) => Ok(()),
+        Some(Scope::Saving { .. }) | None => Err(E::custom("restored only by Core's reducer")),
+    })
 }
 
 /// `NotSend`'s entry in Core's root, which is saved as unit and restored
@@ -376,31 +397,6 @@ pub(crate) fn answer<E: serde::de::Error>(number: RequestNumber) -> Result<Reply
     })
 }
 
-/// A press's command, saved by its name.
-pub(crate) mod command {
-    use super::{Deserialize, Deserializer, Serialize, Serializer};
-    use crate::features::CommandName;
-    use crate::machinery::commands::{Command, named};
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's `with` passes the field by reference"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
-        command: &&'static Command,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        command.name().serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<&'static Command, D::Error> {
-        let name = CommandName::deserialize(deserializer)?;
-        named(name).ok_or_else(|| serde::de::Error::custom(format!("no command {name:?}")))
-    }
-}
-
 /// What a `HeldObjects` holds, saved as its run alone and restored from the
 /// records the restore made of that run.
 pub(crate) mod held_objects {
@@ -419,7 +415,7 @@ pub(crate) mod held_objects {
     ) -> Result<HeldObjects, D::Error> {
         let run = PeerGeneration::deserialize(deserializer)?;
         super::in_scope(|scope| match scope {
-            Some(Scope::Restoring { objects, .. }) => Ok(HeldObjects::restored(run, &*objects)),
+            Some(Scope::Restoring { objects, .. }) => Ok(HeldObjects::restored(run, objects)),
             Some(Scope::Saving { .. }) | None => Err(serde::de::Error::custom(
                 "held objects are restored only by their reducer",
             )),
@@ -427,7 +423,9 @@ pub(crate) mod held_objects {
     }
 }
 
-/// What a field of shared references is saved as ([`held`]).
+/// What a field is saved as whose type has no serde of its own: a shared
+/// reference, a press or a kept fact's stamp ([`held`]). It is the crate's
+/// alone, so outside code has no way to save or make one.
 pub(crate) trait Held: Sized {
     fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error>;
     fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error>;
@@ -450,13 +448,16 @@ fn index_of<E: serde::ser::Error>(object: &Arc<Object>) -> Result<usize, E> {
     })
 }
 
-/// The record at `at` in the restore's table.
-fn object_at<E: serde::de::Error>(at: usize) -> Result<Arc<Object>, E> {
+/// What `make` makes of the record at `at` in the restore's table.
+fn object_at<T, E: serde::de::Error>(
+    at: usize,
+    make: impl FnOnce(&RestoredObject) -> Result<T, E>,
+) -> Result<T, E> {
     in_scope(|scope| match scope {
         Some(Scope::Restoring { objects, .. }) => objects
             .get(at)
-            .cloned()
-            .ok_or_else(|| E::custom(format!("no saved object {at}"))),
+            .ok_or_else(|| E::custom(format!("no saved object {at}")))
+            .and_then(make),
         Some(Scope::Saving { .. }) | None => {
             Err(E::custom("a reference is restored only by its reducer"))
         }
@@ -469,7 +470,9 @@ impl Held for Arc<Object> {
     }
 
     fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        object_at(usize::deserialize(deserializer)?)
+        object_at(usize::deserialize(deserializer)?, |object| {
+            Ok(Arc::clone(object.shared()))
+        })
     }
 }
 
@@ -501,9 +504,10 @@ macro_rules! kept_refs {
 
                 fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                     let read = ReadRef::deserialize(deserializer)?;
-                    let object = object_at(read.object)?;
-                    <$kept as KeptRef>::restored(&read.path, object).ok_or_else(|| {
-                        D::Error::custom(format!("no reference at {:?}", read.path))
+                    object_at(read.object, |object| {
+                        <$kept as KeptRef>::restored(&read.path, object).ok_or_else(|| {
+                            D::Error::custom(format!("no reference at {:?}", read.path))
+                        })
                     })
                 }
             }
@@ -607,6 +611,25 @@ pub(crate) mod pairs {
         let pairs = Vec::<(K, V)>::deserialize(deserializer)?;
         Ok(pairs.into_iter().collect())
     }
+}
+
+/// `value` saved, restored and saved again, for a record's test: the
+/// restored value, after the check that its saved form is the same. Its
+/// tokens send to a reducer's channel no one reads, and what the restore
+/// supplies does nothing.
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn round_trip<T: Serialize + for<'de> Deserialize<'de>>(value: &T) -> T {
+    let saved = saved_form(|serializer| value.serialize(serializer)).expect("saved");
+    let (notices, _unread) = std::sync::mpsc::channel();
+    let supplied = Restoring::new(Arc::new(|_| {}), Arc::new(|_, _| {}));
+    let restored = restored_form(&saved, notices, supplied, |deserializer| {
+        T::deserialize(deserializer)
+    })
+    .expect("restored");
+    let again = saved_form(|serializer| restored.serialize(serializer)).expect("saved again");
+    assert_eq!(again, saved, "saved again, the same");
+    restored
 }
 
 #[cfg(test)]

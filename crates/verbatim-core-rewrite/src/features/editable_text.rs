@@ -74,8 +74,10 @@ pub const COMMANDS: &[Command] = &[
 /// An edit field's job: a caret key's, bound at the press to the focus then.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job {
+    #[serde(with = "crate::machinery::saved::held")]
     on: FocusNode,
     unit: TextUnit,
+    #[serde(with = "crate::machinery::saved::held")]
     press: Pressed,
 }
 

@@ -161,11 +161,25 @@ fn a_restored_waiters_reply_answers_into_the_supplied_sink_by_its_number() {
     );
 }
 
+/// A press, as a job holds it.
+#[derive(Serialize, Deserialize)]
+struct Press(#[serde(with = "super::held")] Pressed);
+
 #[test]
 fn a_press_is_restored_with_its_command_by_name() {
-    let (restored, _notices, _heard, saved) = round_trip(&Pressed::fixture());
-    assert_eq!(restored.command(), CommandName::Probe(0));
+    let (restored, _notices, _heard, saved) = round_trip(&Press(Pressed::fixture()));
+    assert_eq!(restored.0.command(), CommandName::Probe(0));
     assert!(saved.as_str().contains("Probe"), "{saved:?}");
+}
+
+#[test]
+fn a_press_outside_a_save_or_a_restore_is_neither_saved_nor_made() {
+    assert!(serde_json::to_string(&Press(Pressed::fixture())).is_err());
+    let saved = saved_form(|serializer| Press(Pressed::fixture()).serialize(serializer))
+        .expect("saved");
+    let core = saved.as_str().split_once(r#""core":"#).expect("its root").1;
+    let text = core.strip_suffix('}').expect("the form's end");
+    assert!(serde_json::from_str::<Press>(text).is_err(), "{text}");
 }
 
 #[test]

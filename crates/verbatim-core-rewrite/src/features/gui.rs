@@ -34,6 +34,7 @@ pub const COMMANDS: &[Command] = &[Command::new(
 /// The job of a press that opens Verbatim's menu.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job {
+    #[serde(with = "crate::machinery::saved::held")]
     press: Pressed,
 }
 

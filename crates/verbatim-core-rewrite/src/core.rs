@@ -36,6 +36,10 @@ pub struct NotSend(PhantomData<*const ()>);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(remote = "Self")]
 pub struct Core {
+    /// First, so a save or a restore outside its scope is refused before
+    /// any other record is written or read.
+    #[serde(with = "crate::machinery::saved::scope")]
+    _not_send: NotSend,
     pub(crate) peers: Peers,
     /// The features' records.
     pub features: Features,
@@ -71,8 +75,6 @@ pub struct Core {
     /// The harness's records: its keys, its idle waiters and their round.
     pub(crate) harness: Harness,
     last_request: NonZeroU64,
-    #[serde(with = "crate::machinery::saved::scope")]
-    _not_send: NotSend,
 }
 
 impl Core {
@@ -89,6 +91,7 @@ impl Core {
         // The speech root starts with the stack Core starts with.
         let told_stack = stack_of(&settings, &features, &focus);
         Self {
+            _not_send: NotSend::default(),
             peers: Peers::default(),
             features,
             focus,
@@ -108,7 +111,6 @@ impl Core {
             reducer: ReducerFacts::new(own_integrity, told_stack),
             harness: Harness::default(),
             last_request: NonZeroU64::MIN,
-            _not_send: NotSend::default(),
         }
     }
 

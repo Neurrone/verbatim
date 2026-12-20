@@ -28,7 +28,7 @@ use crate::machinery::reducer::{Decision, Refusal, Shared};
 /// The last queued focus: `None` at start and after the listener whose
 /// token it held ended. A foreground never empties it, as NVDA's never does.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct LastQueuedFocus(Option<(QueuedFocus, FocusCommit)>);
+pub(crate) struct LastQueuedFocus(#[serde(with = "crate::machinery::saved::held")] Option<(FocusCommit, QueuedFocus)>);
 
 /// A focus that joined. Private to this file, so that only the join makes
 /// one.
@@ -247,12 +247,12 @@ impl LastQueuedFocus {
     // TODO(port): not below the lock screen while Windows is locked
     // (177 to 183), once Core keeps the lock record.
     fn write(&mut self, queued: QueuedFocus, after: FocusCommit) {
-        self.0 = Some((queued, after));
+        self.0 = Some((after, queued));
     }
 
     /// The focus, without the commit it was written after.
     fn focus(&self) -> Option<&QueuedFocus> {
-        self.0.as_ref().map(|(focus, _)| focus)
+        self.0.as_ref().map(|(_, focus)| focus)
     }
 
     /// The listener of `generation` ended: a token of it goes, so no record
@@ -344,7 +344,7 @@ impl LastQueuedFocus {
     /// Where an MSAA caret event goes, with the commit held as it was
     /// queued, `None` when none is queued.
     pub(crate) fn caret_target(&self) -> Option<(CaretTarget, FocusCommit)> {
-        self.0.as_ref().map(|(focus, after)| match focus {
+        self.0.as_ref().map(|(after, focus)| match focus {
             QueuedFocus::Element { caret, .. }
             | QueuedFocus::Object(QueuedObject { caret, .. }) => (*caret, after.clone()),
         })

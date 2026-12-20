@@ -21,7 +21,11 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use super::cx::Judging;
+use super::saved::{self, Held};
 use crate::core::Core;
 
 /// A record of Core's that owns a fact other code keeps. Its `Seal` is a
@@ -36,8 +40,9 @@ pub trait FactOwner: Sized {
 
 /// The owner's count of its writes of the fact: one private field of the
 /// owner, and the stamp in every [`AsOf`] it makes. It has no `Clone`, so
-/// the owner's count is never copied out but inside a stamp.
-#[derive(serde::Serialize, serde::Deserialize)]
+/// the owner's count is never copied out but inside a stamp, and no serde
+/// of its own: Core's save writes it and its restore makes it, through
+/// [`Held`](super::saved::Held), which nothing outside the crate can name.
 pub struct Generation<O: FactOwner> {
     number: NonZeroU64,
     owner: PhantomData<fn() -> O>,
@@ -95,8 +100,19 @@ impl<O: FactOwner> fmt::Debug for Generation<O> {
 
 /// A value of the fact `O` owns, as of one of its generations. It has no
 /// equality, order or hash, so two kept values are never compared or keyed
-/// without their owner.
-#[derive(serde::Serialize, serde::Deserialize)]
+/// without their owner. It has no serde of its own, as [`Generation`]:
+///
+/// ```compile_fail,E0277
+/// fn sent(kept: &verbatim_core_rewrite::FocusHandle) -> String {
+///     serde_json::to_string(kept).unwrap()
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn made(text: &str) -> verbatim_core_rewrite::FocusHandle {
+///     serde_json::from_str(text).unwrap()
+/// }
+/// ```
 pub struct AsOf<O: FactOwner, T> {
     value: T,
     at: Generation<O>,
@@ -139,6 +155,44 @@ impl<O: FactOwner, T: Clone> Clone for AsOf<O, T> {
 impl<O: FactOwner, T> fmt::Debug for AsOf<O, T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "AsOf<{}, {}>", short::<O>(), short::<T>())
+    }
+}
+
+/// A generation saved as its number, only in Core's save, and restored
+/// only in its restore.
+impl<O: FactOwner> Held for Generation<O> {
+    fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        saved::saving()?;
+        self.number.serialize(serializer)
+    }
+
+    fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let number = NonZeroU64::deserialize(deserializer)?;
+        saved::restoring()?;
+        Ok(Self {
+            number,
+            owner: PhantomData,
+        })
+    }
+}
+
+/// A kept value saved as its value and its stamp, as [`Generation`].
+impl<O: FactOwner, T: Serialize + DeserializeOwned> Held for AsOf<O, T> {
+    fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        saved::saving()?;
+        (&self.value, self.at.number).serialize(serializer)
+    }
+
+    fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (value, number) = <(T, NonZeroU64)>::deserialize(deserializer)?;
+        saved::restoring()?;
+        Ok(Self {
+            value,
+            at: Generation {
+                number,
+                owner: PhantomData,
+            },
+        })
     }
 }
 

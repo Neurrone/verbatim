@@ -12,6 +12,7 @@ mod binding;
 
 use std::time::Duration;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_protocol::peer::{EventKind, Time};
 
 use super::cx::Cx;
@@ -19,6 +20,7 @@ use super::drain::MayFlush;
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle};
 use super::queue::{Entry, Running};
+use super::saved::{self, Held};
 use super::started::StartedPlace;
 use crate::core::{Core, NotSend};
 use crate::features::{self, CommandName};
@@ -52,12 +54,6 @@ pub(crate) fn named(name: CommandName) -> Option<&'static Command> {
 }
 
 impl Command {
-    /// Its name.
-    #[must_use]
-    pub(crate) const fn name(&self) -> CommandName {
-        self.name
-    }
-
     /// The command `name`, which applies as `scope` says, run by `gestures`,
     /// each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, and treated as `flags` say.
     #[must_use]
@@ -295,12 +291,41 @@ pub enum SayAllAtPress {
 
 /// A press bound to a command, as the command's job holds it: the proof that
 /// a job is a command's, which shows the [`MayFlush`] a drain's flush asks
-/// for. Only the machinery makes one, and it is not `Clone`.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+/// for. Only the machinery makes one, and it is not `Clone`. It has no
+/// serde of its own: Core's save writes it and its restore makes it,
+/// through [`Held`], which nothing outside the crate can name.
+#[derive(Debug)]
 pub struct Pressed {
-    #[serde(with = "super::saved::command")]
     command: &'static Command,
     say_all: SayAllAtPress,
+}
+
+/// A press's saved form: its command by name.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedPress {
+    command: CommandName,
+    say_all: SayAllAtPress,
+}
+
+/// A press saved only in Core's save and restored only in its restore,
+/// with the command of its name.
+impl Held for Pressed {
+    fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        saved::saving()?;
+        let saved = SavedPress {
+            command: self.command.name,
+            say_all: self.say_all,
+        };
+        saved.serialize(serializer)
+    }
+
+    fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let SavedPress { command, say_all } = SavedPress::deserialize(deserializer)?;
+        saved::restoring()?;
+        let command = named(command)
+            .ok_or_else(|| serde::de::Error::custom(format!("no command {command:?}")))?;
+        Ok(Self { command, say_all })
+    }
 }
 
 /// The one [`MayFlush`] a command's job shows.
@@ -652,5 +677,25 @@ impl Entry for Job {
             }
             Ok::<(), GaveUp>(())
         })
+    }
+}
+
+#[cfg(test)]
+mod names {
+    use super::{FIXTURE, features};
+
+    /// A press is restored by the first command with its name, so no two
+    /// commands share one.
+    #[test]
+    fn no_two_commands_share_a_name() {
+        let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
+        let names: Vec<_> = commands
+            .chain(std::iter::once(&FIXTURE))
+            .map(|command| command.name)
+            .collect();
+        for (at, name) in names.iter().enumerate() {
+            let again = names[at + 1..].iter().find(|other| *other == name);
+            assert_eq!(again, None, "{name:?} names two commands");
+        }
     }
 }

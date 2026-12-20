@@ -49,8 +49,16 @@ pub enum Baseline {}
 
 /// An object as Core knows it: the record its references share. A reader
 /// keeps the object while one lives. It is data, so Core's checkpoint saves
-/// it once for all the references that share it ([`KeptRef`]).
-#[derive(Debug, Serialize, Deserialize)]
+/// it once for all the references that share it ([`KeptRef`]); it is read
+/// back only as one of [`RestoredObjects`], so no record is made from text
+/// outside a checkpoint's restore:
+///
+/// ```compile_fail,E0277
+/// fn made(text: &str) -> verbatim_protocol::peer::Object {
+///     serde_json::from_str(text).unwrap()
+/// }
+/// ```
+#[derive(Debug, Serialize)]
 pub struct Object {
     id: Id,
     window: Option<NodeWindow>,
@@ -82,6 +90,59 @@ impl Object {
     #[must_use]
     pub const fn program(&self) -> Option<ProcessKey> {
         self.program
+    }
+}
+
+/// An [`Object`]'s saved form, read back.
+#[derive(Deserialize)]
+struct SavedObject {
+    id: Id,
+    window: Option<NodeWindow>,
+    of: PeerGeneration,
+    program: Option<ProcessKey>,
+}
+
+/// The records a checkpoint saved, read back: what a checkpoint's restore
+/// makes its references of ([`KeptRef::restored`]) and its
+/// [`HeldObjects`] of ([`HeldObjects::restored`]). It is the one way a
+/// record is made but by a reader's message ([`IntoCore`]).
+#[derive(Debug)]
+pub struct RestoredObjects(Vec<RestoredObject>);
+
+/// One of [`RestoredObjects`]: a record a checkpoint restored, from which
+/// alone a reference is restored, so no live reference's record is restored
+/// as a reference of another kind.
+#[derive(Debug)]
+pub struct RestoredObject(Arc<Object>);
+
+impl RestoredObjects {
+    /// The record at `at`, in the order they were saved.
+    #[must_use]
+    pub fn get(&self, at: usize) -> Option<&RestoredObject> {
+        self.0.get(at)
+    }
+}
+
+impl RestoredObject {
+    /// The record, for what holds it bare.
+    #[must_use]
+    pub const fn shared(&self) -> &Arc<Object> {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for RestoredObjects {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let saved = Vec::<SavedObject>::deserialize(deserializer)?;
+        let restored = saved.into_iter().map(|saved| {
+            RestoredObject(Arc::new(Object {
+                id: saved.id,
+                window: saved.window,
+                of: saved.of,
+                program: saved.program,
+            }))
+        });
+        Ok(Self(restored.collect()))
     }
 }
 
@@ -208,6 +269,19 @@ fn shown(object: &Object, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
 ///     baseline
 /// }
 /// ```
+///
+/// nor restored as another from its record, since a reference is restored
+/// only from one of [`RestoredObjects`]:
+///
+/// ```compile_fail,E0308
+/// use std::sync::Arc;
+/// use verbatim_protocol::peer::{Anchor, Baseline, CoreRef, KeptRef};
+///
+/// fn anchor(baseline: &CoreRef<Baseline>) -> Option<CoreRef<Anchor>> {
+///     let object = Arc::clone(baseline.shared(&mut Vec::new()));
+///     CoreRef::restored(&[], object)
+/// }
+/// ```
 pub struct CoreRef<T>(Arc<Object>, PhantomData<fn() -> T>);
 
 impl<T> CoreRef<T> {
@@ -235,7 +309,7 @@ pub trait KeptRef: Sized {
 
     /// The reference `path` leads to, holding `object`, a record a
     /// checkpoint restored; `None` when `path` names no variant of it.
-    fn restored(path: &[String], object: Arc<Object>) -> Option<Self>;
+    fn restored(path: &[String], object: &RestoredObject) -> Option<Self>;
 }
 
 impl<T> KeptRef for CoreRef<T> {
@@ -243,8 +317,9 @@ impl<T> KeptRef for CoreRef<T> {
         &self.0
     }
 
-    fn restored(path: &[String], object: Arc<Object>) -> Option<Self> {
-        path.is_empty().then_some(Self(object, PhantomData))
+    fn restored(path: &[String], object: &RestoredObject) -> Option<Self> {
+        path.is_empty()
+            .then(|| Self(Arc::clone(&object.0), PhantomData))
     }
 }
 
@@ -420,11 +495,9 @@ impl HeldObjects {
     /// What Core holds of the run `run` after a checkpoint's restore: each
     /// of `restored`, the records the restore made, that is of that run.
     #[must_use]
-    pub fn restored<'a>(
-        run: PeerGeneration,
-        restored: impl IntoIterator<Item = &'a Arc<Object>>,
-    ) -> Self {
-        let of_run = restored.into_iter().filter(|object| object.of == run);
+    pub fn restored(run: PeerGeneration, restored: &RestoredObjects) -> Self {
+        let records = restored.0.iter().map(RestoredObject::shared);
+        let of_run = records.filter(|object| object.of == run);
         Self {
             of: run,
             brought: of_run.map(Arc::downgrade).collect(),
@@ -603,7 +676,7 @@ macro_rules! reference_enums {
                     }
                 }
 
-                fn restored(path: &[String], object: Arc<Object>) -> Option<Self> {
+                fn restored(path: &[String], object: &RestoredObject) -> Option<Self> {
                     let (variant, rest) = path.split_first()?;
                     $( if variant == stringify!($variant) {
                         return <$held as KeptRef>::restored(rest, object).map(Self::$variant);

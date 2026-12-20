@@ -60,6 +60,7 @@ pub struct Focus {
     now: Now,
     /// Bumped by every commit and reattach, never by a detach, which keeps
     /// its ancestry: the starting state is the first generation.
+    #[serde(with = "crate::machinery::saved::held")]
     generation: Generation<Self>,
     _not_send: NotSend,
 }

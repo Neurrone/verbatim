@@ -29,9 +29,9 @@ pub(crate) use told::chosen_told;
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum On {
     /// The committed focus.
-    Focus(FocusHandle),
+    Focus(#[serde(with = "crate::machinery::saved::held")] FocusHandle),
     /// An ancestor of the committed focus.
-    Ancestor(AncestorNode),
+    Ancestor(#[serde(with = "crate::machinery::saved::held")] AncestorNode),
     /// The object an event of the desktop names.
     Element(EventObject),
 }

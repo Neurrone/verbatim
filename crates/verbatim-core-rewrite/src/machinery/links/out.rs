@@ -73,7 +73,7 @@ pub(crate) type Each = Box<dyn Fn(OutpostTell) -> Option<Job> + Send>;
 pub(crate) enum Watcher {
     /// The committed focus's: each event is the focus's, as the event
     /// control this handle names.
-    Focus(FocusHandle),
+    Focus(#[serde(with = "crate::machinery::saved::held")] FocusHandle),
     /// A test's: each event becomes the job its closure gives.
     #[cfg(test)]
     #[serde(skip)]

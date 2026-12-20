@@ -240,7 +240,7 @@ pub(crate) enum Announced {
 enum Sent {
     /// Its marks' jobs, and the trace it was said on.
     Plain(Marks, TraceId),
-    Focus(AsOf<Focus, Announced>),
+    Focus(#[serde(with = "crate::machinery::saved::held")] AsOf<Focus, Announced>),
 }
 
 /// The utterances sent that have marks or a subject, each until it ends or,

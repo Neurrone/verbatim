@@ -161,6 +161,17 @@
 //! }
 //! ```
 //!
+//! nor made from text: a press has no serde of its own, and Core's restore
+//! is the one maker of a saved one:
+//!
+//! ```compile_fail,E0277
+//! use verbatim_core_rewrite::Pressed;
+//!
+//! fn made(text: &str) -> Pressed {
+//!     serde_json::from_str(text).unwrap()
+//! }
+//! ```
+//!
 //! A command that does not apply to the control answers `None`, and
 //! resolution goes on to the next layer with a press of its own, since a
 //! press names its command:
@@ -714,7 +725,7 @@
 //! - A request leaves the table of requests out to a peer once, by one of its endings, and each ending hands its owner the one answer.
 //! - An utterance whose key is older than the newest key is dropped, and so is its press's key if the hook held it.
 //! - A peer that goes silent is pinged and then ended, and one that ends is run again at once after its first failure and after a doubling wait after that.
-//! - Core's records are one root, `Core`, saved only by `Core::save` with the reducer's `Quiet`, given only at a quiet turn, and restored by `Reducer::restore`; what in them is not plain data, the drop tokens, the shared references with what Core holds of each run, the idle waiters' replies and a press's command, is saved by `machinery/saved.rs`.
+//! - Core's records are one root, `Core`, saved only by `Core::save` with the reducer's `Quiet`, given only at a quiet turn, and restored by `Reducer::restore`; what in them is not plain data, the drop tokens, the shared references with what Core holds of each run, the idle waiters' replies, a press and a kept fact's stamp, is saved by `machinery/saved.rs`. A press, an `AsOf` and its `Generation` have no serde of their own; their one saver and maker is the crate's `Held`, which refuses outside a save's or a restore's scope, and a `CoreRef` is restored only from the protocol's `RestoredObjects`. The makers that remain are the machinery's, `Pressed::fixture` for a test or a replay, and a record that holds them, as `On`, read back from text, which refuses outside a restore's scope.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
