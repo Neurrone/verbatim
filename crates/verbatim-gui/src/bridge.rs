@@ -254,7 +254,7 @@ pub(crate) mod ffi {
         InHandler,
         /// In an event handler a modal dialog's loop runs.
         InModal,
-        /// In a timer's handler, which the popup menu's loop runs.
+        /// In the menu-open handler, which the popup menu's loop runs.
         InPopupMenu,
     }
 

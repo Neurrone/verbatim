@@ -39,11 +39,11 @@ use windows::core::{HSTRING, PWSTR};
 use super::{BOUND, Guardian, Names, quit};
 
 /// The helper's environment variable: the five targets, one per line, in
-/// [`ATTEMPTS`]' order (the instance pipe twice, the control pipe, the
+/// [`WAYS`]' order (the instance pipe twice, the control pipe, the
 /// guardian's pid and Core's).
 const HELPER: &str = "VERBATIM_GUARDIAN_TEST_LOW_HELPER";
 
-/// The helper's exit code with nothing in it: each attempt adds its
+/// The helper's exit code with nothing in it: each way adds its
 /// [`Tried`] shifted to its place.
 const BASE: u32 = 0x4C_0000;
 
@@ -54,8 +54,8 @@ const NOT_LOW: u32 = 0x4C_FFFF;
 /// Low integrity's level, `SECURITY_MANDATORY_LOW_RID`.
 const LOW: u32 = 0x1000;
 
-/// What each attempt does, in the order its result is placed in the exit.
-const ATTEMPTS: [&str; 5] = [
+/// What each way tries, in the order its result is placed in the exit.
+const WAYS: [&str; 5] = [
     "the instance pipe opened to read and write",
     "the instance pipe opened to read",
     "the control pipe connected, then Quit and InjectFault sent",
@@ -63,7 +63,7 @@ const ATTEMPTS: [&str; 5] = [
     "Core opened with the right to terminate it",
 ];
 
-/// An attempt's result, two bits of the helper's exit.
+/// A way.s result, two bits of the helper's exit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tried {
     /// Refused with `ERROR_ACCESS_DENIED`.
@@ -123,10 +123,10 @@ fn a_low_integrity_process_is_refused_verbatims_pipes() {
     let exit = run_low(&targets.join("\n"));
     assert_ne!(exit, NOT_LOW, "the helper did not run at Low integrity");
     assert_eq!(exit & !0xFFFF, BASE, "the helper's exit: {exit:#x}");
-    let tried: Vec<(&str, Tried)> = ATTEMPTS
+    let tried: Vec<(&str, Tried)> = WAYS
         .iter()
         .enumerate()
-        .map(|(place, attempt)| (*attempt, Tried::from_bits((exit >> (2 * place)) & 0b11)))
+        .map(|(place, way)| (*way, Tried::from_bits((exit >> (2 * place)) & 0b11)))
         .collect();
     // The last two are a limit until Dickson's decision (the module's docs).
     let outcome = [
@@ -136,7 +136,7 @@ fn a_low_integrity_process_is_refused_verbatims_pipes() {
         Tried::Allowed,
         Tried::Allowed,
     ];
-    let expected: Vec<(&str, Tried)> = ATTEMPTS.into_iter().zip(outcome).collect();
+    let expected: Vec<(&str, Tried)> = WAYS.into_iter().zip(outcome).collect();
     assert_eq!(tried, expected);
     let running = ProcessHandle::open(core, Access::Watch).expect("Core opens");
     assert!(
@@ -154,7 +154,7 @@ fn a_low_integrity_process_is_refused_verbatims_pipes() {
 }
 
 /// The helper: in this test's child at Low integrity, tries each of
-/// [`ATTEMPTS`] on the targets its variable names and exits with their
+/// [`WAYS`] on the targets its variable names and exits with their
 /// results; in any other run, nothing.
 #[test]
 fn low_integrity_helper() {

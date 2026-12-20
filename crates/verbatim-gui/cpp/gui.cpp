@@ -33,7 +33,6 @@
 #include <wx/listctrl.h>
 #include <wx/taskbar.h>
 #include <wx/textdlg.h>
-#include <wx/timer.h>
 #include <wx/treectrl.h>
 #include <wx/msw/private.h>
 #include <wx/msw/wrapcctl.h>
@@ -1816,10 +1815,10 @@ void throw_in_gui(GuiThrow at) {
             dialog.ShowModal();
         });
         return;
-    case GuiThrow::InPopupMenu: {
-        // Fires inside the menu's loop, which the caller then runs.
-        auto* timer = new wxTimer();
-        timer->Bind(wxEVT_TIMER, [](wxTimerEvent&) {
+    case GuiThrow::InPopupMenu:
+        // Runs inside the menu's loop as it opens, which the caller then
+        // pops.
+        g_shell->frame->Bind(wxEVT_MENU_OPEN, [](wxMenuEvent&) {
             GUITHREADINFO info = {};
             info.cbSize = sizeof(info);
             if (!::GetGUIThreadInfo(::GetCurrentThreadId(), &info) ||
@@ -1828,9 +1827,7 @@ void throw_in_gui(GuiThrow at) {
             }
             throw std::runtime_error("thrown on purpose in the popup menu's loop");
         });
-        timer->StartOnce(200);
         return;
-    }
     }
 }
 

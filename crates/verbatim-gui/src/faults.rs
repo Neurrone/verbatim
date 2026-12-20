@@ -18,8 +18,8 @@ pub enum GuiFault {
     /// A C++ exception thrown in an event handler a modal dialog's loop
     /// runs.
     ThrowsInModal,
-    /// A C++ exception thrown in a timer's handler while the popup menu's
-    /// loop runs, which pops as usual.
+    /// A C++ exception thrown in the menu-open handler, which the popup
+    /// menu's loop runs as the menu pops as usual.
     ThrowsInPopupMenu,
 }
 
