@@ -95,12 +95,19 @@ struct Place {
 pub(crate) struct Added {
     menu_bar: bool,
     replaced: Vec<Cause>,
+    /// Whether a place that left named an event not held, a defect.
+    lost: bool,
 }
 
 impl Added {
     /// Whether it was refused as a focus on a menu bar's own object.
     pub(crate) const fn menu_bar(&self) -> bool {
         self.menu_bar
+    }
+
+    /// Whether a place that left named an event not held, a defect.
+    pub(crate) const fn lost(&self) -> bool {
+        self.lost
     }
 
     /// The events it replaced, each by the trace it was heard on.
@@ -148,8 +155,11 @@ impl Limiter {
         if self.holds(place.heard) {
             return;
         }
-        if let Some(older) = self.held.remove(&place.heard) {
-            added.replaced.push(older.cause);
+        // Every place's event is held until no place holds it; a miss is
+        // a defect, logged by the arrival, as the flush's is by the drain.
+        match self.held.remove(&place.heard) {
+            Some(older) => added.replaced.push(older.cause),
+            None => added.lost = true,
         }
     }
 

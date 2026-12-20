@@ -403,6 +403,9 @@ impl Shared {
         if added.menu_bar() {
             self.log_of(trace, Decision::Refused(Refusal::MenuBar));
         }
+        if added.lost() {
+            self.log_of(trace, Decision::Defect(Defect::LimiterLost));
+        }
         for older in added.into_replaced() {
             self.log_of(older.trace(), Decision::Replaced(Teller::Listener(from)));
         }

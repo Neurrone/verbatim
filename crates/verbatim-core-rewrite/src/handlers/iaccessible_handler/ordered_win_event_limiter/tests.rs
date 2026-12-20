@@ -291,3 +291,18 @@ fn a_foreground_is_replaced_once_both_its_places_are_gone() {
     assert_eq!(traces(&flushed.events), [cause(2), cause(2)]);
     assert!(!flushed.lost);
 }
+
+/// A place that leaves naming an event not held is a defect the add
+/// reports, as the flush reports one, rather than a miss passed over.
+#[test]
+fn a_place_that_leaves_naming_no_event_held_is_reported_lost() {
+    let mut limiter = Limiter::default();
+    limiter.add(heard(EventKind::MsaaFocus, CLIENT, 1));
+    limiter.held.clear();
+    let added = limiter.add(heard(EventKind::MsaaFocus, CLIENT, 2));
+    assert!(added.lost());
+    assert_eq!(added.replaced, []);
+    let added = limiter.add(heard(EventKind::MsaaFocus, CLIENT, 3));
+    assert!(!added.lost());
+    assert_eq!(added.replaced, [cause(2)]);
+}
