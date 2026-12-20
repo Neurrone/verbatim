@@ -133,6 +133,10 @@ pub enum Control<R> {
     /// `OpenMenu`, taken between turns without stepping, as a click on the
     /// tray icon: the menu is asked to open at the pointer.
     OpenMenu(#[serde(skip)] R),
+    /// `DumpRecorder`, taken between turns without stepping: the shell
+    /// starts a dump of every section it holds, whose thread answers
+    /// (`docs/design/trace.md`, "4. Dumps").
+    DumpRecorder(#[serde(skip)] R),
     /// A debug build's `InjectFault` of a fault Core raises, acted in the
     /// turn that takes it, never stepped: its recorded `fault` call, whose
     /// line is written before the act, follows its hand-off line.

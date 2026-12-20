@@ -32,7 +32,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell::harness::{Fault, Keyboard, ReadyEvent};
 use verbatim_core_shell::launch::Launcher;
-use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
+use verbatim_core_shell::shell::{CoreShell, Detached, Dumps, Watched};
 use verbatim_core_shell::windows::Windows;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored};
 use verbatim_core_shell::{Shell, Taken, Waits};
@@ -158,7 +158,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
         std::thread::current().id()
     );
     let control = (pipe.as_str(), ReadyEvent::Unnamed, Keyboard::Unhooked);
-    let watched = (Watched::unwatched().0, Fault::None);
+    let watched = (Watched::unwatched().0, Fault::None, Dumps::untraced());
     CoreShell::start(
         launcher,
         ignored,

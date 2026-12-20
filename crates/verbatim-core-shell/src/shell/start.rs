@@ -78,6 +78,8 @@ pub struct Start {
     pub(super) fault: Fault,
     /// The process's recorder, as `verbatim_live::Live::start` handed it.
     pub(super) recorder: &'static Recorder,
+    /// Where its dumps go.
+    pub(super) dumps: super::Dumps,
 }
 
 impl Start {
@@ -87,7 +89,8 @@ impl Start {
     /// keyboard hook starts with and whether it is installed, what speech
     /// starts with, the event set at readiness, the
     /// handle on the GUI, Core's side of its guardian's link, the control
-    /// pipe it serves, a test's fault and the process's recorder. The
+    /// pipe it serves, a test's fault, where its dumps go and the
+    /// process's recorder. The
     /// reducer's part is written in a `send` line here, on the thread that
     /// builds it.
     #[must_use]
@@ -103,7 +106,7 @@ impl Start {
             ReadyEvent,
             MenuHandle,
         ),
-        (link, pipe, fault): (GuardianLink, String, Fault),
+        (link, pipe, fault, dumps): (GuardianLink, String, Fault, super::Dumps),
     ) -> Self {
         let reducing = Reducing::send(recorder, settings, own, launcher.announcement());
         Self {
@@ -119,6 +122,7 @@ impl Start {
             pipe,
             fault,
             recorder,
+            dumps,
         }
     }
 }

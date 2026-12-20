@@ -11,10 +11,12 @@ use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, Pro
 use verbatim_process::guardian::page::CoreLink;
 use verbatim_process::log::ProcessName;
 use verbatim_process::recording::args::{CoreRecording, GenerationRecording};
-use verbatim_process::recording::trace;
+use verbatim_process::recording::trace::{self, Traced};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
+use verbatim_recording::ids::LogId;
 use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Observed, Recorder};
+use verbatim_win32::section::Section;
 
 use super::dumps::{Dump, snapshot};
 use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
@@ -130,6 +132,13 @@ impl Generation for JobView<'_> {
     }
 }
 
+/// The section of Core `pid`'s trace, given up by its link, as its dump
+/// copies it; none when Core was not traced.
+fn core_trace(ring: Option<Section>, pid: u32, generation: NonZeroU32) -> Option<Traced> {
+    let pid = NonZeroU32::new(pid)?;
+    ring.map(|section| Traced::new(LogId::Core { pid, generation }, section))
+}
+
 impl Guardian<'_> {
     /// Core's process exited: its code judged, and its generation waited
     /// out. A Core that set `exiting` before it exited began a quit, which
@@ -200,13 +209,27 @@ impl Guardian<'_> {
             })
         });
         let CoreRun {
-            job, crash, link, ..
+            job,
+            crash,
+            mut link,
+            pid,
+            generation,
+            ..
         } = core;
+        let ring = link.take_ring();
         drop(link);
-        let dump = match crash {
+        let minidump = match crash {
             Crash::Clear => None,
             Crash::Snapshotted { dump, .. } => dump,
         };
+        // A panic during a quit is kept too, asked or not.
+        let traced = minidump.is_some()
+            || !matches!(
+                exit,
+                CoreExit::Ended(CoreEnd::Stopped | CoreEnd::StartFailed)
+            );
+        let trace = traced.then(|| core_trace(ring, pid, generation)).flatten();
+        let dump = Dump::of(minidump, trace, pid);
         match GenerationWait::after_exit(
             &JobView(&job, self.options.recording.log()),
             now,
@@ -273,17 +296,24 @@ impl Guardian<'_> {
             process,
             pid,
             generation,
-            link,
+            mut link,
             job,
             crash,
             ..
         } = core;
-        let dump = match (crash, why) {
+        let minidump = match (crash, why) {
             (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
             (Crash::Clear, End::Hung(reason)) => snapshot((&process, pid), None, reason),
             (Crash::Clear, End::Replaced) => None,
         };
+        let ring = link.take_ring();
         drop(link);
+        // Never at a replacement.
+        let trace = match why {
+            End::Hung(_) => core_trace(ring, pid, generation),
+            End::Replaced => None,
+        };
+        let dump = Dump::of(minidump, trace, pid);
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
             log::defect!(Category::Processes, %error, "Core could not be ended");
         }
@@ -358,7 +388,8 @@ impl Guardian<'_> {
     }
 
     /// The one rule at a generation's end, then the dump written, after
-    /// the next Core's start so that its writing does not delay the start.
+    /// the next Core's start so that its writing does not delay the start:
+    /// its minidump, then its trace's section.
     fn generation_gone(
         &mut self,
         gone: GenerationGone,

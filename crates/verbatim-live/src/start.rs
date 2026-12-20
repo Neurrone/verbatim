@@ -13,7 +13,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_process::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
 use verbatim_process::recording::args::Recording;
 use verbatim_process::recording::start::{Build, Starting};
-use verbatim_process::recording::trace::InheritedSection;
+use verbatim_process::recording::trace::{InheritedSection, Traced};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{self, Recorder};
 
@@ -92,14 +92,32 @@ impl Live {
         build: Build,
         starting: Starting,
     ) -> &'static Recorder {
+        Self::start_keeping(line, recording, build, starting).0
+    }
+
+    /// Starts the recorder as [`Self::start`] does, and hands out its own
+    /// section too when its ring began there, for a process that dumps
+    /// its own section: Core.
+    #[must_use]
+    pub fn start_keeping(
+        line: &impl Logged,
+        recording: Recording<InheritedSection>,
+        build: Build,
+        starting: Starting,
+    ) -> (&'static Recorder, Option<Traced>) {
         let Some(pid) = NonZeroU32::new(std::process::id()) else {
             log::defect!(
                 Category::Recording,
                 "this process's id reads as 0; it runs unrecorded"
             );
-            return off();
+            return (off(), None);
         };
-        verbatim_process::recording::start::start(recording, line.log_id(pid), build, starting)
+        verbatim_process::recording::start::start_keeping(
+            recording,
+            line.log_id(pid),
+            build,
+            starting,
+        )
     }
 }
 

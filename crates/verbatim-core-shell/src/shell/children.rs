@@ -26,6 +26,7 @@ use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
 use crate::table::Closed;
 use crate::windows::Windows;
+use verbatim_live::core_shell::door::launch::Kept;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's
 /// thread, and the exiting event (ADR 0010, "The guardian"); and the first
@@ -499,14 +500,27 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.take_exit(generation)
     }
 
-    /// The input of the exit of `generation`'s child, logged.
+    /// The input of the exit of `generation`'s child, logged; and, at an
+    /// end that shows a defect or that Core made, a dump of its section,
+    /// Core's and every live child's, the hook's ring drained first.
     fn take_exit(&mut self, generation: PeerGeneration) -> Vec<Input> {
         let read = self.table.exited(generation, |child| {
             let read = live(self.windows.exit_code(child.pid));
             crate::log::exit_read(&child.log_name, &read);
-            (child.pid, read)
+            (child.pid, read, child.ring.clone())
         });
-        exit_input(generation, read)
+        let (read, ring) = read.map(|(pid, read, ring)| ((pid, read), ring)).unzip();
+        let inputs = exit_input(generation, read);
+        if let [Input::Exited(_, end)] = inputs.as_slice()
+            && self.dumps.dumps_at(*end)
+        {
+            self.devices.drain_keys();
+            let live = self
+                .table
+                .each(Some(generation), |child: &Kept| child.ring.clone());
+            self.dumps.child_ended(*end, ring.flatten(), live);
+        }
+        inputs
     }
 }
 

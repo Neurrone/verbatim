@@ -1,5 +1,8 @@
 //! Core's crash dumps: the worker that writes them, their names, and how many
-//! are kept.
+//! are kept. At a Core's end that warrants one, the guardian writes its
+//! minidump, `core-<UTC time>-<pid>-<reason>.dmp`, and a dump of Core's
+//! trace's section beside it under the same name
+//! (`docs/design/trace.md`, "4. Dumps"), the minidump first.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,23 +13,52 @@ use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::guardian::page::CrashRecord;
 use verbatim_process::guardian::snapshot::Snapshot;
+use verbatim_process::recording::dump::{self, DumpName, Kind, ToCopy, Writers};
+use verbatim_process::recording::trace::Traced;
 use verbatim_process::scheduling::ThreadPriority;
 use verbatim_win32::threads::MayBlock;
 
 use super::Guardian;
 
 /// How many dumps of Core are kept.
-const DUMPS_KEPT: usize = 10;
+const DUMPS_KEPT: usize = verbatim_recording::dump::KEPT;
 
-/// A snapshot of Core, kept until its dump is written. Its clone of Core's
-/// address space broke away from Core's job, so neither the generation's
-/// wait nor its end touches it.
+/// A snapshot of Core, kept until its minidump is written. Its clone of
+/// Core's address space broke away from Core's job, so neither the
+/// generation's wait nor its end touches it.
 #[derive(Debug)]
-pub(super) struct Dump {
+pub(super) struct Minidump {
     snapshot: Snapshot,
     record: Option<CrashRecord>,
     reason: &'static str,
+}
+
+/// What the guardian writes at a generation's end, under one name: Core's
+/// minidump, the section of its trace, or both.
+#[derive(Debug)]
+pub(super) struct Dump {
+    minidump: Option<Minidump>,
+    trace: Option<Traced>,
     pid: u32,
+}
+
+impl Dump {
+    /// The dump of the Core `pid`: none when there is neither a minidump
+    /// nor a trace to write.
+    pub(super) fn of(minidump: Option<Minidump>, trace: Option<Traced>, pid: u32) -> Option<Self> {
+        (minidump.is_some() || trace.is_some()).then_some(Self {
+            minidump,
+            trace,
+            pid,
+        })
+    }
+
+    /// Its name's reason: its minidump's, or `ended` for a trace alone.
+    fn reason(&self) -> &'static str {
+        self.minidump
+            .as_ref()
+            .map_or("ended", |minidump| minidump.reason)
+    }
 }
 
 /// The one thread that writes Core's dumps, one at a time and in order,
@@ -108,18 +140,18 @@ impl Guardian<'_> {
     }
 }
 
-/// Snapshots Core, giving the dump to write, or none at a failure, logged.
+/// Snapshots Core, giving the minidump to write, or none at a failure,
+/// logged.
 pub(super) fn snapshot(
     (process, pid): (&ProcessHandle, u32),
     record: Option<CrashRecord>,
     reason: &'static str,
-) -> Option<Dump> {
+) -> Option<Minidump> {
     match Snapshot::capture(process, pid) {
-        Ok(snapshot) => Some(Dump {
+        Ok(snapshot) => Some(Minidump {
             snapshot,
             record,
             reason,
-            pid,
         }),
         Err(code) => {
             log::defect!(
@@ -132,7 +164,8 @@ pub(super) fn snapshot(
     }
 }
 
-/// Writes a dump into `folder`, keeping the newest.
+/// Writes a dump into `folder`, keeping the newest: its minidump, then its
+/// trace's.
 fn write_dump(folder: &Path, dump: Dump) {
     if let Err(error) = std::fs::create_dir_all(folder) {
         log::error!(
@@ -141,28 +174,45 @@ fn write_dump(folder: &Path, dump: Dump) {
         );
         return;
     }
-    prune(folder);
     // Core's pid keeps apart the dumps of Cores that end within one
     // millisecond.
-    let path = folder.join(format!(
-        "core-{}-{}-{}.dmp",
-        utc_now(),
-        dump.pid,
-        dump.reason
-    ));
+    let name = DumpName::now(Kind::Core, dump.pid, dump.reason());
     let Dump {
-        snapshot, record, ..
+        minidump, trace, ..
     } = dump;
-    match snapshot.write_dump(&path, record) {
-        Ok(()) => log::info!(
-            Category::Processes,
-            path = %path.display(), "Core's dump was written"
-        ),
-        Err(error) => {
-            log::defect!(
+    if let Some(Minidump {
+        snapshot, record, ..
+    }) = minidump
+    {
+        prune(folder);
+        let path = folder.join(format!("{}.dmp", name.as_str()));
+        match snapshot.write_dump(&path, record) {
+            Ok(()) => log::info!(
                 Category::Processes,
-                %error, path = %path.display(), "Core's dump could not be written"
-            );
+                path = %path.display(), "Core's dump was written"
+            ),
+            Err(error) => {
+                log::defect!(
+                    Category::Processes,
+                    %error, path = %path.display(), "Core's dump could not be written"
+                );
+            }
+        }
+    }
+    if let Some(traced) = trace {
+        let sections = [ToCopy {
+            traced,
+            ended: true,
+        }];
+        match dump::write(folder, &name, &sections, Writers::Alone) {
+            Ok(path) => log::info!(
+                Category::Processes,
+                path = %path.display(), "Core's trace was dumped"
+            ),
+            Err(error) => log::warning!(
+                Category::Processes,
+                %error, "Core's trace could not be dumped"
+            ),
         }
     }
 }
@@ -203,86 +253,5 @@ fn prune(folder: &Path) {
                 %error, path = %old.display(), "an old dump could not be deleted"
             );
         }
-    }
-}
-
-/// The time now in UTC, as `YYYYMMDDTHHMMSS.mmmZ`, which sorts by time;
-/// a clock before 1970 is logged and reads as 1970, the dump still
-/// written, its pid keeping it apart.
-fn utc_now() -> String {
-    let (seconds, millis) = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-    {
-        Ok(since) => (since.as_secs(), since.subsec_millis()),
-        Err(before) => {
-            log::warning!(
-                Category::Processes,
-                by = ?before.duration(), "the clock is before 1970; the dump's name reads 1970"
-            );
-            (0, 0)
-        }
-    };
-    let days = seconds / 86_400;
-    let rest = seconds % 86_400;
-    let (year, month, day) = civil(days);
-    format!(
-        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}.{millis:03}Z",
-        rest / 3600,
-        rest % 3600 / 60,
-        rest % 60
-    )
-}
-
-/// The calendar date of a day count since 1970-01-01, after Howard
-/// Hinnant's `civil_from_days`.
-///
-/// Every operation saturates; none can reach a bound for a day count of
-/// this era.
-const fn civil(days: u64) -> (u64, u64, u64) {
-    let shifted = days.saturating_add(719_468);
-    let era = shifted.wrapping_div(146_097);
-    let of_era = shifted.saturating_sub(era.saturating_mul(146_097));
-    let year_of_era = of_era
-        .saturating_sub(of_era.wrapping_div(1460))
-        .saturating_add(of_era.wrapping_div(36_524))
-        .saturating_sub(of_era.wrapping_div(146_096))
-        .wrapping_div(365);
-    let day_of_year = of_era.saturating_sub(
-        year_of_era
-            .saturating_mul(365)
-            .saturating_add(year_of_era.wrapping_div(4))
-            .saturating_sub(year_of_era.wrapping_div(100)),
-    );
-    let shifted_month = day_of_year
-        .saturating_mul(5)
-        .saturating_add(2)
-        .wrapping_div(153);
-    let day = day_of_year
-        .saturating_sub(
-            shifted_month
-                .saturating_mul(153)
-                .saturating_add(2)
-                .wrapping_div(5),
-        )
-        .saturating_add(1);
-    let month = if shifted_month < 10 {
-        shifted_month.saturating_add(3)
-    } else {
-        shifted_month.saturating_sub(9)
-    };
-    let year = year_of_era
-        .saturating_add(era.saturating_mul(400))
-        .saturating_add(if month <= 2 { 1 } else { 0 });
-    (year, month, day)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_day_count_is_its_calendar_date() {
-        assert_eq!(civil(0), (1970, 1, 1));
-        assert_eq!(civil(11_016), (2000, 2, 29));
-        assert_eq!(civil(20_796), (2026, 12, 9));
     }
 }

@@ -24,7 +24,7 @@ use verbatim_win32::segment::{self, NewSegment};
 use super::args::Recording;
 use super::segments::{SegmentNames, Segments};
 use super::store::BlobFolder;
-use super::trace::InheritedSection;
+use super::trace::{InheritedSection, Traced};
 
 /// The build a header names, given by the executable, whose build script
 /// knows its commit.
@@ -73,29 +73,47 @@ pub fn start(
     build: Build,
     starting: Starting,
 ) -> &'static Recorder {
+    start_keeping(recording, id, build, starting).0
+}
+
+/// Starts the recorder as [`start`] does, and hands out its own section
+/// too when its ring began there, for the dumps of a process that copies
+/// its own section: Core's shell.
+#[must_use]
+pub fn start_keeping(
+    recording: Recording<InheritedSection>,
+    id: LogId,
+    build: Build,
+    starting: Starting,
+) -> (&'static Recorder, Option<Traced>) {
     match recording {
-        Recording::Recorded { folder } => start_recorded(&folder, id, build, starting),
+        Recording::Recorded { folder } => (start_recorded(&folder, id, build, starting), None),
         Recording::Traced { section } => start_traced(section, id, build, starting),
-        Recording::Off => install_off(),
+        Recording::Off => (install_off(), None),
     }
 }
 
 /// Starts the recorder over the ring in `section`, which this process
-/// inherited. Its view is the ring's for the process's life; the handle is
-/// closed once mapped.
+/// inherited. Its view is the ring's for the process's life; the section
+/// is handed out for the process's dumps.
 fn start_traced(
     section: InheritedSection,
     id: LogId,
     build: Build,
     starting: Starting,
-) -> &'static Recorder {
-    let view = section.take().and_then(|section| section.map());
-    let begun = view
+) -> (&'static Recorder, Option<Traced>) {
+    let begun = section
+        .take()
+        .and_then(|section| Ok((section.map()?, section)))
         .map_err(|error| format!("its trace's section could not be mapped: {error}"))
-        .and_then(|view| ring(view, SLOT_BYTES));
+        .and_then(|(view, section)| Ok((ring(view, SLOT_BYTES)?, section)));
     match begun {
-        Ok((sink, store)) => begin(Box::new(sink), Box::new(store), id, build, starting),
-        Err(why) => unrecorded(&why),
+        Ok(((sink, store), section)) => {
+            let recorder = begin(Box::new(sink), Box::new(store), id, build, starting);
+            let own = recorder.id().is_some().then(|| Traced::new(id, section));
+            (recorder, own)
+        }
+        Err(why) => (unrecorded(&why), None),
     }
 }
 

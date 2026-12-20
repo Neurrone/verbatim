@@ -648,8 +648,9 @@ impl Replaying {
     fn control(&mut self, control: &Control) -> Vec<Input> {
         match *control {
             // A fault is acted by the shell, never stepped: Core's
-            // recording ends at its `fault` call.
-            Control::Read(_) | Control::InjectFault(_) => Vec::new(),
+            // recording ends at its `fault` call. A dump is the shell's
+            // own work, on a thread of its own, and steps nothing.
+            Control::Read(_) | Control::InjectFault(_) | Control::DumpRecorder(()) => Vec::new(),
             // As the shell pops it, at the pointer, without Core's queue; a
             // miss is the world's to list, and the answer only the control
             // plane's reply.

@@ -15,7 +15,7 @@ use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, Keyboard, NO_HOOK, inj
 use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
 use super::{
-    ABANDONED, CoreSink, Forwarded, LatencyReader, NO_RECORDER, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
+    ABANDONED, CoreSink, Forwarded, LatencyReader, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
     STARTUP_HISTORY_LIMIT, SynthName,
 };
 use crate::protocol::{
@@ -582,8 +582,8 @@ impl Plane {
                 return;
             }
             Request::DumpRecorder => {
-                connection.send(&error(NO_RECORDER));
-                return;
+                connection.session = Session::Answering { to };
+                Forwarded::DumpRecorder(responder())
             }
             Request::DumpFocus => {
                 connection.session = Session::Answering { to };

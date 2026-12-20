@@ -46,6 +46,10 @@ pub trait Devices {
     /// for any other completion.
     fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>>;
 
+    /// Writes the key records the keyboard hook has pushed, before a dump,
+    /// so that Core's ring holds every key decided so far.
+    fn drain_keys(&mut self);
+
     /// Gives `answer` once speech has taken everything said before it.
     fn after_speech(&self, answer: IdleAnswer);
 
@@ -280,6 +284,10 @@ impl Devices for Attached {
         )
     }
 
+    fn drain_keys(&mut self) {
+        self.hook.drain();
+    }
+
     fn after_speech(&self, answer: IdleAnswer) {
         self.speech.after_queued(answer);
     }
@@ -354,6 +362,8 @@ impl Devices for Detached {
     fn keys(&mut self, _: &Completion) -> Option<Vec<FromHook>> {
         None
     }
+
+    fn drain_keys(&mut self) {}
 
     /// With no speech, nothing was said before it.
     fn after_speech(&self, answer: IdleAnswer) {

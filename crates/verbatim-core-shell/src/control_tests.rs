@@ -29,7 +29,9 @@ use verbatim_test_log::logged;
 use crate::control::MENU_ENDED;
 use crate::harness::{Fault, ReadyEvent};
 use crate::launch::Launcher;
-use crate::shell::{CoreShell, Detached, Devices, Item, Stop, Unstarted, Watched, test_pipe};
+use crate::shell::{
+    CoreShell, Detached, Devices, Dumps, Item, Stop, Unstarted, Watched, test_pipe,
+};
 use crate::windows::Windows;
 use crate::{Shell, Taken, Waits};
 
@@ -117,7 +119,7 @@ fn start_with<D: Devices>(
         IgnoredProcesses::none(),
         NoWindows,
         control,
-        (Watched::unwatched().0, Fault::None),
+        (Watched::unwatched().0, Fault::None, Dumps::untraced()),
         verbatim_recording::recorder::unrecorded(),
         attach,
     )
@@ -440,6 +442,8 @@ impl Devices for Noting {
     type MenuEnding = ();
 
     fn speak(&self, _: crate::speech::SpeechEffect) {}
+
+    fn drain_keys(&mut self) {}
 
     fn keys(
         &mut self,

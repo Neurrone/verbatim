@@ -214,6 +214,20 @@ impl Copied {
             .flat_map(|word| word.to_le_bytes())
             .collect()
     }
+
+    /// `written`, as the copy loaded it before the words; none in an image
+    /// too short to hold a ring's header.
+    #[must_use]
+    pub fn written(&self) -> Option<u64> {
+        self.image.get(WRITTEN).copied()
+    }
+
+    /// `reserved`, as the copy loaded it after the words; none in an image
+    /// too short to hold a ring's header.
+    #[must_use]
+    pub fn reserved(&self) -> Option<u64> {
+        self.image.get(RESERVED).copied()
+    }
 }
 
 /// Copies a section's words from `source` while its writer may run.

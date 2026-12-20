@@ -5,13 +5,18 @@
 //! line; the child's parse of that line gives it the one
 //! [`InheritedSection`], which it takes once ([`InheritedSection::take`]),
 //! and its recorder writes its ring there ([`super::start::start`]). The guardian hands Core the one dumps folder
-//! with [`DUMPS`].
+//! with [`DUMPS`]. A parent keeps each traced section it made as a
+//! [`Traced`], which a dump ([`super::dump`]) copies.
 
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroU32;
 use std::path::Path;
+use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
+use verbatim_model::ReaderGeneration;
+use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_win32::section::Section;
 
 use crate::arguments::quote;
@@ -148,5 +153,56 @@ impl InheritedSection {
         // `take_inherited` checks that it names an open handle.
         let handle = unsafe { crate::guardian::job::take_inherited(self.0) }?;
         Ok(Section::of(handle))
+    }
+}
+
+/// A traced process's section as a dump copies it: the log its ring
+/// holds, by its holder's own records, and the section, shared with each
+/// dump thread that copies it, so that it outlives the process. One
+/// pointer, so that a child's record stays small.
+#[derive(Clone, Debug)]
+pub struct Traced(Arc<(LogId, Section)>);
+
+impl Traced {
+    /// `section`, holding `log`'s ring.
+    #[must_use]
+    pub fn new(log: LogId, section: Section) -> Self {
+        Self(Arc::new((log, section)))
+    }
+
+    /// The log its ring holds.
+    #[must_use]
+    pub fn log(&self) -> LogId {
+        self.0.0
+    }
+
+    /// The section.
+    #[must_use]
+    pub fn section(&self) -> &Section {
+        &self.0.1
+    }
+}
+
+/// A reader's section made before its launch: its log is named once the
+/// launch gives the reader's process id ([`Self::traced`]).
+#[derive(Debug)]
+pub struct ReaderRing {
+    /// The section.
+    pub section: Section,
+    /// What reader it is.
+    pub role: ReaderRole,
+    /// Its generation, which its line holds.
+    pub generation: ReaderGeneration,
+}
+
+impl ReaderRing {
+    /// The section, holding the log of the reader whose process id is
+    /// `pid`, as the reader's own line names it.
+    #[must_use]
+    pub fn traced(self, pid: NonZeroU32) -> Traced {
+        Traced::new(
+            crate::arguments::rewrite::reader_log(self.role, self.generation, pid),
+            self.section,
+        )
     }
 }

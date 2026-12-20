@@ -7,10 +7,10 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
 
+use crate::recording::trace::{ReaderRing, Traced};
 use verbatim_model::Pid;
 use verbatim_win32::integrity::ProcessLabel;
 use verbatim_win32::process::QueryHandle;
-use verbatim_win32::section::Section;
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -75,9 +75,9 @@ pub struct Kept {
     pub pid: Pid,
     /// Its name in the log.
     pub log_name: ProcessName,
-    /// The section its trace is in, which it inherited; none when it is
-    /// not traced.
-    pub ring: Option<Section>,
+    /// The section its trace is in, which it inherited, shared with any
+    /// dump thread that copies it; none when it is not traced.
+    pub ring: Option<Traced>,
 }
 
 impl Kept {
@@ -98,7 +98,7 @@ impl Kept {
 /// not kill on close, so that the child outlives the handles its launcher
 /// holds: Core's shell ends a child by closing its pipe, or by
 /// [`Kept::terminate`]. The child inherits `ring`, its trace's section,
-/// too, which [`Kept`] keeps.
+/// too, which [`Kept`] keeps, named by the child's process id.
 ///
 /// # Errors
 ///
@@ -107,14 +107,15 @@ impl Kept {
 pub fn launch_kept(
     spec: &ChildSpec<'_>,
     ends: ChildEnds,
-    ring: Option<Section>,
+    ring: Option<ReaderRing>,
 ) -> io::Result<Kept> {
     let inherited = ring
         .as_ref()
-        .map(|ring| HANDLE(ring.handle().as_raw_handle()));
+        .map(|ring| HANDLE(ring.section.handle().as_raw_handle()));
     let (job, process, pid) = launch_in_job(spec, ends, inherited, JobEnd::Kept)?;
     let pid = Pid::known(pid)
         .ok_or_else(|| io::Error::other("Windows gave the launched process no id"))?;
+    let ring = ring.map(|ring| ring.traced(std::num::NonZeroU32::from(pid)));
     Ok(Kept {
         job,
         process,

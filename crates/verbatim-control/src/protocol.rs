@@ -146,10 +146,12 @@ pub enum Request {
         /// [`Location::NotAsked`].
         locations: bool,
     },
-    /// Asks Verbatim to write its trace of inputs to disk. Refused with
-    /// [`Frame::Error`] until the roadmap's "The trace" rebuilds it;
-    /// its reply is then
-    /// [`ReplyPayload::DumpRecorder`].
+    /// Asks Verbatim to write a dump of its trace: the newest lines of
+    /// Core's and every live reader's ring. Answered with
+    /// [`ReplyPayload::DumpRecorder`] once the dump is written, naming its
+    /// folder, or at once naming the recording's folder in a recorded run,
+    /// where nothing is copied; with [`Frame::Error`] saying why when it
+    /// cannot be written.
     DumpRecorder,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is
     /// the end of every connection as the process exits, after every frame
@@ -354,10 +356,11 @@ pub enum ReplyPayload {
     DumpTree(TreeDump),
     /// Answer to [`Request::DumpTree`] that has no tree, and why.
     TreeNotDumped(TreeNotDumped),
-    /// Answer to [`Request::DumpRecorder`]: the path the dump was written
-    /// to, in the `dumps` folder next to the executable.
+    /// Answer to [`Request::DumpRecorder`]: the folder the dump was
+    /// written to, in Verbatim's dumps folder, or the recording's folder in
+    /// a recorded run.
     DumpRecorder {
-        /// Absolute path of the written dump file.
+        /// Absolute path of the dump's folder, or of the recording's.
         path: String,
     },
     /// Answer to [`Request::AwaitIdle`]: Core is idle.

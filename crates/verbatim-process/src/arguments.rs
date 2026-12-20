@@ -315,7 +315,7 @@ pub mod rewrite {
 
     /// The log a reader of `role` and `generation` writes, as the process
     /// `pid`.
-    const fn reader_log(
+    pub(crate) const fn reader_log(
         role: ReaderRole,
         generation: ReaderGeneration,
         pid: std::num::NonZeroU32,

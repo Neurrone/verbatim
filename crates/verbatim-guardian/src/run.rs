@@ -28,7 +28,7 @@ use crate::logic::{
     Session, Then, Verdict,
 };
 
-use dumps::{Dump, DumpWorker};
+use dumps::{DumpWorker, Minidump};
 pub use flag::{Flag, clear_flag, raise_flag};
 use generations::{CoreRun, DeadGeneration};
 
@@ -73,7 +73,7 @@ enum Crash {
     Clear,
     /// It did, and it was taken, or failed; Core must exit by `end_by`.
     Snapshotted {
-        dump: Option<Dump>,
+        dump: Option<Minidump>,
         end_by: Duration,
     },
 }

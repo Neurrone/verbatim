@@ -497,22 +497,20 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
     }
 }
 
-/// What the plane answers a dump of the trace of inputs, until the trace
-/// is rebuilt: an error that says so, so it does not read as a fault.
+/// A dump of the trace is forwarded to Core, whose answer the client reads.
 #[test]
-fn a_request_not_built_is_answered_with_its_error() {
+fn a_dump_of_the_trace_is_forwarded_and_answered() {
     let rig = Rig::new();
     let mut client = rig.client();
     client.send(2, Request::DumpRecorder);
-    let message = "the trace of inputs is not yet rebuilt; it returns with the trace";
-    assert_eq!(
-        client.frame(),
-        Frame::Error {
-            to: 2,
-            message: message.into()
-        }
-    );
-    rig.nothing_forwarded_before(&mut client, 100);
+    let Forwarded::DumpRecorder(reply) = rig.forwarded() else {
+        panic!("DumpRecorder is forwarded");
+    };
+    let payload = ReplyPayload::DumpRecorder {
+        path: "C:\\d".into(),
+    };
+    reply.answer(Answer::Reply(payload.clone()));
+    assert_eq!(client.frame(), Frame::Reply { to: 2, payload });
 }
 
 /// The latency records are read on the plane's own thread, as many as the

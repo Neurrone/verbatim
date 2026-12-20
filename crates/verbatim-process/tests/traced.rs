@@ -24,11 +24,13 @@ use std::time::Duration;
 
 use verbatim_process::guardian::job::start_outside_jobs;
 use verbatim_process::recording::args::Recording;
+use verbatim_process::recording::dump::{DumpName, Kind as DumpKind, ToCopy, Writers, write};
 use verbatim_process::recording::start::{Build, Starting, start};
-use verbatim_process::recording::trace::SectionValue;
+use verbatim_process::recording::trace::{ReaderRing, SectionValue, Traced};
 use verbatim_recording::blob::Hash;
+use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, SlotRecord, ring_file};
 use verbatim_recording::files::Disk;
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Apartment, Backtrace, Kind, PanicCatch};
 use verbatim_recording::load::{Dumped, Log, Numbered, load_dump, load_log};
 use verbatim_recording::memory::Memory;
@@ -266,6 +268,81 @@ fn a_wrapped_trace_loads_its_window_after_the_overwritten_numbers() {
     assert_the_panics_input_held(&written, &slots);
 }
 
+/// The dump of a traced child that ended after a caught panic: its folder
+/// holds the record and its ring's image, which loads as the log the
+/// child wrote, and the panic's input is in a file beside the folder.
+#[test]
+fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
+    let folder = TempFolder::new("dumped");
+    for (name, len) in FILES {
+        std::fs::write(folder.path().join(name), content(name, len)).unwrap();
+    }
+    let out = folder.path().join("memory.jsonl");
+    let section = Section::new(SECTION_BYTES).unwrap();
+    run_child(&section, 400, folder.path(), &out);
+    let dumps = folder.path().join("dumps");
+    let name = DumpName::now(DumpKind::Trace, 7, "test");
+    let sections = [ToCopy {
+        traced: Traced::new(LOG, section),
+        ended: true,
+    }];
+    let path = write(&dumps, &name, &sections, Writers::Alone).unwrap();
+    assert_eq!(path, dumps.join(name.as_str()));
+    let record = DumpRecord::parse(&std::fs::read(path.join(DUMP_FILE)).unwrap()).unwrap();
+    let [section] = record.sections.as_slice() else {
+        panic!("one section: {record:?}");
+    };
+    assert_eq!((section.log, section.ended), (LOG, true));
+    let CopyRecord::Copied { written, slots, .. } = &section.copy else {
+        panic!("copied: {section:?}");
+    };
+    assert!(*written > 0, "the ring's frames");
+    let [
+        SlotRecord::Written {
+            slot: 0,
+            panic,
+            input,
+            file,
+        },
+    ] = slots.as_slice()
+    else {
+        panic!("the panic's slot written: {slots:?}");
+    };
+    let blobs: BTreeMap<Hash, Vec<u8>> = FILES
+        .iter()
+        .map(|(name, len)| {
+            let bytes = content(name, *len);
+            (hash_of(&bytes), bytes)
+        })
+        .collect();
+    let memory = std::fs::read(&out).unwrap();
+    let memory = load_log(LOG, &[(NonZeroU32::MIN, &memory)], &blobs).unwrap();
+    let image = std::fs::read(path.join(ring_file(LOG))).unwrap();
+    let Dumped::FromStart(log) = load_dump(LOG, &image).unwrap() else {
+        panic!("an unwrapped ring replays from its start");
+    };
+    assert_eq!(
+        log.lines, memory.lines,
+        "the ring's file is the child's log"
+    );
+    assert_eq!(memory.lines.last().unwrap().n, *panic);
+    assert_eq!(
+        std::fs::read(dumps.join(file)).unwrap(),
+        text_of(&memory, *input),
+        "the input beside the dump"
+    );
+    let mut entries: Vec<String> = std::fs::read_dir(&dumps)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    entries.sort();
+    assert_eq!(
+        entries,
+        [name.as_str().to_owned(), file.clone()],
+        "no part left"
+    );
+}
+
 /// The child launched kept: starts its recorder over the section its line
 /// names, as a traced process does, and ends. Run alone, with no section,
 /// it does nothing.
@@ -316,14 +393,33 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
         commands: theirs_in,
         messages: theirs_out,
     };
-    let kept = launch_kept(&spec, ends, Some(section)).expect("the child starts");
+    let generation = verbatim_model::ReaderGeneration {
+        core: NonZeroU32::MIN,
+        peer: NonZeroU64::MIN,
+    };
+    let ring = ReaderRing {
+        section,
+        role: ReaderRole::Outpost,
+        generation,
+    };
+    let kept = launch_kept(&spec, ends, Some(ring)).expect("the child starts");
     let process = OwnedHandle::from(kept.process);
     #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
     // SAFETY: the child's process handle, open while `process` lives.
     let waited = unsafe { WaitForSingleObject(HANDLE(process.as_raw_handle()), 120_000) };
     assert_eq!(waited, WAIT_OBJECT_0, "the child ended");
     let ring = kept.ring.expect("the section Kept keeps");
-    let copied = copy(ring.map().unwrap().words());
+    assert_eq!(
+        ring.log(),
+        LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: kept.pid.into(),
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        },
+        "named by the reader's own line, its pid the launch's"
+    );
+    let copied = copy(ring.section().map().unwrap().words());
     let Dumped::FromStart(log) = load_dump(LOG, &copied.bytes()).unwrap() else {
         panic!("a ring with its start lines alone replays from its start");
     };

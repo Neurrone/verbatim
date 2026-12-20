@@ -47,10 +47,6 @@ const OUTBOUND_QUEUE_DEPTH: usize = 256;
 /// grow the history without bound.
 const STARTUP_HISTORY_LIMIT: usize = 1024;
 
-/// What the plane answers a request for the trace of inputs, until the
-/// roadmap's "The trace" rebuilds it: a feature not yet there, not a fault.
-pub const NO_RECORDER: &str = "the trace of inputs is not yet rebuilt; it returns with the trace";
-
 /// What a client reads when Core drops its request unanswered.
 pub const ABANDONED: &str = "Core dropped the request unanswered";
 
@@ -87,6 +83,11 @@ pub enum Forwarded {
     /// debug build, of a fault Core raises: like `Quit`, it carries no
     /// responder, for the reason its request's docs give.
     InjectFault(CoreFault),
+    /// [`Request::DumpRecorder`]: answered with
+    /// [`ReplyPayload::DumpRecorder`](crate::protocol::ReplyPayload::DumpRecorder)
+    /// once Core's shell has written the dump, or with the recording's
+    /// folder in a recorded run.
+    DumpRecorder(Responder),
     /// [`Request::OpenMenu`]: answered with [`ReplyPayload::Ok`](crate::protocol::ReplyPayload::Ok) once the
     /// menu is asked to open, as a click on the tray icon opens it.
     OpenMenu(Responder),

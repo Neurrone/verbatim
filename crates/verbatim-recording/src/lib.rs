@@ -2,7 +2,8 @@
 //! the line types
 //! and their format ([`line`], [`raw`], [`ids`], [`utf16`]), the stamps
 //! hand-offs carry and the recorder neutral code appends through
-//! ([`recorder`]), a process's ring for its trace ([`ring`]), the loader
+//! ([`recorder`]), a process's ring for its trace ([`ring`]), a dump's
+//! names, record and pruning ([`dump`]), the loader
 //! ([`load`]), finalizing a log once its process ended ([`finalize`]),
 //! sealing a recording's logs into one file ([`seal`]), and the video's own
 //! file ([`video`]).
@@ -44,6 +45,7 @@
 
 pub mod account;
 pub use verbatim_windows_calls::blob;
+pub mod dump;
 pub mod files;
 pub mod finalize;
 pub mod hash;

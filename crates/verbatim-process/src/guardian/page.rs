@@ -234,6 +234,13 @@ impl CoreLink {
         )
     }
 
+    /// Gives up the section of Core's trace, before the link's drop at
+    /// Core's end, for the guardian's dump of it; none when Core was not
+    /// traced, or it was given up already.
+    pub fn take_ring(&mut self) -> Option<Section> {
+        self.ring.take()
+    }
+
     /// The handles Core inherits: the link's, then its trace's section.
     #[must_use]
     pub fn inherited(&self) -> Vec<&OwnedHandle> {

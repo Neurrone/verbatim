@@ -52,6 +52,10 @@ mod low;
 #[path = "guardian/readers.rs"]
 mod readers;
 
+/// Dumps of the trace.
+#[path = "guardian/traces.rs"]
+mod traces;
+
 /// The longest any one awaited line or exit may take: a Core's start or a
 /// generation's end, with every test's Core starting at once.
 const BOUND: Duration = Duration::from_secs(60);
@@ -236,6 +240,8 @@ impl Guardian {
             .env("VERBATIM_CONTROL_PIPE", &names.control)
             .env("VERBATIM_TEST_AUDIO", "null")
             .env("VERBATIM_TEST_HOOK", "none")
+            // Rings of 4 MiB, so that each dump writes little.
+            .env("VERBATIM_TEST_RING_BYTES", "4194304")
             .env("RUST_LOG", filter)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -276,8 +282,15 @@ impl Guardian {
                         return line;
                     }
                 }
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => panic!(
+                Err(RecvTimeoutError::Timeout) => panic!(
                     "no line holding {needle:?} within the bound; the log:\n{}",
+                    self.log.join("\n")
+                ),
+                // The guardian has exited: its standard error is whole.
+                Err(RecvTimeoutError::Disconnected) => panic!(
+                    "the guardian exited ({:?}) with no line holding {needle:?}; its standard error:\n{}\nthe log:\n{}",
+                    self.child.try_wait(),
+                    given_to(&mut self.child),
                     self.log.join("\n")
                 ),
             }
@@ -642,12 +655,14 @@ fn breaker_trips(test: &str, fault: InjectedFault, exit: &str) -> Names {
 #[test]
 fn a_panic_on_cores_thread_is_restarted_and_dumped() {
     let names = breaker_trips("panic-core", InjectedFault::PanicCore, "Ended(Panicked)");
-    let dumps = names.dumps();
+    let dumps = names.dmps();
     assert_eq!(dumps.len(), 3, "{dumps:?}");
     assert!(
         dumps.iter().all(|dump| dump.ends_with("-crash.dmp")),
         "{dumps:?}"
     );
+    let folders = traces::assert_core_traces(&names, 3, "crash", true);
+    traces::assert_the_panicking_request(&names, &folders);
 }
 
 /// A panic on another thread of Core's asks Core's thread to end, which
@@ -659,22 +674,25 @@ fn a_panic_on_another_thread_is_restarted_and_dumped() {
         InjectedFault::PanicThread,
         "Ended(Panicked)",
     );
-    assert_eq!(names.dumps().len(), 3, "{:?}", names.dumps());
+    assert_eq!(names.dmps().len(), 3, "{:?}", names.dumps());
+    traces::assert_core_traces(&names, 3, "crash", true);
 }
 
 /// A native exception ends Core with its own code, after the snapshot.
 #[test]
 fn a_crash_is_restarted_and_dumped() {
     let names = breaker_trips("crash", InjectedFault::Crash, "Crashed(3221225477)");
-    assert_eq!(names.dumps().len(), 3, "{:?}", names.dumps());
+    assert_eq!(names.dmps().len(), 3, "{:?}", names.dumps());
+    traces::assert_core_traces(&names, 3, "crash", true);
 }
 
-/// A fast-fail runs no handler: no snapshot and no dump, and Core restarts
-/// from its exit code.
+/// A fast-fail runs no handler: no snapshot and no minidump, its trace
+/// alone dumped, and Core restarts from its exit code.
 #[test]
 fn a_fast_fail_is_restarted() {
     let names = breaker_trips("fast-fail", InjectedFault::FastFail, "Crashed(3221226505)");
-    assert_eq!(names.dumps(), Vec::<String>::new());
+    assert_eq!(names.dmps(), Vec::<String>::new());
+    traces::assert_core_traces(&names, 3, "ended", false);
 }
 
 /// A Core stuck in the turn that takes the fault is judged after four
@@ -683,7 +701,8 @@ fn a_fast_fail_is_restarted() {
 #[test]
 fn a_hung_core_is_judged_ended_and_dumped() {
     let names = breaker_trips("hang", InjectedFault::Hang, "EndedByGuardian");
-    let dumps = names.dumps();
+    traces::assert_core_traces(&names, 3, "hang", true);
+    let dumps = names.dmps();
     assert_eq!(dumps.len(), 3, "{dumps:?}");
     assert!(
         dumps.iter().all(|dump| dump.ends_with("-hang.dmp")),
@@ -732,12 +751,14 @@ fn a_crash_as_core_exits_stops_verbatim() {
     let line = guardian.expect("Core exited abnormally");
     assert!(line.contains("then=Exit"), "{line}");
     assert_eq!(guardian.exited(), 0);
-    assert_eq!(names.dumps().len(), 1, "{:?}", names.dumps());
+    assert_eq!(names.dmps().len(), 1, "{:?}", names.dumps());
+    traces::assert_core_traces(&names, 1, "crash", true);
 }
 
 /// A Core that fails fast after it told its guardian it is exiting ended
 /// as asked, whichever of its exit and `exiting` woke the guardian first:
-/// Verbatim stops rather than restarting, and a fast fail leaves no dump.
+/// Verbatim stops rather than restarting, and a fast fail leaves no
+/// minidump, its trace alone dumped.
 #[test]
 fn a_fast_fail_as_core_exits_stops_verbatim() {
     let names = Names::new("fast-fail-at-exit");
@@ -748,7 +769,8 @@ fn a_fast_fail_as_core_exits_stops_verbatim() {
     assert!(line.contains("Crashed(3221226505)"), "{line}");
     assert!(line.contains("then=Exit"), "{line}");
     assert_eq!(guardian.exited(), 0);
-    assert_eq!(names.dumps(), Vec::<String>::new());
+    assert_eq!(names.dmps(), Vec::<String>::new());
+    traces::assert_core_traces(&names, 1, "ended", false);
 }
 
 /// A Verbatim stuck as it starts is replaced by a launch at once, not

@@ -18,9 +18,12 @@
 //! control pipe, and posts each request it forwards to Core's inbox
 //! ([`crate::control`]); Core's thread answers through each request's
 //! token, which posts to the plane, and posts it the frames it broadcasts.
+//!
+//! Its dumps ([`dumping`]) are written on short-lived threads of their own.
 
 mod children;
 mod devices;
+mod dumping;
 mod overrun;
 mod sending;
 mod start;
@@ -71,6 +74,7 @@ pub use inbox::Stop;
 use children::ProgramWatch;
 pub use children::Watched;
 pub use devices::{Attached, Detached, Devices, Heard, MenuEnding};
+pub use dumping::{Dumps, NOTHING_TRACED};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
 pub use start::{Reducing, Start, Unstarted};
@@ -131,6 +135,8 @@ pub struct CoreShell<W, D> {
     clock: Recorded<verbatim_live::System>,
     /// The process's recorder.
     recorder: &'static Recorder,
+    /// Its dumps, and the threads writing them.
+    dumps: dumping::Dumping,
 }
 
 impl<W, D> std::fmt::Debug for CoreShell<W, D> {
@@ -172,6 +178,7 @@ pub fn run_core(
         pipe,
         fault,
         recorder,
+        dumps,
     } = start;
     fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
     let (stamp, started, exiting, stops) = link.into_parts();
@@ -183,7 +190,7 @@ pub fn run_core(
         ignored,
         windows,
         control,
-        (watched, fault),
+        (watched, fault, dumps),
         recorder,
         |port, core| Attached::start(((keys, keyboard, core_thread), speech, menu), port, core),
     )?;
@@ -301,7 +308,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         ignored: IgnoredProcesses,
         windows: W,
         (pipe, ready, keyboard): (&str, ReadyEvent, Keyboard),
-        (watched, fault): (Watched, Fault),
+        (watched, fault, dumps): (Watched, Fault, Dumps),
         recorder: &'static Recorder,
         attach: impl FnOnce(&mut RootPort<ToCore>, (&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
@@ -333,6 +340,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
             clock: Recorded::new(verbatim_live::System, recorder),
             recorder,
+            dumps: dumping::Dumping::new(dumps),
         })
     }
 
@@ -658,6 +666,13 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             // queue (`verbatim_control::protocol::Request::OpenMenu`).
             Control::OpenMenu(reply) => {
                 answer_open_menu(reply, self.devices.show_menu(MenuAt::Pointer));
+                Vec::new()
+            }
+            // Between turns, never stepped: the shell's own work.
+            Control::DumpRecorder(reply) => {
+                self.devices.drain_keys();
+                let live = self.table.each(None, |child: &Kept| child.ring.clone());
+                self.dumps.asked(reply, live);
                 Vec::new()
             }
             // Raised in this turn, the stamp busy: each fault ends Core,

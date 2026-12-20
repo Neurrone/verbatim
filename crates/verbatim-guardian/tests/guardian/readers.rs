@@ -1,7 +1,8 @@
 //! A native crash in each reader (`docs/design/containment.md`, section
 //! 1.2): the reader's own unhandled-exception filter ends it with the
-//! exception's code, which Core parses as `ChildEnd::Crashed`, and Windows
-//! Error Reporting writes no Application Error entry for it.
+//! exception's code, which Core parses as `ChildEnd::Crashed`, Core's
+//! shell dumps its trace, and Windows Error Reporting writes no
+//! Application Error entry for it.
 
 use std::process::Command;
 use std::time::Instant;
@@ -10,7 +11,8 @@ use super::{Guardian, Names, quit};
 
 /// The run's every reader of `taker` given `taker:crash` crashes at its
 /// first turn: Core reads the first one's end, its pipe's end decided as
-/// `role`'s, as `Crashed(0xC0000005)`, and Windows Error Reporting has
+/// `role`'s, as `Crashed(0xC0000005)`, its trace is dumped with Core's,
+/// and Windows Error Reporting has
 /// written nothing for `image`, looked for once Verbatim has quit: with
 /// the filter removed, each reader's entry was found by then (2026-12-20).
 fn a_reader_s_crash(taker: &str, role: &str, image: &str) {
@@ -24,6 +26,7 @@ fn a_reader_s_crash(taker: &str, role: &str, image: &str) {
     let generation = generation.strip_suffix(')').expect("the decision's end");
     let exited = format!("decision=Exited({generation}, Crashed(3221225477))");
     guardian.expect(&exited);
+    super::traces::assert_a_reader_s_dump(&mut guardian, &names, taker);
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let entries = error_reports_since(began, image);

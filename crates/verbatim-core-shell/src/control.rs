@@ -47,6 +47,7 @@ pub fn control_of(forwarded: Forwarded) -> std::io::Result<Control> {
         Forwarded::DumpTree { locations, reply } => Control::DumpTree { locations, reply },
         Forwarded::Quit => Control::Quit,
         Forwarded::OpenMenu(reply) => Control::OpenMenu(reply),
+        Forwarded::DumpRecorder(reply) => Control::DumpRecorder(reply),
         Forwarded::InjectFault(fault) => Control::InjectFault(match fault {
             CoreFault::PanicCore => TestFault::PanicCore,
             CoreFault::PanicThread => TestFault::PanicThread,

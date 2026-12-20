@@ -43,12 +43,13 @@ use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
-use verbatim_core_shell::shell::{Item, Start, Unstarted, run_core};
+use verbatim_core_shell::shell::{Dumps, Item, Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
+use verbatim_live::core_shell::door::dump::Traced;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::launch::{CoreRecording, GenerationRecording, Refused};
@@ -140,7 +141,8 @@ fn main() -> ExitCode {
     };
     let name = log::ProcessName::core(arguments.generation);
     let own = CoreLog(arguments.generation);
-    let (filter, recorder) = start_log(name, logs, chosen, (own, arguments.own, &read));
+    let (filter, (recorder, traced)) = start_log(name, logs, chosen, (own, arguments.own, &read));
+    let dumps = dumps_of(&arguments.recording, &arguments.dumps, traced);
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
@@ -229,7 +231,7 @@ fn main() -> ExitCode {
         ignored,
         (own, own_integrity),
         ((keys, keyboard), speech, ready, menu),
-        (link, pipe.clone(), fault),
+        (link, pipe.clone(), fault, dumps),
     );
     let core = std::thread::Builder::new()
         .name(core_exit::CORE_THREAD.to_owned())
@@ -446,6 +448,16 @@ impl Arguments {
     }
 }
 
+/// Where Core's dumps go, as its `recording` says: the recording's folder
+/// in a recorded run, else `dumps`, its dumps folder, with `own`, its own
+/// section when its ring began there.
+fn dumps_of(recording: &GenerationRecording, dumps: &Path, own: Option<Traced>) -> Dumps {
+    match recording {
+        GenerationRecording::Records { folder, .. } => Dumps::recorded(folder.clone()),
+        GenerationRecording::DoesNotRecord => Dumps::traced(dumps.to_owned(), own),
+    }
+}
+
 /// Ends Core before it has started, for `error`, which its log and its
 /// standard error say.
 fn cannot_start(error: &dyn std::fmt::Display) -> ! {
@@ -455,13 +467,14 @@ fn cannot_start(error: &dyn std::fmt::Display) -> ! {
 }
 
 /// Starts Core's log, whose lines name it `name`, then its recorder, whose
-/// `process` line holds `read`: the log's filter, as text, and the recorder.
+/// `process` line holds `read`: the log's filter, as text, the recorder,
+/// and Core's own section when its ring began there.
 fn start_log(
     name: log::ProcessName,
     logs: LogFolder,
     chosen: log::Chosen,
     (log, own, read): (CoreLog, Recording<InheritedSection>, &CoreStart<Vec<u8>>),
-) -> (String, &'static Recorder) {
+) -> (String, (&'static Recorder, Option<Traced>)) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
     log::start(name, Some(logs), chosen);
@@ -474,15 +487,16 @@ fn start_log(
     (filter, start_recorder(&log, own, read))
 }
 
-/// Starts Core's recorder through `verbatim_live::Live::start`, after its
-/// log's writer and before any other thread, into `own`, and hands it
-/// out: `Recorder::Off` when Core neither records nor traces.
+/// Starts Core's recorder through `verbatim_live::Live::start_keeping`,
+/// after its log's writer and before any other thread, into `own`, and
+/// hands it out, `Recorder::Off` when Core neither records nor traces,
+/// with Core's own section when its ring began there.
 fn start_recorder(
     log: &CoreLog,
     own: Recording<InheritedSection>,
     read: &CoreStart<Vec<u8>>,
-) -> &'static Recorder {
-    Live::start(
+) -> (&'static Recorder, Option<Traced>) {
+    Live::start_keeping(
         log,
         own,
         verbatim_live::core_shell::door::launch::Build {

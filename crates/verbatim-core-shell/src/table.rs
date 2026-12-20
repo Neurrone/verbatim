@@ -190,6 +190,19 @@ impl<W: Settles, C, X> Table<W, C, X> {
         })
     }
 
+    /// Each held child's, but `except`'s, as `of` reads it, in the order
+    /// of their generations.
+    pub fn each<R>(&self, except: Option<PeerGeneration>, of: impl Fn(&C) -> Option<R>) -> Vec<R> {
+        self.entries
+            .iter()
+            .filter(|(generation, _)| Some(**generation) != except)
+            .filter_map(|(_, entry)| {
+                let (Entry::Launched { child, .. } | Entry::Closing { child, .. }) = entry;
+                of(child)
+            })
+            .collect()
+    }
+
     /// Whether the generation is held.
     #[must_use]
     pub fn holds(&self, generation: PeerGeneration) -> bool {

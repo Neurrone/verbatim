@@ -23,6 +23,7 @@ use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
 use verbatim_live::core_shell::door::run::ProcessName;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Pid, ReaderGeneration};
+use verbatim_recording::ids::ReaderRole;
 
 use crate::shell::{CoreInbox, Item};
 use verbatim_core_shell_logic::inbox::LaunchedChild;
@@ -143,9 +144,9 @@ impl Launcher {
     /// How a reader is handed its recording: traced in a run that does
     /// not record, whether or not Core's own section was made, since the
     /// reader's parent, Core's shell, makes the reader's.
-    fn handed(&self) -> Handed {
+    fn handed(&self, role: ReaderRole, generation: ReaderGeneration) -> Handed {
         match &self.recording {
-            GenerationRecording::DoesNotRecord => Handed::Traced,
+            GenerationRecording::DoesNotRecord => Handed::Traced { role, generation },
             GenerationRecording::Records { folder, .. } => Handed::Recorded(folder.clone()),
         }
     }
@@ -157,11 +158,15 @@ impl Launcher {
         let reply = Reply {
             answer: Some((inbox, ticket)),
         };
-        let handed = self.handed();
         let readers = ReaderGeneration {
             core: self.generation,
             peer: generation.0.0,
         };
+        let role = match kind {
+            ChildKind::Listener => ReaderRole::Listener,
+            ChildKind::Outpost => ReaderRole::Outpost,
+        };
+        let handed = self.handed(role, readers);
         let (exe, line, log_name) = match kind {
             ChildKind::Listener => {
                 let line = ListenerLine {
@@ -211,8 +216,12 @@ type Line = dyn Fn(Pipes, &Recording<SectionValue>) -> OsString + Send;
 enum Handed {
     /// Recorded, into the recording's folder.
     Recorded(PathBuf),
-    /// Traced, into a section its launch makes.
-    Traced,
+    /// Traced, into a section its launch makes, holding the log of the
+    /// reader of `role` and `generation`.
+    Traced {
+        role: ReaderRole,
+        generation: ReaderGeneration,
+    },
 }
 
 /// Makes the child's pipes and, when it is traced, its section, and starts
@@ -228,10 +237,17 @@ fn start(
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (recording, ring) = match handed {
         Handed::Recorded(folder) => (Recording::Recorded { folder }, None),
-        Handed::Traced => trace::section().map_or((Recording::Off, None), |ring| {
-            let section = SectionValue::of(&ring);
-            (Recording::Traced { section }, Some(ring))
-        }),
+        Handed::Traced { role, generation } => {
+            trace::section().map_or((Recording::Off, None), |section| {
+                let value = SectionValue::of(&section);
+                let ring = trace::ReaderRing {
+                    section,
+                    role,
+                    generation,
+                };
+                (Recording::Traced { section: value }, Some(ring))
+            })
+        }
     };
     let arguments = |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out }, &recording);
     let spec = ChildSpec {
