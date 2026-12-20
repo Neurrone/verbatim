@@ -65,7 +65,9 @@ fn record(folder: &Path) -> DumpRecord {
 fn load(folder: &Path, log: LogId) -> Log {
     let image = std::fs::read(folder.join(ring_file(log))).expect("the ring's image");
     match load_dump(log, &image).expect("the ring loads") {
-        Dumped::FromStart(log) | Dumped::NoWholeCheckpoint { log, .. } => log,
+        Dumped::FromStart(log)
+        | Dumped::NoWholeCheckpoint { log, .. }
+        | Dumped::FromCheckpoint { log, .. } => log,
     }
 }
 

@@ -15,6 +15,7 @@
 //! - Each recording is replayed twice, and the two must say and depart alike.
 //! - Hand-offs and messages are compared whole, trace ids among them: each callback's event takes the number its `delivered` line holds, the one the live sink took before writing it (`World::number_of`); a number given twice is a departure, and a recorded callback never delivered a miss (`World::undelivered`).
 //! - A scenario with no recording is listed in `awaiting-recording.txt`; one with no recording off it, one on it with a recording, and a name on it that is no scenario each fail.
+//! - Core may start at a root part (`Options::core_from`, `docs/design/trace.md`, "Start points and the one rule"): restored from it with its shell's facts (`core/restored.rs`), its thread's turns before it not run, each key taken from its `take` (`keys::Hook`), a reader's message Core took before it never delivered, and Core's message written before it delivered to a reader from the reader's recorded `receive`; a message Core takes from a reader the replay does not run, as one whose ring a dump lost, is delivered from its recorded content with no departure. From Core's start, the hook's stand-in must give Core the `HookedKey` its `take` recorded, whole. `checks` holds the checkpoint check and the start-at-each-checkpoint check. Limit: a reader always starts at its own start.
 //! - Not replayed: an input method's composition, the Alt keys down at a desktop switch, remote programs, and the speech side, whose progress comes from the recorded `Spoke` items.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -37,6 +38,7 @@
 
 pub mod alone;
 mod caught;
+pub mod checks;
 pub mod core;
 pub mod judge;
 mod keys;
@@ -47,7 +49,7 @@ pub mod world;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input, ToChild};
@@ -79,6 +81,9 @@ pub(crate) struct Turn {
 pub struct Replayed {
     /// What Core said, stopped and dropped, in order.
     pub spoken: Vec<Spoken>,
+    /// The number of the line of Core's turn each of `spoken` was made
+    /// in, one for each.
+    pub spoken_at: Vec<u64>,
     /// What the recording's Core said, as its `Speak` hand-offs wrote it.
     pub recorded: Vec<Spoken>,
     /// Each utterance's words, by its id, as the recording's speech side
@@ -86,8 +91,9 @@ pub struct Replayed {
     pub words: BTreeMap<u64, String>,
     /// The misses and departures.
     pub judge: Judge,
-    /// The answers Core gave the control plane.
-    pub answered: Vec<String>,
+    /// The answers Core gave the control plane, each with the number of
+    /// the line its turn began at.
+    pub answered: Vec<(u64, String)>,
 }
 
 /// Replays the sealed recording's logs, `folder`, as
@@ -102,7 +108,35 @@ pub struct Replayed {
 /// When the code under test panics where the recording holds no contained
 /// panic, which stops the replay there.
 pub fn replay(folder: Folder) -> Result<Replayed, Unloaded> {
-    Ok(Replay::new(folder)?.run())
+    replay_with(folder, Options::default())
+}
+
+/// How a replay runs: where Core starts, and the checks it adds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// The number of Core's root part it starts at; none for its start.
+    pub core_from: Option<NonZeroU64>,
+    /// Whether the checkpoint check runs: at each quiet turn, Core is
+    /// restored from its own saved form.
+    pub restore_at_quiet: bool,
+    /// Breaks the one rule on purpose, to show the start-at-each-checkpoint
+    /// check failing: Core's last turn before its start point is run
+    /// again, delivering the hand-offs it took.
+    pub deliver_before_start: bool,
+}
+
+/// [`replay`], run as `options` say.
+///
+/// # Errors
+///
+/// When it holds no Core, or `options` start Core at a line that is not
+/// its root part.
+///
+/// # Panics
+///
+/// As [`replay`].
+pub fn replay_with(folder: Folder, options: Options) -> Result<Replayed, Unloaded> {
+    Ok(Replay::new(folder, options)?.run())
 }
 
 /// A replay under way.
@@ -122,6 +156,15 @@ struct Replay {
     /// Each process's exit code the recording holds, by its id and
     /// creation time ([`exit_codes`]).
     ends: BTreeMap<(NonZeroU32, u64), u32>,
+    /// Core's process, and its start point's place: its root part's, or
+    /// none from its start.
+    core_at: (usize, Option<usize>),
+    /// The place of Core's last turn before its start point, which the
+    /// broken rule runs again ([`Options::deliver_before_start`]).
+    redeliver: Option<usize>,
+    /// The answers Core gave the control plane so far, each with the
+    /// number of the line of the turn it gave it in.
+    answered: Vec<(u64, String)>,
 }
 
 /// A reader's message to Core that Core never read: its reader's process
@@ -148,7 +191,7 @@ fn never_read(unread: Vec<Unread>, closed: impl Fn(LogId) -> bool) -> Vec<Unread
 }
 
 impl Replay {
-    fn new(folder: Folder) -> Result<Self, Unloaded> {
+    fn new(folder: Folder, options: Options) -> Result<Self, Unloaded> {
         let ends = exit_codes(folder.logs.iter());
         let recording = Recording::of(folder)?;
         let judge = Rc::new(RefCell::new(Judge::default()));
@@ -180,7 +223,39 @@ impl Replay {
             .get(at)
             .ok_or(Unloaded::NoCore)
             .and_then(|process| crate::core::started(process).map_err(Unloaded::Settings))?;
-        let core = Core::new(log, thread, world, started).map_err(Unloaded::Gestures)?;
+        let start = match options.core_from {
+            None => None,
+            Some(n) => {
+                let place = processes.get(at).and_then(|process| process.place(n.get()));
+                Some(place.ok_or(Unloaded::NoStart(n))?)
+            }
+        };
+        let from = start.map_or(crate::core::From::Start, crate::core::From::Checkpoint);
+        let senders = processes
+            .iter()
+            .map(|process| process.id)
+            .filter(|id| matches!(id, LogId::Reader { .. }))
+            .collect();
+        let core = Core::new(
+            (log, thread),
+            world,
+            started,
+            (from, options.restore_at_quiet, senders),
+        )
+        .map_err(Unloaded::Gestures)?;
+        let redeliver = start
+            .filter(|_| options.deliver_before_start)
+            .and_then(|start| {
+                let lines = &processes.get(at)?.threads.get(&thread)?.lines;
+                lines
+                    .iter()
+                    .copied()
+                    .filter(|place| *place < start)
+                    .rfind(|place| {
+                        let process = processes.get(at);
+                        process.is_some_and(|process| process.begins_turn_at(*place))
+                    })
+            });
         Ok(Self {
             processes,
             judge,
@@ -191,12 +266,25 @@ impl Replay {
             to_core: BTreeMap::new(),
             unread: Vec::new(),
             ends,
+            core_at: (at, start),
+            redeliver,
+            answered: Vec::new(),
         })
     }
 
     fn run(mut self) -> Replayed {
         for turn in turns(&self.processes) {
+            if self.before_core_start(turn) {
+                continue;
+            }
             self.turn(turn);
+            let number = self.processes.get(turn.process).and_then(|process| {
+                let number = process.numbers.get(turn.place)?;
+                Some(*number)
+            });
+            for answer in self.core.answered.try_iter() {
+                self.answered.push((number.unwrap_or(0), answer));
+            }
             self.deliver_core();
         }
         for world in &self.worlds {
@@ -205,7 +293,8 @@ impl Replay {
             world.undelivered();
             world.unreached_failures();
         }
-        let unread = std::mem::take(&mut self.unread);
+        let mut unread = std::mem::take(&mut self.unread);
+        unread.retain(|each| !self.read_before_window(*each));
         for each in never_read(unread, |child| self.core.closed(child)) {
             self.world(each.process).departure(format_args!(
                 "a message at place {} that Core never read",
@@ -214,16 +303,68 @@ impl Replay {
         }
         let recorded = recorded_speech(&self.processes);
         let words = words(&self.processes);
-        let answered = self.core.answered.try_iter().collect();
-        let spoken = self.core.spoken();
+        let answered = std::mem::take(&mut self.answered);
+        let (spoken_at, spoken) = self.core.spoken().into_iter().unzip();
         let judge = std::mem::take(&mut *self.judge.borrow_mut());
         Replayed {
             spoken,
+            spoken_at,
             recorded,
             words,
             judge,
             answered,
         }
+    }
+
+    /// Whether `turn` is one of Core's thread's that begins before its
+    /// start point, which the replay does not run: its hand-offs are in the
+    /// restored Core's state. Core's other threads have no turns the
+    /// replay runs.
+    fn before_core_start(&self, turn: Turn) -> bool {
+        let (core, start) = self.core_at;
+        turn.process == core
+            && start.is_some_and(|start| turn.place < start)
+            && self.redeliver != Some(turn.place)
+    }
+
+    /// Whether the reader's message `each`, which Core's log holds no
+    /// `receive` of, was written before Core's start point: a dump's window
+    /// may have lost Core's `receive` of it, so whether Core read it, before
+    /// its start point, is not known, and it is not listed.
+    fn read_before_window(&self, each: Unread) -> bool {
+        let (core, Some(start)) = self.core_at else {
+            return false;
+        };
+        let started = self
+            .processes
+            .get(core)
+            .and_then(|core| core.lines.get(start));
+        let Some(started) = started.map(|line| line.t) else {
+            return false;
+        };
+        let Some(reader) = self.processes.get(each.process) else {
+            return false;
+        };
+        reader.lines.iter().any(|line| {
+            line.t < started
+                && matches!(&line.kind, Kind::Send(verbatim_recording::line::Sent::Pipe(place)) if *place == each.at)
+        })
+    }
+
+    /// Whether Core's message at `at` was written before Core's start
+    /// point, so that the replayed Core never writes it: its `send` line
+    /// comes before its root part, or the window lost it.
+    fn sent_before_core_start(&self, at: PipePlace) -> bool {
+        let (core, Some(start)) = self.core_at else {
+            return false;
+        };
+        let Some(process) = self.processes.get(core) else {
+            return false;
+        };
+        let sent = process.lines.iter().position(|line| {
+            matches!(&line.kind, Kind::Send(verbatim_recording::line::Sent::Pipe(place)) if *place == at)
+        });
+        sent.is_none_or(|sent| sent < start)
     }
 
     /// Runs one turn.
@@ -275,6 +416,18 @@ impl Replay {
     /// at the recorded place.
     fn receive(&mut self, turn: Turn, receive: &verbatim_recording::line::Receive) {
         let at = receive.at;
+        if !self.to_children.contains_key(&at) && self.sent_before_core_start(at) {
+            // Delivered from its recorded content: the replayed Core,
+            // restored after it wrote it, does not write it again.
+            let Some(reader) = self.readers.get_mut(&turn.process) else {
+                self.world(turn.process)
+                    .miss("a message to a reader the replay never started");
+                return;
+            };
+            let written = reader.read((turn.thread, turn.place), receive.item.text().as_bytes());
+            self.written(turn.process, written);
+            return;
+        }
         let Some(message) = self.to_children.remove(&at) else {
             self.world(turn.process).departure(format_args!(
                 "a message at place {} that replayed Core never wrote",

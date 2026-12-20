@@ -9,7 +9,7 @@ use std::sync::mpsc::channel;
 
 use super::{Reducer, Shared};
 use crate::core::Core;
-use crate::machinery::links::{Owner, Watcher};
+use crate::machinery::links::{LaunchTicket, Owner, Watcher};
 use crate::machinery::queue::Jobs;
 use crate::machinery::saved::{Restoring, Saved, Unrestorable};
 
@@ -96,7 +96,9 @@ impl Reducer {
     }
 
     /// Core restored from `saved`, at a quiet turn, with what `supplied`
-    /// supplies; its time is set by its first step.
+    /// supplies; its time is set by its first step. With it come the
+    /// tickets of the launches its records hold pending, which only a
+    /// restore makes again, since a live Core is never restored.
     ///
     /// # Errors
     ///
@@ -108,9 +110,15 @@ impl Reducer {
     /// sink, and a restored token sends its notice to a reducer no one
     /// runs. The corrupt part is reported first, as the error; what is
     /// reported after it is noise of the parts dropped.
-    pub fn restore(saved: &Saved, supplied: Restoring) -> Result<Self, Unrestorable> {
+    pub fn restore(saved: &Saved, supplied: Restoring) -> Result<Restored, Unrestorable> {
         let (notice, notices) = channel();
         let core = Core::restore(saved, notice, supplied)?;
+        let launches = core
+            .links
+            .launches_pending()
+            .into_iter()
+            .map(LaunchTicket::new)
+            .collect();
         let shared = Shared {
             core,
             jobs: Jobs::default(),
@@ -119,8 +127,22 @@ impl Reducer {
             #[cfg(feature = "sim")]
             calls: 0,
         };
-        Ok(Self {
-            shared: Rc::new(RefCell::new(shared)),
+        Ok(Restored {
+            reducer: Self {
+                shared: Rc::new(RefCell::new(shared)),
+            },
+            launches,
         })
     }
+}
+
+/// Core restored ([`Reducer::restore`]): its reducer, and the ticket of
+/// each launch its records hold pending, each answered once as a live
+/// launch's is.
+#[derive(Debug)]
+pub struct Restored {
+    /// The reducer.
+    pub reducer: Reducer,
+    /// The pending launches' tickets.
+    pub launches: Vec<LaunchTicket>,
 }

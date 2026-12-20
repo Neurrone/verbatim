@@ -207,7 +207,10 @@ fn a_wrapped_ring_loads_its_window_after_the_overwritten_numbers() {
         }
         let (log, overwritten) = match dumped(&section).unwrap() {
             Dumped::FromStart(log) => (log, None),
-            Dumped::NoWholeCheckpoint { log, overwritten } => (log, overwritten),
+            Dumped::NoWholeCheckpoint { log, overwritten }
+            | Dumped::FromCheckpoint {
+                log, overwritten, ..
+            } => (log, overwritten),
         };
         let kinds = after_start(&log);
         if let Some(overwritten) = overwritten {
@@ -264,7 +267,9 @@ fn a_wrapped_window_may_begin_at_the_recorders_own_gap() {
             began_at_a_gap += 1;
         }
         let log = match load_dump(CORE, &copied.bytes()).unwrap() {
-            Dumped::FromStart(log) | Dumped::NoWholeCheckpoint { log, .. } => log,
+            Dumped::FromStart(log)
+            | Dumped::NoWholeCheckpoint { log, .. }
+            | Dumped::FromCheckpoint { log, .. } => log,
         };
         let mut last = None;
         for (n, kind) in after_start(&log) {

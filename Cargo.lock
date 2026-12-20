@@ -2267,6 +2267,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-recording",
+ "verbatim-scenario-replay",
  "verbatim-win32",
  "windows",
  "workspace-hack",

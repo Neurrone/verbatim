@@ -41,6 +41,36 @@ pub struct ShellFacts<'a, P> {
     pub ignored: &'a Ignored<P>,
 }
 
+/// Core's root part's state read back, as the replay restores from it:
+/// `P` is a held process, read as its recording id.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RootRead<'a, P> {
+    /// Core's saved form.
+    #[serde(borrow)]
+    pub core: &'a RawValue,
+    /// The shell's facts.
+    pub shell: ShellRead<P>,
+}
+
+/// The facts of Core's shell a root part holds, read back.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellRead<P> {
+    /// Each launched child the shell holds the resources of.
+    pub children: Vec<ChildFacts>,
+    /// The processes Core ignores.
+    pub ignored: Ignored<P>,
+}
+
+impl<P> RootRead<'_, P> {
+    /// Core's saved form.
+    #[must_use]
+    pub fn saved(&self) -> Saved {
+        Saved::from_text(self.core.get().to_owned())
+    }
+}
+
 /// A launched child as the shell holds it.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

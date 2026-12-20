@@ -58,16 +58,12 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
     };
-    let mut core = Core::new(
-        LogId::Core {
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-        },
-        thread,
-        world,
-        started,
-    )
-    .unwrap();
+    let log = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    let from = (super::From::Start, false, std::collections::BTreeSet::new());
+    let mut core = Core::new((log, thread), world, started, from).unwrap();
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     let misses = judge.borrow().misses.clone();
     assert!(

@@ -68,7 +68,9 @@ pub(super) fn cut_at(
 ) -> Result<Ending, String> {
     let finalized = match cuts {
         Cuts::Refused => true,
-        Cuts::Unfinalized => rest.any(|(later, _)| matches!(later.th, Origin::Finalizer)),
+        Cuts::Unfinalized | Cuts::Listed => {
+            rest.any(|(later, _)| matches!(later.th, Origin::Finalizer))
+        }
     };
     if finalized {
         Err(format!(

@@ -510,6 +510,21 @@ impl Links {
         child.is_some_and(|child| matches!(child.state, ChildState::Up { .. }))
     }
 
+    /// The generations of the children starting with their launch out,
+    /// whose tickets a restore gives back ([`super::reducer::Restored`]).
+    pub(super) fn launches_pending(&self) -> Vec<PeerGeneration> {
+        let pending = self.all().filter(|child| {
+            matches!(
+                child.state,
+                ChildState::Starting {
+                    launch: Launch::Pending,
+                    ..
+                }
+            )
+        });
+        pending.map(|child| child.generation).collect()
+    }
+
     fn all(&self) -> impl Iterator<Item = &Child> {
         let addressed = self.listener.iter().chain(self.outposts.values());
         addressed.chain(self.pool.values())

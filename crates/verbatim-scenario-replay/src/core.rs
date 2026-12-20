@@ -29,7 +29,7 @@ use verbatim_windows_calls::api::{MenuApi, MenuAt, Missed, Replayed, ShellApi as
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
-use crate::keys::Keys;
+use crate::keys::{Hook, Keys};
 use crate::recording::Process;
 use crate::world::{Turns, World};
 
@@ -76,6 +76,9 @@ enum State {
     Running(Box<Reducer>),
     /// It asked its shell to exit.
     Exited,
+    /// Its root part did not restore: the replay listed the miss, which
+    /// fails it, and steps nothing.
+    Unrestored,
     /// A read of its shell's that the recording does not answer stopped
     /// it: the replay listed the miss, which fails it, and steps nothing
     /// after it on a read it does not have.
@@ -112,6 +115,9 @@ pub struct Core {
     thread: ThreadNo,
     state: State,
     shell: Replaying,
+    /// Whether the checkpoint check runs: at each quiet turn, Core is
+    /// restored from its own saved form ([`Core::restore_quiet`]).
+    restores: bool,
     /// The answers Core gave the control plane, in order.
     pub answered: Receiver<String>,
 }
@@ -128,11 +134,19 @@ struct Replaying {
     menu: Replayed<Turns>,
     tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     children: BTreeMap<PeerGeneration, LogId>,
+    /// The children whose pipe has no writing end, to which Core writes
+    /// nothing, as its root part held them.
+    broken: BTreeSet<PeerGeneration>,
     /// The children whose pipe Core closed, after which Core reads none
     /// of their messages.
     closed: BTreeSet<LogId>,
     places: BTreeMap<PeerGeneration, NonZeroU32>,
-    keys: Keys,
+    hook: Hook,
+    /// The readers' logs the replay runs, whose messages to Core a
+    /// replayed reader should write again.
+    senders: BTreeSet<LogId>,
+    /// The number of the line the turn under way began at.
+    at: u64,
     /// The processes Core ignores, which it never opens, held from the
     /// recording as its main thread held them.
     ignored: Ignored<ObjectId>,
@@ -143,8 +157,9 @@ struct Replaying {
     /// The messages Core wrote to its children, each at its place, for
     /// the scheduler to deliver.
     outbox: Vec<(PipePlace, ToChild)>,
-    /// What Core said, stopped and dropped, in order.
-    spoken: Vec<Spoken>,
+    /// What Core said, stopped and dropped, in order, each with the
+    /// number of the line its turn began at.
+    spoken: Vec<(u64, Spoken)>,
     /// What Core's decisions log said, in order.
     decisions: Vec<Decision>,
     replies: Sender<String>,
@@ -176,28 +191,39 @@ fn stray(_: PeerGeneration) {
 }
 
 impl Core {
-    /// Core of log `log`, whose thread is `thread`, over `world`.
+    /// Core of log `log`, whose thread is `thread`, over `world`, from
+    /// `from`, with the checkpoint check when `restores`, and with the
+    /// readers' logs the replay runs, `senders`.
     ///
     /// # Errors
     ///
     /// When the hook's tables do not parse.
     pub fn new(
-        log: LogId,
-        thread: ThreadNo,
+        (log, thread): (LogId, ThreadNo),
         world: Rc<RefCell<World>>,
         started: Started,
+        (from, restores, senders): (From, bool, BTreeSet<LogId>),
     ) -> Result<Self, verbatim_model::GestureParseError> {
         // A Core whose ignored processes the recording does not hold never
-        // starts: its replay listed the miss, which fails it.
-        let (ignored, state) = match hold_ignored(&world, &started.ignored) {
-            Ok(ignored) => (ignored, State::Unstarted),
-            Err(miss) => (Ignored::none(), State::Missed(miss)),
+        // starts: its replay listed the miss, which fails it. From a root
+        // part, they are its shell's facts.
+        let (ignored, state, hook) = match from {
+            From::Start => {
+                let hook =
+                    Hook::Decided(Box::new(Keys::new(&started.settings, started.frequency)?));
+                match hold_ignored(&world, &started.ignored) {
+                    Ok(ignored) => (ignored, State::Unstarted, hook),
+                    Err(miss) => (Ignored::none(), State::Missed(miss), hook),
+                }
+            }
+            From::Checkpoint(_) => (Ignored::none(), State::Unstarted, Hook::Taken),
         };
         world.borrow_mut().on_from_last(thread);
         let (replies, answered) = channel();
-        Ok(Self {
+        let mut core = Self {
             thread,
             state,
+            restores,
             shell: Replaying {
                 log,
                 windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
@@ -206,9 +232,12 @@ impl Core {
                 world,
                 tickets: BTreeMap::new(),
                 children: BTreeMap::new(),
+                broken: BTreeSet::new(),
                 closed: BTreeSet::new(),
                 places: BTreeMap::new(),
-                keys: Keys::new(&started.settings, started.frequency)?,
+                hook,
+                senders,
+                at: 0,
                 ignored,
                 outbox: Vec::new(),
                 spoken: Vec::new(),
@@ -217,7 +246,11 @@ impl Core {
                 dues: 0,
             },
             answered,
-        })
+        };
+        if let From::Checkpoint(place) = from {
+            core.restore_at(place);
+        }
+        Ok(core)
     }
 
     /// Its log.
@@ -237,7 +270,7 @@ impl Core {
     pub fn reducer(&self) -> Option<&Reducer> {
         match &self.state {
             State::Running(reducer) => Some(reducer),
-            State::Unstarted | State::Exited | State::Missed(_) => None,
+            State::Unstarted | State::Exited | State::Unrestored | State::Missed(_) => None,
         }
     }
 
@@ -260,8 +293,9 @@ impl Core {
         self.shell.outbox.drain(..)
     }
 
-    /// What Core said, stopped and dropped, in order, taken.
-    pub fn spoken(&mut self) -> Vec<Spoken> {
+    /// What Core said, stopped and dropped, in order, each with the
+    /// number of the line its turn began at, taken.
+    pub fn spoken(&mut self) -> Vec<(u64, Spoken)> {
         std::mem::take(&mut self.shell.spoken)
     }
 
@@ -273,11 +307,15 @@ impl Core {
             return;
         };
         self.shell.world.borrow_mut().enter(self.thread, *first);
+        self.shell.at = self.shell.number(*first);
         for place in places {
             let kind = self.shell.line(*place);
             match kind {
+                // From a later root part, the hook is not run again.
                 Some(Kind::Key(record)) => {
-                    if let Err(differs) = self.shell.keys.decide(&record) {
+                    if let Hook::Decided(keys) = &mut self.shell.hook
+                        && let Err(differs) = keys.decide(&record)
+                    {
                         self.shell
                             .miss(format_args!("a key decided otherwise: {differs}"));
                     }
@@ -312,6 +350,7 @@ impl Core {
             return;
         }
         self.shell.world.borrow_mut().enter(self.thread, place);
+        self.shell.at = self.shell.number(place);
         let dues = self.shell.dues;
         self.turn(vec![Woke::Due]);
         if self.shell.dues == dues {
@@ -365,6 +404,7 @@ impl Core {
             Err(Stopped::Exit) => self.state = State::Exited,
             Err(Stopped::Missed(miss)) => self.state = State::Missed(miss),
         }
+        self.restore_quiet();
     }
 
     /// One turn of Core's loop, as its shell's neutral half makes it.
@@ -373,7 +413,7 @@ impl Core {
             State::Running(reducer) => reducer,
             // Stopped at a miss its replay listed, which fails it: what
             // follows was never read by this Core.
-            State::Missed(_) => return,
+            State::Missed(_) | State::Unrestored => return,
             State::Unstarted | State::Exited => {
                 self.shell
                     .departure("Core's thread woke after Core's run ended");
@@ -394,6 +434,7 @@ impl Core {
             self.shell
                 .miss("Core dropped a launched child's open pipe undischarged");
         }
+        self.restore_quiet();
     }
 }
 
@@ -406,6 +447,12 @@ impl Replaying {
             .lines
             .get(place)
             .map(|line| line.kind.clone())
+    }
+
+    /// The number of its process's line at `place`.
+    fn number(&self, place: usize) -> u64 {
+        let world = self.world.borrow();
+        world.process().numbers.get(place).copied().unwrap_or(0)
     }
 
     /// The content of the hand-off whose `send` is line `number`.
@@ -443,20 +490,14 @@ impl Replaying {
                     }
                 }
             }
-            // The replay decides each key again from its `key` line with
-            // the hook's machine, from the start checkpoint.
             Take::Key { item, .. } => match serde_json::from_str::<FromHook>(item.text()) {
-                Ok(FromHook::Key(told)) => {
-                    let seq = told.key().get();
-                    if let Some(hooked) = self.keys.take(seq) {
-                        reducer.key(&hooked)
-                    } else {
-                        self.miss(format_args!(
-                            "key {seq}, which the replay's hook gave Core no input of"
-                        ));
+                Ok(FromHook::Key(told)) => match self.hook.reached(told) {
+                    Ok(hooked) => reducer.key(&hooked),
+                    Err(differs) => {
+                        self.miss(differs);
                         Vec::new()
                     }
-                }
+                },
                 Ok(FromHook::Handled(number)) => {
                     vec![Input::HarnessKey(HarnessNumber::new(number))]
                 }
@@ -478,12 +519,17 @@ impl Replaying {
 
     /// The input of a reader's message no replayed reader wrote: the
     /// recorded one, read back, and listed.
+    /// Listed only where its reader is replayed, which should have written
+    /// it; a reader the replay does not run, as one whose ring a dump lost,
+    /// is delivered from.
     fn unreplayed(&mut self, receive: &verbatim_recording::line::Receive) -> Vec<Input> {
-        self.departure(format_args!(
-            "Core took {:?}, which no replayed reader wrote",
-            receive.at
-        ));
         let child = receive.at.pipe.child;
+        if self.senders.contains(&child) {
+            self.departure(format_args!(
+                "Core took {:?}, which no replayed reader wrote",
+                receive.at
+            ));
+        }
         let Some(generation) = self.generation_of(child) else {
             return Vec::new();
         };
@@ -682,6 +728,10 @@ impl Replaying {
 
     /// Writes `message` to the child of `generation`, at its next place.
     fn write(&mut self, generation: PeerGeneration, message: ToChild) {
+        // No pipe to write, as the live shell's.
+        if self.broken.contains(&generation) {
+            return;
+        }
         let Some(child) = self.children.get(&generation).copied() else {
             self.miss(format_args!(
                 "a message to {generation:?}, which never launched"
@@ -779,12 +829,14 @@ impl Shell for Replaying {
                 let now = self.world.borrow_mut().now();
                 let _ = unsaid.said(Time(now));
                 let content = serde_json::json!([utterance.id().0, speech.segments(), key.get()]);
-                self.spoken.push(Spoken::Say(utterance.id().0, content));
+                let said = Spoken::Say(utterance.id().0, content);
+                self.spoken.push((self.at, said));
             }
-            Effect::StopAllSpeech => self.spoken.push(Spoken::StopAll),
-            Effect::DropStaleSpeech(utterances) => self.spoken.push(Spoken::DropStale(
-                utterances.iter().map(|each| each.0).collect(),
-            )),
+            Effect::StopAllSpeech => self.spoken.push((self.at, Spoken::StopAll)),
+            Effect::DropStaleSpeech(utterances) => {
+                let dropped = utterances.iter().map(|each| each.0).collect();
+                self.spoken.push((self.at, Spoken::DropStale(dropped)));
+            }
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => answer.give(),
             Effect::Exit(..) => return Err(Stopped::Exit),
@@ -917,5 +969,16 @@ pub fn core_start(process: &Process) -> Result<&CoreStart, String> {
     }
 }
 
+mod restored;
 #[cfg(test)]
 mod tests;
+
+/// Where the replayed Core starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum From {
+    /// At its start, the hook run again from its `key` lines.
+    Start,
+    /// At its root part, the line at this place: the hook is not run
+    /// again, and each key is taken from its `take`.
+    Checkpoint(usize),
+}

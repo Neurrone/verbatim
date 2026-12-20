@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use super::check::check;
+use super::start::start_points;
 use super::{Cuts, LoadError, Log, Span, header_of};
 use crate::ids::LogId;
 use crate::line::{Header, Kind, Line};
@@ -18,8 +19,19 @@ pub enum Dumped {
     /// The window reaches the ring's first frame, so the log holds every
     /// line since the process's start and replays from it.
     FromStart(Log),
-    /// Frames were overwritten below the window, so the log holds no
-    /// whole checkpoint to replay from.
+    /// Frames were overwritten below the window, and the log replays from
+    /// its newest root part a replay may start at ([`super::usable`]).
+    FromCheckpoint {
+        /// The log: its start region's lines, then the window's, each
+        /// with its own number.
+        log: Log,
+        /// The line numbers overwritten between them.
+        overwritten: Option<Overwritten>,
+        /// The root part's number.
+        start: NonZeroU64,
+    },
+    /// Frames were overwritten below the window, and no root part in it
+    /// is one a replay may start at.
     NoWholeCheckpoint {
         /// The log: its start region's lines, then the window's, each
         /// with its own number.
@@ -123,13 +135,13 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
         expected.push(n);
         lines.push(line);
     }
-    let log = check(
+    let (log, unheld) = check(
         id,
         header,
         lines,
         None,
         &store,
-        Cuts::Unfinalized,
+        Cuts::Listed,
         Span::Window(overwritten),
     )?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
@@ -141,10 +153,16 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
             });
         }
     }
-    Ok(if window.from_start {
-        Dumped::FromStart(log)
-    } else {
-        Dumped::NoWholeCheckpoint { log, overwritten }
+    if window.from_start {
+        return Ok(Dumped::FromStart(log));
+    }
+    Ok(match start_points(&log, &unheld).last() {
+        Some(&start) => Dumped::FromCheckpoint {
+            log,
+            overwritten,
+            start,
+        },
+        None => Dumped::NoWholeCheckpoint { log, overwritten },
     })
 }
 

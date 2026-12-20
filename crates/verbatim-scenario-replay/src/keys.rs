@@ -158,6 +158,43 @@ impl Keys {
     }
 }
 
+/// Where the keys Core takes come from in the replay
+/// (`docs/design/trace.md`, "The hook has no part").
+#[derive(Debug)]
+pub enum Hook {
+    /// From Core's start: the stand-in decides each key again from its
+    /// `key` line, and what it gives Core must be what Core's `take`
+    /// recorded, whole.
+    Decided(Box<Keys>),
+    /// From a later root part, whose hook state no part holds: each key
+    /// is taken as Core's `take` recorded it.
+    Taken,
+}
+
+impl Hook {
+    /// What reaches Core of the key Core's `take` recorded as `told`.
+    ///
+    /// # Errors
+    ///
+    /// The stand-in gave Core no input of that key, or another one.
+    pub fn reached(&mut self, told: HookedKey) -> Result<HookedKey, String> {
+        let keys = match self {
+            Self::Taken => return Ok(told),
+            Self::Decided(keys) => keys,
+        };
+        let seq = told.key().get();
+        match keys.take(seq) {
+            Some(decided) if decided == told => Ok(decided),
+            Some(decided) => Err(format!(
+                "key {seq} reached Core otherwise: replayed {decided:?}, recorded {told:?}"
+            )),
+            None => Err(format!(
+                "key {seq}, which the replay's hook gave Core no input of"
+            )),
+        }
+    }
+}
+
 /// Whether the replayed decision is the recorded one.
 fn same(recorded: &serde_json::Value, replayed: &serde_json::Value) -> Result<(), String> {
     if recorded == replayed {
@@ -216,5 +253,27 @@ mod tests {
             keys.decide(&caps(3, CoreReading::Waiting, &passed))
                 .is_err()
         );
+    }
+
+    /// From Core's start, the key Core's `take` recorded must be the one
+    /// the stand-in gives, whole: one differing only in its time is a miss.
+    #[test]
+    fn a_key_reaching_core_otherwise_than_its_take_is_a_miss() {
+        let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+        let decide = || {
+            let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+            keys.decide(&caps(1, CoreReading::Waiting, &swallowed))
+                .unwrap();
+            let decided = keys.hooked.get(&1).cloned().unwrap();
+            (Hook::Decided(Box::new(keys)), decided)
+        };
+        let (mut hook, decided) = decide();
+        assert_eq!(hook.reached(decided.clone()), Ok(decided.clone()));
+        let mut told = serde_json::to_value(&decided).unwrap();
+        told["at_us"] = serde_json::json!(2);
+        let told: HookedKey = serde_json::from_value(told).unwrap();
+        let (mut hook, _) = decide();
+        assert!(hook.reached(told.clone()).is_err());
+        assert_eq!(Hook::Taken.reached(told.clone()), Ok(told));
     }
 }

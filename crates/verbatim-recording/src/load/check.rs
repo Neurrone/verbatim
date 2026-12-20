@@ -7,6 +7,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_windows_calls::api::Call;
 
 use super::blobs::{BlobSource, Blobs, cut_at};
+use super::parts::Parts;
 use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten, Span};
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, Kind, Line, Origin, Returned, Sent, Take, Typed};
@@ -98,9 +99,41 @@ fn skip(
     Some(())
 }
 
+/// The number of a line of `kind` in `id`'s log, the next after a dump's
+/// `overwritten` numbers and the lines its own `gap` counts, which go in
+/// `lost`; `next` moves past it.
+fn number_of(
+    id: LogId,
+    kind: &Kind,
+    (overwritten, next, lost): (
+        &mut Option<Overwritten>,
+        &mut NonZeroU64,
+        &mut Vec<(NonZeroU64, NonZeroU64)>,
+    ),
+) -> Result<NonZeroU64, LoadError> {
+    let past = |at: NonZeroU64| LoadError::Rule {
+        log: id,
+        n: at,
+        why: "the line is numbered past the last number".to_owned(),
+    };
+    skip(overwritten, next, lost).ok_or_else(|| past(*next))?;
+    if let Kind::Gap(gap) = kind {
+        let first = *next;
+        *next = next
+            .checked_add(gap.lost.get())
+            .ok_or_else(|| past(first))?;
+        lost.push((first, *next));
+    }
+    let n = *next;
+    *next = next.checked_add(1).ok_or_else(|| past(n))?;
+    Ok(n)
+}
+
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
 /// format's rules; a dump's window's overwritten numbers ([`Span`]) are
-/// skipped where they begin, and counted lost as a `gap`'s are.
+/// skipped where they begin, and counted lost as a `gap`'s are. With it
+/// come the numbers of the lines that name a blob the store does not hold
+/// whole, which only [`Cuts::Listed`] keeps.
 pub(super) fn check(
     id: LogId,
     header: Header,
@@ -109,7 +142,7 @@ pub(super) fn check(
     store: &dyn BlobSource,
     cuts: Cuts,
     span: Span,
-) -> Result<Log, LoadError> {
+) -> Result<(Log, Vec<NonZeroU64>), LoadError> {
     let mut overwritten = span.overwritten();
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
@@ -126,23 +159,10 @@ pub(super) fn check(
         good: BTreeMap::new(),
     };
     let mut unstored = None;
+    let (mut unheld, mut parts) = (Vec::new(), Parts::default());
     let mut lines = lines.into_iter().zip(2_usize..);
     while let Some((line, place)) = lines.next() {
-        let past = |at: NonZeroU64| LoadError::Rule {
-            log: id,
-            n: at,
-            why: "the line is numbered past the last number".to_owned(),
-        };
-        skip(&mut overwritten, &mut next, &mut lost).ok_or_else(|| past(next))?;
-        if let Kind::Gap(gap) = &line.kind {
-            let first = next;
-            next = next
-                .checked_add(gap.lost.get())
-                .ok_or_else(|| past(first))?;
-            lost.push((first, next));
-        }
-        let n = next;
-        next = next.checked_add(1).ok_or_else(|| past(n))?;
+        let n = number_of(id, &line.kind, (&mut overwritten, &mut next, &mut lost))?;
         let rule = |why: String| LoadError::Rule { log: id, n, why };
         let lost_there = |at: NonZeroU64| lost.iter().any(|&(from, to)| from <= at && at < to);
         if line.p != id {
@@ -152,8 +172,12 @@ pub(super) fn check(
             return Err(rule("a line after the log's end".to_owned()));
         }
         if let Some(hash) = blobs.first_bad(&line.kind, &typed, &rule)? {
-            unstored = Some(cut_at(hash, cuts, (n, place), &mut lines).map_err(rule)?);
-            break;
+            if cuts == Cuts::Listed {
+                unheld.push(n);
+            } else {
+                unstored = Some(cut_at(hash, cuts, (n, place), &mut lines).map_err(rule)?);
+                break;
+            }
         }
         let thread = match line.th {
             Origin::Thread(thread) => thread,
@@ -175,8 +199,9 @@ pub(super) fn check(
         // Lines lost before this one, its own gap's included.
         let gapped = !lost.is_empty();
         match &line.kind {
-            Kind::Thread(_) => {
+            Kind::Thread(start) => {
                 threads.number(thread, gapped).map_err(rule)?;
+                parts.thread(thread, start);
             }
             Kind::Gap(_) | Kind::Stopped(_) => {
                 // Lines lost before this gap, not counting its own.
@@ -243,9 +268,15 @@ pub(super) fn check(
             | Kind::Speech(_)
             | Kind::Synth(_)
             | Kind::Device(_)
-            | Kind::Pass(_)
-            | Kind::Checkpoint(_) => {
+            | Kind::Pass(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
+            }
+            Kind::Checkpoint(checkpoint) => {
+                threads.writer(thread, gapped).map_err(rule)?;
+                let highest = threads.highest;
+                parts
+                    .part((n, thread), checkpoint, &given, highest)
+                    .map_err(rule)?;
             }
             Kind::Generation(_) => {
                 if id != LogId::Guardian {
@@ -275,18 +306,20 @@ pub(super) fn check(
         numbered.push(Numbered { n, line });
     }
     refuse_early(id, (early, span), &given)?;
+    (parts.finish(&given)).map_err(|(n, why)| LoadError::Rule { log: id, n, why })?;
     let ending = match (ended, unstored) {
         (Some(exit), _) => Ending::Finalized { exit },
         (None, Some(unstored)) => unstored,
         (None, None) => Ending::Unfinalized { torn },
     };
-    Ok(Log {
+    let log = Log {
         id,
         header,
         lines: numbered,
         ending,
         blobs: blobs.good,
-    })
+    };
+    Ok((log, unheld))
 }
 
 /// A line the finalizing wrote: `cut`, or `end` with its exit; any other

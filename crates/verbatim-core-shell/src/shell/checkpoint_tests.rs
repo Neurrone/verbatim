@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_core_rewrite::{Input, Reducer, Restoring, Saved, Unsaved};
-use verbatim_core_shell_logic::checkpoint::{ChildFacts, Pipe};
+use verbatim_core_shell_logic::checkpoint::Pipe;
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_recording::ids::LogId;
@@ -133,21 +133,8 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
 }
 
 /// The state Core's root part holds, read back.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Read<'a> {
-    #[serde(borrow)]
-    core: &'a serde_json::value::RawValue,
-    shell: Shell,
-}
-
-/// The shell's facts, read back.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Shell {
-    children: Vec<ChildFacts>,
-    ignored: verbatim_core_shell_logic::start::Ignored<verbatim_recording::ids::ObjectId>,
-}
+type Read<'a> =
+    verbatim_core_shell_logic::checkpoint::RootRead<'a, verbatim_recording::ids::ObjectId>;
 
 /// A real Core's root part loads back, and Core restored from it saves to
 /// the same bytes.
@@ -187,10 +174,11 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
     let read: Read<'_> = serde_json::from_str(state.text()).expect("the state reads back");
     assert_eq!(read.shell.children, []);
     assert_eq!(read.shell.ignored.pids(), []);
-    let part = Saved::from_text(read.core.get().to_owned());
+    let part = read.saved();
     assert_eq!(part, saved);
     let restored = Reducer::restore(&part, Restoring::new(Arc::new(|_| {}), Arc::new(|_, _| {})))
-        .expect("Core restores");
+        .expect("Core restores")
+        .reducer;
     let again = restored
         .saved()
         .expect("a restored Core is quiet")

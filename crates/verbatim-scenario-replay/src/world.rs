@@ -66,6 +66,9 @@ pub struct World {
     /// The event numbers given to the callbacks delivered, each its
     /// `delivered` line's.
     numbered: BTreeSet<NonZeroU64>,
+    /// The place of the process's start point: the replay makes nothing
+    /// recorded before it, which its restored state holds.
+    start: usize,
 }
 
 /// Whether the code the replay runs now may go past a panic the live thread
@@ -118,6 +121,7 @@ impl World {
             past_panic: PastPanic::No,
             inside: Vec::new(),
             numbered: BTreeSet::new(),
+            start: 0,
         }
     }
 
@@ -247,6 +251,11 @@ impl World {
     #[must_use]
     pub fn hook_sink(&self, hook: ObjectId) -> Option<Rc<WinEventSink>> {
         self.hooks.get(&hook).cloned()
+    }
+
+    /// Starts the process at its start point, the line at `place`.
+    pub fn start_at(&mut self, place: usize) {
+        self.start = place;
     }
 
     /// Makes `thread`'s turns run on from where its last one stopped.
@@ -580,7 +589,7 @@ impl World {
     /// replay has run every turn.
     pub fn unmade_deeds(&self) {
         for (place, call) in &self.typed {
-            if call.deed() && !self.used.contains(place) {
+            if call.deed() && *place >= self.start && !self.used.contains(place) {
                 // Every place has its line's number (`Process::of`).
                 let line = match self.process.numbers.get(*place) {
                     Some(number) => format!("line {number}"),
@@ -601,6 +610,7 @@ impl World {
     pub fn unreached_failures(&self) {
         for (place, line) in self.process.lines.iter().enumerate() {
             if let Kind::Unwritten(Unwritten::Sending { at, error }) = &line.kind
+                && place >= self.start
                 && !self.used.contains(&place)
             {
                 let line = match self.process.numbers.get(place) {
@@ -876,6 +886,7 @@ impl World {
     pub fn undelivered(&self) {
         for (place, line) in self.process.lines.iter().enumerate() {
             if let Kind::Delivered(delivered) = &line.kind
+                && place >= self.start
                 && !self.numbered.contains(&delivered.trace)
             {
                 let line = match self.process.numbers.get(place) {

@@ -241,6 +241,7 @@ mod tests {
 
     fn replayed(spoken: Vec<Spoken>, departures: Vec<String>) -> Replayed {
         Replayed {
+            spoken_at: vec![0; spoken.len()],
             spoken,
             recorded: Vec::new(),
             words: BTreeMap::new(),

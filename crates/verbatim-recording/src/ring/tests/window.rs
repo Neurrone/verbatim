@@ -38,7 +38,10 @@ type Seen = std::collections::BTreeSet<&'static str>;
 fn loaded(dumped: Dumped) -> (Log, bool, Option<(u64, u64)>) {
     match dumped {
         Dumped::FromStart(log) => (log, false, None),
-        Dumped::NoWholeCheckpoint { log, overwritten } => (
+        Dumped::NoWholeCheckpoint { log, overwritten }
+        | Dumped::FromCheckpoint {
+            log, overwritten, ..
+        } => (
             log,
             true,
             overwritten.map(|skipped| (skipped.first.get(), skipped.count.get())),

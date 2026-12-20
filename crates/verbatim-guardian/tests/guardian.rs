@@ -56,6 +56,10 @@ mod readers;
 #[path = "guardian/traces.rs"]
 mod traces;
 
+/// Core replayed from its checkpoints in a dump.
+#[path = "guardian/checkpoints.rs"]
+mod checkpoints;
+
 /// The longest any one awaited line or exit may take: a Core's start or a
 /// generation's end, with every test's Core starting at once.
 const BOUND: Duration = Duration::from_secs(60);
@@ -80,6 +84,8 @@ struct Names {
     instance: String,
     control: String,
     dumps: PathBuf,
+    /// The size of each traced process's ring, in bytes.
+    ring: &'static str,
 }
 
 impl Names {
@@ -91,6 +97,8 @@ impl Names {
             control: format!(r"\\.\pipe\verbatim-guardian-{instance}"),
             instance,
             dumps,
+            // Rings of 4 MiB, so that each dump writes little.
+            ring: "4194304",
         }
     }
 
@@ -240,8 +248,7 @@ impl Guardian {
             .env("VERBATIM_CONTROL_PIPE", &names.control)
             .env("VERBATIM_TEST_AUDIO", "null")
             .env("VERBATIM_TEST_HOOK", "none")
-            // Rings of 4 MiB, so that each dump writes little.
-            .env("VERBATIM_TEST_RING_BYTES", "4194304")
+            .env("VERBATIM_TEST_RING_BYTES", names.ring)
             .env("RUST_LOG", filter)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

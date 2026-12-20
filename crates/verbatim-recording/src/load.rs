@@ -36,6 +36,8 @@
 mod blobs;
 mod check;
 mod dump;
+mod parts;
+mod start;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -51,6 +53,7 @@ use crate::line::{Exit, Header, HeaderLine, Line, VERSION};
 pub use blobs::{BLOBS, BlobSource};
 use check::check;
 pub use dump::{Dumped, Overwritten, load_dump};
+pub use start::{Unusable, start_points, usable};
 
 /// One process's log, loaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -137,6 +140,10 @@ enum Cuts {
     Unfinalized,
     /// It may not: a sealed recording's.
     Refused,
+    /// It does not end there: the line is kept, and listed as naming a
+    /// blob not held, so that no replay starts before it: a dump's window,
+    /// whose blob frames the ring may have overwritten.
+    Listed,
 }
 
 /// A segment file's name parsed: its log and its place among the log's
@@ -459,7 +466,7 @@ fn load_span(
             why: format!("{id}'s torn line is longer than a log can be: {error}"),
         })?,
     );
-    check(id, header, lines, torn, store, Cuts::Unfinalized, span)
+    check(id, header, lines, torn, store, Cuts::Unfinalized, span).map(|(log, _)| log)
 }
 
 /// One segment's `text` loaded as a dump's window, which a ring's frames
@@ -625,7 +632,7 @@ pub fn load_sealed_log(
     lines: Vec<Line>,
     store: &dyn BlobSource,
 ) -> Result<Log, LoadError> {
-    check(id, header, lines, None, store, Cuts::Refused, Span::Whole)
+    check(id, header, lines, None, store, Cuts::Refused, Span::Whole).map(|(log, _)| log)
 }
 
 /// Reads a sealed recording's header line, refusing one of another

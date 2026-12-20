@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, Line, Origin, Sent, Take, Unwritten};
+use verbatim_recording::line::{Checkpoint, Kind, Line, Origin, Part, Sent, Take, Unwritten};
 use verbatim_recording::load::Folder;
 
 /// What one thread of a process is to the replay: one of the threads it
@@ -220,6 +220,8 @@ pub enum Unloaded {
     Gestures(verbatim_model::GestureParseError),
     /// Core's settings could not be read back from its log.
     Settings(String),
+    /// Core's log holds no line of the number its start was asked at.
+    NoStart(NonZeroU64),
 }
 
 impl std::fmt::Display for Unloaded {
@@ -228,6 +230,7 @@ impl std::fmt::Display for Unloaded {
             Self::NoCore => f.write_str("the recording holds no Core"),
             Self::Gestures(error) => write!(f, "the keyboard's tables: {error}"),
             Self::Settings(why) => write!(f, "Core's settings: {why}"),
+            Self::NoStart(n) => write!(f, "Core's log holds no line {n} to start at"),
         }
     }
 }
@@ -333,8 +336,29 @@ fn index(
         }
         thread.lines.push(place);
     }
+    // A thread whose `thread` line a dump's window lost is named by the
+    // first root part's thread table, which holds every thread numbered
+    // before it.
+    let table = lines.iter().find_map(|line| {
+        let Kind::Checkpoint(Checkpoint {
+            part: Part::Root { threads, .. },
+            ..
+        }) = &line.kind
+        else {
+            return None;
+        };
+        Some(threads)
+    });
     let reader = matches!(id, LogId::Reader { .. });
-    for thread in threads.values_mut() {
+    for (number, thread) in &mut threads {
+        if thread.name.is_none()
+            && let Some(start) = table.and_then(|table| {
+                let at = usize::try_from(number.0.get()).ok()?.checked_sub(1)?;
+                table.get(at)
+            })
+        {
+            thread.name.clone_from(&start.name);
+        }
         let calls_back = thread.lines.iter().any(|place| {
             matches!(
                 lines.get(*place).map(|line| &line.kind),
