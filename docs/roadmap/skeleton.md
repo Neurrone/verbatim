@@ -259,7 +259,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 - [ ] `verbatim-audio`: each format published whole through `arc-swap`, no packed word or defaults of 0.
 - [x] `verbatim-control`: one record per connection, and the speech history's `None` split into its two states. Built: `Connection` and `History` in `plane/serving.rs` (Claude, 2026-12-18).
 - [ ] `verbatim-config`, whose settings format is a public contract.
-- [ ] `verbatim-input`: `held_modifiers` beside `keys_down`, `repeat_count` beside `last_gesture`.
+- [x] `verbatim-input`: `held_modifiers` beside `keys_down`, `repeat_count` beside `last_gesture`. Built (Claude, 2026-12-20).
 - [ ] `verbatim-gui`: `g_wake_window` copying `Shell.frame`.
 - [ ] `verbatim-synth-host`: its current, cancelled, ended and clean-end flags.
 - [ ] `verbatim-agent`, `verbatim-term-sim`, `verbatim-test-console` and `verbatim-faults`.

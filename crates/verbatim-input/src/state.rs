@@ -15,7 +15,7 @@
 
 mod decision;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use verbatim_model::{CaretKey, GestureId, KeyPart};
@@ -93,6 +93,24 @@ struct KeyDown {
     /// press, and delivered once it is true, so a key one of whose presses
     /// reached the application is seen to come up.
     reached: bool,
+    /// The key went down acting as a modifier, the Verbatim modifier or a
+    /// normal one, so a later key-down forms a chord with it. A press of it
+    /// handed to the operating system leaves this false; a later press
+    /// acting as the modifier, an auto-repeat among them, sets it until the
+    /// key comes up.
+    modifier: bool,
+}
+
+/// The most recent bound-gesture press, an auto-repeat among them, for
+/// multi-press counting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LastGesture {
+    /// The gesture pressed.
+    gesture: GestureId,
+    /// When it was pressed, in microseconds on the run's shared clock.
+    at: u64,
+    /// Its multi-press repeat count.
+    repeat: u8,
 }
 
 /// A key transition held back or deferred, not yet passed on.
@@ -100,9 +118,18 @@ struct KeyDown {
 struct Waiting {
     /// Its place among the unsent keys.
     place: u32,
-    /// A deferred transition's virtual-key code and whether it is a press;
-    /// `None` for a held caret key, whose release Core sends with it.
-    transition: Option<(u16, bool)>,
+    /// What waits there.
+    transition: Unsent,
+}
+
+/// A key transition held back or deferred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unsent {
+    /// A held caret key's press, whose release Core sends with it.
+    Held,
+    /// A deferred transition: its virtual-key code and whether it is a
+    /// press.
+    Deferred(u16, bool),
 }
 
 /// The part a key plays in the press currently being decided.
@@ -267,22 +294,15 @@ impl LoneModifier {
 pub struct DecisionMachine {
     config: DecisionConfig,
     map: GestureMap,
-    /// Modifier keys currently held down, both normal modifiers and the
-    /// Verbatim modifier, so a later key-down can form a chord with them.
-    held_modifiers: BTreeSet<KeyCode>,
     /// Every key seen go down and not yet come up, with what its presses
-    /// did.
+    /// did; the modifiers held are those among them acting as one.
     keys_down: BTreeMap<KeyCode, KeyDown>,
     /// How far a lone Verbatim-modifier tap has got towards handing its key
     /// back to the operating system.
     lone_modifier: LoneModifier,
-    /// The gesture and observation time, in microseconds on the run's
-    /// shared clock, of the most recent bound-gesture press, an
-    /// auto-repeat among them, for multi-press counting.
-    last_gesture: Option<(GestureId, u64)>,
-    /// The multi-press repeat count of
-    /// [`last_gesture`](Self::last_gesture).
-    repeat_count: u8,
+    /// The most recent bound-gesture press, while the multi-press streak
+    /// it starts or continues stands.
+    last_gesture: Option<LastGesture>,
     /// The key transitions held back or deferred and not yet passed on, in
     /// the order pressed; while any is, every later transition that would
     /// pass is deferred behind them.
@@ -302,11 +322,9 @@ impl DecisionMachine {
         Self {
             config,
             map,
-            held_modifiers: BTreeSet::new(),
             keys_down: BTreeMap::new(),
             lone_modifier: LoneModifier::Idle,
             last_gesture: None,
-            repeat_count: 0,
             unsent: VecDeque::new(),
             last_place: 0,
             desktop_switches: 0,
@@ -351,8 +369,8 @@ impl DecisionMachine {
             (Pressed::Emit(gesture), _) => {
                 let mask = (user && may_mask && self.modifiers_may_act_alone()).then(|| {
                     (
-                        self.queue(Some((VK_MASK, true))),
-                        self.queue(Some((VK_MASK, false))),
+                        self.queue(Unsent::Deferred(VK_MASK, true)),
+                        self.queue(Unsent::Deferred(VK_MASK, false)),
                     )
                 });
                 Act::Gesture { gesture, mask }
@@ -401,10 +419,8 @@ impl DecisionMachine {
     /// is deferred to, count.
     fn modifiers_may_act_alone(&self) -> bool {
         let reached = |name: KeyPart| {
-            self.held_modifiers.iter().any(|key| {
-                generic_modifier_name(key.0) == Some(name)
-                    && self.keys_down.get(key).is_some_and(|down| down.reached)
-            })
+            self.held_modifiers()
+                .any(|(key, down)| generic_modifier_name(key.0) == Some(name) && down.reached)
         };
         reached(ALT) || reached(WINDOWS) || (reached(CONTROL) && reached(SHIFT))
     }
@@ -413,9 +429,16 @@ impl DecisionMachine {
     /// decided left it: the hook reports its changes to Core.
     #[must_use]
     pub fn alt_down(&self) -> bool {
-        self.held_modifiers
+        self.held_modifiers()
+            .any(|(key, _)| generic_modifier_name(key.0) == Some(ALT))
+    }
+
+    /// The keys down acting as modifiers, in key order.
+    fn held_modifiers(&self) -> impl Iterator<Item = (KeyCode, KeyDown)> + '_ {
+        self.keys_down
             .iter()
-            .any(|key| generic_modifier_name(key.0) == Some(ALT))
+            .filter(|(_, down)| down.modifier)
+            .map(|(&key, &down)| (key, down))
     }
 
     /// Notes that the key Core passed on with place `place` reached the
@@ -455,13 +478,17 @@ impl DecisionMachine {
             return;
         }
         self.desktop_switches = switches;
-        self.held_modifiers.clear();
         self.keys_down.clear();
         self.lone_modifier = LoneModifier::Idle;
         self.unsent.clear();
         for key in alts_down() {
-            self.held_modifiers.insert(key);
-            self.keys_down.insert(key, KeyDown { reached: true });
+            self.keys_down.insert(
+                key,
+                KeyDown {
+                    reached: true,
+                    modifier: true,
+                },
+            );
         }
     }
 
@@ -474,7 +501,12 @@ impl DecisionMachine {
     /// The deferred transitions not yet passed on, in order: each key's
     /// virtual-key code and whether it is a press.
     pub fn deferred_transitions(&self) -> impl Iterator<Item = (u16, bool)> + '_ {
-        self.unsent.iter().filter_map(|waiting| waiting.transition)
+        self.unsent
+            .iter()
+            .filter_map(|waiting| match waiting.transition {
+                Unsent::Deferred(vk, pressed) => Some((vk, pressed)),
+                Unsent::Held => None,
+            })
     }
 
     /// Where a transition the rules above passed or swallowed goes,
@@ -502,7 +534,7 @@ impl DecisionMachine {
             // leaves nothing of this key down in the application.
             down.reached = held.is_none();
             if let Some((gesture, caret)) = held {
-                return Placed::Hold(self.queue(None), gesture, caret);
+                return Placed::Hold(self.queue(Unsent::Held), gesture, caret);
             }
         } else if self
             .keys_down
@@ -515,12 +547,12 @@ impl DecisionMachine {
             && ToggleKey::from_vk(event.vk).is_none()
             && permit != HoldPermit::None
             && !self.unsent.is_empty();
-        Placed::Reach(deferred.then(|| self.queue(Some((event.vk, event.pressed)))))
+        Placed::Reach(deferred.then(|| self.queue(Unsent::Deferred(event.vk, event.pressed))))
     }
 
     /// Puts a transition held back or deferred among the unsent keys, giving
     /// it the next place.
-    fn queue(&mut self, transition: Option<(u16, bool)>) -> u32 {
+    fn queue(&mut self, transition: Unsent) -> u32 {
         self.last_place = self.last_place.checked_add(1).unwrap_or(1);
         self.unsent.push_back(Waiting {
             place: self.last_place,
@@ -552,7 +584,7 @@ impl DecisionMachine {
             return None;
         }
         if is_shift {
-            if self.held_modifiers.contains(&key) {
+            if self.keys_down.get(&key).is_some_and(|down| down.modifier) {
                 return None;
             }
             return Some(KeySpeechEffect::TogglePause);
@@ -571,9 +603,8 @@ impl DecisionMachine {
             return false;
         }
         let modifiers_allow = self
-            .held_modifiers
-            .iter()
-            .all(|&(held, _)| matches!(held, VK_SHIFT | VK_LSHIFT | VK_RSHIFT));
+            .held_modifiers()
+            .all(|((held, _), _)| matches!(held, VK_SHIFT | VK_LSHIFT | VK_RSHIFT));
         let character_key = vk == VK_SPACE
             || (0x30..=0x39).contains(&vk)
             || (0x41..=0x5A).contains(&vk)
@@ -634,7 +665,7 @@ impl DecisionMachine {
             }
         };
         if role == KeyRole::Modifier || is_normal_modifier(event.vk) {
-            self.held_modifiers.insert(key);
+            self.keys_down.entry(key).or_default().modifier = true;
         }
 
         let gesture = self.build_gesture(key, main_name);
@@ -681,7 +712,6 @@ impl DecisionMachine {
     fn on_release(&mut self, event: KeyEvent, now: u64) {
         let key: KeyCode = (event.vk, event.extended);
         self.lone_modifier = self.lone_modifier.after_release(key, now);
-        self.held_modifiers.remove(&key);
     }
 
     /// What part a key plays in the press being decided. A configured
@@ -702,16 +732,21 @@ impl DecisionMachine {
     /// streak: an auto-repeat of a held key counts as a press, measured
     /// from the previous one, as NVDA counts it (`scriptHandler.py` 286 to 290).
     fn count_press(&mut self, gesture: &GestureId, now: u64) -> u8 {
-        self.repeat_count = match &self.last_gesture {
-            Some((last, at))
-                if last == gesture && since(*at, now) < self.config.multi_press_timeout =>
+        let repeat = match &self.last_gesture {
+            Some(last)
+                if last.gesture == *gesture
+                    && since(last.at, now) < self.config.multi_press_timeout =>
             {
-                self.repeat_count.saturating_add(1)
+                last.repeat.saturating_add(1)
             }
-            _ => 0,
+            Some(_) | None => 0,
         };
-        self.last_gesture = Some((gesture.clone(), now));
-        self.repeat_count
+        self.last_gesture = Some(LastGesture {
+            gesture: gesture.clone(),
+            at: now,
+            repeat,
+        });
+        repeat
     }
 
     /// Whether the given key is configured to act as the Verbatim modifier.
@@ -725,9 +760,8 @@ impl DecisionMachine {
     /// the held modifiers (generalized to their generic names) plus the main
     /// key name.
     fn build_gesture(&self, current_key: KeyCode, main: KeyPart) -> GestureId {
-        let mut parts: Vec<KeyPart> =
-            Vec::with_capacity(self.held_modifiers.len().saturating_add(1));
-        for &(vk, extended) in &self.held_modifiers {
+        let mut parts: Vec<KeyPart> = Vec::new();
+        for ((vk, extended), _) in self.held_modifiers() {
             // The key going down is the main key, not one of its own
             // modifiers, even when it is a modifier held across an auto-repeat.
             if (vk, extended) == current_key {

@@ -715,6 +715,56 @@ fn auto_repeat_of_modifier_does_not_break_chords() {
     );
 }
 
+/// A modifier key whose press was handed to the operating system is down
+/// but not acting as the modifier, so no key pressed while it stays down,
+/// during the hand-over or after it, forms a chord with it.
+#[test]
+fn a_double_tapped_modifier_held_down_forms_no_chord() {
+    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let t = START;
+    assert_eq!(
+        m.on_key(key(down(CAPS, false), t)),
+        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
+    );
+    assert_eq!(
+        m.on_key(key(up(CAPS, false), t)),
+        decided(None, Act::Swallowed, false)
+    );
+    let t2 = t + ms(100);
+    assert_eq!(
+        m.on_key(key(down(CAPS, false), t2)),
+        decided(
+            Some(KeySpeechEffect::Cancel),
+            Act::Reaches {
+                place: None,
+                observed: None,
+                typing: PressReport::Translated,
+                toggle: Some(ToggleKey::CapsLock)
+            },
+            false
+        )
+    );
+    // V during the hand-over, and again once V's release has ended it.
+    for _ in 0..2 {
+        assert_eq!(
+            m.on_key(key(down(V, false), t2)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
+        assert_eq!(
+            m.on_key(key(up(V, false), t2)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
+    }
+    assert_eq!(
+        m.on_key(key(up(CAPS, false), t2)),
+        decided(None, passes(PressReport::Nothing), false)
+    );
+}
+
 /// Presses and releases `kb:v+verbatim` once as a genuine (non-repeated)
 /// press at time `t`, returning the repeat count it carried.
 pub(super) fn press_v_verbatim(m: &mut DecisionMachine, t: u64) -> u8 {

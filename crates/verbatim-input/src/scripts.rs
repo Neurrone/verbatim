@@ -119,8 +119,6 @@ pub enum ScriptAction {
     NextCommand,
 }
 
-impl ScriptAction {}
-
 /// One raw `(gesture identifier, action)` pair before parsing, so the tables
 /// below read as plain data.
 type RawBinding = (&'static str, ScriptAction);
