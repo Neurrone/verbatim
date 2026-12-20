@@ -24,17 +24,20 @@ pub type WinPlatform = Platform<WinApis>;
 /// A worker's platform on this thread, which `mta` says is in the
 /// apartment, with a client of its own, running its steps as `runs` says,
 /// its counted calls made while `leased`'s lease is held, each recorded to
-/// `recorder`.
+/// `recorder`. The thread's outgoing COM calls may be cancelled from
+/// another thread from here on (`crate::reader::worker::cancel`).
 ///
 /// # Errors
 ///
-/// The COM error when the client cannot be made.
+/// The COM error when cancellation cannot be enabled or the client cannot
+/// be made.
 pub fn worker(
     mta: Mta,
     runs: Runs,
     leased: Leased,
     recorder: &'static Recorder,
 ) -> windows::core::Result<WinPlatform> {
+    verbatim_win32::cancel::enable_call_cancellation()?;
     let live = Live::new(mta, Charge::Worker(leased))?;
     Ok(Platform::new(Recorded::new(live, recorder), runs))
 }

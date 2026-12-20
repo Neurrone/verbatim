@@ -157,7 +157,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work (`verbatim-input`'s ch
  - [x] Core's one panic path releasing the keys the hook holds: Core's end sends its unsent keys (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions" item 1), and the hook thread's panic takes it after unhooking.
  - [x] The control plane's `InjectFault` for faults raised in a running Core, refused by a release build (approved 2026-12-15); faults armed at a process's start stay in `VERBATIM_TEST_FAULT`, read only in debug builds (2026-12-20). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)). Built: the guardian judges Core's turns in normal use, the harness's runs included (2026-12-20).
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
- - [ ] MSAA calls stuck in an application cancelled through COM.
+ - [x] MSAA calls stuck in an application cancelled through COM: at a worker's abandonment and every 50 ms after, and at a reader's clean end (2026-12-20).
  - [ ] The panicking input written as a one-line dump.
  - [x] `MayBlock` passed through the blocking calls that need it: a UI Automation registration's waiting closes (2026-12-20).
  - [x] The hook thread's panic through the restart path.

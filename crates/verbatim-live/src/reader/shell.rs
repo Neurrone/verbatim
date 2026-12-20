@@ -7,19 +7,23 @@
 //! (`verbatim_reader_rules_rewrite::shell`), which the replay runs too. At the end of Core's pipe, an
 //! undecodable frame or a failed write it stops stepping and ends cleanly:
 //! every registration closed, every
-//! worker ended and waited for, abandoned ones included, and the process
-//! ended without running DLLs' detach code. A panic in a turn of the main
+//! worker ended and waited for, abandoned ones included, its COM call
+//! cancelled until it has ended, and the process ended without running
+//! DLLs' detach code. An abandoned worker's COM call is cancelled at its
+//! abandonment and again every 50 ms until its thread ends, each repeat a
+//! timeout of the main thread's wait
+//! (`crate::reader::worker::cancel`). A panic in a turn of the main
 //! thread is caught, around them all (`verbatim_process::panics::catching`),
 //! and ends the reader the same clean way with `ReaderEnd::Panicked`; the
 //! root is not stepped again (containment's design, section 1.3).
 //!
 //! The main thread holds no fact but the root: the worker table holds only
-//! each live worker's channel, lease and thread.
+//! each live worker's channel, lease and thread, and an abandoned worker's
+//! next cancel.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use verbatim_log::{Category, SpanKind, under};
@@ -48,6 +52,7 @@ use crate::reader::Started;
 use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
+use crate::reader::worker::cancel::{self, Cancelling, WorkerThread};
 use crate::reader::worker::{self, Done, Lease, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::line::{IoFailure, Json, Unwritten};
@@ -144,7 +149,7 @@ impl<S: Served> Jobs<S> {
 struct Live<S: Served> {
     jobs: Jobs<S>,
     lease: Leased,
-    join: JoinHandle<()>,
+    thread: WorkerThread,
 }
 
 /// A live worker's lease: while it is held, the worker's calls are let
@@ -153,8 +158,32 @@ enum Leased {
     /// Held: the worker's calls are let through. The lease is kept only
     /// for its drop, which abandons the worker.
     Held(#[expect(dead_code, reason = "held for its drop")] Lease),
-    /// Dropped when the root abandoned the worker: its calls are refused.
-    Dropped,
+    /// Dropped when the root abandoned the worker: its calls are refused,
+    /// and the call it is in is cancelled until its thread ends.
+    Dropped(Cancelling),
+}
+
+/// A worker sent its end whose thread has not been joined.
+enum Ended {
+    /// One the root ended while it held its lease.
+    Released(WorkerThread),
+    /// One the root abandoned first, whose call is still cancelled until
+    /// its thread ends: the release of what it holds may be a call too.
+    Abandoned(WorkerThread, Cancelling),
+}
+
+impl Ended {
+    fn thread(&self) -> &WorkerThread {
+        match self {
+            Self::Released(thread) | Self::Abandoned(thread, _) => thread,
+        }
+    }
+
+    fn into_thread(self) -> WorkerThread {
+        match self {
+            Self::Released(thread) | Self::Abandoned(thread, _) => thread,
+        }
+    }
 }
 
 /// Starts the reader's log, whose lines name it `name`, on standard error, which Core made its log
@@ -220,7 +249,7 @@ struct Shell<S: Served> {
     places: Option<PipePlaces>,
     workers: BTreeMap<WorkerId, Live<S>>,
     /// The threads of workers sent their end and not yet joined.
-    ended: Vec<JoinHandle<()>>,
+    ended: Vec<Ended>,
     /// What a worker's channel refused, which only a defect does, kept
     /// unreleased until the process ends.
     unsent: Vec<Stamped<ToWorker<S>>>,
@@ -384,12 +413,35 @@ impl<S: Served> Shell<S> {
     /// block, so that the handles kept stay those of threads still ending.
     fn join_finished(&mut self) {
         let ended = std::mem::take(&mut self.ended);
-        let (finished, ending): (Vec<_>, Vec<_>) =
-            ended.into_iter().partition(JoinHandle::is_finished);
+        let (finished, ending): (Vec<_>, Vec<_>) = ended
+            .into_iter()
+            .partition(|ended| ended.thread().finished());
         self.ended = ending;
-        for join in finished {
-            let _ = join.join();
+        for ended in finished {
+            let _ = ended.into_thread().join();
         }
+    }
+
+    /// Cancels again, at `now`, the call of each abandoned worker whose
+    /// thread has not ended and whose cancel is due, and gives when the
+    /// next is due: none once no such worker is left. Read from the
+    /// workers as they are now, so the wait it times is acted on.
+    fn cancel_due(&mut self, now: Time) -> Option<Time> {
+        self.join_finished();
+        let live = self
+            .workers
+            .values_mut()
+            .filter_map(|live| match &mut live.lease {
+                Leased::Dropped(cancelling) if !live.thread.finished() => {
+                    Some(cancelling.at(&live.thread, now))
+                }
+                Leased::Dropped(_) | Leased::Held(_) => None,
+            });
+        let ended = self.ended.iter_mut().filter_map(|ended| match ended {
+            Ended::Abandoned(thread, cancelling) => Some(cancelling.at(thread, now)),
+            Ended::Released(_) => None,
+        });
+        live.chain(ended).min()
     }
 
     /// The clean end: every worker sent its end and waited for,
@@ -413,13 +465,23 @@ impl<S: Served> Shell<S> {
             log::finish(verbatim_recording::recorder::quit());
             end_without_detach(code);
         }
+        let mut threads: Vec<WorkerThread> = std::mem::take(&mut self.ended)
+            .into_iter()
+            .map(Ended::into_thread)
+            .collect();
         for live in std::mem::take(&mut self.workers).into_values() {
-            let _ = live.jobs.send(ToWorker::End(Outcome::Done));
-            self.ended.push(live.join);
+            let Live {
+                jobs,
+                lease,
+                thread,
+            } = live;
+            // The lease first, so that a program its cancel stops makes no
+            // further call.
+            drop(lease);
+            let _ = jobs.send(ToWorker::End(Outcome::Done));
+            threads.push(thread);
         }
-        for join in std::mem::take(&mut self.ended) {
-            let _ = join.join();
-        }
+        cancel::end_all(threads);
         if !matches!(ending, Ending::Panicked(PanickedOn::Registration)) {
             self.process.registering.end();
         }
@@ -505,10 +567,17 @@ impl<S: Served> Link<Element, S> for Shell<S> {
             });
         };
         match worker::spawn(id, self.runs, leased, taken, done, self.recorder) {
-            Ok(join) => {
+            Ok(thread) => {
                 let lease = Leased::Held(lease);
                 let jobs = Jobs(jobs, self.recorder);
-                self.workers.insert(id, Live { jobs, lease, join });
+                self.workers.insert(
+                    id,
+                    Live {
+                        jobs,
+                        lease,
+                        thread,
+                    },
+                );
             }
             Err(error) => {
                 verbatim_log::error!(
@@ -545,7 +614,10 @@ impl<S: Served> Link<Element, S> for Shell<S> {
             self.unsent.push(unsent.0);
             return Err(Defect("the end of a worker whose thread has ended"));
         }
-        self.ended.push(live.join);
+        self.ended.push(match live.lease {
+            Leased::Held(_) => Ended::Released(live.thread),
+            Leased::Dropped(cancelling) => Ended::Abandoned(live.thread, cancelling),
+        });
         self.join_finished();
         Ok(())
     }
@@ -553,7 +625,8 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     fn abandon(&mut self, worker: WorkerId) -> Result<(), Defect> {
         match self.workers.get_mut(&worker) {
             Some(live) => {
-                live.lease = Leased::Dropped;
+                let now = Time(verbatim_process::clock::now_us());
+                live.lease = Leased::Dropped(Cancelling::begin(&live.thread, now));
                 Ok(())
             }
             None => Err(Defect(
@@ -584,18 +657,30 @@ impl<S: Served> Link<Element, S> for Shell<S> {
 }
 
 impl<S: Served> Waits<Element, S> for Shell<S> {
+    /// Waits until `until` or what wakes the port first. While an
+    /// abandoned worker's thread has not ended, the wait ends at its next
+    /// cancel too, which is made and the wait made again, unseen by the
+    /// root, since a cancel changes no fact the root reads: its call's
+    /// failure comes as the worker's answer.
     fn wait(&mut self, until: Option<Time>) -> std::io::Result<Woke<Self::Posted>> {
-        // The timeout is the wait's own: the due is judged by a recorded
-        // read after the wake.
-        let timeout = until.map(|due| {
-            let now = verbatim_process::clock::now_us();
-            Duration::from_micros(due.0.saturating_sub(now))
-        });
-        Ok(match self.port.wait(timeout)? {
-            PortWoke::Due => Woke::Due,
-            PortWoke::Inbox(items) => Woke::Items(items),
-            PortWoke::Io(completion) => Woke::Io(self.completed(&completion)),
-        })
+        loop {
+            let now = Time(verbatim_process::clock::now_us());
+            let cancel = self.cancel_due(now);
+            // The next cancel times the wait only when it comes before the
+            // root's due.
+            let cancel = cancel.filter(|cancel| until.is_none_or(|due| cancel.0 < due.0));
+            // The timeout is the wait's own: the due is judged by a
+            // recorded read after the wake.
+            let timeout = cancel
+                .or(until)
+                .map(|at| Duration::from_micros(at.0.saturating_sub(now.0)));
+            return Ok(match self.port.wait(timeout)? {
+                PortWoke::Due if cancel.is_some() => continue,
+                PortWoke::Due => Woke::Due,
+                PortWoke::Inbox(items) => Woke::Items(items),
+                PortWoke::Io(completion) => Woke::Io(self.completed(&completion)),
+            });
+        }
     }
 }
 

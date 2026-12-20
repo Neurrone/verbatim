@@ -7,9 +7,12 @@
 //! worker then takes nothing but its end ([`await_end`]), after which it
 //! drops its arena on its own thread and leaves the apartment, as at any
 //! end.
+//!
+//! Its outgoing COM calls may be cancelled from the main thread, which
+//! cancels the call of an abandoned worker and of every worker at the
+//! clean end ([`cancel`]).
 
 use std::sync::mpsc::Receiver;
-use std::thread::JoinHandle;
 
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_protocol::peer::{Time, Worked};
@@ -27,6 +30,9 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 
 use crate::reader::platform::{Element, WinApis};
 use crate::reader::shell::Served;
+use cancel::WorkerThread;
+
+pub mod cancel;
 
 /// What a worker tells the root.
 #[derive(Debug)]
@@ -70,7 +76,7 @@ pub enum ToWorker<R: Served> {
 ///
 /// # Errors
 ///
-/// When the thread cannot be started.
+/// When the thread cannot be started, or its id read.
 pub fn spawn<R: Served>(
     id: WorkerId,
     runs: Runs,
@@ -78,11 +84,12 @@ pub fn spawn<R: Served>(
     jobs: Receiver<Stamped<ToWorker<R>>>,
     done: impl Fn(WorkerId, Done<R>) + Send + 'static,
     recorder: &'static Recorder,
-) -> std::io::Result<JoinHandle<()>> {
+) -> std::io::Result<WorkerThread> {
     let name = format!("verbatim-worker-{}", id.get());
-    MayBlock::spawn(name, move |may_block| {
+    let join = MayBlock::spawn(name, move |may_block| {
         run(id, (runs, leased), &jobs, &done, may_block, recorder);
-    })
+    })?;
+    WorkerThread::new(join)
 }
 
 /// The worker's thread. One that cannot join UI Automation tells the root

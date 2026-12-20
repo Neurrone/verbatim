@@ -25,3 +25,7 @@ UI Automation stops a remote program that executes too many instructions, with `
 - The emitter table declares each kind of step's worst case in instructions executed; `crates/verbatim-live/src/program/tests.rs` holds each row to what its costliest shapes build, and a program of the most units a row allows to the limit.
 - The contract suite (`crates/verbatim-api-matrix/src/contract/`) runs each kind of program against the real UI Automation core and mockapp's provider and fails when it executes more instructions than its steps declare; `cargo xtask ci` fails for a row with no case.
 - `verbatim_uia_rops::counting` counts a program's instructions by running its counting form, which executes twice as many, so only programs under half the limit can be counted.
+
+## MSAA calls and their cancellation
+
+Every worker enables cancellation of its COM calls, so that a call stuck in an application can be cancelled ([containment's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md), section 5.2). That adds about a fifth to each MSAA call through a proxy into an application, measured in a release build by `enabling_cancellation_costs_each_call_little` (`crates/verbatim-api-matrix/src/msaa/facts.rs`, ignored, its comment giving the command and the figures), which bounds it at half again.

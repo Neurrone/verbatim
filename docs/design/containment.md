@@ -178,6 +178,15 @@ No thread of a reader carries a busy stamp, and the answer to `Ping` reports no 
 
 It is the path taken when Core's pipe closes, a frame does not decode, a write fails, the reducer ends the reader, or the main thread panics (`Shell::end`, `crates/verbatim-live/src/reader/shell.rs`): no new step; every worker sent its end and joined, abandoned ones included; every registration closed, which waits for running callbacks; the hooks removed; the exit waits cancelled; then `end_without_detach` with the ending's code, which releases nothing the reducer holds. A program stops at its next call boundary, and the MSAA call in flight is cancelled through COM ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)). Reason: ending at once could kill a UI Automation client mid-call, the leading suspect in the Windows Terminal crash. Core ends a reader that has not exited at the shutdown limit through its job: 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then. After Core's death the guardian holds that limit and then ends the generation ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)).
 
+An MSAA call stuck in an application is cancelled through COM when its worker is abandoned, then again every 50 milliseconds until the worker's thread ends, and at the clean end (section "Decided"). As built (Claude, 2026-12-20), in `crates/verbatim-live/src/reader/worker/cancel.rs` over `verbatim_win32::cancel`:
+
+- Each worker enables cancellation as its platform is made. A cancel is `CoCancelCall` with no timeout, which returns at once, so the main thread never waits on it.
+- At an abandonment the main thread drops the lease and cancels at once. The worker's record keeps when it is next due (`Leased::Dropped(Cancelling)`), moved to the ended list when the root ends the worker, since the release of what it holds may be a call too; the record's end drops it.
+- The repeat needs no thread of its own: the main thread's wait times out at the earliest cancel due before the root's due, makes the cancels due and waits again, unseen by the root. Which workers are cancelled is read from the table as the wait is made, and every such timeout cancels, so no wake goes unused.
+- At the clean end every worker's lease is dropped before its end is sent, so a program its cancel stops makes no further call; then the main thread cancels each worker whose thread has not ended and waits up to 50 milliseconds on the first, until all have ended.
+- A cancel that finds no call (`RPC_E_NO_CONTEXT`), which a worker between calls or inside a window message answers, is harmless, so the race between the check and the cancel needs no order. A cancelled call fails as any failed call (`AppFailure`); its job's answer is dropped, since the worker was abandoned or the reader is ending.
+- The 50 milliseconds are NVDA's `RECOVER_ATTEMPT_INTERVAL` (`nvda/source/watchdog.py`). A proxy's first call is two COM calls, `accParent` then the one asked for, and one cancel ends only the first; the second ends at the next cancel (`a_call_the_first_cancel_does_not_end_ends_at_the_next` in `crates/verbatim-api-matrix/src/msaa/facts.rs`).
+
 ## 6. Core's shell I/O
 
 - A panic on it is a panic on a thread that does not catch, so the hook runs the crash handshake and Core's release before anything unwinds. A failed wait posts `ToCore::IoFailed`, which fails Core's wait, as built (`crates/verbatim-core-shell/src/shell.rs`, `start_io`).
@@ -265,6 +274,9 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | Whether each of Core's ids is backed by a worker, `Ids`' `Backing` | the reader's reducer; `lose_worker` at each retirement | the reducer, routing each batch |
 | Whether the thread is the keyboard hook's | the hook thread, once, by `KeyHookThread` | the panic hook on that thread |
 | A panicked worker | the worker's `Done::Panicked`, posted as `Item::Panicked`, then `Reader::retire` | the reducer |
+| An abandoned worker's next cancel | the reader's main thread, in the worker's record (`Leased::Dropped`, then `Ended::Abandoned`) | the main thread's wait |
+| A worker's thread id | the worker's thread, fixed; read from its `JoinHandle` as it starts | the main thread's cancels |
+| Cancellation enabled | the worker, once as its platform is made | COM |
 
 ### Decisions made outside Core's running job
 
@@ -273,12 +285,14 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | Pass a key while Core is stale | the hook | `reducer_busy`, the performance counter, the machine's unsent keys | yes: one load per key, and the unsent keys are its own |
 | A job panicked, answered `Ended`; a worker retired | the reader's reducer | the worker's `Done::Panicked` or Core's `Cancel(ForegroundStop)`, and the crew's post | yes |
 | End the reader at a panic | the panic hook or the main thread's catch | the thread's catching mark, the process's policy | yes: both the thread's own |
+| Cancel a worker's call | the reader's main thread, at an abandonment, at a due cancel and at the clean end | whether the worker is abandoned, from its record, and whether its thread has ended | no: the thread can end or leave its call between the check and the cancel, which then finds no call and does nothing |
 
 ### Mechanisms added to save calls, wake-ups or time
 
 | Mechanism | Measurement |
 |---|---|
 | The hook's bypass reading one stamp per key | ruled (Claude, 2026-12-04, on the guardian's stamp); measured with the guardian's stamp stores |
+| Cancellation enabled on every worker, for the cancels at an abandonment and the clean end | its cost per MSAA call through a proxy, `enabling_cancellation_costs_each_call_little` in `crates/verbatim-api-matrix/src/msaa/facts.rs`, in a release build |
 
 ### Lifetimes
 
@@ -302,7 +316,8 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 
 - **Event path**: `catch_unwind` at each caught edge, free when nothing panics. No lock, call, store or wake-up.
 - **Key path**: one load in the hook per transition, and no timer.
-- **Speech path and idle**: none.
+- **Speech path and idle**: none, but for an abandoned worker stuck in a call no cancel ends, for which the reader's main thread wakes every 50 milliseconds to cancel it until its thread ends.
+- **MSAA calls**: enabling cancellation adds about a fifth to each call through a proxy into an application, 18 to 26 microseconds on a call of about 100 in a release build (`enabling_cancellation_costs_each_call_little` in `crates/verbatim-api-matrix/src/msaa/facts.rs`).
 - **Size**: no NVDA counterpart is ported; NVDA's `winInputHook.py` (161 lines) has no reinstall and checks only the unhook's result.
 
 With no count, measured on `fast_keys_in_notepad` in a debug build, three traced runs each way (Claude, 2026-12-20): the hook thread's wake-ups went from a median of 130 to 92 per run, and its processor time from 5.8 to 4.6 ms. A fourth run replaced the first, which compiled the scenario's test inside its trace window, took 19 seconds against 7, and caught 7 of the hook's wake-ups.
@@ -317,6 +332,7 @@ With no count, measured on `fast_keys_in_notepad` in a debug build, three traced
 - A loop inside Core's shell I/O thread's turn is not detected as a hang: Core stays up and mute, with every reader ended by liveness and logged.
 - A panic a reader's worker or callback absorbs drops the request or event it was handling and whatever it would have spoken; a dropped focus event leaves the old focus until the next one. A panic that recurs on every job of an application starts a new worker for each.
 - A panic on a reader's WinEvent loop or exit-wait callback ends the reader at once, possibly with a worker inside an application's call.
+- A worker stuck in a call no cancel ends, a UI Automation call or a window message such as `WM_GETOBJECT`, keeps its thread as before, and while it is abandoned the reader's main thread wakes every 50 milliseconds to cancel it, as NVDA's watchdog cancels while its core is frozen. A cancelled call still runs in the application once its thread is free; only its answer is discarded.
 - A panic on the speech reducer or the audio thread costs a Core restart, about a second of silence, and their faults, WASAPI's and an audio driver's included, land in Core's process. An audio thread stuck in a driver is not judged; the guardian's design measures how often it happens.
 - A guardian defect ends Verbatim with nothing to restart it, and its job's close kills Core and the readers at once, a reader possibly mid-call, without the shutdown limit (section 1.1).
 - A double panic or a fast-fail skips every handler; the guardian's inherited error mode keeps Windows Error Reporting's dialog away ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)).
@@ -328,6 +344,7 @@ With no count, measured on `fast_keys_in_notepad` in a debug build, three traced
 
 - No hook watcher and no reinstall after a removal (2026-12-15). A removed hook is a documented limit for now, not detected, since no check that tells a removal was found (section 4) (2026-12-20).
 - No containment scan of the caught edges: the tests that panic at each kind of edge are kept (2026-12-20).
+- An MSAA call stuck in an application is cancelled through COM at once when its worker is abandoned, then every 50 milliseconds until the worker's thread ends, and at a reader's clean end (2026-12-20).
 - No thread of a reader carries a busy stamp and the answer to `Ping` carries no stall report: a callback cannot call into an application by the type it calls through (section 5.1). This reverses the ruling of 2026-12-04 that the answer carries a stall report.
 - Core's shell I/O thread carries no busy stamp.
 - `InjectFault` goes in the control protocol, one request with six faults, refused with an error by a release build and with no reply in a debug build: control protocol version 9 (2026-12-15, its shape 2026-12-20). Faults armed at a process's start stay in `VERBATIM_TEST_FAULT`, read only in debug builds (2026-12-20). The hook's fault is answered `Frame::Error` when its key's `SendInput` is refused and when Core has no hook (2026-12-20).

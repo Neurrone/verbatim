@@ -484,6 +484,16 @@ impl From<&ReaderRef<PlainMsaaNode>> for Subject<TextNodeRef> {
     }
 }
 
+/// A reader's own reference to a plain MSAA object, in a wider slot, for
+/// a test.
+#[cfg(any(test, feature = "fixtures"))]
+impl From<&ReaderRef<PlainMsaaNode>> for Subject<NodeRef> {
+    fn from(object: &ReaderRef<PlainMsaaNode>) -> Self {
+        let object = ReaderMsaaNodeRef::Plain(object.clone());
+        Subject::<MsaaNodeRef>(SubjectOf::Node(object)).into()
+    }
+}
+
 /// The same, for an act.
 #[cfg(any(test, feature = "fixtures"))]
 impl From<&ReaderRef<UiaNode>> for Subject<ActionNodeRef> {

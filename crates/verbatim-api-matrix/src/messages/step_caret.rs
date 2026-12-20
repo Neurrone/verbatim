@@ -1,6 +1,7 @@
 //! `step Caret` by window messages: the edit source's `EM_GETSEL` on real
 //! edit controls.
 
+use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{Caret, Done, Op, StepOutcome, Subject};
 
 use super::{TEXT, classic_edit, client, first, held, object};
@@ -36,7 +37,7 @@ fn gone() {
     let mut kept = reader.keep(vec![client(form.edit())]);
     let edit = object(kept.first().expect("the read's outcome"));
     drop(form);
-    let mut outcomes = reader.keep(vec![caret(Subject::from(&edit))]);
+    let mut outcomes = reader.keep(vec![caret(Subject::<TextNodeRef>::from(&edit))]);
     assert!(
         matches!(outcomes.first(), Some(StepOutcome::NotThere(_))),
         "{outcomes:?}"

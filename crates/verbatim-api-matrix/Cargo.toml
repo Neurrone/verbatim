@@ -18,6 +18,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 [dev-dependencies]
 serde_json.workspace = true
 verbatim-model.workspace = true
+verbatim-ia2.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules-rewrite.workspace = true
 verbatim-live.workspace = true

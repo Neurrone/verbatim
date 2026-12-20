@@ -1,5 +1,8 @@
-//! The cells of the `msaa` column.
+//! The cells of the `msaa` column, and `facts`: how a call held in the
+//! application ends when it is cancelled through COM, and what enabling
+//! cancellation costs.
 
+mod facts;
 mod read_client_child_count;
 mod read_description;
 mod read_level;
