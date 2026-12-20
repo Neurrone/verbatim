@@ -38,7 +38,7 @@ const EXITED: Pid = Pid::of::<11>();
 /// Processes whose image names their id, and which a second open finds
 /// created later, as a process id reused.
 #[derive(Debug, Default)]
-struct Fake {
+pub(crate) struct Fake {
     opened: u64,
 }
 

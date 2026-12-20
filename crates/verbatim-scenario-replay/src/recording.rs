@@ -97,6 +97,26 @@ impl Process {
         process
     }
 
+    /// The place of a dump's window's first line: the first line numbered
+    /// past numbers its own `gap` does not count, as the loader numbers it
+    /// after the numbers the ring overwrote. None for a whole log.
+    #[must_use]
+    pub fn window_start(&self) -> Option<usize> {
+        let mut last = 0_u64;
+        for (place, (line, number)) in self.lines.iter().zip(&self.numbers).enumerate() {
+            let gapped = if let Kind::Gap(gap) = &line.kind {
+                gap.lost.get()
+            } else {
+                0
+            };
+            if *number > last.saturating_add(1).saturating_add(gapped) {
+                return Some(place);
+            }
+            last = *number;
+        }
+        None
+    }
+
     /// The place of the line numbered `number`.
     #[must_use]
     pub fn place(&self, number: u64) -> Option<usize> {

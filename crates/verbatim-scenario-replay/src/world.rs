@@ -396,7 +396,7 @@ impl World {
 
     /// The content of the hand-off the `send` line at `place` gave, its
     /// objects named by origin ([`Self::by_origin`]); none for another line.
-    fn sent(&self, place: usize) -> Option<serde_json::Value> {
+    pub(crate) fn sent(&self, place: usize) -> Option<serde_json::Value> {
         let text = crate::recording::hand_of(&self.process.lines.get(place)?.kind)?;
         Some(self.by_origin(serde_json::from_str(text).ok()?))
     }
@@ -981,4 +981,4 @@ impl Source for Turns {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

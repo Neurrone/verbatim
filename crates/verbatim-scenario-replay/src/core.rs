@@ -115,9 +115,10 @@ pub struct Core {
     thread: ThreadNo,
     state: State,
     shell: Replaying,
-    /// Whether the checkpoint check runs: at each quiet turn, Core is
-    /// restored from its own saved form ([`Core::restore_quiet`]).
-    restores: bool,
+    /// Whether the checkpoint check runs, at each quiet turn restoring
+    /// Core from its own saved form ([`Core::restore_quiet`]), with how
+    /// many times it restored Core so far; none where it does not run.
+    restores: Option<usize>,
     /// The answers Core gave the control plane, in order.
     pub answered: Receiver<String>,
 }
@@ -223,7 +224,7 @@ impl Core {
         let mut core = Self {
             thread,
             state,
-            restores,
+            restores: restores.then_some(0),
             shell: Replaying {
                 log,
                 windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
@@ -306,8 +307,7 @@ impl Core {
         let Some(first) = places.first() else {
             return;
         };
-        self.shell.world.borrow_mut().enter(self.thread, *first);
-        self.shell.at = self.shell.number(*first);
+        self.shell.begin(self.thread, *first);
         for place in places {
             let kind = self.shell.line(*place);
             match kind {
@@ -349,8 +349,7 @@ impl Core {
         if self.shell.world.borrow().consumed(self.thread, place) {
             return;
         }
-        self.shell.world.borrow_mut().enter(self.thread, place);
-        self.shell.at = self.shell.number(place);
+        self.shell.begin(self.thread, place);
         let dues = self.shell.dues;
         self.turn(vec![Woke::Due]);
         if self.shell.dues == dues {
@@ -449,10 +448,17 @@ impl Replaying {
             .map(|line| line.kind.clone())
     }
 
-    /// The number of its process's line at `place`.
-    fn number(&self, place: usize) -> u64 {
-        let world = self.world.borrow();
-        world.process().numbers.get(place).copied().unwrap_or(0)
+    /// Enters `thread`'s turn that its line at `place` begins, and holds
+    /// that line's number for what the turn says and answers.
+    fn begin(&mut self, thread: ThreadNo, place: usize) {
+        self.world.borrow_mut().enter(thread, place);
+        let number = self.world.borrow().process().numbers.get(place).copied();
+        match number {
+            Some(number) => self.at = number,
+            None => self.miss(format_args!(
+                "Core's turn at place {place}, which its log does not number"
+            )),
+        }
     }
 
     /// The content of the hand-off whose `send` is line `number`.

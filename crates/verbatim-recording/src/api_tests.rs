@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::{
 
 /// A live process API whose processes are their names.
 #[derive(Debug)]
-struct Fake;
+pub(crate) struct Fake;
 
 impl Objects for Fake {
     type Element = String;

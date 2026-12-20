@@ -10,7 +10,7 @@ use std::sync::Arc;
 use verbatim_windows_calls::api::Call;
 
 use super::check::unread_answer;
-use super::{Cuts, Ending, LoadError};
+use super::{Cut, Ending, LoadError};
 use crate::blob::Hash;
 use crate::line::{Kind, Line, Origin};
 
@@ -62,15 +62,13 @@ pub(super) struct Blobs<'a> {
 /// is refused.
 pub(super) fn cut_at(
     hash: Hash,
-    cuts: Cuts,
+    cut: Cut,
     (n, place): (NonZeroU64, usize),
     rest: &mut impl Iterator<Item = (Line, usize)>,
 ) -> Result<Ending, String> {
-    let finalized = match cuts {
-        Cuts::Refused => true,
-        Cuts::Unfinalized | Cuts::Listed => {
-            rest.any(|(later, _)| matches!(later.th, Origin::Finalizer))
-        }
+    let finalized = match cut {
+        Cut::Refused => true,
+        Cut::Unfinalized => rest.any(|(later, _)| matches!(later.th, Origin::Finalizer)),
     };
     if finalized {
         Err(format!(
@@ -78,6 +76,57 @@ pub(super) fn cut_at(
         ))
     } else {
         Ok(Ending::Unstored { n, place, hash })
+    }
+}
+
+/// The blobs a line of `kind` names: only `process` and `returned` lines
+/// name any, a `returned` line's read as its call's answer type, which
+/// `typed` holds by the call's number; a call lost in a gap names none.
+///
+/// # Errors
+///
+/// The call's number, and why its answer does not read as its type.
+pub(super) fn named(
+    kind: &Kind,
+    typed: &BTreeMap<NonZeroU64, Call>,
+) -> Result<Vec<Hash>, (NonZeroU64, serde_json::Error)> {
+    match kind {
+        Kind::Process(process) => Ok(process.start.blobs()),
+        Kind::Returned(returned) => match typed.get(&returned.call) {
+            Some(call) => call
+                .answered_blobs(&returned.answer)
+                .map_err(|error| (returned.call, error)),
+            // A call lost in a gap: its answer's type is unknown, and
+            // no replayed call is matched to it.
+            None => Ok(Vec::new()),
+        },
+        Kind::Thread(_)
+        | Kind::Call(_)
+        | Kind::Answer(_)
+        | Kind::Release(_)
+        | Kind::Send(_)
+        | Kind::Take(_)
+        | Kind::Receive(_)
+        | Kind::Clock(_)
+        | Kind::Due(_)
+        | Kind::Refused(_)
+        | Kind::Unwritten(_)
+        | Kind::Panic(_)
+        | Kind::Gap(_)
+        | Kind::Stopped(_)
+        | Kind::Cut(_)
+        | Kind::End(_)
+        | Kind::Key(_)
+        | Kind::Speech(_)
+        | Kind::Synth(_)
+        | Kind::Device(_)
+        | Kind::Pass(_)
+        | Kind::Generation(_)
+        | Kind::Exit(_)
+        | Kind::Typed(_)
+        | Kind::Copy(_)
+        | Kind::Delivered(_)
+        | Kind::Checkpoint(_) => Ok(Vec::new()),
     }
 }
 
@@ -92,44 +141,9 @@ impl Blobs<'_> {
         typed: &BTreeMap<NonZeroU64, Call>,
         rule: &dyn Fn(String) -> LoadError,
     ) -> Result<Option<Hash>, LoadError> {
-        let named = match kind {
-            Kind::Process(process) => process.start.blobs(),
-            Kind::Returned(returned) => match typed.get(&returned.call) {
-                Some(call) => match call.answered_blobs(&returned.answer) {
-                    Ok(named) => named,
-                    Err(error) => return Err(rule(unread_answer(returned.call, &error))),
-                },
-                // A call lost in a gap: its answer's type is unknown, and
-                // no replayed call is matched to it.
-                None => return Ok(None),
-            },
-            Kind::Thread(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
-            | Kind::Release(_)
-            | Kind::Send(_)
-            | Kind::Take(_)
-            | Kind::Receive(_)
-            | Kind::Clock(_)
-            | Kind::Due(_)
-            | Kind::Refused(_)
-            | Kind::Unwritten(_)
-            | Kind::Panic(_)
-            | Kind::Gap(_)
-            | Kind::Stopped(_)
-            | Kind::Cut(_)
-            | Kind::End(_)
-            | Kind::Key(_)
-            | Kind::Speech(_)
-            | Kind::Synth(_)
-            | Kind::Device(_)
-            | Kind::Pass(_)
-            | Kind::Generation(_)
-            | Kind::Exit(_)
-            | Kind::Typed(_)
-            | Kind::Copy(_)
-            | Kind::Delivered(_)
-            | Kind::Checkpoint(_) => return Ok(None),
+        let named = match named(kind, typed) {
+            Ok(named) => named,
+            Err((call, error)) => return Err(rule(unread_answer(call, &error))),
         };
         for hash in named {
             if self.good.contains_key(&hash) {

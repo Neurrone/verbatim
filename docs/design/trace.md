@@ -130,6 +130,7 @@ The speech side has no part: the replay takes speech progress from the recorded 
 
 ### Start points and the one rule
 
+- Until "The readers replayed from a start point" is built, only Core starts at a root part; each reader replays from its own start, and a reader whose ring wrapped is not replayed.
 - A thread with a part starts at its part's line.
 - **The process's start point** is the last line of its checkpoint's parts; for Core, its root part's line. Every thread with no part starts there: Core's pipe read threads, its wait, control, speech and hook threads, a reader's callback threads and event thread, and abandoned workers. So every part is restored before any part-less turn is re-run.
 - **The rule.** The replay re-runs exactly the turns that begin after their thread's start point, except the hook's, which it re-runs only from the start checkpoint. A hand-off has two lines: its `send`, in the sender's turn, and its take, where the receiving reducer consumes it.
@@ -141,6 +142,10 @@ The rule keys on the take, not the receipt. In Core, a reader's message is read 
 Delivery from recorded content exists on Core's side: `Woke::Take(take, None)` falls back to `taken` (`crates/verbatim-scenario-replay/src/core.rs`), which lists a departure each time (`unreplayed`), so `--exact` fails on it. Both sides keep the departure only where the sender is replayed and should have made the hand-off; where the sender is not in the dump, or its turn began before its start point, delivery from recorded content lists none. A reader's `receive` gains the same fallback, in place of the departure "a message at place ... that replayed Core never wrote" (`crates/verbatim-scenario-replay/src/lib.rs`).
 
 **Content before a start point.** A hand-off taken after its receiver's start point and not re-made is read from a line before that point: a `receive` in Core's read thread, a `send` of `Item::Spoke` or of a callback's event. The loader keeps every line of the window for this, and a start point is usable only if every such line its takes name is in the window; otherwise the loader moves to the next checkpoint, as for blobs. A key's content is in Core's own `take`, so keys add none.
+
+**Which root parts are usable.** `usable` (`crates/verbatim-recording/src/load/start.rs`) is the one decider, from the loaded log alone: a root part is usable when no line at or after it names a blob the log's blobs lack, and every take after it names a line the log holds. Only `process` and `returned` lines name blobs, a `returned` line's read as its call's answer type. The loader and the checks both ask it, so they never disagree on where a replay may start.
+
+**Messages Core never read.** A reader's message with no `receive` in Core's log is a departure, unless it was sent before the first line of Core's dump window: only then can the ring have overwritten its `receive`. Core's message that a reader received is delivered from the reader's recorded `receive` when its `send` comes before Core's start point, or when a dump's window lost the `send`; a whole log with no `send` of it is a miss.
 
 | Hand-off | Send line, thread | Take line, thread | Sender starts at |
 | --- | --- | --- | --- |
@@ -232,6 +237,20 @@ The dying process writes nothing: its section outlives it and its parent copies 
 The loader gains `load_dump`. For each raw image it parses the four words strictly and walks back from `written` over the ring's sequence, keeping only frames above `max(written, reserved)` less the capacity; counts the line numbers overwritten below the window; takes the blob frames as the store; starts each thread at its start point from the newest whole checkpoint whose named blobs are all held; and cuts every log at the common window.
 
 Both replays run the resulting logs unchanged. A dump becomes a test only when an agent commits it with a fix, with its snapshot: the speech its first passing replay gives, reviewed as any snapshot is.
+
+As built:
+
+- `load_dump` gives `Dumped::FromStart` for an unwrapped window, `Dumped::FromCheckpoint` with the newest usable root part for a wrapped one, and `Dumped::NoWholeCheckpoint` where none is usable. Only Core uses `FromCheckpoint` until the readers' replay is built.
+- A window keeps a line naming a blob its ring overwrote (`Cuts::Kept`), where a log read from its segments ends before it; `usable` then refuses every root part at or before that line.
+- A root part's thread table must match every `thread` line the log holds and number at least as many threads as the log does, and each part's `minted` must cover every id its thread gave before it and none it gave after. A part that fails refuses the whole log, since its process's numbering is then not what the log says.
+- A sealed recording is whole, so its loader starts each process at its start; the checks below start Core at its root parts.
+
+The two checks (`crates/verbatim-scenario-replay/src/checks.rs`):
+
+- **The checkpoint check** replays with Core restored from its own saved form at each quiet turn, and compares its speech, control answers, misses and departures with the plain replay's. It counts the restores, and the test asserts at least one.
+- **The start-at-each-checkpoint check** replays from each usable root part after a base and compares with the replay from the base. It keeps every line and skips only Core's turns before the point. Speech and control answers are compared by the number of the line their turn began at, those after the point only; a departure or a miss the base lacks fails it, one way only, since the base sees turns the later start skips. It is shown failing with the one rule broken on purpose: the last hand-off of Core's own process that Core took before the start point is delivered again to the restored Core.
+
+Both run over a real dump in `crates/verbatim-guardian/tests/guardian/checkpoints.rs`, and over each sealed recording the replay runs (`cargo xtask scenario replay` and `crates/verbatim-scenario-replay/tests/broken.rs`). No scenario is yet recorded in the current format, so today they run over none of those. The guardian's dump speaks nothing, so its speech comparison is empty until a run that speaks: the end-to-end dump in "The harness and the end-to-end dump" supplies one.
 
 The end-to-end harness copies Windows Error Reporting dumps (`crates/verbatim-e2e/src/scenario/collected.rs`, `collect_crash_dumps`). It also copies every new entry of the dumps folder, and each fails the run as a crash does.
 
@@ -456,6 +475,8 @@ Claude's (2026-12-20), recorded in their homes when built:
 - A dump replayed from a checkpoint after Verbatim's start does not re-check the hook's decisions; replays from Verbatim's start do.
 - The hook's records after Core's last take are lost on a native crash, a fast fail, a hang or a panic on another of Core's threads, in traced and recorded runs alike ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 11). Core's replay up to its death is whole, since every key it took was drained before the take.
 - At Core's death the guardian copies Core's section only, so the readers' windows are lost; Core's replay takes each reader's messages from their recorded content.
+- A reader whose ring wrapped is not replayed until the readers' replay from a start point is built; Core takes its messages from their recorded content, with no departure.
+- Core's failed writes to a child are not modelled: the replay knows a broken pipe only from a root part's shell facts, so a write that failed live after the start point is made in the replay.
 - An ended child whose dump is being written when Core dies, or still at Core's exit bound, loses its window.
 - A panic while another thread holds the recorder's lock writes no `panic` line and fills no panic slot ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
 - A dump holds at most the newest 8 panicking inputs per process, each at most 64 KiB.

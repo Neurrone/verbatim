@@ -4,7 +4,8 @@
 //! written several root parts and its ring has wrapped, then dumped. The
 //! loader starts Core at its newest usable root part; the replay from it,
 //! the checkpoint check and the start-at-each-checkpoint check run over the
-//! dump, the last shown failing with the one rule broken on purpose.
+//! dump, the last shown failing with the one rule broken on purpose: a
+//! hand-off Core took before its start point delivered again.
 
 use std::path::{Path, PathBuf};
 
@@ -80,10 +81,10 @@ fn loaded(folder: &Path) -> (Folder, Option<std::num::NonZeroU64>, usize) {
 }
 
 /// Core, asked `ASKS` times whether it is idle on a small ring, then
-/// dumped: its window starts at a root part, replays from it without a
-/// miss, holds through the checkpoint check, and replays alike from each
-/// later root part; delivering a hand-off taken before Core's start point
-/// fails the last.
+/// dumped: its window starts at a root part, replays from it with no miss
+/// and no departure, holds through the checkpoint check, which restores
+/// Core, and replays alike from each later root part; delivering a
+/// hand-off taken before Core's start point again fails the last.
 #[test]
 fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     let mut names = Names::new("checkpoints");
@@ -143,27 +144,26 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     )
     .expect("the dump replays");
     assert_eq!(replayed.judge.misses, Vec::<String>::new());
-    // The replay from Core's start lists two departures of a reader's
-    // hand-off naming a cloned reference's id, which a replay from a root
-    // part lists alike; no other is listed.
-    let departed: Vec<&String> = replayed
-        .judge
-        .departures
-        .iter()
-        .filter(|departure| {
-            !departure.contains("differs: replayed {\"Job\"")
-                && !departure.contains("was asked otherwise")
-        })
-        .collect();
-    assert_eq!(departed, Vec::<&String>::new());
+    assert_eq!(replayed.judge.departures, Vec::<String>::new());
     // The checks start from the oldest root part the window holds, and
     // replay from each later one.
     let core = folder
         .logs
         .iter()
         .find(|log| matches!(log.id, LogId::Core { .. }));
-    let base = core.and_then(|core| start_points(core, &[]).first().copied());
-    restored_at_quiet_turns(&folder, base).expect("the checkpoint check");
+    let base = core.and_then(|core| start_points(core).first().copied());
+    let from_base = replay_with(
+        folder.clone(),
+        Options {
+            core_from: base,
+            ..Options::default()
+        },
+    )
+    .expect("the dump replays from the oldest root part");
+    assert_eq!(from_base.judge.misses, Vec::<String>::new());
+    let restored = restored_at_quiet_turns(&folder, base).expect("the checkpoint check");
+    eprintln!("the checkpoint check restored Core {restored} times");
+    assert!(restored > 0, "the checkpoint check restored Core");
     let points =
         from_each_checkpoint(&folder, base, false).expect("the start-at-each-checkpoint check");
     eprintln!("replayed from root parts {points:?} after {base:?}");

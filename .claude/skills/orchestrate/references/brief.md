@@ -40,6 +40,7 @@ Every standing ruling of Dickson's the work can reach, quoted. At least:
 
 - The terminal reading rules are closed to changes: a terminal failure becomes a recorded limit, or a question for Dickson with its evidence, never an edit to the rules.
 - No existing feature is removed without Dickson's yes; a study or a design that would drop one asks.
+- An expectation, assertion or filter is never loosened to make a test pass: an unexplained miss or departure is reported with its evidence, because a replay test once filtered two departures that a one-line fix removed (2026-12-21).
 
 ## Build and test policy
 

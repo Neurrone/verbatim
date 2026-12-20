@@ -14,7 +14,7 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::{Core, Replaying, State, stray};
+use super::{Core, Replaying, State, Woke, stray};
 
 impl Core {
     /// Restores Core from its root part, its thread's line at `place`, as
@@ -61,8 +61,7 @@ impl Core {
         }
         shell.ignored = read.shell.ignored;
         shell.world.borrow_mut().start_at(place);
-        shell.world.borrow_mut().enter(self.thread, place);
-        shell.at = shell.number(place);
+        shell.begin(self.thread, place);
         self.state = match self.shell.restored(&saved) {
             Ok(reducer) => State::Running(Box::new(reducer)),
             Err(error) => {
@@ -75,11 +74,12 @@ impl Core {
     /// The checkpoint check: at a quiet turn, Core is restored from its
     /// own saved form and goes on with it. The replaced reducer and its
     /// launches' tickets are forgotten, a test's leak, so that none of
-    /// their tokens answers.
+    /// their tokens answers. Each restore is counted
+    /// ([`Self::restored`]), so that a check shows it restored at all.
     pub(super) fn restore_quiet(&mut self) {
-        if !self.restores {
+        let Some(count) = self.restores else {
             return;
-        }
+        };
         let State::Running(reducer) = &mut self.state else {
             return;
         };
@@ -96,11 +96,29 @@ impl Core {
             Ok(restored) => {
                 std::mem::forget(std::mem::replace(reducer.as_mut(), restored));
                 std::mem::forget(tickets);
+                self.restores = Some(count.saturating_add(1));
             }
             Err(error) => {
                 self.shell.tickets = tickets;
                 self.shell.miss(error);
             }
+        }
+    }
+
+    /// How many times the checkpoint check restored Core; 0 where it does
+    /// not run.
+    #[must_use]
+    pub fn restored(&self) -> usize {
+        self.restores.unwrap_or_default()
+    }
+
+    /// Breaks the one rule on purpose
+    /// ([`crate::Options::deliver_before_start`]): the hand-off Core's
+    /// `take` at `place`, before its start point, took is delivered again
+    /// to the restored Core, from its recorded content.
+    pub(crate) fn take_again(&mut self, place: usize) {
+        if let Some(Kind::Take(take)) = self.shell.line(place) {
+            self.turn(vec![Woke::Take(take, None)]);
         }
     }
 }

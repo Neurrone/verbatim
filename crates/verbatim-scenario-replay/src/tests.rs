@@ -78,3 +78,48 @@ fn a_message_core_never_read_departs_only_on_a_pipe_it_never_closed() {
     let departed = never_read(vec![closed, open], |child| child == closed.at.pipe.child);
     assert_eq!(departed, [open]);
 }
+
+/// A thread whose `thread` line a dump's window lost is named by the root
+/// part's thread table, which holds every thread numbered before it.
+#[test]
+fn a_thread_whose_thread_line_was_lost_is_named_by_the_root_parts_table() {
+    use verbatim_recording::line::{Apartment, Json, Origin};
+    use verbatim_recording::recorder::{Checkpoints, Window};
+    let id = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    let memory = Memory::windowed(id, Window::Bytes(NonZeroU64::new(400).unwrap())).unwrap();
+    let recorder = memory.recorder;
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let _ = recorder.thread("worker", "worker", Apartment::None);
+            recorder.clock(1);
+        });
+    });
+    loop {
+        match recorder.checkpoint_due() {
+            Checkpoints::Counting(_) => recorder.clock(7),
+            Checkpoints::Due(due) => {
+                let state = Json::of(&serde_json::json!({})).unwrap();
+                assert!(due.write(state).is_some());
+                break;
+            }
+            Checkpoints::Never => panic!("no checkpoint will be due"),
+        }
+    }
+    let mut log = memory.log().unwrap();
+    let lost = log
+        .lines
+        .iter()
+        .position(|line| {
+            matches!(&line.line.kind, Kind::Thread(start) if start.name.as_deref() == Some("worker"))
+        })
+        .unwrap();
+    let Origin::Thread(worker) = log.lines[lost].line.th else {
+        panic!("a thread's line");
+    };
+    log.lines.remove(lost);
+    let process = Process::of(log);
+    assert_eq!(process.threads[&worker].name.as_deref(), Some("worker"));
+}

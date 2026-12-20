@@ -567,13 +567,11 @@ where
         Some((number, panicked))
     }
 
-    /// The content of the `send` the take at `place` names.
+    /// The content of the `send` the take at `place` names, its objects
+    /// named by origin, as every hand-off is compared ([`World::sent`]).
     fn recorded_send(&self, place: usize) -> Option<serde_json::Value> {
-        let world = self.world.borrow();
-        let process = world.process();
         let sent = self.sent_by(place)?;
-        let text = crate::recording::hand_of(&process.lines.get(sent)?.kind)?;
-        serde_json::from_str(text).ok()
+        self.world.borrow().sent(sent)
     }
 
     /// The place of the `send` the take at `place` names.

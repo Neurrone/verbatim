@@ -135,13 +135,13 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
         expected.push(n);
         lines.push(line);
     }
-    let (log, unheld) = check(
+    let log = check(
         id,
         header,
         lines,
         None,
         &store,
-        Cuts::Listed,
+        Cuts::Kept,
         Span::Window(overwritten),
     )?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
@@ -156,7 +156,7 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
     if window.from_start {
         return Ok(Dumped::FromStart(log));
     }
-    Ok(match start_points(&log, &unheld).last() {
+    Ok(match start_points(&log).last() {
         Some(&start) => Dumped::FromCheckpoint {
             log,
             overwritten,

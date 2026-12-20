@@ -57,7 +57,7 @@ use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, StopWhy};
+use verbatim_recording::line::{Kind, Sent, StopWhy, Take};
 use verbatim_recording::load::Folder;
 
 use crate::core::{Core, Spoken};
@@ -94,6 +94,9 @@ pub struct Replayed {
     /// The answers Core gave the control plane, each with the number of
     /// the line its turn began at.
     pub answered: Vec<(u64, String)>,
+    /// How many times the checkpoint check restored Core
+    /// ([`Options::restore_at_quiet`]); 0 where it does not run.
+    pub restored: usize,
 }
 
 /// Replays the sealed recording's logs, `folder`, as
@@ -120,8 +123,9 @@ pub struct Options {
     /// restored from its own saved form.
     pub restore_at_quiet: bool,
     /// Breaks the one rule on purpose, to show the start-at-each-checkpoint
-    /// check failing: Core's last turn before its start point is run
-    /// again, delivering the hand-offs it took.
+    /// check failing: the last hand-off of Core's own process that Core
+    /// took before its start point is delivered again to the restored
+    /// Core, a take delivered twice.
     pub deliver_before_start: bool,
 }
 
@@ -159,9 +163,6 @@ struct Replay {
     /// Core's process, and its start point's place: its root part's, or
     /// none from its start.
     core_at: (usize, Option<usize>),
-    /// The place of Core's last turn before its start point, which the
-    /// broken rule runs again ([`Options::deliver_before_start`]).
-    redeliver: Option<usize>,
     /// The answers Core gave the control plane so far, each with the
     /// number of the line of the turn it gave it in.
     answered: Vec<(u64, String)>,
@@ -236,26 +237,19 @@ impl Replay {
             .map(|process| process.id)
             .filter(|id| matches!(id, LogId::Reader { .. }))
             .collect();
-        let core = Core::new(
+        let mut core = Core::new(
             (log, thread),
             world,
             started,
             (from, options.restore_at_quiet, senders),
         )
         .map_err(Unloaded::Gestures)?;
-        let redeliver = start
+        if let Some(place) = start
             .filter(|_| options.deliver_before_start)
-            .and_then(|start| {
-                let lines = &processes.get(at)?.threads.get(&thread)?.lines;
-                lines
-                    .iter()
-                    .copied()
-                    .filter(|place| *place < start)
-                    .rfind(|place| {
-                        let process = processes.get(at);
-                        process.is_some_and(|process| process.begins_turn_at(*place))
-                    })
-            });
+            .and_then(|start| taken_before(processes.get(at)?, thread, start))
+        {
+            core.take_again(place);
+        }
         Ok(Self {
             processes,
             judge,
@@ -267,7 +261,6 @@ impl Replay {
             unread: Vec::new(),
             ends,
             core_at: (at, start),
-            redeliver,
             answered: Vec::new(),
         })
     }
@@ -278,12 +271,19 @@ impl Replay {
                 continue;
             }
             self.turn(turn);
-            let number = self.processes.get(turn.process).and_then(|process| {
-                let number = process.numbers.get(turn.place)?;
-                Some(*number)
-            });
-            for answer in self.core.answered.try_iter() {
-                self.answered.push((number.unwrap_or(0), answer));
+            let number = self
+                .processes
+                .get(turn.process)
+                .and_then(|process| process.numbers.get(turn.place).copied());
+            let answers: Vec<String> = self.core.answered.try_iter().collect();
+            for answer in answers {
+                match number {
+                    Some(number) => self.answered.push((number, answer)),
+                    None => self.world(turn.process).miss(format_args!(
+                        "an answer in the turn at place {}, which its log does not number",
+                        turn.place
+                    )),
+                }
             }
             self.deliver_core();
         }
@@ -307,6 +307,7 @@ impl Replay {
         let (spoken_at, spoken) = self.core.spoken().into_iter().unzip();
         let judge = std::mem::take(&mut *self.judge.borrow_mut());
         Replayed {
+            restored: self.core.restored(),
             spoken,
             spoken_at,
             recorded,
@@ -322,49 +323,56 @@ impl Replay {
     /// replay runs.
     fn before_core_start(&self, turn: Turn) -> bool {
         let (core, start) = self.core_at;
-        turn.process == core
-            && start.is_some_and(|start| turn.place < start)
-            && self.redeliver != Some(turn.place)
+        turn.process == core && start.is_some_and(|start| turn.place < start)
     }
 
     /// Whether the reader's message `each`, which Core's log holds no
-    /// `receive` of, was written before Core's start point: a dump's window
-    /// may have lost Core's `receive` of it, so whether Core read it, before
-    /// its start point, is not known, and it is not listed.
+    /// `receive` of, was sent before the first line of Core's dump window
+    /// ([`Process::window_start`]): only then can the ring have overwritten
+    /// Core's `receive` of it, so whether Core read it is not known, and it
+    /// is not listed.
     fn read_before_window(&self, each: Unread) -> bool {
-        let (core, Some(start)) = self.core_at else {
+        let Some(core) = self.processes.get(self.core_at.0) else {
             return false;
         };
-        let started = self
-            .processes
-            .get(core)
-            .and_then(|core| core.lines.get(start));
-        let Some(started) = started.map(|line| line.t) else {
+        let Some(first) = core.window_start().and_then(|place| core.lines.get(place)) else {
             return false;
         };
         let Some(reader) = self.processes.get(each.process) else {
             return false;
         };
         reader.lines.iter().any(|line| {
-            line.t < started
-                && matches!(&line.kind, Kind::Send(verbatim_recording::line::Sent::Pipe(place)) if *place == each.at)
+            line.t < first.t
+                && matches!(&line.kind, Kind::Send(Sent::Pipe(place)) if *place == each.at)
         })
     }
 
     /// Whether Core's message at `at` was written before Core's start
     /// point, so that the replayed Core never writes it: its `send` line
-    /// comes before its root part, or the window lost it.
-    fn sent_before_core_start(&self, at: PipePlace) -> bool {
+    /// comes before its root part, or a dump's window lost it.
+    ///
+    /// # Errors
+    ///
+    /// Core starts at a root part and its whole log holds no `send` of it.
+    fn sent_before_core_start(&self, at: PipePlace) -> Result<bool, String> {
         let (core, Some(start)) = self.core_at else {
-            return false;
+            return Ok(false);
         };
         let Some(process) = self.processes.get(core) else {
-            return false;
+            return Ok(false);
         };
-        let sent = process.lines.iter().position(|line| {
-            matches!(&line.kind, Kind::Send(verbatim_recording::line::Sent::Pipe(place)) if *place == at)
-        });
-        sent.is_none_or(|sent| sent < start)
+        let sent = process
+            .lines
+            .iter()
+            .position(|line| matches!(&line.kind, Kind::Send(Sent::Pipe(place)) if *place == at));
+        match sent {
+            Some(sent) => Ok(sent < start),
+            None if process.window_start().is_some() => Ok(true),
+            None => Err(format!(
+                "a message at place {} that Core's whole log holds no send of",
+                at.place
+            )),
+        }
     }
 
     /// Runs one turn.
@@ -416,17 +424,30 @@ impl Replay {
     /// at the recorded place.
     fn receive(&mut self, turn: Turn, receive: &verbatim_recording::line::Receive) {
         let at = receive.at;
-        if !self.to_children.contains_key(&at) && self.sent_before_core_start(at) {
+        let before = if self.to_children.contains_key(&at) {
+            Ok(false)
+        } else {
+            self.sent_before_core_start(at)
+        };
+        match before {
+            Ok(false) => {}
             // Delivered from its recorded content: the replayed Core,
             // restored after it wrote it, does not write it again.
-            let Some(reader) = self.readers.get_mut(&turn.process) else {
-                self.world(turn.process)
-                    .miss("a message to a reader the replay never started");
+            Ok(true) => {
+                let Some(reader) = self.readers.get_mut(&turn.process) else {
+                    self.world(turn.process)
+                        .miss("a message to a reader the replay never started");
+                    return;
+                };
+                let text = receive.item.text().as_bytes();
+                let written = reader.read((turn.thread, turn.place), text);
+                self.written(turn.process, written);
                 return;
-            };
-            let written = reader.read((turn.thread, turn.place), receive.item.text().as_bytes());
-            self.written(turn.process, written);
-            return;
+            }
+            Err(miss) => {
+                self.world(turn.process).miss(miss);
+                return;
+            }
         }
         let Some(message) = self.to_children.remove(&at) else {
             self.world(turn.process).departure(format_args!(
@@ -538,6 +559,25 @@ impl Replay {
             .unwrap_or_else(|| self.core.world())
             .borrow()
     }
+}
+
+/// The place of the last `take` on Core's `thread` before its start
+/// point, at place `start`, of a hand-off of Core's own process, the one
+/// the broken rule delivers again ([`Options::deliver_before_start`]).
+fn taken_before(core: &Process, thread: ThreadNo, start: usize) -> Option<usize> {
+    let lines = &core.threads.get(&thread)?.lines;
+    lines
+        .iter()
+        .copied()
+        .filter(|place| *place < start)
+        .rfind(|place| {
+            let Some(Kind::Take(Take::Line(sent))) = core.lines.get(*place).map(|line| &line.kind)
+            else {
+                return false;
+            };
+            let sent = core.place(sent.get()).and_then(|sent| core.lines.get(sent));
+            sent.is_some_and(|sent| matches!(sent.kind, Kind::Send(Sent::Hand(_))))
+        })
 }
 
 /// The generation and the events' origin of the reader whose log is `id`;

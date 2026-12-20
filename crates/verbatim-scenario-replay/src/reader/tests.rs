@@ -23,6 +23,7 @@ use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadN
 use verbatim_recording::line::{IoFailure, Kind, Unwritten};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::start::Start;
+use verbatim_windows_calls::api::{ProcessApi, Recorded};
 
 use super::Reader;
 use crate::judge::Judge;
@@ -267,4 +268,56 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
             judge.departures
         );
     }
+}
+
+/// A job naming a cloned reference's id, as a live root hands on a
+/// clone, is read by the reference it was first received as, the id the
+/// replay's references keep: the take's recorded `send` is compared by
+/// origin, as every hand-off is. Read raw, a worker's job and a
+/// registration naming a clone departed from their replayed ones.
+#[test]
+fn a_taken_job_naming_a_clone_reads_by_its_origin() {
+    let mut ids = None;
+    let Logged {
+        world,
+        judge,
+        thread,
+        lines,
+    } = world_of(|memory| {
+        let mut api = Recorded::new(crate::world::tests::Fake::default(), memory.recorder);
+        let opened = api.open(&Pid::of::<7>()).unwrap().unwrap();
+        let cloned = opened.clone();
+        let (origin, copy) = (opened.id().unwrap(), cloned.id().unwrap());
+        let sent = memory.recorder.send(serde_json::json!({ "Job": [copy] }));
+        let _ = memory.recorder.take(sent);
+        ids = Some((origin, copy));
+    });
+    let (origin, copy) = ids.unwrap();
+    assert_ne!(origin, copy, "the clone has its own id");
+    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+    let (reader, _) = Reader::start(
+        &Start::Listener {
+            ignored: Vec::new(),
+        },
+        (generation, TRACE.origin()),
+        (&world, super::RecordedEnd::Otherwise),
+        (thread, lines[0]),
+    )
+    .unwrap();
+    let Reader::Listener(reading, _) = &reader else {
+        unreachable!("a listener");
+    };
+    let take = world
+        .borrow()
+        .process()
+        .lines
+        .iter()
+        .position(|line| matches!(line.kind, Kind::Take(_)))
+        .unwrap();
+    assert_eq!(
+        reading.recorded_send(take),
+        Some(serde_json::json!({ "Job": [origin] }))
+    );
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }

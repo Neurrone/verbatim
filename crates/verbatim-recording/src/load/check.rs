@@ -131,9 +131,7 @@ fn number_of(
 
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
 /// format's rules; a dump's window's overwritten numbers ([`Span`]) are
-/// skipped where they begin, and counted lost as a `gap`'s are. With it
-/// come the numbers of the lines that name a blob the store does not hold
-/// whole, which only [`Cuts::Listed`] keeps.
+/// skipped where they begin, and counted lost as a `gap`'s are.
 pub(super) fn check(
     id: LogId,
     header: Header,
@@ -142,7 +140,7 @@ pub(super) fn check(
     store: &dyn BlobSource,
     cuts: Cuts,
     span: Span,
-) -> Result<(Log, Vec<NonZeroU64>), LoadError> {
+) -> Result<Log, LoadError> {
     let mut overwritten = span.overwritten();
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
@@ -159,7 +157,7 @@ pub(super) fn check(
         good: BTreeMap::new(),
     };
     let mut unstored = None;
-    let (mut unheld, mut parts) = (Vec::new(), Parts::default());
+    let mut parts = Parts::default();
     let mut lines = lines.into_iter().zip(2_usize..);
     while let Some((line, place)) = lines.next() {
         let n = number_of(id, &line.kind, (&mut overwritten, &mut next, &mut lost))?;
@@ -172,11 +170,13 @@ pub(super) fn check(
             return Err(rule("a line after the log's end".to_owned()));
         }
         if let Some(hash) = blobs.first_bad(&line.kind, &typed, &rule)? {
-            if cuts == Cuts::Listed {
-                unheld.push(n);
-            } else {
-                unstored = Some(cut_at(hash, cuts, (n, place), &mut lines).map_err(rule)?);
-                break;
+            match cuts {
+                // Kept: `usable` finds it from the log's blobs.
+                Cuts::Kept => {}
+                Cuts::Ends(cut) => {
+                    unstored = Some(cut_at(hash, cut, (n, place), &mut lines).map_err(rule)?);
+                    break;
+                }
             }
         }
         let thread = match line.th {
@@ -312,14 +312,13 @@ pub(super) fn check(
         (None, Some(unstored)) => unstored,
         (None, None) => Ending::Unfinalized { torn },
     };
-    let log = Log {
+    Ok(Log {
         id,
         header,
         lines: numbered,
         ending,
         blobs: blobs.good,
-    };
-    Ok((log, unheld))
+    })
 }
 
 /// A line the finalizing wrote: `cut`, or `end` with its exit; any other

@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario_replay::report::{Verdict, verdict};
-use verbatim_scenario_replay::{Replayed, replay};
+use verbatim_scenario_replay::{Replayed, checks, replay};
 
 /// How long the replays may take, many times what they do: the committed
 /// recordings, each replayed twice, take about 40 seconds in a debug build.
@@ -101,7 +101,9 @@ fn main() -> ExitCode {
 }
 
 /// Replays the recording at `path` twice: each must say what the recording
-/// said with no miss, and the two must do the same (the run-twice check).
+/// said with no miss, and the two must do the same (the run-twice check);
+/// then the checkpoint check and the start-at-each-checkpoint check
+/// (`checks`).
 fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
     // A folder is replayed by its sealed database.
     let database = if path.is_dir() {
@@ -119,6 +121,9 @@ fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
         return Err(text);
     }
     twice(&first, &second)?;
+    let folder = load()?;
+    checks::restored_at_quiet_turns(&folder, None)?;
+    checks::from_each_checkpoint(&folder, None, false)?;
     Ok(first.judge.departures)
 }
 
@@ -250,6 +255,7 @@ mod tests {
                 departures,
             },
             answered: Vec::new(),
+            restored: 0,
         }
     }
 
