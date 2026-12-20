@@ -427,6 +427,7 @@ const FAULT_CRATES: &[&str] = &[
     "mockapp",
     "verbatim-reader-rules-rewrite",
     "verbatim-live",
+    "verbatim-gui",
 ];
 
 /// The fault tests, each its package's and cargo's arguments naming them:
@@ -441,6 +442,7 @@ const FAULT_TESTS: &[(&str, &[&str])] = &[
     ("mockapp", &["--test", "failure_paths"]),
     ("mockapp", &["--test", "time_limits"]),
     ("verbatim-live", &["--lib", "reader::shell::contained"]),
+    ("verbatim-gui", &["--test", "terminate"]),
 ];
 
 /// The fault step's cargo invocations: clippy of each of [`FAULT_CRATES`]

@@ -33,6 +33,7 @@
 #include <wx/listctrl.h>
 #include <wx/taskbar.h>
 #include <wx/textdlg.h>
+#include <wx/timer.h>
 #include <wx/treectrl.h>
 #include <wx/msw/private.h>
 #include <wx/msw/wrapcctl.h>
@@ -46,6 +47,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1482,9 +1484,47 @@ void CloseDialog(DialogKind kind) {
     g_shell->core.dialog_closed(kind);
 }
 
+// The GUI thread's terminate handler, which run_event_loop sets: what an
+// exception that escapes does on this thread. Every function the bridge
+// declares is noexcept on this side, so a throw out of one ends here, and
+// App::OnExceptionInMainLoop sends a throw in any event handler here. The
+// exception's text, made ASCII since a Rust string must be UTF-8, goes to
+// Rust, whose panic the process's hook takes as any panic on a thread that
+// does not catch: in Core, the crash handshake, Core's release and a park,
+// so the call does not return (bridge.rs). The CRT keeps a terminate
+// handler per thread, so this one is the GUI thread's alone.
+[[noreturn]] void OnTerminate() noexcept {
+    std::string what = "no exception: std::terminate was called directly";
+    if (std::exception_ptr current = std::current_exception()) {
+        try {
+            std::rethrow_exception(current);
+        } catch (const std::exception& error) {
+            what = error.what();
+        } catch (...) {
+            what = "an exception of a type not derived from std::exception";
+        }
+    }
+    for (char& character : what) {
+        if (static_cast<unsigned char>(character) >= 0x80) {
+            character = '?';
+        }
+    }
+    gui_terminated(rust::Str(what.data(), what.size()));
+    std::abort();
+}
+
 class App : public wxApp {
 public:
     explicit App(Shell& shell) : shell_(shell) {}
+
+    // A throw in an event handler, in the main loop or a nested one, a
+    // modal dialog's or the popup menu's: called inside wxWidgets' catch,
+    // so the terminate handler finds the exception, at once rather than
+    // once the throw has been stored and rethrown out of the main loop
+    // (Claude, 2026-12-20).
+    bool OnExceptionInMainLoop() override {
+        std::terminate();
+    }
 
     // The base OnInit only parses the command line, which belongs to Rust.
     bool OnInit() override {
@@ -1559,6 +1599,7 @@ private:
 } // namespace
 
 std::int32_t run_event_loop(const GuiCore& core, const ShellText& text) {
+    std::set_terminate(&OnTerminate);
     Shell shell(core, text);
     g_shell = &shell;
     // wxEntryStart takes ownership of the application object.
@@ -1570,17 +1611,12 @@ std::int32_t run_event_loop(const GuiCore& core, const ShellText& text) {
         g_shell = nullptr;
         return -1;
     }
+    // An exception out of the loop leaves this function, which is noexcept
+    // to Rust, so it reaches the terminate handler.
     std::int32_t code = -1;
-    bool initialized = false;
-    try {
-        initialized = wxTheApp->CallOnInit();
-        if (initialized) {
-            code = wxTheApp->OnRun();
-        }
-    } catch (const std::exception& error) {
-        wxLogError("Unhandled exception in the GUI: %s", error.what());
-    } catch (...) {
-        wxLogError("Unhandled exception in the GUI");
+    bool initialized = wxTheApp->CallOnInit();
+    if (initialized) {
+        code = wxTheApp->OnRun();
     }
     if (initialized) {
         wxTheApp->OnExit();
@@ -1757,6 +1793,45 @@ void shut_down() {
         std::abort();
     }
     main_loop->ScheduleExit(0);
+}
+
+void throw_in_gui(GuiThrow at) {
+    switch (at) {
+    case GuiThrow::Now:
+        throw std::runtime_error("thrown on purpose in a C++ function Rust calls");
+    case GuiThrow::InHandler:
+        wxTheApp->CallAfter(
+            [] { throw std::runtime_error("thrown on purpose in an event handler"); });
+        return;
+    case GuiThrow::InModal:
+        wxTheApp->CallAfter([] {
+            wxDialog dialog(g_shell->frame, wxID_ANY, "Verbatim");
+            dialog.CallAfter([] {
+                // Said only where it is so, which the test asserts.
+                if (wxEventLoopBase::GetActive() == wxTheApp->GetMainLoop()) {
+                    throw std::runtime_error("thrown on purpose in the main loop, not a modal's");
+                }
+                throw std::runtime_error("thrown on purpose in a modal dialog's loop");
+            });
+            dialog.ShowModal();
+        });
+        return;
+    case GuiThrow::InPopupMenu: {
+        // Fires inside the menu's loop, which the caller then runs.
+        auto* timer = new wxTimer();
+        timer->Bind(wxEVT_TIMER, [](wxTimerEvent&) {
+            GUITHREADINFO info = {};
+            info.cbSize = sizeof(info);
+            if (!::GetGUIThreadInfo(::GetCurrentThreadId(), &info) ||
+                (info.flags & GUI_POPUPMENUMODE) == 0) {
+                throw std::runtime_error("thrown on purpose with no popup menu up");
+            }
+            throw std::runtime_error("thrown on purpose in the popup menu's loop");
+        });
+        timer->StartOnce(200);
+        return;
+    }
+    }
 }
 
 } // namespace verbatim_gui

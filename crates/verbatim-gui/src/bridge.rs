@@ -26,6 +26,17 @@
 //! neither `Send` nor `Sync`, made once by `run_gui` on the GUI thread and
 //! kept by `GuiCore`. Only `wake_event_loop`, which any thread may call,
 //! is called directly.
+//!
+//! A C++ exception that escapes ends Core as a Rust panic on a thread that
+//! does not catch does: the GUI thread's terminate handler, which the C++
+//! layer sets as its event loop starts, hands the exception's text to
+//! [`gui_terminated`], whose panic the process's hook takes. Every function
+//! declared here without `Result` is `noexcept` on the C++ side, so a
+//! throw out of one reaches that handler, and `wxApp::OnExceptionInMainLoop`
+//! calls it for a throw in an event handler, a modal dialog's loop or the
+//! popup menu's (Claude, 2026-12-20). A Rust panic in a function C++ calls
+//! never unwinds into C++: the hook runs the crash handshake and Core's
+//! release on the GUI thread, which does not catch, and parks it.
 
 use std::marker::PhantomData;
 
@@ -167,6 +178,31 @@ impl GuiThread {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::shut_down() }
     }
+
+    /// Throws a C++ exception at `at` (`crate::faults`), which only tests
+    /// and the `faults` feature build.
+    #[cfg_attr(
+        not(any(test, feature = "faults")),
+        expect(dead_code, reason = "called only by the fault point")
+    )]
+    pub(crate) fn throw_in_gui(self, at: ffi::GuiThrow) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::throw_in_gui(at) }
+    }
+}
+
+/// The GUI thread's terminate handler's way into Rust: `what` is the C++
+/// exception's text. It panics, so the process's panic hook takes it as it
+/// takes a panic on any thread that does not catch: in Core, the crash
+/// handshake, Core's release and a park, so it never returns to C++, and
+/// in a process with no hook the panic stops at cxx's boundary, which
+/// aborts, as `std::terminate` would have.
+#[expect(
+    clippy::panic,
+    reason = "the panic is the one path a failure on a thread that does not catch takes"
+)]
+fn gui_terminated(what: &str) {
+    panic!("a C++ exception reached std::terminate on the GUI thread: {what}");
 }
 
 #[allow(
@@ -205,6 +241,21 @@ pub(crate) mod ffi {
         CentreOfDesktop,
         /// At the pointer where it is.
         Pointer,
+    }
+
+    /// Where the GUI thread's fault point throws a C++ exception
+    /// (`crate::faults`).
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum GuiThrow {
+        /// At once, in the C++ function Rust calls.
+        Now,
+        /// In an event handler the main loop runs.
+        InHandler,
+        /// In an event handler a modal dialog's loop runs.
+        InModal,
+        /// In a timer's handler, which the popup menu's loop runs.
+        InPopupMenu,
     }
 
     /// An item of the Verbatim menu.
@@ -658,6 +709,9 @@ pub(crate) mod ffi {
         fn ready(self: &GuiCore, tray_icon: bool, refusal: u32);
         /// Acts on every message waiting in the GUI's channels.
         fn drain(self: &GuiCore);
+        /// The GUI thread's terminate handler: `what` is the exception's
+        /// text. Never returns in Core.
+        fn gui_terminated(what: &str);
         /// The tray icon was clicked with either button.
         fn tray_clicked(self: &GuiCore);
         /// A menu item was chosen.
@@ -855,5 +909,9 @@ pub(crate) mod ffi {
         /// Removes the tray icon, destroys the dialogs and the frame, and
         /// ends the event loop.
         unsafe fn shut_down();
+
+        /// Throws a C++ exception at `at`, now or from a handler it sets
+        /// up: the GUI thread's fault point's (`crate::faults`).
+        unsafe fn throw_in_gui(at: GuiThrow);
     }
 }

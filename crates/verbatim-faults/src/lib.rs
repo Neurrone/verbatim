@@ -58,6 +58,12 @@ pub enum Fault {
     /// to Core (`verbatim-input-windows`'s `hook`). Subject: the
     /// thread and the stage.
     HookPanics,
+    /// The GUI thread fails as it is about to pop the menu
+    /// (`verbatim-gui`'s `GuiCore::show_menu`): a Rust panic in a function
+    /// C++ calls, or a C++ exception thrown in a C++ function Rust calls,
+    /// in an event handler, in a modal dialog's loop or in the popup menu's
+    /// loop. Subject: the failure, a `verbatim_gui::GuiFault`.
+    GuiFails,
     /// The speech queue's port refuses an utterance (`verbatim-app`'s
     /// `PortInbox`). Subject: the utterance's id.
     SpeechPostRefused,

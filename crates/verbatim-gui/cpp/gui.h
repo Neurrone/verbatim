@@ -20,6 +20,7 @@ struct ListDialog;
 struct SynthesizerSwitch;
 enum class DialogKind : std::uint8_t;
 enum class PopAt : std::uint8_t;
+enum class GuiThrow : std::uint8_t;
 
 std::int32_t run_event_loop(const GuiCore& core, const ShellText& text);
 void wake_event_loop();
@@ -40,5 +41,7 @@ std::size_t raise_message_boxes();
 void set_speech_control(std::uint32_t generation, std::size_t control, std::int32_t value);
 
 void shut_down();
+
+void throw_in_gui(GuiThrow at);
 
 } // namespace verbatim_gui

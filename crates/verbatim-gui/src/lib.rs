@@ -32,6 +32,7 @@
 //!
 //! - The Exit menu item does not tear the process down itself; the app orchestrates shutdown, which comes back as `MenuHandle::end` or `GuiCommand::Shutdown`.
 //! - Verbatim reads this GUI through a real outpost over ordinary UIA, with no self-voicing side channel.
+//! - The GUI thread catches nothing: a Rust panic on it, or a C++ exception, which its terminate handler turns into one, ends Core through the process's panic hook, as on any thread that does not catch (`bridge`). The `faults` feature adds its fault point (`faults`).
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -55,6 +56,9 @@
 #![allow(unsafe_code)]
 
 mod bridge;
+#[cfg(any(test, feature = "faults"))]
+#[doc(hidden)]
+pub mod faults;
 mod foreground;
 mod gui_core;
 mod hidden_frame;
