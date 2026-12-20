@@ -1,5 +1,6 @@
 //! A child's launch, on a short-lived thread of its own, so that a launch
-//! stuck in `CreateProcess` holds no other: it makes the child's two pipes, its job and its log file,
+//! stuck in `CreateProcess` holds no other: it makes the child's two pipes, its job, its log file
+//! and, when Core traces, the section of its trace (`docs/design/trace.md`, "1. Rings"),
 //! starts it, hands Core's thread the resources in `Launched`, and ends.
 //! Its one answer is its reply token: posted as `Launched` when the launch
 //! hands it its resources, and as `LaunchFailed` when it is dropped
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
 use verbatim_live::core_shell::door::launch::{ChildEnds, ChildSpec, Kept, launch_kept};
-use verbatim_live::core_shell::door::launch::{ChildRecording, CoreRecording};
+use verbatim_live::core_shell::door::launch::{ChildRecording, CoreRecording, trace};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::launch::{ListenerLine, OutpostLine};
 use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
@@ -137,13 +138,14 @@ impl Launcher {
         self.generation
     }
 
-    /// The recording a reader is handed.
-    fn child_recording(&self) -> ChildRecording {
+    /// How a reader is handed its recording.
+    fn handed(&self) -> Handed {
         match &self.recording {
-            CoreRecording::Off | CoreRecording::Traced { .. } => ChildRecording::Off,
-            CoreRecording::On { folder, .. } => ChildRecording::On {
+            CoreRecording::Off => Handed::As(ChildRecording::Off),
+            CoreRecording::Traced { .. } => Handed::Traced,
+            CoreRecording::On { folder, .. } => Handed::As(ChildRecording::On {
                 folder: folder.clone(),
-            },
+            }),
         }
     }
 
@@ -154,7 +156,7 @@ impl Launcher {
         let reply = Reply {
             answer: Some((inbox, ticket)),
         };
-        let recording = self.child_recording();
+        let handed = self.handed();
         let readers = ReaderGeneration {
             core: self.generation,
             peer: generation.0.0,
@@ -164,28 +166,38 @@ impl Launcher {
                 let line = ListenerLine {
                     generation: readers,
                     ignored: self.ignored.clone(),
-                    recording,
+                    recording: ChildRecording::Off,
                 };
                 let log_name = line.log_name();
-                let line: Box<dyn Fn(Pipes) -> OsString + Send> =
-                    Box::new(move |pipes| line.command_line(pipes));
+                let line: Box<Line> = Box::new(move |pipes, recording| {
+                    ListenerLine {
+                        recording,
+                        ..line.clone()
+                    }
+                    .command_line(pipes)
+                });
                 (self.listener.clone(), line, log_name)
             }
             ChildKind::Outpost => {
                 let line = OutpostLine {
                     generation: readers,
                     options: self.options,
-                    recording,
+                    recording: ChildRecording::Off,
                 };
                 let log_name = line.log_name();
-                let line: Box<dyn Fn(Pipes) -> OsString + Send> =
-                    Box::new(move |pipes| line.command_line(pipes));
+                let line: Box<Line> = Box::new(move |pipes, recording| {
+                    OutpostLine {
+                        recording,
+                        ..line.clone()
+                    }
+                    .command_line(pipes)
+                });
                 (self.outpost.clone(), line, log_name)
             }
         };
         let spawned = std::thread::Builder::new()
             .name(format!("verbatim-launch-{}", generation.0.0))
-            .spawn(move || match start(&exe, &*line, &log_name, kind) {
+            .spawn(move || match start(&exe, (&*line, handed), &log_name, kind) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, exe = %exe.display(), %error,
@@ -203,16 +215,35 @@ impl Launcher {
     }
 }
 
-/// Makes the child's pipes and starts it in a job of its own.
+/// A reader's command line, given its pipes and its recording.
+type Line = dyn Fn(Pipes, ChildRecording) -> OsString + Send;
+
+/// How a reader is handed its recording.
+enum Handed {
+    /// As this, Core's own recording's or none.
+    As(ChildRecording),
+    /// Traced, into a section its launch makes.
+    Traced,
+}
+
+/// Makes the child's pipes and, when it is traced, its section, and starts
+/// it in a job of its own. A section that cannot be made leaves the child
+/// untraced, with a warning (`docs/design/trace.md`, "Failures").
 fn start(
     exe: &std::path::Path,
-    line: &dyn Fn(Pipes) -> OsString,
+    (line, handed): (&Line, Handed),
     log_name: &ProcessName,
     kind: ChildKind,
 ) -> std::io::Result<Resources> {
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
-    let arguments = |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out });
+    let (recording, ring) = match handed {
+        Handed::As(recording) => (recording, None),
+        Handed::Traced => trace::section().map_or((ChildRecording::Off, None), |ring| {
+            (ChildRecording::traced(&ring), Some(ring))
+        }),
+    };
+    let arguments = |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out }, recording.clone());
     let spec = ChildSpec {
         exe,
         arguments: &arguments,
@@ -222,7 +253,7 @@ fn start(
         commands: theirs_in,
         messages: theirs_out,
     };
-    let child = launch_kept(&spec, ends, None)?;
+    let child = launch_kept(&spec, ends, ring)?;
     log::info!(
         Category::Processes,
         pid = child.pid.get(), exe = %exe.display(), "a child was launched"

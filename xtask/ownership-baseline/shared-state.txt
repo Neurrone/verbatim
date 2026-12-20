@@ -84,6 +84,9 @@ crates/verbatim-process/src/overlapped/new_pipe.rs 1
 # keyboard hook thread's mark, set once at its start (containment design 1.2).
 crates/verbatim-process/src/panics.rs 2
 crates/verbatim-process/src/port_queue.rs 3
+# reason: a traced process's one take of the section handle it inherited,
+# so that no second owner of the handle is made; it holds no fact.
+crates/verbatim-process/src/recording/trace.rs 1
 crates/verbatim-process/src/transport/sender.rs 1
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together.

@@ -71,7 +71,9 @@ fn argument(key: &str) -> Option<String> {
 fn run_child(section: &Section, steps: u64, folder: &Path, out: &Path) {
     use std::os::windows::io::AsRawHandle as _;
     let value = section.handle().as_raw_handle().expose_provenance();
-    let mut line = OsString::from("traced.exe child_writes_a_traced_log --exact --ignored --nocapture --test-threads=1");
+    let mut line = OsString::from(
+        "traced.exe child_writes_a_traced_log --exact --ignored --nocapture --test-threads=1",
+    );
     line.push(format!(" section={value} steps={steps} folder="));
     line.push(folder.as_os_str());
     line.push(" out=");
@@ -84,10 +86,7 @@ fn run_child(section: &Section, steps: u64, folder: &Path, out: &Path) {
         "the child ended"
     );
     assert!(
-        matches!(
-            child.exit(),
-            verbatim_process::ExitRead::Exited(0)
-        ),
+        matches!(child.exit(), verbatim_process::ExitRead::Exited(0)),
         "the child succeeded: {:?}",
         child.exit()
     );
@@ -159,7 +158,11 @@ fn traced(steps: u64) -> (Log, Dumped, Vec<Slot>) {
     let section = Section::new(SECTION_BYTES).unwrap();
     run_child(&section, steps, folder.path(), &out);
     let view = section.map().unwrap();
-    assert_eq!(view.len(), SECTION_BYTES, "the size the parent's view reads");
+    assert_eq!(
+        view.len(),
+        SECTION_BYTES,
+        "the size the parent's view reads"
+    );
     let copied = copy(view.words());
     let written = std::fs::read(&out).unwrap();
     let written = load_log(LOG, &[(NonZeroU32::MIN, &written)], &blobs).unwrap();
@@ -220,7 +223,11 @@ fn a_wrapped_trace_loads_its_window_after_the_overwritten_numbers() {
         .filter(|line| line.n.get() <= START || line.n.get() > hole_end)
         .cloned()
         .collect();
-    assert!(expected.len() > 1000, "a window of {} lines", expected.len());
+    assert!(
+        expected.len() > 1000,
+        "a window of {} lines",
+        expected.len()
+    );
     assert_eq!(log.header, written.header);
     assert_eq!(log.lines, expected, "the start, then the window's lines");
     assert_the_panics_input_held(&written, &slots);

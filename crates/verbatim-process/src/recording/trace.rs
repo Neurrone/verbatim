@@ -53,7 +53,12 @@ pub fn ring_bytes() -> Result<usize, String> {
         Some(value) => value
             .to_str()
             .and_then(|text| text.parse().ok())
-            .ok_or_else(|| format!("{TEST_RING_BYTES} {} is no number of bytes", value.display())),
+            .ok_or_else(|| {
+                format!(
+                    "{TEST_RING_BYTES} {} is no number of bytes",
+                    value.display()
+                )
+            }),
     }
 }
 
@@ -62,7 +67,8 @@ pub fn ring_bytes() -> Result<usize, String> {
 /// ("Failures").
 #[must_use]
 pub fn section() -> Option<Section> {
-    let made = ring_bytes().and_then(|bytes| Section::new(bytes).map_err(|error| error.to_string()));
+    let made =
+        ring_bytes().and_then(|bytes| Section::new(bytes).map_err(|error| error.to_string()));
     match made {
         Ok(section) => Some(section),
         Err(why) => {

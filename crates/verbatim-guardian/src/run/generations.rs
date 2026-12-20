@@ -10,6 +10,8 @@ use verbatim_process::arguments::GENERATION;
 use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
 use verbatim_process::guardian::page::CoreLink;
 use verbatim_process::log::ProcessName;
+use verbatim_process::recording::args::CoreRecording;
+use verbatim_process::recording::trace;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Observed, Recorder};
@@ -414,9 +416,16 @@ impl Guardian<'_> {
             return Next::Exit(gone);
         };
         self.generations = generation.get();
+        // A generation that does not record traces, into a section its
+        // link owns (`docs/design/trace.md`, "1. Rings").
         let recording = self.options.recording.for_next_core();
+        let ring = match recording {
+            CoreRecording::Off => trace::section(),
+            CoreRecording::On { .. } | CoreRecording::Traced { .. } => None,
+        };
+        let recording = ring.as_ref().map_or(recording, CoreRecording::traced);
         let started = (|| {
-            let link = CoreLink::new()?;
+            let link = CoreLink::new(ring)?;
             let job = GenerationJob::create()?;
             let mut arguments = std::ffi::OsString::from(format!("--guardian {}", link.argument()));
             arguments.push(format!(" {GENERATION} {generation}"));
@@ -424,6 +433,7 @@ impl Guardian<'_> {
                 arguments.push(" --extensions-off");
             }
             arguments.push(recording.arguments());
+            arguments.push(trace::dumps_argument(&self.options.dumps));
             let (process, pid) = job.start(&self.options.core, &arguments, &link.inherited())?;
             Ok::<_, io::Error>(CoreRun {
                 process,

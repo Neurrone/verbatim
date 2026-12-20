@@ -115,11 +115,15 @@ impl Signal {
     }
 }
 
-/// The guardian's side of one Core's link: the Core page and the events of
-/// its run, all made anew for each Core (ADR 0010, "The guardian").
+/// The guardian's side of one Core's link: the Core page, the section of
+/// Core's trace when it is traced, and the events of its run, all made
+/// anew for each Core (ADR 0010, "The guardian").
 pub struct CoreLink {
     section: Section,
     page: Typed<Page>,
+    /// The section Core's trace is in (`docs/design/trace.md`), which Core
+    /// inherits; none in a recorded run, or when it could not be made.
+    ring: Option<Section>,
     /// Set by Core's thread just before its first turn.
     pub started: Signal,
     /// Set by the thread of Core's that begins its exit.
@@ -185,17 +189,19 @@ impl CrashRecord {
 }
 
 impl CoreLink {
-    /// A new link: the page's section, mapped, and the six events.
+    /// A new link: the page's section, mapped, `ring`, the section of
+    /// Core's trace, and the six events.
     ///
     /// # Errors
     ///
     /// The error of a section, a view or an event that cannot be made.
-    pub fn new() -> io::Result<Self> {
+    pub fn new(ring: Option<Section>) -> io::Result<Self> {
         let section = Section::new(size_of::<Page>())?;
         let page = Typed::map(&section)?;
         Ok(Self {
             section,
             page,
+            ring,
             started: Signal::new()?,
             exiting: Signal::new()?,
             snapshot_wanted: Signal::new()?,
@@ -228,10 +234,16 @@ impl CoreLink {
         )
     }
 
-    /// The handles Core inherits, in the order [`Self::argument`] names
-    /// them.
+    /// The handles Core inherits: the link's, then its trace's section.
     #[must_use]
-    pub const fn inherited(&self) -> [&OwnedHandle; 7] {
+    pub fn inherited(&self) -> Vec<&OwnedHandle> {
+        let mut inherited = self.linked().to_vec();
+        inherited.extend(self.ring.as_ref().map(Section::handle));
+        inherited
+    }
+
+    /// The link's handles, in the order [`Self::argument`] names them.
+    const fn linked(&self) -> [&OwnedHandle; 7] {
         [
             self.section.handle(),
             self.started.handle(),
@@ -247,7 +259,7 @@ impl CoreLink {
     /// raw values, in decimal, separated by commas.
     #[must_use]
     pub fn argument(&self) -> String {
-        self.inherited()
+        self.linked()
             .iter()
             .map(|handle| handle.as_raw_handle().expose_provenance().to_string())
             .collect::<Vec<_>>()
@@ -758,7 +770,7 @@ mod tests {
     /// the guardian reads, through two mappings of one section.
     #[test]
     fn a_stamp_core_writes_is_the_one_the_guardian_reads() {
-        let link = CoreLink::new().expect("a link");
+        let link = CoreLink::new(None).expect("a link");
         let section = {
             let mut copy = HANDLE::default();
             // SAFETY: this process's pseudo-handle; no precondition.

@@ -247,7 +247,11 @@ mod tests {
         let (one, two) = (section.map().unwrap(), section.map().unwrap());
         assert_eq!(one.len(), 8192);
         assert_eq!(two.words().len(), 1024);
-        assert!(two.words().iter().all(|word| word.load(Ordering::Relaxed) == 0));
+        assert!(
+            two.words()
+                .iter()
+                .all(|word| word.load(Ordering::Relaxed) == 0)
+        );
         one.words()[1023].store(7, Ordering::Relaxed);
         assert_eq!(two.words()[1023].load(Ordering::Relaxed), 7);
         let pair = Typed::<Pair>::map(&section).unwrap();

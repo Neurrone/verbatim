@@ -67,8 +67,11 @@ fn percentile(times: &[u64], p: usize) -> u64 {
     times[(times.len() - 1) * p / 100]
 }
 
-/// Prints the percentiles of `times`, unsorted, as microseconds.
+/// Prints the percentiles of `times`, unsorted, as microseconds, and where
+/// the slowest came.
 fn report(what: &str, times: &mut [u64]) {
+    let slowest = (0..times.len()).max_by_key(|&k| times[k]).unwrap();
+    println!("{what}: the slowest is line {slowest}");
     times.sort_unstable();
     #[expect(clippy::cast_precision_loss, reason = "a figure a person reads")]
     let ms = |ns: u64| ns as f64 / 1000.0;
@@ -155,6 +158,7 @@ fn measure_a_rings_costs() {
         }
     }
     assert!(wrapped, "the ring wrapped");
+    let resident = working_set();
     report("append, first lap (pages first touched)", &mut first_lap);
     report("append, after the first wrap", &mut lapped);
     let mut copies = Vec::new();
@@ -171,10 +175,9 @@ fn measure_a_rings_costs() {
         percentile(&copies, 50) / 1000,
         copies[copies.len() - 1] / 1000
     );
-    let after = working_set();
     println!(
-        "working set: {} MiB before the section, {} MiB once wrapped and copied",
+        "working set: {} MiB before the section, {} MiB once wrapped",
         before >> 20,
-        after >> 20
+        resident >> 20
     );
 }

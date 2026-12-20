@@ -1,8 +1,9 @@
 //! `verbatim-core-rewrite.exe`: the rewrite's Core, its reducer served by
 //! Core's shell.
 //! It runs only under its guardian, which starts it with `--guardian`, the
-//! link's handles, and `--extensions-off` on its last restart
-//! (ADR 0010, "The guardian"); started any other way it tells
+//! link's handles, `--dumps`, the dumps folder, `--trace`, its trace's
+//! section, in a run that does not record, and `--extensions-off` on its
+//! last restart (ADR 0010, "The guardian"); started any other way it tells
 //! the user to run the guardian and ends. The main thread installs the
 //! panic hook, takes the link and installs the exception filter, hands the
 //! run's clock on, reads `settings.toml` once, chooses the log filter and
@@ -51,7 +52,7 @@ use verbatim_live::Live;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::launch::{CoreRecording, Recording, Refused};
-use verbatim_live::core_shell::door::launch::{GENERATION, OutpostOptions};
+use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions};
 use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
 use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity};
@@ -142,6 +143,7 @@ fn main() -> ExitCode {
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
         filter,
+        dumps = %arguments.dumps.display(),
         "Verbatim's Core starting"
     );
     if let Some(error) = unread {
@@ -346,8 +348,10 @@ struct Arguments {
     generation: NonZeroU32,
     /// `--extensions-off`.
     extensions_off: bool,
+    /// `--dumps`, the folder its guardian derived for every dump.
+    dumps: PathBuf,
     /// Whether this generation records, from `--recording` and
-    /// `--recording-folder`.
+    /// `--recording-folder`, or traces, from `--trace`.
     recording: CoreRecording,
 }
 
@@ -382,12 +386,14 @@ impl Arguments {
     ///
     /// # Errors
     ///
-    /// No guardian started this Core, its guardian gave it no generation,
-    /// or the recording's arguments are partial or malformed.
+    /// No guardian started this Core, its guardian gave it no generation
+    /// or no dumps folder, or the recording's arguments are partial or
+    /// malformed.
     fn read(arguments: Vec<OsString>) -> Result<Self, Refused> {
         let line = arguments.clone();
         let (recording, rest) = CoreRecording::take(arguments)?;
         let (mut guardian, mut generation, mut extensions_off) = (None, None, false);
+        let mut dumps = None;
         let mut arguments = rest.into_iter();
         while let Some(argument) = arguments.next() {
             match argument.to_str() {
@@ -404,6 +410,7 @@ impl Arguments {
                         .and_then(|value| value.to_str()?.parse().ok());
                 }
                 Some("--extensions-off") => extensions_off = true,
+                Some(DUMPS) => dumps = arguments.next().filter(|value| !value.is_empty()),
                 Some(_) | None => {
                     report_error!("Verbatim's Core passes over the argument {argument:?}");
                 }
@@ -419,6 +426,9 @@ impl Arguments {
             generation: generation
                 .ok_or_else(|| Refused(format!("its guardian gave it no {GENERATION}")))?,
             extensions_off,
+            dumps: dumps
+                .map(PathBuf::from)
+                .ok_or_else(|| Refused(format!("its guardian gave it no {DUMPS}")))?,
             recording,
         })
     }
@@ -505,20 +515,22 @@ mod tests {
             generation: NonZeroU32::new(3).unwrap(),
         };
         let recording = Arguments::parse(line(
-            "--guardian 1 --generation 3 --recording detailed --recording-folder runs",
+            "--guardian 1 --generation 3 --dumps d --recording detailed --recording-folder runs",
         ))
         .unwrap();
         let Recording::Recorded { folder, id } = recording.recording(pid) else {
             panic!("recorded");
         };
         assert_eq!((folder, id), (Path::new("runs"), core));
-        let traced = Arguments::parse(line("--guardian 1 --generation 3 --trace 9")).unwrap();
+        let traced =
+            Arguments::parse(line("--guardian 1 --generation 3 --dumps d --trace 9")).unwrap();
         let Recording::Traced { section: 9, id } = traced.recording(pid) else {
             panic!("traced into section 9");
         };
         assert_eq!(id, core);
-        let plain = Arguments::parse(line("--guardian 1 --generation 3")).unwrap();
+        let plain = Arguments::parse(line("--guardian 1 --generation 3 --dumps d")).unwrap();
         assert!(matches!(plain.recording(pid), Recording::Off));
+        assert_eq!(plain.dumps, Path::new("d"));
     }
 
     /// Core takes its generation from its guardian, and refuses to start
@@ -531,7 +543,14 @@ mod tests {
                 .map(|arguments| arguments.generation.get())
                 .map_err(|refused| refused.to_string())
         };
-        assert_eq!(parsed(&["--guardian", "1", "--generation", "3"]), Ok(3));
+        assert_eq!(
+            parsed(&["--guardian", "1", "--generation", "3", "--dumps", "d"]),
+            Ok(3)
+        );
+        assert_eq!(
+            parsed(&["--guardian", "1", "--generation", "3", "--dumps"]),
+            Err("its guardian gave it no --dumps".to_owned())
+        );
         for missing in [
             &["--extensions-off"][..],
             &["--generation"],
