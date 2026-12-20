@@ -113,6 +113,37 @@ impl Steps {
     }
 }
 
+/// The count [`unstrayed`] checks, read before a worker's or the
+/// registration thread's run whose panic the replay catches, so that it is
+/// checked only after a run that returned.
+#[derive(Debug)]
+#[must_use = "a run's check is made by `none`"]
+pub struct Strays {
+    strayed: u64,
+}
+
+impl Strays {
+    /// The count now, before a run.
+    pub fn before() -> Self {
+        Self {
+            strayed: STRAYED.get(),
+        }
+    }
+
+    /// Checks the run that returned since [`before`](Self::before), as
+    /// [`unstrayed`] does.
+    ///
+    /// # Panics
+    ///
+    /// When it dropped an element unopened.
+    #[track_caller]
+    pub fn none(self) {
+        // The count is modular by intent: only its change is read.
+        let strayed = STRAYED.get().wrapping_sub(self.strayed);
+        assert_eq!(strayed, 0, "unopened elements were dropped on their way");
+    }
+}
+
 /// One reference to an element, as a COM interface pointer is: each copy
 /// is its own, made by an `AddRef` and let go by a `Release`, which
 /// [`stepping`] counts.

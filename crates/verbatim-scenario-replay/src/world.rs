@@ -51,6 +51,22 @@ pub struct World {
     /// message it was woken with (`serve` in `verbatim-core-shell`), so its
     /// lines are used in order across the turns' bounds.
     on_from_last: Option<ThreadNo>,
+    /// Whether the code running now is past a panic the recording holds
+    /// as contained, whose live thread stopped there: a call or a clock
+    /// read the turn has no line for is then not listed.
+    past_panic: PastPanic,
+}
+
+/// Whether the code the replay runs now is past a panic the live thread
+/// had, which the recording holds as contained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PastPanic {
+    /// It is not: every call and clock read the turn lacks is listed.
+    No,
+    /// It may be: the live thread stopped at its panic, so the replay's
+    /// code may go on past where the recording does, and what it reads
+    /// there the turn does not hold.
+    Maybe,
 }
 
 impl World {
@@ -76,6 +92,7 @@ impl World {
             handlers: BTreeMap::new(),
             judge,
             on_from_last: None,
+            past_panic: PastPanic::No,
         }
     }
 
@@ -328,24 +345,52 @@ impl World {
         Some(place)
     }
 
-    /// Whether `thread` has a recorded `send` not yet matched whose content
-    /// is `content`: the evidence that a hand-off the replay made after a
-    /// panic it caught is the one the live thread made after its catch.
+    /// Whether `thread`'s turn that its line at `place` begins holds a
+    /// recorded `send` not yet matched whose content is `content`: the
+    /// evidence that the live thread caught a panic there and handed its
+    /// root the item its catch makes.
     #[must_use]
-    pub fn holds_send(&self, thread: ThreadNo, content: &serde_json::Value) -> bool {
-        let Some(thread) = self.process.threads.get(&thread) else {
-            return false;
-        };
-        thread.lines.iter().any(|place| {
-            !self.used.contains(place)
+    pub fn holds_send_in_turn(
+        &self,
+        (thread, place): (ThreadNo, usize),
+        content: &serde_json::Value,
+    ) -> bool {
+        self.turn_of(thread, place).into_iter().any(|place| {
+            !self.used.contains(&place)
                 && self
                     .process
                     .lines
-                    .get(*place)
+                    .get(place)
                     .and_then(|line| crate::recording::hand_of(&line.kind))
                     .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
                     .is_some_and(|sent| sent == *content)
         })
+    }
+
+    /// How many writes to Core `thread`'s turn that its line at `place`
+    /// begins holds not yet made: the writes its live thread made.
+    #[must_use]
+    pub fn writes_in_turn(&self, (thread, place): (ThreadNo, usize)) -> usize {
+        self.turn_of(thread, place)
+            .into_iter()
+            .filter(|place| {
+                !self.used.contains(place)
+                    && matches!(
+                        self.process.lines.get(*place).map(|line| &line.kind),
+                        Some(Kind::Send(Sent::Pipe(_)))
+                    )
+            })
+            .count()
+    }
+
+    /// Runs `body` as code that may be past a panic the recording holds as
+    /// contained, `past`: what it reads that its turn lacks is not listed.
+    pub fn running<T>(world: &RefCell<Self>, past: PastPanic, body: impl FnOnce() -> T) -> T {
+        world.borrow_mut().past_panic = past;
+        // The replay's catch returns on both paths, so this runs after it.
+        let ran = body();
+        world.borrow_mut().past_panic = PastPanic::No;
+        ran
     }
 
     /// The places of the lines of `thread`'s turn that its line at `place`
@@ -375,8 +420,9 @@ impl World {
     }
 
     /// The recorded `panic` line of `thread`'s turn that its line at
-    /// `place` begins, when the panic hook wrote one: it skips it while
-    /// another thread holds the recorder's lock.
+    /// `place` begins, when its thread panicked there: the panic hook
+    /// writes one for every panic but one inside the recorder's locked
+    /// section.
     #[must_use]
     pub fn panic_in_turn(
         &self,
@@ -388,43 +434,6 @@ impl World {
                 Some(Kind::Panic(panic)) => Some(panic.clone()),
                 Some(_) | None => None,
             }
-        })
-    }
-
-    /// Whether `thread`'s turn that its line at `place` begins holds a
-    /// hand-off's `send` not yet matched.
-    #[must_use]
-    pub fn sends_in_turn(&self, thread: ThreadNo, place: usize) -> bool {
-        self.turn_of(thread, place).into_iter().any(|place| {
-            !self.used.contains(&place)
-                && self
-                    .process
-                    .lines
-                    .get(place)
-                    .is_some_and(|line| crate::recording::hand_of(&line.kind).is_some())
-        })
-    }
-
-    /// Whether `thread` has a line after its line at `place` that begins a
-    /// turn: a thread that went on after it.
-    #[must_use]
-    pub fn turns_after(&self, thread: ThreadNo, place: usize) -> bool {
-        let Some(lines) = self
-            .process
-            .threads
-            .get(&thread)
-            .map(|thread| &thread.lines)
-        else {
-            return false;
-        };
-        let Some(at) = lines.iter().position(|each| *each == place) else {
-            return false;
-        };
-        lines.iter().skip(at.saturating_add(1)).any(|place| {
-            self.process
-                .lines
-                .get(*place)
-                .is_some_and(|line| begins_turn(&line.kind))
         })
     }
 
@@ -556,10 +565,12 @@ impl World {
             return us;
         }
         let time = self.turn.map_or(0, |turn| turn.time);
-        self.judge.borrow_mut().departure(
-            &self.process.id,
-            format_args!("a clock read its turn has no clock line for, at {time}"),
-        );
+        if self.past_panic == PastPanic::No {
+            self.judge.borrow_mut().departure(
+                &self.process.id,
+                format_args!("a clock read its turn has no clock line for, at {time}"),
+            );
+        }
         time
     }
 
@@ -577,9 +588,11 @@ impl World {
                     .is_some_and(|(_, recorded)| recorded == call)
         });
         let Some((at, place)) = found else {
-            self.judge
-                .borrow_mut()
-                .miss(&self.process.id, format_args!("{call:?}: none in its turn"));
+            if self.past_panic == PastPanic::No {
+                self.judge
+                    .borrow_mut()
+                    .miss(&self.process.id, format_args!("{call:?}: none in its turn"));
+            }
             return None;
         };
         self.reach(at);
@@ -591,10 +604,12 @@ impl World {
         {
             return Some(returned.answer.clone());
         }
-        self.judge.borrow_mut().miss(
-            &self.process.id,
-            format_args!("{call:?}: its recorded call never returned"),
-        );
+        if self.past_panic == PastPanic::No {
+            self.judge.borrow_mut().miss(
+                &self.process.id,
+                format_args!("{call:?}: its recorded call never returned"),
+            );
+        }
         None
     }
 }

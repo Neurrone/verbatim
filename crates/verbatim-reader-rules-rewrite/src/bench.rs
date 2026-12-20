@@ -322,6 +322,42 @@ enum Registration {
     Unwound,
 }
 
+/// What a worker's run gives: its job as the live root's `send` writes
+/// it, its outcome, and the calls its gate let through.
+pub type Ran<M> = (String, Outcome<Element, M>, verbatim_model::CallCounts);
+
+/// What the registration thread's take makes: what it was asked, as the
+/// root's `send` wrote it, a registration's answer, and what an unwound
+/// thread drops unmade.
+pub type Made<M> = (
+    serde_json::Value,
+    Option<<M as Role<Element>>::Answer>,
+    Option<Asked<<M as Pair>::Registration>>,
+);
+
+/// What the registration thread took: what it was asked, as the root's
+/// `send` wrote it, with a registration's answer.
+pub type Took<M> = (serde_json::Value, Option<<M as Role<Element>>::Answer>);
+
+/// Runs `body` under the replay's `catch` of the live thread's panic,
+/// checking that it dropped no unopened element on its way only when it
+/// returned, so that a failed check is never caught as `body`'s panic,
+/// and what an unwind drops strays, as it does live.
+///
+/// # Panics
+///
+/// When `body` returned and dropped one.
+#[track_caller]
+fn caught_unstrayed<T, C>(
+    catch: impl FnOnce(&mut dyn FnMut() -> T) -> Result<T, C>,
+    body: &mut dyn FnMut() -> T,
+) -> Result<T, C> {
+    let strays = crate::rig::Strays::before();
+    let ran = catch(body)?;
+    strays.none();
+    Ok(ran)
+}
+
 impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// A bench over a process's recorded answers, whose workers' platforms
     /// run their steps as `runs` says, and whose events begin `traces`.
@@ -394,21 +430,28 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// Runs the first job given to worker `id` and not yet run, as the
     /// worker's thread takes its jobs in the order given, and says what it
     /// posts with the job's content as the live root's `send` writes it,
-    /// dropping no element on its way, and the calls its gate let through;
-    /// `None` when it was given none.
+    /// and the calls its gate let through; `None` when it was given none.
+    /// It runs under `catch`, the replay's of the live worker's panic, and
+    /// one that returned is checked to drop no element on its way.
+    ///
+    /// # Errors
+    ///
+    /// `catch`'s, when the run panicked.
     ///
     /// # Panics
     ///
-    /// When the job does not serialize, which every job does.
+    /// When the job does not serialize, which every job does, or a run that
+    /// returned dropped an element.
     #[track_caller]
-    pub fn run_on(
+    pub fn run_on<C>(
         &mut self,
         id: WorkerId,
-    ) -> Option<(String, Outcome<Element, M>, verbatim_model::CallCounts)>
+        catch: impl FnOnce(&mut dyn FnMut() -> Option<Ran<M>>) -> Result<Option<Ran<M>>, C>,
+    ) -> Result<Option<Ran<M>>, C>
     where
         <M as Role<Element>>::Job: serde::Serialize,
     {
-        unstrayed(|| {
+        caught_unstrayed(catch, &mut || {
             let content = self.given_to(id)?;
             let place = self.jobs.iter().position(|(worker, ..)| *worker == id)?;
             let (_, job, names) = self.jobs.remove(place)?;
@@ -453,14 +496,24 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// `send` wrote it, with a registration's answer; `None` when it was
     /// asked nothing more. Every element it takes is opened on it, but
     /// those of a registration or a removal an unwound thread drops, which
-    /// stray as they do live.
+    /// stray as they do live. It runs under `catch`, the replay's of the live
+    /// thread's panic, and one that returned is checked to drop no element on
+    /// its way.
+    ///
+    /// # Errors
+    ///
+    /// `catch`'s, when the item panicked.
     ///
     /// # Panics
     ///
-    /// When what it was asked does not serialize, which all does.
+    /// When what it was asked does not serialize, which all does, or an
+    /// item that returned dropped an element.
     #[track_caller]
-    pub fn register(&mut self) -> Option<(serde_json::Value, Option<M::Answer>)> {
-        let (content, answer, dropped) = unstrayed(|| {
+    pub fn register<C>(
+        &mut self,
+        catch: impl FnOnce(&mut dyn FnMut() -> Option<Made<M>>) -> Result<Option<Made<M>>, C>,
+    ) -> Result<Option<Took<M>>, C> {
+        let made = caught_unstrayed(catch, &mut || {
             let asked = self.registry.pop_front()?;
             let content = serde_json::to_value(&asked).expect("what is asked serializes");
             let (answer, dropped) = match (asked, self.registration) {
@@ -484,8 +537,10 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             };
             Some((content, answer, dropped))
         })?;
-        drop(dropped);
-        Some((content, answer))
+        Ok(made.map(|(content, answer, dropped)| {
+            drop(dropped);
+            (content, answer)
+        }))
     }
 
     /// What its handlers heard since this was last asked, in order.

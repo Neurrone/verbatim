@@ -1,7 +1,6 @@
-//! The replay's catch of a panic in the code it runs, at each edge where
-//! the live process catches one (containment's design, section 1.3): a
-//! worker's job, a registration thread's item, a callback's event and the
-//! main thread's turn.
+//! The replay's catch of a panic in the code it runs where the recording
+//! holds the live thread's contained panic (`reader`'s docs), so that the
+//! replay's own panic, if it has one, is held against the recorded one.
 //!
 //! The replay depends on no Windows-tier crate, so it catches with
 //! `std::panic::catch_unwind` rather than `verbatim_process::panics`'
@@ -17,7 +16,7 @@ use std::sync::Once;
 
 /// A panic the replay caught.
 pub struct Caught {
-    /// Its payload, resumed when the recording holds no such panic.
+    /// Its payload.
     payload: Box<dyn Any + Send>,
     /// Where it panicked, as the live hook writes it.
     pub location: Option<String>,
@@ -31,12 +30,6 @@ impl Caught {
             .downcast_ref::<&str>()
             .copied()
             .or_else(|| self.payload.downcast_ref::<String>().map(String::as_str))
-    }
-
-    /// Unwinds on with it: the recording holds no panic there, so it is the
-    /// replay's own failure, or one the live run did not have.
-    pub fn resume(self) -> ! {
-        std::panic::resume_unwind(self.payload)
     }
 }
 

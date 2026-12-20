@@ -8,7 +8,7 @@
 //!
 //! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks.
 //! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
-//! - A panic in a reader's code is caught where the live reader catches it (`caught`) and replayed past when the recording shows the live thread contained it there (`reader`'s docs); any other panic stops the replay there.
+//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs). Any other panic stops the replay there. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - Each recording is replayed twice, and the two must say and depart alike.
 //! - Hand-offs and messages are compared whole, trace ids among them: the replay numbers each callback's event as the live reader did, one count per reader in the order of its recorded `delivered` lines, a dropped event's number included, so an event skipped or handled twice shows as every later id differing. Limit: a live callback takes its number just after its `delivered` line is written, outside the recorder's lock, so two callbacks on two threads entering together could take theirs in the other order, a departure of two ids.
@@ -33,6 +33,7 @@
     )
 )]
 
+pub mod alone;
 mod caught;
 pub mod core;
 pub mod judge;
@@ -52,22 +53,23 @@ use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy};
+use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::load::Folder;
 
 use crate::core::{Core, Spoken};
 use crate::judge::Judge;
-use crate::reader::{Reader, Written};
+use crate::reader::{Reader, RecordedEnd, Written};
 use crate::recording::{Process, Recording, Role, Unloaded, begins_turn};
 use crate::world::World;
 
 /// A turn of a thread the replay runs, at its first line's recorded time:
 /// its process, its first line's place and its thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Turn {
-    time: u64,
-    process: usize,
-    place: usize,
-    thread: ThreadNo,
+pub(crate) struct Turn {
+    pub(crate) time: u64,
+    pub(crate) process: usize,
+    pub(crate) place: usize,
+    pub(crate) thread: ThreadNo,
 }
 
 /// What a replay did, and what of it differs from its recording.
@@ -115,6 +117,9 @@ struct Replay {
     to_core: BTreeMap<usize, Input>,
     /// The readers' messages Core never read, judged at the replay's end.
     unread: Vec<Unread>,
+    /// Each process's exit code the recording holds, by its id and
+    /// creation time ([`exit_codes`]).
+    ends: BTreeMap<(NonZeroU32, u64), u32>,
 }
 
 /// A reader's message to Core that Core never read: its reader's process
@@ -142,6 +147,7 @@ fn never_read(unread: Vec<Unread>, closed: impl Fn(LogId) -> bool) -> Vec<Unread
 
 impl Replay {
     fn new(folder: Folder) -> Result<Self, Unloaded> {
+        let ends = exit_codes(folder.logs.iter());
         let recording = Recording::of(folder)?;
         let judge = Rc::new(RefCell::new(Judge::default()));
         let processes: Vec<Rc<Process>> = recording.processes.into_iter().map(Rc::new).collect();
@@ -182,6 +188,7 @@ impl Replay {
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
             unread: Vec::new(),
+            ends,
         })
     }
 
@@ -294,34 +301,29 @@ impl Replay {
         let Some(process) = self.processes.get(turn.process) else {
             return;
         };
-        let LogId::Reader {
-            role,
-            generation: core,
-            peer,
-            ..
-        } = process.id
-        else {
+        let Some((generation, origin)) = reader_ids(process.id) else {
             return;
-        };
-        let ids = ReaderGeneration { core, peer };
-        let origin = match role {
-            ReaderRole::Listener => Origin::Listener(ids),
-            ReaderRole::Outpost => Origin::Outpost(ids),
         };
         let Some(world) = self.worlds.get(turn.process).map(Rc::clone) else {
             return;
         };
-        let generation = PeerGeneration(RequestNumber(peer));
         let Some(start) = process.start() else {
             self.judge
                 .borrow_mut()
                 .miss(&process.id, format_args!("its log holds no process line"));
             return;
         };
+        let end = process.lines.iter().find_map(|line| {
+            if let Kind::Process(started) = &line.kind {
+                self.ends.get(&(started.pid, started.created)).copied()
+            } else {
+                None
+            }
+        });
         let Some((reader, written)) = Reader::start(
             start,
             (generation, origin),
-            &world,
+            (&world, RecordedEnd::of(end)),
             (turn.thread, turn.place),
         ) else {
             self.judge.borrow_mut().miss(
@@ -382,10 +384,30 @@ impl Replay {
     }
 }
 
+/// The generation and the events' origin of the reader whose log is `id`;
+/// none for another log.
+const fn reader_ids(id: LogId) -> Option<(PeerGeneration, Origin)> {
+    let LogId::Reader {
+        role,
+        generation: core,
+        peer,
+        ..
+    } = id
+    else {
+        return None;
+    };
+    let ids = ReaderGeneration { core, peer };
+    let origin = match role {
+        ReaderRole::Listener => Origin::Listener(ids),
+        ReaderRole::Outpost => Origin::Outpost(ids),
+    };
+    Some((PeerGeneration(RequestNumber(peer)), origin))
+}
+
 /// Every turn of every thread the replay runs, in recorded order: a
 /// reader's start at its main thread's `thread` line, then each line that
 /// begins a turn.
-fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
+pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
     let mut turns = Vec::new();
     for (at, process) in processes.iter().enumerate() {
         for (number, thread) in &process.threads {
