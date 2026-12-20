@@ -1,10 +1,11 @@
-//! Control-plane protocol v8 ([`PROTOCOL_VERSION`] gives each version's
+//! Control-plane protocol v9 ([`PROTOCOL_VERSION`] gives each version's
 //! change).
 //!
 //! Newline-delimited compact JSON over the named pipe
 //! `\\.\pipe\verbatim-control`. Clients send [`RequestEnvelope`]s; the
 //! server answers every request with a [`Frame::Reply`] or [`Frame::Error`]
-//! carrying the request's id, and pushes [`Frame::JobStarted`] frames, and
+//! carrying the request's id, but for [`Request::Quit`] and a debug build's
+//! [`Request::InjectFault`], which the connection's end answers, and pushes [`Frame::JobStarted`] frames, and
 //! [`Frame::SpeechQueued`], [`Frame::SpeechStarted`], [`Frame::SpeechEnded`],
 //! [`Frame::Sound`], and [`Frame::SpeechPaused`] frames, to connections
 //! that subscribed.
@@ -71,7 +72,8 @@ pub use state::{
 /// reads, a failed read apart from none, says how its walk ended, and is
 /// answered [`ReplyPayload::TreeNotDumped`] when it has no tree. A dumped
 /// cell gives its row and column.
-pub const PROTOCOL_VERSION: u32 = 8;
+/// Version 9 adds [`Request::InjectFault`], which a release build refuses.
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// A property's read as a report carries it: its value, none, or why the
 /// application's call failed, so that a failed read shows apart from an
@@ -181,6 +183,41 @@ pub enum Request {
     /// holds of each reader, read between two steps. Answered by
     /// [`ReplyPayload::Queue`].
     DumpQueue,
+    /// Raises `fault`, for the tests of how Verbatim contains each way a
+    /// process can end. A release build refuses it with [`Frame::Error`],
+    /// raising nothing. In a debug build it has no reply, as [`Request::Quit`]
+    /// has none: every fault ends Core, so its one answer is the end of
+    /// every connection as Core's process ends, and no later request on
+    /// the connection is read. A reply sent before the fault could not be
+    /// known to reach the client before the process ended. An
+    /// [`InjectedFault::PanicHook`] whose key Windows refused is answered
+    /// [`Frame::Error`], as [`Request::SendKeys`] is.
+    InjectFault {
+        /// The fault.
+        fault: InjectedFault,
+    },
+}
+
+/// A fault [`Request::InjectFault`] raises in a debug build's Core, in the
+/// turn that takes it, or, for [`InjectedFault::PanicHook`], at the key the
+/// control plane sends for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InjectedFault {
+    /// A panic on Core's thread.
+    PanicCore,
+    /// A panic on a new thread of Core's, standing for each thread of
+    /// Core's that does not catch.
+    PanicThread,
+    /// A panic in the keyboard hook's procedure, at a key the control
+    /// plane sends with `SendInput`, which the hook passes on.
+    PanicHook,
+    /// An access violation on Core's thread.
+    Crash,
+    /// A fast fail on Core's thread, which runs no handler.
+    FastFail,
+    /// Core's thread parked for good in its turn, which its guardian
+    /// judges hung.
+    Hang,
 }
 
 /// One server-to-client frame.

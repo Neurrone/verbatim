@@ -1,6 +1,6 @@
 //! A reader's start, first thing in its binary's `main`, before any thread
 //! but its log's writer: the panic hook, the log, the run's clock, the command line read
-//! once, the pipes it inherited taken, and the recorder started with the
+//! once, a debug build's start fault read, the pipes it inherited taken, and the recorder started with the
 //! reader's `Start` in its `process` line. A start that fails is logged and
 //! ends the process as `StartFailed`.
 
@@ -14,6 +14,7 @@ use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::log::ProcessName;
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
+use verbatim_process::start_fault::{self, Taker};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
@@ -35,6 +36,19 @@ pub struct Started {
     pub(crate) recorder: &'static Recorder,
     /// What the reader's traces begin with.
     pub(crate) origin: Origin,
+    /// A test's start fault.
+    pub(crate) fault: StartFault,
+}
+
+/// A fault a debug build's reader takes at its first turn, armed at its
+/// start under its own prefix of `VERBATIM_TEST_FAULT`
+/// ([`verbatim_process::start_fault`]): `listener:crash` or `outpost:crash`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StartFault {
+    /// None.
+    None,
+    /// An access violation on the main thread at its first turn.
+    Crash,
 }
 
 /// Starts an outpost built from `commit`, answering how its workers read,
@@ -42,6 +56,7 @@ pub struct Started {
 #[must_use]
 pub fn outpost(commit: &'static str) -> (Runs, Started) {
     let (given, started) = begin::<(InheritedPipes, OutpostLine)>(
+        Taker::Outpost,
         "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--classic-uia] \
@@ -59,6 +74,7 @@ pub fn outpost(commit: &'static str) -> (Runs, Started) {
 #[must_use]
 pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
     let (given, started) = begin::<(InheritedPipes, ListenerLine)>(
+        Taker::Listener,
         "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--ignore-pids <pid,pid>] \
@@ -122,9 +138,11 @@ const fn runs(options: OutpostOptions) -> Runs {
     Runs::Outpost(ReadsBy::chosen(options.remote_operations))
 }
 
-/// The start both readers make: `usage`, with `{refused}` replaced by the
-/// reason, is reported for a line it cannot read.
+/// The start both readers make, the start fault taken under `taker`'s
+/// prefix: `usage`, with `{refused}` replaced by the reason, is reported for
+/// a line it cannot read.
 fn begin<L>(
+    taker: Taker,
     usage: &str,
     commit: &'static str,
     start: impl FnOnce(&L::Rest) -> Start<Vec<u8>>,
@@ -144,6 +162,13 @@ where
     };
     let (pipes, line) = line.split();
     start_log(&line.log_name());
+    let fault = match start_fault::read(taker, &[("crash", StartFault::Crash)]) {
+        Ok(fault) => fault.unwrap_or(StartFault::None),
+        Err(refused) => {
+            report_error!("the reader cannot start: {refused}");
+            start_failed();
+        }
+    };
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         start_failed();
@@ -174,6 +199,7 @@ where
         pipes,
         recorder,
         origin,
+        fault,
     };
     (line, started)
 }

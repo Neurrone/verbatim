@@ -2,7 +2,7 @@
 //! each forwarded request turned once into what Core's thread
 //! does with it, and each of Core's answers into the protocol's reply.
 
-use verbatim_control::plane::{Answer, Broadcast, CoreStatus, Forwarded, Responder};
+use verbatim_control::plane::{Answer, Broadcast, CoreFault, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
     self, AncestryEntry, AskedOf, AskedRequest, CommittedFocus, DumpEnd, DumpedProperties,
     FocusAncestry, FocusEntry, HeldIds, JobPlace, Location, OutpostState, PendingEntry,
@@ -14,7 +14,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
-use verbatim_windows_calls::api::MenuPosted;
+use verbatim_windows_calls::api::{MenuPosted, TestFault};
 
 use crate::Steps;
 
@@ -47,6 +47,13 @@ pub fn control_of(forwarded: Forwarded) -> std::io::Result<Control> {
         Forwarded::DumpTree { locations, reply } => Control::DumpTree { locations, reply },
         Forwarded::Quit => Control::Quit,
         Forwarded::OpenMenu(reply) => Control::OpenMenu(reply),
+        Forwarded::InjectFault(fault) => Control::InjectFault(match fault {
+            CoreFault::PanicCore => TestFault::PanicCore,
+            CoreFault::PanicThread => TestFault::PanicThread,
+            CoreFault::Crash => TestFault::Crash,
+            CoreFault::FastFail => TestFault::FastFail,
+            CoreFault::Hang => TestFault::Hang,
+        }),
         Forwarded::PlaneFailed(error) => return Err(error),
     })
 }
@@ -335,7 +342,7 @@ fn entry_reply(entry: &ReportedEntry) -> AncestryEntry {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_control::plane::Forwarded;
+    use verbatim_control::plane::{CoreFault, Forwarded};
     use verbatim_control::protocol;
     use verbatim_control::protocol::{
         AncestryEntry, AskedOf, AskedRequest, CommittedFocus, DumpEnd, DumpedProperties,
@@ -354,6 +361,7 @@ mod tests {
         AppFailure, AppName, Id, Keeper, NodeApi, NotRead, PeerGeneration, ProcessKey, ProcessRun,
         PropertyRead, PropertyReads, RequestNumber, ServedBy, StepFailed, Time, Unanswered,
     };
+    use verbatim_windows_calls::api::TestFault;
 
     use super::{Control, dump_payload, focus_reply, node_reply, outstanding_reply, queue_reply};
 
@@ -365,6 +373,11 @@ mod tests {
         assert_eq!(failed.expect_err("it ends Core").to_string(), "gone");
         let quit = super::control_of(Forwarded::Quit).expect("a request");
         assert!(matches!(quit, Control::Quit), "{quit:?}");
+        let hang = super::control_of(Forwarded::InjectFault(CoreFault::Hang)).expect("a request");
+        assert!(
+            matches!(hang, Control::InjectFault(TestFault::Hang)),
+            "{hang:?}"
+        );
     }
 
     /// Every field of Core's outstanding work reaches its own field of the

@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 
 use verbatim_live::core_shell::Shell;
+use verbatim_live::core_shell::door::process::start_fault;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{Recorded, ShellApi as _, Signalled, TestFault};
@@ -170,67 +171,51 @@ pub fn control_pipe(value: Option<OsString>) -> Result<String, String> {
     }
 }
 
-/// A fault a debug build's Core injects as its first wait returns, for the
-/// guardian's tests of each way Core ends (ADR 0010, "The guardian"); a release build reads no fault.
-pub const TEST_FAULT: &str = "VERBATIM_TEST_FAULT";
+/// The variable naming a debug build's start fault, for the guardian's
+/// tests of each way Core ends (ADR 0010, "The guardian"); Core takes a
+/// value under `core:` ([`start_fault`]). A fault raised
+/// in a running Core comes through the control protocol's `InjectFault`.
+pub const TEST_FAULT: &str = start_fault::VARIABLE;
 
-/// A fault Core injects as its first wait returns, so that a hang starts
-/// from idle and its stamp is the one that wait set.
+/// A fault armed at Core's start, taken before it reports its start or as
+/// it exits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// None.
     None,
-    /// A panic on Core's thread: `panic-core`.
-    PanicCore,
-    /// A panic on another thread of Core's: `panic-thread`.
-    PanicThread,
-    /// An access violation on Core's thread: `crash`.
-    Crash,
-    /// A fast fail, as a double panic's abort: `fast-fail`.
-    FastFail,
-    /// Core's thread stuck in its turn: `hang`.
-    Hang,
-    /// Core's thread stuck before it reports its start: `hang-start`,
-    /// taken by [`Fault::hold_start`] rather than injected.
+    /// Core's thread stuck before it reports its start: `core:hang-start`,
+    /// taken by [`Fault::hold_start`].
     HangStart,
     /// An access violation on Core's thread once it has told its guardian
-    /// it is exiting: `crash-at-exit`, taken by [`Fault::at_exit`] rather
-    /// than injected.
+    /// it is exiting: `core:crash-at-exit`, taken by [`Fault::at_exit`].
     CrashAtExit,
     /// A fast fail on Core's thread once it has told its guardian it is
-    /// exiting, with no crash handshake: `fast-fail-at-exit`, taken by
-    /// [`Fault::at_exit`] rather than injected.
+    /// exiting, with no crash handshake: `core:fast-fail-at-exit`, taken by
+    /// [`Fault::at_exit`].
     FastFailAtExit,
 }
 
 impl Fault {
-    /// Parses [`TEST_FAULT`]; a release build reads none, so a variable
-    /// left set can never stop Verbatim starting.
+    /// Parses [`TEST_FAULT`] as Core's start read it; a release build reads
+    /// none, so a variable left set can never stop Verbatim starting, and
+    /// another process's value is none of Core's.
     ///
     /// # Errors
     ///
-    /// In a debug build, a value no fault has, a harness's mistake, which
-    /// ends Core's start.
+    /// In a debug build, a value under `core:` no fault has, or under no
+    /// process's prefix, a harness's mistake, which ends Core's start.
     pub fn parse(value: Option<OsString>) -> Result<Self, String> {
-        let Some(value) = value.filter(|_| cfg!(debug_assertions)) else {
-            return Ok(Self::None);
-        };
-        Ok(match value.to_str() {
-            Some("panic-core") => Self::PanicCore,
-            Some("panic-thread") => Self::PanicThread,
-            Some("crash") => Self::Crash,
-            Some("fast-fail") => Self::FastFail,
-            Some("hang") => Self::Hang,
-            Some("hang-start") => Self::HangStart,
-            Some("crash-at-exit") => Self::CrashAtExit,
-            Some("fast-fail-at-exit") => Self::FastFailAtExit,
-            _ => {
-                return Err(format!(
-                    "{TEST_FAULT} is \"{}\"; no fault has it",
-                    value.display()
-                ));
-            }
-        })
+        let value = value.filter(|_| cfg!(debug_assertions));
+        let parsed = start_fault::parse(
+            start_fault::Taker::Core,
+            value.as_deref(),
+            &[
+                ("hang-start", Self::HangStart),
+                ("crash-at-exit", Self::CrashAtExit),
+                ("fast-fail-at-exit", Self::FastFailAtExit),
+            ],
+        )?;
+        Ok(parsed.unwrap_or(Self::None))
     }
 
     /// At `hang-start`, parks Core's thread for good, through `acts`,
@@ -241,21 +226,6 @@ impl Fault {
         }
     }
 
-    /// Whether the fault is taken at Core's exit, so kept for it.
-    #[must_use]
-    pub const fn waits_for_exit(self) -> bool {
-        match self {
-            Self::CrashAtExit | Self::FastFailAtExit => true,
-            Self::None
-            | Self::PanicCore
-            | Self::PanicThread
-            | Self::Crash
-            | Self::FastFail
-            | Self::Hang
-            | Self::HangStart => false,
-        }
-    }
-
     /// At `crash-at-exit`, raises an access violation on Core's thread, as
     /// it exits, through `acts`, and at `fast-fail-at-exit` fails fast; any
     /// other fault passes.
@@ -263,31 +233,8 @@ impl Fault {
         match self {
             Self::CrashAtExit => act(acts, TestFault::Crash),
             Self::FastFailAtExit => act(acts, TestFault::FastFail),
-            Self::None
-            | Self::PanicCore
-            | Self::PanicThread
-            | Self::Crash
-            | Self::FastFail
-            | Self::Hang
-            | Self::HangStart => {}
+            Self::None | Self::HangStart => {}
         }
-    }
-
-    /// Injects the fault, on Core's thread, through `acts`.
-    ///
-    /// # Panics
-    ///
-    /// At `panic-core`, the fault itself.
-    pub fn inject(self, acts: &mut Acts) {
-        let fault = match self {
-            Self::None | Self::HangStart | Self::CrashAtExit | Self::FastFailAtExit => return,
-            Self::PanicCore => TestFault::PanicCore,
-            Self::PanicThread => TestFault::PanicThread,
-            Self::Crash => TestFault::Crash,
-            Self::FastFail => TestFault::FastFail,
-            Self::Hang => TestFault::Hang,
-        };
-        act(acts, fault);
     }
 }
 
@@ -300,7 +247,21 @@ fn act(acts: &mut Acts, fault: TestFault) {
 mod tests {
     use std::ffi::OsString;
 
-    use super::{Audio, Keyboard, ReadyEvent};
+    use super::{Audio, Fault, Keyboard, ReadyEvent};
+
+    /// Core takes its own start faults, none of another process's, and
+    /// refuses a fault under `core:` it has not, such as one now raised
+    /// through `InjectFault`.
+    #[test]
+    fn core_takes_only_its_own_start_faults() {
+        let parsed = |value: &str| Fault::parse(Some(value.into()));
+        assert_eq!(parsed("core:hang-start"), Ok(Fault::HangStart));
+        assert_eq!(parsed("core:crash-at-exit"), Ok(Fault::CrashAtExit));
+        assert_eq!(parsed("core:fast-fail-at-exit"), Ok(Fault::FastFailAtExit));
+        assert_eq!(parsed("guardian:panic"), Ok(Fault::None));
+        assert_eq!(Fault::parse(None), Ok(Fault::None));
+        assert!(parsed("core:panic-core").is_err());
+    }
 
     #[test]
     fn the_ready_event_is_named_only_by_a_value() {

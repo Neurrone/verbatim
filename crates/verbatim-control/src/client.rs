@@ -613,7 +613,9 @@ mod tests {
                     | Request::AwaitIdle { .. }
                     | Request::DumpFocus
                     | Request::DumpQueue => ReplyPayload::Ok,
-                    Request::Quit => panic!("the test sends no Quit, which has no reply"),
+                    Request::Quit | Request::InjectFault { .. } => {
+                        panic!("the test sends no Quit and no fault, which have no reply")
+                    }
                 };
                 write_message(
                     &mut writer,

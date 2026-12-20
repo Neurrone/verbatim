@@ -300,7 +300,7 @@ fn a_launch_that_fails_prunes_no_older_launch() {
 #[test]
 fn a_panic_of_the_guardian_is_a_line_the_harness_judges() {
     let names = Names::new("panic");
-    let mut guardian = Guardian::start(&names, &[], Some("guardian-panic"));
+    let mut guardian = Guardian::start(&names, &[], Some("guardian:panic"));
     assert_ne!(guardian.exited(), 0);
     let log = guardian.whole_log().join("\n");
     assert!(log.contains("thread 'main' panicked at "), "{log}");

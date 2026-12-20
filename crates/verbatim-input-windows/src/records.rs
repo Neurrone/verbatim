@@ -42,8 +42,8 @@ pub(crate) struct Raw {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Decided {
     /// A transition the hook passes on without deciding: a message or key
-    /// code Windows does not document, or a key while another is being
-    /// decided.
+    /// code Windows does not document, a key while another is being
+    /// decided, or a debug build's fault key, at whose tag the hook panics.
     Undecided,
     /// A key Verbatim passes on itself, read nothing.
     PassedOn,

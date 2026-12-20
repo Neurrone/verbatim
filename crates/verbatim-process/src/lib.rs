@@ -33,6 +33,8 @@
 //!
 //! The [`panics`] module holds each process's one panic hook and its one
 //! catch, `catching`, which marks the thread while an edge's body runs.
+//! The [`start_fault`] module reads a test's start fault, which each
+//! process takes only under its own prefix.
 //!
 //! Tier: Windows-specific. It starts no thread of its own but the keyboard hook's, which `panics::KeyHookThread::spawn` starts to mark it; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
 //!
@@ -84,6 +86,7 @@ pub mod recording;
 pub mod run;
 pub mod scheduling;
 pub mod session;
+pub mod start_fault;
 pub mod transport;
 
 use std::ffi::OsString;

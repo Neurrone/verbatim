@@ -33,6 +33,7 @@ use verbatim_process::log::{self, LogFolder};
 use verbatim_process::recording::args::{Record, check_folder};
 use verbatim_process::report_error;
 use verbatim_process::session::Station;
+use verbatim_process::start_fault;
 use verbatim_recording::recorder;
 
 use crate::launch::{Failure, Launch, Met};
@@ -65,10 +66,6 @@ fn test_setting(name: &str) -> Option<std::ffi::OsString> {
     }
 }
 
-/// A debug build's fault, which the tests give Core too: the guardian's own
-/// is `guardian-panic`, a panic once its log has started.
-const TEST_FAULT: &str = "VERBATIM_TEST_FAULT";
-
 fn main() -> ExitCode {
     log::write_panics();
     #[expect(
@@ -86,6 +83,15 @@ fn main() -> ExitCode {
     // nothing, neither a folder nor the running Verbatim.
     let (record, rest) = match Record::take(std::env::args_os().skip(1).collect()) {
         Ok(taken) => taken,
+        Err(refused) => {
+            report_error!("Verbatim cannot start: {refused}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // A debug build's start fault, under `guardian:`: its one is `panic`,
+    // a panic once its log has started.
+    let fault = match start_fault::read(start_fault::Taker::Guardian, &[("panic", ())]) {
+        Ok(fault) => fault,
         Err(refused) => {
             report_error!("Verbatim cannot start: {refused}");
             return ExitCode::FAILURE;
@@ -147,10 +153,7 @@ fn main() -> ExitCode {
         version = env!("CARGO_PKG_VERSION"),
         "Verbatim's guardian starting"
     );
-    assert!(
-        test_setting(TEST_FAULT).is_none_or(|fault| fault != "guardian-panic"),
-        "the guardian's fault: a panic on purpose"
-    );
+    assert!(fault.is_none(), "the guardian's fault: a panic on purpose");
     let recording = recording::start(record, &folder);
     keep_error_reporting_away();
     let flag = if std::env::var_os(LEAVE_FLAG).is_some() {

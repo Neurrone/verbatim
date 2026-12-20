@@ -40,7 +40,7 @@ use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, PlaneInbox};
 use verbatim_core_rewrite::{
     ControlInput, Effect, HarnessNumber, Input, Leaving, Reducer, Wake, Work, WorkAnswered,
 };
-use verbatim_windows_calls::api::{MenuAt, MenuPosted};
+use verbatim_windows_calls::api::{MenuAt, MenuPosted, ShellApi as _};
 
 use crate::windows::IgnoredProcesses;
 use verbatim_input::FromHook;
@@ -122,8 +122,8 @@ pub struct CoreShell<W, D> {
     ready: ReadyEvent,
     /// What the shell writes for its guardian.
     watched: Watched,
-    /// A test's fault, injected at the first wait, then none, unless it
-    /// waits for the exit.
+    /// A test's start fault, of which the shell acts only those taken at
+    /// Core's exit.
     fault: Fault,
     /// The shell's recorded acts on its process and its harness.
     acts: Acts,
@@ -514,12 +514,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
             None => self.port.wait(None).map(Some),
         };
         self.watched.stamp.busy();
-        // A test fault fires in the turn after the first wait, so a hang
-        // starts from idle, as the stamp sees it.
-        // A fault at the exit is kept for it.
-        if !self.fault.waits_for_exit() {
-            std::mem::replace(&mut self.fault, Fault::None).inject(&mut self.acts);
-        }
         let Some(woke) = woke? else {
             return Ok(vec![Woken(Waking::Slept)]);
         };
@@ -680,6 +674,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             // queue (`verbatim_control::protocol::Request::OpenMenu`).
             Control::OpenMenu(reply) => {
                 answer_open_menu(reply, self.devices.show_menu(MenuAt::Pointer));
+                Vec::new()
+            }
+            // Raised in this turn, the stamp busy: each fault ends Core,
+            // and a hang is judged from that stamp.
+            Control::InjectFault(fault) => {
+                let Ok(()) = self.acts.fault(&fault);
                 Vec::new()
             }
         }

@@ -361,6 +361,7 @@ fn child(case: Case, folder: &Path) -> ! {
             pipes: (commands, messages),
             recorder,
             origin: TRACE.origin(),
+            fault: crate::reader::begin::StartFault::None,
         },
         Runs::Listener,
     )

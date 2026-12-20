@@ -517,7 +517,7 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
 fn a_panic_of_the_host_is_a_line_the_harness_judges() {
     let output = std::process::Command::new(host_exe())
         .args(["--pipe-in", "1", "--pipe-out", "2", "--synth", "espeak"])
-        .env("VERBATIM_TEST_FAULT", "synth-panic")
+        .env("VERBATIM_TEST_FAULT", "synth:panic")
         .output()
         .expect("the host runs");
     let said = String::from_utf8_lossy(&output.stderr);

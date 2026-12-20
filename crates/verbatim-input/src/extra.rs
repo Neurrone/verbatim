@@ -21,6 +21,17 @@ pub const OWN_INPUT_TAG: usize = 0x5642_544D;
 /// other values and are held like typed ones.
 pub const PASSED_ON_TAG: usize = 0x5642_4B50 << 32;
 
+/// The `dwExtraInfo` of the key the control plane sends for the control
+/// protocol's `InjectFault { fault: PanicHook }`, on which a debug build's
+/// keyboard hook panics before it decides the key, so that the key passes.
+/// A release build's hook reads no such tag, since any program can send a
+/// key with it.
+pub const FAULT_TAG: usize = 0x5642_4654;
+
+/// The virtual-key code of the key tagged [`FAULT_TAG`]: one Windows
+/// reserves, which no keyboard sends and no application binds.
+pub const FAULT_KEY: u16 = 0x07;
+
 /// The bits of `dwExtraInfo` that hold [`PASSED_ON_TAG`].
 const PASSED_ON_MASK: usize = 0xFFFF_FFFF << 32;
 

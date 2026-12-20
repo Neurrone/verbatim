@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TranslateMessage, WM_INPUT, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
-use verbatim_input::extra::{passed_on_sequence, source_of};
+use verbatim_input::extra::{FAULT_TAG, passed_on_sequence, source_of};
 use verbatim_input::state::{
     Act, DecisionMachine, HoldPermit, KeyInput, PressReport, VK_MASK, Verdict,
 };
@@ -340,6 +340,16 @@ fn decide_transition(
         // Each call starts the raw-input count again.
         state.count.called();
         let raw = state.records.is_some().then(raw);
+        // The control protocol's `InjectFault { fault: PanicHook }`: a
+        // debug build panics at the key's tag before deciding the key, so
+        // that it is not handed to Core and passes. Recorded first as a key
+        // not decided, its tag in its record. A release build reads no tag
+        // that any program could send.
+        let fault = cfg!(debug_assertions) && kbd.dwExtraInfo == FAULT_TAG;
+        if fault {
+            record(state, raw, crate::records::Decided::Undecided);
+        }
+        assert!(!fault, "the keyboard hook's fault: a panic on purpose");
         if let Some(event) = event {
             decide_reading(state, event, (kbd.scanCode, kbd.dwExtraInfo), raw, handed)
         } else {

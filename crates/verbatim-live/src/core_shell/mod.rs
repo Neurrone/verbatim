@@ -65,11 +65,11 @@ impl ShellApi for Shell {
     )]
     fn fault(&mut self, fault: &TestFault) -> Result<(), Infallible> {
         match fault {
-            TestFault::PanicCore => panic!("the injected fault panic-core"),
+            TestFault::PanicCore => panic!("the injected fault PanicCore"),
             TestFault::PanicThread => {
                 let spawned = std::thread::Builder::new()
                     .name("verbatim-fault".to_owned())
-                    .spawn(|| panic!("the injected fault panic-thread"));
+                    .spawn(|| panic!("the injected fault PanicThread"));
                 if let Err(error) = spawned {
                     log::error!(Category::Processes, %error, "the faulting thread could not start");
                 }

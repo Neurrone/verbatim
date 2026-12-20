@@ -133,6 +133,10 @@ pub enum Control<R> {
     /// `OpenMenu`, taken between turns without stepping, as a click on the
     /// tray icon: the menu is asked to open at the pointer.
     OpenMenu(#[serde(skip)] R),
+    /// A debug build's `InjectFault` of a fault Core raises, acted in the
+    /// turn that takes it, never stepped: its recorded `fault` call, whose
+    /// line is written before the act, follows its hand-off line.
+    InjectFault(verbatim_windows_calls::api::TestFault),
 }
 
 /// A read of Core's records, answered between two steps.

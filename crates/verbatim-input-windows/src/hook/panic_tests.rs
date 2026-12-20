@@ -122,6 +122,25 @@ fn a_deferred_transition_falls_back_as_it_was_handed_to_core() {
     }
 }
 
+/// The key the control plane sends for `InjectFault { fault: PanicHook }`,
+/// its tag on a key that would be held, panics before it is decided: it
+/// passes, reporting nothing, the state is forgotten, and the loop is asked
+/// to restart.
+#[test]
+fn the_fault_tag_panics_before_the_key_is_decided() {
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let _publisher = install(&reports);
+    let (wparam, mut kbd) = right_arrow_struct(true);
+    kbd.dwExtraInfo = verbatim_input::extra::FAULT_TAG;
+    assert_eq!(transition(wparam, &kbd), KeyDecision::Pass);
+    assert!(reports.lock().unwrap().is_empty(), "nothing reported");
+    assert!(
+        HOOK_STATE.with(|state| state.borrow().is_none()),
+        "forgotten"
+    );
+    assert!(restart_asked(), "the loop is asked to restart");
+}
+
 thread_local! {
     /// Whether the loop-end test's thread has unhooked.
     static UNHOOKED: Cell<bool> = const { Cell::new(false) };

@@ -27,7 +27,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
-use verbatim_control::protocol::{Frame, Request};
+use verbatim_control::protocol::{Frame, InjectedFault, Request};
 use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
@@ -205,7 +205,8 @@ struct Guardian {
 }
 
 impl Guardian {
-    /// Starts `exe` with `arguments` for `names`, Core given `fault`, its
+    /// Starts `exe` with `arguments` for `names`, its run given the start
+    /// fault `fault`, its
     /// log filtered by `info`.
     fn start_at(exe: &Path, names: &Names, arguments: &[&str], fault: Option<&str>) -> Self {
         Self::filtered(exe, names, (arguments, fault), "info")
@@ -593,13 +594,24 @@ fn a_killed_core_is_restarted() {
     assert_eq!(guardian.exited(), 0);
 }
 
-/// Runs a fault in every Core: each of the three is counted, the last
-/// starts without extensions, and the breaker's third ends the guardian.
-fn breaker_trips(test: &str, fault: &str, arguments: &[&str], exit: &str) -> Names {
+/// Asks Core on `names`' control pipe to raise `fault`, which has no reply:
+/// the connection's end as Core ends answers it.
+fn inject(names: &Names, fault: InjectedFault) {
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    client
+        .send(Request::InjectFault { fault })
+        .expect("the fault is sent");
+}
+
+/// Raises `fault` in every Core, once each has started: each of the three
+/// is counted, the last starts without extensions, and the breaker's third
+/// ends the guardian.
+fn breaker_trips(test: &str, fault: InjectedFault, exit: &str) -> Names {
     let names = Names::new(test);
-    let mut guardian = Guardian::start(&names, arguments, Some(fault));
+    let mut guardian = Guardian::start(&names, &[], None);
     for _ in 0..2 {
         guardian.core_started();
+        inject(&names, fault);
         let line = guardian.expect("Core exited abnormally");
         assert!(line.contains(exit), "{line}");
         assert!(line.contains("then=Restart"), "{line}");
@@ -608,6 +620,7 @@ fn breaker_trips(test: &str, fault: &str, arguments: &[&str], exit: &str) -> Nam
     // Core logs it before it sets `started`.
     guardian.expect("started without extensions");
     guardian.core_started();
+    inject(&names, fault);
     let line = guardian.expect("Core exited abnormally");
     assert!(line.contains(exit), "{line}");
     assert!(line.contains("then=Exit"), "{line}");
@@ -620,7 +633,7 @@ fn breaker_trips(test: &str, fault: &str, arguments: &[&str], exit: &str) -> Nam
 /// `Panicked`, snapshotted and dumped from outside.
 #[test]
 fn a_panic_on_cores_thread_is_restarted_and_dumped() {
-    let names = breaker_trips("panic-core", "panic-core", &[], "Ended(Panicked)");
+    let names = breaker_trips("panic-core", InjectedFault::PanicCore, "Ended(Panicked)");
     let dumps = names.dumps();
     assert_eq!(dumps.len(), 3, "{dumps:?}");
     assert!(
@@ -633,14 +646,18 @@ fn a_panic_on_cores_thread_is_restarted_and_dumped() {
 /// ends with `Panicked`.
 #[test]
 fn a_panic_on_another_thread_is_restarted_and_dumped() {
-    let names = breaker_trips("panic-thread", "panic-thread", &[], "Ended(Panicked)");
+    let names = breaker_trips(
+        "panic-thread",
+        InjectedFault::PanicThread,
+        "Ended(Panicked)",
+    );
     assert_eq!(names.dumps().len(), 3, "{:?}", names.dumps());
 }
 
 /// A native exception ends Core with its own code, after the snapshot.
 #[test]
 fn a_crash_is_restarted_and_dumped() {
-    let names = breaker_trips("crash", "crash", &[], "Crashed(3221225477)");
+    let names = breaker_trips("crash", InjectedFault::Crash, "Crashed(3221225477)");
     assert_eq!(names.dumps().len(), 3, "{:?}", names.dumps());
 }
 
@@ -648,16 +665,16 @@ fn a_crash_is_restarted_and_dumped() {
 /// from its exit code.
 #[test]
 fn a_fast_fail_is_restarted() {
-    let names = breaker_trips("fast-fail", "fast-fail", &[], "Crashed(3221226505)");
+    let names = breaker_trips("fast-fail", InjectedFault::FastFail, "Crashed(3221226505)");
     assert_eq!(names.dumps(), Vec::<String>::new());
 }
 
-/// A Core stuck in its first turn is judged after four reads, a Core
-/// activity limit apart, snapshotted, ended with the guardian's code and
-/// restarted.
+/// A Core stuck in the turn that takes the fault is judged after four
+/// reads, a Core activity limit apart, snapshotted, ended with the
+/// guardian's code and restarted.
 #[test]
 fn a_hung_core_is_judged_ended_and_dumped() {
-    let names = breaker_trips("hang", "hang", &[], "EndedByGuardian");
+    let names = breaker_trips("hang", InjectedFault::Hang, "EndedByGuardian");
     let dumps = names.dumps();
     assert_eq!(dumps.len(), 3, "{dumps:?}");
     assert!(
@@ -701,7 +718,7 @@ fn given_to(child: &mut Child) -> String {
 #[test]
 fn a_crash_as_core_exits_stops_verbatim() {
     let names = Names::new("crash-at-exit");
-    let mut guardian = Guardian::start(&names, &[], Some("crash-at-exit"));
+    let mut guardian = Guardian::start(&names, &[], Some("core:crash-at-exit"));
     guardian.core_started();
     quit(&names);
     let line = guardian.expect("Core exited abnormally");
@@ -716,7 +733,7 @@ fn a_crash_as_core_exits_stops_verbatim() {
 #[test]
 fn a_fast_fail_as_core_exits_stops_verbatim() {
     let names = Names::new("fast-fail-at-exit");
-    let mut guardian = Guardian::start(&names, &[], Some("fast-fail-at-exit"));
+    let mut guardian = Guardian::start(&names, &[], Some("core:fast-fail-at-exit"));
     guardian.core_started();
     quit(&names);
     let line = guardian.expect("Core exited abnormally");
@@ -732,7 +749,7 @@ fn a_fast_fail_as_core_exits_stops_verbatim() {
 #[test]
 fn a_launch_replaces_a_verbatim_stuck_as_it_starts() {
     let names = Names::new("stuck-start");
-    let mut old = Guardian::start(&names, &[], Some("hang-start"));
+    let mut old = Guardian::start(&names, &[], Some("core:hang-start"));
     old.expect("Core is starting");
     let mut new = Guardian::start(&names, &[], None);
     old.expect("a starting Core was ended for the launch that replaces it");

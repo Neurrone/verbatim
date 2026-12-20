@@ -256,24 +256,25 @@ pub enum Signalled {
     Text(Utf16),
 }
 
-/// A fault a debug build's Core acts for the guardian's tests of each way
-/// Core ends (ADR 0010, "The guardian"), as its start's
-/// `VERBATIM_TEST_FAULT` named it.
+/// A fault a debug build's Core acts for the tests of each way Core ends
+/// (ADR 0010, "The guardian"): raised in a running Core by the control
+/// protocol's `InjectFault`, or armed at its start under `core:` in
+/// `VERBATIM_TEST_FAULT`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TestFault {
-    /// A panic on Core's thread: `panic-core`.
+    /// A panic on Core's thread: `InjectFault`'s `PanicCore`.
     PanicCore,
-    /// A panic on another thread of Core's: `panic-thread`.
+    /// A panic on a new thread of Core's: `InjectFault`'s `PanicThread`.
     PanicThread,
-    /// An access violation on Core's thread: `crash`, and `crash-at-exit`
-    /// as Core exits.
+    /// An access violation on Core's thread: `InjectFault`'s `Crash`, and
+    /// `core:crash-at-exit` as Core exits.
     Crash,
-    /// A fast fail, as a double panic's abort: `fast-fail`, and
-    /// `fast-fail-at-exit` as Core exits.
+    /// A fast fail, as a double panic's abort: `InjectFault`'s `FastFail`,
+    /// and `core:fast-fail-at-exit` as Core exits.
     FastFail,
-    /// The calling thread parked for good: `hang`, and `hang-start` before
-    /// Core reports its start.
+    /// The calling thread parked for good: `InjectFault`'s `Hang`, and
+    /// `core:hang-start` before Core reports its start.
     Hang,
 }
 

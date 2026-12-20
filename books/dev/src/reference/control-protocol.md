@@ -80,6 +80,14 @@ for any other version.
   ([ADR 0006](adr/0006-one-owner-per-fact.md)): a client presses a
   gesture's keys with `SendKeys`. `OpenMenu` opens Verbatim's menu pressing no
   key, for the NVDA capture tool (`books/dev/src/how-to/nvda.md`).
+- **Faults.** `InjectFault` raises one of six faults, for the tests of how
+  Verbatim contains each way a process ends ([containment's
+  design](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md),
+  "Faults raised for the tests"). A release build refuses it with
+  `Frame::Error`, raising nothing. A debug build gives no reply, as for
+  `Quit`: Core's end answers it, and the connection reads no later request.
+  The keyboard hook's fault is a key the plane sends tagged for it, so no
+  request reaches the hook's thread.
 - **Ends.** `Quit` has no reply: its one answer is the end of every connection
   as the process exits, after every frame sent before it, and the exit code
   says how it went. `OutpostEnded` goes to event subscribers once Core has

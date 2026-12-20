@@ -91,6 +91,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
             },
             Runs::Listener,
         )
@@ -126,6 +127,7 @@ fn an_undecodable_frame_ends_the_reader() {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
             },
             Runs::Listener,
         )
@@ -169,6 +171,7 @@ fn a_write_after_cores_close_ends_the_reader_cleanly() {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
             },
             Runs::Listener,
         )
@@ -216,6 +219,7 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
                 pipes: (commands, messages),
                 recorder: memory.recorder,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
             },
             Runs::Listener,
         )
@@ -305,6 +309,7 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
                 pipes: (commands, messages),
                 recorder: memory.recorder,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
             },
             Runs::Listener,
         )
@@ -365,6 +370,7 @@ fn a_roots_lines_show_the_trace_it_names() {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
                 origin: trace.origin(),
+                fault: crate::reader::begin::StartFault::None,
             },
             Runs::Listener,
         )
@@ -530,6 +536,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
                 pipes: (commands, messages),
                 recorder,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
             },
             Runs::Listener,
         )

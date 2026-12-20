@@ -19,6 +19,7 @@
 //! - A request handed to Core carries a `Responder` whose answer, or whose drop unanswered, posts the one reply back; a client reads `ABANDONED` for a drop.
 //! - A `Client` is single-threaded, so its synchronous pipe handle never has a read and a write at once; only a TCP client may `split` into a sender and a receiver for two threads.
 //! - `Hello` must name `PROTOCOL_VERSION`, and a connection that does not say it first is answered an error and closed.
+//! - `InjectFault` is refused by a release build, a pure function of the build kind (`plane/faults.rs`). In a debug build Core's faults are forwarded with no `Responder`, and the keyboard hook's is a tagged key the plane sends with `SendInput`; either way the connection reads no later request, and its end as Core ends answers it.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

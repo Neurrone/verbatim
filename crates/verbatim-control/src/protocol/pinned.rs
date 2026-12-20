@@ -121,7 +121,7 @@ fn every_request_is_pinned() {
     );
     pinned!(Request:
         Request::Hello { .. } => [
-            Request::Hello { protocol_version: 8 } => r#"{"Hello":{"protocol_version":8}}"#,
+            Request::Hello { protocol_version: 9 } => r#"{"Hello":{"protocol_version":9}}"#,
         ],
         Request::Status => [Request::Status => r#""Status""#],
         Request::SubscribeEvents => [Request::SubscribeEvents => r#""SubscribeEvents""#],
@@ -147,6 +147,18 @@ fn every_request_is_pinned() {
         ],
         Request::DumpFocus => [Request::DumpFocus => r#""DumpFocus""#],
         Request::DumpQueue => [Request::DumpQueue => r#""DumpQueue""#],
+        Request::InjectFault { .. } => [
+            Request::InjectFault { fault: InjectedFault::Hang }
+                => r#"{"InjectFault":{"fault":"Hang"}}"#,
+        ],
+    );
+    pinned!(InjectedFault:
+        InjectedFault::PanicCore => [InjectedFault::PanicCore => r#""PanicCore""#],
+        InjectedFault::PanicThread => [InjectedFault::PanicThread => r#""PanicThread""#],
+        InjectedFault::PanicHook => [InjectedFault::PanicHook => r#""PanicHook""#],
+        InjectedFault::Crash => [InjectedFault::Crash => r#""Crash""#],
+        InjectedFault::FastFail => [InjectedFault::FastFail => r#""FastFail""#],
+        InjectedFault::Hang => [InjectedFault::Hang => r#""Hang""#],
     );
 }
 

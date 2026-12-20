@@ -93,6 +93,17 @@ As built (Claude, 2026-12-20), in `crates/verbatim-live/src/reader` and `crates/
 - **A reader's end** closes its pipe to Core, and Core's reducer ends the reader's generation at that end of file, after every message the reader wrote before it; its exit code, read by Core's shell on the process handle it holds and parsed once into `ChildEnd` (`ChildEnd::parse`, `crates/verbatim-core-shell/src/shell/children.rs`, `exit_input`), says why, and the reducer's records decide its replacement as for any end ([`verbatim-core-shell`](../../crates/verbatim-core-shell/src/lib.rs)). Core ends a reader that has not exited at the shutdown limit through its job (`Effect::EndChild`).
 - **A host's end** is its asker's to judge: the speech reducer's for a synthesizer's, Core's for any other.
 
+### 1.7 Faults raised for the tests
+
+A fault raised now, in a running Core, comes through the control protocol's `InjectFault { fault }`; a fault armed when a process starts, for its whole life, comes from `VERBATIM_TEST_FAULT`, read once at start in a debug build. Reason: no control plane reaches Core before its start or at its exit, nor ever the guardian, a synthesizer host or a reader, and the environment cannot reach a process already running.
+
+As built (Claude, 2026-12-20):
+
+- `InjectFault`'s faults are the protocol's `InjectedFault`: a panic on Core's thread, a panic on a new thread of Core's, a panic in the keyboard hook's procedure, an access violation, a fast fail and a hang, each on Core's thread. A release build's plane answers `Frame::Error` and raises nothing, a pure function of the build kind (`crates/verbatim-control/src/plane/faults.rs`). A debug build's has no reply, as `Quit` has none: the connection's end as Core's process ends answers it, and the connection reads no later request (`Session::Ending`).
+- Core's faults reach Core's thread as `Forwarded::InjectFault`, which carries no responder, then the recorded hand-off `Control::InjectFault`, acted in the turn that takes it through the recorded `fault` call, whose line is written before the act. A hang is judged from that turn's busy stamp.
+- The hook's panic is a key the plane sends itself with `SendInput`, as `SendKeys` does: a press and release of a reserved virtual-key code tagged `FAULT_TAG` (`crates/verbatim-input/src/extra.rs`), so no message reaches the hook thread from another thread. A debug build's procedure records the key as not decided and panics at the tag before deciding it, so `HandedToCore` is `No` and the key passes (section 3.3). A release build's hook reads no such tag, since any program can send it. A `SendInput` Windows refuses is answered `Frame::Error`.
+- A start fault's value names its process as a prefix: `core:hang-start`, `core:crash-at-exit`, `core:fast-fail-at-exit`, `guardian:panic`, `synth:panic`, `listener:crash` and `outpost:crash`, the last two an access violation on the reader's main thread at its first turn. Each process takes only its own prefix, so one value given to a whole run, which every child inherits, never stops another process starting; an unknown fault under its own prefix, or a value under no process's prefix, ends that start (`crates/verbatim-process/src/start_fault.rs`).
+
 ## 2. The GUI thread
 
 The GUI stays a thread in Core (Dickson). These rules hold for it when it joins the rewrite:
@@ -341,6 +352,7 @@ The count's cost, measured on `fast_keys_in_notepad` in a debug build, five trac
 - No hook watcher and no reinstall are built now; the hook's removal is counted against raw input and logged, and a watcher is built only if Windows is shown to remove the hook in real use.
 - No thread of a reader carries a busy stamp and the answer to `Ping` carries no stall report: a callback cannot call into an application by the type it calls through (section 5.1). This reverses the ruling of 2026-12-04 that the answer carries a stall report.
 - Core's shell I/O thread carries no busy stamp.
+- `InjectFault` goes in the control protocol, one request with six faults, refused with an error by a release build and with no reply in a debug build: control protocol version 9 (2026-12-15, its shape 2026-12-20). Faults armed at a process's start stay in `VERBATIM_TEST_FAULT`, read only in debug builds (2026-12-20).
 - A panicked worker is retired by the crew's one transition with abandonment, `Retired::Panicked` uncounted and `Retired::Stuck` counted.
 - No dump of a crashed reader or host in the skeleton: the exit code and the trace window are kept, and a dump from outside, by Core's shell, is added when a crash cannot be read from its trace.
 - A crashed child's trace window is written by a short-lived `MayBlock` thread that Core's shell starts at an exit parsed `ChildEnd::Crashed`, holding a view of the ring's section until it has written.

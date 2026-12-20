@@ -651,7 +651,9 @@ impl Replaying {
     /// replay keeps.
     fn control(&mut self, control: &Control) -> Vec<Input> {
         match *control {
-            Control::Read(_) => Vec::new(),
+            // A fault is acted by the shell, never stepped: Core's
+            // recording ends at its `fault` call.
+            Control::Read(_) | Control::InjectFault(_) => Vec::new(),
             // As the shell pops it, at the pointer, without Core's queue; a
             // miss is the world's to list, and the answer only the control
             // plane's reply.

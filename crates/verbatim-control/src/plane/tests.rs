@@ -582,19 +582,35 @@ fn an_open_menu_is_forwarded_and_answered_by_core() {
     );
 }
 
-/// A quit is forwarded with no reply, and no later line is read.
+/// A quit, and a debug build's fault for Core, is forwarded with no reply,
+/// and no later line is read.
 #[test]
-fn a_quit_is_forwarded_with_no_reply_and_nothing_after_it_is_read() {
+fn a_quit_or_a_fault_is_forwarded_with_no_reply_and_nothing_after_it_is_read() {
+    let fault = crate::protocol::InjectedFault::Hang;
+    for (request, expected) in [
+        (Request::Quit, Forwarded::Quit),
+        (
+            Request::InjectFault { fault },
+            Forwarded::InjectFault(CoreFault::Hang),
+        ),
+    ] {
+        quit_or_fault(request, &expected);
+    }
+}
+
+/// `request` is forwarded as `expected`, and the `Status` after it is not.
+fn quit_or_fault(request: Request, expected: &Forwarded) {
     let rig = Rig::new();
     let mut client = rig.client();
-    client.send(2, Request::Quit);
+    client.send(2, request);
     client.send(3, Request::Status);
-    assert!(matches!(rig.forwarded(), Forwarded::Quit));
+    let forwarded = rig.forwarded();
+    assert_eq!(format!("{forwarded:?}"), format!("{expected:?}"));
     assert_eq!(rig.plane.finish(BOUND), Finished::Done);
     // The plane's thread has ended, so it forwards nothing more.
     match rig.forwarded.recv_timeout(BOUND) {
         Err(RecvTimeoutError::Disconnected) => {}
-        other => panic!("nothing after the quit is forwarded, but {other:?}"),
+        other => panic!("nothing after {expected:?} is forwarded, but {other:?}"),
     }
     client.end();
 }

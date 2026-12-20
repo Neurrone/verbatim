@@ -32,6 +32,9 @@
 //! was given, Core's, which runs the guardian's crash handshake and asks
 //! Core's thread to send its unsent keys and end. A thread parked with its
 //! hook installed would hold every key until Windows removed the hook.
+//! A debug build's procedure panics on purpose at a key tagged
+//! `verbatim_input::extra::FAULT_TAG`, the control protocol's
+//! `InjectFault { fault: PanicHook }`, before deciding it, so the key passes.
 //!
 //! # The hook's count
 //!

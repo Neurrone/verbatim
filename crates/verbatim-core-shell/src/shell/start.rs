@@ -74,7 +74,7 @@ pub struct Start {
     pub(super) link: GuardianLink,
     /// The control pipe Core serves.
     pub(super) pipe: String,
-    /// A test's fault, injected at the first wait.
+    /// A test's start fault (`harness::Fault`).
     pub(super) fault: Fault,
     /// The process's recorder, as `verbatim_live::Live::start` handed it.
     pub(super) recorder: &'static Recorder,

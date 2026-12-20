@@ -45,6 +45,7 @@ use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{ClockApi, Recorded};
 
 use crate::reader::Started;
+use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::{self, Done, Lease, ToWorker};
@@ -230,6 +231,8 @@ struct Shell<S: Served> {
     /// The main thread's membership of the apartment, held for its life.
     _mta: Mta,
     runs: Runs,
+    /// A test's start fault, taken at the first turn.
+    fault: StartFault,
 }
 
 /// The places of a reader's pipe, counted by its main thread.
@@ -246,6 +249,7 @@ impl<S: Served> Shell<S> {
             pipes: (commands, messages),
             recorder,
             origin,
+            fault,
         } = started;
         let mta = Mta::join().map_err(std::io::Error::other)?;
         forbid_com();
@@ -304,6 +308,7 @@ impl<S: Served> Shell<S> {
             },
             _mta: mta,
             runs,
+            fault,
         })
     }
 
@@ -323,6 +328,11 @@ impl<S: Served> Shell<S> {
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
+        // A debug build's `listener:crash` or `outpost:crash`, raised at
+        // the first turn, once the reader serves its pipes.
+        if self.fault == StartFault::Crash {
+            verbatim_process::guardian::page::crash::raise_access_violation();
+        }
         let mut left = neutral::Left::default();
         let served = catching("a reader's main thread", || {
             neutral::serve(&mut root, &mut self, &mut left)

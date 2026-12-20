@@ -11,6 +11,7 @@
 //! answered one at a time, in order: while one is out to Core, the next line
 //! waits in the connection's bytes.
 
+mod faults;
 mod pipe;
 mod posting;
 mod serving;
@@ -27,6 +28,7 @@ use verbatim_process::link::RootPort;
 use crate::protocol::{LatencyRecord, OutpostStatus};
 use verbatim_model::Pid;
 
+pub use faults::{CoreFault, FAULTS_REFUSED};
 use pipe::{build_owner_only_security_descriptor, pipe_handle};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
@@ -81,6 +83,11 @@ pub enum Forwarded {
     },
     /// [`Request::Quit`](crate::protocol::Request::Quit), which the connection's end answers.
     Quit,
+    /// [`Request::InjectFault`](crate::protocol::Request::InjectFault) in a
+    /// debug build, of a fault Core raises: like `Quit`, it carries no
+    /// responder, since the connection's end as Core's process ends answers
+    /// it.
+    InjectFault(CoreFault),
     /// [`Request::OpenMenu`]: answered with [`ReplyPayload::Ok`](crate::protocol::ReplyPayload::Ok) once the
     /// menu is asked to open, as a click on the tray icon opens it.
     OpenMenu(Responder),

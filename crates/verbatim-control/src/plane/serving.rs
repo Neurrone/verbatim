@@ -11,6 +11,7 @@ use verbatim_process::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
 
+use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, injecting};
 use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
 use super::{
@@ -99,9 +100,10 @@ enum Session {
     Serving,
     /// A request out to Core: the next line waits.
     Answering { to: u64 },
-    /// `Quit` was sent; the connection's end answers it, and no further
+    /// `Quit`, or a debug build's `InjectFault`, was sent: the
+    /// connection's end as Core's process ends answers it, and no further
     /// line is read.
-    Quitting,
+    Ending,
     /// It is closing: a malformed line, a first request not `Hello`, or a
     /// subscriber fallen behind. Nothing more is parsed or written.
     Closing,
@@ -420,7 +422,7 @@ impl Plane {
             session @ (Session::Greeting
             | Session::Serving
             | Session::Answering { .. }
-            | Session::Quitting) => {
+            | Session::Ending) => {
                 log::error!(
                     Category::Control,
                     ?session,
@@ -589,9 +591,29 @@ impl Plane {
                 Forwarded::DumpQueue(responder())
             }
             Request::Quit => {
-                connection.session = Session::Quitting;
+                connection.session = Session::Ending;
                 Forwarded::Quit
             }
+            Request::InjectFault { fault } => match injecting(fault, BuildKind::THIS) {
+                Injecting::Refused => {
+                    connection.send(&error(FAULTS_REFUSED));
+                    return;
+                }
+                // The hook panics at the key, before it decides it, and
+                // restarts Core: no message of the plane's reaches its
+                // thread.
+                Injecting::Hook => {
+                    match send_keys::inject_fault_key() {
+                        Ok(()) => connection.session = Session::Ending,
+                        Err(failed) => connection.send(&error(&failed.to_string())),
+                    }
+                    return;
+                }
+                Injecting::Core(fault) => {
+                    connection.session = Session::Ending;
+                    Forwarded::InjectFault(fault)
+                }
+            },
             Request::Status => {
                 connection.session = Session::Answering { to };
                 Forwarded::Status(responder())

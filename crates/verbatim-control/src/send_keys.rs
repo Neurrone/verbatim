@@ -132,6 +132,23 @@ pub fn inject_transition(key: KeyName, up: bool, number: Option<u64>) -> io::Res
     inject_inputs(&[keybd_input(key, up, extra)])
 }
 
+/// Sends the keyboard hook's fault key, a press and its release of
+/// [`verbatim_input::extra::FAULT_KEY`] tagged
+/// [`verbatim_input::extra::FAULT_TAG`], with one `SendInput`, for the
+/// control protocol's `InjectFault { fault: PanicHook }`.
+///
+/// # Errors
+///
+/// As [`inject`].
+pub fn inject_fault_key() -> io::Result<()> {
+    let key = KeyName {
+        vk: verbatim_input::extra::FAULT_KEY,
+        extended: None,
+    };
+    let tag = verbatim_input::extra::FAULT_TAG;
+    inject_inputs(&[keybd_input(key, false, tag), keybd_input(key, true, tag)])
+}
+
 /// Builds one `KEYBDINPUT` [`INPUT`] for a virtual key transition, with
 /// `extra` as its extra information.
 fn keybd_input(key: KeyName, key_up: bool, extra: usize) -> INPUT {
