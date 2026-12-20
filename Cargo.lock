@@ -2093,6 +2093,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
+ "verbatim-win32",
  "windows",
  "workspace-hack",
 ]

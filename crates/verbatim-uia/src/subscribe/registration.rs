@@ -322,10 +322,9 @@ impl Registration {
         Self::close_keyed(Some(key), false);
     }
 
-    /// Ends every registration opened by key ([`open`](Self::open)), as a
-    /// reader's clean end does once its workers have ended, and returns once
-    /// each removal is made: every callback in progress has returned, so
-    /// it asks for the thread's [`MayBlock`].
+    /// Ends every registration opened by key ([`open`](Self::open)), and
+    /// returns once each removal is made: every callback in progress has
+    /// returned, so it asks for the thread's [`MayBlock`].
     ///
     /// ```compile_fail
     /// // Closing every key waits for callbacks, so it needs the token.

@@ -1,5 +1,6 @@
 //! The pipe's instances, and who may open them: the user that runs
-//! Verbatim, on this machine.
+//! Verbatim, on this machine, from a process at Verbatim's integrity level
+//! or above.
 
 use std::io;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -106,15 +107,25 @@ fn current_user_sid_string() -> io::Result<String> {
     result
 }
 
-/// Builds a security descriptor granting full access only to the current
-/// interactive user, via SDDL (`ConvertStringSecurityDescriptorToSecurityDescriptorW`
-/// with `D:P(A;;GA;;;<sid>)`): a protected DACL containing one ACE that
-/// grants `GENERIC_ALL` to the owning user's SID and nobody else. This is
-/// documented as equivalent to, and simpler than, building the ACL by hand
-/// with `InitializeSecurityDescriptor`/`SetSecurityDescriptorDacl`.
+/// Builds the pipe's security descriptor, via SDDL
+/// (`ConvertStringSecurityDescriptorToSecurityDescriptorW` with
+/// `D:P(A;;GA;;;<sid>)S:(ML;;NWNR;;;S-1-16-<level>)`): a protected DACL
+/// whose one ACE grants `GENERIC_ALL` to the owning user's SID and nobody
+/// else, and a mandatory label at this process's integrity level with no
+/// write up and no read up, as the guardian's instance pipe has, so a
+/// process below that level, a Low-integrity or an app container one, can
+/// open the pipe neither to write nor to read
+/// (`docs/design/security-model.md`, C9).
+///
+/// # Errors
+///
+/// Returns the error if the user's SID or this process's integrity level
+/// cannot be read, or the descriptor cannot be made.
 pub(super) fn build_owner_only_security_descriptor() -> io::Result<SecurityDescriptor> {
     let sid = current_user_sid_string()?;
-    let sddl = format!("D:P(A;;GA;;;{sid})");
+    let level = verbatim_win32::integrity::own_integrity()
+        .ok_or_else(|| io::Error::other("this process's integrity level cannot be read"))?;
+    let sddl = format!("D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;S-1-16-{level})");
     let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     // SAFETY: `wide` is a valid, null-terminated wide string for the

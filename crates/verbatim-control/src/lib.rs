@@ -6,9 +6,11 @@
 //! process, [`client`] is the client every tool shares, and [`send_keys`]
 //! presses the keys a client asks for.
 //!
-//! The only transport is a named pipe whose owner-only security descriptor,
-//! restricting it to the owning interactive user, is the sole access
-//! control; remote SMB clients are rejected, and the protocol itself carries
+//! The only transport is a named pipe whose security descriptor, open to
+//! the owning interactive user alone and labelled at Core's integrity level
+//! with no read up and no write up, so a Low-integrity or app container
+//! process cannot open it, is the sole access control; remote SMB clients
+//! are rejected, and the protocol itself carries
 //! no authentication. A Verbatim inside a VM is reached by a client running
 //! inside that VM, or through the test agent's control tunnel.
 //!

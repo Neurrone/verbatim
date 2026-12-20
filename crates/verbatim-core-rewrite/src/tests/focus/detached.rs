@@ -208,6 +208,44 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
+/// A restart's likelier sequence: Core starts with no outpost, so the
+/// focus job waits for the one its first focus read launches, which ends
+/// before it is ready. The focus is committed with no node and its name as
+/// the listener read it is spoken; the program's next outpost attaches it
+/// again silently, the outcome
+/// `books/dev/src/reference/adr/0010-the-guardian.md` states.
+#[test]
+fn a_first_focus_whose_outpost_ends_before_it_is_ready_is_attached_at_the_next() {
+    let mut rig = Rig::listening_with(&[]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let walked = hears(&mut rig, 1, 1, &[2, 3], ReaderCrossingWalkEnd::Exhausted);
+    assert_eq!(walked, ["open 40", "launch Outpost"]);
+    assert_eq!(
+        rig.launch_failed(rig.generation(APP)),
+        ["work FocusWindow(Foreground)", "stop all speech", "say c1"]
+    );
+    assert_eq!(
+        rig.pass(std::time::Duration::ZERO),
+        ["open 40", "launch Outpost"]
+    );
+    let detached = Held {
+        detached: true,
+        node: None,
+        ..live(2, None, &[1, 2, 3])
+    };
+    assert_eq!(held(&mut rig), detached);
+    assert_eq!(
+        reacted(&mut rig),
+        [entered(3), entered(2), gained(1, false)]
+    );
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
+    // Attached silently.
+    assert_eq!(reacted(&mut rig), []);
+    assert_eq!(rig.decided(), ["ended 40 8"]);
+}
+
 /// Another element focused, or a read that fails, leaves the focus detached.
 #[test]
 fn a_detached_focus_another_element_replaced_stays_detached() {

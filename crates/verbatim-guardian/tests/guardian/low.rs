@@ -38,8 +38,8 @@ use windows::core::{HSTRING, PWSTR};
 
 use super::{BOUND, Guardian, Names, quit};
 
-/// The helper's environment variable: the five targets, one per line, in
-/// [`WAYS`]' order (the instance pipe twice, the control pipe, the
+/// The helper's environment variable: the six targets, one per line, in
+/// [`WAYS`]' order (the instance pipe twice, the control pipe twice, the
 /// guardian's pid and Core's).
 const HELPER: &str = "VERBATIM_GUARDIAN_TEST_LOW_HELPER";
 
@@ -55,10 +55,11 @@ const NOT_LOW: u32 = 0x4C_FFFF;
 const LOW: u32 = 0x1000;
 
 /// What each way tries, in the order its result is placed in the exit.
-const WAYS: [&str; 5] = [
+const WAYS: [&str; 6] = [
     "the instance pipe opened to read and write",
     "the instance pipe opened to read",
     "the control pipe connected, then Quit and InjectFault sent",
+    "the control pipe opened to read",
     "the guardian opened with the right to terminate it",
     "Core opened with the right to terminate it",
 ];
@@ -106,8 +107,9 @@ impl Tried {
 }
 
 /// A Low helper is refused, with access denied, the instance pipe opened
-/// to read and write or to read, and the control pipe, so it sends no
-/// `Quit` or `InjectFault`; Verbatim's Core is the one started first, until
+/// to read and write or to read, and the control pipe opened to read and
+/// write, so it sends no `Quit` or `InjectFault`, or to read, so it takes
+/// no instance of it; Verbatim's Core is the one started first, until
 /// the test's own quit ends it cleanly. The helper can open the guardian
 /// and Core with the right to terminate them, since a process's default
 /// label refuses only writes and reads from below, and that right is an
@@ -122,6 +124,7 @@ fn a_low_integrity_process_is_refused_verbatims_pipes() {
         names.instance_pipe(),
         names.instance_pipe(),
         names.control.clone(),
+        names.control.clone(),
         guardian.child.id().to_string(),
         core.to_string(),
     ];
@@ -135,6 +138,7 @@ fn a_low_integrity_process_is_refused_verbatims_pipes() {
         .collect();
     // The last two are a limit until Dickson's decision (the module's docs).
     let outcome = [
+        Tried::Denied,
         Tried::Denied,
         Tried::Denied,
         Tried::Denied,
@@ -176,8 +180,9 @@ fn low_integrity_helper() {
         open_pipe(targets[0], GENERIC_READ.0 | GENERIC_WRITE.0),
         open_pipe(targets[1], GENERIC_READ.0),
         stop_through_control(targets[2]),
-        open_to_terminate(pid(3)),
+        open_pipe(targets[3], GENERIC_READ.0),
         open_to_terminate(pid(4)),
+        open_to_terminate(pid(5)),
     ];
     let code = tried.iter().enumerate().fold(BASE, |code, (place, tried)| {
         code | (tried.bits() << (2 * place))
