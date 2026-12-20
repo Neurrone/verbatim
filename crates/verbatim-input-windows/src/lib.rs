@@ -14,7 +14,8 @@
 //! token, so it compiles only on the thread that token marks.
 //! The thread takes nothing else from another thread but the `WM_QUIT`
 //! that stops it: every input it numbers is a key. Its one other message
-//! is its own, [`WM_CORE_RESTART`].
+//! is its own, [`CoreRestart`]'s, a number registered by name so no
+//! other thread message can be taken for it.
 //!
 //! # A panic on the hook thread
 //!
@@ -24,7 +25,7 @@
 //! from the call's own `HandedToCore`: swallowed when the key was already
 //! handed to Core to send again, held or deferred, and passed otherwise.
 //! It then forgets the thread's state, which unwound part-way, so every key
-//! after passes deciding nothing, and posts [`WM_CORE_RESTART`] to its own
+//! after passes deciding nothing, and posts [`CoreRestart`] to its own
 //! thread. The loop, on that message or on a panic of its own, ends; the
 //! thread unhooks, and only then calls the `restart` [`InputHook::start`]
 //! was given, Core's, which runs the guardian's crash handshake and asks
@@ -127,9 +128,10 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUn
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    HHOOK, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP,
-    WM_QUIT,
+    HHOOK, PostThreadMessageW, RegisterWindowMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
+    WH_KEYBOARD_LL, WM_QUIT,
 };
+use windows::core::w;
 
 use verbatim_input::map::GestureMap;
 use verbatim_input::state::{DecisionConfig, DecisionMachine, RaisedGesture};
@@ -214,8 +216,32 @@ pub type Restart = fn() -> !;
 /// The message the hook thread posts to itself after a panic in its
 /// procedure, so that its loop ends and the thread unhooks before it
 /// restarts its process. No other thread posts it: the thread takes no
-/// work from another (`xtask/src/ownership.rs`, the hook rule).
-pub(crate) const WM_CORE_RESTART: u32 = WM_APP;
+/// work from another (`xtask/src/ownership.rs`, the hook rule). Its number
+/// is registered by name, so no `WM_APP` message another component posts
+/// to the thread can start a restart (Claude, 2026-12-20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CoreRestart(std::num::NonZeroU32);
+
+impl CoreRestart {
+    /// The message's number, registered once by the hook thread at its
+    /// start, before it installs the hook.
+    ///
+    /// # Errors
+    ///
+    /// Windows registered no number.
+    pub(crate) fn register() -> io::Result<Self> {
+        // SAFETY: a static, NUL-terminated name.
+        let number = unsafe { RegisterWindowMessageW(w!("Verbatim.KeyboardHook.CoreRestart")) };
+        std::num::NonZeroU32::new(number)
+            .map(Self)
+            .ok_or_else(io::Error::last_os_error)
+    }
+
+    /// The message's number.
+    pub(crate) const fn number(self) -> u32 {
+        self.0.get()
+    }
+}
 
 /// What a key the hook handled caused, reported after the key's effect on
 /// speech. Every report of a press carries its key number.
@@ -483,6 +509,13 @@ fn hook_thread(
     // keyboard profile is active (`typed`); it lives as long as the thread
     // and is released before COM is uninitialized.
     let _apartment = Apartment::enter();
+    let core_restart = match CoreRestart::register() {
+        Ok(core_restart) => core_restart,
+        Err(error) => {
+            let _ = ready_tx.send(Err(error));
+            return records;
+        }
+    };
     let hook = match install_keyboard_hook(thread) {
         Ok(hook) => hook,
         Err(error) => {
@@ -510,8 +543,12 @@ fn hook_thread(
     // Install this thread's decision state before announcing readiness, so the
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
-        let mut hook_state =
-            hook::HookState::new(DecisionMachine::new(config, map), effects, typing);
+        let mut hook_state = hook::HookState::new(
+            DecisionMachine::new(config, map),
+            effects,
+            typing,
+            core_restart,
+        );
         hook_state.records = records;
         *state.borrow_mut() = Some(hook_state);
     });
@@ -527,18 +564,33 @@ fn hook_thread(
         return hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records);
     }
 
-    let ended = hook::run_loop();
+    let ended = hook::run_loop(core_restart);
+    let unhook = || {
+        // SAFETY: `hook` is the handle installed above and not yet unhooked.
+        unsafe {
+            let _ = UnhookWindowsHookEx(hook);
+        }
+        drop(raw_input);
+    };
+    end_thread(ended, unhook, restart)
+}
 
-    // SAFETY: `hook` is the handle installed above and not yet unhooked.
-    unsafe {
-        let _ = UnhookWindowsHookEx(hook);
-    }
-    drop(raw_input);
+/// The hook thread's end once its loop ended as `ended`: `unhook` first,
+/// then, at a quit, the key records' ring given back, or, after a panic,
+/// the state forgotten and `restart` called, which never returns. A thread
+/// parked with its hook installed would hold every key until Windows
+/// removed the hook.
+fn end_thread(
+    ended: hook::LoopEnd,
+    unhook: impl FnOnce(),
+    restart: Restart,
+) -> Option<records::KeyRing> {
+    unhook();
     match ended {
         hook::LoopEnd::Quit => hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records),
         hook::LoopEnd::Restart => {
             // A panic in the loop unwound through the state too.
-            hook::forget_state();
+            let _forgotten = hook::forget_state();
             restart()
         }
     }

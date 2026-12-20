@@ -1,7 +1,8 @@
 //! One logging setup in every process of the rewrite
 //! (ADR 0011, "Logging and latency"): the filter, the launch's
 //! log folder, the writer thread `verbatim-log`, the end that writes what
-//! is queued ([`finish`]), and the panic line ([`write_panic_line`]).
+//! is queued ([`finish`]), and the panic line ([`write_panic_line`], and
+//! [`write_panic_line_unlocked`] on the keyboard hook's thread).
 //!
 //! Every call is `verbatim-log`'s, and every line has the one form the
 //! `format` module gives it.
@@ -497,6 +498,28 @@ pub fn panic_line(info: &std::panic::PanicHookInfo<'_>) -> Vec<u8> {
 /// parent judges its end.
 pub fn write_panic_line(info: &std::panic::PanicHookInfo<'_>) {
     let _ = std::io::stderr().write_all(&panic_line(info));
+}
+
+/// [`write_panic_line`] for the keyboard hook's thread: one `WriteFile` on
+/// the standard error handle, past std's lock on standard error, which the
+/// writer's thread holds while it writes, so a panic in the hook's
+/// procedure never waits for that thread while every key waits for the
+/// procedure (containment's design, section 3.3; Claude, 2026-12-20). A
+/// line longer than `u32::MAX` bytes, or a missing handle, writes nothing.
+pub fn write_panic_line_unlocked(info: &std::panic::PanicHookInfo<'_>) {
+    use windows::Win32::Storage::FileSystem::WriteFile;
+    use windows::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE};
+    let line = panic_line(info);
+    // SAFETY: reads the process's handle table, with no preconditions.
+    let Ok(handle) = (unsafe { GetStdHandle(STD_ERROR_HANDLE) }) else {
+        return;
+    };
+    if handle.is_invalid() {
+        return;
+    }
+    // SAFETY: `line` is an owned buffer that outlives the synchronous
+    // write; no count or overlapped structure is asked for.
+    let _ = unsafe { WriteFile(handle, Some(&line), None, None) };
 }
 
 /// Has every panic write its line ([`write_panic_line`]) and then go on as

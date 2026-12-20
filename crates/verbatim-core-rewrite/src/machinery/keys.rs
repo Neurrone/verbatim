@@ -375,17 +375,19 @@ impl UnsentKeys {
     /// Core's end: every held stroke and deferred transition still unsent,
     /// in order, when the keys are whole, and nothing when a panic tore
     /// them; a dropped key gives nothing. They are taken, so a second call
-    /// gives nothing.
+    /// gives nothing. They leave no key down ([`released_at_end`]).
     pub(super) fn take_at_end(&mut self) -> Vec<SentTransition> {
         match std::mem::replace(&mut self.unsent, Unsent::Taken) {
-            Unsent::Whole(places) => places
-                .into_iter()
-                .filter_map(|place| match place {
-                    Place::Held { stroke, .. } => Some(SentTransition::Held(stroke)),
-                    Place::Follows(sent) => Some(sent),
-                    Place::Dropped(_) => None,
-                })
-                .collect(),
+            Unsent::Whole(places) => released_at_end(
+                places
+                    .into_iter()
+                    .filter_map(|place| match place {
+                        Place::Held { stroke, .. } => Some(SentTransition::Held(stroke)),
+                        Place::Follows(sent) => Some(sent),
+                        Place::Dropped(_) => None,
+                    })
+                    .collect(),
+            ),
             Unsent::Taken => Vec::new(),
         }
     }
@@ -395,6 +397,41 @@ impl UnsentKeys {
     fn panic_in_change(&mut self) {
         self.change(|_| panic!("a change of the unsent keys panicked"));
     }
+}
+
+/// Core's end leaves no key down (containment's design, section 3.3):
+/// `sent`, followed by the release of each key a deferred press in it
+/// leaves down, the last pressed first. Core's end ends the process and
+/// its hook, so nothing would swallow the key's physical release and its
+/// press would stay down system-wide, every key after it shifted when it
+/// is Shift; a physical release arriving later is a harmless extra key-up
+/// (Claude, 2026-12-20). A held key's sending releases it, and a character
+/// typed as Unicode leaves no key down, as at the exit
+/// ([`UnsentKeys::exit`]).
+fn released_at_end(mut sent: Vec<SentTransition>) -> Vec<SentTransition> {
+    let mut down: Vec<Stroke> = Vec::new();
+    for transition in &sent {
+        let (stroke, pressed) = match transition {
+            SentTransition::Held(held) => (held.stroke, false),
+            SentTransition::Deferred { stroke, pressed } => (*stroke, *pressed),
+        };
+        if stroke.is_unicode() {
+            continue;
+        }
+        down.retain(|earlier| earlier.vk != stroke.vk);
+        if pressed {
+            down.push(stroke);
+        }
+    }
+    sent.extend(
+        down.into_iter()
+            .rev()
+            .map(|stroke| SentTransition::Deferred {
+                stroke,
+                pressed: false,
+            }),
+    );
+    sent
 }
 
 /// Lets the held keys among `places` that `which` names be sent.
@@ -589,6 +626,104 @@ mod tests {
             [SentTransition::Held(down), control(true), control(false)]
         );
         assert_eq!(unsent.take_at_end(), [], "they are taken once");
+    }
+
+    /// Core's end leaves no key down, over every mix of up to four unsent
+    /// keys behind a held one: held keys, deferred presses and releases,
+    /// a release whose press was sent before, and a character typed as
+    /// Unicode. The end sends the unsent keys in order, then only releases,
+    /// each of a key down at the time, and leaves none down.
+    #[test]
+    fn the_end_leaves_no_key_down() {
+        let unicode = Stroke {
+            vk: verbatim_model::stroke::VK_PACKET,
+            ..stroke(0x41)
+        };
+        let held = |vk| HeldStroke {
+            stroke: stroke(vk),
+            modifiers: Vec::new(),
+        };
+        let deferred = |stroke, pressed| SentTransition::Deferred { stroke, pressed };
+        let alphabet = [
+            SentTransition::Held(held(0x41)),
+            deferred(stroke(0x41), true),
+            deferred(stroke(0x41), false),
+            deferred(stroke(0x10), true),
+            deferred(stroke(0x10), false),
+            deferred(unicode, true),
+        ];
+        let mut mixes = vec![vec![SentTransition::Held(held(0x28))]];
+        let mut checked = 0;
+        for _ in 0..4 {
+            mixes = mixes
+                .iter()
+                .flat_map(|mix| {
+                    alphabet.iter().map(move |item| {
+                        let mut longer = mix.clone();
+                        longer.push(item.clone());
+                        longer
+                    })
+                })
+                .collect();
+            for mix in &mixes {
+                let (drops, _dropped) = channel();
+                let mut timers = Timers::new(drops);
+                let mut unsent = UnsentKeys::default();
+                for (number, item) in (1..).zip(mix) {
+                    match item {
+                        SentTransition::Held(stroke) => {
+                            let key = KeySeq::new(number);
+                            let release = timers.at(Time(0), Timed::Key(key));
+                            unsent.hold(key, stroke.clone(), release);
+                        }
+                        SentTransition::Deferred { stroke, pressed } => {
+                            assert_eq!(unsent.defer(*stroke, *pressed), []);
+                        }
+                    }
+                }
+                let sent = unsent.take_at_end();
+                assert_eq!(sent[..mix.len()], mix[..], "the unsent keys, in order");
+                let mut down: Vec<u16> = Vec::new();
+                for (place, transition) in sent.iter().enumerate() {
+                    let added = place >= mix.len();
+                    match transition {
+                        SentTransition::Deferred { stroke, .. } if stroke.is_unicode() => {
+                            assert!(!added, "{mix:?}: {sent:?}");
+                        }
+                        // Its press and its release.
+                        SentTransition::Held(held) => {
+                            assert!(!added, "{mix:?}: {sent:?}");
+                            down.retain(|vk| *vk != held.stroke.vk);
+                        }
+                        SentTransition::Deferred {
+                            stroke,
+                            pressed: true,
+                        } => {
+                            assert!(!added, "{mix:?}: {sent:?}");
+                            down.retain(|vk| *vk != stroke.vk);
+                            down.push(stroke.vk);
+                        }
+                        SentTransition::Deferred {
+                            stroke,
+                            pressed: false,
+                        } => {
+                            assert!(
+                                !added || down.contains(&stroke.vk),
+                                "{mix:?} releases a key it never pressed: {sent:?}"
+                            );
+                            down.retain(|vk| *vk != stroke.vk);
+                        }
+                    }
+                }
+                assert_eq!(
+                    down,
+                    Vec::<u16>::new(),
+                    "{mix:?} leaves keys down: {sent:?}"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 6 + 36 + 216 + 1296);
     }
 
     /// A panic inside a change leaves the unsent keys torn, and Core's end

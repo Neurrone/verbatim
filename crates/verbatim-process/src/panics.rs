@@ -6,7 +6,8 @@
 //!   on both paths.
 //! - [`install`], the first call of a process's `main`, sets the one panic
 //!   hook, which captures the process's [`Policy`]. On every panic it writes
-//!   logging's direct line on standard error, then the recording's `panic`
+//!   logging's direct line on standard error, on the keyboard hook's thread
+//!   with one raw write past std's lock, then the recording's `panic`
 //!   line, naming the edge of the catch the panic unwinds to, or none,
 //!   its backtrace captured before the lock is taken, waiting for the
 //!   recorder's lock, so the line is definitive:
@@ -156,10 +157,15 @@ pub fn install(policy: Policy) {
 
 /// The panic hook.
 fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
-    // The direct line, which depends on nothing the recorder holds, so a
-    // panic inside the recorder is still told (ADR 0011).
-    crate::log::write_panic_line(info);
     let key_hook = KEY_HOOK.try_with(Cell::get).unwrap_or(false);
+    // The direct line, which depends on nothing the recorder holds, so a
+    // panic inside the recorder is still told (ADR 0011); on the keyboard
+    // hook's thread past std's lock on standard error.
+    if key_hook {
+        crate::log::write_panic_line_unlocked(info);
+    } else {
+        crate::log::write_panic_line(info);
+    }
     let location = info.location().map_or_else(String::new, |location| {
         format!(
             "{}:{}:{}",

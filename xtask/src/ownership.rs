@@ -186,7 +186,10 @@ const HOOK_ALLOWED: [&str; 23] = [
     "verbatim_process::clock",
     // Core's busy stamp, one relaxed load of an atomic.
     "verbatim_process::guardian::page::StampReader",
-    // The procedure's and the loop's one catch, which takes no lock.
+    // The procedure's and the loop's one catch, which takes no lock, nor
+    // does the panic hook it runs on this thread: the direct line is one
+    // raw write past std's lock on standard error, and the recording's line
+    // is written only when the recorder's lock is free.
     "verbatim_process::panics::Panicked",
     "verbatim_process::panics::catching",
     "verbatim_process::port_queue::Poster",

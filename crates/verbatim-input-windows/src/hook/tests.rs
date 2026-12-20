@@ -75,6 +75,7 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
             waiting(),
         ),
         typed::Typing::default(),
+        core_restart(),
     );
     state.front = counted_front;
     assert_eq!(
@@ -92,6 +93,7 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
             waiting(),
         ),
         typed::Typing::default(),
+        core_restart(),
     );
     state.front = counted_front;
     assert_eq!(
@@ -118,6 +120,7 @@ fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
         DecisionMachine::new(DecisionConfig::default(), map),
         (Recorded::ports(&Arc::default()), view, waiting()),
         typed::Typing::default(),
+        core_restart(),
     );
     assert_eq!(decide(&mut state, key(CAPS), 0, 0), KeyDecision::Swallow);
     publisher.set(Some(HookForeground {
@@ -150,6 +153,7 @@ pub(super) fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState,
         DecisionMachine::new(DecisionConfig::default(), map),
         (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
+        core_restart(),
     );
     state.front = window_in_front;
     (state, publisher)
@@ -249,6 +253,7 @@ fn a_keys_record_is_pushed_before_its_posts() {
         DecisionMachine::new(DecisionConfig::default(), map),
         (ports, foreground, waiting()),
         typed::Typing::default(),
+        core_restart(),
     );
     state.front = window_in_front;
     state.records = Some(ring);
@@ -311,6 +316,7 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
             reader,
         ),
         typed::Typing::default(),
+        core_restart(),
     );
     state.records = Some(ring);
     let escape = |state: &mut HookState, pressed| {
@@ -372,7 +378,7 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
 }
 
 /// The letter X, a key neither held nor observed, pressed or released.
-fn letter_x(pressed: bool) -> KeyEvent {
+pub(super) fn letter_x(pressed: bool) -> KeyEvent {
     KeyEvent::new(0x58, false, pressed).scanned(0x2D)
 }
 
@@ -469,6 +475,7 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
         ),
         (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
+        core_restart(),
     );
     state.front = window_in_front;
     let key = |vk, extended, pressed| KeyEvent::new(vk, extended, pressed).scanned(0x1C);
@@ -631,6 +638,11 @@ fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
     );
 }
 
+/// The hook thread's restart message, as the thread registers it.
+pub(super) fn core_restart() -> crate::CoreRestart {
+    crate::CoreRestart::register().expect("the message registers")
+}
+
 /// Right Arrow, an extended key, pressed or released.
 pub(super) fn right_arrow(pressed: bool) -> KeyEvent {
     KeyEvent::new(0x27, true, pressed).scanned(0x4D)
@@ -691,6 +703,7 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
         DecisionMachine::new(DecisionConfig::default(), map),
         (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
+        core_restart(),
     );
     state.front = window_in_front;
     let key = |vk, scan_code, extended, pressed| {

@@ -38,7 +38,7 @@ use verbatim_process::panics::{Panicked, catching};
 
 use crate::count::{Counted, RawCount, RawInput};
 use crate::typed::Typed;
-use crate::{Effects, ForegroundView, KeyPorts, KeyReport, WM_CORE_RESTART, count, typed};
+use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, count, typed};
 
 /// Per-hook-thread state reached by the hook procedure.
 ///
@@ -67,14 +67,18 @@ pub(crate) struct HookState {
     pub(crate) records: Option<crate::records::KeyRing>,
     /// Raw input's key transitions since the procedure's last call.
     pub(crate) count: RawCount,
+    /// The message the procedure posts after a panic.
+    core_restart: CoreRestart,
 }
 
 impl HookState {
-    /// A hook state with nothing held, deciding with `machine`.
+    /// A hook state with nothing held, deciding with `machine`, posting
+    /// `core_restart` after a panic.
     pub(crate) fn new(
         machine: DecisionMachine,
         (ports, foreground, stamp): Effects,
         typing: typed::Typing,
+        core_restart: CoreRestart,
     ) -> Self {
         Self {
             machine,
@@ -92,6 +96,7 @@ impl HookState {
             counter: || u64::try_from(verbatim_process::clock::counter()).unwrap_or(0),
             records: None,
             count: RawCount::default(),
+            core_restart,
         }
     }
 
@@ -117,7 +122,7 @@ fn unix_us() -> u64 {
 pub(crate) enum LoopEnd {
     /// At `WM_QUIT`, or a failed `GetMessageW`: the hook is stopped.
     Quit,
-    /// At [`WM_CORE_RESTART`], after a panic in the procedure, or at a
+    /// At [`CoreRestart`], after a panic in the procedure, or at a
     /// panic in the loop: the thread unhooks and restarts its process.
     Restart,
 }
@@ -127,9 +132,9 @@ const PROCEDURE: &str = "the keyboard hook's procedure";
 const LOOP: &str = "the keyboard hook's loop";
 
 /// Runs the thread's message loop under `catching`, a panic in it ending
-/// it as a restart.
-pub(crate) fn run_loop() -> LoopEnd {
-    match catching(LOOP, pump_messages) {
+/// it as a restart, as `core_restart` does.
+pub(crate) fn run_loop(core_restart: CoreRestart) -> LoopEnd {
+    match catching(LOOP, || pump_messages(core_restart)) {
         Ok(ended) => ended,
         // The panic hook has written its line.
         Err(Panicked { .. }) => LoopEnd::Restart,
@@ -138,17 +143,19 @@ pub(crate) fn run_loop() -> LoopEnd {
 
 /// Forgets the thread's state without dropping it: after a panic its
 /// machine unwound part-way, and a drop could run code the unwind left
-/// half-done. The process ends with the restart that follows.
-pub(crate) fn forget_state() {
+/// half-done. The process ends with the restart that follows. Gives back
+/// the restart's message the state held, none when no state was installed.
+pub(crate) fn forget_state() -> Option<CoreRestart> {
     HOOK_STATE.with(|state| {
-        if let Ok(mut state) = state.try_borrow_mut() {
-            std::mem::forget(state.take());
-        }
-    });
+        let taken = state.try_borrow_mut().ok()?.take()?;
+        let core_restart = taken.core_restart;
+        std::mem::forget(taken);
+        Some(core_restart)
+    })
 }
 
 /// Runs the hook thread's message loop until `WM_QUIT` (or a `GetMessageW`
-/// error) ends it, or [`WM_CORE_RESTART`]. A low-level hook only fires while its installing thread
+/// error) ends it, or `core_restart`. A low-level hook only fires while its installing thread
 /// pumps messages, and Windows calls the hook procedure from within this
 /// loop's waits, so keys are handled one at a time, in the one order the
 /// thread takes them. The thread's only window is its COM apartment's
@@ -157,7 +164,7 @@ pub(crate) fn forget_state() {
 /// installed. Each keyboard `WM_INPUT` its raw-input window is posted is
 /// counted before it is dispatched, so Windows' own procedure frees its
 /// data after the read.
-fn pump_messages() -> LoopEnd {
+fn pump_messages(core_restart: CoreRestart) -> LoopEnd {
     let mut msg = MSG::default();
     loop {
         // SAFETY: `msg` is a valid, owned message buffer; a null window handle
@@ -168,7 +175,9 @@ fn pump_messages() -> LoopEnd {
         if result.0 <= 0 {
             return LoopEnd::Quit;
         }
-        if msg.message == WM_CORE_RESTART && msg.hwnd.is_invalid() {
+        #[cfg(test)]
+        panic_point(PanicStage::InLoop);
+        if msg.message == core_restart.number() && msg.hwnd.is_invalid() {
             return LoopEnd::Restart;
         }
         if msg.message == WM_INPUT {
@@ -239,14 +248,17 @@ pub(crate) fn transition(wparam: WPARAM, kbd: &KBDLLHOOKSTRUCT) -> KeyDecision {
     let decided = catching(PROCEDURE, || decide_transition(wparam, kbd, &mut handed));
     // The panic hook has written its line.
     decided.unwrap_or_else(|Panicked { .. }| {
-        forget_state();
-        // SAFETY: reads a thread-owned integer.
-        let thread = unsafe { GetCurrentThreadId() };
-        // SAFETY: posts to this thread's own queue, which nothing else
-        // fills; refused only for a full queue, which no message of the
-        // thread's own can fill.
-        unsafe {
-            let _ = PostThreadMessageW(thread, WM_CORE_RESTART, WPARAM(0), LPARAM(0));
+        // A state is installed whenever a key is decided, so whenever one
+        // panics.
+        if let Some(core_restart) = forget_state() {
+            // SAFETY: reads a thread-owned integer.
+            let thread = unsafe { GetCurrentThreadId() };
+            // SAFETY: posts to this thread's own queue, which nothing else
+            // fills; refused only for a full queue, which no message of the
+            // thread's own can fill.
+            unsafe {
+                let _ = PostThreadMessageW(thread, core_restart.number(), WPARAM(0), LPARAM(0));
+            }
         }
         handed.fallback()
     })
@@ -561,6 +573,7 @@ fn record(
 pub(crate) enum PanicStage {
     BeforePost,
     AfterPost,
+    InLoop,
 }
 
 /// The hook's panic point's subject: the thread whose key it is, since the

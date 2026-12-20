@@ -1,5 +1,7 @@
-# Notepad's menu bar entered and left with Alt, then Alt held so it repeats:
-# the keyboard hook's raw-input registration must change nothing Notepad sees.
+# Notepad's menu bar entered and left with Alt, then Alt held so it repeats,
+# with the keyboard hook's raw-input registration in place. A run with
+# RIDEV_NOLEGACY added to that registration passed too, so this shows Alt's
+# menu still works beside the registration, not that the flags are right.
 local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
 fixture notepad text="alpha beta"
 

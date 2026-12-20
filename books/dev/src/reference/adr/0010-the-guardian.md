@@ -28,6 +28,7 @@ Core decides everything that is spoken. If it panics, crashes or hangs, the user
 - A launch checks the holder's image before trusting any answer: its own `verbatim.exe` path is a genuine Verbatim at any level and is replaced; any other image is a squatter, ended and its name taken. A launch replaces a Verbatim that is starting, so a Verbatim stuck as it starts can always be restarted by launching it again.
 - Restart Manager's close exits as a quit, with no restart registration, as NVDA does.
 - The guardian's inherited error mode keeps Windows Error Reporting away; a native exception ends Core with its own code and no unsent key sent (Claude, 2026-12-08).
+- Core's end leaves no key down: after its unsent keys it sends the release of each key a deferred press among them leaves down, since Core's end ends its keyboard hook and nothing would swallow the key's physical release (Claude, 2026-12-20).
 
 ## Limits
 

@@ -390,7 +390,8 @@ impl Reducer {
     }
 
     /// Core's end (ADR 0010, "The guardian"): its unsent keys,
-    /// every held stroke and deferred transition in order, none when a panic
+    /// every held stroke and deferred transition in order, then the release
+    /// of each key a deferred press among them leaves down, none when a panic
     /// inside a change of them tore them; and its records, held so that no
     /// live child's open pipe is dropped before the process ends. It takes
     /// the reducer, so no step can follow, and no second send.
