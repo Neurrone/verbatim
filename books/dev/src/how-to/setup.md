@@ -418,13 +418,22 @@ every worktree uses them.
   settings in one `target`, since cargo keeps a full copy of each.
 - `cargo xtask clean-targets` deletes the `target` of every worktree whose
   work is on main, its branch's tip (or a detached HEAD) being on `main`
-  or `origin/main`, or whose branch no longer exists. It keeps the main worktree's, the one it
+  or `origin/main`, or whose branch no longer exists. It keeps the one it
   runs from, a locked worktree's (`git worktree lock`; Claude Code locks
   each agent's), and any worktree with commits not on main, deletes no
   worktree, branch or other file, and prints the space it freed;
   `--dry-run` lists what it would delete. An unlocked worktree whose
   branch is still at main's tip, such as a fresh one with no commits,
   counts as merged, so a builder keeps its worktree locked while it builds.
+- The same command clears the main checkout's stale build output: cargo
+  never prunes old units, so each profile folder (`target\debug` and the
+  like) is emptied except eSpeak NG's output (`espeak-ng-data` and its
+  package's unit folders), cargo's locks and the running command. It keeps
+  the shared `target\espeak-ng` and `target\wxwidgets` builds, which take
+  minutes to redo, and everything outside the profile folders, such as logs
+  and maps. It skips the main checkout while cargo builds there or an
+  end-to-end run holds `target\e2e-run.lock`. Until the main checkout builds
+  again, a new worktree gets no third-party builds copied from it.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.
 - On a 16 GB machine, build with `-j 4`, and never build while end-to-end

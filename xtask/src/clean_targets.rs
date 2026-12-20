@@ -1,16 +1,20 @@
 //! `cargo xtask clean-targets [--dry-run]`: deletes the build folder,
-//! `target`, of every git worktree whose work is on main, and says how much
-//! space each freed.
+//! `target`, of every git worktree whose work is on main, clears the main
+//! checkout's stale build output ([`main_tree`]), and says how much space
+//! each freed.
 //!
 //! A worktree's work is on main when its branch's tip, or its HEAD when
 //! it has no branch, is an ancestor of `main` or of `origin/main`; a
 //! worktree whose branch no longer exists is cleaned too. Every other
-//! worktree is kept: the main one and the one this command runs from, also
+//! worktree's `target` is kept: the main one's, which [`main_tree`] clears
+//! instead, and the one this command runs from, also
 //! through a link to either's folder, a locked one (an agent's, or the build
 //! worktree's, whose warm `target` is kept), one whose folder is gone, and
 //! one with a commit on main from neither. Nothing outside a `target`
 //! folder is deleted, no worktree or branch is, and a `target` that is a
 //! link is left alone.
+
+mod main_tree;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -235,15 +239,14 @@ fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
         fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))
     };
     let here = canonical(root)?;
-    let main = canonical(
-        &worktrees
-            .first()
-            .ok_or("git listed no worktree, not even the main one")?
-            .path,
-    )?;
+    let main_path = &worktrees
+        .first()
+        .ok_or("git listed no worktree, not even the main one")?
+        .path;
+    let main = canonical(main_path)?;
     let mut freed = 0;
     let mut succeeded = true;
-    // The first is the main worktree, whose `target` is never deleted.
+    // The first is the main worktree, whose `target` is cleared below.
     for worktree in worktrees.iter().skip(1) {
         let shown = worktree.path.display();
         if let Some(reason) = shared_folder(&worktree.path, &main, &here) {
@@ -296,6 +299,9 @@ fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
         };
         println!("kept {shown}: {reason}");
     }
+    let (main_freed, main_succeeded) = main_tree::clean(main_path, dry_run)?;
+    freed += main_freed;
+    succeeded &= main_succeeded;
     let verb = if dry_run { "would free" } else { "freed" };
     println!("xtask clean-targets: {verb} {}", gigabytes(freed));
     Ok(succeeded)
@@ -376,7 +382,8 @@ prunable gitdir file points to non-existent location
     /// In a real repository: a merged branch's worktree and a deleted
     /// branch's are cleaned; a branch ahead of main, a detached HEAD ahead
     /// of it and a locked worktree are kept, and a `target` that is a
-    /// junction is left with what it points at.
+    /// junction is left with what it points at; the main checkout's stale
+    /// build output is cleared.
     #[test]
     fn only_work_on_main_unlocked_and_elsewhere_is_cleaned() {
         let temp = verbatim_test_temp::TempFolder::new("xtask-clean-targets");
@@ -471,6 +478,12 @@ prunable gitdir file points to non-existent location
             fs::create_dir_all(&target).expect("make a target folder");
             fs::write(target.join("built"), "1234").expect("write a build");
         }
+        // The main checkout's profile, which is cleared but for its lock.
+        let main_lock = tree("main")
+            .join("target")
+            .join("debug")
+            .join(".cargo-lock");
+        fs::write(&main_lock, "").expect("write cargo's lock");
         // A worktree on main whose `target` is a junction to a folder
         // elsewhere: the junction is kept, and so is what it points at.
         let linked = tree("linked").to_string_lossy().into_owned();
@@ -486,7 +499,13 @@ prunable gitdir file points to non-existent location
         for name in names {
             assert!(tree(name).join("target").exists(), "{name}");
         }
+        assert!(
+            tree("main").join("target/debug/built").exists(),
+            "a dry run keeps the main checkout's build"
+        );
         assert!(clean(&root, false).expect("the cleaning runs"));
+        assert!(!tree("main").join("target/debug/built").exists());
+        assert!(main_lock.exists());
         for name in names {
             let cleaned = name == "merged" || name == "deleted";
             assert_eq!(!tree(name).join("target").exists(), cleaned, "{name}");
