@@ -66,7 +66,8 @@ pub use toggle::ToggleKey;
 
 /// One raw key transition as seen by the low-level hook, before any
 /// interpretation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KeyEvent {
     /// Virtual-key code.
     pub vk: u16,

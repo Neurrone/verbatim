@@ -203,6 +203,15 @@ impl<W: Settles, C, X> Table<W, C, X> {
             .collect()
     }
 
+    /// Each held child's writer, in the order of their generations, with
+    /// whether its pipe was closed.
+    pub fn writers(&self) -> impl Iterator<Item = (PeerGeneration, &W, bool)> {
+        self.entries.iter().map(|(generation, entry)| match entry {
+            Entry::Launched { writer, .. } => (*generation, writer, false),
+            Entry::Closing { writer, .. } => (*generation, writer, true),
+        })
+    }
+
     /// Whether the generation is held.
     #[must_use]
     pub fn holds(&self, generation: PeerGeneration) -> bool {

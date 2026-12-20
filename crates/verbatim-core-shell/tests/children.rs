@@ -220,6 +220,12 @@ impl verbatim_core_shell::Steps for NoKeys {
     fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
         panic!("these tests forward no request")
     }
+
+    fn saved(
+        &self,
+    ) -> Option<Result<verbatim_core_rewrite::Saved, verbatim_core_rewrite::Unsaved>> {
+        None
+    }
 }
 
 /// Takes what the shell's waits bring until an input `wanted` picks, each

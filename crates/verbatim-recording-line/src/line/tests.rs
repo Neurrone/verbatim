@@ -216,6 +216,17 @@ fn every_kind_reads_back_as_written() {
             created: Got::Read(5),
             code: Got::Failed { os_error: Some(6) },
         }),
+        Kind::Checkpoint(Checkpoint {
+            minted: 41,
+            part: Part::Root {
+                threads: vec![ThreadStart {
+                    name: Some("core".to_owned()),
+                    role: ThreadRole::Named("reducer".to_owned()),
+                    apartment: Apartment::Sta,
+                }],
+                state: json(&serde_json::json!({"core": [1, 2], "shell": {}})),
+            },
+        }),
     ];
     for kind in kinds {
         assert_eq!(key_of(kind.name()), Some(kind.key()), "{kind:?}");

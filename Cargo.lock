@@ -2190,6 +2190,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
+ "verbatim-recording-line",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2331,6 +2332,7 @@ name = "verbatim-input"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "verbatim-input",
  "verbatim-model",
  "workspace-hack",

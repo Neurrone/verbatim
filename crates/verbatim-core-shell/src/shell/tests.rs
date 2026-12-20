@@ -54,7 +54,7 @@ fn a_broken_pipe_takes_later_writes_with_no_defect() {
     assert!(writer.settled(), "a failed writer holds no write");
 }
 
-struct NoWindows;
+pub(super) struct NoWindows;
 
 impl Windows for NoWindows {
     type Miss = std::convert::Infallible;
@@ -106,6 +106,14 @@ impl Windows for NoWindows {
 /// A detached shell on a pipe of the test's own, which sets `ready` at
 /// readiness.
 fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached> {
+    detached_into(ready, verbatim_recording::recorder::unrecorded())
+}
+
+/// A detached shell whose lines are written through `recorder`.
+pub(super) fn detached_into(
+    ready: crate::harness::ReadyEvent,
+    recorder: &'static verbatim_recording::recorder::Recorder,
+) -> CoreShell<NoWindows, Detached> {
     let launcher = Launcher::beside(
         &std::env::temp_dir(),
         OutpostOptions::default(),
@@ -124,7 +132,7 @@ fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached>
             crate::harness::Fault::None,
             super::Dumps::untraced(),
         ),
-        verbatim_recording::recorder::unrecorded(),
+        recorder,
         Detached::attach,
     )
     .expect("the shell starts")
@@ -295,6 +303,12 @@ impl crate::Steps for NoSteps {
 
     fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
         panic!("this test forwards no request")
+    }
+
+    fn saved(
+        &self,
+    ) -> Option<Result<verbatim_core_rewrite::Saved, verbatim_core_rewrite::Unsaved>> {
+        None
     }
 }
 

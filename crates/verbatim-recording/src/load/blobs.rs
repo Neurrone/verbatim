@@ -126,7 +126,8 @@ impl Blobs<'_> {
             | Kind::Exit(_)
             | Kind::Typed(_)
             | Kind::Copy(_)
-            | Kind::Delivered(_) => return Ok(None),
+            | Kind::Delivered(_)
+            | Kind::Checkpoint(_) => return Ok(None),
         };
         for hash in named {
             if self.good.contains_key(&hash) {

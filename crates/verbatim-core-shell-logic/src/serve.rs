@@ -9,7 +9,9 @@ use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 
 use verbatim_core_rewrite::commands;
-use verbatim_core_rewrite::{Committed, Effect, Input, QueueReport, Reducer, Status, Wake};
+use verbatim_core_rewrite::{
+    Committed, Effect, Input, QueueReport, Reducer, Saved, Status, Unsaved, Wake,
+};
 use verbatim_input::HookedKey;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
@@ -43,6 +45,12 @@ pub trait Steps {
 
     /// Its queue, read the same way, for the control plane.
     fn queue_report(&self) -> QueueReport;
+
+    /// Its saved form, given only at a quiet turn ([`Reducer::quiet`]):
+    /// none while a job or a request a closure awaits is under way. Only
+    /// the live shell asks, between turns ([`Waits::between`]), so the
+    /// replay decides no checkpoint.
+    fn saved(&self) -> Option<Result<Saved, Unsaved>>;
 }
 
 impl Steps for Reducer {
@@ -72,6 +80,11 @@ impl Steps for Reducer {
 
     fn queue_report(&self) -> QueueReport {
         Self::queue_report(self)
+    }
+
+    fn saved(&self) -> Option<Result<Saved, Unsaved>> {
+        let quiet = self.quiet().ok()?;
+        Some(self.core().save(quiet))
     }
 }
 
@@ -117,6 +130,11 @@ pub trait Shell {
 /// A shell that waits for its wakes itself: the live shell. The replay is
 /// woken by its recording, a [`turn`] at a time, and has no wait.
 pub trait Waits: Shell {
+    /// Between two turns, before the wait, with the reducer quiet if any
+    /// step left it so: the live shell writes Core's root part there when
+    /// one is due (`docs/design/trace.md`, "3. Checkpoints").
+    fn between<D: Steps>(&mut self, reducer: &D);
+
     /// Waits until something comes, or `due`, the reducer's next wake, has
     /// come: a sleep's on a high-resolution timer.
     ///
@@ -220,6 +238,7 @@ pub fn serve<D: Steps, S: Waits>(reducer: &mut D, shell: &mut S) -> Ended<S::Exi
         return Ended::Exited(exited);
     }
     loop {
+        shell.between(reducer);
         let woken = match shell.wait(reducer.next_due()) {
             Ok(woken) => woken,
             Err(error) => return Ended::WaitFailed(error),

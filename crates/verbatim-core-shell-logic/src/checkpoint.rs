@@ -1,0 +1,100 @@
+//! Core's root part, the state its `checkpoint` line holds
+//! (`docs/design/trace.md`, "3. Checkpoints"): Core's saved form and the
+//! shell's facts the replay's Core otherwise rebuilds only from the calls
+//! and items before the checkpoint, each by recording id. The live shell
+//! writes it at a quiet turn; the replay reads it back.
+//!
+//! What the shell does not hold here, since another record owns it:
+//!
+//! - the launches pending, which are Core's own records (a child
+//!   `Starting` with its launch `Pending`), each with its ticket out until
+//!   its `Launched` or `LaunchFailed` is stepped;
+//! - each child's log id, which its pipe's places hold;
+//! - the count of the steps of Core's own timer, which the replay compares
+//!   only before and after one turn.
+
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use verbatim_core_rewrite::Saved;
+use verbatim_protocol::peer::PeerGeneration;
+use verbatim_recording_line::ids::Places;
+
+use crate::start::Ignored;
+
+/// Core's root part's state, as its line holds it: `P` is a held process,
+/// written as its recording id.
+#[derive(Debug, Serialize)]
+pub struct RootState<'a, P> {
+    /// Core's saved form.
+    pub core: &'a RawValue,
+    /// The shell's facts.
+    pub shell: ShellFacts<'a, P>,
+}
+
+/// The facts of Core's shell a root part holds.
+#[derive(Debug, Serialize)]
+pub struct ShellFacts<'a, P> {
+    /// Each launched child the shell holds the resources of, by generation.
+    pub children: Vec<ChildFacts<&'a Places>>,
+    /// The processes Core ignores, held from Core's start.
+    pub ignored: &'a Ignored<P>,
+}
+
+/// A launched child as the shell holds it, its pipe's places as `L`.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChildFacts<L = Places> {
+    /// Its generation.
+    pub generation: PeerGeneration,
+    /// Its pipe's writing end.
+    pub pipe: Pipe<L>,
+    /// Whether Core closed its pipe, after which Core reads none of its
+    /// messages.
+    pub closed: bool,
+}
+
+/// A child's pipe's writing end, as the shell holds it, its places as `L`.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pipe<L = Places> {
+    /// Written at these places: the next message's, on the pipe named by
+    /// the child's log.
+    Writing(L),
+    /// No pipe to write: its end could not join Core's port, or a write to
+    /// it failed.
+    Broken,
+}
+
+/// Why a root part's state was not written.
+#[derive(Debug)]
+pub enum Unwritten {
+    /// Core's saved form is not JSON, a defect of its save.
+    NotJson(serde_json::Error),
+    /// The state could not be written, a defect of a fact's `Serialize`.
+    Unwritable(serde_json::Error),
+}
+
+impl std::fmt::Display for Unwritten {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotJson(error) => write!(formatter, "Core's saved form is not JSON: {error}"),
+            Self::Unwritable(error) => {
+                write!(formatter, "Core's root part could not be written: {error}")
+            }
+        }
+    }
+}
+
+/// The JSON text of Core's root part: `saved` and the shell's facts.
+///
+/// # Errors
+///
+/// [`Unwritten`], a defect.
+pub fn root_state<P: Serialize>(
+    saved: &Saved,
+    shell: ShellFacts<'_, P>,
+) -> Result<verbatim_windows_calls::json::Json, Unwritten> {
+    let core: &RawValue = serde_json::from_str(saved.as_str()).map_err(Unwritten::NotJson)?;
+    verbatim_windows_calls::json::Json::of(&RootState { core, shell })
+        .map_err(Unwritten::Unwritable)
+}

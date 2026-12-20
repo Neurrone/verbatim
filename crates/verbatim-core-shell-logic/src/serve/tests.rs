@@ -109,6 +109,8 @@ impl Shell for Recording {
 }
 
 impl Waits for Recording {
+    fn between<D: Steps>(&mut self, _: &D) {}
+
     fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
         self.seen.push(Seen::Waited);
         self.wakes
@@ -164,6 +166,12 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
 
     fn queue_report(&self) -> QueueReport {
         panic!("a scripted reducer is asked no queue")
+    }
+
+    fn saved(
+        &self,
+    ) -> Option<Result<verbatim_core_rewrite::Saved, verbatim_core_rewrite::Unsaved>> {
+        None
     }
 }
 
@@ -354,6 +362,8 @@ impl Shell for Launching {
 }
 
 impl Waits for Launching {
+    fn between<D: Steps>(&mut self, _: &D) {}
+
     fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
         Err(std::io::Error::other("Core's wait failed"))
     }
@@ -418,6 +428,8 @@ impl Shell for Releasing {
 }
 
 impl Waits for Releasing {
+    fn between<D: Steps>(&mut self, _: &D) {}
+
     fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
         Ok(vec![Input::Hooked])
     }
@@ -514,6 +526,8 @@ impl Shell for PanicsAtTheErrorSound {
 }
 
 impl Waits for PanicsAtTheErrorSound {
+    fn between<D: Steps>(&mut self, _: &D) {}
+
     fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
         let woken = self.wakes.pop_front();
         woken

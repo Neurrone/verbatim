@@ -29,6 +29,13 @@
 //! its `thread` line. A line written by a thread whose thread-local values
 //! are being destroyed, which has no number to write it under, is counted
 //! lost.
+//!
+//! The log keeps each numbered thread's `thread` line and counts the bytes
+//! its sink took since the last root part, which a shell loads with no
+//! lock to decide a checkpoint ([`Recorder::checkpoint_due`]) against its
+//! sink's [`Window`]; the root part's line ([`Recorder::root_part`]) holds
+//! that thread table and the writing thread's minted ids, and starts the
+//! count again (`docs/design/trace.md`, "3. Checkpoints").
 
 mod log;
 mod sink;
@@ -51,7 +58,7 @@ use verbatim_windows_calls::blob::{BlobRef, Hash};
 
 pub use log::Log;
 use log::{Minted, Naming, Own, SERIALS, State, Writing, unwritable};
-pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store};
+pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -313,7 +320,7 @@ impl Recorder {
             })
             .content()
             .map_err(|error| error.to_string())?;
-            let thread = Kind::Thread(starting)
+            let thread = Kind::Thread(starting.clone())
                 .content()
                 .map_err(|error| error.to_string())?;
             Ok((header, process, thread))
@@ -344,11 +351,12 @@ impl Recorder {
                 sink,
                 next: NonZeroU64::MIN,
                 lost: 0,
-                threads: 0,
+                threads: Vec::new(),
                 stores: 1,
+                checkpoints: None,
             }),
         );
-        match log.first_lines(&process, &thread) {
+        match log.first_lines(&process, (&thread, starting)) {
             Ok(()) => Ok(Self::On(Arc::new(log))),
             Err(why) => {
                 if let State::Recording(mut writing) = log.into_state() {
@@ -674,6 +682,33 @@ impl Recorder {
         });
         if let Err(why) = outcome {
             log.halt(&mut state, why);
+        }
+    }
+
+    /// Whether a checkpoint is due: the sink took half its window or more
+    /// since the last root part (`docs/design/trace.md`, "3. Checkpoints").
+    /// A load of one count, with no lock; never while the process does not
+    /// record, or for a sink that keeps every line.
+    #[must_use]
+    pub fn checkpoint_due(&self) -> bool {
+        match self {
+            Self::Off => false,
+            Self::On(log) => log.checkpoint_due(),
+        }
+    }
+
+    /// Writes the process's root part, a `checkpoint` line holding `state`
+    /// with the calling thread's minted ids and every numbered thread's
+    /// `thread` line, and counts the sink's bytes from it. Its number;
+    /// none when the process does not record, its recording stopped or the
+    /// line was lost, when the count stays and the next quiet turn writes
+    /// one again. Only a process's reducer thread calls it, at a quiet
+    /// turn, with the state its reducer's quiet token alone saves.
+    #[must_use]
+    pub fn root_part(&self, state: Json) -> Option<NonZeroU64> {
+        match self {
+            Self::Off => None,
+            Self::On(log) => log.root_part(state),
         }
     }
 

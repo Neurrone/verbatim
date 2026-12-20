@@ -8,7 +8,16 @@ use crate::KeyEvent;
 use crate::state::{Act, Decision, KeySource, Verdict};
 
 /// What the hook tells Core, in the order it decided keys.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Core's `take` line writes it whole, a key with its event and its whole
+/// decision, which Core's thread holds, so that a replay from a checkpoint
+/// gives Core each key from its `take` with no hook state
+/// (`docs/design/trace.md`, "The hook has no part"). The key's own `key`
+/// line comes first: the hook pushes a key's record before it posts
+/// anything of the key, and Core's shell writes the records it finds after
+/// taking the hook's ring and before writing the ring's `take` lines.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FromHook {
     /// A key transition Core takes something from.
     Key(HookedKey),
@@ -24,34 +33,10 @@ pub enum FromHook {
     },
 }
 
-/// What the hook told Core, as Core's `take` line writes it: a key by its
-/// number alone, since the key's own `key` line holds its event and
-/// decision. That line comes first: the hook pushes a key's record before
-/// it posts anything of the key, and Core's shell writes the records it
-/// finds after taking the hook's ring and before writing the ring's
-/// `take` lines.
-impl serde::Serialize for FromHook {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(serde::Serialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Told {
-            Key(u64),
-            Handled(u64),
-            WakeRefused { os_error: Option<i32> },
-        }
-        match self {
-            Self::Key(hooked) => Told::Key(hooked.key.get()),
-            Self::Handled(number) => Told::Handled(*number),
-            Self::WakeRefused { os_error } => Told::WakeRefused {
-                os_error: *os_error,
-            },
-        }
-        .serialize(serializer)
-    }
-}
-
-/// A key transition the hook decided, with its number and its time.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A key transition the hook decided, with its number and its time,
+/// written whole in Core's `take` of it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HookedKey {
     key: KeySeq,
     at_us: u64,
@@ -158,6 +143,76 @@ mod tests {
                 HookedKey::for_core(KeySeq::new(1), 1_000, event, source, decision)
             })
             .collect()
+    }
+
+    /// Every report reads back from Core's `take` line as it was told, a
+    /// key whole: its event and its whole decision, a gesture with its
+    /// mask's places and a key held with its caret key among them, so a
+    /// replay from a checkpoint gives Core the key the hook gave.
+    #[test]
+    fn every_report_reads_back_whole() {
+        use verbatim_model::{CaretKey, CaretMotion};
+
+        use crate::{PressReport, RaisedGesture, ToggleKey};
+
+        let gesture = RaisedGesture {
+            gesture: GestureId::parse("kb:verbatim+t").expect("a gesture"),
+            repeat: 1,
+        };
+        let decided = |act: Act, speech: Option<KeySpeechEffect>| HookedKey {
+            key: KeySeq::new(7),
+            at_us: 1_234,
+            event: KeyEvent::new(0x54, false, true).scanned(0x14),
+            decision: Decision {
+                speech,
+                act,
+                modifier: false,
+            },
+        };
+        let tapped: [Option<HookedKey>; 2] = control_tap(KeySource::User).try_into().expect("two");
+        let [Some(press), None] = tapped else {
+            panic!("the user's press alone reaches Core");
+        };
+        let told = [
+            FromHook::Key(press),
+            FromHook::Key(decided(
+                Act::Gesture {
+                    gesture: gesture.clone(),
+                    mask: Some((2, 3)),
+                },
+                Some(KeySpeechEffect::Cancel),
+            )),
+            FromHook::Key(decided(
+                Act::Held {
+                    gesture,
+                    key: CaretKey {
+                        motion: CaretMotion::PreviousCharacter,
+                        select: true,
+                    },
+                    place: 4,
+                },
+                Some(KeySpeechEffect::TogglePause),
+            )),
+            FromHook::Key(decided(
+                Act::Reaches {
+                    place: Some(5),
+                    observed: None,
+                    typing: PressReport::TranslatedOrPassed,
+                    toggle: Some(ToggleKey::CapsLock),
+                },
+                None,
+            )),
+            FromHook::Key(decided(Act::Shared { place: None }, None)),
+            FromHook::Key(decided(Act::Swallowed, None)),
+            FromHook::Handled(3),
+            FromHook::WakeRefused { os_error: Some(8) },
+            FromHook::WakeRefused { os_error: None },
+        ];
+        for report in told {
+            let line = serde_json::to_string(&report).expect("a report serializes");
+            let read: FromHook = serde_json::from_str(&line).expect("a report reads back");
+            assert_eq!(read, report, "{line}");
+        }
     }
 
     /// A Control tap Verbatim sends itself tells Core nothing, as NVDA

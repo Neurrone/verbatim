@@ -13,6 +13,7 @@
 //!
 //! Tier: logic: it depends on no Windows crate, so the replay (`verbatim-scenario-replay`) runs the same rules over a recording's answers that Core's shell runs over Windows'. It runs on Core's thread. Start reading at `serve`.
 //!
+//! - `checkpoint` is Core's root part's state, Core's saved form and the shell's facts, which the live shell writes at a quiet turn and the replay reads back; `serve` asks the reducer for its saved form only through the live shell's `Waits::between`, so the replay decides no checkpoint.
 //! - `inbox` items are one type for the form Core writes and the form the replay reads, generic over `Parts`: the shell fills them with live parts, the replay with what a line holds of them.
 //! - `serve` steps `Input::Time` at the start and, for each wait, when the reducer's due has passed; after each step it hands the reducer's view for the keyboard hook to the shell, then applies the step's effects in order, so a key sent or released by an effect is decided by the view of the step that made it. An effect's inline result is stepped after the whole list.
 //! - `Windows` is the reads Core's thread makes of windows inline, at the moment the reducer asks; each is a local call that sends no application a message. Its `Miss` is `Infallible` for the live shell and the replay's `Missed`, which stops the replayed Core there, never a default that looks valid.
@@ -31,6 +32,7 @@
     )
 )]
 
+pub mod checkpoint;
 pub mod inbox;
 pub mod serve;
 pub mod start;

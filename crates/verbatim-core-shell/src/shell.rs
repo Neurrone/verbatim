@@ -19,8 +19,10 @@
 //! ([`crate::control`]); Core's thread answers through each request's
 //! token, which posts to the plane, and posts it the frames it broadcasts.
 //!
-//! Its dumps ([`dumping`]) are written on short-lived threads of their own.
+//! Its dumps ([`dumping`]) are written on short-lived threads of their own;
+//! its checkpoints ([`checkpoint`]) on Core's thread, between two turns.
 
+mod checkpoint;
 mod children;
 mod devices;
 mod dumping;
@@ -482,6 +484,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
 }
 
 impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D> {
+    fn between<S: crate::Steps>(&mut self, reducer: &S) {
+        self.checkpoint(reducer);
+    }
+
     fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
         let left = |at: Time| {
             let now = verbatim_live::core_shell::door::run::now_us();

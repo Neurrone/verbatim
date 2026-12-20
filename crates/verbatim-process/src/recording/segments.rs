@@ -13,7 +13,9 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 
 use verbatim_log::{self as log, Category};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::recorder::{Appended, NumberedLine, Offered, Placed, STOPPED_ROOM, Sink};
+use verbatim_recording::recorder::{
+    Appended, NumberedLine, Offered, Placed, STOPPED_ROOM, Sink, Window,
+};
 use verbatim_win32::segment::{self, Mapped, NewSegment, SEGMENT_BYTES};
 
 /// The longest line a segment can take: its size less the room kept for
@@ -269,6 +271,17 @@ impl Sink for Segments {
 
     fn abandon(&mut self) {
         self.ending = Ending::Delete;
+    }
+
+    /// A segment's bytes: a recording keeps every segment, so its window
+    /// is the whole run, and a checkpoint every half segment keeps a
+    /// recording's checkpoints as far apart as a trace's, whose ring is a
+    /// segment's size (Claude, 2026-12-21).
+    fn window(&self) -> Window {
+        u64::try_from(SEGMENT_BYTES)
+            .ok()
+            .and_then(std::num::NonZeroU64::new)
+            .map_or(Window::Whole, Window::Bytes)
     }
 }
 

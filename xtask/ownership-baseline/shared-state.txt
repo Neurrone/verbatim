@@ -119,7 +119,11 @@ crates/verbatim-recording/src/recorder.rs 1
 # thread's mark that it holds the recorder's lock, set and cleared by the
 # guard of that lock alone, is how the hook knows not to wait for a lock its
 # own thread holds, which would never end.
-crates/verbatim-recording/src/recorder/log.rs 4
+# reason: the bytes a log's sink may take before a checkpoint is due, one
+# count owned by the log, taken from under its lock and loaded with no lock
+# by Core's thread between turns, so that a turn with no checkpoint due
+# waits on no recorder's lock (docs/design/trace.md, "3. Checkpoints").
+crates/verbatim-recording/src/recorder/log.rs 5
 # A ring's one lock, shared by its sink and its store, since a blob is
 # stored outside the recorder's lock (docs/design/trace.md, "1. Rings"):
 # the lock is the hand-off between the two, and the frames it orders are

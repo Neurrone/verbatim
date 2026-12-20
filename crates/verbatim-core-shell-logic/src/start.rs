@@ -77,7 +77,9 @@ impl KeysStart {
 /// and the replay both hold them through Core's recorded process calls, so
 /// the replay holds exactly the processes live held, and the set decides
 /// the reducer's input for a program's opening alike.
-#[derive(Debug)]
+/// A root part writes it with each process by its recording id.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Ignored<P> {
     held: Vec<(Pid, P)>,
 }

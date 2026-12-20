@@ -74,6 +74,10 @@ impl Sink for Buffer {
     fn abandon(&mut self) {
         self.abandoned.store(true, Ordering::Relaxed);
     }
+
+    fn window(&self) -> crate::recorder::Window {
+        crate::recorder::Window::Whole
+    }
 }
 
 fn header() -> Header {

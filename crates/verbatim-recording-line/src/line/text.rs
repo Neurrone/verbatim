@@ -43,6 +43,7 @@ impl Kind {
             Self::Delivered(_) => "delivered",
             Self::Refused(_) => "refused",
             Self::Unwritten(_) => "unwritten",
+            Self::Checkpoint(_) => "checkpoint",
         }
     }
 
@@ -80,6 +81,7 @@ impl Kind {
             Self::Delivered(_) => "cb",
             Self::Refused(_) => "rf",
             Self::Unwritten(_) => "uw",
+            Self::Checkpoint(_) => "kp",
         }
     }
 
@@ -120,6 +122,7 @@ impl Kind {
             Self::Delivered(content) => serde_json::to_string(content),
             Self::Refused(content) => serde_json::to_string(content),
             Self::Unwritten(content) => serde_json::to_string(content),
+            Self::Checkpoint(content) => serde_json::to_string(content),
         }
     }
 }
@@ -186,6 +189,7 @@ pub fn key_of(name: &str) -> Option<&'static str> {
         "delivered" => "cb",
         "refused" => "rf",
         "unwritten" => "uw",
+        "checkpoint" => "kp",
         _ => return None,
     })
 }
@@ -304,6 +308,7 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "cb" => Kind::Delivered(map.next_value()?),
         "rf" => Kind::Refused(map.next_value()?),
         "uw" => Kind::Unwritten(map.next_value()?),
+        "kp" => Kind::Checkpoint(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"

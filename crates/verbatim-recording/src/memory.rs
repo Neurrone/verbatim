@@ -15,7 +15,7 @@ use crate::line::{
     Windows,
 };
 use crate::load::{LoadError, Log, load_log};
-use crate::recorder::{Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store};
+use crate::recorder::{Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store, Window};
 use crate::utf16::Utf16;
 
 /// A recorder whose log is kept in memory, its clock counting one
@@ -74,8 +74,9 @@ impl Store for MemoryStore {
 /// The buffer a memory recorder appends to.
 type Bytes = Arc<Mutex<Vec<u8>>>;
 
-/// The sink: every line appended to one buffer.
-struct Buffer(Arc<Mutex<Vec<u8>>>);
+/// The sink: every line appended to one buffer, which keeps them all, and
+/// the window it gives its recorder.
+struct Buffer(Arc<Mutex<Vec<u8>>>, Window);
 
 impl Sink for Buffer {
     fn append(&mut self, line: Offered<'_>) -> Appended {
@@ -95,6 +96,10 @@ impl Sink for Buffer {
     }
 
     fn abandon(&mut self) {}
+
+    fn window(&self) -> Window {
+        self.1
+    }
 }
 
 /// A ring's sink with a buffer beside it, which takes each line the ring
@@ -130,6 +135,10 @@ impl Sink for Tee {
     fn abandon(&mut self) {
         self.ring.abandon();
     }
+
+    fn window(&self) -> Window {
+        self.ring.window()
+    }
 }
 
 /// A ring's store with a memory store beside it.
@@ -164,7 +173,23 @@ impl Memory {
     ///
     /// The recorder could not start ([`Recorder::start`]).
     pub fn start_storing_into(id: LogId, store: MemoryStore) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(id, store)?;
+        Self::start_with(id, store, Window::Whole)
+    }
+
+    /// A recorder of `id`'s log, started on the calling thread, whose sink
+    /// gives `window`, so that a test sees checkpoints come due.
+    ///
+    /// # Errors
+    ///
+    /// The recorder could not start ([`Recorder::start`]).
+    pub fn windowed(id: LogId, window: Window) -> Result<Self, String> {
+        Self::start_with(id, MemoryStore::default(), window)
+    }
+
+    /// A recorder of `id`'s log storing into `store` through a sink of
+    /// `window`.
+    fn start_with(id: LogId, store: MemoryStore, window: Window) -> Result<Self, String> {
+        let (recorder, bytes, store) = Self::recorder(id, store, window)?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
             id,
@@ -182,7 +207,7 @@ impl Memory {
     ///
     /// The recorder could not start, or the process has one installed.
     pub fn install(id: LogId) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(id, MemoryStore::default())?;
+        let (recorder, bytes, store) = Self::recorder(id, MemoryStore::default(), Window::Whole)?;
         let recorder = crate::recorder::install(recorder).map_err(|(_, refused)| {
             drop(refused);
             "the process has a recorder installed".to_owned()
@@ -196,11 +221,15 @@ impl Memory {
     }
 
     /// The recorder, the buffer it appends to and its blob store.
-    fn recorder(id: LogId, store: MemoryStore) -> Result<(Recorder, Bytes, MemoryStore), String> {
+    fn recorder(
+        id: LogId,
+        store: MemoryStore,
+        window: Window,
+    ) -> Result<(Recorder, Bytes, MemoryStore), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let recorder = Self::started(
             id,
-            Box::new(Buffer(Arc::clone(&bytes))),
+            Box::new(Buffer(Arc::clone(&bytes), window)),
             Box::new(store.clone()),
         )?;
         Ok((recorder, bytes, store))
@@ -222,7 +251,7 @@ impl Memory {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let store = MemoryStore::default();
         let sink = Tee {
-            buffer: Buffer(Arc::clone(&bytes)),
+            buffer: Buffer(Arc::clone(&bytes), Window::Whole),
             ring,
         };
         let tee_store = TeeStore {

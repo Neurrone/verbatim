@@ -81,29 +81,3 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
     assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
-
-/// Every report the hook tells Core but a key's reads back as the replay's
-/// `Told`, as Core's `take` line writes it, so a new kind of report cannot
-/// leave the replay unable to read a recording: the match names each
-/// kind, and a kind added to `FromHook` fails to compile here until its
-/// report is listed.
-#[test]
-fn every_hook_report_reads_back() {
-    use verbatim_input::FromHook;
-
-    let told = [
-        FromHook::Handled(3),
-        FromHook::WakeRefused { os_error: Some(8) },
-        FromHook::WakeRefused { os_error: None },
-    ];
-    for report in &told {
-        let line = serde_json::to_string(report).expect("a report serializes");
-        let read = serde_json::from_str::<super::Told>(&line);
-        let matches = match (report, &read) {
-            (FromHook::Handled(number), Ok(super::Told::Handled(read))) => number == read,
-            (FromHook::WakeRefused { .. }, Ok(super::Told::WakeRefused(_))) => true,
-            (FromHook::Key(_) | FromHook::Handled(_) | FromHook::WakeRefused { .. }, _) => false,
-        };
-        assert!(matches, "{line} reads back as {read:?}");
-    }
-}

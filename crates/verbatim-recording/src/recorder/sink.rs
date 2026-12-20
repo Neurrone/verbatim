@@ -29,6 +29,23 @@ pub trait Sink: Send {
     /// not start: its drop deletes it, so that no log is left without its
     /// first lines.
     fn abandon(&mut self);
+
+    /// The window it holds, read once its start is in ([`Sink::begun`]):
+    /// a checkpoint is due once the sink took half of it since the last,
+    /// so that a window always holds its newest checkpoint.
+    fn window(&self) -> Window;
+}
+
+/// The bytes of a log a sink keeps, by which its checkpoints are timed
+/// (`docs/design/trace.md`, "3. Checkpoints").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Window {
+    /// The newest this many bytes: a ring's own bytes, or a recorded run's
+    /// segment, which keeps a recording's checkpoints as far apart as a
+    /// trace's.
+    Bytes(NonZeroU64),
+    /// Every line, with no checkpoint written: a test's buffer.
+    Whole,
 }
 
 /// Where a log's blobs go: the recording's `blobs` folder, a process's
@@ -40,6 +57,11 @@ pub trait Store: Send + Sync {
     /// so that the name `hash` appears only over whole bytes. A ring
     /// writes the bytes again each time, after the call whose answer
     /// names them, so that a window holding that call holds them too.
+    ///
+    /// No store keeps a set of the hashes it wrote, so none forgets one at
+    /// a checkpoint: a ring writes each blob again at each store, and a
+    /// recording's `blobs` folder keeps every blob of the run, so every
+    /// blob named after a checkpoint is held wherever the loader starts.
     ///
     /// # Errors
     ///

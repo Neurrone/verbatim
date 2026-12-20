@@ -39,7 +39,9 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::blob::Hash;
-use crate::recorder::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store};
+use crate::recorder::{
+    Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
+};
 
 pub(crate) use image::{Frame, FrameKind, parse};
 pub use image::{Held, Input, Slot, Slots, parse_slots};
@@ -336,6 +338,19 @@ impl<W: AsRef<[AtomicU64]> + Send> Sink for RingSink<W> {
         let mut writer = self.writer();
         writer.phase = Phase::Abandoned;
         writer.words.publish_start(layout::ABANDONED);
+    }
+
+    /// The ring's own bytes, once begun; before, or abandoned, none: no
+    /// checkpoint is due.
+    fn window(&self) -> Window {
+        let writer = self.writer();
+        let Phase::Begun(lapping) = &writer.phase else {
+            return Window::Whole;
+        };
+        let bytes = u64::try_from(lapping.layout.capacity)
+            .unwrap_or(u64::MAX)
+            .saturating_mul(8);
+        NonZeroU64::new(bytes).map_or(Window::Whole, Window::Bytes)
     }
 }
 

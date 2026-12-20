@@ -3,18 +3,19 @@
 
 use std::cell::{Cell, RefCell};
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread::AccessError;
 
 use verbatim_windows_calls::blob::BlobRef;
 
 use super::{
-    Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Store, WHY_LIMIT, put,
+    Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Store, WHY_LIMIT, Window, put,
 };
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{
-    Apartment, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, assemble,
+    Apartment, Checkpoint, Gap, Json, Kind, Origin, Part, StopWhy, Stopped, ThreadRole,
+    ThreadStart, assemble,
 };
 
 /// A recording process's log.
@@ -28,6 +29,12 @@ pub struct Log {
     pub(super) clock: ClockFn,
     /// Where its blobs go, outside the lock.
     pub(super) store: Box<dyn Store>,
+    /// The bytes its sink may take, lines and blobs, before a checkpoint is
+    /// due: half its window from its start and from each root part's line,
+    /// taken from under the lock as the sink takes them, and loaded without
+    /// the lock by the shell that decides a checkpoint; never 0 for a sink
+    /// that keeps every line, which takes nothing from it.
+    left: AtomicU64,
     /// The log's state, under its lock, private to this file so that only
     /// [`Held`] takes it and no thread holds it unmarked (Claude, 2026-12-20).
     state: Mutex<State>,
@@ -49,11 +56,16 @@ pub(super) struct Writing {
     pub(super) next: NonZeroU64,
     /// Lines lost since the last line written.
     pub(super) lost: u64,
-    /// Threads numbered.
-    pub(super) threads: u32,
+    /// Each numbered thread's `thread` line, the thread numbered `n` at
+    /// `n - 1`, which a root part holds.
+    pub(super) threads: Vec<ThreadStart>,
     /// The next store's number, which names its part file; the start's
     /// one blob, Core's settings, is stored as 0.
     pub(super) stores: u64,
+    /// The bytes between two checkpoints, half its sink's window, read
+    /// once its start is in; none for a sink that keeps every line, or
+    /// before.
+    pub(super) checkpoints: Option<u64>,
 }
 
 /// A thread's numbering for one log.
@@ -203,7 +215,8 @@ fn role_of(kind: &Kind) -> Role {
         | Kind::Returned(_)
         | Kind::Copy(_)
         | Kind::Refused(_)
-        | Kind::Unwritten(_) => Role::Other,
+        | Kind::Unwritten(_)
+        | Kind::Checkpoint(_) => Role::Other,
     }
 }
 
@@ -231,6 +244,7 @@ impl Log {
             id,
             clock,
             store,
+            left: AtomicU64::new(u64::MAX),
             state: Mutex::new(state),
         }
     }
@@ -245,12 +259,16 @@ impl Log {
     /// Writes the log's first lines, the `process` line and the starting
     /// thread's `thread` line, by the starting thread, the process's
     /// first.
-    pub(super) fn first_lines(&self, process: &str, thread: &str) -> Result<(), String> {
+    pub(super) fn first_lines(
+        &self,
+        process: &str,
+        (thread, starting): (&str, ThreadStart),
+    ) -> Result<(), String> {
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
             return Err("the log stopped before its first line".to_owned());
         };
-        let number = match self.register(writing) {
+        let number = match self.register(writing, starting) {
             Ok(Some(number)) => number,
             Ok(None) => return Err("the starting thread is ending".to_owned()),
             Err(why) => return Err(format!("{why:?}")),
@@ -263,7 +281,86 @@ impl Log {
             }
         }
         writing.sink.begun();
+        writing.checkpoints = match writing.sink.window() {
+            Window::Bytes(bytes) => Some(bytes.get() / 2),
+            Window::Whole => None,
+        };
+        self.restart_count(writing);
         Ok(())
+    }
+
+    /// Under the lock: half the sink's window left before a checkpoint is
+    /// due; the count stays where none comes.
+    fn restart_count(&self, writing: &Writing) {
+        if let Some(every) = writing.checkpoints {
+            self.left.store(every, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether its sink took half its window or more since the last root
+    /// part: never for a sink that keeps every line, or before its start
+    /// is in.
+    pub(super) fn checkpoint_due(&self) -> bool {
+        self.left.load(Ordering::Relaxed) == 0
+    }
+
+    /// Writes a root part holding `state`, with the calling thread's
+    /// minted ids and the thread table, and counts the sink's bytes from
+    /// it; its number, or none when the line was lost or recording
+    /// stopped, which a failure of the sink or of the line's encoding does
+    /// now.
+    pub(super) fn root_part(&self, state: Json) -> Option<NonZeroU64> {
+        let mut held = self.lock();
+        let State::Recording(writing) = &mut *held else {
+            return None;
+        };
+        let outcome = self.write_root(writing, state);
+        match outcome {
+            Ok(Given::Written(number, _)) => {
+                self.restart_count(writing);
+                Some(number)
+            }
+            Ok(Given::Lost(_)) => None,
+            Err(why) => {
+                self.halt(&mut held, why);
+                None
+            }
+        }
+    }
+
+    /// Under the lock: [`Self::root_part`]'s line, the thread numbered
+    /// first if it is new.
+    fn write_root(&self, writing: &mut Writing, state: Json) -> Result<Given, StopWhy> {
+        let number = match self.own() {
+            Own::Numbered(number) => number,
+            Own::New => match self.number_thread(writing, &Naming::Unnamed)? {
+                Some(number) => number,
+                None => return lose(writing).map(Given::Lost),
+            },
+            Own::Ending => return lose(writing).map(Given::Lost),
+        };
+        let kind = Kind::Checkpoint(Checkpoint {
+            minted: self.minted(),
+            part: Part::Root {
+                threads: writing.threads.clone(),
+                state,
+            },
+        });
+        let content = kind.content().map_err(unwritable)?;
+        self.put(writing, number, (kind.key(), Role::Other), &content)
+    }
+
+    /// The object ids the calling thread gave in this log.
+    fn minted(&self) -> u32 {
+        THREADS
+            .try_with(|threads| {
+                threads
+                    .borrow()
+                    .iter()
+                    .find(|entry| entry.serial == self.serial)
+                    .map_or(0, |entry| entry.objects)
+            })
+            .unwrap_or(0)
     }
 
     /// The log's state, a poisoned lock taken as it is, with the thread
@@ -350,11 +447,13 @@ impl Log {
     /// Under the lock: gives the calling thread the next number, with no
     /// line written; none when its thread-local values are being
     /// destroyed.
-    pub(super) fn register(&self, writing: &mut Writing) -> Result<Option<ThreadNo>, StopWhy> {
-        let n = NonZeroU32::MIN
-            .checked_add(writing.threads)
+    pub(super) fn register(
+        &self,
+        writing: &mut Writing,
+        start: ThreadStart,
+    ) -> Result<Option<ThreadNo>, StopWhy> {
+        let number = next_thread(writing.threads.len())
             .ok_or_else(|| StopWhy::Failed("the log numbered every thread it can".to_owned()))?;
-        let number = ThreadNo(n);
         let pushed = THREADS.try_with(|threads| {
             threads.borrow_mut().push(ThreadEntry {
                 serial: self.serial,
@@ -365,7 +464,7 @@ impl Log {
         });
         match pushed {
             Ok(()) => {
-                writing.threads = n.get();
+                writing.threads.push(start);
                 Ok(Some(number))
             }
             Err(AccessError { .. }) => Ok(None),
@@ -379,9 +478,6 @@ impl Log {
         writing: &mut Writing,
         naming: &Naming,
     ) -> Result<Option<ThreadNo>, StopWhy> {
-        let Some(number) = self.register(writing)? else {
-            return Ok(None);
-        };
         let start = match naming {
             Naming::Named(start) => start.clone(),
             Naming::Unnamed => ThreadStart {
@@ -390,7 +486,10 @@ impl Log {
                 apartment: Apartment::None,
             },
         };
-        let content = Kind::Thread(start).content().map_err(unwritable)?;
+        let content = Kind::Thread(start.clone()).content().map_err(unwritable)?;
+        let Some(number) = self.register(writing, start)? else {
+            return Ok(None);
+        };
         self.put(writing, number, ("th", Role::Other), &content)?;
         Ok(Some(number))
     }
@@ -484,13 +583,36 @@ impl Log {
             let gap = Kind::Gap(Gap { lost });
             let gap_content = gap.content().map_err(unwritable)?;
             let text = assemble(self.id, Origin::Thread(thread), t, gap.key(), &gap_content);
-            match give(writing, &text, Role::Other)? {
+            let given = give(writing, &text, Role::Other)?;
+            match self.counted(writing, given, &text) {
                 Given::Written(..) => writing.lost = 0,
                 Given::Lost(_) => return lose(writing).map(Given::Lost),
             }
         }
         let text = assemble(self.id, Origin::Thread(thread), t, name, content);
-        give(writing, &text, role)
+        let given = give(writing, &text, role)?;
+        Ok(self.counted(writing, given, &text))
+    }
+
+    /// Under the lock: counts `text`'s bytes as taken by the sink since the
+    /// last root part when `given` was written.
+    fn counted(&self, writing: &Writing, given: Given, text: &str) -> Given {
+        if let Given::Written(..) = given {
+            self.count(writing, text.len());
+        }
+        given
+    }
+
+    /// Under the lock: counts `bytes` as taken by the sink, where its
+    /// checkpoints are counted.
+    fn count(&self, writing: &Writing, bytes: usize) {
+        if writing.checkpoints.is_none() {
+            return;
+        }
+        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        let left = self.left.load(Ordering::Relaxed);
+        self.left
+            .store(left.saturating_sub(bytes), Ordering::Relaxed);
     }
 
     /// Stops recording for `why`, writing the `stopped` line. Stopped is
@@ -504,6 +626,7 @@ impl Log {
             State::Recording(writing) => {
                 let n = writing.stores;
                 writing.stores = n.saturating_add(1);
+                self.count(writing, bytes.len());
                 n
             }
             State::Stopped(_) => return BlobRef::Off,
@@ -536,7 +659,7 @@ impl Log {
         };
         let thread = match self.own() {
             Own::Numbered(number) => Some(number),
-            Own::New | Own::Ending => NonZeroU32::MIN.checked_add(writing.threads).map(ThreadNo),
+            Own::New | Own::Ending => next_thread(writing.threads.len()),
         };
         if let Some(thread) = thread {
             let t = (self.clock)();
@@ -573,6 +696,13 @@ impl Log {
         }
         *state = State::Stopped(why);
     }
+}
+
+/// The number of the thread numbered after `count` threads; none past the
+/// last.
+pub(super) fn next_thread(count: usize) -> Option<ThreadNo> {
+    let count = u32::try_from(count).ok()?;
+    NonZeroU32::MIN.checked_add(count).map(ThreadNo)
 }
 
 /// Under the lock: gives one numbered line in its `role` to the sink,

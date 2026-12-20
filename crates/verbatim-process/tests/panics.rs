@@ -255,6 +255,10 @@ impl Sink for Stderr {
     }
 
     fn abandon(&mut self) {}
+
+    fn window(&self) -> verbatim_recording::recorder::Window {
+        verbatim_recording::recorder::Window::Whole
+    }
 }
 
 /// A store that keeps nothing: the test writes no blob.

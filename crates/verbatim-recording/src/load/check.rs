@@ -243,7 +243,8 @@ pub(super) fn check(
             | Kind::Speech(_)
             | Kind::Synth(_)
             | Kind::Device(_)
-            | Kind::Pass(_) => {
+            | Kind::Pass(_)
+            | Kind::Checkpoint(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
             }
             Kind::Generation(_) => {
@@ -319,7 +320,8 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
         | Kind::Typed(_)
         | Kind::Returned(_)
         | Kind::Copy(_)
-        | Kind::Delivered(_) => Err(format!(
+        | Kind::Delivered(_)
+        | Kind::Checkpoint(_) => Err(format!(
             "the finalizing wrote a {} line, which only a process writes",
             kind.name()
         )),

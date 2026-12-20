@@ -36,7 +36,7 @@ pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it; a recording of another version is not read.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +192,36 @@ pub enum Kind {
     /// A reader's write to Core that failed, written by its main thread
     /// where it learnt of the failure.
     Unwritten(Unwritten),
+    /// A checkpoint's part, written by the thread whose state it holds at a
+    /// quiet turn (`docs/design/trace.md`, "3. Checkpoints").
+    Checkpoint(Checkpoint),
+}
+
+/// A checkpoint's part: the state of the thread that wrote it, from which
+/// a replay starts that thread at this line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Checkpoint {
+    /// The object ids the writing thread gave before this line, which the
+    /// recorder adds from the thread's own entry: its next id is one more.
+    pub minted: u32,
+    /// The part.
+    pub part: Part,
+}
+
+/// Which part of a checkpoint a line holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Part {
+    /// The process's root part, written by its reducer's thread: the
+    /// process's start point.
+    Root {
+        /// Each numbered thread's `thread` line, the thread numbered `n` at
+        /// `n - 1`, as the log held them when this line was written.
+        threads: Vec<ThreadStart>,
+        /// The root's state, as its process writes it.
+        state: Json,
+    },
 }
 
 /// A reader's write to Core that failed: the frames from the one that

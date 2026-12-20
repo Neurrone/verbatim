@@ -494,7 +494,8 @@ fn write_log(
             | Kind::Copy(_)
             | Kind::Delivered(_)
             | Kind::Refused(_)
-            | Kind::Unwritten(_)) => (Some(distinct.body(tx, other.content()?)?), None),
+            | Kind::Unwritten(_)
+            | Kind::Checkpoint(_)) => (Some(distinct.body(tx, other.content()?)?), None),
         };
         insert_line.execute(params![
             number,

@@ -18,6 +18,7 @@ use verbatim_core_shell_logic::inbox::{self, LaunchedChild, Parts, Stop};
 use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
 use verbatim_core_shell_logic::start::{self, Ignored};
 use verbatim_core_shell_logic::{Composing, Windows as _};
+use verbatim_input::FromHook;
 use verbatim_model::{HookForeground, Message, Pid, ReaderSettings};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
@@ -64,15 +65,6 @@ type Control = inbox::Control<()>;
 /// A generation's number, as Core's launches are kept by.
 const fn number(generation: PeerGeneration) -> u64 {
     generation.0.0.get()
-}
-
-/// What the keyboard hook posted, as Core's `take` writes it.
-#[derive(Debug, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Told {
-    Key(u64),
-    Handled(u64),
-    WakeRefused(serde::de::IgnoredAny),
 }
 
 /// Where Core's reducer is.
@@ -451,8 +443,11 @@ impl Replaying {
                     }
                 }
             }
-            Take::Key { item, .. } => match serde_json::from_str::<Told>(item.text()) {
-                Ok(Told::Key(seq)) => {
+            // The replay decides each key again from its `key` line with
+            // the hook's machine, from the start checkpoint.
+            Take::Key { item, .. } => match serde_json::from_str::<FromHook>(item.text()) {
+                Ok(FromHook::Key(told)) => {
+                    let seq = told.key().get();
                     if let Some(hooked) = self.keys.take(seq) {
                         reducer.key(&hooked)
                     } else {
@@ -462,9 +457,11 @@ impl Replaying {
                         Vec::new()
                     }
                 }
-                Ok(Told::Handled(number)) => vec![Input::HarnessKey(HarnessNumber::new(number))],
+                Ok(FromHook::Handled(number)) => {
+                    vec![Input::HarnessKey(HarnessNumber::new(number))]
+                }
                 // Logged live, stepping nothing.
-                Ok(Told::WakeRefused(_)) => Vec::new(),
+                Ok(FromHook::WakeRefused { .. }) => Vec::new(),
                 Err(error) => {
                     self.miss(format_args!(
                         "a hook's post that does not read back: {error}"

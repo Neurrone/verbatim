@@ -44,7 +44,8 @@ impl Default for DecisionConfig {
 }
 
 /// A gesture the state machine decided to raise.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RaisedGesture {
     /// The bound gesture that fired.
     pub gesture: GestureId,
@@ -63,7 +64,8 @@ pub struct RaisedGesture {
 }
 
 /// What a key press does to speech, as NVDA decides it (`keyboardHandler.py` 719 to 738).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum KeySpeechEffect {
     /// Cancel current and queued speech.
     Cancel,
@@ -246,7 +248,8 @@ pub enum Verdict {
 
 /// What a press that reaches the application, now or once deferred,
 /// reports of what it did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PressReport {
     /// Nothing: a release, a key swallowed or held, the Verbatim modifier
     /// shared, or Verbatim's own key.
@@ -261,7 +264,8 @@ pub enum PressReport {
 
 /// The outcome of feeding one [`KeyInput`] to the state machine: what the
 /// transition does to speech, and what the hook does with it and reports.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Decision {
     /// What this transition does to speech, carried out before the gesture
     /// is acted on. Set on nearly every key-down, whether it is bound,
@@ -278,7 +282,8 @@ pub struct Decision {
 
 /// What the hook does with a key transition and what it reports, one
 /// variant for each combination that can occur.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Act {
     /// Swallowed for good, raising nothing: the Verbatim modifier's own
     /// transition, or a release whose key's press did not reach the

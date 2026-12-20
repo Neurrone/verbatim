@@ -168,6 +168,12 @@ impl Sink for ToFile {
     }
 
     fn abandon(&mut self) {}
+
+    /// A contained reader's file keeps every line, and its reader writes no
+    /// checkpoint yet.
+    fn window(&self) -> verbatim_recording::recorder::Window {
+        verbatim_recording::recorder::Window::Whole
+    }
 }
 
 /// A blob store writing each blob to a file named by its hash.

@@ -162,7 +162,8 @@ pub struct PipePlace {
 
 /// The places of one direction of a pipe, counted from 1 by its one
 /// writer or its one reader as each message is written or read.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Places {
     pipe: PipeId,
     next: NonZeroU32,

@@ -7,7 +7,8 @@
 use verbatim_model::{GestureId, LockKey};
 
 /// A key that toggles a lock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToggleKey {
     /// Caps Lock.
     CapsLock,
