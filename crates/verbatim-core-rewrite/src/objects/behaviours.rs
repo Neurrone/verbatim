@@ -84,7 +84,7 @@ impl Is {
 
 /// A set of behaviours: what [`choose`] answers and the program's rules
 /// change.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Behaviours(u64);
 
 impl Behaviours {
@@ -124,7 +124,7 @@ impl FromIterator<Is> for Behaviours {
 /// A focus-ancestry control's behaviours, with the facts of each behaviour that
 /// keeps any, made once at the commit that brings the control into the
 /// ancestry. A behaviour with facts is present exactly when its facts are.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Composed {
     /// The behaviours that keep no facts; written only by [`Composed::new`].
     plain: Behaviours,
@@ -134,7 +134,7 @@ pub struct Composed {
 /// What an edit field keeps: its feature's facts, which [`Composed::edit`]
 /// lends. It keeps none of its own yet: its presence is what the hook's view
 /// reads (`features::focus_text`).
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct EditFacts {}
 
 impl Composed {
