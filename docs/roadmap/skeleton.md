@@ -31,7 +31,7 @@ Each step comes before what is built on it, and everything that changes what a r
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the rest of containment, with `InjectFault` before its tests; containment's two parts that wait for the crash trace's dumps are built with it in step 8. The hook's changes are done: Core's hook view, published after every step (7994c040f).
 8. Recording and replay: the crash trace, which changes what a recording holds, with containment's two parts that wait for its dumps; then the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
 
-Next action (Claude, 2026-12-20): step 7's remaining work (`verbatim-input`'s check and the rest of containment), then step 8 in its order, the crash trace first. The scenarios are recorded only after step 8's effects function, the runner's markers and the replay of held keys, which change what a recording holds; the replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
+Next action (Claude, 2026-12-21): the crash trace's "Core's records saved", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded. The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
@@ -93,7 +93,7 @@ Next action (Claude, 2026-12-20): step 7's remaining work (`verbatim-input`'s ch
 
 ### Recording and replay
 
-Next action (Claude, 2026-12-20): the crash trace's ring, then every process traced, then its dumps with containment's two parts that wait for them; then Core's state refactor and checkpoints, then the readers', in [its design](../design/trace.md)'s order.
+Next action (Claude, 2026-12-21): the crash trace's "Core's records saved", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -119,12 +119,12 @@ Next action (Claude, 2026-12-20): the crash trace's ring, then every process tra
 - [ ] A recording never has a gap: a writer that finds no room waits rather than dropping a line, at the segment handover and in any queue. Large text answers are written as blobs by the segment thread, which prepares segments two ahead and does segment work before blob work, so a blob write never makes a recording thread wait for a segment; the calling thread hands the answer over without a copy and writes a short line naming the blob. The on-thread SHA-256 store goes, and Core's start-up stores take the same path (Dickson, 2026-12-19: no recording may have hidden gaps; one background I/O thread).
 - [ ] The cost of recording per event at the worst case, a terminal flood or a busy page, measured when a scenario makes one.
 - [ ] The crash trace ([its design](../design/trace.md)), its steps in this order:
- - [ ] The ring: each process's trace ring, its panic slots and the dump loader over an unwrapped window ([the design](../design/trace.md), "1. Rings").
- - [ ] Every process traced: a section per Core and per reader, created by its parent ([the design](../design/trace.md), "1. Rings").
- - [ ] Dumps: on `DumpRecorder`, at a reader's defect end or `EndedByCore`, and beside the guardian's dump of Core ([the design](../design/trace.md), "4. Dumps").
- - [ ] A crashed reader's trace window, written by a short-lived thread of Core's shell at its exit parsed `ChildEnd::Crashed` ([containment](../design/containment.md), section 1.2); the native crash with no Windows Error Reporting entry is built, under "Containment, the guardian, lints and unsafe".
- - [ ] The panicking input written beside the dump ([the design](../design/trace.md), "4. Dumps").
- - [ ] Core's state refactor: one root, ready to be saved ([the design](../design/trace.md), "2. Core's state: one root").
+ - [x] The ring: each process's trace ring, its panic slots and the dump loader over an unwrapped window ([the design](../design/trace.md), "1. Rings"). Built: a4ccde677 through f0bed969b.
+ - [x] Every process traced: a section per Core and per reader, created by its parent ([the design](../design/trace.md), "1. Rings"). Built: 2b7b274b7 through 18c180406.
+ - [x] Dumps: on `DumpRecorder`, at a reader's defect end or `EndedByCore`, and beside the guardian's dump of Core ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
+ - [x] A crashed reader's trace window, written by a short-lived thread of Core's shell at its exit parsed `ChildEnd::Crashed` ([containment](../design/containment.md), section 1.2); the native crash with no Windows Error Reporting entry is built, under "Containment, the guardian, lints and unsafe". Built: d9cd89867 through da8174cb7.
+ - [x] The panicking input written beside the dump ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
+ - [x] Core's state refactor: one root, ready to be saved ([the design](../design/trace.md), "2. Core's state: one root"). Built: 503b498b2 through 2f59a08c1.
  - [ ] Core's records saved through the `saved` module ([the design](../design/trace.md), "2. Core's state: one root").
  - [ ] Core's checkpoints written ([the design](../design/trace.md), "3. Checkpoints").
  - [ ] Core replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule").
@@ -167,7 +167,7 @@ Next action (Claude, 2026-12-20): the crash trace's ring, then every process tra
 
 - [x] The guardian ([design](../../books/dev/src/reference/adr/0010-the-guardian.md)): start and restart, single instance, hang detection, the breaker, dumps from outside. Built: 6aa4a9085.
 - [x] The guardian refuses a non-interactive session.
-- [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed.
+- [x] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed.
  - [x] Core's one panic path releasing the keys the hook holds: Core's end sends its unsent keys (`books/dev/src/reference/adr/0010-the-guardian.md`, "Decisions" item 1), and the hook thread's panic takes it after unhooking.
  - [x] The control plane's `InjectFault` for faults raised in a running Core, refused by a release build (approved 2026-12-15); faults armed at a process's start stay in `VERBATIM_TEST_FAULT`, read only in debug builds (2026-12-20). With it, the 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md)). Built: the guardian judges Core's turns in normal use, the harness's runs included (2026-12-20).
  - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
