@@ -78,8 +78,13 @@ impl Tried {
     fn of(result: windows::core::Result<()>) -> Self {
         match result {
             Ok(()) => Self::Allowed,
-            Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => Self::Denied,
-            Err(_) => Self::Other,
+            Err(error) => {
+                if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
+                    Self::Denied
+                } else {
+                    Self::Other
+                }
+            }
         }
     }
 
