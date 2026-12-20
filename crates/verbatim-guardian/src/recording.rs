@@ -224,7 +224,9 @@ impl GuardianRecording {
 
     /// What the Core about to start records and says, read now: the
     /// recording process's handle, `ready` and, at `video`,
-    /// `video_running`. An exit read for the first time is written.
+    /// `video_running`. An exit read for the first time is written. `Off`
+    /// for a run that does not record, which the guardian then traces; never
+    /// `Traced`.
     pub fn for_next_core(&mut self) -> CoreRecording {
         self.read_exit();
         let Self::On {

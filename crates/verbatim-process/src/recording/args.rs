@@ -238,7 +238,8 @@ impl Recorded {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CoreRecording {
     /// The generation neither records nor traces: its guardian could not
-    /// make its section.
+    /// make its section. The guardian's `for_next_core` also gives it for
+    /// a run that does not record, before the guardian makes that section.
     #[default]
     Off,
     /// It traces into the section whose inherited handle this is.
