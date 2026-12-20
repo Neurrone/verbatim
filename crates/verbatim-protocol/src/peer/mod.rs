@@ -55,7 +55,7 @@ pub use properties::{
 pub use read::{Cached, PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use reference::{
     ActionNodeRef, Addressed, Anchor, Baseline, CoreRef, HeldObjects, Holding, Ia2Node, IntoCore,
-    MsaaNodeRef, NodeRef, Object, PlainMsaaNode, PlainWindow, ReaderActionNodeRef,
+    KeptRef, MsaaNodeRef, NodeRef, Object, PlainMsaaNode, PlainWindow, ReaderActionNodeRef,
     ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, ReaderTextNodeRef, Reference, Taken, TextNodeRef,
     Token, UiaNode,
 };

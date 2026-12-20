@@ -19,7 +19,7 @@ pub struct Position(pub NonZeroU64);
 pub const WINDOW: u64 = 64;
 
 /// One end's count of a reader's messages.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Counted(Handled);
 
 impl Default for Counted {

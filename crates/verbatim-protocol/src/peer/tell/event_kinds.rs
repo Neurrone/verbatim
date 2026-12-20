@@ -177,7 +177,7 @@ macro_rules! event_kinds {
 
         /// One kind of event, generated from the tells, never sent: each
         /// tell's kind, by which Core's table, merges and logs name it.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
         pub enum EventKind {
             $( $(#[$wdoc])* $wkind, )*
             $( $(#[$udoc])* $ukind, )*

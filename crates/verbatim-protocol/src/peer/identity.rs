@@ -29,10 +29,10 @@ use verbatim_windows_calls::failure::AppFailure;
 ///     one.identity == other.identity
 /// }
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Identity(Which);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum Which {
     /// An element of UI Automation's.
     Element(ElementKey),

@@ -54,7 +54,9 @@ impl UtteranceId {
 /// ```compile_fail,E0423
 /// let _ = verbatim_model::CallerUtteranceId(1 << 63);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct CallerUtteranceId(u64);
 
 impl CallerUtteranceId {

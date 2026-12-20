@@ -6,7 +6,7 @@ use verbatim_model::TraceId;
 use crate::peer::{Time, Worked};
 
 /// Where a trace began, each with what its time is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Began {
     /// The hook saw a key: the key's press time.
     Key(Time),
@@ -36,7 +36,7 @@ impl Began {
 }
 
 /// Whether the listener checked an event, with the worker job that did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Check {
     /// One worker job checked it.
     Checked(Worked),
@@ -46,7 +46,7 @@ pub enum Check {
 
 /// A trace's cause: its id, where it began, and the step that took the
 /// input it began from. It never changes once made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cause {
     trace: TraceId,
     began: Began,

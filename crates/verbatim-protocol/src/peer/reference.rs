@@ -48,8 +48,9 @@ pub enum Anchor {}
 pub enum Baseline {}
 
 /// An object as Core knows it: the record its references share. A reader
-/// keeps the object while one lives.
-#[derive(Debug)]
+/// keeps the object while one lives. It is data, so Core's checkpoint saves
+/// it once for all the references that share it ([`KeptRef`]).
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Object {
     id: Id,
     window: Option<NodeWindow>,
@@ -178,8 +179,9 @@ fn shown(object: &Object, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
 /// one record, and the reader keeps the object while Core has any of them.
 /// It cannot be compared, since each read of an object gives a new id.
 ///
-/// Only [`IntoCore`] makes one, so its record is always there, and it does
-/// not travel: a message holds a [`ReaderRef`].
+/// Only [`IntoCore`] makes one, and a checkpoint's restore ([`KeptRef`]),
+/// so its record is always there, and it does not travel: a message holds a
+/// [`ReaderRef`].
 ///
 /// ```compile_fail,E0277
 /// use verbatim_protocol::peer::{CoreRef, UiaNode};
@@ -219,6 +221,30 @@ impl<T> CoreRef<T> {
     #[must_use]
     pub fn id(&self) -> Id {
         self.0.id
+    }
+}
+
+/// A reference Core holds, as Core's checkpoint saves and restores it: by
+/// the record its copies share, which the checkpoint saves once, and the
+/// variants that lead to that record. A reference itself has no serialized
+/// form, so none travels in a message.
+pub trait KeptRef: Sized {
+    /// Its shared record, once the variants that lead to it, outermost
+    /// first, are pushed onto `path`.
+    fn shared<'a>(&'a self, path: &mut Vec<&'static str>) -> &'a Arc<Object>;
+
+    /// The reference `path` leads to, holding `object`, a record a
+    /// checkpoint restored; `None` when `path` names no variant of it.
+    fn restored(path: &[String], object: Arc<Object>) -> Option<Self>;
+}
+
+impl<T> KeptRef for CoreRef<T> {
+    fn shared<'a>(&'a self, _path: &mut Vec<&'static str>) -> &'a Arc<Object> {
+        &self.0
+    }
+
+    fn restored(path: &[String], object: Arc<Object>) -> Option<Self> {
+        path.is_empty().then_some(Self(object, PhantomData))
     }
 }
 
@@ -385,6 +411,26 @@ impl HeldObjects {
         live.map(|object| object.id).collect()
     }
 
+    /// The run whose objects it holds.
+    #[must_use]
+    pub const fn run(&self) -> PeerGeneration {
+        self.of
+    }
+
+    /// What Core holds of the run `run` after a checkpoint's restore: each
+    /// of `restored`, the records the restore made, that is of that run.
+    #[must_use]
+    pub fn restored<'a>(
+        run: PeerGeneration,
+        restored: impl IntoIterator<Item = &'a Arc<Object>>,
+    ) -> Self {
+        let of_run = restored.into_iter().filter(|object| object.of == run);
+        Self {
+            of: run,
+            brought: of_run.map(Arc::downgrade).collect(),
+        }
+    }
+
     /// Forgets the records no reference has.
     pub fn prune(&mut self) {
         self.brought.retain(|object| object.strong_count() > 0);
@@ -544,6 +590,25 @@ macro_rules! reference_enums {
                 #[must_use]
                 pub fn window(&self) -> Option<NodeWindow> {
                     match self { $( Self::$variant(node) => node.window(), )+ }
+                }
+            }
+
+            impl KeptRef for $core {
+                fn shared<'a>(&'a self, path: &mut Vec<&'static str>) -> &'a Arc<Object> {
+                    match self {
+                        $( Self::$variant(node) => {
+                            path.push(stringify!($variant));
+                            node.shared(path)
+                        } )+
+                    }
+                }
+
+                fn restored(path: &[String], object: Arc<Object>) -> Option<Self> {
+                    let (variant, rest) = path.split_first()?;
+                    $( if variant == stringify!($variant) {
+                        return <$held as KeptRef>::restored(rest, object).map(Self::$variant);
+                    } )+
+                    None
                 }
             }
 

@@ -31,7 +31,7 @@ impl TraceId {
 }
 
 /// Who began a trace: a process of this launch, or NVDA.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Origin {
     /// Core, by its generation, written `core-1`.
     Core(NonZeroU32),
@@ -46,7 +46,7 @@ pub enum Origin {
 /// A reader's generation, written `1.2`: that of the Core which launched it,
 /// then its own among that Core's children, so no two readers of a launch
 /// share one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ReaderGeneration {
     /// Its Core's, which the guardian counts from 1.
     pub core: NonZeroU32,
@@ -55,7 +55,7 @@ pub struct ReaderGeneration {
 }
 
 /// The numbers of one origin's traces, from 1, taken on one thread.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct TraceIds {
     origin: Origin,
     last: u64,

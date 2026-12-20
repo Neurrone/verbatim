@@ -68,7 +68,7 @@ macro_rules! peer_property_set {
         }
     ) => {
         #[doc = ::core::concat!("The fields of a [`", ::core::stringify!($set), "`], by name.")]
-        #[derive(Clone, Debug)]
+        #[derive(Clone, Debug, ::serde::Serialize, ::serde::Deserialize)]
         $vis struct $fields {
             $(
                 $(#[$field_doc])*
@@ -84,7 +84,7 @@ macro_rules! peer_property_set {
         }
 
         $(#[$doc])*
-        #[derive(Debug)]
+        #[derive(Debug, ::serde::Serialize, ::serde::Deserialize)]
         $vis struct $set {
             fields: $fields,
         }
