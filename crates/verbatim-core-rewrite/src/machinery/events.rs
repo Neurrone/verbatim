@@ -739,7 +739,10 @@ pub struct Job(About);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum About {
     On(Box<Event<On>>),
-    Focus(Box<Event<()>>, #[serde(with = "crate::machinery::saved::held")] FocusCommit),
+    Focus(
+        Box<Event<()>>,
+        #[serde(with = "crate::machinery::saved::held")] FocusCommit,
+    ),
 }
 
 impl Job {

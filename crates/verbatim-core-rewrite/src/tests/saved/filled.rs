@@ -13,6 +13,7 @@ use verbatim_protocol::peer::step::Caret;
 use verbatim_protocol::peer::{EventKind, Executable, fixtures};
 
 use super::{alike, ends_alike, restore_into, restoring};
+use crate::commands::{Resolved, SayAllMode};
 use crate::features::gui;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
@@ -28,7 +29,6 @@ use crate::{
     Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Restoring, Speech,
     SpeechProgress, TextPos, probe,
 };
-use crate::commands::{Resolved, SayAllMode};
 
 /// The rig `make` makes, twice: the first kept, the second given the
 /// reducer restored from the first's saved form, which holds `holds`.
@@ -63,7 +63,10 @@ fn msaa_events_waiting_for_the_pump_in_each_cache() {
     let holds = [r#""pump":{"Asked":{"by":{"At""#, r#""menu":{"#];
     let (mut kept, mut restored) = twins(make, &holds);
     let pumped = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
-    assert!(!pumped.is_empty());
+    assert!(
+        pumped.first().is_some_and(|line| line.starts_with("work")),
+        "{pumped:?}"
+    );
     ends_alike(&mut kept, &mut restored);
 }
 
@@ -88,19 +91,31 @@ fn an_idle_waiter_with_a_round_out_and_one_waiting_for_its_key() {
             let _ = answer.lock().expect("one test").send((number, answered));
         }),
     );
-    let holds = [r#""waiters":[["#, r#""Asking""#, r#""Barrier""#, r#""Idle""#];
+    let holds = [
+        r#""waiters":[["#,
+        r#""Asking""#,
+        r#""Barrier""#,
+        r#""Idle""#,
+    ];
     restore_into(&kept, &mut restored, &holds, supplied);
     for _ in 0..2 {
         for rig in [&mut kept, &mut restored] {
             rig.answer(Peer::Listener, Said::Idle).nothing();
         }
-        alike(kept.answer(APP, Said::Idle), restored.answer(APP, Said::Idle)).clear();
+        alike(
+            kept.answer(APP, Said::Idle),
+            restored.answer(APP, Said::Idle),
+        )
+        .clear();
     }
     let given: Vec<_> = answers.iter().map(|each| each.try_recv().ok()).collect();
     assert_eq!(given, [Some(Answered::Given(Idleness::Idle)), None]);
     let mut restored_given: Vec<_> = restored_answers.try_iter().collect();
     restored_given.sort_by_key(|(number, _)| *number);
-    let restored_given: Vec<_> = restored_given.into_iter().map(|(_, answered)| answered).collect();
+    let restored_given: Vec<_> = restored_given
+        .into_iter()
+        .map(|(_, answered)| answered)
+        .collect();
     assert_eq!(restored_given, [Answered::Given(Idleness::Idle)]);
     ends_alike(&mut kept, &mut restored);
 }

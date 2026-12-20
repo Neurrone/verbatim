@@ -158,7 +158,6 @@ fn core_outside_a_save_has_no_saved_form() {
     assert!(written.is_err());
 }
 
-
 /// `twin`, made as `kept` was, takes the reducer restored with `supplied`
 /// from what `kept` saves at this quiet turn, which holds each of `holds`:
 /// the restored saves the same.
@@ -166,7 +165,10 @@ fn core_outside_a_save_has_no_saved_form() {
 pub(super) fn restore_into(kept: &Rig, twin: &mut Rig, holds: &[&str], supplied: Restoring) {
     let saving = saved(kept);
     for held in holds {
-        assert!(saving.as_str().contains(held), "{held} is not saved: {saving:?}");
+        assert!(
+            saving.as_str().contains(held),
+            "{held} is not saved: {saving:?}"
+        );
     }
     twin.reducer = Reducer::restore(&saving, supplied).expect("restored");
     assert_eq!(saved(twin), saving, "saved again, the same");
@@ -179,6 +181,7 @@ pub(super) fn alike(kept: Did, restored: Did) -> Vec<String> {
     let lines = kept.lines.clone();
     assert_eq!(kept, lines);
     assert_eq!(restored, lines, "the restored did as the kept");
+    drop((kept, restored));
     lines
 }
 

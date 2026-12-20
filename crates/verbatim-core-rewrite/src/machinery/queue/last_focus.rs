@@ -28,7 +28,9 @@ use crate::machinery::reducer::{Decision, Refusal, Shared};
 /// The last queued focus: `None` at start and after the listener whose
 /// token it held ended. A foreground never empties it, as NVDA's never does.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct LastQueuedFocus(#[serde(with = "crate::machinery::saved::held")] Option<(FocusCommit, QueuedFocus)>);
+pub(crate) struct LastQueuedFocus(
+    #[serde(with = "crate::machinery::saved::held")] Option<(FocusCommit, QueuedFocus)>,
+);
 
 /// A focus that joined. Private to this file, so that only the join makes
 /// one.
