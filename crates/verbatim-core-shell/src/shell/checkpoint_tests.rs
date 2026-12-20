@@ -6,13 +6,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_core_rewrite::{Input, Reducer, Restoring, Saved, Unsaved};
-use verbatim_core_shell_logic::checkpoint::ChildFacts;
+use verbatim_core_shell_logic::checkpoint::{ChildFacts, Pipe};
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::Window;
+use verbatim_recording::recorder::{Checkpoints, Window};
 
 use crate::Steps;
 
@@ -47,8 +47,12 @@ fn parts(memory: &Memory) -> Vec<Checkpoint> {
 
 /// Writes lines until a checkpoint is due.
 fn fill(memory: &Memory) {
-    while !memory.recorder.checkpoint_due() {
-        memory.recorder.clock(1);
+    loop {
+        match memory.recorder.checkpoint_due() {
+            Checkpoints::Counting(_) => memory.recorder.clock(1),
+            Checkpoints::Due(due) => break due.later(),
+            Checkpoints::Never => panic!("no checkpoint will be due"),
+        }
     }
 }
 
@@ -192,4 +196,189 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
         .expect("a restored Core is quiet")
         .expect("it saves");
     assert_eq!(again.as_str(), part.as_str());
+}
+
+/// A reducer whose saves fail, a defect, counting its attempts and the
+/// error sounds its steps play.
+struct Failing {
+    reducer: Reducer,
+    attempts: std::cell::Cell<u32>,
+    errors: usize,
+}
+
+impl Steps for Failing {
+    fn step(&mut self, input: Input, now: Time) -> Vec<verbatim_core_rewrite::Effect> {
+        let effects = self.reducer.step(input, now);
+        let error = |effect: &&verbatim_core_rewrite::Effect| {
+            matches!(
+                effect,
+                verbatim_core_rewrite::Effect::Play(verbatim_model::Earcon::Error, _)
+            )
+        };
+        self.errors += effects.iter().filter(error).count();
+        effects
+    }
+
+    fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {
+        self.reducer.next_due()
+    }
+
+    fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
+        self.reducer.hook_view()
+    }
+
+    fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
+        self.reducer.key(hooked)
+    }
+
+    fn status(&self) -> verbatim_core_rewrite::Status {
+        self.reducer.status()
+    }
+
+    fn focus_report(&self) -> verbatim_core_rewrite::Committed {
+        self.reducer.focus_report()
+    }
+
+    fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
+        self.reducer.queue_report()
+    }
+
+    /// A saved form that is not JSON, so the root part is not written.
+    fn saved(&self) -> Option<Result<Saved, Unsaved>> {
+        self.attempts.set(self.attempts.get() + 1);
+        Some(Ok(Saved::from_text("not JSON".to_owned())))
+    }
+}
+
+/// A failed attempt logs one defect, whose error sound wakes Core as the
+/// log's hook posts it; the turn after that wake makes no second attempt,
+/// so no second defect and no second error sound: a failure retried at
+/// every turn woke itself forever. The next comes half a window later.
+#[test]
+fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
+    use crate::{Shell as _, Taken, Waits as _};
+    let memory = memory();
+    let mut shell =
+        super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let own = ProcessRun {
+        pid: Pid::of::<4>(),
+        created: 1,
+    };
+    let mut failing = Failing {
+        reducer: Reducer::new(
+            Time(1_000),
+            &ReaderSettings::default(),
+            own,
+            NonZeroU32::MIN,
+            verbatim_core_rewrite::Integrity::Level(0x2000),
+        ),
+        attempts: std::cell::Cell::new(0),
+        errors: 0,
+    };
+    fill(&memory);
+    let defects = crate::tests::defect_lines(|| shell.between(&failing));
+    assert_eq!(defects.len(), 1, "{defects:?}");
+    assert_eq!(failing.attempts.get(), 1);
+    // As the log's hook posts each error line (`shell.rs`).
+    shell
+        .inbox
+        .send(super::super::Item::ErrorLogged { line: None })
+        .expect("Core's inbox takes it");
+    let due = Time(shell.now().0 + 5_000_000);
+    let woken = shell
+        .wait(Some(verbatim_core_rewrite::Wake::Timer(due)))
+        .expect("the wait");
+    for woken in woken {
+        let Taken::Inputs(inputs) = shell.take(woken, &failing) else {
+            panic!("no thread is lost");
+        };
+        for input in inputs {
+            let now = shell.now();
+            let _effects = failing.step(input, now);
+        }
+    }
+    assert_eq!(failing.errors, 1, "the defect's error sound");
+    let defects = crate::tests::defect_lines(|| shell.between(&failing));
+    assert_eq!(defects, Vec::<String>::new(), "the next turn");
+    assert_eq!(failing.attempts.get(), 1, "no second attempt");
+    assert_eq!(failing.errors, 1, "one error sound");
+    assert!(
+        matches!(memory.recorder.checkpoint_due(), Checkpoints::Counting(_)),
+        "the count starts again"
+    );
+}
+
+/// A held child's facts in Core's root part: a writing pipe's log and next
+/// place, a broken pipe's log, and whether Core closed it; a writer with no
+/// log, as while Core does not record, has none.
+#[test]
+fn a_root_part_names_each_childs_log_writing_or_broken() {
+    use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
+    use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
+    use verbatim_protocol::peer::PeerGeneration;
+    use verbatim_recording::ids::{Dir, PipeId, Places, ReaderRole};
+
+    use super::super::to_core::Writer;
+    use super::child_facts;
+
+    let memory = memory();
+    let shell =
+        super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let reader = |peer: u64| LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+        peer: NonZeroU64::new(peer).expect("not zero"),
+    };
+    let generation = |n: u64| PeerGeneration(verbatim_protocol::peer::fixtures::request(n));
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, _theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let mut places = Places::new(PipeId {
+        child: reader(1),
+        dir: Dir::ToChild,
+    });
+    let _first = places.next_place();
+    let _second = places.next_place();
+    let writing = Writer::Pipe(
+        PipeWriter::new(port.associate(ours).expect("joined")),
+        Some(places),
+    );
+    let broken = Writer::Broken(Some(reader(2)));
+    let children = vec![
+        child_facts(generation(1), &writing, false).expect("a log"),
+        child_facts(generation(2), &broken, true).expect("a log"),
+    ];
+    assert_eq!(
+        child_facts(generation(3), &Writer::Broken(None), false),
+        None
+    );
+    let saved = Saved::from_text(r#"{"core":1}"#.to_owned());
+    let state = verbatim_core_shell_logic::checkpoint::root_state(
+        &saved,
+        verbatim_core_shell_logic::checkpoint::ShellFacts {
+            children,
+            ignored: &shell.ignored,
+        },
+    )
+    .expect("written");
+    let read: Read<'_> = serde_json::from_str(state.text()).expect("the state reads back");
+    let pipes: Vec<(LogId, Pipe, bool)> = read
+        .shell
+        .children
+        .into_iter()
+        .map(|child| (child.log, child.pipe, child.closed))
+        .collect();
+    assert_eq!(
+        pipes,
+        [
+            (
+                reader(1),
+                Pipe::Writing {
+                    next: NonZeroU32::new(3).expect("not zero")
+                },
+                false
+            ),
+            (reader(2), Pipe::Broken, true),
+        ]
+    );
 }

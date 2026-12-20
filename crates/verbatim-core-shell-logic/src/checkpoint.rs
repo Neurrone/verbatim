@@ -9,15 +9,16 @@
 //! - the launches pending, which are Core's own records (a child
 //!   `Starting` with its launch `Pending`), each with its ticket out until
 //!   its `Launched` or `LaunchFailed` is stepped;
-//! - each child's log id, which its pipe's places hold;
 //! - the count of the steps of Core's own timer, which the replay compares
 //!   only before and after one turn.
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
+use std::num::NonZeroU32;
 use verbatim_core_rewrite::Saved;
 use verbatim_protocol::peer::PeerGeneration;
-use verbatim_recording_line::ids::Places;
+
+use verbatim_recording_line::ids::LogId;
 
 use crate::start::Ignored;
 
@@ -35,31 +36,36 @@ pub struct RootState<'a, P> {
 #[derive(Debug, Serialize)]
 pub struct ShellFacts<'a, P> {
     /// Each launched child the shell holds the resources of, by generation.
-    pub children: Vec<ChildFacts<&'a Places>>,
+    pub children: Vec<ChildFacts>,
     /// The processes Core ignores, held from Core's start.
     pub ignored: &'a Ignored<P>,
 }
 
-/// A launched child as the shell holds it, its pipe's places as `L`.
+/// A launched child as the shell holds it.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ChildFacts<L = Places> {
+pub struct ChildFacts {
     /// Its generation.
     pub generation: PeerGeneration,
+    /// Its log, which names its pipe, whatever its writing end's state.
+    pub log: LogId,
     /// Its pipe's writing end.
-    pub pipe: Pipe<L>,
+    pub pipe: Pipe,
     /// Whether Core closed its pipe, after which Core reads none of its
     /// messages.
     pub closed: bool,
 }
 
-/// A child's pipe's writing end, as the shell holds it, its places as `L`.
+/// A child's pipe's writing end, as the shell holds it.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Pipe<L = Places> {
-    /// Written at these places: the next message's, on the pipe named by
-    /// the child's log.
-    Writing(L),
+pub enum Pipe {
+    /// Written: the place of the next message Core writes on the pipe to
+    /// the child, which the child's log names.
+    Writing {
+        /// That place.
+        next: NonZeroU32,
+    },
     /// No pipe to write: its end could not join Core's port, or a write to
     /// it failed.
     Broken,

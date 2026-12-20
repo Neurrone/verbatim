@@ -181,22 +181,34 @@ pub(super) enum Writer {
     /// child's pipe was taken as ended, or a write to it failed, and its
     /// failed writer, which holds no write, was dropped. Each later
     /// message is dropped, since the child's end reaches the reducer by its
-    /// pipe's read end.
-    Broken,
+    /// pipe's read end. With the child's log while Core records, which
+    /// Core's root part names.
+    Broken(Option<LogId>),
+}
+
+impl Writer {
+    /// Breaks it, keeping the child's log.
+    pub(super) fn broke(&mut self) {
+        let log = match self {
+            Self::Pipe(_, places) => places.as_ref().map(|places| places.pipe().child),
+            Self::Broken(log) => *log,
+        };
+        *self = Self::Broken(log);
+    }
 }
 
 impl Settles for Writer {
     fn close(&mut self) {
         match self {
             Self::Pipe(writer, _) => writer.close(),
-            Self::Broken => {}
+            Self::Broken(_) => {}
         }
     }
 
     fn settled(&self) -> bool {
         match self {
             Self::Pipe(writer, _) => writer.state().ended(),
-            Self::Broken => true,
+            Self::Broken(_) => true,
         }
     }
 }
@@ -247,7 +259,7 @@ pub(super) fn write(
         // which the child's end reaches the reducer.
         Err(Unsent::Failed(error)) => {
             log::handled!(Category::Processes, ?generation, %error, "a write to a child failed");
-            *writer = Writer::Broken;
+            writer.broke();
         }
     }
 }

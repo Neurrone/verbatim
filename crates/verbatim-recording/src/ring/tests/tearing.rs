@@ -55,7 +55,7 @@ fn write(sink: &mut Ring, n: u64, role: Role) -> Placed {
         role,
         text: &text,
     };
-    let Appended::Written(at) = sink.append(Offered::Line(line)) else {
+    let Appended::Written { at, .. } = sink.append(Offered::Line(line)) else {
         panic!("line {n} was not written");
     };
     at
@@ -68,7 +68,7 @@ fn begun(words: usize, slot_bytes: usize) -> (Ring, Arc<[AtomicU64]>) {
     let (mut sink, _store) = ring(Arc::clone(&section), slot_bytes).unwrap();
     assert!(matches!(
         sink.append(Offered::Header(b"header\n")),
-        Appended::Written(_)
+        Appended::Written { .. }
     ));
     write(&mut sink, 1, Role::Other);
     write(&mut sink, 2, Role::Other);

@@ -254,7 +254,10 @@ impl Sink for Segments {
         {
             return Appended::Failed(why);
         }
-        Appended::Written(Placed::NotInRing)
+        Appended::Written {
+            at: Placed::NotInRing,
+            took: u64::try_from(line.len()).unwrap_or(u64::MAX),
+        }
     }
 
     fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
@@ -263,7 +266,10 @@ impl Sink for Segments {
             .flat_map(|line| line.text.iter().copied())
             .collect();
         if self.current.write(&text) {
-            Appended::Written(Placed::NotInRing)
+            Appended::Written {
+                at: Placed::NotInRing,
+                took: u64::try_from(text.len()).unwrap_or(u64::MAX),
+            }
         } else {
             Appended::Failed("the log's last lines did not fit the room kept for them".to_owned())
         }

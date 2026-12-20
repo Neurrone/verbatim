@@ -333,4 +333,33 @@ mod tests {
         assert_eq!(table.child(generation(1)), Some(&"child"));
         assert_eq!(table.close(generation(1), |_| Some(())), Closed::NotOpen);
     }
+
+    /// The writers a root part names: each held child's, launched or
+    /// closing, closing told as closed, until its entry leaves.
+    #[test]
+    fn writers_name_each_held_child_and_whether_it_is_closing() {
+        let mut table = launched(true);
+        table.insert(generation(2), Writer::default(), "other");
+        let closed = |table: &Test| -> Vec<(PeerGeneration, bool)> {
+            table
+                .writers()
+                .map(|(generation, _, closed)| (generation, closed))
+                .collect()
+        };
+        assert_eq!(
+            closed(&table),
+            [(generation(1), false), (generation(2), false)]
+        );
+        assert_eq!(table.close(generation(1), |_| Some(())), Closed::Waiting);
+        assert_eq!(
+            closed(&table),
+            [(generation(1), true), (generation(2), false)]
+        );
+        assert_eq!(table.exited(generation(1), |child| *child), Some("child"));
+        assert_eq!(
+            closed(&table),
+            [(generation(1), true), (generation(2), false)],
+            "kept for its write"
+        );
+    }
 }

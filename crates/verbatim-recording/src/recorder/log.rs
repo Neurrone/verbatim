@@ -14,9 +14,12 @@ use super::{
 };
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{
-    Apartment, Checkpoint, Gap, Json, Kind, Origin, Part, StopWhy, Stopped, ThreadRole,
-    ThreadStart, assemble,
+    Apartment, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, assemble,
 };
+
+mod checkpoint;
+
+pub use checkpoint::{Checkpoints, DueCheckpoint};
 
 /// A recording process's log.
 pub struct Log {
@@ -29,11 +32,13 @@ pub struct Log {
     pub(super) clock: ClockFn,
     /// Where its blobs go, outside the lock.
     pub(super) store: Box<dyn Store>,
-    /// The bytes its sink may take, lines and blobs, before a checkpoint is
-    /// due: half its window from its start and from each root part's line,
-    /// taken from under the lock as the sink takes them, and loaded without
-    /// the lock by the shell that decides a checkpoint; never 0 for a sink
-    /// that keeps every line, which takes nothing from it.
+    /// Where its checkpoints' count is, the one value of their lifecycle
+    /// ([`Checkpoints`]): the bytes its sink may take, as it reports them
+    /// for lines and blobs, before a checkpoint is due; 0 when one is; or
+    /// never. Half its window from its start, from each root part's line
+    /// and from each failed attempt, taken from as the sink reports, and
+    /// set to never by a stop; loaded without the lock by the shell that
+    /// decides a checkpoint. A sink that keeps every line leaves it never.
     left: AtomicU64,
     /// The log's state, under its lock, private to this file so that only
     /// [`Held`] takes it and no thread holds it unmarked (Claude, 2026-12-20).
@@ -149,8 +154,13 @@ pub(super) enum Naming {
 
 /// The calling thread's standing in one log.
 pub(super) enum Own {
-    /// It has this number.
-    Numbered(ThreadNo),
+    /// It has this number, and minted this many object ids.
+    Numbered {
+        /// Its number.
+        number: ThreadNo,
+        /// The object ids it gave in this log.
+        minted: u32,
+    },
     /// It has recorded nothing yet.
     New,
     /// Its thread-local values are being destroyed: it has no number and
@@ -161,8 +171,9 @@ pub(super) enum Own {
 /// What became of one numbered line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Given {
-    /// Written, with its number, where its sink put it.
-    Written(NonZeroU64, Placed),
+    /// Written, with its number, where its sink put it and the bytes the
+    /// sink took for it.
+    Written(NonZeroU64, Placed, u64),
     /// Lost and counted, with the number it took.
     Lost(NonZeroU64),
 }
@@ -171,14 +182,14 @@ impl Given {
     /// The number the line took.
     fn number(self) -> NonZeroU64 {
         match self {
-            Self::Written(number, _) | Self::Lost(number) => number,
+            Self::Written(number, ..) | Self::Lost(number) => number,
         }
     }
 
     /// The line as a thread's last input line.
     fn input(self) -> InputLine {
         match self {
-            Self::Written(n, at) => InputLine { n, at },
+            Self::Written(n, at, _) => InputLine { n, at },
             Self::Lost(n) => InputLine {
                 n,
                 at: Placed::NotInRing,
@@ -244,7 +255,7 @@ impl Log {
             id,
             clock,
             store,
-            left: AtomicU64::new(u64::MAX),
+            left: AtomicU64::new(checkpoint::NEVER),
             state: Mutex::new(state),
         }
     }
@@ -289,80 +300,6 @@ impl Log {
         Ok(())
     }
 
-    /// Under the lock: half the sink's window left before a checkpoint is
-    /// due; the count stays where none comes.
-    fn restart_count(&self, writing: &Writing) {
-        if let Some(every) = writing.checkpoints {
-            self.left.store(every, Ordering::Relaxed);
-        }
-    }
-
-    /// Whether its sink took half its window or more since the last root
-    /// part: never for a sink that keeps every line, or before its start
-    /// is in.
-    pub(super) fn checkpoint_due(&self) -> bool {
-        self.left.load(Ordering::Relaxed) == 0
-    }
-
-    /// Writes a root part holding `state`, with the calling thread's
-    /// minted ids and the thread table, and counts the sink's bytes from
-    /// it; its number, or none when the line was lost or recording
-    /// stopped, which a failure of the sink or of the line's encoding does
-    /// now.
-    pub(super) fn root_part(&self, state: Json) -> Option<NonZeroU64> {
-        let mut held = self.lock();
-        let State::Recording(writing) = &mut *held else {
-            return None;
-        };
-        let outcome = self.write_root(writing, state);
-        match outcome {
-            Ok(Given::Written(number, _)) => {
-                self.restart_count(writing);
-                Some(number)
-            }
-            Ok(Given::Lost(_)) => None,
-            Err(why) => {
-                self.halt(&mut held, why);
-                None
-            }
-        }
-    }
-
-    /// Under the lock: [`Self::root_part`]'s line, the thread numbered
-    /// first if it is new.
-    fn write_root(&self, writing: &mut Writing, state: Json) -> Result<Given, StopWhy> {
-        let number = match self.own() {
-            Own::Numbered(number) => number,
-            Own::New => match self.number_thread(writing, &Naming::Unnamed)? {
-                Some(number) => number,
-                None => return lose(writing).map(Given::Lost),
-            },
-            Own::Ending => return lose(writing).map(Given::Lost),
-        };
-        let kind = Kind::Checkpoint(Checkpoint {
-            minted: self.minted(),
-            part: Part::Root {
-                threads: writing.threads.clone(),
-                state,
-            },
-        });
-        let content = kind.content().map_err(unwritable)?;
-        self.put(writing, number, (kind.key(), Role::Other), &content)
-    }
-
-    /// The object ids the calling thread gave in this log.
-    fn minted(&self) -> u32 {
-        THREADS
-            .try_with(|threads| {
-                threads
-                    .borrow()
-                    .iter()
-                    .find(|entry| entry.serial == self.serial)
-                    .map_or(0, |entry| entry.objects)
-            })
-            .unwrap_or(0)
-    }
-
     /// The log's state, a poisoned lock taken as it is, with the thread
     /// marked as holding it ([`Held`]).
     pub(super) fn lock(&self) -> Held<'_> {
@@ -386,10 +323,10 @@ impl Log {
                 .borrow()
                 .iter()
                 .find(|entry| entry.serial == self.serial)
-                .map(|entry| entry.number)
+                .map(|entry| (entry.number, entry.objects))
         });
         match found {
-            Ok(Some(number)) => Own::Numbered(number),
+            Ok(Some((number, minted))) => Own::Numbered { number, minted },
             Ok(None) => Own::New,
             Err(AccessError { .. }) => Own::Ending,
         }
@@ -494,8 +431,7 @@ impl Log {
         Ok(Some(number))
     }
 
-    /// Writes `kind`, numbering its line; none when recording stopped,
-    /// which a failure of the sink or of the line's encoding does now.
+    /// Counts `count` lines lost, giving them the next numbers.
     pub(super) fn lost(&self, count: NonZeroU64) {
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
@@ -506,6 +442,8 @@ impl Log {
         }
     }
 
+    /// Writes `kind`, numbering its line; none when recording stopped,
+    /// which a failure of the sink or of the line's encoding does now.
     pub(super) fn write(&self, kind: &Kind) -> Option<NonZeroU64> {
         let content = kind.content();
         let mut state = self.lock();
@@ -540,7 +478,7 @@ impl Log {
         content: &str,
     ) -> Result<NonZeroU64, StopWhy> {
         let number = match self.own() {
-            Own::Numbered(number) => number,
+            Own::Numbered { number, .. } => number,
             Own::New => match self.number_thread(writing, naming)? {
                 Some(number) => number,
                 None => return lose(writing),
@@ -584,39 +522,24 @@ impl Log {
             let gap_content = gap.content().map_err(unwritable)?;
             let text = assemble(self.id, Origin::Thread(thread), t, gap.key(), &gap_content);
             let given = give(writing, &text, Role::Other)?;
-            match self.counted(writing, given, &text) {
+            match self.counted(given) {
                 Given::Written(..) => writing.lost = 0,
                 Given::Lost(_) => return lose(writing).map(Given::Lost),
             }
         }
         let text = assemble(self.id, Origin::Thread(thread), t, name, content);
         let given = give(writing, &text, role)?;
-        Ok(self.counted(writing, given, &text))
+        Ok(self.counted(given))
     }
 
-    /// Under the lock: counts `text`'s bytes as taken by the sink since the
-    /// last root part when `given` was written.
-    fn counted(&self, writing: &Writing, given: Given, text: &str) -> Given {
-        if let Given::Written(..) = given {
-            self.count(writing, text.len());
+    /// Counts the bytes the sink took for `given` when it was written.
+    fn counted(&self, given: Given) -> Given {
+        if let Given::Written(_, _, took) = given {
+            self.count(took);
         }
         given
     }
 
-    /// Under the lock: counts `bytes` as taken by the sink, where its
-    /// checkpoints are counted.
-    fn count(&self, writing: &Writing, bytes: usize) {
-        if writing.checkpoints.is_none() {
-            return;
-        }
-        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
-        let left = self.left.load(Ordering::Relaxed);
-        self.left
-            .store(left.saturating_sub(bytes), Ordering::Relaxed);
-    }
-
-    /// Stops recording for `why`, writing the `stopped` line. Stopped is
-    /// never left.
     /// Stores `bytes`, with no lock held but the brief one
     /// that reads whether the log still records: [`BlobRef::Off`] once it
     /// stopped, or when the store fails, which stops it.
@@ -626,13 +549,16 @@ impl Log {
             State::Recording(writing) => {
                 let n = writing.stores;
                 writing.stores = n.saturating_add(1);
-                self.count(writing, bytes.len());
                 n
             }
             State::Stopped(_) => return BlobRef::Off,
         };
         match put(&*self.store, self.id, n, bytes) {
-            Ok(hash) => BlobRef::Stored(hash),
+            Ok((hash, took)) => {
+                // Counted outside the lock: the count is one atomic.
+                self.count(took);
+                BlobRef::Stored(hash)
+            }
             Err(why) => {
                 self.stop(StopWhy::Failed(format!(
                     "a blob could not be stored: {why}"
@@ -642,6 +568,8 @@ impl Log {
         }
     }
 
+    /// Stops recording for `why`, writing the `stopped` line. Stopped is
+    /// never left.
     pub(super) fn stop(&self, why: StopWhy) {
         let mut state = self.lock();
         self.halt(&mut state, why);
@@ -652,13 +580,15 @@ impl Log {
     /// kept room, and stops recording. The lines are written under the
     /// calling thread's number, or the number it would be given next where
     /// it has none, which the loader accepts for these lines only; they
-    /// are not written when the log has numbered every thread it can.
+    /// are not written when the log has numbered every thread it can. No
+    /// checkpoint is due after it.
     pub(super) fn halt(&self, state: &mut State, why: StopWhy) {
         let State::Recording(writing) = state else {
             return;
         };
+        self.left.store(checkpoint::NEVER, Ordering::Relaxed);
         let thread = match self.own() {
-            Own::Numbered(number) => Some(number),
+            Own::Numbered { number, .. } => Some(number),
             Own::New | Own::Ending => next_thread(writing.threads.len()),
         };
         if let Some(thread) = thread {
@@ -720,9 +650,9 @@ pub(super) fn give(writing: &mut Writing, text: &str, role: Role) -> Result<Give
         text: text.as_bytes(),
     };
     match writing.sink.append(super::Offered::Line(line)) {
-        Appended::Written(at) => {
+        Appended::Written { at, took } => {
             writing.next = following;
-            Ok(Given::Written(number, at))
+            Ok(Given::Written(number, at, took))
         }
         Appended::Lost => lose(writing).map(Given::Lost),
         Appended::Failed(why) => Err(StopWhy::Failed(why)),

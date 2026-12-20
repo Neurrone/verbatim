@@ -21,7 +21,7 @@ use crate::ring::{FrameKind, RingStore, copy, parse, ring};
 struct Shared(Arc<RingStore<Arc<[AtomicU64]>>>);
 
 impl Store for Shared {
-    fn put(&self, hash: crate::blob::Hash, part: &str, bytes: &[u8]) -> Result<(), String> {
+    fn put(&self, hash: crate::blob::Hash, part: &str, bytes: &[u8]) -> Result<u64, String> {
         self.0.put(hash, part, bytes)
     }
 }

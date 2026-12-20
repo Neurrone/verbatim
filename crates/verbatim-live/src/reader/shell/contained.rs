@@ -154,13 +154,19 @@ struct ToFile(std::fs::File);
 impl Sink for ToFile {
     fn append(&mut self, line: Offered<'_>) -> Appended {
         match self.0.write_all(line.text()) {
-            Ok(()) => Appended::Written(Placed::NotInRing),
+            Ok(()) => Appended::Written {
+                at: Placed::NotInRing,
+                took: u64::try_from(line.text().len()).unwrap_or(u64::MAX),
+            },
             Err(error) => Appended::Failed(error.to_string()),
         }
     }
 
     fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        let mut last = Appended::Written(Placed::NotInRing);
+        let mut last = Appended::Written {
+            at: Placed::NotInRing,
+            took: 0,
+        };
         for line in lines {
             last = self.append(Offered::Line(*line));
         }
@@ -180,8 +186,10 @@ impl Sink for ToFile {
 struct Blobs(PathBuf);
 
 impl Store for Blobs {
-    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<(), String> {
-        std::fs::write(self.0.join(hash.to_string()), bytes).map_err(|error| error.to_string())
+    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<u64, String> {
+        std::fs::write(self.0.join(hash.to_string()), bytes)
+            .map(|()| 0)
+            .map_err(|error| error.to_string())
     }
 }
 

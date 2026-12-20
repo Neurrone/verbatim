@@ -58,7 +58,9 @@ impl MemoryStore {
 }
 
 impl Store for MemoryStore {
-    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<(), String> {
+    /// Kept outside its log's buffer, as a recording's `blobs` folder is,
+    /// so the buffer took none of its bytes.
+    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<u64, String> {
         if self.fails {
             return Err("the test's store refuses every store".to_owned());
         }
@@ -67,7 +69,7 @@ impl Store for MemoryStore {
             .unwrap_or_else(PoisonError::into_inner)
             .entry(hash)
             .or_insert_with(|| bytes.to_vec());
-        Ok(())
+        Ok(0)
     }
 }
 
@@ -80,19 +82,27 @@ struct Buffer(Arc<Mutex<Vec<u8>>>, Window);
 
 impl Sink for Buffer {
     fn append(&mut self, line: Offered<'_>) -> Appended {
+        let text = line.text();
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend_from_slice(line.text());
-        Appended::Written(Placed::NotInRing)
+            .extend_from_slice(text);
+        Appended::Written {
+            at: Placed::NotInRing,
+            took: u64::try_from(text.len()).unwrap_or(u64::MAX),
+        }
     }
 
     fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
         let mut bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = bytes.len();
         for line in lines {
             bytes.extend_from_slice(line.text);
         }
-        Appended::Written(Placed::NotInRing)
+        Appended::Written {
+            at: Placed::NotInRing,
+            took: u64::try_from(bytes.len().saturating_sub(before)).unwrap_or(u64::MAX),
+        }
     }
 
     fn abandon(&mut self) {}
@@ -114,7 +124,7 @@ struct Tee {
 impl Sink for Tee {
     fn append(&mut self, line: Offered<'_>) -> Appended {
         let appended = self.ring.append(line);
-        if matches!(appended, Appended::Written(_)) {
+        if matches!(appended, Appended::Written { .. }) {
             self.buffer.append(line);
         }
         appended
@@ -122,7 +132,7 @@ impl Sink for Tee {
 
     fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
         let appended = self.ring.append_last(lines);
-        if matches!(appended, Appended::Written(_)) {
+        if matches!(appended, Appended::Written { .. }) {
             self.buffer.append_last(lines);
         }
         appended
@@ -150,7 +160,8 @@ struct TeeStore {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Store for TeeStore {
-    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<(), String> {
+    /// The ring's bytes: the memory store's are outside the sink.
+    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<u64, String> {
         self.memory.put(hash, part, bytes)?;
         self.ring.put(hash, part, bytes)
     }

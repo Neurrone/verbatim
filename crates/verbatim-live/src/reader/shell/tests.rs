@@ -407,9 +407,10 @@ impl verbatim_recording::recorder::Sink for Stderr {
         let mut stderr = std::io::stderr().lock();
         let _ = stderr.write_all(RECORDED.as_bytes());
         let _ = stderr.write_all(line.text());
-        verbatim_recording::recorder::Appended::Written(
-            verbatim_recording::recorder::Placed::NotInRing,
-        )
+        verbatim_recording::recorder::Appended::Written {
+            at: verbatim_recording::recorder::Placed::NotInRing,
+            took: 0,
+        }
     }
 
     fn append_last(
@@ -419,9 +420,10 @@ impl verbatim_recording::recorder::Sink for Stderr {
         for line in lines {
             self.append(verbatim_recording::recorder::Offered::Line(*line));
         }
-        verbatim_recording::recorder::Appended::Written(
-            verbatim_recording::recorder::Placed::NotInRing,
-        )
+        verbatim_recording::recorder::Appended::Written {
+            at: verbatim_recording::recorder::Placed::NotInRing,
+            took: 0,
+        }
     }
 
     fn abandon(&mut self) {}
@@ -435,8 +437,8 @@ impl verbatim_recording::recorder::Sink for Stderr {
 struct NoStore;
 
 impl verbatim_recording::recorder::Store for NoStore {
-    fn put(&self, _: verbatim_recording::blob::Hash, _: &str, _: &[u8]) -> Result<(), String> {
-        Ok(())
+    fn put(&self, _: verbatim_recording::blob::Hash, _: &str, _: &[u8]) -> Result<u64, String> {
+        Ok(0)
     }
 }
 

@@ -67,7 +67,11 @@ pub trait Store: Send + Sync {
     ///
     /// Why the bytes could not be kept: a full disk, access denied, or a
     /// blob longer than a ring.
-    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<(), String>;
+    ///
+    /// Kept, the bytes its log's sink took for them, which a checkpoint's
+    /// count takes: a ring's frame, 0 for a store outside the sink, such as
+    /// a recording's `blobs` folder.
+    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<u64, String>;
 }
 
 /// A line offered to a [`Sink`].
@@ -137,8 +141,15 @@ pub enum Placed {
 /// What became of a line given to a [`Sink`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Appended {
-    /// It is in the log, where the sink put it.
-    Written(Placed),
+    /// It is in the log.
+    Written {
+        /// Where the sink put it.
+        at: Placed,
+        /// The bytes the sink took for it, which a checkpoint's count
+        /// takes: a ring's frame, its text padded to a word with the
+        /// frame's words; a segment's text.
+        took: u64,
+    },
     /// The next segment was not ready, or the line is longer than the
     /// ring: the line is lost, and later lines may be written.
     Lost,

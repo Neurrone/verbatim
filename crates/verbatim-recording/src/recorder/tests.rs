@@ -10,12 +10,21 @@ use super::*;
 struct Taking;
 
 impl Sink for Taking {
-    fn append(&mut self, _line: Offered<'_>) -> Appended {
-        Appended::Written(Placed::NotInRing)
+    fn append(&mut self, line: Offered<'_>) -> Appended {
+        Appended::Written {
+            at: Placed::NotInRing,
+            took: u64::try_from(line.text().len()).unwrap(),
+        }
     }
 
-    fn append_last(&mut self, _lines: &[NumberedLine<'_>]) -> Appended {
-        Appended::Written(Placed::NotInRing)
+    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
+        Appended::Written {
+            at: Placed::NotInRing,
+            took: lines
+                .iter()
+                .map(|line| u64::try_from(line.text.len()).unwrap())
+                .sum(),
+        }
     }
 
     fn abandon(&mut self) {}
@@ -129,39 +138,137 @@ fn taken(memory: &crate::memory::Memory) -> usize {
     bytes.len() - header
 }
 
-/// A checkpoint is due once the sink took half its window, its lines and
-/// its blobs counted from the end of the log's start, and not before; the
-/// root part's line starts the count again, so the next is due half a
-/// window after it.
+/// The bytes left before a checkpoint is due, failing a test where the
+/// count is not counting.
+fn left(recorder: &Recorder) -> u64 {
+    match recorder.checkpoint_due() {
+        Checkpoints::Counting(left) => left.get(),
+        other @ (Checkpoints::Due(_) | Checkpoints::Never) => panic!("not counting: {other:?}"),
+    }
+}
+
+/// The checkpoint due, failing a test where none is.
+fn due(recorder: &Recorder) -> DueCheckpoint<'_> {
+    match recorder.checkpoint_due() {
+        Checkpoints::Due(due) => due,
+        other @ (Checkpoints::Counting(_) | Checkpoints::Never) => panic!("none due: {other:?}"),
+    }
+}
+
+/// Writes lines until a checkpoint is due.
+fn fill(recorder: &Recorder) {
+    loop {
+        match recorder.checkpoint_due() {
+            Checkpoints::Counting(_) => recorder.clock(7),
+            Checkpoints::Due(due) => break due.later(),
+            Checkpoints::Never => panic!("no checkpoint will be due"),
+        }
+    }
+}
+
+/// A checkpoint is due once the sink took half its window, counted from
+/// the end of the log's start in the bytes it reports, and not before; a
+/// blob kept outside the sink counts nothing; the root part's line starts
+/// the count again, so the next is due half a window after it.
 #[test]
 fn a_checkpoint_is_due_at_half_the_window_and_a_root_part_restarts_the_count() {
     let memory = windowed(1000);
     let recorder = memory.recorder;
-    assert!(!recorder.checkpoint_due());
     let start = taken(&memory);
     while taken(&memory) - start < 500 {
-        assert!(
-            !recorder.checkpoint_due(),
-            "{} bytes",
-            taken(&memory) - start
+        assert_eq!(
+            left(recorder),
+            500 - u64::try_from(taken(&memory) - start).unwrap()
         );
         recorder.clock(7);
     }
-    assert!(recorder.checkpoint_due());
     let state = Json::of(&serde_json::json!({"core": 1})).unwrap();
-    assert!(recorder.root_part(state).is_some());
-    assert!(!recorder.checkpoint_due());
+    assert!(due(recorder).write(state).is_some());
+    assert_eq!(left(recorder), 500);
     let at = taken(&memory);
     let Recorder::On(log) = recorder else {
         panic!("a memory recorder records");
     };
     assert!(matches!(log.store(&[0; 300]), BlobRef::Stored(_)));
-    assert!(!recorder.checkpoint_due());
-    while taken(&memory) + 300 < at + 500 {
-        assert!(!recorder.checkpoint_due(), "{} bytes", taken(&memory) - at);
+    assert_eq!(
+        left(recorder),
+        500,
+        "a blob outside the sink counts nothing"
+    );
+    while taken(&memory) < at + 500 {
+        assert_eq!(
+            left(recorder),
+            500 - u64::try_from(taken(&memory) - at).unwrap()
+        );
         recorder.clock(7);
     }
-    assert!(recorder.checkpoint_due(), "a blob's bytes count");
+    due(recorder).later();
+}
+
+/// A ring's checkpoint falls due at half its capacity counted in the bytes
+/// of its frames, a line's text padded to a word with the frame's words,
+/// and a blob's frame too: counting the text alone came due after more
+/// than half the ring was overwritten.
+#[test]
+fn a_rings_checkpoint_falls_due_at_half_its_capacity_in_frame_bytes() {
+    let section: std::sync::Arc<[std::sync::atomic::AtomicU64]> = (0..4096)
+        .map(|_| std::sync::atomic::AtomicU64::new(0))
+        .collect();
+    let (sink, store) = crate::ring::ring(std::sync::Arc::clone(&section), 1024).unwrap();
+    let memory = crate::memory::Memory::teeing(
+        LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        },
+        Box::new(sink),
+        Box::new(store),
+    )
+    .unwrap();
+    let recorder = memory.recorder;
+    let written = || crate::ring::copy(&*section).written().unwrap();
+    let start = written();
+    let half = left(recorder);
+    assert!(half > 4096 * 8 / 4 && half < 4096 * 8 / 2, "{half}");
+    let Recorder::On(log) = recorder else {
+        panic!("a teeing recorder records");
+    };
+    assert!(matches!(log.store(&[1; 300]), BlobRef::Stored(_)));
+    assert_eq!(
+        left(recorder),
+        half - (written() - start),
+        "a blob's frame counts"
+    );
+    while written() - start < half {
+        assert_eq!(left(recorder), half - (written() - start));
+        recorder.clock(7);
+    }
+    due(recorder).later();
+}
+
+/// A stopped log has no checkpoint due, though one was due when it
+/// stopped: a stop's count never comes due again.
+#[test]
+fn a_stopped_log_has_no_checkpoint_due() {
+    let memory = windowed(1000);
+    fill(memory.recorder);
+    memory.recorder.quit();
+    assert!(matches!(
+        memory.recorder.checkpoint_due(),
+        Checkpoints::Never
+    ));
+}
+
+/// A failed attempt, its token dropped unwritten, starts the count again
+/// at half the window, so the next turn makes no attempt; one put off
+/// stays due.
+#[test]
+fn a_failed_attempt_is_tried_again_only_half_a_window_later() {
+    let memory = windowed(1000);
+    let recorder = memory.recorder;
+    fill(recorder);
+    due(recorder).later();
+    drop(due(recorder));
+    assert_eq!(left(recorder), 500);
 }
 
 /// A sink that keeps every line never makes a checkpoint due.
@@ -175,7 +282,10 @@ fn a_sink_keeping_every_line_has_no_checkpoint_due() {
     for _ in 0..100 {
         memory.recorder.clock(7);
     }
-    assert!(!memory.recorder.checkpoint_due());
+    assert!(matches!(
+        memory.recorder.checkpoint_due(),
+        Checkpoints::Never
+    ));
 }
 
 /// A root part holds every numbered thread's `thread` line in number
@@ -206,7 +316,8 @@ fn a_root_part_holds_the_thread_table_and_its_threads_minted_ids() {
         assert!(matches!(recorder.mint(), ObjectRef::Id(_)));
     }
     let state = Json::of(&serde_json::json!({"core": [1, 2]})).unwrap();
-    let number = recorder.root_part(state.clone()).unwrap();
+    fill(recorder);
+    let number = due(recorder).write(state.clone()).unwrap();
     let log = memory.log().unwrap();
     let threads: Vec<ThreadStart> = log
         .lines

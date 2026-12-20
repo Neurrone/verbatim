@@ -29,6 +29,15 @@ fn new_sink(folder: &TempFolder) -> (Segments, Receiver<SegmentWork>) {
 }
 
 /// A line of `n` bytes, newline included.
+/// A line of `len` bytes as the sink answers it written: a segment takes
+/// its text.
+fn written(len: usize) -> Appended {
+    Appended::Written {
+        at: Placed::NotInRing,
+        took: u64::try_from(len).unwrap(),
+    }
+}
+
 fn line(n: usize) -> Vec<u8> {
     let mut line = vec![b'x'; n - 1];
     line.push(b'\n');
@@ -55,10 +64,7 @@ const MIB: usize = 1 << 20;
 /// Writes lines of one MiB until the sink asks, giving its request.
 fn fill_to_half(sink: &mut Segments, work: &Receiver<SegmentWork>) -> (PathBuf, SyncSender<Made>) {
     for _ in 0..32 {
-        assert_eq!(
-            sink.append(offered(&line(MIB))),
-            Appended::Written(Placed::NotInRing)
-        );
+        assert_eq!(sink.append(offered(&line(MIB))), written(MIB));
     }
     match work.try_recv() {
         Ok(SegmentWork::Make { path, answer }) => (path, answer),
@@ -70,7 +76,7 @@ fn fill_to_half(sink: &mut Segments, work: &Receiver<SegmentWork>) -> (PathBuf, 
 fn fill(sink: &mut Segments) -> Appended {
     loop {
         let appended = sink.append(offered(&line(MIB)));
-        if appended != Appended::Written(Placed::NotInRing) {
+        if appended != written(MIB) {
             return appended;
         }
     }
@@ -89,10 +95,7 @@ fn a_held_answer_loses_lines_until_it_comes() {
     assert_eq!(sink.append(offered(&line(MIB))), Appended::Lost);
     assert!(work.try_recv().is_err(), "asked twice");
     answer.send(Ok(segment::make(&path).unwrap())).unwrap();
-    assert_eq!(
-        sink.append(offered(&line(MIB))),
-        Appended::Written(Placed::NotInRing)
-    );
+    assert_eq!(sink.append(offered(&line(MIB))), written(MIB));
     match work.try_recv() {
         Ok(SegmentWork::Retire(Retired::Mapped(filled))) => {
             assert!(filled.path().ends_with("core-10-1-1.jsonl"));
@@ -116,7 +119,7 @@ fn a_failed_or_dropped_request_fails_the_sink() {
     assert_eq!(fill(&mut sink), Appended::Failed("disk full".to_owned()));
     assert_eq!(
         sink.append_last(&[numbered(b"{\"stopped\"}\n")]),
-        Appended::Written(Placed::NotInRing)
+        written(12)
     );
 
     let folder = TempFolder::new("segments-dropped");
@@ -140,10 +143,7 @@ fn a_line_that_does_not_fit_while_idle_asks_and_a_longest_line_is_lost() {
         Appended::Lost
     );
     assert!(work.try_recv().is_err(), "a line no segment holds asked");
-    assert_eq!(
-        sink.append(offered(&line(31 * MIB))),
-        Appended::Written(Placed::NotInRing)
-    );
+    assert_eq!(sink.append(offered(&line(31 * MIB))), written(31 * MIB));
     assert!(work.try_recv().is_err(), "asked before half");
     assert_eq!(
         sink.append(offered(&line(LONGEST_LINE - 31 * MIB + 1))),

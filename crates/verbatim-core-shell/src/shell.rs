@@ -365,7 +365,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     fn complete(&mut self, completion: &Completion) {
         let owner = self.table.owner(|writer| match writer {
             Writer::Pipe(writer, _) => writer.owns(completion),
-            Writer::Broken => false,
+            Writer::Broken(_) => false,
         });
         let Some((generation, slot)) = owner else {
             verbatim_log::defect!(
@@ -382,7 +382,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 Category::Processes,
                 ?generation, %error, "a write to a child failed"
             );
-            *slot = Writer::Broken;
+            slot.broke();
         }
         self.table.settle(generation);
     }

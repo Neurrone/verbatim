@@ -400,7 +400,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                     Category::Processes,
                     ?generation, %error, "a child's pipe could not join Core's port"
                 );
-                Writer::Broken
+                Writer::Broken(to_child.map(|places| places.pipe().child))
             }
         };
         let joined = matches!(writer, Writer::Pipe(..));

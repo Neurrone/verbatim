@@ -179,6 +179,18 @@ impl Places {
         }
     }
 
+    /// Its pipe's direction.
+    #[must_use]
+    pub const fn pipe(&self) -> PipeId {
+        self.pipe
+    }
+
+    /// The place the next message takes.
+    #[must_use]
+    pub const fn next(&self) -> NonZeroU32 {
+        self.next
+    }
+
     /// The next message's place.
     pub fn next_place(&mut self) -> PipePlace {
         let place = PipePlace {

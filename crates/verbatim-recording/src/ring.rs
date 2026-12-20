@@ -102,8 +102,8 @@ struct Head {
 
 /// What a frame's writing gave.
 enum Framed {
-    /// Written at this place.
-    At(Placed),
+    /// Written at this place, taking this many bytes of the ring.
+    At(Placed, u64),
     /// Longer than the ring.
     TooLong,
     /// Not written: the start region is full, or the ring abandoned.
@@ -187,7 +187,7 @@ impl<W: AsRef<[AtomicU64]>> Writer<W> {
                 self.words.put((*end..after).zip(values(*seq)));
                 *end = after;
                 *seq = seq.saturating_add(1);
-                Framed::At(Placed::NotInRing)
+                Framed::At(Placed::NotInRing, word(count).saturating_mul(8))
             }
             Phase::Begun(lapping) => {
                 if count > lapping.layout.capacity {
@@ -201,7 +201,7 @@ impl<W: AsRef<[AtomicU64]>> Writer<W> {
                 self.words.frame(end, indexes.zip(values(lapping.seq)));
                 lapping.head = end;
                 lapping.seq = lapping.seq.saturating_add(1);
-                Framed::At(Placed::Ring(at))
+                Framed::At(Placed::Ring(at), word(count).saturating_mul(8))
             }
             Phase::Abandoned => Framed::Refused("the ring was abandoned".to_owned()),
         }
@@ -266,7 +266,7 @@ impl<W: AsRef<[AtomicU64]>> Writer<W> {
             &[],
             line.text,
         );
-        if matches!(framed, Framed::At(_)) {
+        if matches!(framed, Framed::At(..)) {
             self.last_line = line.n.get();
         }
         appended(framed)
@@ -276,7 +276,7 @@ impl<W: AsRef<[AtomicU64]>> Writer<W> {
 /// What a frame's writing gave, as a sink answers.
 fn appended(framed: Framed) -> Appended {
     match framed {
-        Framed::At(at) => Appended::Written(at),
+        Framed::At(at, took) => Appended::Written { at, took },
         Framed::TooLong => Appended::Lost,
         Framed::Refused(why) => Appended::Failed(why),
     }
@@ -307,10 +307,13 @@ impl<W: AsRef<[AtomicU64]> + Send> Sink for RingSink<W> {
 
     fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
         let mut writer = self.writer();
-        let mut last = Appended::Written(Placed::NotInRing);
+        let mut last = Appended::Written {
+            at: Placed::NotInRing,
+            took: 0,
+        };
         for line in lines {
             last = writer.line(*line);
-            if !matches!(last, Appended::Written(_)) {
+            if !matches!(last, Appended::Written { .. }) {
                 break;
             }
         }
@@ -355,7 +358,7 @@ impl<W: AsRef<[AtomicU64]> + Send> Sink for RingSink<W> {
 }
 
 impl<W: AsRef<[AtomicU64]> + Send> Store for RingStore<W> {
-    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<(), String> {
+    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<u64, String> {
         let digest = hash.digest();
         let mut payload = [0_u64; 4];
         for (word, from) in payload.iter_mut().zip(packed(&digest)) {
@@ -367,7 +370,7 @@ impl<W: AsRef<[AtomicU64]> + Send> Store for RingStore<W> {
             number: writer.last_line,
         };
         match writer.frame(head, &payload, bytes) {
-            Framed::At(_) => Ok(()),
+            Framed::At(_, took) => Ok(took),
             Framed::TooLong => Err(format!(
                 "a blob of {} bytes is longer than the ring",
                 bytes.len()

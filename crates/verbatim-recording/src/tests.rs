@@ -20,8 +20,12 @@ use crate::load::{LoadError, Log, load_log};
 use crate::memory::MemoryStore;
 use crate::recorder::{Appended, NumberedLine, Offered, Placed, Recorder, Sink};
 
-/// A line a sink that keeps no ring wrote.
-const WRITTEN: Appended = Appended::Written(Placed::NotInRing);
+/// A line a sink that keeps no ring wrote; this test's sink keeps every
+/// line, so no checkpoint counts its bytes.
+const WRITTEN: Appended = Appended::Written {
+    at: Placed::NotInRing,
+    took: 0,
+};
 use crate::utf16::Utf16;
 
 /// What a [`Buffer`] does with the line it is offered: written, lost or

@@ -244,14 +244,20 @@ impl Sink for Stderr {
             let mut released = String::new();
             let _ = std::io::stdin().read_line(&mut released);
         }
-        Appended::Written(Placed::NotInRing)
+        Appended::Written {
+            at: Placed::NotInRing,
+            took: 0,
+        }
     }
 
     fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
         for line in lines {
             self.append(Offered::Line(*line));
         }
-        Appended::Written(Placed::NotInRing)
+        Appended::Written {
+            at: Placed::NotInRing,
+            took: 0,
+        }
     }
 
     fn abandon(&mut self) {}
@@ -265,8 +271,8 @@ impl Sink for Stderr {
 struct NoStore;
 
 impl Store for NoStore {
-    fn put(&self, _: verbatim_recording::blob::Hash, _: &str, _: &[u8]) -> Result<(), String> {
-        Ok(())
+    fn put(&self, _: verbatim_recording::blob::Hash, _: &str, _: &[u8]) -> Result<u64, String> {
+        Ok(0)
     }
 }
 

@@ -29,11 +29,13 @@ impl BlobFolder {
 }
 
 impl Store for BlobFolder {
-    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<(), String> {
+    /// The folder is outside the log's segments, so the sink took none of
+    /// the blob's bytes.
+    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<u64, String> {
         let name = self.folder.join(hash.to_string());
         let failed = |path: &Path, error: io::Error| format!("{}: {error}", path.display());
         if fs::exists(&name).map_err(|error| failed(&name, error))? {
-            return Ok(());
+            return Ok(0);
         }
         let part = self.folder.join(part);
         let mut file = OpenOptions::new()
@@ -44,7 +46,7 @@ impl Store for BlobFolder {
         file.write_all(bytes)
             .map_err(|error| failed(&part, error))?;
         drop(file);
-        settle(&part, &name)
+        settle(&part, &name).map(|()| 0)
     }
 }
 

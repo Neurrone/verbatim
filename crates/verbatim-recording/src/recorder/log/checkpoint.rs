@@ -1,0 +1,161 @@
+//! A log's checkpoints' count (`docs/design/trace.md`, "3. Checkpoints"):
+//! one atomic, its lifecycle's one value, read as [`Checkpoints`]. It
+//! counts down the bytes the sink reports it took, lines and blobs, from
+//! half its window: set at the log's start, at each root part's line and
+//! at each failed attempt, so that a failure is tried again only after
+//! that much more is written, never at the next turn; a stop sets it to
+//! never. A failed attempt that came every turn repeated its failure
+//! forever, its error sound waking the next turn (Claude, 2026-12-21).
+
+use std::num::NonZeroU64;
+use std::sync::atomic::Ordering;
+
+use super::{Given, Log, Naming, Own, State, Writing, lose, unwritable};
+use crate::line::{Checkpoint, Json, Kind, Part};
+use crate::recorder::Role;
+
+/// The count's value while no checkpoint will be due: before the log's
+/// start is in, for a sink that keeps every line, and once it stopped.
+/// Half a window is always below it.
+pub(super) const NEVER: u64 = u64::MAX;
+
+/// Where a log's checkpoints are.
+#[derive(Debug)]
+pub enum Checkpoints<'a> {
+    /// Counting: this many bytes more before one is due.
+    Counting(NonZeroU64),
+    /// One is due: the token writes it, or puts it off to a quiet turn;
+    /// dropped, even by a match that only looks, it counts as failed.
+    Due(DueCheckpoint<'a>),
+    /// None will be: the process does not record, its recording
+    /// stopped, or its sink keeps every line.
+    Never,
+}
+
+/// A checkpoint due, which its process's reducer thread writes
+/// ([`Self::write`]) or puts off to the next quiet turn ([`Self::later`]).
+/// Dropped otherwise, the attempt failed: the count starts again at half
+/// the window, so that the next attempt comes only after that much more
+/// is written.
+#[must_use = "dropped, the attempt counts as failed"]
+pub struct DueCheckpoint<'a> {
+    log: &'a Log,
+}
+
+impl std::fmt::Debug for DueCheckpoint<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("DueCheckpoint")
+    }
+}
+
+impl DueCheckpoint<'_> {
+    /// Writes the process's root part, a `checkpoint` line holding `state`
+    /// with the calling thread's minted ids and every numbered thread's
+    /// `thread` line, and starts the count again. Its number; none when
+    /// its recording stopped, or the line was lost, when the count starts
+    /// again as at any failed attempt. Only a process's reducer thread
+    /// calls it, at a quiet turn, with the state its reducer's quiet token
+    /// alone saves.
+    #[must_use]
+    pub fn write(self, state: Json) -> Option<NonZeroU64> {
+        let log = self.log;
+        std::mem::forget(self);
+        log.root_part(state)
+    }
+
+    /// Puts it off: the turn is not quiet, and the count stays due, so the
+    /// next quiet turn writes it.
+    pub fn later(self) {
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for DueCheckpoint<'_> {
+    fn drop(&mut self) {
+        let mut held = self.log.lock();
+        if let State::Recording(writing) = &mut *held {
+            self.log.restart_count(writing);
+        }
+    }
+}
+
+impl Log {
+    /// Under the lock: half the sink's window left before a checkpoint is
+    /// due; the count stays never where none comes.
+    pub(super) fn restart_count(&self, writing: &Writing) {
+        if let Some(every) = writing.checkpoints {
+            self.left.store(every, Ordering::Relaxed);
+        }
+    }
+
+    /// Counts `took` bytes the sink took, unless no checkpoint will be
+    /// due. One atomic update, so a blob's store counts with no lock.
+    pub(super) fn count(&self, took: u64) {
+        let _ = self
+            .left
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                (left != NEVER).then(|| left.saturating_sub(took))
+            });
+    }
+
+    /// Where its checkpoints are, from one load.
+    pub(in crate::recorder) fn checkpoint_due(&self) -> Checkpoints<'_> {
+        match self.left.load(Ordering::Relaxed) {
+            NEVER => Checkpoints::Never,
+            left => match NonZeroU64::new(left) {
+                Some(left) => Checkpoints::Counting(left),
+                None => Checkpoints::Due(DueCheckpoint { log: self }),
+            },
+        }
+    }
+
+    /// [`DueCheckpoint::write`]'s writing: a failure of the sink or of the
+    /// line's encoding stops recording.
+    fn root_part(&self, state: Json) -> Option<NonZeroU64> {
+        let mut held = self.lock();
+        let State::Recording(writing) = &mut *held else {
+            return None;
+        };
+        let outcome = self.write_root(writing, state);
+        match outcome {
+            Ok(Given::Written(number, ..)) => {
+                self.restart_count(writing);
+                Some(number)
+            }
+            Ok(Given::Lost(_)) => {
+                self.restart_count(writing);
+                None
+            }
+            Err(why) => {
+                self.halt(&mut held, why);
+                None
+            }
+        }
+    }
+
+    /// Under the lock: [`Self::root_part`]'s line, the thread numbered
+    /// first if it is new, when it minted none.
+    fn write_root(
+        &self,
+        writing: &mut Writing,
+        state: Json,
+    ) -> Result<Given, crate::line::StopWhy> {
+        let (number, minted) = match self.own() {
+            Own::Numbered { number, minted } => (number, minted),
+            Own::New => match self.number_thread(writing, &Naming::Unnamed)? {
+                Some(number) => (number, 0),
+                None => return lose(writing).map(Given::Lost),
+            },
+            Own::Ending => return lose(writing).map(Given::Lost),
+        };
+        let kind = Kind::Checkpoint(Checkpoint {
+            minted,
+            part: Part::Root {
+                threads: writing.threads.clone(),
+                state,
+            },
+        });
+        let content = kind.content().map_err(unwritable)?;
+        self.put(writing, number, (kind.key(), Role::Other), &content)
+    }
+}
