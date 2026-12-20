@@ -400,15 +400,28 @@ const RECORDED: &str = "recorded: ";
 struct Stderr;
 
 impl verbatim_recording::recorder::Sink for Stderr {
-    fn append(&mut self, line: &[u8]) -> verbatim_recording::recorder::Appended {
+    fn append(
+        &mut self,
+        line: verbatim_recording::recorder::Offered<'_>,
+    ) -> verbatim_recording::recorder::Appended {
         let mut stderr = std::io::stderr().lock();
         let _ = stderr.write_all(RECORDED.as_bytes());
-        let _ = stderr.write_all(line);
-        verbatim_recording::recorder::Appended::Written
+        let _ = stderr.write_all(line.text());
+        verbatim_recording::recorder::Appended::Written(
+            verbatim_recording::recorder::Placed::NotInRing,
+        )
     }
 
-    fn append_last(&mut self, lines: &[u8]) -> verbatim_recording::recorder::Appended {
-        self.append(lines)
+    fn append_last(
+        &mut self,
+        lines: &[verbatim_recording::recorder::NumberedLine<'_>],
+    ) -> verbatim_recording::recorder::Appended {
+        for line in lines {
+            self.append(verbatim_recording::recorder::Offered::Line(*line));
+        }
+        verbatim_recording::recorder::Appended::Written(
+            verbatim_recording::recorder::Placed::NotInRing,
+        )
     }
 
     fn abandon(&mut self) {}

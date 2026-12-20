@@ -18,7 +18,10 @@ use crate::line::{
 };
 use crate::load::{LoadError, Log, load_log};
 use crate::memory::MemoryStore;
-use crate::recorder::{Appended, Recorder, Sink};
+use crate::recorder::{Appended, NumberedLine, Offered, Placed, Recorder, Sink};
+
+/// A line a sink that keeps no ring wrote.
+const WRITTEN: Appended = Appended::Written(Placed::NotInRing);
 use crate::utf16::Utf16;
 
 /// What a [`Buffer`] does with the line it is offered: written, lost or
@@ -41,7 +44,8 @@ struct Buffer {
 }
 
 impl Sink for Buffer {
-    fn append(&mut self, line: &[u8]) -> Appended {
+    fn append(&mut self, line: Offered<'_>) -> Appended {
+        let line = line.text();
         self.offered
             .lock()
             .unwrap()
@@ -50,19 +54,21 @@ impl Sink for Buffer {
             Some(Step::Answer(outcome)) => outcome,
             Some(Step::Then(then)) => {
                 then();
-                Appended::Written
+                WRITTEN
             }
-            None => Appended::Written,
+            None => WRITTEN,
         };
-        if outcome == Appended::Written {
+        if outcome == WRITTEN {
             self.bytes.lock().unwrap().extend_from_slice(line);
         }
         outcome
     }
 
-    fn append_last(&mut self, lines: &[u8]) -> Appended {
-        self.bytes.lock().unwrap().extend_from_slice(lines);
-        Appended::Written
+    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
+        for line in lines {
+            self.bytes.lock().unwrap().extend_from_slice(line.text);
+        }
+        WRITTEN
     }
 
     fn abandon(&mut self) {
@@ -159,7 +165,7 @@ fn recorder(log: LogId, script: Vec<Step>, from: u64) -> Recorded {
 /// The header, the process line and the main thread's line written, then
 /// `rest`.
 fn opened(rest: Vec<Appended>) -> Vec<Step> {
-    [Appended::Written, Appended::Written, Appended::Written]
+    [WRITTEN, WRITTEN, WRITTEN]
         .into_iter()
         .chain(rest)
         .map(Step::Answer)

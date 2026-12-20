@@ -25,7 +25,9 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
-use verbatim_recording::recorder::{Appended, Recorder, Sink, Store};
+use verbatim_recording::recorder::{
+    Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store,
+};
 use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
 use verbatim_scenario_replay::recording::Process;
 
@@ -150,15 +152,19 @@ fn ping(number: u64) -> ToListener {
 struct ToFile(std::fs::File);
 
 impl Sink for ToFile {
-    fn append(&mut self, line: &[u8]) -> Appended {
-        match self.0.write_all(line) {
-            Ok(()) => Appended::Written,
+    fn append(&mut self, line: Offered<'_>) -> Appended {
+        match self.0.write_all(line.text()) {
+            Ok(()) => Appended::Written(Placed::NotInRing),
             Err(error) => Appended::Failed(error.to_string()),
         }
     }
 
-    fn append_last(&mut self, lines: &[u8]) -> Appended {
-        self.append(lines)
+    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
+        let mut last = Appended::Written(Placed::NotInRing);
+        for line in lines {
+            last = self.append(Offered::Line(*line));
+        }
+        last
     }
 
     fn abandon(&mut self) {}

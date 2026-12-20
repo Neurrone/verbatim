@@ -8,8 +8,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use super::{
-    Buffer, Recorded, Step, core_id, header, json, kinds, load, main_thread, opened, outpost_id,
-    pipe, process_start, recorder,
+    Buffer, Recorded, Step, WRITTEN, core_id, header, json, kinds, load, main_thread, opened,
+    outpost_id, pipe, process_start, recorder,
 };
 use crate::ids::{Dir, LogId, ThreadNo};
 use crate::line::{
@@ -588,7 +588,7 @@ fn a_start_that_fails_after_writing_abandons_its_sink() {
         (vec![Step::Answer(Appended::Lost)], true),
         (
             vec![
-                Step::Answer(Appended::Written),
+                Step::Answer(WRITTEN),
                 Step::Answer(Appended::Failed("disk full".to_owned())),
             ],
             true,

@@ -35,6 +35,7 @@
 
 mod blobs;
 mod check;
+mod dump;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -49,6 +50,7 @@ use crate::line::{Exit, Header, HeaderLine, Line, VERSION};
 
 pub use blobs::{BLOBS, BlobSource};
 use check::check;
+pub use dump::{Dumped, load_dump};
 
 /// One process's log, loaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -249,6 +251,13 @@ pub enum LoadError {
         /// Why.
         why: String,
     },
+    /// A ring's image is not what its writer writes ([`load_dump`]).
+    Image {
+        /// The log.
+        log: LogId,
+        /// Why.
+        why: String,
+    },
     /// A line breaks a rule of the format.
     Rule {
         /// The log.
@@ -280,6 +289,7 @@ impl fmt::Display for LoadError {
             Self::Line { source, place, why } => {
                 write!(f, "{source}, line {place}: not a recording's line: {why}")
             }
+            Self::Image { log, why } => write!(f, "{log}'s ring: {why}"),
             Self::Rule { log, n, why } => write!(f, "{log}, line {n}: {why}"),
         }
     }

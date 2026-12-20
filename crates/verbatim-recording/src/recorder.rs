@@ -31,6 +31,7 @@
 //! lost.
 
 mod log;
+mod sink;
 
 use std::num::NonZeroU64;
 use std::sync::atomic::Ordering;
@@ -50,6 +51,7 @@ use verbatim_windows_calls::blob::{BlobRef, Hash};
 
 pub use log::Log;
 use log::{Minted, Naming, Own, SERIALS, State, Writing, unwritable};
+pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -58,38 +60,6 @@ pub const STOPPED_ROOM: usize = 2048;
 
 /// The most bytes of a failure's text a `stopped` line holds.
 pub const WHY_LIMIT: usize = 256;
-
-/// Where a log's lines go: the Windows side's memory-mapped segments, or a
-/// test's buffer.
-pub trait Sink: Send {
-    /// Appends one whole line, newline included.
-    fn append(&mut self, line: &[u8]) -> Appended;
-
-    /// Appends the log's last lines, the `stopped` line with a `gap` line
-    /// before it where lines were lost, at most [`STOPPED_ROOM`] bytes,
-    /// into the room the sink keeps for them, so that they are written
-    /// after a failure too. Nothing is appended after them.
-    fn append_last(&mut self, lines: &[u8]) -> Appended;
-
-    /// Marks what the sink holds as abandoned, since its recorder could
-    /// not start: its drop deletes it, so that no log is left without its
-    /// first lines.
-    fn abandon(&mut self);
-}
-
-/// Where a log's blobs go: the recording's `blobs` folder,
-/// or a test's map. It is called on the writing thread with no lock held,
-/// so a store blocks no other thread.
-pub trait Store: Send + Sync {
-    /// Keeps `bytes` under `hash`, unless the store holds that name
-    /// already, written first under `part`, a name no other writer uses,
-    /// so that the name `hash` appears only over whole bytes.
-    ///
-    /// # Errors
-    ///
-    /// Why the bytes could not be kept: a full disk, or access denied.
-    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<(), String>;
-}
 
 /// The hash a blob is stored under: SHA-256, which a collision is not
 /// considered for, by accident or by design.
@@ -105,19 +75,6 @@ fn put(store: &dyn Store, log: LogId, n: u64, bytes: &[u8]) -> Result<Hash, Stri
     let hash = hash_of(bytes);
     store.put(hash, &format!("{hash}.{log}.{n}.part"), bytes)?;
     Ok(hash)
-}
-
-/// What became of a line given to a [`Sink`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Appended {
-    /// It is in the log.
-    Written,
-    /// The next segment was not ready: the line is lost, and later lines
-    /// may be written.
-    Lost,
-    /// The log can take no more lines, with the error: a full disk or a
-    /// segment that could not be made.
-    Failed(String),
 }
 
 /// The run's shared clock, read under the recorder's lock.
@@ -368,8 +325,8 @@ impl Recorder {
                 return Err(why);
             }
         };
-        match sink.append(header.as_bytes()) {
-            Appended::Written => {}
+        match sink.append(Offered::Header(header.as_bytes())) {
+            Appended::Written(_) => {}
             Appended::Lost => {
                 sink.abandon();
                 return Err("the header's line was lost".to_owned());
@@ -696,16 +653,25 @@ impl Recorder {
         let State::Recording(writing) = &mut *state else {
             return;
         };
+        // The thread's last input line, the one its unfinished turn began
+        // at, which a ring copies into a panic slot.
+        let input = log.last_input();
         let kind = Kind::Panic(Panic {
             message: message.to_owned(),
             location: location.to_owned(),
             catch,
             backtrace,
+            input: input.map(|line| line.n),
         });
         let content = kind.content();
-        let outcome = content
-            .map_err(unwritable)
-            .and_then(|content| log.append(writing, &Naming::Unnamed, kind.key(), &content));
+        let outcome = content.map_err(unwritable).and_then(|content| {
+            log.append(
+                writing,
+                &Naming::Unnamed,
+                (kind.key(), Role::Panic(input)),
+                &content,
+            )
+        });
         if let Err(why) = outcome {
             log.halt(&mut state, why);
         }

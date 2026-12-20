@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 
 use verbatim_log::{self as log, Category};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::recorder::{Appended, STOPPED_ROOM, Sink};
+use verbatim_recording::recorder::{Appended, NumberedLine, Offered, Placed, STOPPED_ROOM, Sink};
 use verbatim_win32::segment::{self, Mapped, NewSegment, SEGMENT_BYTES};
 
 /// The longest line a segment can take: its size less the room kept for
@@ -224,7 +224,8 @@ enum Taken {
 }
 
 impl Sink for Segments {
-    fn append(&mut self, line: &[u8]) -> Appended {
+    fn append(&mut self, line: Offered<'_>) -> Appended {
+        let line = line.text();
         if line.len() > LONGEST_LINE {
             return Appended::Lost;
         }
@@ -251,12 +252,16 @@ impl Sink for Segments {
         {
             return Appended::Failed(why);
         }
-        Appended::Written
+        Appended::Written(Placed::NotInRing)
     }
 
-    fn append_last(&mut self, lines: &[u8]) -> Appended {
-        if self.current.write(lines) {
-            Appended::Written
+    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
+        let text: Vec<u8> = lines
+            .iter()
+            .flat_map(|line| line.text.iter().copied())
+            .collect();
+        if self.current.write(&text) {
+            Appended::Written(Placed::NotInRing)
         } else {
             Appended::Failed("the log's last lines did not fit the room kept for them".to_owned())
         }

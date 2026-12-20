@@ -21,6 +21,12 @@ impl Hash {
         Self(digest)
     }
 
+    /// Its digest, as a ring's blob frame holds it.
+    #[must_use]
+    pub const fn digest(&self) -> [u8; 32] {
+        self.0
+    }
+
     /// The hash `text` names: none unless it is 64 lowercase hexadecimal
     /// digits, so that a store file's name has one spelling.
     #[must_use]

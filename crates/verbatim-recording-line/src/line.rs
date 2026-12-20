@@ -36,7 +36,7 @@ pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it and ships a one-way converter.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -508,6 +508,10 @@ pub struct Panic {
     pub catch: PanicCatch,
     /// Its backtrace.
     pub backtrace: Backtrace,
+    /// The number of its thread's last input line (a `take`, `receive`,
+    /// `delivered` or `due`), the one its unfinished turn began at; none
+    /// when the thread had written none.
+    pub input: Option<NonZeroU64>,
 }
 
 /// Whether a catch contained a panic: the replay takes a reader's main

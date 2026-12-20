@@ -29,7 +29,9 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
 };
-use verbatim_recording::recorder::{self, Appended, Recorder, Sink, Store};
+use verbatim_recording::recorder::{
+    self, Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store,
+};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -228,10 +230,10 @@ struct Stderr {
 }
 
 impl Sink for Stderr {
-    fn append(&mut self, line: &[u8]) -> Appended {
+    fn append(&mut self, line: Offered<'_>) -> Appended {
         let mut stderr = std::io::stderr().lock();
         let _ = stderr.write_all(RECORDED.as_bytes());
-        let _ = stderr.write_all(line);
+        let _ = stderr.write_all(line.text());
         drop(stderr);
         assert!(
             !self.panics.swap(false, Ordering::SeqCst),
@@ -242,11 +244,14 @@ impl Sink for Stderr {
             let mut released = String::new();
             let _ = std::io::stdin().read_line(&mut released);
         }
-        Appended::Written
+        Appended::Written(Placed::NotInRing)
     }
 
-    fn append_last(&mut self, lines: &[u8]) -> Appended {
-        self.append(lines)
+    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
+        for line in lines {
+            self.append(Offered::Line(*line));
+        }
+        Appended::Written(Placed::NotInRing)
     }
 
     fn abandon(&mut self) {}

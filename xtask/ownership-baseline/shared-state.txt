@@ -116,6 +116,11 @@ crates/verbatim-recording/src/recorder.rs 1
 # guard of that lock alone, is how the hook knows not to wait for a lock its
 # own thread holds, which would never end.
 crates/verbatim-recording/src/recorder/log.rs 4
+# A ring's one lock, shared by its sink and its store, since a blob is
+# stored outside the recorder's lock (docs/design/trace.md, "1. Rings"):
+# the lock is the hand-off between the two, and the frames it orders are
+# the ring's own fact.
+crates/verbatim-recording/src/ring.rs 2
 # reason: a panic's location reaches the replay's catch only through the
 # panic hook, a plain function apart from the catch; the thread's last
 # location is the hand-off the catch takes.

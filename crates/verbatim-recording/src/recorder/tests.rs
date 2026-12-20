@@ -9,12 +9,12 @@ use super::*;
 struct Taking;
 
 impl Sink for Taking {
-    fn append(&mut self, _line: &[u8]) -> Appended {
-        Appended::Written
+    fn append(&mut self, _line: Offered<'_>) -> Appended {
+        Appended::Written(Placed::NotInRing)
     }
 
-    fn append_last(&mut self, _lines: &[u8]) -> Appended {
-        Appended::Written
+    fn append_last(&mut self, _lines: &[NumberedLine<'_>]) -> Appended {
+        Appended::Written(Placed::NotInRing)
     }
 
     fn abandon(&mut self) {}
@@ -49,7 +49,10 @@ fn log() -> Log {
 fn a_line_past_the_last_number_stops_recording() {
     let mut writing = writing();
     writing.next = NonZeroU64::MAX;
-    assert!(matches!(give(&mut writing, "x\n"), Err(StopWhy::Failed(_))));
+    assert!(matches!(
+        give(&mut writing, "x\n", Role::Other),
+        Err(StopWhy::Failed(_))
+    ));
     assert!(matches!(lose(&mut writing), Err(StopWhy::Failed(_))));
 }
 

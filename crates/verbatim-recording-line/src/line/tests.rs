@@ -151,6 +151,7 @@ fn every_kind_reads_back_as_written() {
                 edge: "an edge".to_owned(),
             },
             backtrace: Backtrace::NotCaptured,
+            input: NonZeroU64::new(7),
         }),
         Kind::Gap(Gap {
             lost: NonZeroU64::new(2).unwrap(),

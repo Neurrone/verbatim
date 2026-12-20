@@ -15,7 +15,7 @@ use crate::line::{
     Windows,
 };
 use crate::load::{LoadError, Log, load_log};
-use crate::recorder::{Appended, Recorder, Sink, Store};
+use crate::recorder::{Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store};
 use crate::utf16::Utf16;
 
 /// A recorder whose log is kept in memory, its clock counting one
@@ -78,16 +78,20 @@ type Bytes = Arc<Mutex<Vec<u8>>>;
 struct Buffer(Arc<Mutex<Vec<u8>>>);
 
 impl Sink for Buffer {
-    fn append(&mut self, line: &[u8]) -> Appended {
+    fn append(&mut self, line: Offered<'_>) -> Appended {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend_from_slice(line);
-        Appended::Written
+            .extend_from_slice(line.text());
+        Appended::Written(Placed::NotInRing)
     }
 
-    fn append_last(&mut self, lines: &[u8]) -> Appended {
-        self.append(lines)
+    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
+        let mut bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for line in lines {
+            bytes.extend_from_slice(line.text);
+        }
+        Appended::Written(Placed::NotInRing)
     }
 
     fn abandon(&mut self) {}
