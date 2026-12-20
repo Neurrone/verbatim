@@ -211,7 +211,10 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let always = cx.with(false, |shared| {
         shared.core.queue.last_focus.always_allowed()
     });
-    let (events, capped) = limiter.flush(always).into_parts();
+    let (events, capped, lost) = limiter.flush(always).into_parts();
+    if lost {
+        cx.note(Decision::Defect(Defect::LimiterLost));
+    }
     cx.with(false, |shared| {
         for cause in capped {
             shared.fate(cause, Decision::Capped);

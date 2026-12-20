@@ -114,13 +114,16 @@ impl Added {
 pub(crate) struct Flushed {
     events: Vec<Rc<Heard>>,
     capped: Vec<Cause>,
+    /// Whether a place named an event not held, a defect.
+    lost: bool,
 }
 
 impl Flushed {
-    /// The events in their order, a foreground's two places one event, and
-    /// the traces of those the caps dropped.
-    pub(crate) fn into_parts(self) -> (Vec<Rc<Heard>>, Vec<Cause>) {
-        (self.events, self.capped)
+    /// The events in their order, a foreground's two places one event, the
+    /// traces of those the caps dropped, and whether a place named an event
+    /// not held, a defect.
+    pub(crate) fn into_parts(self) -> (Vec<Rc<Heard>>, Vec<Cause>, bool) {
+        (self.events, self.capped, self.lost)
     }
 }
 
@@ -243,13 +246,15 @@ impl Limiter {
         let capped = capped
             .into_iter()
             .filter(|place| !events.iter().any(|kept| kept.heard == place.heard));
+        // Every place's event is held; a miss is a defect, logged by the
+        // drain.
+        let mut lost = false;
         let mut causes: Vec<Cause> = Vec::new();
         for place in capped {
-            let cause = self.held.get(&place.heard).map(|heard| heard.cause);
-            if let Some(cause) = cause
-                && !causes.contains(&cause)
-            {
-                causes.push(cause);
+            match self.held.get(&place.heard) {
+                Some(heard) if causes.contains(&heard.cause) => {}
+                Some(heard) => causes.push(heard.cause),
+                None => lost = true,
             }
         }
         // One event for a foreground's two places.
@@ -258,12 +263,17 @@ impl Limiter {
             .into_iter()
             .map(|(first, heard)| (first, Rc::new(heard)))
             .collect();
-        let events = events.into_iter();
+        let mut kept = Vec::with_capacity(events.len());
+        for place in events {
+            match held.get(&place.heard) {
+                Some(heard) => kept.push(Rc::clone(heard)),
+                None => lost = true,
+            }
+        }
         Flushed {
-            events: events
-                .filter_map(|place| held.get(&place.heard).map(Rc::clone))
-                .collect(),
+            events: kept,
             capped: causes,
+            lost,
         }
     }
 
@@ -275,26 +285,19 @@ impl Limiter {
             .chain(&self.menu)
     }
 
-    /// The cause of the event at `place`.
-    fn cause_at(&self, place: &Place) -> Option<Cause> {
-        self.held.get(&place.heard).map(|heard| heard.cause)
-    }
-
-    /// The oldest event it holds, by the trace it was heard on.
+    /// The oldest event it holds, by the trace it was heard on: an event's
+    /// first place is its oldest, and is held as long as the event is, as a
+    /// foreground's two places leave together.
     pub(crate) fn oldest(&self) -> Option<Cause> {
-        let oldest = self.places().min_by_key(|place| place.at)?;
-        self.cause_at(oldest)
+        self.held.first_key_value().map(|(_, heard)| heard.cause)
     }
 
-    /// Every event it holds, each once, by the trace it was heard on, the
-    /// oldest first.
+    /// Every event it holds, each trace once, the oldest first.
     pub(crate) fn causes(&self) -> Vec<Cause> {
-        let mut places: Vec<_> = self.places().collect();
-        places.sort_by_key(|place| place.at);
         let mut causes: Vec<Cause> = Vec::new();
-        for cause in places.into_iter().filter_map(|place| self.cause_at(place)) {
-            if !causes.contains(&cause) {
-                causes.push(cause);
+        for heard in self.held.values() {
+            if !causes.contains(&heard.cause) {
+                causes.push(heard.cause);
             }
         }
         causes

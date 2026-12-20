@@ -310,19 +310,8 @@ pub(super) struct Pooled {
 }
 
 impl Pooled {
-    /// Gives it the program `program`: the assignment is written now,
-    /// before any request, and it becomes the program's child.
-    pub(in crate::machinery) fn assign(
-        self,
-        program: ProcessRun,
-        effects: &mut Vec<Effect>,
-    ) -> Child {
-        self.open.send(effects, ToChild::assignment(program), None);
-        self.into_child()
-    }
-
-    /// It as the child it was, to go back to the pool.
-    pub(in crate::machinery) fn into_child(self) -> Child {
+    /// It as the child it was.
+    fn into_child(self) -> Child {
         let Self {
             generation,
             link,
@@ -447,25 +436,54 @@ impl Links {
     }
 
     /// Takes the oldest outpost of the pool that is up out of it, to be
-    /// given a program.
+    /// given a program: the search takes each child out oldest first, and
+    /// puts back those it passes, which are not up.
     pub(super) fn take_unassigned(&mut self) -> Option<Pooled> {
-        let pool = self.pool.iter();
-        let mut up = pool.filter(|(_, child)| matches!(child.state, ChildState::Up { .. }));
-        let oldest = up.next().map(|(generation, _)| *generation)?;
-        let Child { generation, state } = self.pool.remove(&oldest)?;
-        match state {
-            ChildState::Up { link, child, open } => Some(Pooled {
-                generation,
-                link,
-                child,
-                open,
-            }),
-            // Only one that is up was found.
-            state @ (ChildState::Starting { .. } | ChildState::Ending(_)) => {
-                self.pool.insert(generation, Child { generation, state });
-                None
+        let mut passed = Vec::new();
+        let found = loop {
+            let Some((_, Child { generation, state })) = self.pool.pop_first() else {
+                break None;
+            };
+            match state {
+                ChildState::Up { link, child, open } => {
+                    break Some(Pooled {
+                        generation,
+                        link,
+                        child,
+                        open,
+                    });
+                }
+                state @ (ChildState::Starting { .. } | ChildState::Ending(_)) => {
+                    passed.push((generation, Child { generation, state }));
+                }
             }
-        }
+        };
+        self.pool.extend(passed);
+        found
+    }
+
+    /// Gives the outpost `pooled` the program `run`, whose address the
+    /// caller has found empty: the assignment is written now, before any
+    /// request, and it becomes the child at that program's address, so the
+    /// program written and the address it is kept at are one. Gives its
+    /// generation.
+    pub(super) fn assign(
+        &mut self,
+        pooled: Pooled,
+        run: ProcessRun,
+        effects: &mut Vec<Effect>,
+    ) -> PeerGeneration {
+        pooled.open.send(effects, ToChild::assignment(run), None);
+        let child = pooled.into_child();
+        let generation = child.generation;
+        self.outposts.insert(run, child);
+        generation
+    }
+
+    /// Puts `pooled` back in the pool, its open pipe kept.
+    pub(super) fn put_back(&mut self, pooled: Pooled) {
+        let child = pooled.into_child();
+        self.pool.insert(child.generation, child);
     }
 
     /// Whether the child of `generation` is an outpost of the pool.

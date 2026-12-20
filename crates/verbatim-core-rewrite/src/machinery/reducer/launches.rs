@@ -197,12 +197,9 @@ impl Shared {
             },
         )) = self.core.links.remove(opening)
         else {
-            let child = taken.into_child();
-            return self.core.links.start(Peer::UnassignedOutpost, child);
+            return self.core.links.put_back(taken);
         };
-        let child = taken.assign(run, &mut self.effects);
-        let generation = child.generation;
-        self.core.links.start(Peer::Outpost(run), child);
+        let generation = self.core.links.assign(taken, run, &mut self.effects);
         for unsent in requests {
             self.post(generation, unsent);
         }

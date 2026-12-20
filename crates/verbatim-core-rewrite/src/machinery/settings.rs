@@ -15,9 +15,11 @@ use std::time::Duration;
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 
-use super::commands::{Pressed, SayAllAtPress, SkimReading, say_all_reads};
+use super::commands::{Pressed, SayAllAtPress, SkimReading};
 use super::cx::Cx;
+use super::focus::Focus;
 use crate::core::NotSend;
+use crate::features::Features;
 
 /// A setting's key, declared once by `settings!`.
 pub trait Setting {
@@ -500,6 +502,18 @@ impl Settings {
     }
 }
 
+/// The profile stack of `settings`, by say-all's record in `features` and
+/// the focus's ancestry in `focus`: the one rule Core's stack is derived by,
+/// at its start and after.
+pub(crate) fn stack_of(settings: &Settings, features: &Features, focus: &Focus) -> Stack {
+    settings.stack(says_all(features), focus.app_names())
+}
+
+/// Whether say-all reads, by its record in `features`, for its trigger.
+const fn says_all(features: &Features) -> bool {
+    matches!(features.say_all.reads(), SayAllAtPress::Running(_))
+}
+
 impl crate::Core {
     /// `S` as the profile stack gives it now, NVDA's `config.conf[...]`.
     /// Read where it is used, never kept.
@@ -512,13 +526,12 @@ impl crate::Core {
     /// The profile stack now, newest first.
     #[must_use]
     pub fn stack(&self) -> Stack {
-        self.settings
-            .stack(self.say_all_reads(), self.focus.app_names())
+        stack_of(&self.settings, &self.features, &self.focus)
     }
 
     /// Whether say-all reads, for its trigger.
     fn say_all_reads(&self) -> bool {
-        matches!(say_all_reads(self), SayAllAtPress::Running(_))
+        says_all(&self.features)
     }
 
     /// Writes `value` of `S` into the top of the stack, unless the stack

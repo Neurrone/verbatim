@@ -419,9 +419,9 @@ pub enum Defect {
     AcceptanceFailed,
     /// The drain had no read of an event's window, which it asked for.
     AcceptanceMissed,
-    /// The limiter gave an event other than a foreground in two places,
-    /// which only a foreground's add does.
-    HeardTwice,
+    /// A place of the limiter named an event it did not hold, which every
+    /// place's event is until no place holds it: the place was dropped.
+    LimiterLost,
     /// The shell failed to find the foreground window, which
     /// `GetForegroundWindow` never does; the deferral ends, so the drain
     /// takes its events.

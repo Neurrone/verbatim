@@ -20,7 +20,7 @@ use crate::machinery::keys::UnsentKeys;
 use crate::machinery::links::{Integrity, Links, Peers};
 use crate::machinery::queue::Queue;
 use crate::machinery::reducer::{ReducerFacts, Verdicts};
-use crate::machinery::settings::{MultiPressTimeout, Settings};
+use crate::machinery::settings::{MultiPressTimeout, Settings, stack_of};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
@@ -76,13 +76,14 @@ impl Core {
         own_integrity: Integrity,
     ) -> Self {
         let settings = Settings::new(file);
-        // The speech root starts with the stack Core starts with: no
-        // say-all reads, and no focus is committed.
-        let told_stack = settings.stack(false, std::iter::empty());
+        let features = Features::default();
+        let focus = Focus::default();
+        // The speech root starts with the stack Core starts with.
+        let told_stack = stack_of(&settings, &features, &focus);
         Self {
             peers: Peers::default(),
-            features: Features::default(),
-            focus: Focus::default(),
+            features,
+            focus,
             foreground: Foreground::default(),
             desktop: DesktopReturn::default(),
             applications: Applications::default(),

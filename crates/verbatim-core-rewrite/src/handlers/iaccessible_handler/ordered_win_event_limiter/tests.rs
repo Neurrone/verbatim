@@ -275,13 +275,19 @@ fn a_foreground_is_capped_only_when_both_copies_are() {
     assert_eq!(flushed.capped, [cause(1)]);
 }
 
-/// A foreground's two copies are one event to the limiter's other readers:
-/// the oldest place and the causes held name it once.
+/// A foreground's two places hold one event: a newer foreground of its key
+/// takes its focus place first, which leaves its generic place holding it,
+/// and it is replaced once, when the generic insert takes that place too
+/// (`addEvent`, 61 to 64 and 79).
 #[test]
-fn a_foregrounds_two_copies_are_held_once() {
+fn a_foreground_is_replaced_once_both_its_places_are_gone() {
     let mut limiter = Limiter::default();
     limiter.add(heard(EventKind::Foreground, CLIENT, 1));
-    limiter.add(heard(EventKind::NameChange, CLIENT, 2));
-    assert_eq!(limiter.oldest(), Some(cause(1)));
-    assert_eq!(limiter.causes(), [cause(1), cause(2)]);
+    let added = limiter.add(heard(EventKind::Foreground, CLIENT, 2));
+    assert_eq!(added.replaced, [cause(1)]);
+    assert_eq!(limiter.oldest(), Some(cause(2)));
+    assert_eq!(limiter.causes(), [cause(2)]);
+    let flushed = limiter.flush(None);
+    assert_eq!(traces(&flushed.events), [cause(2), cause(2)]);
+    assert!(!flushed.lost);
 }
