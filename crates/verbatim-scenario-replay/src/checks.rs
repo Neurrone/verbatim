@@ -5,9 +5,10 @@
 //!   form at each quiet turn, the recording must say and be judged as it is
 //!   replayed plainly.
 //! - The start-at-each-checkpoint check: replayed from each of Core's root
-//!   parts a replay may start at ([`start_points`]), Core must say and
-//!   answer what the replay from its start says and answers after that
-//!   part, and miss and depart nowhere it does not.
+//!   parts a replay may start at ([`start_points`]) after a base (Core's
+//!   start, or an earlier root part), Core must say and answer what the
+//!   replay from the base says and answers after that part, and miss and
+//!   depart nowhere it does not.
 //!
 //! A replay from a root part keeps every line of the log, for the content
 //! of the hand-offs taken after it ("Content before a start point"); only
