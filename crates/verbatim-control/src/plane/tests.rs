@@ -603,19 +603,23 @@ fn a_quit_or_a_fault_is_forwarded_with_no_reply_and_nothing_after_it_is_read() {
     }
 }
 
-/// The hook's panic of a Core with no hook is answered an error, sends no
-/// key and forwards nothing, and the connection serves the next request.
+/// The hook's panic of a Core with no hook is answered an error within
+/// [`BOUND`], sends no key and forwards nothing, and the connection serves
+/// the next request.
 #[test]
 fn the_hooks_panic_of_a_core_with_no_hook_is_an_error() {
     let rig = Rig::of(Keyboard::Unhooked);
     let mut client = rig.client();
     let fault = crate::protocol::InjectedFault::PanicHook;
     client.send(2, Request::InjectFault { fault });
-    let refused = Frame::Error {
-        to: 2,
-        message: NO_HOOK.into(),
-    };
-    assert_eq!(client.frame(), refused);
+    let (answer, answered) = mpsc::channel();
+    let reading = thread::spawn(move || answer.send(client.frame()).map(|()| client));
+    let answer = answered
+        .recv_timeout(BOUND)
+        .expect("answered within the bound");
+    let refused = matches!(&answer, Frame::Error { to: 2, message } if message == NO_HOOK);
+    assert!(refused, "{answer:?}");
+    let mut client = reading.join().unwrap().expect("the frame was taken");
     client.send(3, Request::Status);
     assert!(matches!(rig.forwarded(), Forwarded::Status(_)));
 }
