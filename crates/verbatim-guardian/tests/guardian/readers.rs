@@ -11,11 +11,8 @@ use super::{Guardian, Names, quit};
 /// The run's every reader of `taker` given `taker:crash` crashes at its
 /// first turn: Core reads the first one's end, its pipe's end decided as
 /// `role`'s, as `Crashed(0xC0000005)`, and Windows Error Reporting has
-/// written nothing for `image`. Windows Error Reporting writes its entry
-/// while the faulting process waits for its report, before it exits, so
-/// an entry would be there once Core has read the exit; it is looked for
-/// once Verbatim has quit, later still. With the filter removed, the entry
-/// was found (2026-12-20).
+/// written nothing for `image`, looked for once Verbatim has quit: with
+/// the filter removed, each reader's entry was found by then (2026-12-20).
 fn a_reader_s_crash(taker: &str, role: &str, image: &str) {
     let began = Instant::now();
     let names = Names::new(&format!("{taker}-crash"));
