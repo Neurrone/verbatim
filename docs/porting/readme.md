@@ -57,7 +57,7 @@ A record's methods in a sketch (`core.features.navigator.caret_moved()`) are the
 
 Citations of NVDA are to the pinned commit `732d1ce2f`; a path is under `nvda/source/` unless it starts with `nvdaHelper/`, which is under `nvda/`.
 
-Not built, so a sketch that uses one shows only the shape: `TextInfo`, `make_text_info`, `speak_text_info` and `msg!`. Until they are: a `Plan` of text steps, `cx.say` with `Span`s, and your feature's own record. Whether a focus or a command waits is `Core::focus_waits` and `Core::command_waits`, read as `cx.read(Core::command_waits)`; a caret key's wait reads both at each pass.
+Not built, so a sketch that uses one shows only the shape: `TextInfo`, `make_text_info`, `speak_text_info` and `msg!`. Until they are: a `Plan` of text steps, `cx.say` with `Span`s, and your feature's own record. Whether a focus or a command waits is `Jobs::focus_waits` and `Jobs::command_waits`, read as `cx.queued(Jobs::command_waits)`; a caret key's wait reads both at each pass.
 
 ## Undecided
 
