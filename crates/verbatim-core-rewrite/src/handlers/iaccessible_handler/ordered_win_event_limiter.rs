@@ -69,13 +69,25 @@ impl Key {
 
 /// NVDA's `OrderedWinEventLimiter` (`orderedWinEventLimiter.py` 36 to 128):
 /// a focus cache, a generic cache, one menu slot for the whole desktop,
-/// and the counter.
+/// and the counter. Each event is held once, by the counter of its first
+/// place, and the caches hold places: a foreground has one place in each
+/// cache, and is replaced or capped only once neither holds it.
 #[derive(Debug, Default)]
 pub(crate) struct Limiter {
-    focus: BTreeMap<Key, (Counter, Rc<Heard>)>,
-    generic: BTreeMap<Key, (Counter, Rc<Heard>)>,
-    menu: Option<(Counter, Rc<Heard>)>,
+    focus: BTreeMap<Key, Place>,
+    generic: BTreeMap<Key, Place>,
+    menu: Option<Place>,
+    /// Each event a place holds, by the counter of its first place.
+    held: BTreeMap<Counter, Heard>,
     next: Counter,
+}
+
+/// A place in a cache: its own counter, and the event's, the counter of
+/// the event's first place.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    at: Counter,
+    heard: Counter,
 }
 
 /// What became of an event added to the limiter.
@@ -105,7 +117,8 @@ pub(crate) struct Flushed {
 }
 
 impl Flushed {
-    /// The events in their order, and the traces of those the caps dropped.
+    /// The events in their order, a foreground's two places one event, and
+    /// the traces of those the caps dropped.
     pub(crate) fn into_parts(self) -> (Vec<Rc<Heard>>, Vec<Cause>) {
         (self.events, self.capped)
     }
@@ -118,59 +131,85 @@ impl Limiter {
         counter
     }
 
+    /// Whether a place still holds the event `heard`.
+    fn holds(&self, heard: Counter) -> bool {
+        self.places().any(|place| place.heard == heard)
+    }
+
+    /// The place `slot` left its cache: its event goes once no place holds
+    /// it, as one replaced.
+    fn left(&mut self, slot: Option<Place>, added: &mut Added) {
+        let Some(place) = slot else {
+            return;
+        };
+        if self.holds(place.heard) {
+            return;
+        }
+        if let Some(older) = self.held.remove(&place.heard) {
+            added.replaced.push(older.cause);
+        }
+    }
+
     /// Adds `heard` (`addEvent`, 41 to 80).
     pub(crate) fn add(&mut self, heard: Heard) -> Added {
         let kind = heard.tell.event.kind();
         let mut added = Added::default();
-        let heard = Rc::new(heard);
         let key = Key::of(kind, &heard);
-        let mut replaced = |slot: Option<(Counter, Rc<Heard>)>| {
-            if let Some((_, older)) = slot {
-                // A foreground's two copies are one event.
-                if Rc::strong_count(&older) == 1 {
-                    added.replaced.push(older.cause);
-                }
-            }
+        // OBJID_SYSMENU and OBJID_MENU.
+        if kind == EventKind::MsaaFocus && matches!(key.ids.object, -1 | -3) && key.ids.child == 0 {
+            added.menu_bar = true;
+            return added;
+        }
+        // Every event takes a place, the first of them now.
+        let first = self.counter();
+        self.held.insert(first, heard);
+        let place = Place {
+            at: first,
+            heard: first,
         };
         if kind == EventKind::MsaaFocus {
-            // OBJID_SYSMENU and OBJID_MENU.
-            if matches!(key.ids.object, -1 | -3) && key.ids.child == 0 {
-                added.menu_bar = true;
-                return added;
-            }
-            let counter = self.counter();
-            replaced(self.focus.insert(key, (counter, heard)));
+            let older = self.focus.insert(key, place);
+            self.left(older, &mut added);
             return added;
         }
         if matches!(
             kind,
             EventKind::MenuStart | EventKind::MenuEnd | EventKind::PopupStart | EventKind::PopupEnd
         ) {
-            let counter = self.counter();
-            replaced(self.menu.replace((counter, heard)));
+            let older = self.menu.replace(place);
+            self.left(older, &mut added);
             return added;
         }
-        if kind == EventKind::Foreground {
+        let generic = if kind == EventKind::Foreground {
             let focus = Key {
                 event: EventKind::MsaaFocus,
                 ..key
             };
-            replaced(self.focus.remove(&focus));
-            let counter = self.counter();
-            replaced(self.focus.insert(key, (counter, Rc::clone(&heard))));
-        } else if matches!(kind, EventKind::Show | EventKind::Hide) {
-            let other = if kind == EventKind::Show {
-                EventKind::Hide
-            } else {
-                EventKind::Show
-            };
-            replaced(self.generic.remove(&Key {
-                event: other,
-                ..key
-            }));
-        }
-        let counter = self.counter();
-        replaced(self.generic.insert(key, (counter, heard)));
+            let older = self.focus.remove(&focus);
+            self.left(older, &mut added);
+            let older = self.focus.insert(key, place);
+            self.left(older, &mut added);
+            Place {
+                at: self.counter(),
+                heard: first,
+            }
+        } else {
+            if matches!(kind, EventKind::Show | EventKind::Hide) {
+                let other = if kind == EventKind::Show {
+                    EventKind::Hide
+                } else {
+                    EventKind::Show
+                };
+                let older = self.generic.remove(&Key {
+                    event: other,
+                    ..key
+                });
+                self.left(older, &mut added);
+            }
+            place
+        };
+        let older = self.generic.insert(key, generic);
+        self.left(older, &mut added);
         added
     }
 
@@ -178,67 +217,84 @@ impl Limiter {
     /// ten per thread but for those of `always`, and the newest four focus
     /// events, in their order (`flushEvents`, 82 to 128).
     pub(crate) fn flush(self, always: Option<EventIds>) -> Flushed {
-        let mut events: Vec<(Counter, Rc<Heard>)> = self.menu.into_iter().collect();
+        let mut events: Vec<Place> = self.menu.into_iter().collect();
         let mut capped = Vec::new();
         let mut generic: Vec<_> = self.generic.into_iter().collect();
-        generic.sort_by(|(_, (one, _)), (_, (other, _))| other.cmp(one));
+        generic.sort_by_key(|(_, place)| std::cmp::Reverse(place.at));
         let mut per_thread = BTreeMap::<EventThread, usize>::new();
-        for (key, entry) in generic {
+        for (key, place) in generic {
             let count = per_thread.entry(key.thread).or_default();
             let before = *count;
             *count = count.saturating_add(1);
             if before >= MAX_PER_THREAD && always != Some(key.ids.event_ids()) {
-                capped.push(entry);
+                capped.push(place);
                 continue;
             }
-            events.push(entry);
+            events.push(place);
         }
         let mut focus: Vec<_> = self.focus.into_values().collect();
-        focus.sort_by_key(|(counter, _)| *counter);
+        focus.sort_by_key(|place| place.at);
         let kept = focus.len().saturating_sub(MAX_FOCUS_ITEMS);
         let mut focus = focus.into_iter();
         capped.extend(focus.by_ref().take(kept));
         events.extend(focus);
-        events.sort_by_key(|(counter, _)| *counter);
+        events.sort_by_key(|place| place.at);
         // A foreground capped in one cache and kept in the other comes out.
         let capped = capped
             .into_iter()
-            .filter(|(_, heard)| !events.iter().any(|(_, kept)| Rc::ptr_eq(kept, heard)));
+            .filter(|place| !events.iter().any(|kept| kept.heard == place.heard));
         let mut causes: Vec<Cause> = Vec::new();
-        for (_, heard) in capped {
-            if !causes.contains(&heard.cause) {
-                causes.push(heard.cause);
+        for place in capped {
+            let cause = self.held.get(&place.heard).map(|heard| heard.cause);
+            if let Some(cause) = cause
+                && !causes.contains(&cause)
+            {
+                causes.push(cause);
             }
         }
+        // One event for a foreground's two places.
+        let held: BTreeMap<Counter, Rc<Heard>> = self
+            .held
+            .into_iter()
+            .map(|(first, heard)| (first, Rc::new(heard)))
+            .collect();
+        let events = events.into_iter();
         Flushed {
-            events: events.into_iter().map(|(_, heard)| heard).collect(),
+            events: events
+                .filter_map(|place| held.get(&place.heard).map(Rc::clone))
+                .collect(),
             capped: causes,
         }
     }
 
     /// Every place it holds, in no order.
-    fn places(&self) -> impl Iterator<Item = &(Counter, Rc<Heard>)> {
+    fn places(&self) -> impl Iterator<Item = &Place> {
         self.focus
             .values()
             .chain(self.generic.values())
             .chain(&self.menu)
     }
 
+    /// The cause of the event at `place`.
+    fn cause_at(&self, place: &Place) -> Option<Cause> {
+        self.held.get(&place.heard).map(|heard| heard.cause)
+    }
+
     /// The oldest event it holds, by the trace it was heard on.
     pub(crate) fn oldest(&self) -> Option<Cause> {
-        let oldest = self.places().min_by_key(|(counter, _)| *counter);
-        oldest.map(|(_, heard)| heard.cause)
+        let oldest = self.places().min_by_key(|place| place.at)?;
+        self.cause_at(oldest)
     }
 
     /// Every event it holds, each once, by the trace it was heard on, the
     /// oldest first.
     pub(crate) fn causes(&self) -> Vec<Cause> {
         let mut places: Vec<_> = self.places().collect();
-        places.sort_by_key(|(counter, _)| *counter);
+        places.sort_by_key(|place| place.at);
         let mut causes: Vec<Cause> = Vec::new();
-        for (_, heard) in places {
-            if !causes.contains(&heard.cause) {
-                causes.push(heard.cause);
+        for cause in places.into_iter().filter_map(|place| self.cause_at(place)) {
+            if !causes.contains(&cause) {
+                causes.push(cause);
             }
         }
         causes

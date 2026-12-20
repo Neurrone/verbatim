@@ -241,3 +241,47 @@ fn events_of_no_reported_thread_are_capped_as_their_own_thread() {
     assert_eq!(flushed.events.len(), 20);
     assert_eq!(flushed.capped, [cause(2), cause(1)]);
 }
+
+/// A foreground whose focus copy the cap of four drops while its generic
+/// copy is kept comes out once and is not logged as capped; capped in both
+/// caches, it is logged once (`flushEvents`, 99 to 120).
+#[test]
+fn a_foreground_is_capped_only_when_both_copies_are() {
+    let mut limiter = Limiter::default();
+    limiter.add(heard(EventKind::Foreground, CLIENT, 1));
+    for child in 1..=4 {
+        let trace = u64::try_from(child).expect("small").saturating_add(1);
+        limiter.add(heard(EventKind::MsaaFocus, (9, -4, child), trace));
+    }
+    let flushed = limiter.flush(None);
+    assert_eq!(
+        traces(&flushed.events),
+        [cause(1), cause(2), cause(3), cause(4), cause(5)]
+    );
+    assert_eq!(flushed.capped, Vec::<Cause>::new());
+    // Ten newer generic events of its thread cap its generic copy too.
+    let mut limiter = Limiter::default();
+    limiter.add(heard(EventKind::Foreground, CLIENT, 1));
+    for child in 1..=4 {
+        let trace = u64::try_from(child).expect("small").saturating_add(1);
+        limiter.add(heard(EventKind::MsaaFocus, (9, -4, child), trace));
+    }
+    for child in 1..=10 {
+        let trace = u64::try_from(child).expect("small").saturating_add(5);
+        limiter.add(heard(EventKind::NameChange, (9, -4, child), trace));
+    }
+    let flushed = limiter.flush(None);
+    assert_eq!(flushed.events.len(), 14);
+    assert_eq!(flushed.capped, [cause(1)]);
+}
+
+/// A foreground's two copies are one event to the limiter's other readers:
+/// the oldest place and the causes held name it once.
+#[test]
+fn a_foregrounds_two_copies_are_held_once() {
+    let mut limiter = Limiter::default();
+    limiter.add(heard(EventKind::Foreground, CLIENT, 1));
+    limiter.add(heard(EventKind::NameChange, CLIENT, 2));
+    assert_eq!(limiter.oldest(), Some(cause(1)));
+    assert_eq!(limiter.causes(), [cause(1), cause(2)]);
+}
