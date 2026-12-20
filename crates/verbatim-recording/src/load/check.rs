@@ -7,7 +7,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_windows_calls::api::Call;
 
 use super::blobs::{BlobSource, Blobs, cut_at};
-use super::{Cuts, Ending, LoadError, Log, Numbered};
+use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten};
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, Kind, Line, Origin, Returned, Sent, Take, Typed};
 use crate::raw::Raw;
@@ -84,8 +84,23 @@ impl Threads {
     }
 }
 
+/// Skips a dump's `overwritten` numbers where they begin, at `next`, and
+/// counts them lost; none when they run past the last number.
+fn skip(
+    overwritten: &mut Option<Overwritten>,
+    next: &mut NonZeroU64,
+    lost: &mut Vec<(NonZeroU64, NonZeroU64)>,
+) -> Option<()> {
+    if let Some(skipped) = overwritten.take_if(|skipped| skipped.first == *next) {
+        *next = next.checked_add(skipped.count.get())?;
+        lost.push((skipped.first, *next));
+    }
+    Some(())
+}
+
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
-/// format's rules.
+/// format's rules; a dump's `overwritten` numbers are skipped where they
+/// begin, and counted lost as a `gap`'s are.
 pub(super) fn check(
     id: LogId,
     header: Header,
@@ -93,6 +108,7 @@ pub(super) fn check(
     torn: Option<NonZeroU64>,
     store: &dyn BlobSource,
     cuts: Cuts,
+    mut overwritten: Option<Overwritten>,
 ) -> Result<Log, LoadError> {
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
@@ -116,6 +132,7 @@ pub(super) fn check(
             n: at,
             why: "the line is numbered past the last number".to_owned(),
         };
+        skip(&mut overwritten, &mut next, &mut lost).ok_or_else(|| past(next))?;
         if let Kind::Gap(gap) = &line.kind {
             let first = next;
             next = next

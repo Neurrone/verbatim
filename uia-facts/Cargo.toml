@@ -121,7 +121,9 @@ features = [
 missing_docs = "warn"
 # cargo-llvm-cov builds the workspace with `--cfg coverage`
 # (`books/dev/src/how-to/coverage.md`).
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
+# `crates/verbatim-recording/src/ring/words.rs`'s loom model runs under
+# `--cfg loom`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)", "cfg(loom)"] }
 # Unsafe code lives only in the wrapper crates, each of which allows it in
 # its own root with the interface it wraps named
 # (`docs/design/lints-and-unsafe.md`, section 5).

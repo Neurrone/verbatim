@@ -50,7 +50,7 @@ use crate::line::{Exit, Header, HeaderLine, Line, VERSION};
 
 pub use blobs::{BLOBS, BlobSource};
 use check::check;
-pub use dump::{Dumped, load_dump};
+pub use dump::{Dumped, Overwritten, load_dump};
 
 /// One process's log, loaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -427,7 +427,7 @@ pub fn load_log(
             why: format!("{id}'s torn line is longer than a log can be: {error}"),
         })?,
     );
-    check(id, header, lines, torn, store, Cuts::Unfinalized)
+    check(id, header, lines, torn, store, Cuts::Unfinalized, None)
 }
 
 /// A recording's folder, loaded: every log, in the order of their ids.
@@ -582,7 +582,7 @@ pub fn load_sealed_log(
     lines: Vec<Line>,
     store: &dyn BlobSource,
 ) -> Result<Log, LoadError> {
-    check(id, header, lines, None, store, Cuts::Refused)
+    check(id, header, lines, None, store, Cuts::Refused, None)
 }
 
 /// Reads a sealed recording's header line, refusing one of another

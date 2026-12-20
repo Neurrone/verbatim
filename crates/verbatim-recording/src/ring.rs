@@ -9,9 +9,10 @@
 //! overwritten; then [`SLOTS`] panic slots; then the ring, addressed by
 //! absolute byte offset modulo its capacity, so a frame may wrap past its
 //! end. A frame holds the ring's own sequence number, its kind (the
-//! header, a numbered line or a blob), the line's number, its length, its
-//! bytes padded to a word, and its length again; a blob frame's bytes are
-//! its hash and its bytes.
+//! header, a numbered line or a blob), a number (a line's own, or for a
+//! blob the last line framed before it), its length, its bytes padded to a
+//! word, and its length again; a blob frame's bytes are its hash and its
+//! bytes.
 //!
 //! The ring's [`Sink`] and [`Store`] share one plain lock, since a blob is
 //! stored outside the recorder's lock. A frame is written under it on the
@@ -56,6 +57,9 @@ struct Writer<W> {
     words: words::Words<W>,
     /// A panic slot's words.
     slot_words: usize,
+    /// The number of the last line framed, which a blob frame holds; zero
+    /// before the first.
+    last_line: u64,
     /// Where it is in its life.
     phase: Phase,
 }
@@ -139,6 +143,7 @@ where
     let writer = Arc::new(Mutex::new(Writer {
         words,
         slot_words,
+        last_line: 0,
         phase: Phase::Starting {
             end: HEADER_WORDS,
             seq: 0,
@@ -251,14 +256,18 @@ impl<W: AsRef<[AtomicU64]>> Writer<W> {
         if let Role::Panic(Some(input)) = line.role {
             self.panic_slot(line.n, input);
         }
-        appended(self.frame(
+        let framed = self.frame(
             Head {
                 kind: KIND_LINE,
                 number: line.n.get(),
             },
             &[],
             line.text,
-        ))
+        );
+        if matches!(framed, Framed::At(_)) {
+            self.last_line = line.n.get();
+        }
+        appended(framed)
     }
 }
 
@@ -340,7 +349,7 @@ impl<W: AsRef<[AtomicU64]> + Send> Store for RingStore<W> {
         let mut writer = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
         let head = Head {
             kind: KIND_BLOB,
-            number: 0,
+            number: writer.last_line,
         };
         match writer.frame(head, &payload, bytes) {
             Framed::At(_) => Ok(()),

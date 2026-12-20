@@ -1,6 +1,7 @@
 //! A process's ring, copied into a dump, read as a log: its start region,
-//! then the window of whole frames its copy holds, after a leading `gap`
-//! where frames were overwritten below the window.
+//! then the window of whole frames its copy holds, every line frame kept
+//! with its number, after the numbers overwritten below the window, which
+//! the log counts but holds no line for.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
@@ -8,7 +9,7 @@ use std::num::NonZeroU64;
 use super::check::check;
 use super::{Cuts, LoadError, Log, header_of};
 use crate::ids::LogId;
-use crate::line::{Gap, Header, Kind, Line, Origin};
+use crate::line::{Header, Kind, Line};
 use crate::ring::{Frame, FrameKind, parse};
 
 /// A dump's log, by whether it replays.
@@ -17,10 +18,29 @@ pub enum Dumped {
     /// The window reaches the ring's first frame, so the log holds every
     /// line since the process's start and replays from it.
     FromStart(Log),
-    /// Frames were overwritten below the window: the log begins with a
-    /// `gap` after its start, and holds no whole checkpoint to replay
-    /// from.
-    NoWholeCheckpoint(Log),
+    /// Frames were overwritten below the window, so the log holds no
+    /// whole checkpoint to replay from.
+    NoWholeCheckpoint {
+        /// The log: its start region's lines, then the window's, each
+        /// with its own number.
+        log: Log,
+        /// The line numbers overwritten between them; none where only
+        /// blobs were.
+        overwritten: Option<Overwritten>,
+    },
+}
+
+/// Line numbers a ring overwrote below its window, which a dump's log
+/// counts lost, as after a `gap`, though no line of its own stands for
+/// them: every number between the start region's and the window's lines
+/// belongs to a line, so a `gap` line, which takes a number, would take a
+/// kept line's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Overwritten {
+    /// The first: the one after the start region's last line.
+    pub first: NonZeroU64,
+    /// How many.
+    pub count: NonZeroU64,
 }
 
 /// Loads `id`'s log from the image of its ring, `image`, as a dump holds
@@ -29,7 +49,8 @@ pub enum Dumped {
 /// # Errors
 ///
 /// The image is not a whole number of words, a header word is not a
-/// ring's, a frame is malformed or out of sequence, a line is not a
+/// ring's, a frame is malformed or out of sequence, a blob frame names a
+/// line other than the window's last before it, a line is not a
 /// recording's line, a line's number is not the one the loader gives it,
 /// or a line breaks one of the format's rules.
 pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
@@ -45,61 +66,85 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
     let mut store = BTreeMap::new();
     let (header, start) = start_lines(id, &window.start, &mut store)?;
     let last = start.last().map_or(0, |(n, _)| n.get());
+    // The number of the last line written before the window's first
+    // frame, which the frame says: a line's is the one before its own and
+    // the lines its `gap` counts, a blob's the one it names.
+    let mut before: Option<u64> = None;
     let mut ring: Vec<(NonZeroU64, Line)> = Vec::new();
     for frame in &window.ring {
+        let newest = ring.last().map(|(n, _)| n.get());
         match &frame.kind {
-            FrameKind::Blob(hash) => {
+            FrameKind::Blob { hash, after } => {
+                if newest.is_some_and(|newest| newest != *after) {
+                    return Err(image_error(format!(
+                        "a blob frame after line {after} follows line {}",
+                        newest.unwrap_or(0)
+                    )));
+                }
+                before.get_or_insert(*after);
                 store.insert(*hash, frame.bytes.clone());
             }
             FrameKind::Line(n) => {
-                if ring.last().is_some_and(|(before, _)| before >= n) || n.get() <= last {
+                if newest.is_some_and(|newest| newest >= n.get()) || n.get() <= last {
                     return Err(image_error(format!("line {n} comes after a later line")));
                 }
-                ring.push((*n, line(id, &frame.bytes, *n)?));
+                let line = line(id, &frame.bytes, *n)?;
+                let counted = if let Kind::Gap(gap) = &line.kind {
+                    gap.lost.get()
+                } else {
+                    0
+                };
+                before.get_or_insert(n.get().saturating_sub(1).saturating_sub(counted));
+                ring.push((*n, line));
             }
             FrameKind::Header => {
                 return Err(image_error("a header in the ring".to_owned()));
             }
         }
     }
-    // Below an unbroken window, the loader's numbering, checked against
-    // the frames' below, is the whole check.
-    let gap = if window.from_start {
+    let overwritten = if window.from_start {
         None
     } else {
-        let thread = start.first().map(|(_, line)| line.th);
-        thread.and_then(|thread| leading_gap(&mut ring, last, thread))
+        let count = before.unwrap_or(last).checked_sub(last).ok_or_else(|| {
+            image_error(format!(
+                "the window begins before the start region's line {last}"
+            ))
+        })?;
+        NonZeroU64::new(count).and_then(|count| {
+            Some(Overwritten {
+                first: NonZeroU64::new(last.checked_add(1)?)?,
+                count,
+            })
+        })
     };
-    let mut expected: Vec<Option<NonZeroU64>> = Vec::new();
+    let mut expected: Vec<NonZeroU64> = Vec::new();
     let mut lines: Vec<Line> = Vec::new();
-    for (n, line) in start {
-        expected.push(Some(n));
+    for (n, line) in start.into_iter().chain(ring) {
+        expected.push(n);
         lines.push(line);
     }
-    if let Some(gap) = gap {
-        expected.push(None);
-        lines.push(gap);
-    }
-    for (n, line) in ring {
-        expected.push(Some(n));
-        lines.push(line);
-    }
-    let log = check(id, header, lines, None, &store, Cuts::Unfinalized)?;
+    let log = check(
+        id,
+        header,
+        lines,
+        None,
+        &store,
+        Cuts::Unfinalized,
+        overwritten,
+    )?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
-        if let Some(n) = expected
-            && n != numbered.n
-        {
+        if expected != numbered.n {
             return Err(LoadError::Rule {
                 log: id,
                 n: numbered.n,
-                why: format!("the ring numbered this line {n}"),
+                why: format!("the ring numbered this line {expected}"),
             });
         }
     }
     Ok(if window.from_start {
         Dumped::FromStart(log)
     } else {
-        Dumped::NoWholeCheckpoint(log)
+        Dumped::NoWholeCheckpoint { log, overwritten }
     })
 }
 
@@ -118,7 +163,7 @@ fn start_lines(
     let mut lines: Vec<(NonZeroU64, Line)> = Vec::new();
     for frame in frames {
         match (&frame.kind, &header) {
-            (FrameKind::Blob(hash), _) => {
+            (FrameKind::Blob { hash, .. }, _) => {
                 store.insert(*hash, frame.bytes.clone());
             }
             (FrameKind::Header, None) => header = Some(header_of(&frame.bytes)?),
@@ -154,33 +199,5 @@ fn line(id: LogId, text: &[u8], n: NonZeroU64) -> Result<Line, LoadError> {
         source: format!("{id}'s ring"),
         place: usize::try_from(n.get()).unwrap_or(usize::MAX),
         why: error.to_string(),
-    })
-}
-
-/// The `gap` line that counts the lines overwritten between the start
-/// region's `last` line and the window's first, numbered as the loader
-/// numbers it: it takes the number before the window's first line and
-/// counts those before it. Where only one line is missing, or the window
-/// begins with the recorder's own `gap`, that first line goes into the gap
-/// too, since a gap counts at least one line besides its own. Written by
-/// `thread`, the start's.
-fn leading_gap(ring: &mut Vec<(NonZeroU64, Line)>, last: u64, thread: Origin) -> Option<Line> {
-    let (first, line) = ring.first()?;
-    let missing = first.get().checked_sub(last)?.checked_sub(1)?;
-    let (t, p) = (line.t, line.p);
-    let counted = match (missing, &line.kind) {
-        (0, _) => return None,
-        (missing, Kind::Gap(_)) | (missing @ 1, _) => {
-            let counted = NonZeroU64::new(missing)?;
-            ring.remove(0);
-            counted
-        }
-        (missing, _) => NonZeroU64::new(missing.saturating_sub(1))?,
-    };
-    Some(Line {
-        p,
-        th: thread,
-        t,
-        kind: Kind::Gap(Gap { lost: counted }),
     })
 }

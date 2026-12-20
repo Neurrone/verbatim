@@ -18,24 +18,66 @@
 //! `reserved`, so the loader, which keeps only frames above
 //! `max(written, reserved)` less the capacity, never keeps a torn one; a
 //! slot whose sequence word moved during the copy is torn.
+//!
+//! A `loom` model checks these orderings: the frame's (a copy that loaded
+//! `written` holds the frame whole; one that loaded a frame's word loads
+//! its `reserved`) and the panic slot's (a slot whose sequence word did not
+//! move holds what that sequence wrote). It runs with
+//! `RUSTFLAGS="--cfg loom" cargo test -p verbatim-recording --lib --release
+//! --target-dir target/loom ring::words`; under `cfg(loom)` the model's
+//! atomics and fences stand in for std's through [`Atomic`] and
+//! [`WordSource::acquire`], and this module is the only one that names
+//! `loom`. `cargo xtask ci` does not run it.
 
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
 use super::layout::{Layout, RESERVED, START_END, WRITTEN};
 
-/// A ring's words, as its writer stores them.
-pub(super) struct Words<W> {
-    words: W,
+/// A word the writer stores and its fence: std's, or `loom`'s in the
+/// model.
+pub(super) trait Atomic {
+    /// The word loaded with `order`.
+    fn load_with(&self, order: Ordering) -> u64;
+
+    /// Stores `value` with `order`.
+    fn store_with(&self, value: u64, order: Ordering);
+
+    /// A fence of `order`.
+    fn fence(order: Ordering);
 }
 
-impl<W: AsRef<[AtomicU64]>> Words<W> {
-    /// `words`, which hold zeros.
-    pub(super) const fn new(words: W) -> Self {
-        Self { words }
+impl Atomic for AtomicU64 {
+    fn load_with(&self, order: Ordering) -> u64 {
+        self.load(order)
     }
 
-    /// The words, for a copy.
-    pub(super) fn all(&self) -> &[AtomicU64] {
+    fn store_with(&self, value: u64, order: Ordering) {
+        self.store(value, order);
+    }
+
+    fn fence(order: Ordering) {
+        fence(order);
+    }
+}
+
+/// A ring's words, as its writer stores them.
+pub(super) struct Words<W, A = AtomicU64> {
+    words: W,
+    word: PhantomData<fn() -> A>,
+}
+
+impl<W: AsRef<[A]>, A: Atomic> Words<W, A> {
+    /// `words`, which hold zeros.
+    pub(super) const fn new(words: W) -> Self {
+        Self {
+            words,
+            word: PhantomData,
+        }
+    }
+
+    /// The words.
+    fn all(&self) -> &[A] {
         self.words.as_ref()
     }
 
@@ -49,7 +91,7 @@ impl<W: AsRef<[AtomicU64]>> Words<W> {
     pub(super) fn own(&self, index: usize) -> Option<u64> {
         self.all()
             .get(index)
-            .map(|word| word.load(Ordering::Relaxed))
+            .map(|word| word.load_with(Ordering::Relaxed))
     }
 
     /// Stores `values` at their indexes, relaxed: the magic word and the
@@ -59,7 +101,7 @@ impl<W: AsRef<[AtomicU64]>> Words<W> {
     pub(super) fn put(&self, values: impl Iterator<Item = (usize, u64)>) {
         for (index, value) in values {
             if let Some(word) = self.all().get(index) {
-                word.store(value, Ordering::Relaxed);
+                word.store_with(value, Ordering::Relaxed);
                 stored();
             }
         }
@@ -68,7 +110,7 @@ impl<W: AsRef<[AtomicU64]>> Words<W> {
     /// Stores `start_end`, releasing the start region to a copy.
     pub(super) fn publish_start(&self, value: u64) {
         if let Some(word) = self.all().get(START_END) {
-            word.store(value, Ordering::Release);
+            word.store_with(value, Ordering::Release);
             stored();
         }
     }
@@ -77,13 +119,13 @@ impl<W: AsRef<[AtomicU64]>> Words<W> {
     /// their indexes, in the three ordered steps.
     pub(super) fn frame(&self, end: u64, values: impl Iterator<Item = (usize, u64)>) {
         if let Some(reserved) = self.all().get(RESERVED) {
-            reserved.store(end, Ordering::Relaxed);
+            reserved.store_with(end, Ordering::Relaxed);
             stored();
         }
-        fence(Ordering::Release);
+        A::fence(Ordering::Release);
         self.put(values);
         if let Some(written) = self.all().get(WRITTEN) {
-            written.store(end, Ordering::Release);
+            written.store_with(end, Ordering::Release);
             stored();
         }
     }
@@ -94,11 +136,11 @@ impl<W: AsRef<[AtomicU64]>> Words<W> {
         let Some(word) = self.all().get(seq) else {
             return;
         };
-        word.store(next.wrapping_sub(1), Ordering::Relaxed);
+        word.store_with(next.wrapping_sub(1), Ordering::Relaxed);
         stored();
-        fence(Ordering::Release);
+        A::fence(Ordering::Release);
         self.put(values);
-        word.store(next, Ordering::Release);
+        word.store_with(next, Ordering::Release);
         stored();
     }
 }
@@ -134,6 +176,11 @@ pub trait WordSource {
 
     /// The word at `index` loaded with `order`; zero past the end.
     fn load(&self, index: usize, order: Ordering) -> u64;
+
+    /// The copy's acquire fence: std's, or the model's in the `loom` test.
+    fn acquire(&self) {
+        fence(Ordering::Acquire);
+    }
 }
 
 impl WordSource for [AtomicU64] {
@@ -183,7 +230,7 @@ pub fn copy<S: WordSource + ?Sized>(source: &S) -> Copied {
     let mut image: Vec<u64> = (0..source.word_count())
         .map(|index| source.load(index, Ordering::Relaxed))
         .collect();
-    fence(Ordering::Acquire);
+    source.acquire();
     let reserved = source.load(RESERVED, Ordering::Relaxed);
     let slots_after = seqs
         .iter()
@@ -200,4 +247,118 @@ pub fn copy<S: WordSource + ?Sized>(source: &S) -> Copied {
         }
     }
     Copied { image, slots_after }
+}
+
+/// The `loom` model of the orderings, under `cfg(loom)` only.
+#[cfg(loom)]
+mod model {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    use loom::sync::atomic::{AtomicU64, fence};
+
+    use super::super::layout::{
+        HEADER_WORDS, Layout, MIN_SLOT_WORDS, RESERVED, WRITTEN, magic, word,
+    };
+    use super::{Atomic, WordSource, Words, copy};
+
+    impl Atomic for AtomicU64 {
+        fn load_with(&self, order: Ordering) -> u64 {
+            self.load(order)
+        }
+
+        fn store_with(&self, value: u64, order: Ordering) {
+            self.store(value, order);
+        }
+
+        fn fence(order: Ordering) {
+            fence(order);
+        }
+    }
+
+    impl WordSource for [AtomicU64] {
+        fn word_count(&self) -> usize {
+            self.len()
+        }
+
+        fn load(&self, index: usize, order: Ordering) -> u64 {
+            self.get(index).map_or(0, |word| word.load(order))
+        }
+
+        fn acquire(&self) {
+            fence(Ordering::Acquire);
+        }
+    }
+
+    /// `len` words holding `values` at their indexes and zeros elsewhere.
+    fn section(len: usize, values: &[(usize, u64)]) -> Arc<[AtomicU64]> {
+        (0..len)
+            .map(|index| {
+                let value = values
+                    .iter()
+                    .find(|(at, _)| *at == index)
+                    .map_or(0, |(_, value)| *value);
+                AtomicU64::new(value)
+            })
+            .collect()
+    }
+
+    /// The model, its preemptions bounded as loom's guide advises.
+    fn model(run: impl Fn() + Sync + Send + 'static) {
+        let mut builder = loom::model::Builder::new();
+        builder.preemption_bound = Some(3);
+        builder.check(run);
+    }
+
+    /// A frame's two words written while a copy runs: a copy that loaded
+    /// `written` at the frame's end holds both words; one that loaded
+    /// either word holds the frame's `reserved`.
+    #[test]
+    fn a_copy_holds_a_frame_whole_or_its_reserved() {
+        const END: u64 = 64;
+        model(|| {
+            let words = section(6, &[]);
+            let writer = Arc::clone(&words);
+            let thread = loom::thread::spawn(move || {
+                Words::<_, AtomicU64>::new(writer).frame(END, [(4, 11), (5, 12)].into_iter());
+            });
+            let image = copy(&*words).image;
+            thread.join().unwrap();
+            if image[WRITTEN] == END {
+                assert_eq!(image[4..6], [11, 12], "written, so whole");
+            }
+            if image[4] == 11 || image[5] == 12 {
+                assert_eq!(image[RESERVED], END, "a word seen, so its reserved");
+            }
+        });
+    }
+
+    /// A panic slot written while a copy runs: a copy whose sequence word
+    /// did not move holds what that sequence wrote, the zeros before or
+    /// the slot's words after.
+    #[test]
+    fn a_copy_whose_slot_sequence_did_not_move_holds_that_sequence() {
+        model(|| {
+            let start = HEADER_WORDS;
+            let len = start + 8 * MIN_SLOT_WORDS + 8;
+            let header = [(0, magic(MIN_SLOT_WORDS)), (1, word(start * 8))];
+            let words = section(len, &header);
+            let layout = Layout::after_start(MIN_SLOT_WORDS, start, len).unwrap();
+            let seq = layout.slot(0).unwrap();
+            let writer = Arc::clone(&words);
+            let thread = loom::thread::spawn(move || {
+                let values = [(seq + 1, 21), (seq + 2, 22)].into_iter();
+                Words::<_, AtomicU64>::new(writer).slot(seq, 2, values);
+            });
+            let copied = copy(&*words);
+            thread.join().unwrap();
+            let (before, after) = (copied.image[seq], copied.slots_after[0]);
+            let held = &copied.image[seq + 1..seq + 3];
+            match (before, after) {
+                (0, 0) => assert_eq!(held, [0, 0], "unmoved before the write"),
+                (2, 2) => assert_eq!(held, [21, 22], "unmoved after the write"),
+                _ => {}
+            }
+        });
+    }
 }

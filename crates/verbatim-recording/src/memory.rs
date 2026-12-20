@@ -97,6 +97,56 @@ impl Sink for Buffer {
     fn abandon(&mut self) {}
 }
 
+/// A ring's sink with a buffer beside it, which takes each line the ring
+/// wrote, so that it holds the log the recorder believes written.
+#[cfg(test)]
+struct Tee {
+    buffer: Buffer,
+    ring: Box<dyn Sink>,
+}
+
+#[cfg(test)]
+impl Sink for Tee {
+    fn append(&mut self, line: Offered<'_>) -> Appended {
+        let appended = self.ring.append(line);
+        if matches!(appended, Appended::Written(_)) {
+            self.buffer.append(line);
+        }
+        appended
+    }
+
+    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
+        let appended = self.ring.append_last(lines);
+        if matches!(appended, Appended::Written(_)) {
+            self.buffer.append_last(lines);
+        }
+        appended
+    }
+
+    fn begun(&mut self) {
+        self.ring.begun();
+    }
+
+    fn abandon(&mut self) {
+        self.ring.abandon();
+    }
+}
+
+/// A ring's store with a memory store beside it.
+#[cfg(test)]
+struct TeeStore {
+    memory: MemoryStore,
+    ring: Box<dyn Store>,
+}
+
+#[cfg(test)]
+impl Store for TeeStore {
+    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<(), String> {
+        self.memory.put(hash, part, bytes)?;
+        self.ring.put(hash, part, bytes)
+    }
+}
+
 impl Memory {
     /// A recorder of `id`'s log, started on the calling thread.
     ///
@@ -148,6 +198,45 @@ impl Memory {
     /// The recorder, the buffer it appends to and its blob store.
     fn recorder(id: LogId, store: MemoryStore) -> Result<(Recorder, Bytes, MemoryStore), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Self::started(
+            id,
+            Box::new(Buffer(Arc::clone(&bytes))),
+            Box::new(store.clone()),
+        )?;
+        Ok((recorder, bytes, store))
+    }
+
+    /// A recorder of `id`'s log whose lines and blobs go to `ring` and
+    /// `ring_store` too, its buffer holding each line `ring` wrote: a
+    /// ring's test compares its dump with this log.
+    #[cfg(test)]
+    pub(crate) fn teeing(
+        id: LogId,
+        ring: Box<dyn Sink>,
+        ring_store: Box<dyn Store>,
+    ) -> Result<Self, String> {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let store = MemoryStore::default();
+        let sink = Tee {
+            buffer: Buffer(Arc::clone(&bytes)),
+            ring,
+        };
+        let tee_store = TeeStore {
+            memory: store.clone(),
+            ring: ring_store,
+        };
+        let recorder = Self::started(id, Box::new(sink), Box::new(tee_store))?;
+        Ok(Self {
+            recorder: Box::leak(Box::new(recorder)),
+            id,
+            bytes,
+            store,
+        })
+    }
+
+    /// A recorder of `id`'s log through `sink` and `store`, started on the
+    /// calling thread.
+    fn started(id: LogId, sink: Box<dyn Sink>, store: Box<dyn Store>) -> Result<Recorder, String> {
         let clock = AtomicU64::new(1);
         let header = Header {
             version: VERSION,
@@ -163,9 +252,9 @@ impl Memory {
             offset: 0,
             video: VideoStart::None,
         };
-        let recorder = Recorder::start(
-            Box::new(Buffer(Arc::clone(&bytes))),
-            Box::new(store.clone()),
+        Recorder::start(
+            sink,
+            store,
             id,
             &header,
             ProcessStart {
@@ -180,8 +269,7 @@ impl Memory {
                 apartment: Apartment::None,
             },
             Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
-        )?;
-        Ok((recorder, bytes, store))
+        )
     }
 
     /// The log written so far, read by the loader.

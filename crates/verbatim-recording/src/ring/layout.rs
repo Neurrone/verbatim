@@ -50,8 +50,10 @@ pub(super) const MAX_SLOT_WORDS: usize = SLOT_BYTES / 8;
 pub(super) const MIN_RING_WORDS: usize = 8;
 
 /// A frame's words before its bytes: the ring's sequence number, the
-/// kind, the line's number (zero for the header and a blob) and the
-/// length in bytes.
+/// kind, a number and the length in bytes. The number is a line's own; a
+/// blob's is the last line framed before it, zero before the first, so
+/// that a window holding no line still counts the lines overwritten; the
+/// header's is zero.
 pub(super) const FRAME_HEAD: usize = 4;
 
 /// A frame of the header line.

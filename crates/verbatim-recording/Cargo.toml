@@ -22,5 +22,10 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 verbatim-model.workspace = true
 verbatim-test-temp.workspace = true
 
+# The ring's orderings' model (`src/ring/words.rs`), built only under
+# `--cfg loom`.
+[target.'cfg(loom)'.dev-dependencies]
+loom = "0.7"
+
 [lints]
 workspace = true

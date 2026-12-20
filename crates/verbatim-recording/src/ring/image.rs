@@ -20,8 +20,14 @@ pub(crate) enum FrameKind {
     Header,
     /// A numbered line, with its number.
     Line(NonZeroU64),
-    /// A blob, with its hash, which its bytes were found to hash to.
-    Blob(Hash),
+    /// A blob.
+    Blob {
+        /// Its hash, which its bytes were found to hash to.
+        hash: Hash,
+        /// The number of the last line framed before it; zero before the
+        /// first.
+        after: u64,
+    },
 }
 
 /// One frame, read.
@@ -186,14 +192,15 @@ fn frame(
     let kind = match (kind, NonZeroU64::new(number)) {
         (KIND_HEADER, None) => FrameKind::Header,
         (KIND_LINE, Some(n)) => FrameKind::Line(n),
-        (KIND_BLOB, None) => return blob(seq, bytes).map(|frame| (frame, count)),
+        (KIND_BLOB, _) => return blob(seq, number, bytes).map(|frame| (frame, count)),
         _ => return Err(format!("frame {seq} has kind {kind} and number {number}")),
     };
     Ok((Frame { seq, kind, bytes }, count))
 }
 
-/// A blob frame's hash and bytes, refused unless the bytes hash to it.
-fn blob(seq: u64, mut bytes: Vec<u8>) -> Result<Frame, String> {
+/// A blob frame's hash and bytes, after line `after`, refused unless the
+/// bytes hash to it.
+fn blob(seq: u64, after: u64, mut bytes: Vec<u8>) -> Result<Frame, String> {
     if bytes.len() < 32 {
         return Err(format!("blob frame {seq} holds no hash"));
     }
@@ -207,7 +214,7 @@ fn blob(seq: u64, mut bytes: Vec<u8>) -> Result<Frame, String> {
     }
     Ok(Frame {
         seq,
-        kind: FrameKind::Blob(hash),
+        kind: FrameKind::Blob { hash, after },
         bytes: rest,
     })
 }
