@@ -37,7 +37,7 @@ impl InUse {
 }
 
 /// The next check.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Next {
     /// Nothing waits that it would judge.
     None,

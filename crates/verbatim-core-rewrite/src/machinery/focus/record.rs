@@ -55,7 +55,7 @@ impl FactOwner for Focus {
 }
 
 /// The focus's record: the committed focus's lifecycle and its generation.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Focus {
     now: Now,
     /// Bumped by every commit and reattach, never by a detach, which keeps
@@ -65,7 +65,7 @@ pub struct Focus {
 }
 
 /// The committed focus's lifecycle.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Now {
     /// None is committed yet.
     Starting,
@@ -77,7 +77,7 @@ enum Now {
 }
 
 /// The committed focus.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Live {
     /// The focus, then its ancestors, each with the node its program's
     /// outpost keeps for it; the focus's node is its reach's alone.
@@ -89,7 +89,7 @@ struct Live {
 
 /// The focus and its ancestors, nearest first, each ancestor with `N`. An
 /// ancestry cannot lack its focus.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Ancestry<N> {
     focus: AncestryEntry,
     ancestors: Vec<(AncestryEntry, N)>,
@@ -100,19 +100,20 @@ struct Ancestry<N> {
 
 /// An ancestor's node, by which a later walk meets an MSAA ancestor, which
 /// has no runtime id, by NVDA's equality (`api.py` 98 to 147).
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Kept {
     /// The program's outpost keeps it as this node.
-    Node(NodeRef),
+    Node(#[serde(with = "crate::machinery::saved::held")] NodeRef),
     /// It was read by the listener, which keeps nothing for Core.
     Unkept,
 }
 
 /// Whether the program's node of the focus was found.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Reach {
     /// It was, and is watched; the review position in it is `review`.
     Watched {
+        #[serde(with = "crate::machinery::saved::held")]
         node: NodeRef,
         watch: Ticket,
         review: Review,
@@ -127,7 +128,7 @@ pub(super) enum Reach {
 /// starts it `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)`
 /// drops the review position at every focus (332 to 334). The range's
 /// node is the reach's own.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Review {
     /// None is stored, NVDA's `reviewPosition` of `None`: a press makes one
     /// from the caret, else the start (`review.py` 19 to 38).

@@ -65,9 +65,11 @@ impl LaunchTicket {
 /// that is a defect, and the drop hands its generation to the `stray` its
 /// maker gave ([`LaunchTicket::launched`]), which in Core's shell logs the
 /// defect and ends the child, and in a test fails the test.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Open {
     generation: PeerGeneration,
     /// What its drop does, until [`Open::close`] discharges it.
+    #[serde(with = "crate::machinery::saved::stray")]
     stray: Option<Stray>,
 }
 

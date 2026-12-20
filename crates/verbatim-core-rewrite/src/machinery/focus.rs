@@ -51,7 +51,7 @@ use super::cx::Cx;
 use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
-use super::links::Each;
+use super::links::Watcher;
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
@@ -259,11 +259,7 @@ impl Shared {
     /// The focus a write commits, as the event control `handle`, found as
     /// `node`, watched.
     fn reach(&mut self, trace: TraceId, handle: FocusHandle, node: NodeRef) -> Reach {
-        let each: Each = Box::new(move |tell| {
-            let event = Event::followed(tell, On::Focus(handle.clone()));
-            Some(events::Job::new(event).into())
-        });
-        let watch = self.watch(trace, &node, FollowGroup::Base, each);
+        let watch = self.watch(trace, &node, FollowGroup::Base, Watcher::Focus(handle));
         Reach::Watched {
             node,
             watch,
@@ -435,10 +431,10 @@ fn fixture_commit(
 /// The focus jobs: what a UI Automation focus becomes, what the drain
 /// chose of the MSAA focuses and foregrounds, and a detached focus attached
 /// again at its program's new outpost.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job(Kind);
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Kind {
     Gain(Box<Event<EventElement>>),
     /// An MSAA object, or the object with the focus, that a path queued as NVDA
@@ -446,7 +442,10 @@ enum Kind {
     /// ancestors at the job's turn.
     /// With the kind of the event it was chosen from, `None` for the object
     /// with the focus.
-    Drawn(NodeRef, Option<EventKind>),
+    Drawn(
+        #[serde(with = "crate::machinery::saved::held")] NodeRef,
+        Option<EventKind>,
+    ),
     Reattach(ProcessRun),
     Initial,
     Fake,

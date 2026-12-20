@@ -21,27 +21,28 @@ use crate::core::NotSend;
 const RETURN_DELAY: Duration = Duration::from_millis(200);
 
 /// The input desktop's record: the return to the user's desktop.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct DesktopReturn {
     due: Return,
     _not_send: NotSend,
 }
 
 /// The return to the user's desktop.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 enum Return {
     /// No return waits.
     #[default]
     Idle,
     /// The return's read of the focus is due; a second return replaces it.
-    Due(#[expect(dead_code, reason = "held for its drop, which cancels the due")] Ticket),
+    /// Held for its drop, which cancels the due.
+    Due(Ticket),
 }
 
 /// A desktop switch's job, and the return's.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job(Kind);
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Kind {
     /// The input desktop changed: to the user's when it opens.
     Switched { user: bool },

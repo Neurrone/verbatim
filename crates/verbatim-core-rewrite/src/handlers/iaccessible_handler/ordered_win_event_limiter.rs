@@ -19,7 +19,7 @@ const MAX_FOCUS_ITEMS: usize = 4;
 
 /// A `WinEvent` heard, with what began its trace at the step it arrived
 /// in, which its fate is logged on.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Heard {
     tell: WinEventTell,
     cause: Cause,
@@ -43,14 +43,27 @@ impl Heard {
 }
 
 /// An event's place in the limiter: newer places are higher.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 struct Counter(u64);
 
 /// What the limiter keys an event by: its kind, window, object, child and
 /// thread, the event's own `idEventThread` (`orderedWinEventLimiter.py` 63
 /// to 79), whose 0, a thread Windows did not name, is one key of its own as
 /// NVDA's is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 struct Key {
     event: EventKind,
     ids: MsaaIds,
@@ -72,9 +85,11 @@ impl Key {
 /// and the counter. Each event is held once, by the counter of its first
 /// place, and the caches hold places: a foreground has one place in each
 /// cache, and is replaced or capped only once neither holds it.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Limiter {
+    #[serde(with = "crate::machinery::saved::pairs")]
     focus: BTreeMap<Key, Place>,
+    #[serde(with = "crate::machinery::saved::pairs")]
     generic: BTreeMap<Key, Place>,
     menu: Option<Place>,
     /// Each event a place holds, by the counter of its first place.
@@ -84,7 +99,7 @@ pub(crate) struct Limiter {
 
 /// A place in a cache: its own counter, and the event's, the counter of
 /// the event's first place.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Place {
     at: Counter,
     heard: Counter,

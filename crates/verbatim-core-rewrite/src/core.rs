@@ -25,11 +25,16 @@ use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
 /// Makes the type that holds it one a job cannot take out of Core's records.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NotSend(PhantomData<*const ()>);
 
-/// Core's records.
-#[derive(Debug)]
+/// Core's records. They are saved and restored by their derives through
+/// [`saved`](crate::machinery::saved), whose scope Core's own entry
+/// requires: `remote = "Self"` gives Core no `Serialize` of its own, so
+/// [`Core::save`], which takes the reducer's quiet token, is the one way to
+/// save it.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(remote = "Self")]
 pub struct Core {
     pub(crate) peers: Peers,
     /// The features' records.
@@ -54,6 +59,8 @@ pub struct Core {
     pub(crate) utterances: Utterances,
     /// Each window's API verdict, written as the probes are told.
     pub(crate) verdicts: Verdicts,
+    /// The time of the step, which the first input after a restore sets.
+    #[serde(skip)]
     pub(crate) now: Time,
     /// Core's own process, whose outpost runs from Core's start.
     pub(crate) own: ProcessRun,
@@ -64,6 +71,7 @@ pub struct Core {
     /// The harness's records: its keys, its idle waiters and their round.
     pub(crate) harness: Harness,
     last_request: NonZeroU64,
+    #[serde(with = "crate::machinery::saved::scope")]
     _not_send: NotSend,
 }
 

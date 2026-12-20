@@ -27,6 +27,7 @@ pub(crate) mod queue;
 #[cfg(feature = "sim")]
 mod reads;
 pub(crate) mod reducer;
+pub(crate) mod saved;
 pub mod settings;
 pub(crate) mod speech;
 pub(crate) mod started;

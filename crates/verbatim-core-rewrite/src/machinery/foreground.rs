@@ -12,14 +12,14 @@ use verbatim_protocol::peer::{Identity, NodeWindow, ServedBy};
 use crate::core::NotSend;
 
 /// The foreground object.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Foreground {
     object: ForegroundObject,
     _not_send: NotSend,
 }
 
 /// The foreground object, as the last foreground steps wrote it.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 enum ForegroundObject {
     /// Before the first commit at a difference level of 1 or less.
     #[default]

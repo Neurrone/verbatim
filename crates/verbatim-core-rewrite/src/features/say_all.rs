@@ -16,14 +16,14 @@ use crate::machinery::text::HeldRange;
 use crate::machinery::tickets::Ticket;
 
 /// Say-all's record.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct SayAll {
     state: State,
     _not_send: NotSend,
 }
 
 /// Say-all's lifecycle.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 enum State {
     /// It does not read.
     #[default]
@@ -33,7 +33,7 @@ enum State {
     Running {
         mode: SayAllMode,
         node: KeptNode,
-        #[expect(dead_code, reason = "read by say-all's reading, built next")]
+        /// Read by say-all's reading, built next, and saved with Core.
         reader: HeldRange,
         spoken: BTreeMap<UtteranceId, Ticket>,
     },

@@ -26,7 +26,7 @@ pub(crate) use told::chosen_told;
 
 /// The control an event is about. Only Core makes a [`FocusHandle`] or an
 /// [`AncestorNode`].
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum On {
     /// The committed focus.
     Focus(FocusHandle),

@@ -228,7 +228,7 @@ impl Shared {
         let watch = self.core.links.up(from).and_then(|up| {
             let out = up.out.get(&follow)?;
             match &out.owner {
-                Owner::Watch(each) => Some((each, &mut up.objects)),
+                Owner::Watch(watcher) => Some((watcher, &mut up.objects)),
                 Owner::Front(..)
                 | Owner::Call(_)
                 | Owner::Ping(_)
@@ -242,7 +242,7 @@ impl Shared {
             ReaderOutpostTell::Terminal(tell) => (tell.at, tell.trace),
             ReaderOutpostTell::Hung(tell) => (tell.at, tell.trace),
         };
-        let Some((each, objects)) = watch else {
+        let Some((watcher, objects)) = watch else {
             // Only a watch is a follow, whose events these are.
             self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
             return;
@@ -250,7 +250,7 @@ impl Shared {
         let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
         let program = about.unwrap_or_else(|| tell.program());
         let tell = tell.into_core(&mut objects.holding(Some(program)));
-        match each(tell) {
+        match watcher.job(tell) {
             Some(job) => {
                 let began = Began::Event {
                     at,

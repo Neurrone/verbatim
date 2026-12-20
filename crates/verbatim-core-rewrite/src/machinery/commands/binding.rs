@@ -63,7 +63,7 @@ pub enum RemapTo {
 /// as the emulation runs, and the chord sent when that resolves to no
 /// command (`inputCore.py` 767 to 781). Both are parsed from the entry's one
 /// name at the settings file's boundary.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Emulated {
     gesture: GestureId,
     chord: Chord,
@@ -91,7 +91,7 @@ impl Emulated {
 
 /// A key with its modifiers, which Core sends the program through its
 /// unsent keys ([`Cx::press`](crate::machinery::cx::Cx::press)).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Chord {
     /// The modifiers, pressed first and released after, in the order Shift,
     /// Control, Alt.

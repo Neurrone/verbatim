@@ -15,23 +15,25 @@ use crate::machinery::thing::Thing;
 
 /// An event's control that is the committed focus: its identity, and its
 /// node if found. Judged by `is` and `still`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Handled {
     pub(super) identity: Option<Identity>,
+    #[serde(with = "crate::machinery::saved::held")]
     pub(super) node: Option<NodeRef>,
 }
 
 /// The committed focus's identity and node. Judged by `is` and `still`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Located {
     pub(super) identity: Option<Identity>,
+    #[serde(with = "crate::machinery::saved::held")]
     pub(super) node: NodeRef,
 }
 
 /// An entry's place in one commit's ancestry: 0 for the focus, 1 for the
 /// nearest ancestor. A place has no identity, so it is judged by `still`
 /// alone.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Place(pub(super) usize);
 
 /// The place in the held ancestry of each stopping point a walk was given,

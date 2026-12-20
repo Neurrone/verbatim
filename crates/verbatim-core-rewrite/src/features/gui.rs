@@ -17,7 +17,7 @@ use crate::machinery::started::StartedPlace;
 pub const SHOW_GUI: &str = "kb:v+verbatim";
 
 /// The scripts of Verbatim's own windows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Script {
     /// `script_showGui`.
     ShowGui,
@@ -32,7 +32,7 @@ pub const COMMANDS: &[Command] = &[Command::new(
 )];
 
 /// The job of a press that opens Verbatim's menu.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job {
     press: Pressed,
 }

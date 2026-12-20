@@ -12,7 +12,7 @@ use super::started::StartedPlace;
 use crate::core::NotSend;
 
 /// Core's record of each application, by its program's key.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Applications {
     by_key: BTreeSet<ProcessKey>,
     _not_send: NotSend,
@@ -33,11 +33,11 @@ impl Applications {
 
 /// What the listener told of a program, run in turn so that the record is
 /// made and dropped in order with the jobs that read it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job(pub(super) Told);
 
 /// The same, as the reducer writes it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Told {
     /// The program runs: its record is made unless it is held, and an
     /// opened run is watched. A record of its id as unopenable ends, as its

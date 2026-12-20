@@ -58,7 +58,7 @@ macro_rules! settings {
 
         /// One profile's values: each key it sets, and `None` for each it
         /// leaves to the layers under it.
-        #[derive(Clone, Debug, Default, PartialEq, Eq)]
+        #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         pub struct Profile {
             $( $field: Option<$ty>, )*
         }
@@ -143,7 +143,7 @@ impl Profile {
 }
 
 /// A profile's name.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct ProfileName(String);
 
 impl ProfileName {
@@ -176,7 +176,7 @@ fn is_verbatim(name: &AppName) -> bool {
 /// The profile stack as derived at one moment: the names of the layers
 /// over the base, newest first, each once. What the speech process is
 /// sent, which reads its own values through the same profiles.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stack(Vec<ProfileName>);
 
 impl Stack {
@@ -196,7 +196,7 @@ impl Stack {
 /// Which application names the stack takes, written only by the focus
 /// commit (`appModuleHandler.py` 418 to 428 and 448 to 452, where NVDA
 /// suspends its triggers while its own settings windows are shown).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Hold {
     /// The committed focus ancestry's.
     #[default]
@@ -208,7 +208,7 @@ pub(crate) enum Hold {
 
 /// The settings: the base, the profiles with their triggers, the user's
 /// choice and the hold. Only `Core::setting` reads them.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// The settings file's values, under every profile.
     base: Profile,
@@ -235,11 +235,11 @@ mod profiles {
     /// A profile's place. Only [`Profiles::add`] makes one, and
     /// [`Profiles`] has no way to remove or move a profile, so a key always
     /// names its profile.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub(super) struct Key(usize);
 
     /// Every profile, in the order added, with its key.
-    #[derive(Debug, Default)]
+    #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
     pub(super) struct Profiles {
         held: Vec<(ProfileName, Profile, Key)>,
     }

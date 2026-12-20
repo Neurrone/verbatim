@@ -93,11 +93,11 @@ pub enum Reason {
 /// that a behaviour gives, said in the user's language, as NVDA's
 /// `Desktop._get_name` gives `_("Desktop")` (`NVDAObjects/window/__init__.py`
 /// 412 to 413).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Name(Named);
 
 /// What a name is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Named {
     /// As read.
     Read(String),
@@ -333,7 +333,7 @@ pub enum Heard {
 /// NVDA's `_speakObjectPropertiesCache` (`speech/speech.py` 770 to 786).
 /// Only this module's speaking functions write it, and only an event's diff
 /// shows it to other code.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Reported {
     name: LastReported<Option<Name>>,
     value: LastReported<Option<String>>,
@@ -342,7 +342,7 @@ pub struct Reported {
 }
 
 /// One property's last said value.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 enum LastReported<T> {
     /// Nothing was said of it.
     #[default]
@@ -533,7 +533,7 @@ fn object_speech(
 
 /// The announcement's own record: the tree level last put first, NVDA's
 /// `_speechState.oldTreeLevel` (`speech/speech.py` 2191 to 2203).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Announcement {
     level_first: LastReported<NonZeroU32>,
     _not_send: NotSend,

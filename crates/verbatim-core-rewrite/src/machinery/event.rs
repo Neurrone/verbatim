@@ -10,7 +10,7 @@ use verbatim_protocol::peer::{
 };
 
 /// What an event says, by its source and kind, with what its kind brings.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Said {
     /// A `WinEvent`.
     Win(WinEvent),
@@ -39,7 +39,7 @@ impl Said {
 }
 
 /// An event as told, about its object `O`.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Event<O = EventObject> {
     said: Said,
     program: ProcessKey,
@@ -59,7 +59,7 @@ pub(crate) fn unfocused(keyboard_focus: Option<&Result<bool, NoAnswer>>) -> bool
 }
 
 /// The object an event of the desktop's follow names.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum EventObject {
     /// An element the reader that told the event keeps.
     Element(EventElement),
@@ -73,8 +73,9 @@ pub enum EventObject {
 
 /// An event's element, which the reader that told the event keeps. Only
 /// [`Cx::read_event`](crate::Cx::read_event) reads it.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct EventElement {
+    #[serde(with = "crate::machinery::saved::held")]
     token: CoreRef<Token>,
     identity: Option<Identity>,
 }

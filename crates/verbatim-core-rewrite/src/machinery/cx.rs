@@ -10,10 +10,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-#[cfg(any(test, feature = "sim"))]
+#[cfg(test)]
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::cause::Cause;
-#[cfg(any(test, feature = "sim"))]
+#[cfg(test)]
 use verbatim_protocol::peer::OutpostTell;
 use verbatim_protocol::peer::plan::{Prepared, of_event, of_token};
 use verbatim_protocol::peer::step::{Found, Heard};
@@ -584,16 +584,17 @@ impl Cx {
     /// Watches `node` for the events of `group`, each of which becomes the job
     /// that `each` gives. The watch lasts until its ticket is dropped. When it
     /// ends before, as when the node is gone, that is logged, and nothing more
-    /// comes. Only the focus's commit watches in the product: a test or a
-    /// replay watches with this.
-    #[cfg(any(test, feature = "sim"))]
+    /// comes. Only the focus's commit watches in the product, by data
+    /// ([`Watcher`](super::links::Watcher)): a test watches with this, by a
+    /// closure, which no saved form holds.
+    #[cfg(test)]
     pub fn watch<J: Into<Job>>(
         &mut self,
         node: &NodeRef,
         group: FollowGroup,
         each: impl Fn(OutpostTell) -> J + Send + 'static,
     ) -> Unkept<'_> {
-        let each = Box::new(move |tell| Some(each(tell).into()));
+        let each = super::links::Watcher::Test(Box::new(move |tell| Some(each(tell).into())));
         let ticket = self.with_turn(true, |shared, turn| {
             let trace = turn.borrow().trace();
             shared.watch(trace, node, group, each)

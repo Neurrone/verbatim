@@ -57,7 +57,18 @@ impl std::fmt::Debug for WaitPoint {
 }
 
 /// An entry's number, counted up as entries arrive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub(crate) struct EntryId(pub(super) u64);
 
 /// A job's future. One that gives up says nothing, and its key goes.
@@ -137,7 +148,7 @@ pub(crate) enum Placed {
 }
 
 /// The round: the entries one pump runs, none of which is replaced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Round {
     /// The round that runs, to its last entry: none past it runs before a
     /// pump.

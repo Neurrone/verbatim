@@ -223,7 +223,7 @@ impl Marked {
 /// Which control a focus utterance announced, fixed at its `Say`, as NVDA's
 /// `FocusLossCancellableSpeechCommand` keeps its object; kept as an
 /// [`AsOf<Focus, Announced>`], which only the focus's record opens.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Announced {
     /// The committed focus, by its identity.
     Control(Identity),
@@ -236,7 +236,7 @@ pub(crate) enum Announced {
 /// a plain utterance has yet to reach, or the subject of the committed
 /// focus's announcement, which has no marks and which a later commit drops as stale
 /// once its subject is no longer current.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Sent {
     /// Its marks' jobs, and the trace it was said on.
     Plain(Marks, TraceId),
@@ -245,7 +245,7 @@ enum Sent {
 
 /// The utterances sent that have marks or a subject, each until it ends or,
 /// for marks, until their ticket is dropped.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Utterances {
     last: Option<CallerUtteranceId>,
     sent: BTreeMap<UtteranceId, Sent>,

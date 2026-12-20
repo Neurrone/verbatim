@@ -34,6 +34,7 @@ mod results;
 mod review;
 mod rig;
 mod rig_checks;
+mod saved;
 mod say_all;
 mod settings;
 mod sleep;

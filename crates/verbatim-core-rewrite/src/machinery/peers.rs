@@ -12,11 +12,11 @@ use super::reducer::Shared;
 use super::started::StartedPlace;
 
 /// What became of a peer, which the reducer alone says.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job(pub(super) Became);
 
 /// The same, as the reducer writes it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Became {
     /// The half of the peer's generation, at its pipe's end: what it kept is
     /// gone.

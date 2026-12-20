@@ -24,7 +24,7 @@ use crate::machinery::what::{On, ValueChange};
 use crate::objects::behaviours::Is;
 
 /// An edit field's scripts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Script {
     /// `caret_moveByLine`.
     MoveByLine,
@@ -72,7 +72,7 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// An edit field's job: a caret key's, bound at the press to the focus then.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job {
     on: FocusNode,
     unit: TextUnit,

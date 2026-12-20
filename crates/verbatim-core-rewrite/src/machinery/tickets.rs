@@ -28,7 +28,7 @@ pub(crate) enum Notice {
 }
 
 /// What a result comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Awaited {
     /// This question or watch.
     Request(RequestNumber),
@@ -41,8 +41,10 @@ pub(crate) enum Awaited {
 /// A result that is to come as a job, held by the record that wants it.
 /// Dropping it cancels the result, even if its job waits in the queue.
 #[must_use]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Ticket {
     of: Awaited,
+    #[serde(with = "super::saved::notices")]
     drops: Sender<Notice>,
     _not_send: NotSend,
 }
@@ -76,14 +78,17 @@ impl fmt::Debug for Ticket {
 }
 
 /// A timer's number, never used twice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub(crate) struct TimerNumber(u64);
 
 /// A time the reducer awaits. Dropping it cancels its timer.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[must_use]
 pub(crate) struct Due {
     timer: TimerNumber,
+    #[serde(with = "super::saved::notices")]
     drops: Sender<Notice>,
 }
 
@@ -110,7 +115,7 @@ pub(crate) fn after(now: Time, delay: Duration) -> Time {
 }
 
 /// What a timer does when its time comes.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Timed {
     /// Queues this job, for the trace that asked for it.
     Job(Job, TraceId),
@@ -159,10 +164,11 @@ impl Wake {
 }
 
 /// The timers, each until it fires or its ticket is dropped.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Timers {
     last: u64,
     waiting: BTreeMap<TimerNumber, (Time, Timed)>,
+    #[serde(with = "super::saved::notices")]
     drops: Sender<Notice>,
     _not_send: NotSend,
 }

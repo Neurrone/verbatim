@@ -17,7 +17,7 @@ use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Limiter;
 pub(crate) const PUMP_MAX_DELAY: Duration = Duration::from_millis(10);
 
 /// The pump's request, one value in Core's queue.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Pump {
     /// No pump asked for, nothing unsorted.
     #[default]
@@ -27,7 +27,7 @@ pub(crate) enum Pump {
 }
 
 /// When a pump asked for runs.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum By {
     /// At once, as an immediate request asks, from the step stamped
     /// `since`, against which a ready direct job is ordered.
@@ -44,7 +44,18 @@ pub(crate) enum By {
 
 /// The order in which Core's inputs asked for a pump or made a direct job
 /// ready, by which the two are run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub(crate) struct Order(u64);
 
 impl Order {
@@ -64,7 +75,7 @@ pub(crate) enum Urgency {
 }
 
 /// The MSAA events no pump has sorted yet.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Unsorted {
     /// None.
     #[default]

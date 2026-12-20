@@ -7,8 +7,9 @@ use verbatim_protocol::peer::{Anchor, CoreRef};
 
 /// A position a reader holds: an anchor, and a byte offset into the text of
 /// the chunk that began at it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TextPos {
+    #[serde(with = "crate::machinery::saved::held")]
     anchor: CoreRef<Anchor>,
     offset: u32,
 }
@@ -35,7 +36,7 @@ impl TextPos {
 }
 
 /// A range a record keeps, its node held beside it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HeldRange {
     start: TextPos,
     end: TextPos,

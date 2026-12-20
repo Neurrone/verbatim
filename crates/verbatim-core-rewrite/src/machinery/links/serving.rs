@@ -12,7 +12,7 @@ use crate::machinery::tickets::{Ticket, after};
 /// Core's view of whether a peer is served, changed only in turn, but for
 /// the pool's: its failure is counted at its child's exit, in the step, since
 /// only the reducer's pool rule reads it (Claude, 2026-12-08).
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Serving {
     state: ServingState,
     /// When it was last run.
@@ -29,13 +29,13 @@ pub struct Serving {
 /// again: Windows drops a key Core sends by the program's level, not by
 /// whether its outpost is up (Claude, 2026-12-18). Only a program has one,
 /// so the listener's and the pool's records cannot hold a level.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Program {
     serving: Serving,
     level: Option<Integrity>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum ServingState {
     /// It is run.
     Served,
@@ -72,10 +72,11 @@ impl Serving {
 }
 
 /// The peers Core wants run.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Peers {
     listener: Option<Serving>,
     pool: Option<Serving>,
+    #[serde(with = "crate::machinery::saved::pairs")]
     programs: BTreeMap<ProcessRun, Program>,
     _not_send: NotSend,
 }

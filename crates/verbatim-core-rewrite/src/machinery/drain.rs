@@ -105,7 +105,7 @@ impl Shared {
 
 /// The pump job, NVDA's `IAccessibleHandler.pumpAll` at a pump, which the
 /// reducer alone starts.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job(());
 
 impl Job {

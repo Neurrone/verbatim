@@ -24,7 +24,7 @@ use crate::machinery::failure::NeverSent;
 use crate::machinery::focus::{AncestorNode, FocusHandle};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
-use crate::machinery::links::{Each, Life, Owner, Pair, Paired, Posed};
+use crate::machinery::links::{Life, Owner, Pair, Paired, Posed, Watcher};
 use crate::machinery::queue::{SharedTurn, Turn, Waits};
 use crate::machinery::speech::{Marked, Speech};
 use crate::machinery::thing::Thing;
@@ -306,7 +306,7 @@ impl Shared {
         trace: TraceId,
         node: &NodeRef,
         group: FollowGroup,
-        each: Each,
+        watcher: Watcher,
     ) -> Ticket {
         let number = self.core.mint();
         if let NodeRef::Uia(element) = node {
@@ -319,7 +319,7 @@ impl Shared {
                 });
             if !plain {
                 let about = Thing::from(node);
-                let posed = Posed::watch(Follow::of(element, group), about.window, number, each);
+                let posed = Posed::watch(Follow::of(element, group), about.window, number, watcher);
                 self.ask((about.reader, trace), posed, None, Owner::Watch);
             }
         }

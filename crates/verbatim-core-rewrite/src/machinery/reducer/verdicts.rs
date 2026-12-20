@@ -15,7 +15,7 @@ use crate::core::NotSend;
 
 /// Each window's verdict from its last probe written; an entry no longer
 /// standing stays until the next write drops it.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Verdicts {
     by_window: BTreeMap<WindowHandle, Verdict>,
     _not_send: NotSend,
@@ -24,7 +24,7 @@ pub(crate) struct Verdicts {
 /// A window's API verdict, from a probe begun at `at`: it stands for half a
 /// second from then ([`probe_stands`]); each answer's API is
 /// [`ProviderAnswer::backend`](verbatim_model::objects::ProviderAnswer::backend)'s.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Verdict {
     by: Backend,
     at: Time,

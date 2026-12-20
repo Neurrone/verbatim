@@ -9,6 +9,7 @@ mod decisions;
 mod inputs;
 mod launches;
 mod presses;
+mod quiet;
 mod reports;
 mod requests;
 pub(super) mod runner;
@@ -52,6 +53,7 @@ pub use decisions::{
 };
 pub use inputs::{Effect, Input, SpeechProgress, Unopened};
 use launches::EndedBy;
+pub use quiet::{Awaiter, Busy, NotQuiet, Quiet};
 pub use reports::{AskedRequest, Dump, QueueReport};
 
 /// How long a peer may be silent before it is probed.
@@ -94,7 +96,7 @@ pub(super) struct Shared {
 }
 
 /// The reducer's own facts of Core's life, one record of Core's root.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ReducerFacts {
     /// Core's own integrity level, read by its shell once at its start: no
     /// key is held for a window whose program's level is higher.
@@ -138,7 +140,7 @@ impl ReducerFacts {
 const POOL: usize = 2;
 
 /// Whether Core has said it is ready.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Readiness {
     /// Not yet: whether its keyboard hook is installed, and whether a
     /// listener has answered the `Barrier` that follows its desktop
@@ -157,7 +159,7 @@ pub(crate) enum Readiness {
 /// first focus it commits, which says it after that focus's cancel and
 /// before its own speech, so nothing cuts it; Core's startup always commits
 /// a focus before it says it is ready.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum OwedRecordingMessage {
     /// Said with the first focus.
     Owed(verbatim_model::Message),
@@ -177,7 +179,7 @@ impl OwedRecordingMessage {
 }
 
 /// How Core leaves when it quits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Leaving {
     /// Asked to quit: by the menu's Exit, the control plane or the guardian.
     Quit,
@@ -187,7 +189,7 @@ pub enum Leaving {
 }
 
 /// Whether Core is quitting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Lifetime {
     #[default]
     Running,

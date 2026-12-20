@@ -23,7 +23,7 @@ pub(super) enum HeldAncestry<'a> {
 /// What was read of one control of the ancestry, its behaviours, and what was
 /// said of it. It holds no reader's id, so it outlives the reader that read
 /// it.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery::focus) struct AncestryEntry {
     /// The API it was read through.
     pub(super) api: NodeApi,

@@ -733,10 +733,10 @@ async fn run_as<E: Runnable>(cx: &mut Cx, on: &On, start: Start) -> Result<(), E
 
 /// The job of an event a reader told, about the control `on` names, or
 /// about the committed focus at its turn.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job(About);
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum About {
     On(Box<Event<On>>),
     Focus(Box<Event<()>>, FocusCommit),

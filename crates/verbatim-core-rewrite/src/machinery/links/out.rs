@@ -15,9 +15,13 @@ use verbatim_protocol::peer::{
 
 use super::pair::{Question, Replied};
 use crate::features::Job;
+use crate::machinery::event::Event;
+use crate::machinery::events;
+use crate::machinery::focus::FocusHandle;
 use crate::machinery::harness::Answer;
 use crate::machinery::queue::SharedTurn;
 use crate::machinery::tickets::{Due, Notice};
+use crate::machinery::what::On;
 
 /// How a request ended without a result, as the reducer alone knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +61,42 @@ pub(crate) struct Delivered<T> {
 pub(crate) type Deliver<T> =
     Box<dyn FnOnce(Result<(Results, Holding<'_>), Halt>) -> Delivered<T> + Send>;
 
-/// Makes the job of each event of a watch; `None` for one no feature takes.
+/// Makes the job of each event of a test's watch; `None` for one no
+/// feature takes.
+#[cfg(test)]
 pub(crate) type Each = Box<dyn Fn(OutpostTell) -> Option<Job> + Send>;
+
+/// What a watch's events become: data, so a watch is saved with Core's
+/// records. The product's one watch is the committed focus's; a test's
+/// holds a closure, and has no saved form.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) enum Watcher {
+    /// The committed focus's: each event is the focus's, as the event
+    /// control this handle names.
+    Focus(FocusHandle),
+    /// A test's: each event becomes the job its closure gives.
+    #[cfg(test)]
+    #[serde(skip)]
+    Test(Each),
+}
+
+impl Watcher {
+    /// The job of the event `tell`; `None` for one no feature takes.
+    #[cfg_attr(
+        not(test),
+        expect(clippy::unnecessary_wraps, reason = "a test's watch may take no event")
+    )]
+    pub(in crate::machinery) fn job(&self, tell: OutpostTell) -> Option<Job> {
+        match self {
+            Self::Focus(handle) => {
+                let event = Event::followed(tell, On::Focus(handle.clone()));
+                Some(events::Job::new(event).into())
+            }
+            #[cfg(test)]
+            Self::Test(each) => each(tell),
+        }
+    }
+}
 
 /// How many objects of one reader Core holds before it is logged: one full
 /// read, the one it replaces, and everything else.
@@ -125,31 +163,36 @@ impl<T> Posed<Deliver<T>> {
     }
 }
 
-impl Posed<Each> {
+impl Posed<Watcher> {
     /// The watch `number` that `follow` opens on a thing in `window`.
     pub(in crate::machinery) fn watch(
         follow: Follow,
         window: Option<NodeWindow>,
         number: RequestNumber,
-        each: Each,
+        watcher: Watcher,
     ) -> Self {
         Self {
             number,
             asked: Ok(Question::Follow(follow)),
             window,
-            deliver: each,
+            deliver: watcher,
         }
     }
 }
 
-/// Who awaits a request.
+/// Who awaits a request. A closure has no saved form, so the owners that
+/// hold one are skipped, and the reducer gives its quiet token only while
+/// none is out ([`Shared::quiet`](crate::machinery::reducer::Reducer::quiet)).
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) enum Owner {
     /// The running job, whose turn its answer ends.
+    #[serde(skip)]
     Front(Deliver<()>, SharedTurn),
     /// The record with its ticket.
+    #[serde(skip)]
     Call(Deliver<Job>),
     /// The same, of a watch.
-    Watch(Each),
+    Watch(Watcher),
     /// The reducer, of a peer it probes.
     Ping(PeerGeneration),
     /// The reducer, of the listener's first `Barrier`, which it answers
@@ -158,13 +201,16 @@ pub(crate) enum Owner {
     /// The reducer, of a reader asked whether it is idle.
     Barrier(PeerGeneration),
     /// A control request, answered as its ending arrives.
+    #[serde(skip)]
     Control(Deliver<Answer>),
 }
 
 /// A request out to a peer.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Out {
     pub(in crate::machinery) owner: Owner,
     /// The objects it names, which its reader keeps while it is out.
+    #[serde(with = "crate::machinery::saved::held")]
     pub(in crate::machinery) _names: Vec<Arc<Object>>,
     /// The program it is about.
     pub(in crate::machinery) program: Option<ProcessKey>,
@@ -178,7 +224,7 @@ pub(crate) struct Out {
 }
 
 /// What a request's call is about, by which one is in another's way.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) struct About {
     pub(in crate::machinery) program: ProcessKey,
     pub(in crate::machinery) window: NodeWindow,

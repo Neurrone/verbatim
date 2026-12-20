@@ -27,16 +27,17 @@ use crate::machinery::reducer::{Decision, Refusal, Shared};
 
 /// The last queued focus: `None` at start and after the listener whose
 /// token it held ended. A foreground never empties it, as NVDA's never does.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LastQueuedFocus(Option<(QueuedFocus, FocusCommit)>);
 
 /// A focus that joined. Private to this file, so that only the join makes
 /// one.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum QueuedFocus {
     /// A UI Automation focus, by the listener's token: only
     /// [`arrival::judge`] makes one.
     Element {
+        #[serde(with = "crate::machinery::saved::held")]
         token: CoreRef<Token>,
         root: WindowHandle,
         caret: CaretTarget,
@@ -49,7 +50,7 @@ enum QueuedFocus {
 /// start's menu or a foreground the drain chose, or the object with the
 /// focus, of either API, that the startup, the fake focus or the desktop's
 /// return read.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct QueuedObject {
     /// Its identity as its read gave it, after the list redirect, `None`
     /// when nothing tells it from another.
@@ -98,7 +99,7 @@ impl QueuedObject {
 /// (`IAccessibleHandler/__init__.py` 634 to 667).
 // TODO(port): `Ignores` an IAccessible2 object (655 to 660), once a reader
 // reads whether an object answers for `IAccessible2`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum CaretTarget {
     /// It takes the caret event.
     Takes,

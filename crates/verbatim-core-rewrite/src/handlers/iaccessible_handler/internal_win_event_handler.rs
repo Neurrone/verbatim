@@ -11,7 +11,7 @@ const MAX_DEFERS: DeferTries = DeferTries::Twice;
 
 /// #3831: the foreground event's window that is not yet in front, which
 /// holds the drain back for at most two pumps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Defer {
     /// None.
     None,
@@ -23,7 +23,9 @@ pub(crate) enum Defer {
 }
 
 /// How many times the drain was deferred: 0, 1 or 2 and no other count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub(crate) enum DeferTries {
     Never,
     Once,

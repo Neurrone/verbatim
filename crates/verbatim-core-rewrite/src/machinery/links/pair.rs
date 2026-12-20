@@ -127,7 +127,7 @@ impl Pair {
 }
 
 /// An ask as its pair takes it, before its number and held view.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum Paired {
     /// The listener's.
     Listener(ListenerAsk),

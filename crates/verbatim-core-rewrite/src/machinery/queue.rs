@@ -17,6 +17,7 @@ use verbatim_protocol::peer::{Backwards, PeerGeneration, Time};
 use super::keys::HeldKey;
 use super::kinds::Kind;
 use super::pump::{By, Order, Pump, Unsorted, Urgency};
+use super::reducer::Busy;
 use super::tickets::{Awaited, Due, TimerNumber};
 use crate::core::NotSend;
 use crate::features::Job;
@@ -74,7 +75,7 @@ pub(super) struct Resume(pub(super) Sender<()>);
 /// A job of [`Cx::run_ahead_after`](super::cx::Cx::run_ahead_after), NVDA's
 /// `wx.CallLater`, in the direct table: it runs at its time, at the next
 /// point where no job runs, ahead of the waiting entries.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Direct {
     /// Before its time, which `due` holds, put there by the trace `asked`.
     Timed { due: Due, job: Job, asked: TraceId },
@@ -90,7 +91,7 @@ enum Direct {
 
 /// The queue's records: what it knows of arrivals, the pump's request, the
 /// round and the direct table. Its jobs are [`Jobs`].
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Queue {
     last: EntryId,
     /// The ids of the traces Core begins
@@ -708,6 +709,15 @@ impl Jobs {
             Pump::Asked { by: By::Now { since }, .. } if since < direct
         );
         !(self.paused.is_empty() && !runnable && pump_first)
+    }
+
+    /// What of its jobs is under way: each paused, the one at the front,
+    /// and each waiting.
+    pub(super) fn under_way(&self) -> Vec<Busy> {
+        let paused = self.paused.iter().map(|_| Busy::Paused);
+        let front = self.front.iter().map(|_| Busy::Running);
+        let waiting = self.waiting.iter().map(|_| Busy::Queued);
+        paused.chain(front).chain(waiting).collect()
     }
 
     /// Whether a job is paused.

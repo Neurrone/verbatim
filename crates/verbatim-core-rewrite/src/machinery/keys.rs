@@ -92,7 +92,7 @@ pub enum KeySpeech {
 /// (`inputCore.py` 571 to 581): a modifier pressed while say-all read lets
 /// the key it is held with be stamped as pressed in say-all, though the
 /// modifier's own cut has stopped it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Carry {
     /// Nothing is carried.
     #[default]
@@ -109,9 +109,10 @@ enum Carry {
 /// A key the hook held back, kept in the queue with its press's job. Dropping
 /// it, as every ending of the job does, sends the key, unless it was dropped
 /// or sent already.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct HeldKey {
     key: KeySeq,
+    #[serde(with = "super::saved::notices")]
     drops: Sender<Notice>,
 }
 
@@ -145,7 +146,7 @@ pub enum KeyState {
 }
 
 /// One place among the unsent keys.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Place {
     /// A held key, which holds back those behind it until it is sent.
     Held {
@@ -162,7 +163,7 @@ enum Place {
 
 /// The places of the unsent keys: whole, or taken out by a change that a
 /// panic unwound through, so torn and never sent (ADR 0010, "The guardian").
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Unsent {
     /// The places, in order.
     Whole(VecDeque<Place>),
@@ -179,7 +180,7 @@ impl Default for Unsent {
 /// The keys yet to be sent, in order, say-all's state carried from a
 /// modifier, and how many switches away from the user's input desktop
 /// dropped them.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct UnsentKeys {
     unsent: Unsent,
     carry: Carry,

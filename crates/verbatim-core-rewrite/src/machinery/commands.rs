@@ -42,7 +42,22 @@ pub struct Command {
     flags: Flags,
 }
 
+/// The command named `name`: a feature's, or the fixture's, by which a
+/// press's command is restored.
+pub(crate) fn named(name: CommandName) -> Option<&'static Command> {
+    let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
+    #[cfg(any(test, feature = "sim"))]
+    let commands = commands.chain(std::iter::once(&FIXTURE));
+    commands.into_iter().find(|command| command.name == name)
+}
+
 impl Command {
+    /// Its name.
+    #[must_use]
+    pub(crate) const fn name(&self) -> CommandName {
+        self.name
+    }
+
     /// The command `name`, which applies as `scope` says, run by `gestures`,
     /// each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, and treated as `flags` say.
     #[must_use]
@@ -223,7 +238,7 @@ pub enum AfterSayAll {
 }
 
 /// What say-all reads by: `sayAll.CURSOR`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SayAllMode {
     /// The caret.
     Caret,
@@ -270,7 +285,7 @@ pub enum Locked {
 
 /// Whether say-all was reading as the key was pressed, a stamp of the press
 /// (async rule 8): NVDA's `wasInSayAll`, with the mode it read in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SayAllAtPress {
     /// It was not.
     NotRunning,
@@ -281,8 +296,9 @@ pub enum SayAllAtPress {
 /// A press bound to a command, as the command's job holds it: the proof that
 /// a job is a command's, which shows the [`MayFlush`] a drain's flush asks
 /// for. Only the machinery makes one, and it is not `Clone`.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Pressed {
+    #[serde(with = "super::saved::command")]
     command: &'static Command,
     say_all: SayAllAtPress,
 }
@@ -343,7 +359,7 @@ static FIXTURE: Command = Command {
 
 /// Whether say-all goes on after a command that moves the caret:
 /// `AllowSkimReadingInSayAll`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SkimReading {
     /// It does not.
     Off,
@@ -520,14 +536,14 @@ pub(crate) const fn say_all_reads(core: &Core) -> SayAllAtPress {
 /// (`scriptHandler.py` 283 to 291, 304 to 311). Only the machinery writes
 /// it, as a command's entry starts and as a press that ran no command comes
 /// to its turn.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Presses {
     tally: Tally,
     _not_send: NotSend,
 }
 
 /// The last command run.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 enum Tally {
     /// None, or it was forgotten.
     #[default]
@@ -591,7 +607,7 @@ fn past(at: Time, now: Time, timeout: Duration) -> bool {
 }
 
 /// The machinery's own jobs for a press.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum Job {
     /// A press that ran no command: forgets the last command run, as NVDA's
     /// `clearLastScript` (`inputCore.py` 650 to 654).

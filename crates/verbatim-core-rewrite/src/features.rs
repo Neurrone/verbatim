@@ -65,7 +65,7 @@ impl FocusRead {
 /// What the focus ancestry keeps of a control beside its [`FocusRead`], by its
 /// place: what that place's speech alone says. Made by an ancestry read's
 /// split, or [`Placed::TOLD`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Placed(Place);
 
 impl std::fmt::Debug for Placed {
@@ -75,7 +75,7 @@ impl std::fmt::Debug for Placed {
 }
 
 /// A [`Placed`]'s value, by its place.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Place {
     /// The focus, or a control read as one: its keyboard shortcut and its
     /// level.
@@ -290,7 +290,9 @@ impl AncestryRead for EnteredRead {
 
 /// The place of each late result about the focus, one per purpose, which the
 /// next commit of another control drops (`Cx::call_focus`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum FocusSlot {
     /// The probe's.
     #[cfg(any(test, feature = "sim"))]
@@ -314,7 +316,7 @@ impl FocusSlot {
 }
 
 /// A job to queue.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[must_use]
 pub enum Job {
     /// What becomes of a peer.
@@ -325,8 +327,9 @@ pub enum Job {
     Focus(focus::Job),
     /// What any other event a reader tells becomes.
     Event(handling::Job),
-    /// A probe's.
+    /// A probe's, which runs a closure, so has no saved form.
     #[cfg(any(test, feature = "sim"))]
+    #[serde(skip)]
     Probe(probe::Job),
     /// What a press comes to that runs no feature's command.
     Commands(commands::Job),
@@ -381,7 +384,7 @@ impl Job {
 
 /// A command's name: one variant per feature with commands, holding its own
 /// script's name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CommandName {
     /// An edit field's.
     EditableText(editable_text::Script),
@@ -397,7 +400,7 @@ pub enum CommandName {
 pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS, gui::COMMANDS];
 
 /// The features' records.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Features {
     /// The announcement's record.
     pub announcement: announcement::Announcement,

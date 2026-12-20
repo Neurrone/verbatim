@@ -309,12 +309,13 @@ impl IdleAnswer {
 }
 
 /// The reducer's records of the harness's requests.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Harness {
     /// The highest numbered key Core has taken; `None` before the first.
     handled: Option<HarnessNumber>,
     /// Keyed by the number minted at each one's arrival, answered in that
     /// order.
+    #[serde(with = "waiters")]
     waiters: BTreeMap<RequestNumber, Waiter>,
     round: Round,
     _not_send: NotSend,
@@ -323,8 +324,46 @@ pub(crate) struct Harness {
 #[derive(Debug)]
 struct Waiter {
     after: Option<HarnessNumber>,
-    _due: Due,
+    /// Its timer, held for its drop, which cancels it.
+    due: Due,
     reply: Reply<Idleness>,
+}
+
+/// The idle waiters, each saved with its key and its due time, and its
+/// reply restored by its request number from the replay's answer sink
+/// ([`saved::answer`](super::saved::answer)).
+mod waiters {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+    use verbatim_protocol::peer::RequestNumber;
+
+    use super::{HarnessNumber, Waiter};
+    use crate::machinery::saved;
+    use crate::machinery::tickets::Due;
+
+    pub(super) fn serialize<S: Serializer>(
+        waiters: &BTreeMap<RequestNumber, Waiter>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let each = waiters
+            .iter()
+            .map(|(number, waiter)| (number, waiter.after, &waiter.due));
+        serializer.collect_seq(each)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<RequestNumber, Waiter>, D::Error> {
+        let saved = Vec::<(RequestNumber, Option<HarnessNumber>, Due)>::deserialize(deserializer)?;
+        saved
+            .into_iter()
+            .map(|(number, after, due)| {
+                let reply = saved::answer(number)?;
+                Ok((number, Waiter { after, due, reply }))
+            })
+            .collect()
+    }
 }
 
 impl Waiter {
@@ -334,7 +373,7 @@ impl Waiter {
 }
 
 /// A round of `Barrier`s, by the numbers it minted.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Round {
     #[default]
     None,
@@ -365,7 +404,7 @@ impl Shared {
                 let due = self.core.timers.at(at, Timed::Idle(key));
                 let waiter = Waiter {
                     after: awaited,
-                    _due: due,
+                    due,
                     reply,
                 };
                 self.core.harness.waiters.insert(key, waiter);

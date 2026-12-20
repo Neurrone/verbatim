@@ -23,14 +23,16 @@ use verbatim_protocol::peer::ReaderOutpostTell;
 
 pub use open::{ChildKind, LaunchTicket, Open, Sending};
 pub(super) use out::{About, most_held};
-pub(crate) use out::{Deliver, Delivered, Each, Ending, Halt, Out, Owner, Posed};
+pub(crate) use out::{Deliver, Delivered, Ending, Halt, Out, Owner, Posed, Watcher};
 pub use pair::ToChild;
 pub(crate) use pair::{Asking, Replied};
 pub(super) use pair::{Pair, Paired};
 pub use serving::{Peers, Serving};
 
 /// A process Core asks, one of the children its shell launches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Peer {
     /// The focus listener.
     Listener,
@@ -119,7 +121,7 @@ pub enum Integrity {
 }
 
 /// How the reducer judges that a peer lives.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Life {
     /// It was heard from; it is probed once this comes.
     Heard(Due),
@@ -128,7 +130,7 @@ pub(super) enum Life {
 }
 
 /// A request waiting for its peer to be ready.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Unsent {
     pub(super) number: RequestNumber,
     pub(super) deadline: Option<Time>,
@@ -138,7 +140,7 @@ pub(super) struct Unsent {
 }
 
 /// One generation of a peer, with everything out to it.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct GenerationRecord {
     pub(super) out: BTreeMap<RequestNumber, Out>,
     pub(super) counted: Counted,
@@ -151,6 +153,7 @@ pub(crate) struct GenerationRecord {
     /// longer awaits.
     pub(super) cancels: Vec<(RequestNumber, CancelReason)>,
     /// What Core holds of its objects.
+    #[serde(with = "super::saved::held_objects")]
     pub(super) objects: HeldObjects,
     /// Whether it was logged that Core holds too many.
     pub(super) crowded: bool,
@@ -196,14 +199,14 @@ impl Address {
 }
 
 /// A child of Core's, of one generation in every state.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Child {
     pub(super) generation: PeerGeneration,
     pub(super) state: ChildState,
 }
 
 /// Where a child stands.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum ChildState {
     /// It is being started: what it is asked waits for it to be up.
     Starting {
@@ -225,14 +228,14 @@ pub(super) enum ChildState {
 }
 
 /// A time Core gives something up at, with the timer that fires then.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Deadline {
     pub(super) at: Time,
     pub(super) _timer: Due,
 }
 
 /// How far a starting child's launch has come.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Launch {
     /// Its program is being opened, the shell's next input.
     Opening,
@@ -246,7 +249,7 @@ pub(super) enum Launch {
 
 /// A child whose process runs, before its first `Ping` is answered: its
 /// link holds that `Ping`, the request its life is probed by.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Launched {
     pub(super) child: Pid,
     /// Its pipe.
@@ -256,7 +259,7 @@ pub(super) struct Launched {
 }
 
 /// An ending child.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Closing {
     /// When its pipe ended, the time its failure is counted at.
     pub(super) ended: Time,
@@ -264,7 +267,7 @@ pub(super) struct Closing {
 }
 
 /// What an ending child waits for.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Bound {
     /// Its exit, until the shutdown limit, when it is ended.
     Closed { _until: Due },
@@ -329,9 +332,10 @@ impl Pooled {
 /// program's run, so that an address has at most one child by construction,
 /// and the outposts with no program, the pool, by generation. Which of them
 /// holds a child is the one fact of which pair's messages it is written.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Links {
     listener: Option<Child>,
+    #[serde(with = "crate::machinery::saved::pairs")]
     outposts: BTreeMap<ProcessRun, Child>,
     pool: BTreeMap<PeerGeneration, Child>,
     _not_send: NotSend,

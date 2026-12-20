@@ -2135,6 +2135,7 @@ name = "verbatim-core-rewrite"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "verbatim-core-rewrite",
  "verbatim-input",
  "verbatim-model",

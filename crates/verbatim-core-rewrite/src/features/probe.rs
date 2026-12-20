@@ -280,7 +280,7 @@ impl PropertySet for Nothing {
 }
 
 /// An event told, with its element as text, which keeps nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Happened {
     kind: EventKind,
     to: Option<String>,
@@ -304,7 +304,7 @@ impl Happened {
 pub type Element = (CoreRef<Token>, Identity);
 
 /// What the probe's focus reactions saw, in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Focused {
     /// An ancestor entered, by its name.
     Entered(Option<String>),
@@ -313,7 +313,7 @@ pub enum Focused {
 }
 
 /// An item of the focus's watch: when, and what it said.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Watched {
     at: Time,
     said: Said,
@@ -341,7 +341,7 @@ impl Watched {
 }
 
 /// Which result's job ran.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Woke {
     /// Its request answered.
     Answered,
@@ -354,13 +354,14 @@ pub enum Woke {
 }
 
 /// The probe's record.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Probe {
     /// The events told, in order.
     told: Vec<Happened>,
     /// The results whose jobs ran, in order.
     woke: Vec<Woke>,
     /// The elements of the last two events, in order.
+    #[serde(with = "crate::machinery::saved::held")]
     elements: Vec<Element>,
     /// What its focus reactions saw, in order.
     focused: Vec<Focused>,

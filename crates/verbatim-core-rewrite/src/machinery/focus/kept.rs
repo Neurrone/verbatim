@@ -17,8 +17,9 @@ use crate::machinery::thing::Thing;
 /// [`FocusNode::keep`] makes one (`xtask`'s sealing check). It is NVDA's
 /// `self.reader.obj` (`speech/sayAll.py` 240 to 249), the object say-all
 /// reads until it stops, whatever is focused since.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct KeptNode {
+    #[serde(with = "crate::machinery::saved::held")]
     pub(super) node: NodeRef,
 }
 

@@ -37,6 +37,7 @@ pub trait FactOwner: Sized {
 /// The owner's count of its writes of the fact: one private field of the
 /// owner, and the stamp in every [`AsOf`] it makes. It has no `Clone`, so
 /// the owner's count is never copied out but inside a stamp.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Generation<O: FactOwner> {
     number: NonZeroU64,
     owner: PhantomData<fn() -> O>,
@@ -95,6 +96,7 @@ impl<O: FactOwner> fmt::Debug for Generation<O> {
 /// A value of the fact `O` owns, as of one of its generations. It has no
 /// equality, order or hash, so two kept values are never compared or keyed
 /// without their owner.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct AsOf<O: FactOwner, T> {
     value: T,
     at: Generation<O>,
