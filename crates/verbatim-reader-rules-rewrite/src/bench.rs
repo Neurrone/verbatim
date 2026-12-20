@@ -306,7 +306,20 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     jobs: VecDeque<(WorkerId, Job<Element, M>, Names<Element>)>,
     /// What the registration thread is asked and has not made.
     registry: VecDeque<Asked<M::Registration>>,
+    /// Where its registration thread stands.
+    registration: Registration,
     did: Vec<Did<M>>,
+}
+
+/// Where a bench's registration thread stands, as the live one's registrar
+/// does (`verbatim-live`'s `Serving`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Registration {
+    /// It makes what it is asked.
+    Making,
+    /// An item of its unwound: it makes only releases, and drops a
+    /// registration or a removal unmade.
+    Unwound,
 }
 
 impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
@@ -328,6 +341,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             registry: VecDeque::new(),
+            registration: Registration::Making,
             did: Vec::new(),
         }
     }
@@ -395,47 +409,83 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         <M as Role<Element>>::Job: serde::Serialize,
     {
         unstrayed(|| {
+            let content = self.given_to(id)?;
             let place = self.jobs.iter().position(|(worker, ..)| *worker == id)?;
             let (_, job, names) = self.jobs.remove(place)?;
-            let lent: Vec<_> = names.iter().collect();
-            let content = serde_json::to_string(&serde_json::json!({ "Job": [&job, lent] }))
-                .expect("a job serializes");
             let worker = self.workers.get_mut(&id)?;
             let outcome = worker.run(job, names);
             Some((content, outcome, worker.platform.take_counts()))
         })
     }
 
+    /// The first job given to worker `id` and not yet run, as the live
+    /// root's `send` writes it; `None` when it was given none.
+    ///
+    /// # Panics
+    ///
+    /// When the job does not serialize, which every job does.
+    #[must_use]
+    pub fn given_to(&self, id: WorkerId) -> Option<String>
+    where
+        <M as Role<Element>>::Job: serde::Serialize,
+    {
+        let (_, job, names) = self.jobs.iter().find(|(worker, ..)| *worker == id)?;
+        let lent: Vec<_> = names.iter().collect();
+        let content = serde_json::to_string(&serde_json::json!({ "Job": [job, lent] }));
+        Some(content.expect("a job serializes"))
+    }
+
+    /// Worker `id`'s job unwound: the worker is retired, as the live one
+    /// takes nothing more but its end, which its root's `End` then makes.
+    pub fn unwound(&mut self, id: WorkerId) {
+        self.workers.remove(&id);
+    }
+
+    /// An item of the registration thread's unwound: from now on it makes
+    /// only releases, as the live one does.
+    pub fn registration_unwound(&mut self) {
+        self.registration = Registration::Unwound;
+    }
+
     /// Has the registration thread take the first thing it was asked and
     /// not yet taken, as the shell's registration thread takes them in
     /// order, and make it through its API: what it was asked, as the root's
     /// `send` wrote it, with a registration's answer; `None` when it was
-    /// asked nothing more. Every element it takes is opened on it.
+    /// asked nothing more. Every element it takes is opened on it, but
+    /// those of a registration or a removal an unwound thread drops, which
+    /// stray as they do live.
     ///
     /// # Panics
     ///
     /// When what it was asked does not serialize, which all does.
     #[track_caller]
     pub fn register(&mut self) -> Option<(serde_json::Value, Option<M::Answer>)> {
-        unstrayed(|| {
+        let (content, answer, dropped) = unstrayed(|| {
             let asked = self.registry.pop_front()?;
             let content = serde_json::to_value(&asked).expect("what is asked serializes");
-            let answer = match asked {
-                Asked::Register(registration) => Some(M::make(self, registration)),
-                Asked::Unregister(number) => {
-                    self.registrar.unfollow(&mut self.registering, number);
-                    None
+            let (answer, dropped) = match (asked, self.registration) {
+                (Asked::Register(registration), Registration::Making) => {
+                    (Some(M::make(self, registration)), None)
                 }
-                Asked::Release(elements) => {
+                (Asked::Unregister(number), Registration::Making) => {
+                    self.registrar.unfollow(&mut self.registering, number);
+                    (None, None)
+                }
+                (dropped @ (Asked::Register(_) | Asked::Unregister(_)), Registration::Unwound) => {
+                    (None, Some(dropped))
+                }
+                (Asked::Release(elements), _) => {
                     // A recording id holds nothing to release.
                     for element in elements {
                         let _: Element = element.open(&ReplayMayBlock);
                     }
-                    None
+                    (None, None)
                 }
             };
-            Some((content, answer))
-        })
+            Some((content, answer, dropped))
+        })?;
+        drop(dropped);
+        Some((content, answer))
     }
 
     /// What its handlers heard since this was last asked, in order.

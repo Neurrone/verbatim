@@ -8,6 +8,7 @@
 //!
 //! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks.
 //! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
+//! - A panic in a reader's code is caught where the live reader catches it (`caught`) and replayed past when the recording shows the live thread contained it there (`reader`'s docs); any other panic stops the replay there.
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - Each recording is replayed twice, and the two must say and depart alike.
 //! - Hand-offs and messages are compared whole, trace ids among them: the replay numbers each callback's event as the live reader did, one count per reader in the order of its recorded `delivered` lines, a dropped event's number included, so an event skipped or handled twice shows as every later id differing. Limit: a live callback takes its number just after its `delivered` line is written, outside the recorder's lock, so two callbacks on two threads entering together could take theirs in the other order, a departure of two ids.
@@ -32,6 +33,7 @@
     )
 )]
 
+mod caught;
 pub mod core;
 pub mod judge;
 mod keys;
@@ -93,7 +95,8 @@ pub struct Replayed {
 ///
 /// # Panics
 ///
-/// When the code under test panics, which stops the replay there.
+/// When the code under test panics where the recording holds no contained
+/// panic, which stops the replay there.
 pub fn replay(folder: Folder) -> Result<Replayed, Unloaded> {
     Ok(Replay::new(folder)?.run())
 }

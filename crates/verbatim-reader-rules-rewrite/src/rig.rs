@@ -77,6 +77,42 @@ pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
     stepped
 }
 
+/// The counts [`stepping`] checks, read before a step whose panic the
+/// replay catches, so that it checks them only after a step that returned:
+/// what an unwind drops strays, as it does live, and a failed check is
+/// never caught as the step's own panic.
+#[derive(Debug)]
+#[must_use = "a step's checks are made by `stepped`"]
+pub struct Steps {
+    released: u64,
+    strayed: u64,
+}
+
+impl Steps {
+    /// The counts now, before a step.
+    pub fn before() -> Self {
+        Self {
+            released: RELEASED.get(),
+            strayed: STRAYED.get(),
+        }
+    }
+
+    /// Checks the step that returned since [`before`](Self::before), as
+    /// [`stepping`] does.
+    ///
+    /// # Panics
+    ///
+    /// When it released an element, or dropped one unopened.
+    #[track_caller]
+    pub fn stepped(self) {
+        // The counts are modular by intent: only their change is read.
+        let strayed = STRAYED.get().wrapping_sub(self.strayed);
+        assert_eq!(strayed, 0, "unopened elements were dropped on their way");
+        let released = RELEASED.get().wrapping_sub(self.released);
+        assert_eq!(released, 0, "elements were released on the main thread");
+    }
+}
+
 /// One reference to an element, as a COM interface pointer is: each copy
 /// is its own, made by an `AddRef` and let go by a `Release`, which
 /// [`stepping`] counts.

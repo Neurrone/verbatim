@@ -328,6 +328,106 @@ impl World {
         Some(place)
     }
 
+    /// Whether `thread` has a recorded `send` not yet matched whose content
+    /// is `content`: the evidence that a hand-off the replay made after a
+    /// panic it caught is the one the live thread made after its catch.
+    #[must_use]
+    pub fn holds_send(&self, thread: ThreadNo, content: &serde_json::Value) -> bool {
+        let Some(thread) = self.process.threads.get(&thread) else {
+            return false;
+        };
+        thread.lines.iter().any(|place| {
+            !self.used.contains(place)
+                && self
+                    .process
+                    .lines
+                    .get(*place)
+                    .and_then(|line| crate::recording::hand_of(&line.kind))
+                    .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+                    .is_some_and(|sent| sent == *content)
+        })
+    }
+
+    /// The places of the lines of `thread`'s turn that its line at `place`
+    /// begins, to the next line that begins one.
+    fn turn_of(&self, thread: ThreadNo, place: usize) -> Vec<usize> {
+        let Some(lines) = self
+            .process
+            .threads
+            .get(&thread)
+            .map(|thread| &thread.lines)
+        else {
+            return Vec::new();
+        };
+        let Some(at) = lines.iter().position(|each| *each == place) else {
+            return Vec::new();
+        };
+        let begins = |place: &usize| {
+            self.process
+                .lines
+                .get(*place)
+                .is_some_and(|line| begins_turn(&line.kind))
+        };
+        let rest = lines.iter().skip(at.saturating_add(1));
+        std::iter::once(place)
+            .chain(rest.take_while(|place| !begins(place)).copied())
+            .collect()
+    }
+
+    /// The recorded `panic` line of `thread`'s turn that its line at
+    /// `place` begins, when the panic hook wrote one: it skips it while
+    /// another thread holds the recorder's lock.
+    #[must_use]
+    pub fn panic_in_turn(
+        &self,
+        thread: ThreadNo,
+        place: usize,
+    ) -> Option<verbatim_recording::line::Panic> {
+        self.turn_of(thread, place).into_iter().find_map(|place| {
+            match self.process.lines.get(place).map(|line| &line.kind) {
+                Some(Kind::Panic(panic)) => Some(panic.clone()),
+                Some(_) | None => None,
+            }
+        })
+    }
+
+    /// Whether `thread`'s turn that its line at `place` begins holds a
+    /// hand-off's `send` not yet matched.
+    #[must_use]
+    pub fn sends_in_turn(&self, thread: ThreadNo, place: usize) -> bool {
+        self.turn_of(thread, place).into_iter().any(|place| {
+            !self.used.contains(&place)
+                && self
+                    .process
+                    .lines
+                    .get(place)
+                    .is_some_and(|line| crate::recording::hand_of(&line.kind).is_some())
+        })
+    }
+
+    /// Whether `thread` has a line after its line at `place` that begins a
+    /// turn: a thread that went on after it.
+    #[must_use]
+    pub fn turns_after(&self, thread: ThreadNo, place: usize) -> bool {
+        let Some(lines) = self
+            .process
+            .threads
+            .get(&thread)
+            .map(|thread| &thread.lines)
+        else {
+            return false;
+        };
+        let Some(at) = lines.iter().position(|each| *each == place) else {
+            return false;
+        };
+        lines.iter().skip(at.saturating_add(1)).any(|place| {
+            self.process
+                .lines
+                .get(*place)
+                .is_some_and(|line| begins_turn(&line.kind))
+        })
+    }
+
     /// The sink of the handler the replay added under recorded id
     /// `handler`.
     #[must_use]

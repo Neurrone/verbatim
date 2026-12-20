@@ -2546,6 +2546,7 @@ dependencies = [
  "verbatim-config",
  "verbatim-core-rewrite",
  "verbatim-core-shell-logic",
+ "verbatim-faults",
  "verbatim-input",
  "verbatim-listener-logic-rewrite",
  "verbatim-model",

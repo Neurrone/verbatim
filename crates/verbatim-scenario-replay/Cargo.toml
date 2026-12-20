@@ -24,5 +24,8 @@ verbatim-scenario.workspace = true
 verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+[dev-dependencies]
+verbatim-faults.workspace = true
+
 [lints]
 workspace = true
