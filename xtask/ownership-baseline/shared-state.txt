@@ -88,11 +88,9 @@ crates/verbatim-process/src/transport/sender.rs 1
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together.
 crates/verbatim-reader-rules-rewrite/src/bench.rs 1
-# reason: a reader's one count of the events Windows delivered it, the number
-# of each one's trace, which UI Automation's threads and the hook thread each
-# take the next of as their callback begins, with no thread between them to
-# number for them (logging-latency design 3.7).
-crates/verbatim-reader-rules-rewrite/src/event.rs 1
+# reason: a test's fault point, armed on its own thread alone, so a live
+# child running the same binary and the tests beside it never hit it.
+crates/verbatim-reader-rules-rewrite/src/faults.rs 1
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
@@ -184,3 +182,8 @@ crates/verbatim-win32/src/calls.rs 2
 crates/verbatim-win32/src/held_locks.rs 2
 crates/verbatim-win32/src/integrity.rs 1
 crates/verbatim-win32/src/window.rs 2
+# reason: a reader's one count of the events Windows delivered it, the number
+# of each one's trace, which UI Automation's threads and the hook thread each
+# take the next of as the platform enters their sink, before its `delivered`
+# line is written, with no thread between them to number for them.
+crates/verbatim-windows-calls/src/api/callback/sinks.rs 1
