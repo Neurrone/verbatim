@@ -429,8 +429,8 @@ every worktree uses them.
   never prunes old units, so each profile folder (`target\debug` and the
   like) is emptied except eSpeak NG's output (`espeak-ng-data` and its
   package's unit folders), cargo's locks and the running command. It keeps
-  the shared `target\espeak-ng` and `target\wxwidgets` builds, which take
-  minutes to redo, and everything outside the profile folders, such as logs
+  the shared `target\espeak-ng` and `target\wxwidgets` builds, slow to
+  redo, and everything outside the profile folders, such as logs
   and maps. It skips the main checkout while cargo builds there or an
   end-to-end run holds `target\e2e-run.lock`. Until the main checkout builds
   again, a new worktree gets no third-party builds copied from it.

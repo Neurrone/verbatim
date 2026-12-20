@@ -4,7 +4,7 @@
 //! deleted. Cargo has no command that keeps only the current units, so
 //! each profile folder's contents go, except what [`select`] keeps:
 //!
-//! - eSpeak NG's output, which takes minutes to rebuild: its shared build,
+//! - eSpeak NG's output, slow to rebuild: its shared build,
 //!   `target/espeak-ng`, the compiled data the build script copies beside
 //!   the executables, `<profile>/espeak-ng-data`, and its package's unit
 //!   folders under `<profile>/build`, where it builds when its submodule
@@ -12,8 +12,8 @@
 //! - wxWidgets' shared build, `target/wxwidgets`, the GUI's C++ library,
 //!   slow to rebuild.
 //! - Cargo's lock files, which this command holds while it deletes.
-//! - The running command's own executable and its unit folders, which
-//!   Windows will not delete while it runs.
+//! - The running command's own executable and its unit folders, so it
+//!   never deletes the program it runs.
 //! - Everything outside a profile folder: logs, maps, run archives and
 //!   other files that are not cargo's build output.
 //!
@@ -321,13 +321,20 @@ pub(super) fn clean(main: &Path, dry_run: bool) -> Result<(u64, bool), String> {
             match remove(path) {
                 Ok(()) => bytes += size,
                 Err(error) => {
-                    let left = measure(path).unwrap_or(size);
-                    println!(
-                        "could not delete all of {} ({error}): {} left",
-                        path.display(),
-                        super::gigabytes(left)
-                    );
-                    bytes += size.saturating_sub(left);
+                    match measure(path) {
+                        Ok(left) => {
+                            println!(
+                                "could not delete all of {} ({error}): {} left",
+                                path.display(),
+                                super::gigabytes(left)
+                            );
+                            bytes += size.saturating_sub(left);
+                        }
+                        Err(measure) => println!(
+                            "could not delete all of {} ({error}), nor measure what is left ({measure})",
+                            path.display()
+                        ),
+                    }
                     succeeded = false;
                 }
             }
