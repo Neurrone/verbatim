@@ -57,8 +57,7 @@ fn with_nothing_unsent_keys_pass_around_an_unresponsive_core() {
 /// With a held caret key and a letter deferred behind it, an unresponsive
 /// Core's other keys pass ahead of them, where a responsive Core's are
 /// deferred; the letter's release still waits behind its press, and the
-/// held key's release is still swallowed, since Core sends it with the
-/// press.
+/// held key's auto-repeat waits behind them too, and with it its release.
 #[test]
 fn a_key_with_a_transition_unsent_still_waits_behind_it() {
     let start = |m: &mut crate::state::DecisionMachine| {
