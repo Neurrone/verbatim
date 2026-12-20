@@ -166,7 +166,12 @@ fn recorded(contained: bool) -> (Process, Places) {
         let _ = recorder.take(job);
         let caught = catching(|| super::job_fault_point(worker)).unwrap_err();
         let location = caught.location.clone().unwrap();
-        recorder.panic(caught.message().unwrap(), &location, Backtrace::NotCaptured);
+        recorder.panic(
+            caught.message().unwrap(),
+            &location,
+            Backtrace::NotCaptured,
+            verbatim_recording::recorder::Waits::ForTheLock,
+        );
         contained.then(|| {
             let item = Item::<Element, FromListener>::Panicked(WorkerId::mint(worker));
             recorder.send(item)

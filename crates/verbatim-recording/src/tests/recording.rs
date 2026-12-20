@@ -18,7 +18,7 @@ use crate::line::{
 use crate::load::Ending;
 use crate::memory::MemoryStore;
 use crate::raw::Raw;
-use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Stamp, Stamped};
+use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Stamp, Stamped, Waits};
 
 #[test]
 fn a_recorded_process_reads_back_whole_and_in_order() {
@@ -403,16 +403,22 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
 }
 
 #[test]
-fn a_panic_while_the_lock_is_held_writes_nothing_and_waits_for_nothing() {
+fn a_panic_on_the_thread_holding_the_lock_writes_nothing_and_waits_for_nothing() {
     let core = core_id(46);
     let slot: Arc<Mutex<Option<Recorder>>> = Arc::new(Mutex::new(None));
     let inner = Arc::clone(&slot);
     // The clock's line is offered with the lock held, and the sink then
-    // reports a panic, as a panic inside an append would.
+    // reports a panic, as a panic inside an append would: a wait for the
+    // lock there would never end.
     let mut script = opened(Vec::new());
     script.push(Step::Then(Box::new(move || {
         let recorder = inner.lock().unwrap().clone().unwrap();
-        recorder.panic("inside", "sink.rs:1:1", Backtrace::NotCaptured);
+        recorder.panic(
+            "inside",
+            "sink.rs:1:1",
+            Backtrace::NotCaptured,
+            Waits::ForTheLock,
+        );
     })));
     let Recorded {
         recorder, bytes, ..
@@ -421,6 +427,41 @@ fn a_panic_while_the_lock_is_held_writes_nothing_and_waits_for_nothing() {
     recorder.clock(1);
     let log = load(core, &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "clock")]);
+}
+
+#[test]
+fn a_panic_on_another_thread_while_the_lock_is_held_waits_unless_it_never_waits() {
+    let core = core_id(45);
+    let slot: Arc<Mutex<Option<Recorder>>> = Arc::new(Mutex::new(None));
+    let inner = Arc::clone(&slot);
+    let waiting: Arc<Mutex<Option<std::thread::JoinHandle<()>>>> = Arc::new(Mutex::new(None));
+    let started = Arc::clone(&waiting);
+    // With the lock held for the clock's line, a thread that never waits
+    // writes nothing and ends before the lock is let go; one that waits is
+    // started, and writes its line once the lock is let go.
+    let mut script = opened(Vec::new());
+    script.push(Step::Then(Box::new(move || {
+        let recorder = inner.lock().unwrap().clone().unwrap();
+        let never = recorder.clone();
+        std::thread::spawn(move || {
+            never.panic("never", "a.rs:1:1", Backtrace::NotCaptured, Waits::Never);
+        })
+        .join()
+        .unwrap();
+        *started.lock().unwrap() = Some(std::thread::spawn(move || {
+            recorder.panic("waits", "a.rs:2:2", Backtrace::NotCaptured, Waits::ForTheLock);
+        }));
+    })));
+    let Recorded {
+        recorder, bytes, ..
+    } = recorder(core, script, 0);
+    *slot.lock().unwrap() = Some(recorder.clone());
+    recorder.clock(1);
+    waiting.lock().unwrap().take().unwrap().join().unwrap();
+    let log = load(core, &bytes).unwrap();
+    let kinds = kinds(&log);
+    let kinds: Vec<_> = kinds.iter().map(|(_, kind)| *kind).collect();
+    assert_eq!(kinds, ["process", "thread", "clock", "thread", "panic"]);
 }
 
 #[test]
@@ -433,7 +474,7 @@ fn a_panic_after_a_panic_inside_an_append_is_written_through_the_poisoned_lock()
     } = recorder(core, script, 0);
     let panicked = std::panic::catch_unwind(AssertUnwindSafe(|| recorder.clock(1)));
     assert!(panicked.is_err());
-    recorder.panic("after", "a.rs:2:2", Backtrace::NotCaptured);
+    recorder.panic("after", "a.rs:2:2", Backtrace::NotCaptured, Waits::ForTheLock);
     let log = load(core, &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "panic")]);
 }

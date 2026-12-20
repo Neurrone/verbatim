@@ -1,10 +1,10 @@
 //! The log a recording recorder writes its lines to, under its one lock: its
 //! state, its threads' and objects' numbers, and how it stops.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::AtomicU64;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread::AccessError;
 
 use verbatim_windows_calls::blob::BlobRef;
@@ -66,6 +66,55 @@ pub(super) struct ThreadEntry {
 thread_local! {
     /// This thread's numbers, one per log it recorded to.
     pub(super) static THREADS: RefCell<Vec<ThreadEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+thread_local! {
+    /// Whether this thread holds a log's lock, set by [`Held`] alone. It
+    /// needs no drop, so it stays readable while the thread's other locals
+    /// are destroyed.
+    static HOLDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the calling thread holds a log's lock: a panic hook running on
+/// it must not wait for the lock, which it would wait for forever.
+pub(super) fn holding() -> bool {
+    HOLDING.try_with(Cell::get).unwrap_or(false)
+}
+
+/// A log's state under its lock, the one way it is taken, which marks the
+/// thread as holding it until the guard drops (Claude, 2026-12-20).
+pub(super) struct Held<'a> {
+    state: MutexGuard<'a, State>,
+}
+
+impl<'a> Held<'a> {
+    /// Marks the thread as holding `state`'s lock.
+    fn marking(state: MutexGuard<'a, State>) -> Self {
+        let _ = HOLDING.try_with(|holding| holding.set(true));
+        Self { state }
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        // Cleared before the field drops and unlocks: the thread holds the
+        // lock until then, and a panic between the two runs no hook.
+        let _ = HOLDING.try_with(|holding| holding.set(false));
+    }
+}
+
+impl std::ops::Deref for Held<'_> {
+    type Target = State;
+
+    fn deref(&self) -> &State {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut State {
+        &mut self.state
+    }
 }
 
 /// The next log's serial.
@@ -143,9 +192,20 @@ impl Log {
         Ok(())
     }
 
-    /// The log's state, a poisoned lock taken as it is.
-    pub(super) fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The log's state, a poisoned lock taken as it is, with the thread
+    /// marked as holding it ([`Held`]).
+    pub(super) fn lock(&self) -> Held<'_> {
+        Held::marking(self.state.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The log's state when no thread holds it now, a poisoned lock taken
+    /// as it is; `None` when one does.
+    pub(super) fn try_lock(&self) -> Option<Held<'_>> {
+        match self.state.try_lock() {
+            Ok(state) => Some(Held::marking(state)),
+            Err(TryLockError::Poisoned(poisoned)) => Some(Held::marking(poisoned.into_inner())),
+            Err(TryLockError::WouldBlock) => None,
+        }
     }
 
     /// The calling thread's standing in this log.

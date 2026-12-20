@@ -7,16 +7,20 @@
 //! - [`install`], the first call of a process's `main`, sets the one panic
 //!   hook, which captures the process's [`Policy`]. On every panic it writes
 //!   logging's direct line on standard error, then the recording's `panic`
-//!   line. On a catching thread it returns, so the panic unwinds to its
-//!   `catching`; on any other it carries out the policy and never returns,
-//!   so nothing unwinds there.
+//!   line, waiting for the recorder's lock, so the line is definitive:
+//!   written on every thread but one inside the recorder's locked section,
+//!   which would wait for itself, and the keyboard hook's while another
+//!   thread holds the lock, which never waits. On a catching thread it
+//!   returns, so the panic unwinds to its `catching`; on any other it
+//!   carries out the policy and never returns, so nothing unwinds there.
 //! - A debug build aborts at a failed lock check
-//!   (`verbatim_win32::held_locks`) where its panic stops, since a program
-//!   answered as panicked could still pass a scenario: at the `catching`
-//!   that catches it, whether or not a hook is installed, as in the event
-//!   recorder and the API matrix's tests, which run handlers with none; or
-//!   in the hook, on a thread outside any catch, before its policy. Each
-//!   panic stops at exactly one of the two (Claude, 2026-12-20).
+//!   (`verbatim_win32::held_locks`), since a program answered as panicked
+//!   could still pass a scenario: in the hook, on every thread, before
+//!   anything unwinds, so a debug run stops at the defect; and at
+//!   `catching`, the fallback for a process with no hook installed, as the
+//!   event recorder and the API matrix's tests, which run handlers with
+//!   none. Neither returns, so the first of them that sees the panic aborts
+//!   (Claude, 2026-12-20).
 //! - [`KeyHookThread`] marks the keyboard hook's thread, the only thread
 //!   installing the hook compiles on. There the panic hook captures no
 //!   backtrace and runs no crash handshake, since either would hold every
@@ -33,6 +37,7 @@ use std::panic::{AssertUnwindSafe, PanicHookInfo};
 
 use verbatim_protocol::peer::end::{CoreEnd, ReaderEnd};
 use verbatim_recording::line::Backtrace;
+use verbatim_recording::recorder::Waits;
 
 use crate::child::end_without_detach;
 use crate::guardian::page::CrashReason;
@@ -103,8 +108,8 @@ impl std::fmt::Debug for Panicked {
 /// a panic unwind to here; the mark before is restored once
 /// `catch_unwind` returns, on both paths. The caller trusts nothing `body`
 /// borrowed after a panic but to end it, so `body` is not asked to be
-/// unwind-safe. A debug build aborts here at a failed lock check, hook or
-/// none (the module's docs).
+/// unwind-safe. A debug build aborts here at a failed lock check, which
+/// only a process with no hook installed reaches (the module's docs).
 ///
 /// # Errors
 ///
@@ -171,7 +176,13 @@ fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
                 Backtrace::Captured(std::backtrace::Backtrace::force_capture().to_string())
             }
         },
+        if key_hook {
+            Waits::Never
+        } else {
+            Waits::ForTheLock
+        },
     );
+    verbatim_win32::held_locks::abort_if_lock_check(info.payload());
     match (mark(), policy) {
         (Catching::Inside { .. }, Policy::Ends) => {}
         (Catching::Inside { .. }, Policy::Core { .. }) => {
@@ -179,12 +190,8 @@ fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
                 handshake(CrashReason::Panicked);
             }
         }
-        (Catching::Outside, Policy::Ends) => {
-            verbatim_win32::held_locks::abort_if_lock_check(info.payload());
-            end_without_detach(ReaderEnd::Panicked.code())
-        }
+        (Catching::Outside, Policy::Ends) => end_without_detach(ReaderEnd::Panicked.code()),
         (Catching::Outside, Policy::Core { release }) => {
-            verbatim_win32::held_locks::abort_if_lock_check(info.payload());
             if key_hook {
                 end_without_detach(CoreEnd::Panicked.code());
             }

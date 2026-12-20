@@ -5,10 +5,11 @@
 //! A panic on a thread that does not catch ends the process, or releases
 //! it in Core, before anything on that thread unwinds; a panic inside
 //! `catching` unwinds to it and the process goes on. The hook writes the
-//! recording's `panic` line after logging's direct line, skipping it when
-//! another thread holds the recorder's lock, and a debug build's failed
-//! lock check aborts where its panic stops: at its catch, hook or none, or
-//! in the hook outside any catch.
+//! recording's `panic` line after logging's direct line, waiting for the
+//! recorder's lock another thread holds and skipping the line only on a
+//! thread inside the recorder's locked section, and a debug build's failed
+//! lock check aborts in the hook before anything unwinds, or at its catch
+//! with no hook.
 
 // Tests may panic and expect freely.
 #![allow(clippy::expect_used, clippy::panic)]
@@ -59,7 +60,7 @@ fn is_child() -> bool {
 }
 
 /// How long a child may take before it is taken as hung: a hook that
-/// waited for the recorder's lock would never end.
+/// waited for the recorder's lock its own thread holds would never end.
 const HUNG_MS: u32 = 60_000;
 
 /// Runs the test `name` of this executable again as a child, ending it as
@@ -217,10 +218,12 @@ const RECORDED: &str = "recorded: ";
 
 /// The test's recorder's sink: each line is written to standard error
 /// after [`RECORDED`], so its order beside the hook's direct line shows.
-/// Once `hold` is set, the next append tells `entered` and never returns,
-/// holding the recorder's lock for good.
+/// Once `hold` is set, the next append tells `entered` and holds the
+/// recorder's lock until a line comes on standard input; once `panics` is
+/// set, the next append panics, inside the recorder's locked section.
 struct Stderr {
     hold: Arc<AtomicBool>,
+    panics: Arc<AtomicBool>,
     entered: mpsc::Sender<()>,
 }
 
@@ -230,11 +233,14 @@ impl Sink for Stderr {
         let _ = stderr.write_all(RECORDED.as_bytes());
         let _ = stderr.write_all(line);
         drop(stderr);
-        if self.hold.load(Ordering::SeqCst) {
+        assert!(
+            !self.panics.swap(false, Ordering::SeqCst),
+            "a panic outside a catch, on purpose, inside the recorder"
+        );
+        if self.hold.swap(false, Ordering::SeqCst) {
             let _ = self.entered.send(());
-            loop {
-                std::thread::park();
-            }
+            let mut released = String::new();
+            let _ = std::io::stdin().read_line(&mut released);
         }
         Appended::Written
     }
@@ -255,11 +261,19 @@ impl Store for NoStore {
     }
 }
 
-/// Installs a recorder writing to [`Stderr`], giving it, the flag that
-/// makes its next append hold the lock, and where that append tells it
-/// has.
-fn install_recorder() -> (&'static Recorder, Arc<AtomicBool>, mpsc::Receiver<()>) {
+/// The test's recorder, installed, with the flags that make its next
+/// append hold the lock or panic, and where a held append tells it holds.
+struct Installed {
+    recorder: &'static Recorder,
+    hold: Arc<AtomicBool>,
+    panics: Arc<AtomicBool>,
+    entering: mpsc::Receiver<()>,
+}
+
+/// Installs a recorder writing to [`Stderr`].
+fn install_recorder() -> Installed {
     let hold = Arc::new(AtomicBool::new(false));
+    let panics = Arc::new(AtomicBool::new(false));
     let (entered, entering) = mpsc::channel();
     let header = Header {
         version: VERSION,
@@ -278,6 +292,7 @@ fn install_recorder() -> (&'static Recorder, Arc<AtomicBool>, mpsc::Receiver<()>
     let started = Recorder::start(
         Box::new(Stderr {
             hold: Arc::clone(&hold),
+            panics: Arc::clone(&panics),
             entered,
         }),
         Box::new(NoStore),
@@ -300,7 +315,12 @@ fn install_recorder() -> (&'static Recorder, Arc<AtomicBool>, mpsc::Receiver<()>
     let Ok(installed) = recorder::install(started) else {
         panic!("a recorder was installed before");
     };
-    (installed, hold, entering)
+    Installed {
+        recorder: installed,
+        hold,
+        panics,
+        entering,
+    }
 }
 
 /// The index in `error` of logging's direct line for the test's panic.
@@ -322,12 +342,60 @@ fn recorded_panics(error: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
+/// Runs the test `name` as [`child`] does, with its standard input a pipe
+/// that is given one line once logging's direct line of the test's panic is
+/// on its standard error: the child's holding thread lets the recorder's
+/// lock go only once the hook has reached its `panic` line.
+fn child_released_after_the_direct_line(name: &str) -> Output {
+    use std::io::BufRead as _;
+    let mut child = Command::new(std::env::current_exe().expect("this test's executable"))
+        .args([name, "--exact", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the child runs");
+    let mut stdin = child.stdin.take().expect("the child's standard input");
+    let stderr = child.stderr.take().expect("the child's standard error");
+    let read = std::thread::spawn(move || {
+        let mut text = String::new();
+        let mut released = false;
+        for line in std::io::BufReader::new(stderr).lines() {
+            let Ok(line) = line else { break };
+            if !released && line.contains("thread 'verbatim-test-panics' panicked at ") {
+                released = true;
+                let _ = stdin.write_all(b"released\n");
+                let _ = stdin.flush();
+            }
+            text.push_str(&line);
+            text.push('\n');
+        }
+        text
+    });
+    #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
+    // SAFETY: the handle is the child's, open while `child` lives.
+    let waited = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), HUNG_MS) };
+    let hung = waited != WAIT_OBJECT_0;
+    if hung {
+        let _ = child.kill();
+    }
+    let status = child.wait().expect("the child's exit");
+    let stderr = read.join().expect("the child's standard error is read");
+    assert!(!hung, "the child did not end within {HUNG_MS} ms: {stderr}");
+    Output {
+        status,
+        stdout: Vec::new(),
+        stderr: stderr.into_bytes(),
+    }
+}
+
 /// The hook writes the recording's `panic` line, after logging's direct
 /// line, before the policy ends the process.
 #[test]
 fn the_hook_records_the_panic_after_the_direct_line() {
     if is_child() {
-        let _recorder = install_recorder();
+        let _installed = install_recorder();
         install(Policy::Ends);
         panic_outside_a_catch();
         return;
@@ -340,28 +408,66 @@ fn the_hook_records_the_panic_after_the_direct_line() {
     assert!(recorded[0].0 > direct, "{error}");
 }
 
-/// While another thread holds the recorder's lock, the hook skips the
-/// `panic` line rather than waiting, and the policy ends the process.
+/// While another thread holds the recorder's lock, the hook waits for it
+/// and writes the `panic` line, after logging's direct line, then the
+/// policy ends the process: the holder lets the lock go only once the
+/// direct line is out, so the hook found it held.
 #[test]
-fn the_hook_skips_the_panic_line_while_the_recorder_is_held() {
+fn the_hook_waits_for_the_recorder_another_thread_holds() {
     if is_child() {
-        let (recorder, hold, entering) = install_recorder();
+        let installed = install_recorder();
         install(Policy::Ends);
-        hold.store(true, Ordering::SeqCst);
+        installed.hold.store(true, Ordering::SeqCst);
+        let recorder = installed.recorder;
         std::thread::Builder::new()
             .name("verbatim-test-holder".to_owned())
             .spawn(move || recorder.clock(1))
             .expect("the holding thread starts");
-        entering.recv().expect("the holding thread holds the lock");
+        installed
+            .entering
+            .recv()
+            .expect("the holding thread holds the lock");
         panic_outside_a_catch();
         return;
     }
+    let (code, error) = ended(&child_released_after_the_direct_line(
+        "the_hook_waits_for_the_recorder_another_thread_holds",
+    ));
+    assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{error}");
+    let direct = direct_line(&error);
+    let recorded = recorded_panics(&error);
+    assert_eq!(recorded.len(), 1, "{error}");
+    assert!(recorded[0].0 > direct, "{error}");
+}
+
+/// A panic inside the recorder's locked section, on the thread holding the
+/// lock, writes no `panic` line, since its wait for the lock would never
+/// end, and the policy ends the process.
+#[test]
+fn a_panic_inside_the_recorder_writes_no_panic_line_and_waits_for_nothing() {
+    if is_child() {
+        let installed = install_recorder();
+        install(Policy::Ends);
+        installed.panics.store(true, Ordering::SeqCst);
+        let recorder = installed.recorder;
+        let joined = std::thread::Builder::new()
+            .name("verbatim-test-panics".to_owned())
+            .spawn(move || {
+                let _told = Told;
+                recorder.clock(1);
+            })
+            .expect("the thread starts")
+            .join();
+        eprintln!("the panicking thread unwound: {}", joined.is_err());
+        return;
+    }
     let (code, error) = ended(&child(
-        "the_hook_skips_the_panic_line_while_the_recorder_is_held",
+        "a_panic_inside_the_recorder_writes_no_panic_line_and_waits_for_nothing",
     ));
     assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{error}");
     let _ = direct_line(&error);
-    assert!(recorded_panics(&error).is_empty(), "{error}");
+    assert!(!error.contains("\"pn\":"), "{error}");
+    assert!(!error.contains(DROPPED), "{error}");
 }
 
 /// `std::process::abort`'s exit code on Windows, a fast fail's
@@ -383,24 +489,27 @@ fn fail_a_lock_check_inside_a_catch() {
 }
 
 /// In a debug build a failed lock check inside a catch aborts the process
-/// at the catch, with the hook installed: the panic unwinds to it, and
-/// nothing after it runs.
+/// in the hook, with the hook installed, before anything unwinds: nothing
+/// on the thread is dropped, and nothing after the catch runs.
 #[cfg(debug_assertions)]
 #[test]
-fn a_failed_lock_check_aborts_at_its_catch() {
+fn a_failed_lock_check_inside_a_catch_aborts_in_the_hook_before_any_drop() {
     if is_child() {
         install(Policy::Ends);
         fail_a_lock_check_inside_a_catch();
         return;
     }
-    let (code, error) = ended(&child("a_failed_lock_check_aborts_at_its_catch"));
+    let (code, error) = ended(&child(
+        "a_failed_lock_check_inside_a_catch_aborts_in_the_hook_before_any_drop",
+    ));
     assert_eq!(code, Some(ABORTED), "{error}");
+    assert!(!error.contains(DROPPED), "{error}");
     assert!(!error.contains("caught at"), "{error}");
 }
 
 /// With no hook installed, as in the event recorder and the API matrix's
 /// tests, which run UI Automation's handlers under `catching` with none, a
-/// debug build's failed lock check still aborts at the catch.
+/// debug build's failed lock check aborts at the catch, after the unwind.
 #[cfg(debug_assertions)]
 #[test]
 fn a_failed_lock_check_aborts_at_its_catch_with_no_hook() {

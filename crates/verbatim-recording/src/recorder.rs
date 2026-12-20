@@ -34,7 +34,7 @@ mod log;
 
 use std::num::NonZeroU64;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde::Serialize;
 
@@ -661,24 +661,29 @@ impl Recorder {
         Stamped { stamp, item }
     }
 
-    /// Writes a panic from the panic hook: never waits for the lock, since
-    /// the panic may have come from inside an append on this thread; when
-    /// any thread holds it, nothing is written (limit 12). A lock poisoned
-    /// by an earlier panic is taken as it is.
-    pub fn panic(&self, message: &str, location: &str, backtrace: Backtrace) {
+    /// Writes a panic from the panic hook, waiting for the lock as `waits`
+    /// says. On a thread that holds the lock itself, the panic came from
+    /// inside its locked section, so nothing is written: waiting would never
+    /// end. A lock poisoned by an earlier panic is taken as it is.
+    pub fn panic(&self, message: &str, location: &str, backtrace: Backtrace, waits: Waits) {
         let Self::On(log) = self else {
             return;
         };
+        if log::holding() {
+            return;
+        }
         let kind = Kind::Panic(Panic {
             message: message.to_owned(),
             location: location.to_owned(),
             backtrace,
         });
         let content = kind.content();
-        let mut state = match log.state.try_lock() {
-            Ok(state) => state,
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(TryLockError::WouldBlock) => return,
+        let held = match waits {
+            Waits::ForTheLock => Some(log.lock()),
+            Waits::Never => log.try_lock(),
+        };
+        let Some(mut state) = held else {
+            return;
         };
         let State::Recording(writing) = &mut *state else {
             return;
@@ -791,14 +796,35 @@ pub(crate) fn get() -> &'static Recorder {
     INSTALLED.get().unwrap_or(&NOT_INSTALLED)
 }
 
+/// Whether the panic hook's write of a `panic` line waits for the
+/// recorder's lock while another thread holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waits {
+    /// It waits, so the line is written: every thread but the keyboard
+    /// hook's.
+    ForTheLock,
+    /// It never waits, and writes nothing while another thread holds the
+    /// lock: the keyboard hook's thread, where a wait would hold every key
+    /// system-wide.
+    Never,
+}
+
 /// Writes the installed recorder's `panic` line, from the process's panic
 /// hook (`verbatim_process::panics`) alone, the one other reader of the
-/// installed recorder besides [`quit`]. `backtrace` is called only while
-/// the process records, so a process that does not record captures none.
-pub fn panicked(message: &str, location: &str, backtrace: impl FnOnce() -> Backtrace) {
+/// installed recorder besides [`quit`], waiting for the lock as `waits`
+/// says. `backtrace` is called only while the process records, so a
+/// process that does not record captures none. The line is written but on
+/// a thread inside the recorder's locked section, or one that does not
+/// wait while another holds it.
+pub fn panicked(
+    message: &str,
+    location: &str,
+    backtrace: impl FnOnce() -> Backtrace,
+    waits: Waits,
+) {
     let recorder = get();
     if let Recorder::On(_) = recorder {
-        recorder.panic(message, location, backtrace());
+        recorder.panic(message, location, backtrace(), waits);
     }
 }
 
