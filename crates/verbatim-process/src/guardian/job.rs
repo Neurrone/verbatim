@@ -403,7 +403,11 @@ impl GenerationJob {
             // header, which this aligned buffer holds whole.
             let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
             let listed = crate::usize_from(list.NumberOfProcessIdsInList);
-            if crate::usize_from(list.NumberOfAssignedProcesses) > listed {
+            if needs_more_room(
+                room,
+                listed,
+                crate::usize_from(list.NumberOfAssignedProcesses),
+            ) {
                 room = room.saturating_mul(2);
                 continue;
             }
@@ -515,6 +519,16 @@ fn start_listed(
     Ok((ProcessHandle(QueryHandle::from(process)), spawned.pid))
 }
 
+/// Whether a job's list read with room for `room` ids, which listed
+/// `listed` of the `assigned` processes the job counts, is read again with
+/// more room: only when the list filled its room. A job counts a process
+/// it no longer lists, such as one whose end is under way, which no room
+/// lists, so growing then never ended until the room passed 4 GB (a panic
+/// in Core's keyboard hook, 2026-12-20).
+const fn needs_more_room(room: usize, listed: usize, assigned: usize) -> bool {
+    assigned > listed && listed >= room
+}
+
 /// Where a job's list of ids starts, counted in `usize`s.
 const IDS_AT: usize =
     std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
@@ -609,6 +623,15 @@ fn created_of(process: &impl AsRawHandle) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list that filled its room is read again with more; one that did
+    /// not is whole, though the job counts more than it lists.
+    #[test]
+    fn a_job_list_grows_only_when_it_filled_its_room() {
+        assert!(needs_more_room(64, 64, 70));
+        assert!(!needs_more_room(64, 3, 4));
+        assert!(!needs_more_room(64, 64, 64));
+    }
 
     /// A process started in a generation job is in it, by
     /// `IsProcessInJob` and by the job's list, and the job's end ends it.

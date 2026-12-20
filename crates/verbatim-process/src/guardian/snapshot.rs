@@ -3,10 +3,12 @@
 //! Core has started.
 
 use std::io;
-use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
-use windows::Win32::Foundation::{HANDLE, S_FALSE, TRUE};
+use windows::Win32::Foundation::{
+    DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE, S_FALSE, TRUE,
+};
 use windows::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
 };
@@ -24,7 +26,9 @@ use windows::Win32::System::Diagnostics::ProcessSnapshotting::{
     PSS_QUERY_VA_CLONE_INFORMATION, PSS_VA_CLONE_INFORMATION, PssCaptureSnapshot, PssFreeSnapshot,
     PssQuerySnapshot,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessId};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessId, PROCESS_TERMINATE, TerminateProcess,
+};
 use windows::core::{BOOL, HSTRING};
 
 use super::job::ProcessHandle;
@@ -105,6 +109,20 @@ impl Snapshot {
     ///
     /// The query's error code.
     pub fn clone_pid(&self) -> Result<u32, u32> {
+        let clone = self.clone_handle()?;
+        // SAFETY: the clone's handle, which the snapshot owns and keeps
+        // open while it lives.
+        match unsafe { GetProcessId(clone) } {
+            0 => Err(io::Error::last_os_error()
+                .raw_os_error()
+                .map_or(1, i32::cast_unsigned)),
+            pid => Ok(pid),
+        }
+    }
+
+    /// The handle of the snapshot's clone of the address space, which the
+    /// snapshot owns and keeps open while it lives.
+    fn clone_handle(&self) -> Result<HANDLE, u32> {
         let mut information = PSS_VA_CLONE_INFORMATION::default();
         let size = u32::try_from(size_of::<PSS_VA_CLONE_INFORMATION>()).unwrap_or(u32::MAX);
         // SAFETY: the snapshot this value owns; `information` is a local of
@@ -120,14 +138,7 @@ impl Snapshot {
         if code != 0 {
             return Err(code);
         }
-        // SAFETY: the clone's handle, which the snapshot owns and keeps
-        // open while it lives.
-        match unsafe { GetProcessId(information.VaCloneHandle) } {
-            0 => Err(io::Error::last_os_error()
-                .raw_os_error()
-                .map_or(1, i32::cast_unsigned)),
-            pid => Ok(pid),
-        }
+        Ok(information.VaCloneHandle)
     }
 
     /// Writes a minidump of the snapshot to a new file at `path`, with
@@ -196,13 +207,49 @@ impl Snapshot {
 }
 
 impl Drop for Snapshot {
+    /// Ends the clone, then frees the snapshot. The clone has no thread,
+    /// so it never exits by itself, and freeing the snapshot only closes
+    /// its handle: a job the clone is in, such as the one a launcher put
+    /// the guardian in, holds it, so it outlived the dump and kept that
+    /// job from emptying (the fault scenarios, 2026-12-20).
     fn drop(&mut self) {
+        if let Ok(clone) = self.clone_handle() {
+            end_clone(clone);
+        }
         // SAFETY: this process's pseudo-handle; no precondition.
         let own = unsafe { GetCurrentProcess() };
         // SAFETY: the snapshot this value owns, freed once, here, against
         // this process, which holds its clone.
         let _ = unsafe { PssFreeSnapshot(own, self.snapshot) };
     }
+}
+
+/// Ends the clone whose handle is `clone`, through a handle of its own
+/// with the right to end it, which the snapshot's handle lacks.
+fn end_clone(clone: HANDLE) {
+    let mut ending = HANDLE::default();
+    // SAFETY: this process's pseudo-handle; no precondition.
+    let own = unsafe { GetCurrentProcess() };
+    // SAFETY: the clone's handle, open while the snapshot lives, duplicated
+    // within this process into a local owned below.
+    let duplicated = unsafe {
+        DuplicateHandle(
+            own,
+            clone,
+            own,
+            &raw mut ending,
+            PROCESS_TERMINATE.0,
+            false,
+            DUPLICATE_HANDLE_OPTIONS(0),
+        )
+    };
+    if duplicated.is_err() {
+        return;
+    }
+    // SAFETY: a handle just duplicated, owned here alone.
+    let ending = unsafe { OwnedHandle::from_raw_handle(ending.0) };
+    // SAFETY: a handle with the right to end the process.
+    let _ = unsafe { TerminateProcess(HANDLE(ending.as_raw_handle()), 0) };
 }
 
 /// The dump's callback: says the handle given is a snapshot.
@@ -264,6 +311,51 @@ mod tests {
         let size = std::fs::metadata(&path).expect("the dump's file").len();
         assert!(size > 4096, "a dump of {size} bytes");
         let _ = std::fs::remove_file(&path);
+        job.terminate(1).expect("ended");
+    }
+
+    /// A freed snapshot's clone ends, though another handle holds it, as
+    /// a job the clone is in does: it has no thread to exit by itself.
+    #[test]
+    fn a_freed_snapshots_clone_ends_while_another_handle_holds_it() {
+        use windows::Win32::System::Threading::{PROCESS_SYNCHRONIZE, WaitForSingleObject};
+
+        use super::{
+            AsRawHandle as _, DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, FromRawHandle as _,
+            GetCurrentProcess, HANDLE, OwnedHandle,
+        };
+
+        let job = GenerationJob::create().expect("a job");
+        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let exe = Path::new(&system).join("System32").join("PING.EXE");
+        let (process, pid) = job
+            .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
+            .expect("started");
+        let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+        let clone = snapshot.clone_handle().expect("the clone's handle");
+        let mut held = HANDLE::default();
+        // SAFETY: this process's pseudo-handle; no precondition.
+        let own = unsafe { GetCurrentProcess() };
+        // SAFETY: the clone's handle, open while the snapshot lives,
+        // duplicated within this process into a local owned below.
+        unsafe {
+            DuplicateHandle(
+                own,
+                clone,
+                own,
+                &raw mut held,
+                PROCESS_SYNCHRONIZE.0,
+                false,
+                DUPLICATE_HANDLE_OPTIONS(0),
+            )
+        }
+        .expect("the clone's handle held");
+        // SAFETY: a handle just duplicated, owned here alone.
+        let held = unsafe { OwnedHandle::from_raw_handle(held.0) };
+        drop(snapshot);
+        // SAFETY: a handle this test owns.
+        let waited = unsafe { WaitForSingleObject(HANDLE(held.as_raw_handle()), 5000) };
+        assert_eq!(waited.0, 0, "the clone outlived its freed snapshot");
         job.terminate(1).expect("ended");
     }
 

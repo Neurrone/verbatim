@@ -405,6 +405,7 @@ impl Guardian<'_> {
                     Verdict::Stuck if !debugged(&core) => {
                         log::defect!(
                             Category::Processes,
+                            pid = core.pid,
                             "Core's thread is stuck in a turn; it is ended"
                         );
                         Next::Go(self.end_core(core, Asked::Unasked, End::Hung("hang"), now))
