@@ -163,7 +163,9 @@ fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
 /// The focus's outpost ends while the focus job asks it for its focus: the
 /// focus is committed with no node, as its reader ended, and its program's
 /// new outpost attaches it again silently, as it does a focus detached
-/// after its commit.
+/// after its commit. A restarted Core starts as this one does, with no
+/// focus, so this is also the outcome of a restart's first focus read whose
+/// outpost ends unanswered (`books/dev/src/reference/adr/0010-the-guardian.md`).
 #[test]
 fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     let mut rig = Rig::listening_with(&[APP]);

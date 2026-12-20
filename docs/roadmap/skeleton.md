@@ -163,7 +163,7 @@ Next action (Claude, 2026-12-19): step 7's remaining work (`verbatim-input`'s ch
  - [x] The hook thread's panic through the restart path.
 - [ ] Containment's and the guardian's tests: a panic or throw at each kind of edge; a native crash in each child leaving its trace window and no Windows Error Reporting entry; each injected Core fault speaking the focus again; the breaker on the third crash in 120 seconds; a Low-integrity process unable to stop Verbatim; wake-ups and processor time before and after. Built: five of the six injected Core faults speaking the focus again, in the fault scenarios of `crates/verbatim-core-rewrite/src/features/focus/scenarios` (2026-12-20); the fast fail has no scenario, only the guardian's `a_fast_fail_is_restarted` (Claude, 2026-12-20).
 - [x] One 1-second Core activity limit, judged from the busy stamp by the guardian, on in normal use, and by the hook's bypass; a legitimate overrun reported.
-- [ ] After a restart, the first focus read's stated outcome shown by a test; the wait for the old generation is built (10a0a53b3, a84ac587f).
+- [x] After a restart, the first focus read's stated outcome shown by a test; the wait for the old generation is built (10a0a53b3, a84ac587f). Built: the outcome stated in [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md), shown by Core's `a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost` (2026-12-20).
 - [x] The panic-free lints workspace-wide, `unsafe_code` denied outside the wrapper crates. Built: e5dd4b73e and 45efb00f7.
 - [ ] The compile-time hardening ([lints and unsafe](../design/lints-and-unsafe.md), section 3).
  - [x] Per-reader result types. Built: 42d96e9ab.
