@@ -10,21 +10,6 @@ use verbatim_protocol::peer::{
 };
 
 use super::Peer;
-use super::open::Open;
-use crate::machinery::reducer::Effect;
-
-/// A child's facts, its typestate: what Core may write to it, and what it
-/// has written.
-#[derive(Debug)]
-pub(crate) enum ChildFacts {
-    /// The listener.
-    Listener,
-    /// An outpost with no program.
-    Unassigned(UnassignedOutpost),
-    /// An outpost Core writes its program to at its launch, or has written
-    /// it to: the assignment is owed while it starts, and written as it runs.
-    Assigned(AssignedOutpost),
-}
 
 /// What a job asks a reader, naming what Core holds, before the reader is
 /// found: one plan for every pair.
@@ -187,7 +172,7 @@ impl Paired {
     }
 }
 
-/// A message of Core's to a child, of the pair its typestate names.
+/// A message of Core's to a child, of the pair its place in [`super::Links`] names.
 #[derive(Debug)]
 pub enum ToChild {
     /// To the listener.
@@ -256,42 +241,6 @@ impl From<OutpostResult> for Replied {
             OutpostResult::Pong(vitals) => Self::Pong(vitals),
             OutpostResult::Idle => Self::Idle,
         }
-    }
-}
-
-/// An outpost with no program, in the pool: Core may ask it only whether it
-/// lives, and give it a program.
-#[derive(Debug, Default)]
-pub(crate) struct UnassignedOutpost {}
-
-impl UnassignedOutpost {
-    /// Gives the outpost whose pipe is `open` the program `program`: the
-    /// assignment is written now, before any request.
-    #[expect(
-        clippy::unused_self,
-        reason = "taking the unassigned state is what makes the outpost assigned once"
-    )]
-    pub(in crate::machinery) fn assign(
-        self,
-        open: &Open,
-        program: ProcessRun,
-        effects: &mut Vec<Effect>,
-    ) -> AssignedOutpost {
-        open.send(effects, ToChild::assignment(program), None);
-        AssignedOutpost {}
-    }
-}
-
-/// An outpost with its program, whose run is its address. Its program's
-/// level is the program's record's ([`super::Peers::level`]).
-#[derive(Debug)]
-pub(crate) struct AssignedOutpost {}
-
-impl AssignedOutpost {
-    /// The outpost of a program just opened, its assignment owed until it
-    /// runs.
-    pub(in crate::machinery) const fn owed() -> Self {
-        Self {}
     }
 }
 

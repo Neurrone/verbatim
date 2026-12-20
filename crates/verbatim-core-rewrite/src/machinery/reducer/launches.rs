@@ -16,9 +16,9 @@ use super::requests::unsent;
 use super::{POOL, Readiness, SILENT_FOR, Shared};
 use crate::machinery::focus;
 use crate::machinery::links::{
-    AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing, Deadline, Ending,
-    GenerationRecord, Halt, Integrity, Launch, LaunchTicket, Launched, Life, Open, Out, Owner,
-    Pair, Peer, Replied, ToChild, UnassignedOutpost, Unsent,
+    Bound, Child, ChildKind, ChildState, Closing, Deadline, Ending, GenerationRecord, Halt,
+    Integrity, Launch, LaunchTicket, Launched, Life, Open, Out, Owner, Pair, Peer, Pooled,
+    Replied, ToChild, Unsent,
 };
 use crate::machinery::peers::{self, Became};
 use crate::machinery::tickets::{Timed, after};
@@ -44,12 +44,11 @@ impl Shared {
         let generation = PeerGeneration(self.core.mint());
         let launch = match peer {
             Peer::Listener => {
-                let facts = ChildFacts::Listener;
                 self.effects.push(Effect::Launch(
                     LaunchTicket::new(generation),
                     ChildKind::Listener,
                 ));
-                Launch::Pending(facts)
+                Launch::Pending
             }
             Peer::Outpost(run) => {
                 self.effects.push(Effect::Open(generation, run));
@@ -92,7 +91,7 @@ impl Shared {
             let state = ChildState::Starting {
                 requests: Vec::new(),
                 deadline: self.start_deadline(generation),
-                launch: Launch::Pending(ChildFacts::Unassigned(UnassignedOutpost::default())),
+                launch: Launch::Pending,
             };
             let child = Child { generation, state };
             self.core.links.start(Peer::UnassignedOutpost, child);
@@ -172,7 +171,7 @@ impl Shared {
         else {
             return;
         };
-        *launch = Launch::Pending(ChildFacts::Assigned(AssignedOutpost::owed()));
+        *launch = Launch::Pending;
         *due = deadline;
         self.effects.push(Effect::Launch(
             LaunchTicket::new(generation),
@@ -184,7 +183,7 @@ impl Shared {
     /// `taken` from the pool, in one transition: it
     /// becomes the program's child, is written its assignment and then what
     /// waited for `opening`, which is dropped unlaunched.
-    fn assign(&mut self, opening: PeerGeneration, run: ProcessRun, taken: Child) {
+    fn assign(&mut self, opening: PeerGeneration, run: ProcessRun, taken: Pooled) {
         // What waited for the opening child moves to the outpost taken; with
         // none, the taken outpost goes back to the pool, its open pipe kept.
         let Some((
@@ -195,32 +194,12 @@ impl Shared {
             },
         )) = self.core.links.remove(opening)
         else {
-            return self.core.links.start(Peer::UnassignedOutpost, taken);
+            let child = taken.into_child();
+            return self.core.links.start(Peer::UnassignedOutpost, child);
         };
-        let Child { generation, state } = taken;
-        let ChildState::Up {
-            link,
-            child,
-            open,
-            facts: ChildFacts::Unassigned(unassigned),
-        } = state
-        else {
-            // Only an outpost of the pool that is up is taken.
-            return self
-                .core
-                .links
-                .start(Peer::UnassignedOutpost, Child { generation, state });
-        };
-        let assigned = unassigned.assign(&open, run, &mut self.effects);
-        let state = ChildState::Up {
-            link,
-            child,
-            open,
-            facts: ChildFacts::Assigned(assigned),
-        };
-        self.core
-            .links
-            .start(Peer::Outpost(run), Child { generation, state });
+        let child = taken.assign(run, &mut self.effects);
+        let generation = child.generation;
+        self.core.links.start(Peer::Outpost(run), child);
         for unsent in requests {
             self.post(generation, unsent);
         }
@@ -261,7 +240,7 @@ impl Shared {
     pub(super) fn launched(&mut self, open: Open, pid: Pid) {
         let generation = open.generation();
         let held = self.core.links.remove(generation);
-        let (peer, requests, deadline, facts) = match held {
+        let (peer, requests, deadline) = match held {
             Some((
                 peer,
                 Child {
@@ -269,11 +248,11 @@ impl Shared {
                         ChildState::Starting {
                             requests,
                             deadline,
-                            launch: Launch::Pending(facts),
+                            launch: Launch::Pending,
                         },
                     ..
                 },
-            )) => (peer, requests, deadline, facts),
+            )) => (peer, requests, deadline),
             held => {
                 if let Some((peer, child)) = held {
                     self.core.links.start(peer, child);
@@ -294,15 +273,15 @@ impl Shared {
             crowded: false,
             life: Life::Probed(probe),
         };
-        // An outpost's program is written before any request.
-        if let (ChildFacts::Assigned(_), Peer::Outpost(program)) = (&facts, peer) {
+        // An outpost launched at its program's address is written its
+        // program before any request; the pool's are given one as taken.
+        if let Peer::Outpost(program) = peer {
             open.send(&mut self.effects, ToChild::assignment(program), None);
         }
         let due = deadline.at;
         let launch = Launch::Launched(Box::new(Launched {
             child: pid,
             open,
-            facts,
             link,
         }));
         let state = ChildState::Starting {
@@ -348,7 +327,6 @@ impl Shared {
         let Launched {
             child: pid,
             open,
-            facts,
             mut link,
         } = *launched;
         link.life = Life::Heard(self.core.timers.at(at, Timed::Silent(generation)));
@@ -356,7 +334,6 @@ impl Shared {
             link,
             child: pid,
             open,
-            facts,
         };
         self.core.links.start(peer, Child { generation, state });
         for unsent in requests {
@@ -407,7 +384,7 @@ impl Shared {
             }
             ChildState::Starting {
                 requests,
-                launch: Launch::Opening | Launch::Pending(_),
+                launch: Launch::Opening | Launch::Pending,
                 ..
             } => {
                 self.log_own(Decision::Ended(peer, generation));

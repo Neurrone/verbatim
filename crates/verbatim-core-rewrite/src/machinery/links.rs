@@ -14,6 +14,7 @@ use verbatim_protocol::peer::{
     ProcessRun, RequestNumber, Time,
 };
 
+use super::reducer::Effect;
 use super::tickets::Due;
 use crate::core::NotSend;
 use verbatim_model::Pid;
@@ -24,7 +25,7 @@ pub use open::{ChildKind, LaunchTicket, Open, Sending};
 pub(super) use out::{About, most_held};
 pub(crate) use out::{Deliver, Delivered, Each, Ending, Halt, Out, Owner, Posed};
 pub use pair::ToChild;
-pub(crate) use pair::{Asking, AssignedOutpost, ChildFacts, Replied, UnassignedOutpost};
+pub(crate) use pair::{Asking, Replied};
 pub(super) use pair::{Pair, Paired};
 pub use serving::{Peers, Serving};
 
@@ -218,7 +219,6 @@ pub(super) enum ChildState {
         child: Pid,
         /// Its pipe.
         open: Open,
-        facts: ChildFacts,
     },
     /// Its pipe is closed, and its exit awaited.
     Ending(Closing),
@@ -236,8 +236,10 @@ pub(super) struct Deadline {
 pub(super) enum Launch {
     /// Its program is being opened, the shell's next input.
     Opening,
-    /// Its process is being started.
-    Pending(ChildFacts),
+    /// Its process is being started. Which pair's messages it is written,
+    /// and whether it is owed its program, is where it is held: an outpost
+    /// at a program's address is written its program as it runs.
+    Pending,
     /// Its process runs, and is asked whether it is up.
     Launched(Box<Launched>),
 }
@@ -249,7 +251,6 @@ pub(super) struct Launched {
     pub(super) child: Pid,
     /// Its pipe.
     pub(super) open: Open,
-    pub(super) facts: ChildFacts,
     /// Its messages, counted from its first.
     pub(super) link: GenerationRecord,
 }
@@ -298,23 +299,94 @@ impl Child {
     }
 }
 
-/// The reducer's children: the listener and each program's outpost, by
-/// address, so that an address has at most one child by construction, and
-/// the outposts with no program, the pool, by generation.
+/// An outpost of the pool that is up, taken out of it: Core may only give
+/// it a program, or put it back.
+#[derive(Debug)]
+pub(super) struct Pooled {
+    generation: PeerGeneration,
+    link: GenerationRecord,
+    child: Pid,
+    open: Open,
+}
+
+impl Pooled {
+    /// Gives it the program `program`: the assignment is written now,
+    /// before any request, and it becomes the program's child.
+    pub(in crate::machinery) fn assign(
+        self,
+        program: ProcessRun,
+        effects: &mut Vec<Effect>,
+    ) -> Child {
+        self.open
+            .send(effects, ToChild::assignment(program), None);
+        self.into_child()
+    }
+
+    /// It as the child it was, to go back to the pool.
+    pub(in crate::machinery) fn into_child(self) -> Child {
+        let Self {
+            generation,
+            link,
+            child,
+            open,
+        } = self;
+        Child {
+            generation,
+            state: ChildState::Up { link, child, open },
+        }
+    }
+}
+
+/// The reducer's children: the listener, each program's outpost by its
+/// program's run, so that an address has at most one child by construction,
+/// and the outposts with no program, the pool, by generation. Which of them
+/// holds a child is the one fact of which pair's messages it is written.
 #[derive(Debug, Default)]
 pub(crate) struct Links {
-    children: BTreeMap<Address, Child>,
+    listener: Option<Child>,
+    outposts: BTreeMap<ProcessRun, Child>,
     pool: BTreeMap<PeerGeneration, Child>,
     _not_send: NotSend,
 }
 
 impl Links {
+    /// The child at `address`.
+    fn at(&self, address: Address) -> Option<&Child> {
+        match address {
+            Address::Listener => self.listener.as_ref(),
+            Address::Outpost(run) => self.outposts.get(&run),
+        }
+    }
+
+    /// Takes the child at `address` out.
+    fn take_at(&mut self, address: Address) -> Option<Child> {
+        match address {
+            Address::Listener => self.listener.take(),
+            Address::Outpost(run) => self.outposts.remove(&run),
+        }
+    }
+
+    /// Every child with an address, the listener first.
+    fn addressed(&self) -> impl Iterator<Item = (Address, &Child)> {
+        let listener = self.listener.iter().map(|child| (Address::Listener, child));
+        let outposts = self.outposts.iter();
+        listener.chain(outposts.map(|(run, child)| (Address::Outpost(*run), child)))
+    }
+
+    /// Every child with an address, the listener first.
+    fn addressed_mut(&mut self) -> impl Iterator<Item = (Address, &mut Child)> {
+        let listener = self.listener.iter_mut().map(|child| (Address::Listener, child));
+        let outposts = self.outposts.iter_mut();
+        listener.chain(outposts.map(|(run, child)| (Address::Outpost(*run), child)))
+    }
+
     /// Starts `child` at `peer`'s address, which the caller has found empty,
     /// or in the pool.
     pub(super) fn start(&mut self, peer: Peer, child: Child) {
         match Address::of(peer) {
-            Some(address) => {
-                self.children.insert(address, child);
+            Some(Address::Listener) => self.listener = Some(child),
+            Some(Address::Outpost(run)) => {
+                self.outposts.insert(run, child);
             }
             None => {
                 self.pool.insert(child.generation, child);
@@ -324,16 +396,18 @@ impl Links {
 
     /// Whether `peer`'s address holds a child, in any state.
     pub(super) fn holds(&self, peer: Peer) -> bool {
-        Address::of(peer).is_some_and(|address| self.children.contains_key(&address))
+        Address::of(peer).is_some_and(|address| self.at(address).is_some())
     }
 
     /// The child of `generation`, with its peer.
     pub(super) fn child(&mut self, generation: PeerGeneration) -> Option<(Peer, &mut Child)> {
-        if let Some(child) = self.pool.get_mut(&generation) {
-            return Some((Peer::UnassignedOutpost, child));
+        if self.pool.contains_key(&generation) {
+            let child = self.pool.get_mut(&generation);
+            return child.map(|child| (Peer::UnassignedOutpost, child));
         }
-        let children = self.children.iter_mut();
-        let mut found = children.filter(|(_, child)| child.generation == generation);
+        let mut found = self
+            .addressed_mut()
+            .filter(|(_, child)| child.generation == generation);
         found.next().map(|(address, child)| (address.peer(), child))
     }
 
@@ -343,7 +417,7 @@ impl Links {
             return Some((Peer::UnassignedOutpost, child));
         }
         let (peer, _) = self.child(generation)?;
-        let child = self.children.remove(&Address::of(peer)?)?;
+        let child = self.take_at(Address::of(peer)?)?;
         Some((peer, child))
     }
 
@@ -363,20 +437,33 @@ impl Links {
             self.pool.remove(&generation);
             return Some((Peer::UnassignedOutpost, at));
         }
-        let mut children = self.children.iter();
-        let (address, at) =
-            children.find_map(|(address, child)| Some((*address, ended(child)?)))?;
-        self.children.remove(&address);
+        let (address, at) = self
+            .addressed()
+            .find_map(|(address, child)| Some((address, ended(child)?)))?;
+        self.take_at(address);
         Some((address.peer(), at))
     }
 
     /// Takes the oldest outpost of the pool that is up out of it, to be
     /// given a program.
-    pub(super) fn take_unassigned(&mut self) -> Option<Child> {
+    pub(super) fn take_unassigned(&mut self) -> Option<Pooled> {
         let pool = self.pool.iter();
         let mut up = pool.filter(|(_, child)| matches!(child.state, ChildState::Up { .. }));
         let oldest = up.next().map(|(generation, _)| *generation)?;
-        self.pool.remove(&oldest)
+        let Child { generation, state } = self.pool.remove(&oldest)?;
+        match state {
+            ChildState::Up { link, child, open } => Some(Pooled {
+                generation,
+                link,
+                child,
+                open,
+            }),
+            // Only one that is up was found.
+            state @ (ChildState::Starting { .. } | ChildState::Ending(_)) => {
+                self.pool.insert(generation, Child { generation, state });
+                None
+            }
+        }
     }
 
     /// Whether the child of `generation` is an outpost of the pool.
@@ -395,42 +482,41 @@ impl Links {
 
     /// Whether `peer`'s child is up.
     pub(super) fn is_up(&self, peer: Peer) -> bool {
-        let child = Address::of(peer).and_then(|address| self.children.get(&address));
+        let child = Address::of(peer).and_then(|address| self.at(address));
         child.is_some_and(|child| matches!(child.state, ChildState::Up { .. }))
     }
 
     fn all(&self) -> impl Iterator<Item = &Child> {
-        self.children.values().chain(self.pool.values())
+        let addressed = self.listener.iter().chain(self.outposts.values());
+        addressed.chain(self.pool.values())
     }
 
     fn all_mut(&mut self) -> impl Iterator<Item = &mut Child> {
-        self.children.values_mut().chain(self.pool.values_mut())
+        let addressed = self.listener.iter_mut().chain(self.outposts.values_mut());
+        addressed.chain(self.pool.values_mut())
     }
 
     /// Each program's outpost child, by its program's run, with its state.
     pub(super) fn programs(&self) -> impl Iterator<Item = (ProcessRun, &ChildState)> {
-        let children = self.children.iter();
-        children.filter_map(|(address, child)| match address {
-            Address::Outpost(run) => Some((*run, &child.state)),
-            Address::Listener => None,
-        })
+        let outposts = self.outposts.iter();
+        outposts.map(|(run, child)| (*run, &child.state))
     }
 
     /// The generation of `peer` that is starting or up, not one ending.
     pub(super) fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
-        let child = self.children.get(&Address::of(peer)?)?;
+        let child = self.at(Address::of(peer)?)?;
         (!child.ending()).then_some(child.generation)
     }
 
     /// Whether `peer`'s child is ending.
     pub(super) fn ends(&self, peer: Peer) -> bool {
-        let child = Address::of(peer).and_then(|address| self.children.get(&address));
+        let child = Address::of(peer).and_then(|address| self.at(address));
         child.is_some_and(Child::ending)
     }
 
     /// The process of `peer`'s child, once launched and until it ends.
     pub(super) fn pid(&self, peer: Peer) -> Option<Pid> {
-        match &self.children.get(&Address::of(peer)?)?.state {
+        match &self.at(Address::of(peer)?)?.state {
             ChildState::Up { child, .. } => Some(*child),
             ChildState::Starting {
                 launch: Launch::Launched(launched),
@@ -563,7 +649,7 @@ impl Links {
     /// the child it is asked of; `None` when it is neither. An outpost of
     /// the pool is asked nothing a job awaits (`Address::of`).
     pub(super) fn asked_of(&self, number: RequestNumber) -> Option<(Address, &Out)> {
-        self.children.iter().find_map(|(address, child)| {
+        self.addressed().find_map(|(address, child)| {
             let out = match &child.state {
                 ChildState::Up { link, .. } => link.out.get(&number),
                 ChildState::Starting {
@@ -571,14 +657,14 @@ impl Links {
                 } => {
                     let launched = match launch {
                         Launch::Launched(launched) => launched.link.out.get(&number),
-                        Launch::Opening | Launch::Pending(_) => None,
+                        Launch::Opening | Launch::Pending => None,
                     };
                     let unsent = requests.iter().find(|unsent| unsent.number == number);
                     launched.or(unsent.map(|unsent| &unsent.out))
                 }
                 ChildState::Ending(_) => None,
             };
-            out.map(|out| (*address, out))
+            out.map(|out| (address, out))
         })
     }
 
@@ -619,7 +705,7 @@ impl Links {
             matches!(
                 child.state,
                 ChildState::Starting {
-                    launch: Launch::Pending(_),
+                    launch: Launch::Pending,
                     ..
                 }
             )

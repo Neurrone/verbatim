@@ -106,7 +106,7 @@ fn outposts(links: &Links, peers: &Peers) -> Vec<OutpostStatus> {
                 ..
             } => OutpostState::Starting(Some(launched.child)),
             ChildState::Starting {
-                launch: Launch::Opening | Launch::Pending(_),
+                launch: Launch::Opening | Launch::Pending,
                 ..
             } => OutpostState::Starting(None),
             ChildState::Up { child, .. } => OutpostState::Ready(*child),
