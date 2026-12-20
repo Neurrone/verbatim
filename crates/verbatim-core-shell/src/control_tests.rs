@@ -178,6 +178,24 @@ fn a_held_control_pipe_fails_the_start() {
     );
 }
 
+/// The plane knows the shell's Core has no keyboard hook, as the shell told
+/// it at its start: the hook's fault is answered an error, within a bound,
+/// with no key sent.
+#[test]
+fn the_hooks_fault_of_a_core_with_no_hook_is_answered_an_error() {
+    let (_shell, pipe) = shell();
+    let fault = verbatim_control::protocol::InjectedFault::PanicHook;
+    let (answer, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+        let _ = answer.send(client.request(Request::InjectFault { fault }));
+    });
+    let answer = answered.recv_timeout(Duration::from_secs(10));
+    let refused = matches!(&answer, Ok(Ok(Frame::Error { message, .. }))
+        if message == verbatim_control::plane::NO_HOOK);
+    assert!(refused, "{answer:?}");
+}
+
 /// `Status` is read from the reducer's records between two steps, with no
 /// input stepped.
 #[test]
