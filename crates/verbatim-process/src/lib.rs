@@ -31,7 +31,10 @@
 //! child's start and end ([`child`]), and the alarm a thread waits on
 //! ([`alarm`]).
 //!
-//! Tier: Windows-specific. It starts no thread of its own; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
+//! The [`panics`] module holds each process's one panic hook and its one
+//! catch, `catching`, which marks the thread while an edge's body runs.
+//!
+//! Tier: Windows-specific. It starts no thread of its own but the keyboard hook's, which `panics::KeyHookThread::spawn` starts to mark it; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
 //!
 //! - Pipes have no name: a named pipe would need a descriptor, a label, the first-instance flag and a rule for the moment before the child opens its end, in which another process of the same user could connect first.
 //! - Both ends are overlapped and none is wrapped in a `std::fs::File`, which aborts on an overlapped handle; a buffer is always asked for, since a zero buffer makes every write wait for its reader.
@@ -75,6 +78,7 @@ mod launch_logs;
 pub mod link;
 pub mod log;
 pub mod overlapped;
+pub mod panics;
 pub mod port_queue;
 pub mod recording;
 pub mod run;

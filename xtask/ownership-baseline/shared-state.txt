@@ -78,6 +78,11 @@ crates/verbatim-process/src/guardian/window.rs 3
 # design 3.1).
 crates/verbatim-process/src/log.rs 5
 crates/verbatim-process/src/overlapped/new_pipe.rs 1
+# The panic hook is one process-wide function Rust calls with nothing of
+# its caller's, so what it judges a thread by is that thread's own
+# thread-local: its catching mark, written only by `catching`, and the
+# keyboard hook thread's mark, set once at its start (containment design 1.2).
+crates/verbatim-process/src/panics.rs 2
 crates/verbatim-process/src/port_queue.rs 3
 crates/verbatim-process/src/transport/sender.rs 1
 # reason: a test's workers all call the one replayed Windows, and count

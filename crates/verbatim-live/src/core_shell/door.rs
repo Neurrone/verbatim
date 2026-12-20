@@ -55,13 +55,16 @@ pub mod process {
 
 /// Core's side of its guardian's page, and its crash handshake.
 pub mod guardian {
-    pub use verbatim_process::guardian::page::crash::{
-        Claim, Snapshot, claim, install_exception_filter, park_forever,
-    };
+    pub use verbatim_process::guardian::page::crash::{install_exception_filter, park_forever};
     pub use verbatim_process::guardian::page::{
         CrashReason, ExitingSignal, GuardianLink, LinkMiss, StampReader, StampWriter, Started,
         Stops,
     };
+}
+
+/// The process's one panic hook and its one catch.
+pub mod panics {
+    pub use verbatim_process::panics::{Panicked, Policy, catching, install};
 }
 
 /// The process's log, its clock and its threads' priorities.
@@ -69,7 +72,6 @@ pub mod run {
     pub use verbatim_process::clock::{Unplaced, at_us, hand_on, now_us};
     pub use verbatim_process::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
-        write_panic_line,
     };
     pub use verbatim_process::report_error;
     pub use verbatim_process::scheduling::{ThreadPriority, prioritize_role};

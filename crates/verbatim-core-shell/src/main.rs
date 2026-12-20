@@ -34,7 +34,6 @@
 
 use std::ffi::OsString;
 use std::num::NonZeroU32;
-use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -53,6 +52,7 @@ use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::launch::{CoreRecording, Refused};
 use verbatim_live::core_shell::door::launch::{GENERATION, OutpostOptions};
+use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
 use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity};
 use verbatim_live::core_shell::door::run::report_error;
@@ -70,7 +70,9 @@ use verbatim_windows_calls::api::Recorded;
 const GUARDIAN: &str = "verbatim-guardian";
 
 fn main() -> ExitCode {
-    verbatim_core_shell::core_exit::install_panic_hook();
+    panics::install(Policy::Core {
+        release: core_exit::release_panicked,
+    });
     let arguments = match Live::arguments::<Arguments>() {
         Ok(arguments) => arguments,
         Err(malformed) => {
@@ -228,8 +230,7 @@ fn main() -> ExitCode {
     let core = std::thread::Builder::new()
         .name(core_exit::CORE_THREAD.to_owned())
         .spawn(move || {
-            let ran =
-                std::panic::catch_unwind(AssertUnwindSafe(|| run_core(start, system(recorder))));
+            let ran = panics::catching("Core's thread", || run_core(start, system(recorder)));
             core_unstarted(ran, &pipe)
         });
     if let Err(error) = core {
@@ -247,7 +248,7 @@ fn main() -> ExitCode {
     match menu_loop.run(quit) {
         // Core's thread is ending the process in its exit.
         Ok(LoopEnd::Asked) => park_forever(),
-        Ok(LoopEnd::Unasked) => core_exit::restart(Lost::GuiLoopEnded),
+        Ok(LoopEnd::Unasked) => core_exit::release(Lost::GuiLoopEnded),
         // wxWidgets failing to start fails Verbatim's start, with no
         // restart.
         Err(error) => {
@@ -297,7 +298,7 @@ fn ignored(read: &CoreStart<Vec<u8>>, recorder: &'static Recorder) -> IgnoredPro
 /// when Core could not start, and a panic before Core's loop is caught
 /// here, so the main thread, which runs the GUI, joins nothing.
 fn core_unstarted(
-    ran: std::thread::Result<Result<std::convert::Infallible, Unstarted>>,
+    ran: Result<Result<std::convert::Infallible, Unstarted>, Panicked>,
     pipe: &str,
 ) -> ! {
     match ran {
@@ -326,8 +327,8 @@ fn core_unstarted(
         Ok(Ok(never)) => match never {},
         // A panic on Core's thread before its loop, which the panic hook
         // has logged and handed to the guardian's snapshot.
-        Err(payload) => {
-            drop(payload);
+        Err(panicked) => {
+            drop(panicked);
             end_without_detach(CoreEnd::Panicked.code())
         }
     }

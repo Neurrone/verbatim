@@ -117,7 +117,7 @@ A change forces a re-recording when it reads something not read at that epoch, m
 7. A machine crash loses about the last second; a process crash loses nothing. A full disk or a slow next segment leaves a `gap`, which stops that process's exact replay.
 8. Recording begins only at a start; a cause built up before it is recorded only if a recorded run reproduces it.
 9. The recording process's own crash, or the session's end, leaves logs unfinalized; `--finalize` finishes them. A recording process that ended while Verbatim runs makes every later generation say "Recording failed to start", though each process records on.
-10. A panic while a thread holds the recorder's lock, and any panic on the hook or audio thread, writes no `panic` line; logging's direct line has it. A native crash in a child leaves no minidump; its open calls show where it was.
+10. A panic while a thread holds the recorder's lock writes no `panic` line, and one on the keyboard hook's thread has no backtrace; logging's direct line has both. A native crash in a child leaves no minidump; its open calls show where it was.
 11. Key events since Core's thread last took its ring are lost if Core's process crashes.
 12. Any speech difference, rewording included, forces a fresh recording.
 13. A write to a page Windows trimmed under memory pressure can wait for memory, and threads waiting on the recorder's lock wait with it.

@@ -758,7 +758,8 @@ static NOT_INSTALLED: Recorder = Recorder::Off;
 /// any thread but its log writer and its segment thread, and passes it to
 /// every writer, `Recorded` and the shells' neutral halves. Only [`quit`],
 /// at the process's
-/// deliberate end, reads it without being handed it; no other crate can:
+/// deliberate end, and [`panicked`], from its panic hook, read it without
+/// being handed it; no other crate can:
 ///
 /// ```compile_fail
 /// let _ = verbatim_recording::recorder::get();
@@ -788,6 +789,17 @@ pub fn unrecorded() -> &'static Recorder {
 #[must_use]
 pub(crate) fn get() -> &'static Recorder {
     INSTALLED.get().unwrap_or(&NOT_INSTALLED)
+}
+
+/// Writes the installed recorder's `panic` line, from the process's panic
+/// hook (`verbatim_process::panics`) alone, the one other reader of the
+/// installed recorder besides [`quit`]. `backtrace` is called only while
+/// the process records, so a process that does not record captures none.
+pub fn panicked(message: &str, location: &str, backtrace: impl FnOnce() -> Backtrace) {
+    let recorder = get();
+    if let Recorder::On(_) = recorder {
+        recorder.panic(message, location, backtrace());
+    }
 }
 
 /// The token a deliberate end hands `verbatim_process::log::finish`, made

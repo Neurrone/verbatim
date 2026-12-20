@@ -85,7 +85,7 @@ pub use ports::{KeyPorts, LastKey, SeenKey};
 use std::io;
 use std::marker::PhantomData;
 use std::sync::{Arc, mpsc};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 
 use arc_swap::ArcSwapOption;
 use verbatim_log::{self as log, Category};
@@ -101,6 +101,7 @@ use verbatim_input::map::GestureMap;
 use verbatim_input::state::{DecisionConfig, DecisionMachine, RaisedGesture};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
+use verbatim_process::panics::KeyHookThread;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 
 pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
@@ -338,9 +339,11 @@ impl InputHook {
         // that stopped it, so `start` can surface installation failure.
         let (ready_tx, ready_rx) = mpsc::channel::<io::Result<u32>>();
 
-        let join = thread::Builder::new()
-            .name("verbatim-input-hook".to_owned())
-            .spawn(move || hook_thread(config, map, (ports, foreground), records, &ready_tx))?;
+        // Marked as the keyboard hook's, so the panic hook runs no
+        // handshake on it (`verbatim_process::panics`).
+        let join = KeyHookThread::spawn("verbatim-input-hook", move |_marked| {
+            hook_thread(config, map, (ports, foreground), records, &ready_tx)
+        })?;
 
         match ready_rx.recv() {
             Ok(Ok(thread_id)) => Ok(Self {

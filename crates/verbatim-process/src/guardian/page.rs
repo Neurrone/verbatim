@@ -717,6 +717,30 @@ pub mod crash {
         }
     }
 
+    /// Runs the crash handshake at a panic in Core (`crate::panics`): the
+    /// first crashing thread writes the record and waits up to
+    /// [`SNAPSHOT_WAIT`] for the guardian's snapshot, a second parks for
+    /// good, and a process with no link goes on.
+    pub fn handshake(reason: CrashReason) {
+        match claim() {
+            Claim::Claimed(claimed) => match claimed.ask(reason) {
+                Ok(asked) => match asked.wait() {
+                    Snapshot::Taken => {}
+                    Snapshot::NotTaken(miss) => {
+                        crate::report_error!("the guardian's snapshot did not come: {miss:?}");
+                    }
+                },
+                Err(miss) => {
+                    crate::report_error!(
+                        "the guardian could not be asked for a snapshot: {miss:?}"
+                    );
+                }
+            },
+            Claim::Second => park_forever(),
+            Claim::Unlinked => {}
+        }
+    }
+
     /// Parks the calling thread for good: a second crashing thread, which
     /// leaves the first's handshake to end the process.
     pub fn park_forever() -> ! {

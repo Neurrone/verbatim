@@ -147,17 +147,6 @@ pub enum ThreadName {
     Unnamed(std::thread::ThreadId),
 }
 
-impl ThreadName {
-    /// Whether this is the thread named `name`.
-    #[must_use]
-    pub fn is(&self, name: &str) -> bool {
-        match self {
-            Self::Named(own) => own == name,
-            Self::Unnamed(_) => false,
-        }
-    }
-}
-
 /// A thread in a hand-off's line, as its name is shown.
 impl serde::Serialize for ThreadName {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

@@ -467,7 +467,7 @@ fn cores_exit_stops_the_loop() {
 }
 
 /// A thread is shown by its name, or as unnamed with its id, as a
-/// hand-off's line writes it; only a named thread is the one so named.
+/// hand-off's line writes it.
 #[test]
 fn a_thread_is_shown_by_its_name() {
     let named = ThreadName::Named("speech".to_owned());
@@ -476,10 +476,6 @@ fn a_thread_is_shown_by_its_name() {
     assert_eq!(
         unnamed.to_string(),
         format!("an unnamed thread, {:?}", std::thread::current().id())
-    );
-    assert_eq!(
-        [named.is("speech"), named.is("core"), unnamed.is("speech")],
-        [true, false, false]
     );
 }
 
