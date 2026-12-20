@@ -114,6 +114,10 @@ crates/verbatim-reader-rules-rewrite/src/rig.rs 2
 crates/verbatim-recording/src/memory.rs 3
 crates/verbatim-recording/src/recorder.rs 1
 crates/verbatim-recording/src/recorder/log.rs 3
+# reason: a panic's location reaches the replay's catch only through the
+# panic hook, a plain function apart from the catch; the thread's last
+# location is the hand-off the catch takes.
+crates/verbatim-scenario-replay/src/caught.rs 1
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay; the thread's count is the
 # hand-off the step reads. And Core's process's recorded answers, which
