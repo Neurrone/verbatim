@@ -26,7 +26,9 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-faults.workspace = true
+verbatim-listener-logic-rewrite.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
+verbatim-scenario-replay.workspace = true
 verbatim-test-log.workspace = true
 
 [lints]

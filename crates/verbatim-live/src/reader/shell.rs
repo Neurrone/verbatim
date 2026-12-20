@@ -436,6 +436,11 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         // no hand-off, so its stamp names nothing more. A body that is not
         // JSON, which ends the reader, is kept as text.
         let at = places.received.next_place();
+        #[cfg(test)]
+        assert!(
+            !verbatim_faults::hit(verbatim_faults::Fault::ReaderMessagePanics, &at.place.get()),
+            "a reader's main thread panics reading a message at its fault point"
+        );
         let recorder = self.recorder;
         match Json::parse(body) {
             Ok(content) => drop(recorder.receive(at, content)),
@@ -579,5 +584,7 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
     }
 }
 
+#[cfg(test)]
+mod contained;
 #[cfg(test)]
 mod tests;

@@ -129,6 +129,11 @@ pub enum Fault {
     /// made, as a defect in one does (`verbatim-live`'s `Registering`).
     /// Subject: the registrations' id, a `u64`.
     RegistrationItemPanics,
+    /// A reader's main thread panics as it reads one of Core's messages,
+    /// before its `receive` line, as a defect in the frame's decoding does
+    /// (`verbatim-live`'s shell). Subject: the message's place on its pipe,
+    /// a `u32`.
+    ReaderMessagePanics,
 }
 
 /// Whether a subject is the one a test names: false for a subject of
