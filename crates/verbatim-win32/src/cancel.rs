@@ -4,7 +4,8 @@
 //!
 //! A thread whose calls may be cancelled enables cancellation once, on
 //! itself ([`enable_call_cancellation`]); another thread then cancels the
-//! call it is waiting in ([`CallThread::cancel`]), with no timeout, so the
+//! call it is waiting in ([`CallThread::cancel`], which holds the thread's
+//! handle so the id it cancels by names no other thread), with no timeout, so the
 //! cancelled call returns `RPC_E_CALL_CANCELED` at once and the canceller
 //! never waits. Only a call made through a COM proxy into another process
 //! is cancelled: a window message such as `WM_GETOBJECT`, and a call on
@@ -37,11 +38,24 @@ pub fn enable_call_cancellation() -> windows::core::Result<()> {
     unsafe { CoEnableCallCancellation(None) }
 }
 
-/// A thread another may cancel the COM call of, by its id: the id of a
-/// thread whose `JoinHandle` is held, so that it names no other thread
-/// while the handle lives.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CallThread(u32);
+/// A thread another may cancel the COM call of: its `JoinHandle`, which
+/// keeps the thread's id from naming another thread while it lives, paired
+/// with that id. The pair is the only way to cancel, so no copy of the id
+/// outlives the handle: once the thread is joined, its id may be reused,
+/// and nothing is left to cancel through.
+///
+/// ```compile_fail,E0382
+/// use verbatim_win32::cancel::CallThread;
+///
+/// let thread = CallThread::new(std::thread::spawn(|| ())).expect("its id");
+/// let _ = thread.join();
+/// let _ = thread.cancel();
+/// ```
+#[derive(Debug)]
+pub struct CallThread<T> {
+    join: JoinHandle<T>,
+    id: u32,
+}
 
 /// What a cancel found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,49 +71,67 @@ pub enum Cancel {
     Failed(HRESULT),
 }
 
-impl CallThread {
-    /// The thread `join` runs, or `None` when its id cannot be read.
+impl<T> CallThread<T> {
+    /// The thread `join` runs, or `None` when its id cannot be read, which
+    /// a live thread's handle always gives; the thread then runs on
+    /// detached.
     #[must_use]
-    pub fn of<T>(join: &JoinHandle<T>) -> Option<Self> {
+    pub fn new(join: JoinHandle<T>) -> Option<Self> {
         let handle = HANDLE(join.as_raw_handle());
         // SAFETY: the thread's handle, which `join` holds open.
         let id = unsafe { GetThreadId(handle) };
-        (id != 0).then_some(Self(id))
+        (id != 0).then_some(Self { join, id })
     }
 
     /// Cancels the COM call the thread is waiting in, with no timeout:
     /// returns at once.
     #[must_use]
-    pub fn cancel(self) -> Cancel {
-        // SAFETY: a thread id; a timeout of 0, so the call waits on nothing.
-        match unsafe { CoCancelCall(self.0, 0) } {
+    pub fn cancel(&self) -> Cancel {
+        // SAFETY: the id of a thread whose handle `self` holds, so it names
+        // no other; a timeout of 0, so the call waits on nothing.
+        match unsafe { CoCancelCall(self.id, 0) } {
             Ok(()) => Cancel::Cancelled,
             Err(error) if error.code() == RPC_E_NO_CONTEXT => Cancel::NoCall,
             Err(error) if error.code() == CO_E_CANCEL_DISABLED => Cancel::Disabled,
             Err(error) => Cancel::Failed(error.code()),
         }
     }
-}
 
-/// Waits up to `timeout` for the thread `join` runs to end: `true` once it
-/// has.
-#[must_use]
-pub fn ended_within<T>(join: &JoinHandle<T>, timeout: Duration) -> bool {
-    let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
-    let handle = HANDLE(join.as_raw_handle());
-    // SAFETY: the thread's handle, which `join` holds open; a bounded wait.
-    match unsafe { WaitForSingleObject(handle, millis) } {
-        WAIT_OBJECT_0 => true,
-        WAIT_TIMEOUT => false,
-        // A failed wait on a live handle is no state the thread can be in;
-        // the thread's own flag answers.
-        _ => join.is_finished(),
+    /// Whether the thread has ended.
+    #[must_use]
+    pub fn finished(&self) -> bool {
+        self.join.is_finished()
+    }
+
+    /// Waits up to `timeout` for the thread to end: `true` once it has.
+    #[must_use]
+    pub fn ended_within(&self, timeout: Duration) -> bool {
+        let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
+        let handle = HANDLE(self.join.as_raw_handle());
+        // SAFETY: the thread's handle, which `join` holds open; a bounded
+        // wait.
+        match unsafe { WaitForSingleObject(handle, millis) } {
+            WAIT_OBJECT_0 => true,
+            WAIT_TIMEOUT => false,
+            // A failed wait on a live handle is no state the thread can be
+            // in; the thread's own flag answers.
+            _ => self.join.is_finished(),
+        }
+    }
+
+    /// Waits for the thread to end, giving what `JoinHandle::join` gives.
+    ///
+    /// # Errors
+    ///
+    /// The panic that unwound the thread's end.
+    pub fn join(self) -> std::thread::Result<T> {
+        self.join.join()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CallThread, Cancel, enable_call_cancellation, ended_within};
+    use super::{CallThread, Cancel, enable_call_cancellation};
     use crate::threads::Mta;
     use std::time::Duration;
 
@@ -119,15 +151,15 @@ mod tests {
             let _ = gone.recv();
             mta.leave();
         });
-        let call = CallThread::of(&thread).expect("its id");
+        let thread = CallThread::new(thread).expect("its id");
         readied.recv().expect("the thread is in the apartment");
-        assert_eq!(call.cancel(), Cancel::NoCall);
+        assert_eq!(thread.cancel(), Cancel::NoCall);
         go.send(()).expect("the thread waits");
         told.recv().expect("the thread enabled cancellation");
-        assert_eq!(call.cancel(), Cancel::NoCall);
-        assert!(!ended_within(&thread, Duration::ZERO));
+        assert_eq!(thread.cancel(), Cancel::NoCall);
+        assert!(!thread.ended_within(Duration::ZERO));
         drop(go);
-        assert!(ended_within(&thread, Duration::from_secs(10)));
+        assert!(thread.ended_within(Duration::from_secs(10)));
         thread.join().expect("the thread ends");
     }
 }

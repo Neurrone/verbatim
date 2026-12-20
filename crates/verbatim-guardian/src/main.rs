@@ -67,6 +67,13 @@ fn test_setting(name: &str) -> Option<std::ffi::OsString> {
 }
 
 fn main() -> ExitCode {
+    // First, so that no moment of the guardian's life lets a Low-integrity
+    // process terminate, wait on or query it; Core and the readers are
+    // labelled as they are created (`verbatim_process::launch`). A
+    // failure is a warning: the guardian runs on with its default label
+    // (Claude, 2026-12-20).
+    let labelled = verbatim_win32::integrity::ProcessLabel::own()
+        .and_then(|label| label.set_on_this_process());
     log::write_panics();
     #[expect(
         unsafe_code,
@@ -115,6 +122,11 @@ fn main() -> ExitCode {
     // the log once it is the guardian. One that does not become it neither
     // makes a folder nor removes one.
     let mut met = Met::default();
+    if let Err(error) = labelled {
+        met.warning(format!(
+            "the guardian's process label could not be set; starting error={error}"
+        ));
+    }
     match check_interactive_session() {
         Ok(None) => {}
         Ok(Some(error)) => met.warning(format!(

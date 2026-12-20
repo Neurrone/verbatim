@@ -8,6 +8,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandl
 use std::path::Path;
 
 use verbatim_model::Pid;
+use verbatim_win32::integrity::ProcessLabel;
 use verbatim_win32::process::QueryHandle;
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::JobObjects::{
@@ -299,7 +300,11 @@ fn spawn_in_job(
 /// the jobs this process is in alone, inheriting exactly `inherited`,
 /// which are made inheritable for the `CreateProcessW` call alone, with
 /// `standard` as its standard input, output and error when given (each of
-/// them among `inherited`), and `flags`.
+/// them among `inherited`), and `flags`. Every process Verbatim starts is
+/// started here, and labelled from its creation at this process's level,
+/// which its token gives it too, with no read, write or execute up
+/// ([`ProcessLabel`]), so no moment of its life lets a Low-integrity
+/// process terminate, wait on or query it.
 pub(super) fn spawn_listed(
     command_line: &OsStr,
     job: Option<&OwnedHandle>,
@@ -312,6 +317,7 @@ pub(super) fn spawn_listed(
         .chain(std::iter::once(0))
         .collect();
     let inherited = inherited.to_vec();
+    let label = ProcessLabel::own()?;
     let jobs: Vec<HANDLE> = job
         .map(|job| HANDLE(job.as_raw_handle().cast::<c_void>()))
         .into_iter()
@@ -382,14 +388,16 @@ pub(super) fn spawn_listed(
             let _ = set_inheritable(&inherited, false);
             return Err(error);
         }
+        let labelled = label.attributes();
         // SAFETY: `command` is a NUL-terminated writable UTF-16 buffer; the
+        // process's attributes point into `label`, alive for the call; the
         // startup information is correctly sized and carries the attribute
         // list; bInheritHandles is true, restricted by that list.
         let created = unsafe {
             CreateProcessW(
                 None,
                 Some(PWSTR(command.as_mut_ptr())),
-                None,
+                Some(&raw const labelled),
                 None,
                 true,
                 flags | EXTENDED_STARTUPINFO_PRESENT,

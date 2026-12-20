@@ -52,7 +52,7 @@ use crate::reader::Started;
 use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
-use crate::reader::worker::cancel::{self, Cancelling, WorkerThread};
+use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
 use crate::reader::worker::{self, Done, Lease, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::line::{IoFailure, Json, Unwritten};
@@ -423,25 +423,34 @@ impl<S: Served> Shell<S> {
     }
 
     /// Cancels again, at `now`, the call of each abandoned worker whose
-    /// thread has not ended and whose cancel is due, and gives when the
+    /// thread has not ended, when one of them is due, and with it every
+    /// one due within the interval ([`CancelWake`]), and gives when the
     /// next is due: none once no such worker is left. Read from the
     /// workers as they are now, so the wait it times is acted on.
     fn cancel_due(&mut self, now: Time) -> Option<Time> {
         self.join_finished();
+        let wake = CancelWake::at(now, self.cancelling().map(|(cancelling, _)| &*cancelling));
+        self.cancelling()
+            .map(|(cancelling, thread)| cancelling.at(thread, wake))
+            .min()
+    }
+
+    /// Each abandoned worker whose thread has not ended, with its cancels.
+    fn cancelling(&mut self) -> impl Iterator<Item = (&mut Cancelling, &WorkerThread)> {
         let live = self
             .workers
             .values_mut()
             .filter_map(|live| match &mut live.lease {
                 Leased::Dropped(cancelling) if !live.thread.finished() => {
-                    Some(cancelling.at(&live.thread, now))
+                    Some((cancelling, &live.thread))
                 }
                 Leased::Dropped(_) | Leased::Held(_) => None,
             });
         let ended = self.ended.iter_mut().filter_map(|ended| match ended {
-            Ended::Abandoned(thread, cancelling) => Some(cancelling.at(thread, now)),
+            Ended::Abandoned(thread, cancelling) => Some((cancelling, &*thread)),
             Ended::Released(_) => None,
         });
-        live.chain(ended).min()
+        live.chain(ended)
     }
 
     /// The clean end: every worker sent its end and waited for,

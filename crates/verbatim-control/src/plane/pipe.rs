@@ -1,6 +1,6 @@
 //! The pipe's instances, and who may open them: the user that runs
-//! Verbatim, on this machine, from a process at Verbatim's integrity level
-//! or above.
+//! Verbatim, on this machine, from a process at the user's ordinary
+//! (Medium) integrity level or above.
 
 use std::io;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -109,23 +109,21 @@ fn current_user_sid_string() -> io::Result<String> {
 
 /// Builds the pipe's security descriptor, via SDDL
 /// (`ConvertStringSecurityDescriptorToSecurityDescriptorW` with
-/// `D:P(A;;GA;;;<sid>)S:(ML;;NWNR;;;S-1-16-<level>)`): a protected DACL
-/// whose one ACE grants `GENERIC_ALL` to the owning user's SID and nobody
-/// else, and a mandatory label at this process's integrity level with no
-/// write up and no read up, as the guardian's instance pipe has, so a
-/// process below that level, a Low-integrity or an app container one, can
-/// open the pipe neither to write nor to read
-/// (`docs/design/security-model.md`, C9).
+/// `D:P(A;;GA;;;<sid>)S:(ML;;NWNR;;;ME)`): a protected DACL whose one ACE
+/// grants `GENERIC_ALL` to the owning user's SID and nobody else, and a
+/// mandatory label at the user's ordinary level, Medium, with no write up
+/// and no read up, so a process below it, a Low-integrity or an app
+/// container one, can open the pipe neither to write nor to read, while an
+/// ordinary client of the user's reaches a Core that runs higher, elevated
+/// or with `UIAccess` (`docs/design/security-model.md`, C9 and C1).
 ///
 /// # Errors
 ///
-/// Returns the error if the user's SID or this process's integrity level
-/// cannot be read, or the descriptor cannot be made.
+/// Returns the error if the user's SID cannot be read, or the descriptor
+/// cannot be made.
 pub(super) fn build_owner_only_security_descriptor() -> io::Result<SecurityDescriptor> {
     let sid = current_user_sid_string()?;
-    let level = verbatim_win32::integrity::own_integrity()
-        .ok_or_else(|| io::Error::other("this process's integrity level cannot be read"))?;
-    let sddl = format!("D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;S-1-16-{level})");
+    let sddl = format!("D:P(A;;GA;;;{sid})S:(ML;;NWNR;;;ME)");
     let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     // SAFETY: `wide` is a valid, null-terminated wide string for the

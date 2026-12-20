@@ -7,7 +7,8 @@
 //! - [`provider`]: the process that serves a window's UI Automation, which
 //!   for a console window is its console host, not the client Windows names
 //!   as its owner.
-//! - [`integrity`]: a process's integrity level.
+//! - [`integrity`]: a process's integrity level, and the label Verbatim's
+//!   processes take at their own.
 //! - [`keyboard`]: whether a key is down, and keyboard inputs sent, for
 //!   Core's stroke sender.
 //! - [`process`]: whether a process runs, when it was created and its

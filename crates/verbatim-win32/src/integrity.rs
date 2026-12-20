@@ -10,20 +10,32 @@
 //! would be lost. This guard is temporary, removed when Verbatim gains
 //! uiAccess.
 //!
+//! Verbatim's processes take a mandatory label at their own level with no
+//! read, write or execute up ([`ProcessLabel`]), so a process below them, a
+//! Low-integrity one, can neither terminate, wait on nor query them
+//! (`docs/design/security-model.md`, "Another signed-in user, or a
+//! lower-trust process").
+//!
 //! Every read is a local call into the kernel (opening the process and its
 //! token, and reading the token's label), which never waits on another
 //! process, so the listener's callback may make it.
 
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1, SE_KERNEL_OBJECT,
+    SetSecurityInfo,
+};
 use windows::Win32::Security::{
-    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
-    TOKEN_QUERY, TokenIntegrityLevel,
+    ACL, GetSecurityDescriptorSacl, GetSidSubAuthority, GetSidSubAuthorityCount,
+    GetTokenInformation, LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+    TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel,
 };
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::core::PCWSTR;
 
 /// The integrity level of the process `pid` (its mandatory label's
 /// relative identifier, such as `0x2000` for medium and `0x3000` for
@@ -100,6 +112,101 @@ fn token_level(token: HANDLE) -> Option<u32> {
     let level = unsafe { GetSidSubAuthority(sid, last) };
     // SAFETY: the sub-authority lives in the SID, in the buffer.
     Some(unsafe { *level })
+}
+
+/// A security descriptor holding only a mandatory label at this process's
+/// own level with no read up, no write up and no execute up
+/// (`S:(ML;;NWNRNX;;;S-1-16-<level>)`): given to a child as it is created,
+/// or set on this process, a process below that level can open it for no
+/// right, not even to terminate it, wait on it (`SYNCHRONIZE`) or query it
+/// (`PROCESS_QUERY_LIMITED_INFORMATION`), which a process's default label,
+/// with no read and no write up, lets through. A child is created with the
+/// token of its creator, so at the same level. Its DACL is the creator's
+/// default, as with no descriptor.
+#[derive(Debug)]
+pub struct ProcessLabel(PSECURITY_DESCRIPTOR);
+
+impl ProcessLabel {
+    /// The label at this process's own level.
+    ///
+    /// # Errors
+    ///
+    /// When this process's level cannot be read or the descriptor made.
+    pub fn own() -> std::io::Result<Self> {
+        let level = own_integrity().ok_or_else(|| {
+            std::io::Error::other("this process's integrity level cannot be read")
+        })?;
+        let sddl = format!("S:(ML;;NWNRNX;;;S-1-16-{level})");
+        let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: `wide` is a NUL-terminated wide string alive for the
+        // call; `descriptor` a local out-pointer, freed by the drop.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(wide.as_ptr()),
+                SDDL_REVISION_1,
+                &raw mut descriptor,
+                None,
+            )
+        }
+        .map_err(std::io::Error::other)?;
+        Ok(Self(descriptor))
+    }
+
+    /// The attributes that give a process created with them this label,
+    /// not inheritable: valid while `self` lives.
+    #[must_use]
+    pub fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+            lpSecurityDescriptor: self.0.0,
+            bInheritHandle: false.into(),
+        }
+    }
+
+    /// Sets the label on this process, replacing its default one.
+    ///
+    /// # Errors
+    ///
+    /// When Windows refuses it.
+    pub fn set_on_this_process(&self) -> std::io::Result<()> {
+        let mut present = false.into();
+        let mut defaulted = false.into();
+        let mut sacl: *mut ACL = std::ptr::null_mut();
+        // SAFETY: the descriptor this value owns; local out values, the
+        // ACL's pointing into the descriptor, which outlives its use.
+        unsafe {
+            GetSecurityDescriptorSacl(self.0, &raw mut present, &raw mut sacl, &raw mut defaulted)
+        }
+        .map_err(std::io::Error::other)?;
+        // SAFETY: the pseudo-handle needs no closing.
+        let process = unsafe { GetCurrentProcess() };
+        // SAFETY: the current process's pseudo-handle, which has every
+        // right; the label's ACL, alive for the call.
+        unsafe {
+            SetSecurityInfo(
+                process,
+                SE_KERNEL_OBJECT,
+                LABEL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                Some(sacl),
+            )
+        }
+        .ok()
+        .map_err(std::io::Error::other)
+    }
+}
+
+impl Drop for ProcessLabel {
+    fn drop(&mut self) {
+        // SAFETY: allocated by the conversion, whose documented release is
+        // `LocalFree`; freed once.
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(self.0.0)));
+        }
+    }
 }
 
 #[cfg(test)]

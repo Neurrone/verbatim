@@ -2,9 +2,9 @@
 //! (`docs/design/security-model.md`, "Another signed-in user, or a
 //! lower-trust process"): this test's own executable, started again at Low
 //! integrity as a helper, tries each way to stop Verbatim. The pipes refuse
-//! it; the guardian and Core can be opened to be terminated, which the test
-//! shows without terminating them, a limit until Dickson decides whether
-//! their processes take a label that refuses it (Claude, 2026-12-20).
+//! it, and so do the guardian, Core, the listener and an outpost, opened to
+//! be terminated, waited on or queried, since each is labelled at its own
+//! level with no read, write or execute up.
 
 // The helper's results are its exit code.
 #![allow(clippy::exit)]
@@ -31,38 +31,62 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Threading::{
     CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, GetCurrentProcess, GetExitCodeProcess,
-    OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_TERMINATE, STARTUPINFOW,
+    OpenProcess, OpenProcessToken, PROCESS_ACCESS_RIGHTS, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW,
     TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{HSTRING, PWSTR};
 
-use super::{BOUND, Guardian, Names, quit};
+use super::{BOUND, Guardian, Names, pid_of, quit};
 
-/// The helper's environment variable: the six targets, one per line, in
-/// [`WAYS`]' order (the instance pipe twice, the control pipe twice, the
-/// guardian's pid and Core's).
+/// The helper's environment variable: the targets, one per line: the
+/// instance pipe, the control pipe, then the pids of the guardian, Core,
+/// the listener and an outpost, in [`PROCESSES`]' order.
 const HELPER: &str = "VERBATIM_GUARDIAN_TEST_LOW_HELPER";
 
-/// The helper's exit code with nothing in it: each way adds its
-/// [`Tried`] shifted to its place.
-const BASE: u32 = 0x4C_0000;
+/// The helper's exit code with nothing in it: each way adds its [`Tried`]
+/// as a digit in base 3, at its place.
+const BASE: u32 = 0x4C00_0000;
 
 /// The helper's exit when it is not at Low integrity, so a run that did not
 /// lower it fails rather than passes.
-const NOT_LOW: u32 = 0x4C_FFFF;
+const NOT_LOW: u32 = 0x4FFF_FFFF;
 
 /// Low integrity's level, `SECURITY_MANDATORY_LOW_RID`.
 const LOW: u32 = 0x1000;
 
-/// What each way tries, in the order its result is placed in the exit.
-const WAYS: [&str; 6] = [
+/// The ways at the pipes, first in the exit, in order.
+const PIPE_WAYS: [&str; 4] = [
     "the instance pipe opened to read and write",
     "the instance pipe opened to read",
     "the control pipe connected, then Quit and InjectFault sent",
     "the control pipe opened to read",
-    "the guardian opened with the right to terminate it",
-    "Core opened with the right to terminate it",
 ];
+
+/// The processes tried, in the targets' order after the pipes.
+const PROCESSES: [&str; 4] = ["the guardian", "Core", "the listener", "an outpost"];
+
+/// The rights each process is opened with, each its own way, after the
+/// pipes' ways: to terminate it, wait on it and query it.
+const RIGHTS: [(&str, PROCESS_ACCESS_RIGHTS); 3] = [
+    ("terminate", PROCESS_TERMINATE),
+    ("wait on", PROCESS_SYNCHRONIZE),
+    ("query", PROCESS_QUERY_LIMITED_INFORMATION),
+];
+
+/// Every way, in the order its result is placed in the exit.
+fn ways() -> Vec<String> {
+    let processes = PROCESSES.iter().flat_map(|process| {
+        RIGHTS
+            .iter()
+            .map(move |(right, _)| format!("{process} opened to {right} it"))
+    });
+    PIPE_WAYS
+        .iter()
+        .map(|way| (*way).to_owned())
+        .chain(processes)
+        .collect()
+}
 
 /// A way.s result, two bits of the helper's exit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +113,7 @@ impl Tried {
         }
     }
 
-    fn bits(self) -> u32 {
+    fn digit(self) -> u32 {
         match self {
             Self::Denied => 0,
             Self::Allowed => 1,
@@ -97,8 +121,8 @@ impl Tried {
         }
     }
 
-    fn from_bits(bits: u32) -> Self {
-        match bits {
+    fn from_digit(digit: u32) -> Self {
+        match digit {
             0 => Self::Denied,
             1 => Self::Allowed,
             _ => Self::Other,
@@ -109,43 +133,45 @@ impl Tried {
 /// A Low helper is refused, with access denied, the instance pipe opened
 /// to read and write or to read, and the control pipe opened to read and
 /// write, so it sends no `Quit` or `InjectFault`, or to read, so it takes
-/// no instance of it; Verbatim's Core is the one started first, until
-/// the test's own quit ends it cleanly. The helper can open the guardian
-/// and Core with the right to terminate them, since a process's default
-/// label refuses only writes and reads from below, and that right is an
-/// execute right; a label with no execute up, at the process's own level,
-/// refuses it.
+/// no instance of it; and the guardian, Core, the listener and an outpost
+/// opened to terminate, wait on or query them, which a process's default
+/// label, with no read and no write up, would let through, those being
+/// execute rights. Verbatim's Core is the one started first, until the
+/// test's own quit ends it cleanly.
 #[test]
-fn a_low_integrity_process_is_refused_verbatims_pipes() {
+fn a_low_integrity_process_is_refused_verbatims_pipes_and_processes() {
     let names = Names::new("low");
     let mut guardian = Guardian::start(&names, &[], None);
     let core = guardian.core_started();
+    let listener = launched(&mut guardian, "verbatim-listener-rewrite.exe");
+    let outpost = launched(&mut guardian, "verbatim-outpost-rewrite.exe");
     let targets = [
         names.instance_pipe(),
-        names.instance_pipe(),
-        names.control.clone(),
         names.control.clone(),
         guardian.child.id().to_string(),
         core.to_string(),
+        listener.to_string(),
+        outpost.to_string(),
     ];
     let exit = run_low(&targets.join("\n"));
     assert_ne!(exit, NOT_LOW, "the helper did not run at Low integrity");
-    assert_eq!(exit & !0xFFFF, BASE, "the helper's exit: {exit:#x}");
-    let tried: Vec<(&str, Tried)> = WAYS
+    let ways = ways();
+    let mut results = exit
+        .checked_sub(BASE)
+        .unwrap_or_else(|| panic!("the helper's exit: {exit:#x}"));
+    let tried: Vec<(&str, Tried)> = ways
         .iter()
-        .enumerate()
-        .map(|(place, way)| (*way, Tried::from_bits((exit >> (2 * place)) & 0b11)))
+        .map(|way| {
+            let digit = results % 3;
+            results /= 3;
+            (way.as_str(), Tried::from_digit(digit))
+        })
         .collect();
-    // The last two are a limit until Dickson's decision (the module's docs).
-    let outcome = [
-        Tried::Denied,
-        Tried::Denied,
-        Tried::Denied,
-        Tried::Denied,
-        Tried::Allowed,
-        Tried::Allowed,
-    ];
-    let expected: Vec<(&str, Tried)> = WAYS.into_iter().zip(outcome).collect();
+    assert_eq!(results, 0, "the helper's exit: {exit:#x}");
+    let expected: Vec<(&str, Tried)> = ways
+        .iter()
+        .map(|way| (way.as_str(), Tried::Denied))
+        .collect();
     assert_eq!(tried, expected);
     let running = ProcessHandle::open(core, Access::Watch).expect("Core opens");
     assert!(
@@ -162,8 +188,20 @@ fn a_low_integrity_process_is_refused_verbatims_pipes() {
     assert_eq!(started, 1, "one Core ran: {log:#?}");
 }
 
+/// The pid of the child Core launched from `exe`, in no fixed order with
+/// its other children, waited for in the guardian's log.
+fn launched(guardian: &mut Guardian, exe: &str) -> u32 {
+    let of = |line: &&String| line.contains("a child was launched") && line.contains(exe);
+    loop {
+        if let Some(line) = guardian.log.iter().find(of) {
+            return pid_of(line);
+        }
+        let _ = guardian.expect("a child was launched");
+    }
+}
+
 /// The helper: in this test's child at Low integrity, tries each of
-/// [`WAYS`] on the targets its variable names and exits with their
+/// [`ways`] on the targets its variable names and exits with their
 /// results; in any other run, nothing.
 #[test]
 fn low_integrity_helper() {
@@ -175,19 +213,27 @@ fn low_integrity_helper() {
     }
     let targets = targets.to_string_lossy().into_owned();
     let targets: Vec<&str> = targets.lines().collect();
-    let pid = |at: usize| targets[at].parse::<u32>().expect("a pid");
-    let tried = [
-        open_pipe(targets[0], GENERIC_READ.0 | GENERIC_WRITE.0),
-        open_pipe(targets[1], GENERIC_READ.0),
-        stop_through_control(targets[2]),
-        open_pipe(targets[3], GENERIC_READ.0),
-        open_to_terminate(pid(4)),
-        open_to_terminate(pid(5)),
+    let (instance, control) = (targets[0], targets[1]);
+    let pids: Vec<u32> = targets[2..]
+        .iter()
+        .map(|pid| pid.parse().expect("a pid"))
+        .collect();
+    assert_eq!(pids.len(), PROCESSES.len(), "a pid for each process");
+    let pipes = [
+        open_pipe(instance, GENERIC_READ.0 | GENERIC_WRITE.0),
+        open_pipe(instance, GENERIC_READ.0),
+        stop_through_control(control),
+        open_pipe(control, GENERIC_READ.0),
     ];
-    let code = tried.iter().enumerate().fold(BASE, |code, (place, tried)| {
-        code | (tried.bits() << (2 * place))
-    });
-    std::process::exit(code.cast_signed());
+    let processes = pids
+        .iter()
+        .flat_map(|pid| RIGHTS.iter().map(|(_, right)| open_process(*pid, *right)));
+    let code = pipes
+        .into_iter()
+        .chain(processes)
+        .rev()
+        .fold(0, |code, tried| code * 3 + tried.digit());
+    std::process::exit((BASE + code).cast_signed());
 }
 
 /// Opens the pipe `name` for `access`, closing what it opened.
@@ -225,11 +271,11 @@ fn stop_through_control(name: &str) -> Tried {
     opened
 }
 
-/// Opens the process `pid` with the right to terminate it, which it does
-/// not use, and closes it.
-fn open_to_terminate(pid: u32) -> Tried {
+/// Opens the process `pid` with `right`, which it does not use, and closes
+/// it.
+fn open_process(pid: u32, right: PROCESS_ACCESS_RIGHTS) -> Tried {
     // SAFETY: an open by id with no inherited handle.
-    let opened = unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) };
+    let opened = unsafe { OpenProcess(right, false, pid) };
     Tried::of(opened.map(|process| {
         // SAFETY: the handle just opened, closed once.
         let _ = unsafe { CloseHandle(process) };

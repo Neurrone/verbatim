@@ -40,6 +40,24 @@ pub struct Started {
     pub(crate) fault: StartFault,
 }
 
+impl Started {
+    /// The link of a reader that did not start as one, over `pipes`, the
+    /// end it reads commands from and the end it writes messages to, both
+    /// opened for overlapped I/O, unrecorded and with no start fault, its
+    /// traces beginning with `origin`: for a test that serves a root of its
+    /// own through the real shell in a child process, whose other ends it
+    /// holds as Core (`verbatim-api-matrix`'s `msaa::facts`).
+    #[must_use]
+    pub fn unrecorded(pipes: (OwnedHandle, OwnedHandle), origin: Origin) -> Self {
+        Self {
+            pipes,
+            recorder: verbatim_recording::recorder::unrecorded(),
+            origin,
+            fault: StartFault::None,
+        }
+    }
+}
+
 /// A fault a debug build's reader takes at its first turn, armed at its
 /// start under its own prefix of `VERBATIM_TEST_FAULT`
 /// ([`verbatim_process::start_fault`]): `listener:crash` or `outpost:crash`.

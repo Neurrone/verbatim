@@ -7,9 +7,10 @@
 //! presses the keys a client asks for.
 //!
 //! The only transport is a named pipe whose security descriptor, open to
-//! the owning interactive user alone and labelled at Core's integrity level
-//! with no read up and no write up, so a Low-integrity or app container
-//! process cannot open it, is the sole access control; remote SMB clients
+//! the owning interactive user alone and labelled at the user's ordinary
+//! (Medium) integrity level with no read up and no write up, so a
+//! Low-integrity or app container process cannot open it while an ordinary
+//! client reaches a Core that runs higher, is the sole access control; remote SMB clients
 //! are rejected, and the protocol itself carries
 //! no authentication. A Verbatim inside a VM is reached by a client running
 //! inside that VM, or through the test agent's control tunnel.

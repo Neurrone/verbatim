@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [package.metadata.verbatim]
-runs = ["verbatim-core-rewrite", "verbatim-recorder"]
+runs = ["verbatim-core-rewrite", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-recorder"]
 
 [[bin]]
 name = "verbatim-guardian"
