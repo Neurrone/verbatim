@@ -11,8 +11,9 @@
 //! may be two COM calls, such as a proxy's first, which makes `accParent`
 //! before the call asked for, and a cancel ends only the one in flight;
 //! the release of a proxy once its call is cancelled is a COM call too.
-//! Every cancel is made on a wake that has no other purpose, so no wake is
-//! timed that is not acted on.
+//! Every timed wake cancels, but the one due after the worker's thread has
+//! ended, which finds it ended and joins it: one more wake per abandonment,
+//! since a thread's end wakes nothing.
 //!
 //! Only an MSAA call through a COM proxy into the application is ended.
 //! UI Automation calls and window messages such as `WM_GETOBJECT` are not
