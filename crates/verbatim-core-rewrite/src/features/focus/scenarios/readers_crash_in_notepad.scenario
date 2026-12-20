@@ -1,6 +1,7 @@
 # The focus listener, then every outpost, crashed while the run goes on,
 # each by an access violation that its own exception filter ends it at.
-# Core starts each again and says nothing, as the focus has not changed
+# Core starts each again and says nothing but the error sound of each
+# end's defect line, as the focus has not changed
 # (docs/design/containment.md, section 1.6; ADR 0001, the silent re-take).
 # Notepad brought forward, which only the new listener hears, and then a
 # caret key, which Notepad's new outpost reads, are spoken as without the
