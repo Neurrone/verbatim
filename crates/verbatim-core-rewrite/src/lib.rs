@@ -714,7 +714,7 @@
 //! - A request leaves the table of requests out to a peer once, by one of its endings, and each ending hands its owner the one answer.
 //! - An utterance whose key is older than the newest key is dropped, and so is its press's key if the hook held it.
 //! - A peer that goes silent is pinged and then ended, and one that ends is run again at once after its first failure and after a doubling wait after that.
-//! - Core's records are one root, `Core`, saved only by `Core::save` with the reducer's `Quiet`, given only at a quiet turn, and restored by `Reducer::restore`; what in them is not plain data, the drop tokens, the shared references and a press's command, is saved by `machinery/saved.rs`.
+//! - Core's records are one root, `Core`, saved only by `Core::save` with the reducer's `Quiet`, given only at a quiet turn, and restored by `Reducer::restore`; what in them is not plain data, the drop tokens, the shared references with what Core holds of each run, the idle waiters' replies and a press's command, is saved by `machinery/saved.rs`.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

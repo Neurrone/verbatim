@@ -182,7 +182,7 @@ impl Posed<Watcher> {
 
 /// Who awaits a request. A closure has no saved form, so the owners that
 /// hold one are skipped, and the reducer gives its quiet token only while
-/// none is out ([`Shared::quiet`](crate::machinery::reducer::Reducer::quiet)).
+/// none is out ([`Reducer::quiet`](crate::machinery::reducer::Reducer::quiet)).
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) enum Owner {
     /// The running job, whose turn its answer ends.
