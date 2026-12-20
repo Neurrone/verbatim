@@ -16,12 +16,14 @@
 //!   own. The main thread takes the same path, with no handshake, when the
 //!   GUI's loop it runs ends without being asked.
 //! - On the keyboard hook's thread, known by its `KeyHookThread` mark, the
-//!   hook runs no handshake and, outside a catch, ends the process at once:
-//!   the hook's own path to a restart is containment's.
+//!   hook runs no handshake and, outside a catch, ends the process at once.
+//!   The thread's procedure and loop catch: after a panic the thread
+//!   unhooks, then calls [`restart`], the handshake followed by
+//!   [`release_panicked`] (containment's design, section 3.3).
 
 use std::sync::OnceLock;
 
-use verbatim_live::core_shell::door::guardian::park_forever;
+use verbatim_live::core_shell::door::guardian::{CrashReason, handshake, park_forever};
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::CoreEnd;
@@ -59,6 +61,15 @@ pub fn release_panicked() -> ! {
         None => ThreadName::Unnamed(current.id()),
     };
     release(Lost::Panicked { thread })
+}
+
+/// The restart of a thread that caught its own panic and first made
+/// itself safe to park, the keyboard hook's once it has unhooked: the
+/// guardian's crash handshake, which the panic hook does not run on that
+/// thread, then [`release_panicked`].
+pub fn restart() -> ! {
+    handshake(CrashReason::Panicked);
+    release_panicked()
 }
 
 /// Asks Core's thread to release its held keys and end, from a thread that

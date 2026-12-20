@@ -465,6 +465,23 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
                 );
                 Vec::new()
             }
+            Waking::Hooked(FromHook::HookAppearsRemoved { transitions, front }) => {
+                verbatim_log::warning!(
+                    Category::Keyboard,
+                    transitions,
+                    ?front,
+                    "raw input reported key transitions the keyboard hook was not called for; the hook appears removed"
+                );
+                Vec::new()
+            }
+            Waking::Hooked(FromHook::RawInputUnread { os_error }) => {
+                verbatim_log::warning!(
+                    Category::Keyboard,
+                    os_error,
+                    "the hook thread could not read a raw input, which it did not count; later failures are not told"
+                );
+                Vec::new()
+            }
             Waking::Io(completion) => {
                 self.complete(&completion);
                 Vec::new()

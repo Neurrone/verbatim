@@ -58,6 +58,8 @@ fn main() {
             // No Core's thread stamps it, so it always reads waiting.
             verbatim_process::guardian::page::StampWriter::private().1,
         ),
+        // A panic on the hook's thread ends this example once unhooked.
+        || std::process::abort(),
     )
     .expect("install hook");
 

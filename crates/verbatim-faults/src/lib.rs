@@ -54,6 +54,10 @@ pub enum Fault {
     /// A port refuses one of the keyboard hook's posts (`verbatim-input-windows`'s
     /// `ports`). Subject: the post.
     KeyPostRefused,
+    /// The keyboard hook's procedure panics before or after its key's post
+    /// to Core (`verbatim-input-windows`'s `hook`). Subject: the
+    /// thread and the stage.
+    HookPanics,
     /// The speech queue's port refuses an utterance (`verbatim-app`'s
     /// `PortInbox`). Subject: the utterance's id.
     SpeechPostRefused,

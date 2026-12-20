@@ -7,31 +7,38 @@
 //! rule). Everything a key causes leaves through [`KeyPorts`], in the
 //! order the thread handled it, and the thread numbers every key
 //! press ([`KeySeq`]) in that same order.
+//!
+//! The procedure and the loop each run under `catching`; a panic in either
+//! ends in the thread's restart, after the procedure's fallback for its key
+//! (the crate's docs, "A panic on the hook thread").
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, VK_LMENU, VK_NUMLOCK, VK_RMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT,
-    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, TranslateMessage, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-    WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+    HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG, PostThreadMessageW,
+    TranslateMessage, WM_INPUT, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use verbatim_input::extra::{passed_on_sequence, source_of};
 use verbatim_input::state::{
     Act, DecisionMachine, HoldPermit, KeyInput, PressReport, VK_MASK, Verdict,
 };
-use verbatim_input::{KeyDecision, KeyEvent};
+use verbatim_input::{FrontWindow, KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{CoreReading, HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
+use verbatim_process::panics::{Panicked, catching};
 
+use crate::count::{Counted, RawCount, RawInput};
 use crate::typed::Typed;
-use crate::{Effects, ForegroundView, KeyPorts, KeyReport, typed};
+use crate::{Effects, ForegroundView, KeyPorts, KeyReport, WM_CORE_RESTART, count, typed};
 
 /// Per-hook-thread state reached by the hook procedure.
 ///
@@ -58,6 +65,8 @@ pub(crate) struct HookState {
     counter: fn() -> u64,
     /// The ring of key records, while the run is recorded.
     pub(crate) records: Option<crate::records::KeyRing>,
+    /// Raw input's key transitions since the procedure's last call.
+    pub(crate) count: RawCount,
 }
 
 impl HookState {
@@ -82,6 +91,7 @@ impl HookState {
             // negative.
             counter: || u64::try_from(verbatim_process::clock::counter()).unwrap_or(0),
             records: None,
+            count: RawCount::default(),
         }
     }
 
@@ -102,15 +112,52 @@ fn unix_us() -> u64 {
     verbatim_process::clock::now_us()
 }
 
+/// How the hook thread's loop ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoopEnd {
+    /// At `WM_QUIT`, or a failed `GetMessageW`: the hook is stopped.
+    Quit,
+    /// At [`WM_CORE_RESTART`], after a panic in the procedure, or at a
+    /// panic in the loop: the thread unhooks and restarts its process.
+    Restart,
+}
+
+/// The edge names of the hook thread's catches.
+const PROCEDURE: &str = "the keyboard hook's procedure";
+const LOOP: &str = "the keyboard hook's loop";
+
+/// Runs the thread's message loop under `catching`, a panic in it ending
+/// it as a restart.
+pub(crate) fn run_loop() -> LoopEnd {
+    match catching(LOOP, pump_messages) {
+        Ok(ended) => ended,
+        // The panic hook has written its line.
+        Err(Panicked { .. }) => LoopEnd::Restart,
+    }
+}
+
+/// Forgets the thread's state without dropping it: after a panic its
+/// machine unwound part-way, and a drop could run code the unwind left
+/// half-done. The process ends with the restart that follows.
+pub(crate) fn forget_state() {
+    HOOK_STATE.with(|state| {
+        if let Ok(mut state) = state.try_borrow_mut() {
+            std::mem::forget(state.take());
+        }
+    });
+}
+
 /// Runs the hook thread's message loop until `WM_QUIT` (or a `GetMessageW`
-/// error) ends it. A low-level hook only fires while its installing thread
+/// error) ends it, or [`WM_CORE_RESTART`]. A low-level hook only fires while its installing thread
 /// pumps messages, and Windows calls the hook procedure from within this
 /// loop's waits, so keys are handled one at a time, in the one order the
 /// thread takes them. The thread's only window is its COM apartment's
 /// hidden one, whose messages are dispatched, as Microsoft requires of a
 /// single-threaded apartment. It runs no other loop while the hook is
-/// installed.
-pub(crate) fn pump_messages() {
+/// installed. Each keyboard `WM_INPUT` its raw-input window is posted is
+/// counted before it is dispatched, so Windows' own procedure frees its
+/// data after the read.
+fn pump_messages() -> LoopEnd {
     let mut msg = MSG::default();
     loop {
         // SAFETY: `msg` is a valid, owned message buffer; a null window handle
@@ -119,7 +166,13 @@ pub(crate) fn pump_messages() {
         // `GetMessageW` returns 0 for WM_QUIT and -1 for an error; both end
         // the loop.
         if result.0 <= 0 {
-            break;
+            return LoopEnd::Quit;
+        }
+        if msg.message == WM_CORE_RESTART && msg.hwnd.is_invalid() {
+            return LoopEnd::Restart;
+        }
+        if msg.message == WM_INPUT {
+            counted(count::read(msg.lParam));
         }
         // SAFETY: `msg` is the message just taken.
         let _ = unsafe { TranslateMessage(&raw const msg) };
@@ -147,56 +200,7 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
         let kbd = unsafe {
             &*std::ptr::with_exposed_provenance::<KBDLLHOOKSTRUCT>(lparam.0.cast_unsigned())
         };
-        // Windows documents four key messages; a transition with any other,
-        // or a virtual-key code beyond 16 bits, which no documented code
-        // is, is not decided, and passes on untouched.
-        let pressed = u32::try_from(wparam.0)
-            .ok()
-            .and_then(|message| match message {
-                WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
-                WM_KEYUP | WM_SYSKEYUP => Some(false),
-                _undocumented => None,
-            });
-        let event = pressed
-            .zip(u16::try_from(kbd.vkCode).ok())
-            .map(|(pressed, vk)| KeyEvent {
-                vk,
-                scan_code: kbd.scanCode,
-                extended: kbd.flags.contains(LLKHF_EXTENDED),
-                injected: kbd.flags.contains(LLKHF_INJECTED),
-                pressed,
-            });
-
-        // Read only while the run is recorded: the clock read is the
-        // record's alone.
-        let raw = || crate::records::Raw {
-            vk: kbd.vkCode,
-            scan: kbd.scanCode,
-            flags: kbd.flags.0,
-            time: kbd.time,
-            extra: kbd.dwExtraInfo,
-            arrived: verbatim_process::clock::now_us(),
-        };
-        let decision = HOOK_STATE.with(|state| {
-            // A key delivered while another is still being handled, should a
-            // post ever dispatch sent messages, passes through untouched
-            // rather than panicking on the borrow, which would abort.
-            let Ok(mut state) = state.try_borrow_mut() else {
-                return KeyDecision::Pass;
-            };
-            let Some(state) = state.as_mut() else {
-                return KeyDecision::Pass;
-            };
-            let raw = state.records.is_some().then(raw);
-            if let Some(event) = event {
-                decide_reading(state, event, kbd.scanCode, kbd.dwExtraInfo, raw)
-            } else {
-                record(state, raw, crate::records::Decided::Undecided);
-                KeyDecision::Pass
-            }
-        });
-
-        if decision == KeyDecision::Swallow {
+        if transition(wparam, kbd) == KeyDecision::Swallow {
             return LRESULT(1);
         }
     }
@@ -204,6 +208,150 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
     // SAFETY: passing the transition to the next hook in the chain with the
     // parameters we received is always sound; a null handle is accepted.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Whether one call of the procedure has handed its key to Core to send
+/// again, held or deferred: a local of the call, which the fallback after a
+/// panic reads (`docs/design/containment.md`, section 3.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HandedToCore {
+    /// Not handed: Core will never send the key.
+    No,
+    /// Handed: Core sends it from its unsent keys.
+    Yes,
+}
+
+impl HandedToCore {
+    /// What the key becomes after a panic: swallowed when Core sends it,
+    /// passed otherwise.
+    const fn fallback(self) -> KeyDecision {
+        match self {
+            Self::No => KeyDecision::Pass,
+            Self::Yes => KeyDecision::Swallow,
+        }
+    }
+}
+
+/// Decides one transition under `catching`. A panic returns the key's
+/// fallback, forgets the state and asks the loop to restart.
+pub(crate) fn transition(wparam: WPARAM, kbd: &KBDLLHOOKSTRUCT) -> KeyDecision {
+    let mut handed = HandedToCore::No;
+    let decided = catching(PROCEDURE, || decide_transition(wparam, kbd, &mut handed));
+    // The panic hook has written its line.
+    decided.unwrap_or_else(|Panicked { .. }| {
+        forget_state();
+        // SAFETY: reads a thread-owned integer.
+        let thread = unsafe { GetCurrentThreadId() };
+        // SAFETY: posts to this thread's own queue, which nothing else
+        // fills; refused only for a full queue, which no message of the
+        // thread's own can fill.
+        unsafe {
+            let _ = PostThreadMessageW(thread, WM_CORE_RESTART, WPARAM(0), LPARAM(0));
+        }
+        handed.fallback()
+    })
+}
+
+/// Decides one transition: the procedure's body, which notes in `handed`
+/// when it hands the key to Core to send again.
+fn decide_transition(
+    wparam: WPARAM,
+    kbd: &KBDLLHOOKSTRUCT,
+    handed: &mut HandedToCore,
+) -> KeyDecision {
+    // Windows documents four key messages; a transition with any other,
+    // or a virtual-key code beyond 16 bits, which no documented code
+    // is, is not decided, and passes on untouched.
+    let pressed = u32::try_from(wparam.0)
+        .ok()
+        .and_then(|message| match message {
+            WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
+            WM_KEYUP | WM_SYSKEYUP => Some(false),
+            _undocumented => None,
+        });
+    let event = pressed
+        .zip(u16::try_from(kbd.vkCode).ok())
+        .map(|(pressed, vk)| KeyEvent {
+            vk,
+            scan_code: kbd.scanCode,
+            extended: kbd.flags.contains(LLKHF_EXTENDED),
+            injected: kbd.flags.contains(LLKHF_INJECTED),
+            pressed,
+        });
+
+    // Read only while the run is recorded: the clock read is the
+    // record's alone.
+    let raw = || crate::records::Raw {
+        vk: kbd.vkCode,
+        scan: kbd.scanCode,
+        flags: kbd.flags.0,
+        time: kbd.time,
+        extra: kbd.dwExtraInfo,
+        arrived: verbatim_process::clock::now_us(),
+    };
+    HOOK_STATE.with(|state| {
+        // A key delivered while another is still being handled, should a
+        // post ever dispatch sent messages, passes through untouched
+        // rather than panicking on the borrow, which would abort.
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return KeyDecision::Pass;
+        };
+        let Some(state) = state.as_mut() else {
+            return KeyDecision::Pass;
+        };
+        // Each call starts the raw-input count again.
+        state.count.called();
+        let raw = state.records.is_some().then(raw);
+        if let Some(event) = event {
+            decide_reading(state, event, (kbd.scanCode, kbd.dwExtraInfo), raw, handed)
+        } else {
+            record(state, raw, crate::records::Decided::Undecided);
+            KeyDecision::Pass
+        }
+    })
+}
+
+/// Counts a `WM_INPUT` read as `read`: a keyboard's transition adds one,
+/// and the crossing tells Core the hook appears removed, with the window
+/// in front and its process; an input that could not be read is told once.
+pub(crate) fn counted(read: windows::core::Result<RawInput>) {
+    HOOK_STATE.with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let Some(state) = state.as_mut() else {
+            return;
+        };
+        match read {
+            Ok(RawInput::Keyboard) => {
+                if state.count.reported() == Counted::Crossed {
+                    let window = (state.front)();
+                    let front = typed::window_handle(window).map(|_| {
+                        let mut process = 0;
+                        // SAFETY: a local read into this frame's integer.
+                        let thread =
+                            unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+                        FrontWindow {
+                            window: window.0.addr().cast_signed(),
+                            process: (thread != 0).then_some(process),
+                        }
+                    });
+                    state.ports.report(KeyReport::AppearsRemoved {
+                        transitions: count::APPEARS_REMOVED,
+                        front,
+                    });
+                }
+            }
+            Ok(RawInput::Other) => {}
+            Err(error) => {
+                if state.count.unread() {
+                    state.ports.report(KeyReport::RawInputUnread {
+                        os_error: error.code().0,
+                    });
+                }
+            }
+        }
+    });
 }
 
 /// What Core's `view` lets the machine do with a key of virtual-key code
@@ -383,7 +531,13 @@ pub(crate) fn decide(
     scan_code: u32,
     extra_info: usize,
 ) -> KeyDecision {
-    decide_reading(state, event, scan_code, extra_info, None)
+    decide_reading(
+        state,
+        event,
+        (scan_code, extra_info),
+        None,
+        &mut HandedToCore::No,
+    )
 }
 
 /// Pushes the record of a key received as `raw`, decided as `decided`,
@@ -400,14 +554,45 @@ fn record(
     }
 }
 
+/// Where the hook's panic point stands, for the tests of the procedure's
+/// fallback: before or after the key's post to Core.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PanicStage {
+    BeforePost,
+    AfterPost,
+}
+
+/// The hook's panic point's subject: the thread whose key it is, since the
+/// tests of one binary run on many, and the stage.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PanicPoint {
+    pub(crate) thread: std::thread::ThreadId,
+    pub(crate) stage: PanicStage,
+}
+
+/// Panics where a test armed the hook's panic point; never outside tests.
+#[cfg(test)]
+fn panic_point(stage: PanicStage) {
+    let subject = PanicPoint {
+        thread: std::thread::current().id(),
+        stage,
+    };
+    let armed = verbatim_faults::hit(verbatim_faults::Fault::HookPanics, &subject);
+    assert!(!armed, "the hook's panic point, {stage:?}");
+}
+
 /// [`decide`], recording the key as received, `raw`, with what the
-/// decision read ([`record`]), while the run is recorded.
+/// decision read ([`record`]), while the run is recorded; `scan_code` and
+/// `extra_info` are the key event's own. A key held or deferred is noted
+/// in `handed` once it is handed to Core.
 fn decide_reading(
     state: &mut HookState,
     event: KeyEvent,
-    scan_code: u32,
-    extra_info: usize,
+    (scan_code, extra_info): (u32, usize),
     raw: Option<crate::records::Raw>,
+    handed: &mut HandedToCore,
 ) -> KeyDecision {
     // A key Verbatim passes on, with the modifiers sent around it, goes
     // straight to the application, reading nothing: it was decided and
@@ -480,9 +665,16 @@ fn decide_reading(
     if let Some(effect) = decision.speech {
         state.ports.speech(effect, key_seq);
     }
+    #[cfg(test)]
+    panic_point(PanicStage::BeforePost);
     state
         .ports
         .decided(key_seq, now_us, (event, source), &decision);
+    if matches!(verdict, Verdict::Hold(_) | Verdict::Defer(_)) {
+        *handed = HandedToCore::Yes;
+    }
+    #[cfg(test)]
+    panic_point(PanicStage::AfterPost);
     match decision.act {
         Act::Swallowed => {}
         Act::Gesture { gesture, mask } => {
@@ -550,5 +742,7 @@ fn decide_reading(
     }
 }
 
+#[cfg(test)]
+mod panic_tests;
 #[cfg(test)]
 mod tests;

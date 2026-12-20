@@ -1,0 +1,13 @@
+# Verbatim's expected speech for alt_menu_in_notepad.
+
+step 1: press alt
+say File collapsed Alt, F 1 of 3
+
+step 2: press alt
+say Text editor document alpha beta
+
+step 3: hold alt 4
+say File collapsed Alt, F 1 of 3
+
+step 4: press escape
+say Text editor document alpha beta

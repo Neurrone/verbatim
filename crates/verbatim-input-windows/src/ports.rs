@@ -443,14 +443,23 @@ impl Outlet for ToCore {
         }
     }
 
-    /// Core makes its own commands from each key, so the only report it is
-    /// told is a harness's numbered stroke's end, behind everything the
-    /// stroke caused; each key the latency line counts from is noted.
+    /// Core makes its own commands from each key, so the only reports it
+    /// is told are a harness's numbered stroke's end, behind everything the
+    /// stroke caused, and the hook's count's, for Core's thread to log, as
+    /// the hook thread may not; each key the latency line counts from is
+    /// noted.
     /// Typed text comes to Core with typing echo in the product phase.
     fn report(&mut self, report: KeyReport) {
         match report {
             KeyReport::Handled(number) => {
                 self.posts.core(FromHook::Handled(number), None);
+            }
+            KeyReport::AppearsRemoved { transitions, front } => {
+                let removed = FromHook::HookAppearsRemoved { transitions, front };
+                self.posts.core(removed, None);
+            }
+            KeyReport::RawInputUnread { os_error } => {
+                self.posts.core(FromHook::RawInputUnread { os_error }, None);
             }
             KeyReport::Typed { pressed_at_us, .. } => self.last_key.saw(pressed_at_us, true),
             KeyReport::Observed { pressed_at_us, .. }
@@ -652,6 +661,10 @@ mod tests {
                 FromHook::Key(key) => format!("key {}", key.key().get()),
                 FromHook::Handled(number) => format!("handled {number}"),
                 FromHook::WakeRefused { .. } => "wake refused".to_owned(),
+                FromHook::HookAppearsRemoved { transitions, .. } => {
+                    format!("removed {transitions}")
+                }
+                FromHook::RawInputUnread { .. } => "unread".to_owned(),
             })
             .collect()
     }

@@ -13,7 +13,32 @@
 //! [`install_keyboard_hook`], which takes the thread's `KeyHookThread`
 //! token, so it compiles only on the thread that token marks.
 //! The thread takes nothing else from another thread but the `WM_QUIT`
-//! that stops it: every input it numbers is a key.
+//! that stops it: every input it numbers is a key. Its one other message
+//! is its own, [`WM_CORE_RESTART`].
+//!
+//! # A panic on the hook thread
+//!
+//! The procedure and the thread's loop each run under
+//! `verbatim_process::panics::catching` (`docs/design/containment.md`,
+//! section 3.3). A panic in the procedure returns the key's fallback, read
+//! from the call's own `HandedToCore`: swallowed when the key was already
+//! handed to Core to send again, held or deferred, and passed otherwise.
+//! It then forgets the thread's state, which unwound part-way, so every key
+//! after passes deciding nothing, and posts [`WM_CORE_RESTART`] to its own
+//! thread. The loop, on that message or on a panic of its own, ends; the
+//! thread unhooks, and only then calls the `restart` [`InputHook::start`]
+//! was given, Core's, which runs the guardian's crash handshake and asks
+//! Core's thread to send its unsent keys and end. A thread parked with its
+//! hook installed would hold every key until Windows removed the hook.
+//!
+//! # The hook's count
+//!
+//! Windows removes a low-level hook in silence. The thread's message-only
+//! window takes the keyboard's raw input, and the thread counts the
+//! transitions raw input reports since the procedure was last called; at
+//! the eleventh it tells Core, which logs that the hook appears removed
+//! (`count`; `docs/design/containment.md`, section 4). Nothing is
+//! reinstalled.
 //!
 //! # The never-block constraint
 //!
@@ -80,6 +105,7 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
+mod count;
 mod hook;
 mod ports;
 mod records;
@@ -101,7 +127,8 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUn
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    HHOOK, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
+    HHOOK, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP,
+    WM_QUIT,
 };
 
 use verbatim_input::map::GestureMap;
@@ -177,6 +204,18 @@ impl ViewPublisher {
 /// what of Core's it reads: the ports, the foreground, and the busy stamp
 /// of Core's thread.
 pub type Effects = (KeyPorts, Arc<ForegroundView>, StampReader);
+
+/// What the hook thread calls once it has unhooked after a panic, its
+/// process's restart, which never returns: Core's runs the guardian's
+/// crash handshake, then asks Core's thread to send its unsent keys and
+/// end (`verbatim-core-shell`'s `core_exit::restart`).
+pub type Restart = fn() -> !;
+
+/// The message the hook thread posts to itself after a panic in its
+/// procedure, so that its loop ends and the thread unhooks before it
+/// restarts its process. No other thread posts it: the thread takes no
+/// work from another (`xtask/src/ownership.rs`, the hook rule).
+pub(crate) const WM_CORE_RESTART: u32 = WM_APP;
 
 /// What a key the hook handled caused, reported after the key's effect on
 /// speech. Every report of a press carries its key number.
@@ -284,6 +323,19 @@ pub(crate) enum KeyReport {
     /// hook (`verbatim_input::harness`): everything it caused was reported
     /// before this.
     Handled(u64),
+    /// Raw input reported `transitions` key transitions since the
+    /// procedure's last call: the hook appears removed (`count`).
+    AppearsRemoved {
+        /// The count at its crossing.
+        transitions: u32,
+        /// The window in front, and its process.
+        front: Option<verbatim_input::FrontWindow>,
+    },
+    /// A `WM_INPUT` could not be read, and was not counted: the first such.
+    RawInputUnread {
+        /// The failure's `HRESULT`.
+        os_error: i32,
+    },
 }
 
 /// A running keyboard hook. Dropping it stops the hook thread and unhooks.
@@ -309,14 +361,20 @@ impl InputHook {
     /// view of the window in front ([`ForegroundView`]), and `stamp` the
     /// busy stamp of Core's thread, read for each key, by which keys pass
     /// around a Core past its activity limit (`docs/design/containment.md`,
-    /// section 3.1).
+    /// section 3.1). `restart` is what the thread calls after a panic,
+    /// once it has unhooked ([`Restart`]).
     ///
     /// # Errors
     ///
     /// Returns an error if the hook thread cannot be spawned, or
     /// `SetWindowsHookExW` fails.
-    pub fn start(config: DecisionConfig, map: GestureMap, effects: Effects) -> io::Result<Self> {
-        Self::start_with(config, map, effects, None)
+    pub fn start(
+        config: DecisionConfig,
+        map: GestureMap,
+        effects: Effects,
+        restart: Restart,
+    ) -> io::Result<Self> {
+        Self::start_with(config, map, (effects, restart), None)
     }
 
     /// [`InputHook::start`], recording each key the hook receives through
@@ -329,17 +387,17 @@ impl InputHook {
     pub fn start_recorded(
         config: DecisionConfig,
         map: GestureMap,
-        effects: Effects,
+        (effects, restart): (Effects, Restart),
         recorder: &'static verbatim_recording::recorder::Recorder,
     ) -> io::Result<(Self, Option<KeyRecords>)> {
         let (ring, records) = records::ends(recorder).unzip();
-        Self::start_with(config, map, effects, ring).map(|hook| (hook, records))
+        Self::start_with(config, map, (effects, restart), ring).map(|hook| (hook, records))
     }
 
     fn start_with(
         config: DecisionConfig,
         map: GestureMap,
-        effects: Effects,
+        effects: (Effects, Restart),
         records: Option<records::KeyRing>,
     ) -> io::Result<Self> {
         // The thread reports back either its id (hook installed) or the error
@@ -408,14 +466,15 @@ impl Drop for InputHook {
 /// key waiting too long.
 const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
-/// The body of the hook thread: install the hook, publish readiness, pump
-/// messages until `WM_QUIT`, then unhook, giving back its end of the key
-/// records' ring.
+/// The body of the hook thread: install the hook, register its window for
+/// raw input, publish readiness, pump messages until `WM_QUIT`, then
+/// unhook, giving back its end of the key records' ring; or, after a
+/// panic, unhook and restart.
 fn hook_thread(
     thread: &KeyHookThread,
     config: DecisionConfig,
     map: GestureMap,
-    effects: Effects,
+    (effects, restart): (Effects, Restart),
     records: Option<records::KeyRing>,
     ready_tx: &mpsc::Sender<io::Result<u32>>,
 ) -> Option<records::KeyRing> {
@@ -439,6 +498,15 @@ fn hook_thread(
             %error, "the text services' profile manager could not be made"
         );
     }
+    // The count's window; without it the hook runs uncounted.
+    let raw_input = count::RawInputWindow::register()
+        .inspect_err(|error| {
+            log::defect!(
+                Category::Keyboard,
+                %error, "the keyboard's raw input could not be registered; the hook's removal is not counted"
+            );
+        })
+        .ok();
     // Install this thread's decision state before announcing readiness, so the
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
@@ -459,13 +527,21 @@ fn hook_thread(
         return hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records);
     }
 
-    hook::pump_messages();
+    let ended = hook::run_loop();
 
     // SAFETY: `hook` is the handle installed above and not yet unhooked.
     unsafe {
         let _ = UnhookWindowsHookEx(hook);
     }
-    hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records)
+    drop(raw_input);
+    match ended {
+        hook::LoopEnd::Quit => hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records),
+        hook::LoopEnd::Restart => {
+            // A panic in the loop unwound through the state too.
+            hook::forget_state();
+            restart()
+        }
+    }
 }
 
 /// Installs Verbatim's low-level keyboard hook procedure on the calling

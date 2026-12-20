@@ -55,7 +55,9 @@ pub mod process {
 
 /// Core's side of its guardian's page, and its crash handshake.
 pub mod guardian {
-    pub use verbatim_process::guardian::page::crash::{install_exception_filter, park_forever};
+    pub use verbatim_process::guardian::page::crash::{
+        handshake, install_exception_filter, park_forever,
+    };
     pub use verbatim_process::guardian::page::{
         CrashReason, ExitingSignal, GuardianLink, LinkMiss, StampReader, StampWriter, Started,
         Stops,

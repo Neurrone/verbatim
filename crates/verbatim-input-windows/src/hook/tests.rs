@@ -133,7 +133,7 @@ fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
 /// A hook state observing Escape, holding Right Arrow, whose reports
 /// are collected in `reports`, with Core's view of the window in front
 /// letting keys be held and the focus having text.
-fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState, ViewPublisher) {
+pub(super) fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState, ViewPublisher) {
     let right = GestureId::parse("kb:rightarrow").expect("valid id");
     let escape = GestureId::parse("kb:escape").expect("valid id");
     let map = GestureMap::new([]).with_observed([escape]).with_held([(
@@ -261,7 +261,13 @@ fn a_keys_record_is_pushed_before_its_posts() {
         extra: 0,
         arrived: 0,
     };
-    decide_reading(&mut state, escape, 0x01, 0, Some(raw));
+    decide_reading(
+        &mut state,
+        escape,
+        (0x01, 0),
+        Some(raw),
+        &mut HandedToCore::No,
+    );
     let seen = seen.lock().unwrap().clone();
     assert!(!seen.is_empty(), "the key posted");
     assert!(
@@ -317,7 +323,7 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
             arrived: 0,
         };
         let event = KeyEvent::new(0x1B, false, pressed).scanned(0x01);
-        decide_reading(state, event, 0x01, 0, Some(raw))
+        decide_reading(state, event, (0x01, 0), Some(raw), &mut HandedToCore::No)
     };
     assert_eq!(escape(&mut state, true), KeyDecision::Swallow);
     assert_eq!(escape(&mut state, false), KeyDecision::Swallow);
@@ -391,6 +397,8 @@ fn described(reports: &[KeyReport]) -> Vec<String> {
             KeyReport::Gesture { gesture, .. } => format!("gesture {}", gesture.gesture),
             KeyReport::Handled(number) => format!("handled {number}"),
             KeyReport::Alt { down } => format!("alt {}", if *down { "down" } else { "up" }),
+            KeyReport::AppearsRemoved { transitions, .. } => format!("removed {transitions}"),
+            KeyReport::RawInputUnread { .. } => "unread".to_owned(),
         })
         .collect()
 }
@@ -624,7 +632,7 @@ fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
 }
 
 /// Right Arrow, an extended key, pressed or released.
-fn right_arrow(pressed: bool) -> KeyEvent {
+pub(super) fn right_arrow(pressed: bool) -> KeyEvent {
     KeyEvent::new(0x27, true, pressed).scanned(0x4D)
 }
 
@@ -745,6 +753,8 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
             | KeyReport::Typed { .. }
             | KeyReport::Control { .. }
             | KeyReport::Alt { .. }
+            | KeyReport::AppearsRemoved { .. }
+            | KeyReport::RawInputUnread { .. }
             | KeyReport::Handled(_) => None,
         })
         .collect();

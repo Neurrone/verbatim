@@ -83,7 +83,19 @@ class _End(CallbackCommand):
 
 
 def _text(speechSequence):
-	return " ".join(item for item in speechSequence if isinstance(item, str))
+	"""The sequence's text, its strings joined by one space where neither side
+	of the join already has white space, as Verbatim reports its own
+	(`verbatim-speech`'s `SpeechSequence::text`), so the two speech files differ
+	only where the readers do: a shortcut's "Alt, " before its key is one space
+	in both, not two (Claude, 2026-12-20)."""
+	joined = ""
+	for item in speechSequence:
+		if not isinstance(item, str):
+			continue
+		if joined and not joined[-1].isspace() and item and not item[0].isspace():
+			joined += " "
+		joined += item
+	return joined
 
 
 def _markEnd(speechSequence):
