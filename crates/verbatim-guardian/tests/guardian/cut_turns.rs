@@ -421,8 +421,8 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
 }
 
 /// The main thread's wakes for an item of its own threads' in `reader`'s
-/// log, which may hold elements, each cut at its clock read, before it
-/// stepped the root.
+/// log, which may hold elements, each cut at the turn's next line, so that
+/// the log holds the item taken and nothing the turn did with it.
 fn item_cuts(reader: &Process) -> Vec<Cut> {
     let mut found = Vec::new();
     let threads = reader.threads.values();
@@ -441,9 +441,10 @@ fn item_cuts(reader: &Process) -> Vec<Cut> {
                         })
                         .then_some((reader.numbers[place], line.t));
                 }
-                (Kind::Clock(_), Some((number, began))) => {
+                (_, Some((number, began))) => {
                     woke = None;
-                    if line.t > began {
+                    // A line that begins the next turn did nothing of this one.
+                    if line.t > began && !reader.begins_turn_at(place) {
                         found.push(Cut {
                             turn: NonZeroU64::new(number).expect("a line's number"),
                             at: line.t,
@@ -461,9 +462,9 @@ fn item_cuts(reader: &Process) -> Vec<Cut> {
 }
 
 /// A reader, cut as it woke for a callback's event or a worker's outcome
-/// and before it read its clock, replays with no miss and no departure: the
-/// element the item holds, which its root never took, is no element dropped
-/// on the main thread.
+/// and before the turn's next line, replays with no miss and no departure:
+/// the root is stepped with the item, at its line's time, and what that step
+/// does past the cut is not held against it.
 #[test]
 fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     let names = Names::new("cut-items");
@@ -482,7 +483,7 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     eprintln!("{} cuts", cuts.len());
     assert!(
         !cuts.is_empty(),
-        "no reader read its clock for a callback's event or a worker's outcome: was a window in front as Core started?"
+        "no reader wrote a line in a turn that took a callback's event or a worker's outcome: was a window in front as Core started?"
     );
     assert_cuts_list_nothing(&folder, cuts);
 }

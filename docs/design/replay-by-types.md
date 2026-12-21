@@ -76,7 +76,7 @@ impl<T: Serialize> Untaken<T> {
 }
 ```
 
-- **A reader's openers come with the readers' roots:** `frame`, for a message, and `failed`, for a write that failed as it completed, which ends its root.
+- **A reader's openers:** `frame`, for a message, and `failed`, for a write that failed as it completed, which ends its root.
 - **One `LiveTurns` for each thread is held at run time:** `LiveTurns::of_thread` gives none while the thread has one, and the value cannot leave its thread. Its fields are private, so nothing else makes one.
 - **The turn's time is its line's own `t`**, which the recorder reads under its lock (`recorder/log.rs:519`). The write returns it. With recording off, or the line lost, the clock is read. So the time has one owner and no take gains a field.
 - **`Take` gains one variant, `Timer`**, written only when the due has come. `timer` replaces the unrecorded check at `crates/verbatim-core-shell/src/shell.rs:517` and the `due` line.
@@ -87,7 +87,7 @@ impl<T: Serialize> Untaken<T> {
 - **Jobs and callbacks keep `ClockApi`,** and no `Turn` passes through the readers' rules. Their reads are calls inside an input: `may_act` needs the time in the middle of a job, and UI Automation runs a callback inside a registration call on the same thread. `ClockApi::now` answers `Result<u64, Unread>`, an associated type of its own, since the clock's API has no objects whose `Miss` it could share; live it is `Infallible`. A reader's root stopped by such a read ends with `Ending::Unread`, which the replay lists as no end of the reader's, the read having been judged where it was made.
 - **A missing `clock` line is a miss.** `World::now`'s fallback time goes. A build that adds a recorded clock read needs a new recording, as one that adds a call does.
 
-`Stamped` and `Stamp` are in `verbatim-windows-calls`. `crates/verbatim-recording-line/src/ids.rs` stays where it is: only `frame` needs a pipe's place there, so whether it moves is decided with the readers' roots.
+`Stamped` and `Stamp` are in `verbatim-windows-calls`.
 
 **The loop.** `serve::turn` takes one `Untaken`. It steps `Input::Time` if the reducer's due is at or before the turn's time, turns the content into inputs, and steps them. The check is computed from the line, so nothing infers whether it was made. The readers' `shell::turn` does the same.
 
@@ -218,14 +218,18 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - `recording open` prints a heading for each part and fails if any part fails. Readers with no Core's log are a miss that names the generation.
 - **Limits until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end, a message a reader wrote that the crashed Core had not read is a departure, and so is each item Core takes after its last step as it quits, a reader's exit or speech's progress. The guardian's `recorded.rs` works out these departures from the logs and requires exactly them; a message invented by a replayed reader whose pipe Core closed is not among them, and goes unlisted.
 
-### The readers' roots on the turn
+### The readers' roots on the turn (both roots built; format 14)
 
-- **Builds:** the same for both roots, with a successful write settled in the wait and a failed one opened by `failed`, a message by `frame`; the closed list of `Carrier`s; the recorder's raw writes made private. Workers' and the registration thread's loops hold their own `Turns`.
+- **Built: both readers' roots.** `verbatim_reader_rules_rewrite::shell::turn` is their loop's body, live and replayed, as `serve::turn` is Core's.
+  - The wait gives a `Woke`: an `Untaken` of items or of the root's due, the `Frames` of a read, or a `FailedWrite`. `Turns` opens a frame by `frame` and a failed write by `failed`, which gives no time, since it ends the root. A write that completed, and a completion of no pipe of the reader's, are settled in the wait: no line, no clock read and no turn.
+  - A step is made at its input's line's time, so a reader's turn writes a `clock` line only for a later step of the same turn.
+  - The recorder names a frame's pipe by its own log's id, so `Turns` takes only the frame's place, which the live shell counts as it reads, and `crates/verbatim-recording-line/src/ids.rs` stays where it is (Claude, 2026-12-21).
+  - A replayed clock read that misses gives its input back (`Unstepped::Unread`), since the main thread releases no element.
+  - An overdue due whose write finds Core's pipe closed keeps the read's end that came with it: the due is stepped only inside an opened input's turn, and a read's own end is judged after its frames. The old loop lost it, which `a_due_whose_write_finds_the_pipe_closed_keeps_the_reads_end` reproduced over a test root; no reader's root has a due.
+- **Still to build:** the closed list of `Carrier`s; the recorder's raw writes made private. Workers' and the registration thread's loops hold their own `Turns`.
 - **Crates:** `verbatim-windows-calls` (`Turns` and `Stamped`), `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-input-windows`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-core-shell` (its callers).
 - **Also closes** what the review of Core's turn left open: `Turns` sealed by a private supertrait; who can make a `Stamped` restricted (`Stamped::new`, `refused` and `Recorder::take` are open today); and a line Core's thread writes between a root part and its next `take`, which counts as the turn before the start point and is not checked.
-- **Check there:** in the readers' `woken`, if an overdue due's write finds Core's pipe closed, the read completion that came with it is dropped, and may hold the pipe's end that `read_to_end` then waits for. Found by reading only, and no live root has a due today.
-- **Deletes:** `Kind::Due`, which nothing writes by then; `due_if_passed`, `Link::due`, `Link::received`.
-- **Tests:** the readers' loop over a test root that has a due, for the two faults hidden today: a completed write reads no clock, and a due is stepped only once its time has come. `compile_fail`: a `send` with neither a `Turn` nor a `Carrier`.
+- **Test still to write,** `compile_fail`: a `send` with neither a `Turn` nor a `Carrier`.
 
 ### Core's items and effects, one body each
 

@@ -9,11 +9,13 @@
 //! pipe decides nothing: the reader stops stepping, and the read alone says
 //! how the pipe ended ([`Stopped::PipeClosed`]).
 //!
-//! Each input is written in the recording by the link where it is taken: a
-//! frame of Core's as its `receive` line, a thread's item as its `take`
-//! line, a due as its `due` line, and each read of the clock as its `clock`
-//! line, so the replay, which takes them from those lines, runs this same
-//! half.
+//! Each input is opened through the thread's [`Turns`], which writes its
+//! line: a frame of Core's as its `receive` line, a thread's item or the
+//! root's due as its `take` line, a write that failed as it completed as its
+//! `unwritten` line. The input's step is made at that line's time, and only a
+//! later step of the same turn reads the clock (`docs/design/replay-by-types.md`,
+//! "The turn"). The replay, whose [`Turns`] gives those lines back, runs this
+//! same half.
 
 use std::fmt::Debug;
 use std::io;
@@ -23,7 +25,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{Time, Worked};
-use verbatim_windows_calls::api::{ClockApi, Missed};
+use verbatim_windows_calls::api::{FailedWrite, Frames, Missed, Opened, Turn, Turns, Untaken};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -57,29 +59,82 @@ pub trait Root<E: Debug> {
     /// What it does at its start, before any input.
     fn start(&mut self) -> Vec<Effect<E, Self::Sent>>;
 
-    /// Takes a frame of Core's, its body `body`, at `now`, decoded by the
-    /// root's own state, and says what
-    /// to do.
+    /// Takes a frame of Core's, its body `body`, at the turn's next time,
+    /// decoded by the root's own state, and says what to do.
     ///
     /// # Errors
     ///
     /// The frame is no message the root's state takes, which ends the
-    /// reader `Malformed`, or the root ends the reader.
-    fn message(&mut self, body: &[u8], now: Time) -> Result<Vec<Effect<E, Self::Sent>>, Stop>;
+    /// reader `Malformed`, or the root ends the reader; or a replayed clock
+    /// read missed.
+    fn message<T: Turns>(
+        &mut self,
+        body: &[u8],
+        turn: &mut Turn<'_, T>,
+    ) -> Result<Vec<Effect<E, Self::Sent>>, Stop>;
 
-    /// Takes an input at `now`, and says what to do.
+    /// Takes an input at the turn's next time ([`timed`]), and says what to
+    /// do.
     ///
     /// # Errors
     ///
-    /// The root ends the reader, with this end.
-    fn step(
+    /// The root ends the reader, or a replayed clock read missed.
+    fn step<T: Turns>(
         &mut self,
         input: ShellInput<E, Self::Sent>,
-        now: Time,
-    ) -> Result<Vec<Effect<E, Self::Sent>>, ReaderEnd>;
+        turn: &mut Turn<'_, T>,
+    ) -> Stepped<E, Self::Sent>;
 
     /// When it is next to be stepped with no other input.
     fn next_due(&self) -> Option<Time>;
+}
+
+/// Why a root stops at an input.
+#[derive(Debug)]
+pub enum Unstepped<E: Debug, S: Hears<E>> {
+    /// It ends the reader, with this end.
+    Ends(ReaderEnd),
+    /// Only in the replay: the step's clock read missed, so the root was not
+    /// stepped with the input, given back since it may hold elements, which
+    /// the main thread does not release.
+    Unread(Missed, Box<ShellInput<E, S>>),
+}
+
+impl<E: Debug, S: Hears<E>> From<ReaderEnd> for Unstepped<E, S> {
+    fn from(end: ReaderEnd) -> Self {
+        Self::Ends(end)
+    }
+}
+
+/// What a root's step gives: what to do, in order.
+pub type Stepped<E, S> = Result<Vec<Effect<E, S>>, Unstepped<E, S>>;
+
+/// `input` with the time of its step, the next of `turn`: what each root's
+/// [`Root::step`] begins with.
+///
+/// # Errors
+///
+/// Only a replayed clock read that missed, with the input.
+pub fn timed<E: Debug, S: Hears<E>, T: Turns>(
+    input: ShellInput<E, S>,
+    turn: &mut Turn<'_, T>,
+) -> Result<(ShellInput<E, S>, Time), Unstepped<E, S>> {
+    match turn.next_time() {
+        Ok(now) => Ok((input, Time(now))),
+        Err(miss) => Err(Unstepped::Unread(miss.into(), Box::new(input))),
+    }
+}
+
+/// The time of the step of a frame of Core's, the next of `turn`: what each
+/// root's [`Root::message`] begins with.
+///
+/// # Errors
+///
+/// Only a replayed clock read that missed.
+pub fn message_time<T: Turns>(turn: &mut Turn<'_, T>) -> Result<Time, Stop> {
+    turn.next_time()
+        .map(Time)
+        .map_err(|miss| Stop::Unread(miss.into()))
 }
 
 /// Why a root stops at a frame of Core's.
@@ -89,8 +144,8 @@ pub enum Stop {
     Undecoded(Undecoded),
     /// The root ends the reader, with this end.
     Ends(ReaderEnd),
-    /// Only in the replay: a read of the root's own that the recording does
-    /// not hold ([`Ending::Unread`]).
+    /// Only in the replay: a clock read, or a read of the root's own, that the
+    /// recording does not hold ([`Ending::Unread`]).
     Unread(Missed),
 }
 
@@ -143,33 +198,22 @@ pub enum Item<E: Debug, S: Hears<E>> {
     Delivered(S::Delivered),
 }
 
-/// What one wait of the main thread brought.
+/// What one wait of the main thread brought, not yet taken. A write that
+/// completed, and a completion of no pipe of the reader's, are settled in the
+/// wait: the root never learns of them.
 #[derive(Debug)]
-pub enum Woke<P> {
-    /// The root's due came.
-    Due,
-    /// Items other threads posted, in order, not yet taken.
-    Items(Vec<P>),
-    /// A completion of the pipes'.
-    Io(Io),
-}
-
-/// A completion of the pipes' (`Woke::Io`).
-#[derive(Debug)]
-pub enum Io {
-    /// A write to Core completed, or failed.
-    Written(io::Result<()>),
-    /// A read of Core's pipe completed: the frames it gave, in order, then
-    /// how the read stands.
+pub enum Woke<E: Debug, S: Hears<E>> {
+    /// Items other threads posted, in order, or the root's due.
+    Own(Untaken<Item<E, S>>),
+    /// A write to Core failed as it completed.
+    Failed(FailedWrite),
+    /// A read of Core's pipe completed.
     Read {
-        /// The frames' bodies.
-        frames: Vec<Vec<u8>>,
+        /// The frames it gave, in order.
+        frames: Frames,
         /// How the read stands after them.
         then: Reading,
     },
-    /// A completion of no pipe of the reader's, with its key: a defect of
-    /// the shell's, logged.
-    Stray(usize),
 }
 
 /// How Core's pipe's read stands after its frames.
@@ -197,23 +241,9 @@ pub enum Unsent {
 pub struct Defect(pub &'static str);
 
 /// What a reader's main thread reaches beside its root: its pipes, its
-/// workers, its own threads and its clock. Each method makes one thing and
+/// workers and its own threads. Each method makes one thing and
 /// decides nothing.
-pub trait Link<E: Debug, S: Hears<E>>: ClockApi {
-    /// An item another thread posted, until it is taken.
-    type Posted;
-
-    /// Takes `posted` as it is about to be stepped: live, its `take` line
-    /// is written, and a process's exit is struck from its waits.
-    fn take(&mut self, posted: Self::Posted) -> Item<E, S>;
-
-    /// Takes a frame of Core's, `body`, as it is about to be stepped: live,
-    /// its `receive` line is written.
-    fn received(&mut self, body: &[u8]);
-
-    /// Tells that the root's due is stepped: live, its `due` line.
-    fn due(&mut self);
-
+pub trait Link<E: Debug, S: Hears<E>> {
     /// Writes `message` to Core.
     ///
     /// # Errors
@@ -261,7 +291,7 @@ pub trait Link<E: Debug, S: Hears<E>>: ClockApi {
 }
 
 /// A link that waits for its wakes itself: the live shell's. The replay is
-/// woken by its recording, a [`woken`] at a time, and has no wait.
+/// woken by its recording, a [`turn`] at a time, and has no wait.
 pub trait Waits<E: Debug, S: Hears<E>>: Link<E, S> {
     /// Between two turns, before its wait: the live shell writes the
     /// root's checkpoint when one is due and the root is quiet
@@ -274,7 +304,7 @@ pub trait Waits<E: Debug, S: Hears<E>>: Link<E, S> {
     /// # Errors
     ///
     /// The wait failed, which only a defect of the shell's does.
-    fn wait(&mut self, until: Option<Time>) -> io::Result<Woke<Self::Posted>>;
+    fn wait(&mut self, until: Option<Time>) -> io::Result<Woke<E, S>>;
 }
 
 /// Why the reader ends.
@@ -353,17 +383,25 @@ fn write_failed(error: io::Error) -> Stopped {
 /// the reader came to its end, kept unreleased until the process ends:
 /// they hold elements, which the main thread does not release.
 #[derive(Debug)]
-pub struct Left<E: Debug, S: Hears<E>, P> {
+pub struct Left<E: Debug, S: Hears<E>> {
     /// The input taken last, where the root was not stepped with it: its
     /// due ended the reader first, or a replayed clock read missed.
     pub input: Option<ShellInput<E, S>>,
-    /// The items.
-    pub items: Vec<P>,
+    /// The items, not taken.
+    pub items: Vec<Untaken<Item<E, S>>>,
     /// The effects.
     pub effects: Vec<Effect<E, S>>,
 }
 
-impl<E: Debug, S: Hears<E>, P> Default for Left<E, S, P> {
+impl<E: Debug, S: Hears<E>> Left<E, S> {
+    /// How many items were not taken.
+    #[must_use]
+    pub fn untaken(&self) -> usize {
+        self.items.iter().map(Untaken::left).sum()
+    }
+}
+
+impl<E: Debug, S: Hears<E>> Default for Left<E, S> {
     fn default() -> Self {
         Self {
             input: None,
@@ -374,15 +412,20 @@ impl<E: Debug, S: Hears<E>, P> Default for Left<E, S, P> {
 }
 
 /// Serves `root` until its end: its start's effects, then, after
-/// [`Waits::between`], a [`woken`] for each wait; after a write that found Core's pipe closed, the read's end
+/// [`Waits::between`], a [`turn`] for each wait, its inputs opened through
+/// `turns`; after a write that found Core's pipe closed, the read's end
 /// ([`read_to_end`]). What is left unstepped and unmade at the end is put
 /// in `left`, which the caller holds, so that a panic the caller catches
 /// around this drops none of it on this thread.
-pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>>(
+pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>, T: Turns>(
     root: &mut R,
     link: &mut L,
-    left: &mut Left<E, R::Sent, L::Posted>,
-) -> Ending {
+    turns: &mut T,
+    left: &mut Left<E, R::Sent>,
+) -> Ending
+where
+    Item<E, R::Sent>: serde::Serialize,
+{
     let started = root.start();
     let stopped = match make(link, started, left) {
         Err(stopped) => stopped,
@@ -392,7 +435,7 @@ pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>>(
                 Ok(woke) => woke,
                 Err(error) => break Stopped::Ends(Ending::Port(error)),
             };
-            if let Err(stopped) = woken(root, link, woke, left) {
+            if let Err(stopped) = turn(root, link, turns, woke, left) {
                 break stopped;
             }
         },
@@ -412,26 +455,22 @@ pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>>(
 /// wrote before its close are dropped unstepped.
 fn read_to_end<E: Debug, S: Hears<E>, L: Waits<E, S>>(
     link: &mut L,
-    left: &mut Left<E, S, L::Posted>,
+    left: &mut Left<E, S>,
 ) -> Ending {
     loop {
         match link.wait(None) {
             Err(error) => return Ending::Port(error),
-            Ok(Woke::Items(items)) => left.items.extend(items),
-            // No due is waited for, and the failed writer's completion
-            // comes as a stray one: either is a defect of the link's.
-            Ok(Woke::Due) => {
-                log::defect!(Category::Processes, "a due woke a wait for none");
-            }
-            Ok(Woke::Io(Io::Written(_))) => {
+            Ok(Woke::Own(items)) => left.items.push(items),
+            // The failed writer's completion comes as a stray one, so
+            // another failure is a defect of the link's.
+            Ok(Woke::Failed(_)) => {
                 log::defect!(
                     Category::Processes,
                     "a write completed after the writer failed"
                 );
             }
-            Ok(Woke::Io(Io::Stray(key))) => stray(key),
-            Ok(Woke::Io(Io::Read { frames, then })) => {
-                unstepped(frames.len());
+            Ok(Woke::Read { frames, then }) => {
+                unstepped(frames.left());
                 if let Some(ending) = read_end(then) {
                     return ending;
                 }
@@ -462,89 +501,67 @@ fn read_end(then: Reading) -> Option<Ending> {
     }
 }
 
-/// Logs a completion for no pipe of the reader's, a defect of the shell's.
-fn stray(key: usize) {
-    log::defect!(
-        Category::Processes,
-        key,
-        "a completion for no pipe of the reader's"
-    );
+/// What the item `item` gives the root; or the reader's end, for one after
+/// which the root is not stepped again.
+fn input_of<E: Debug, S: Hears<E>>(item: Item<E, S>) -> Result<ShellInput<E, S>, Ending> {
+    Ok(match item {
+        Item::Completed(worker, outcome, figures) => {
+            ShellInput::Completed(worker, Box::new(outcome), figures)
+        }
+        Item::Panicked(worker) => ShellInput::Panicked(worker),
+        Item::Unstarted(worker, error) => return Err(Ending::WorkerUnstarted(worker, error)),
+        Item::RegistrationPanicked => return Err(Ending::Panicked(PanickedOn::Registration)),
+        Item::Answered(answer) => ShellInput::Answered(answer),
+        Item::Delivered(delivered) => ShellInput::Delivered(delivered),
+    })
 }
 
-/// Steps the root with what one wait brought.
+/// Takes and steps what one wait brought, one input at a time: each is
+/// opened through `turns` only once the one before it was stepped, and the
+/// root's due is stepped first when it had come by the time its input was
+/// taken, so that no stream of other input holds it back. A wake for the due
+/// alone steps it, and nothing when it came early.
 ///
 /// # Errors
 ///
 /// The reader ends, or a write found Core's pipe closed.
-pub fn woken<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+pub fn turn<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
     root: &mut R,
     link: &mut L,
-    woke: Woke<L::Posted>,
-    left: &mut Left<E, R::Sent, L::Posted>,
-) -> Result<(), Stopped> {
+    turns: &mut T,
+    woke: Woke<E, R::Sent>,
+    left: &mut Left<E, R::Sent>,
+) -> Result<(), Stopped>
+where
+    Item<E, R::Sent>: serde::Serialize,
+{
     match woke {
-        Woke::Due => step(root, link, ShellInput::Due, left),
-        Woke::Items(items) => {
-            let mut items = items.into_iter();
-            while let Some(posted) = items.next() {
-                let input = match link.take(posted) {
-                    Item::Completed(worker, outcome, figures) => {
-                        ShellInput::Completed(worker, Box::new(outcome), figures)
-                    }
-                    Item::Panicked(worker) => ShellInput::Panicked(worker),
-                    Item::Unstarted(worker, error) => {
-                        left.items.extend(items);
-                        return Err(Ending::WorkerUnstarted(worker, error).into());
-                    }
-                    Item::RegistrationPanicked => {
-                        left.items.extend(items);
-                        return Err(Ending::Panicked(PanickedOn::Registration).into());
-                    }
-                    Item::Answered(answer) => ShellInput::Answered(answer),
-                    Item::Delivered(delivered) => ShellInput::Delivered(delivered),
-                };
-                if let Err(stopped) = step(root, link, input, left) {
-                    // What is left holds elements, which the main thread
-                    // does not release: they are kept, unstepped, until the
-                    // process ends, as the root's own are.
-                    left.items.extend(items);
-                    return Err(stopped);
+        Woke::Own(mut items) => {
+            let stopped = loop {
+                match own(root, link, turns, &mut items, left) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(()),
+                    Err(stopped) => break stopped,
                 }
-            }
-            Ok(())
+            };
+            // What is left holds elements, which the main thread does not
+            // release: they are kept, untaken, until the process ends, as
+            // the root's own are.
+            left.items.push(items);
+            Err(stopped)
         }
-        Woke::Io(io) => {
-            due_if_passed(root, link, left)?;
-            completed(root, link, io, left)
-        }
-    }
-}
-
-/// Takes a completion of the pipes'.
-fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
-    root: &mut R,
-    link: &mut L,
-    io: Io,
-    left: &mut Left<E, R::Sent, L::Posted>,
-) -> Result<(), Stopped> {
-    match io {
-        Io::Written(written) => written.map_err(write_failed),
-        Io::Stray(key) => {
-            stray(key);
-            Ok(())
-        }
-        Io::Read { frames, then } => {
+        Woke::Failed(failed) => Err(write_failed(failed.open(turns).map_err(unread)?)),
+        Woke::Read { mut frames, then } => {
             // Each frame is decoded as its turn comes, by the root's state
             // then: a message can change what the next may be. The frames
             // before an undecodable one are Core's, in order. A write that
             // finds the pipe closed leaves the pipe's end to the read, which
             // may have come with these frames.
-            let mut frames = frames.into_iter();
-            while let Some(body) = frames.next() {
-                match message(root, link, &body, left) {
+            while let Some((body, mut turn)) = frames.open(turns).map_err(unread)? {
+                match message(root, link, &mut turn, &body, left) {
                     Ok(()) => {}
                     Err(Stopped::PipeClosed) => {
-                        unstepped(frames.len());
+                        unstepped(frames.left());
                         return Err(read_end(then).map_or(Stopped::PipeClosed, Stopped::Ends));
                     }
                     Err(stopped) => return Err(stopped),
@@ -555,45 +572,63 @@ fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     }
 }
 
-/// Steps `Due` when the root's due has passed, so that no stream of other
-/// input holds it back. The time it decides by is read through the link's
-/// clock, so the replay decides by the same. No reader's root asks for a
-/// due today, and the replay begins no turn at a `due` line: a root that
-/// asks for one needs those turns.
-///
-/// # Errors
-///
-/// The reader ends, or a write found Core's pipe closed.
-pub fn due_if_passed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+/// Takes and steps the next of `items`; false when nothing is left, or the
+/// due it is has not come.
+fn own<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
     root: &mut R,
     link: &mut L,
-    left: &mut Left<E, R::Sent, L::Posted>,
+    turns: &mut T,
+    items: &mut Untaken<Item<E, R::Sent>>,
+    left: &mut Left<E, R::Sent>,
+) -> Result<bool, Stopped>
+where
+    Item<E, R::Sent>: serde::Serialize,
+{
+    match items.open(turns).map_err(unread)? {
+        None => return Ok(false),
+        Some(Opened::Timer(mut turn)) => step(root, link, &mut turn, ShellInput::Due, left)?,
+        Some(Opened::Item(item, mut turn)) => {
+            let input = input_of(item)?;
+            if let Err(stopped) = due_first(root, link, &mut turn, left) {
+                left.input = Some(input);
+                return Err(stopped);
+            }
+            step(root, link, &mut turn, input, left)?;
+        }
+    }
+    Ok(true)
+}
+
+/// A miss of a replayed input or clock read, which its source lists: the
+/// root steps no more.
+fn unread(miss: impl Into<Missed>) -> Stopped {
+    Ending::Unread(miss.into()).into()
+}
+
+/// Steps the root's due when it had come as `turn`'s input was taken.
+fn due_first<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
+    root: &mut R,
+    link: &mut L,
+    turn: &mut Turn<'_, T>,
+    left: &mut Left<E, R::Sent>,
 ) -> Result<(), Stopped> {
-    let Some(due) = root.next_due() else {
-        return Ok(());
-    };
-    if due <= read_clock(link)? {
-        step(root, link, ShellInput::Due, left)?;
+    if root.next_due().is_some_and(|due| turn.came(due.0)) {
+        step(root, link, turn, ShellInput::Due, left)?;
     }
     Ok(())
 }
 
 /// Steps the root with a frame of Core's, its body `body`, after its due if
-/// that has passed, and makes its effects in order.
-///
-/// # Errors
-///
-/// The reader ends, or a write found Core's pipe closed.
-pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+/// that had come, and makes its effects in order.
+fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
     root: &mut R,
     link: &mut L,
+    turn: &mut Turn<'_, T>,
     body: &[u8],
-    left: &mut Left<E, R::Sent, L::Posted>,
+    left: &mut Left<E, R::Sent>,
 ) -> Result<(), Stopped> {
-    link.received(body);
-    due_if_passed(root, link, left)?;
-    let now = read_clock(link)?;
-    let effects = root.message(body, now).map_err(|stop| match stop {
+    due_first(root, link, turn, left)?;
+    let effects = root.message(body, turn).map_err(|stop| match stop {
         Stop::Undecoded(Undecoded(error)) => Ending::Undecoded(error),
         Stop::Ends(end) => Ending::Root(end),
         Stop::Unread(missed) => Ending::Unread(missed),
@@ -601,45 +636,24 @@ pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     make(link, effects, left)
 }
 
-/// Steps the root with `input`, after its due if that has passed, and makes
-/// its effects in order; an input it is not stepped with is kept in `left`,
-/// never dropped on this thread.
-///
-/// # Errors
-///
-/// The reader ends, or a write found Core's pipe closed.
-pub fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+/// Steps the root with `input` and makes its effects in order; an input it
+/// is not stepped with is kept in `left`, never dropped on this thread.
+fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
     root: &mut R,
     link: &mut L,
+    turn: &mut Turn<'_, T>,
     input: ShellInput<E, R::Sent>,
-    left: &mut Left<E, R::Sent, L::Posted>,
+    left: &mut Left<E, R::Sent>,
 ) -> Result<(), Stopped> {
-    let due = if matches!(input, ShellInput::Due) {
-        link.due();
-        Ok(())
-    } else {
-        due_if_passed(root, link, left)
-    };
-    let now = match due.and_then(|()| Ok(read_clock(link)?)) {
-        Ok(now) => now,
-        Err(stopped) => {
-            left.input = Some(input);
-            return Err(stopped);
+    let effects = match root.step(input, turn) {
+        Ok(effects) => effects,
+        Err(Unstepped::Ends(end)) => return Err(Ending::Root(end).into()),
+        Err(Unstepped::Unread(missed, input)) => {
+            left.input = Some(*input);
+            return Err(Ending::Unread(missed).into());
         }
     };
-    let effects = root.step(input, now).map_err(Ending::Root)?;
     make(link, effects, left)
-}
-
-/// The root's next time.
-///
-/// # Errors
-///
-/// Only a replayed read the recording does not hold, which its source
-/// lists: the root steps no more.
-fn read_clock(link: &mut impl ClockApi) -> Result<Time, Ending> {
-    let us = link.now();
-    us.map(Time).map_err(|unread| Ending::Unread(unread.into()))
 }
 
 /// Makes `effects` in order; at one that ends the reader, the rest are kept
@@ -651,7 +665,7 @@ fn read_clock(link: &mut impl ClockApi) -> Result<Time, Ending> {
 pub fn make<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
     effects: Vec<Effect<E, S>>,
-    left: &mut Left<E, S, L::Posted>,
+    left: &mut Left<E, S>,
 ) -> Result<(), Stopped> {
     let mut effects = effects.into_iter();
     while let Some(made) = effects.next() {

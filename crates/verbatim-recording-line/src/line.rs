@@ -39,7 +39,7 @@ pub use text::{assemble, header_text, key_of};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,9 +152,6 @@ pub enum Kind {
     Receive(Receive),
     /// A clock read a reducer is given.
     Clock(Clock),
-    /// A step of a reducer's own timer, written by the stepping thread
-    /// before it steps.
-    Due(Due),
     /// A panic.
     Panic(Panic),
     /// Lines lost.
@@ -569,11 +566,6 @@ pub struct Clock {
     pub us: u64,
 }
 
-/// A step of a reader's own timer. Core's is a `take` of [`Take::Timer`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Due {}
-
 /// A counted call the gate refused: its worker was abandoned, so the call
 /// was not made. The replay's gate answers "abandoned" exactly where its
 /// turn holds one next.
@@ -593,8 +585,8 @@ pub struct Panic {
     pub catch: PanicCatch,
     /// Its backtrace.
     pub backtrace: Backtrace,
-    /// The number of its thread's last input line (a `take`, `receive`,
-    /// `delivered` or `due`), the one its unfinished turn began at; none
+    /// The number of its thread's last input line (a `take`, `receive`
+    /// or `delivered`), the one its unfinished turn began at; none
     /// when the thread had written none.
     pub input: Option<NonZeroU64>,
 }

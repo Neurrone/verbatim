@@ -47,11 +47,12 @@ use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 
-use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
+use crate::ids::{Dir, LogId, ObjectId, PipeId, PipePlace, RefId, ThreadNo};
 use crate::line::{
-    Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, GenerationLine, Header, Json,
-    KeyRecord, Kind, Panic, PanicCatch, PartName, Pass, ProcessStart, Receive, Recorded, Refused,
-    Release, Returned, Sent, StopWhy, Synth, Take, ThreadRole, ThreadStart, Typed, header_text,
+    Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, GenerationLine, Header, IoFailure,
+    Json, KeyRecord, Kind, Panic, PanicCatch, PartName, Pass, ProcessStart, Receive, Recorded,
+    Refused, Release, Returned, Sent, StopWhy, Synth, Take, ThreadRole, ThreadStart, Typed,
+    Unwritten, header_text,
 };
 pub use verbatim_windows_calls::api::ObjectRef;
 use verbatim_windows_calls::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
@@ -191,6 +192,42 @@ impl Writes for Recorder {
             return None;
         };
         log.write_at(&Kind::Take(Take::Timer)).map(|(_, t)| t)
+    }
+
+    fn frame(&self, place: NonZeroU32, body: &[u8], _: Only) -> Option<u64> {
+        let Self::On(log) = self else {
+            return None;
+        };
+        let item = Json::parse(body).or_else(|error| {
+            Json::of(&serde_json::json!({
+                "undecoded": String::from_utf8_lossy(body),
+                "error": error.to_string(),
+            }))
+        });
+        match item {
+            Ok(item) => {
+                let pipe = PipeId {
+                    child: log.id,
+                    dir: Dir::ToChild,
+                };
+                let at = PipePlace { pipe, place };
+                log.write_at(&Kind::Receive(Receive { at, item }))
+                    .map(|(_, t)| t)
+            }
+            Err(error) => {
+                log.stop(StopWhy::Failed(format!(
+                    "a pipe message cannot be written as JSON: {error}"
+                )));
+                None
+            }
+        }
+    }
+
+    fn failed(&self, error: &std::io::Error, _: Only) {
+        if let Self::On(log) = self {
+            let error = IoFailure::of(error);
+            log.write(&Kind::Unwritten(Unwritten::Completing { error }));
+        }
     }
 
     fn clock(&self, us: u64, _: Only) {
@@ -504,14 +541,6 @@ impl Recorder {
     pub fn clock(&self, us: u64) {
         if let Self::On(log) = self {
             log.write(&Kind::Clock(Clock { us }));
-        }
-    }
-
-    /// Writes a `due` line: the reducer's own timer step about to be
-    /// stepped.
-    pub fn due(&self) {
-        if let Self::On(log) = self {
-            log.write(&Kind::Due(crate::line::Due {}));
         }
     }
 

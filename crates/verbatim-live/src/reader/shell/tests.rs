@@ -14,9 +14,10 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::shell::{
-    Ending, Item, Left, Link, Root, ShellInput, Stop, Stopped, Undecoded, Waits, Woke, exit_code,
-    serve, woken,
+    Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded, Waits,
+    Woke, exit_code, message_time, serve, timed, turn,
 };
+use verbatim_windows_calls::api::{LiveTurns, Turn, Turns};
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
@@ -48,11 +49,12 @@ impl Root<Element> for Overdue {
         Vec::new()
     }
 
-    fn message(
+    fn message<T: Turns>(
         &mut self,
         body: &[u8],
-        _: Time,
+        turn: &mut Turn<'_, T>,
     ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
+        message_time(turn)?;
         let effects = match body {
             b"ok" => Vec::new(),
             b"send" => vec![Effect::Send(FromListener::Process(
@@ -67,11 +69,12 @@ impl Root<Element> for Overdue {
         Ok(effects)
     }
 
-    fn step(
+    fn step<T: Turns>(
         &mut self,
         input: ShellInput<Element, FromListener>,
-        _: Time,
-    ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
+        turn: &mut Turn<'_, T>,
+    ) -> Stepped<Element, FromListener> {
+        let (input, _) = timed(input, turn)?;
         self.stepped.push(match input {
             ShellInput::Due => "due",
             ShellInput::Answered(ListenerAnswer::Registered(_)) => "registered",
@@ -104,6 +107,8 @@ fn a_passed_due_is_stepped_before_queued_input() {
             Runs::Listener,
         )
         .expect("a shell");
+        let mut turns =
+            LiveTurns::of_thread(crate::System, shell.recorder).expect("the thread's turns");
         shell
             .process
             .inbox
@@ -113,7 +118,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
         let mut left = Left::default();
         while !root.stepped.contains(&"registered") {
             let woke = shell.wait(root.next_due()).expect("a wake");
-            woken(&mut root, &mut shell, woke, &mut left).expect("a turn");
+            turn(&mut root, &mut shell, &mut turns, woke, &mut left).expect("a turn");
         }
         root.stepped
     })
@@ -140,6 +145,8 @@ fn an_undecodable_frame_ends_the_reader() {
             Runs::Listener,
         )
         .expect("a shell");
+        let mut turns =
+            LiveTurns::of_thread(crate::System, shell.recorder).expect("the thread's turns");
         let mut frame = Vec::new();
         for message in [&b"ok"[..], b"not a message"] {
             put_frame(&mut frame, |body| {
@@ -156,7 +163,7 @@ fn an_undecodable_frame_ends_the_reader() {
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let ending = serve(&mut root, &mut shell, &mut Left::default());
+        let ending = serve(&mut root, &mut shell, &mut turns, &mut Left::default());
         (ending, root.stepped)
     })
     .join()
@@ -184,6 +191,8 @@ fn a_write_after_cores_close_ends_the_reader_cleanly() {
             Runs::Listener,
         )
         .expect("a shell");
+        let mut turns =
+            LiveTurns::of_thread(crate::System, shell.recorder).expect("the thread's turns");
         let mut frame = Vec::new();
         put_frame(&mut frame, |body| {
             body.extend_from_slice(b"send");
@@ -197,7 +206,7 @@ fn a_write_after_cores_close_ends_the_reader_cleanly() {
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let ending = serve(&mut root, &mut shell, &mut Left::default());
+        let ending = serve(&mut root, &mut shell, &mut turns, &mut Left::default());
         (ending, root.stepped)
     })
     .join()
@@ -232,6 +241,8 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
             Runs::Listener,
         )
         .expect("a shell");
+        let mut turns =
+            LiveTurns::of_thread(crate::System, shell.recorder).expect("the thread's turns");
         let mut frame = Vec::new();
         put_frame(&mut frame, |body| {
             body.extend_from_slice(b"send");
@@ -245,7 +256,7 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let ending = serve(&mut root, &mut shell, &mut Left::default());
+        let ending = serve(&mut root, &mut shell, &mut turns, &mut Left::default());
         assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
         let at = PipePlace {
             pipe: PipeId {
@@ -322,6 +333,8 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
             Runs::Listener,
         )
         .expect("a shell");
+        let mut turns =
+            LiveTurns::of_thread(crate::System, shell.recorder).expect("the thread's turns");
         shell.send(too_large_to_take()).expect("in flight");
         assert_eq!(shell.writer.state(), WriterState::InFlight);
         drop(core_reads);
@@ -334,8 +347,8 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
         let mut left = Left::default();
         let stopped = loop {
             let woke = shell.wait(Some(bound)).expect("a wake");
-            assert!(!matches!(woke, Woke::Due), "no failure within the bound");
-            if let Err(stopped) = woken(&mut root, &mut shell, woke, &mut left) {
+            assert!(!matches!(woke, Woke::Own(_)), "no failure within the bound");
+            if let Err(stopped) = turn(&mut root, &mut shell, &mut turns, woke, &mut left) {
                 break stopped;
             }
         };
@@ -499,6 +512,115 @@ fn stderr_recorder() -> &'static verbatim_recording::recorder::Recorder {
     Box::leak(Box::new(started))
 }
 
+/// A root whose due is far off, which steps nothing.
+struct Waiting;
+
+impl Saves for Waiting {
+    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
+        Err(NotQuiet::Job)
+    }
+}
+
+impl Root<Element> for Waiting {
+    type Sent = FromListener;
+
+    fn start(&mut self) -> Vec<Effect<Element, FromListener>> {
+        Vec::new()
+    }
+
+    fn message<T: Turns>(
+        &mut self,
+        _: &[u8],
+        _: &mut Turn<'_, T>,
+    ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
+        panic!("Core sends no message");
+    }
+
+    fn step<T: Turns>(
+        &mut self,
+        _: ShellInput<Element, FromListener>,
+        _: &mut Turn<'_, T>,
+    ) -> Stepped<Element, FromListener> {
+        panic!("its due is far off and nothing is posted");
+    }
+
+    fn next_due(&self) -> Option<Time> {
+        Some(Time(u64::MAX))
+    }
+}
+
+/// A write that completed is settled in the wait: though the root has a
+/// due, it is no input, so it writes no line and reads no clock. Core closes
+/// its pipe only once it read the write whole, so the write's
+/// completion comes before the pipe's end.
+#[test]
+fn a_completed_write_writes_no_line() {
+    let kinds = std::thread::spawn(|| {
+        let memory = Memory::start(LogId::Reader {
+            role: ReaderRole::Listener,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        })
+        .expect("a recorder");
+        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: memory.recorder,
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        let mut turns =
+            LiveTurns::of_thread(crate::System, shell.recorder).expect("the thread's turns");
+        // Too large to finish as it is made, so its completion comes to the
+        // wait, once Core reads.
+        shell.send(too_large_to_take()).expect("in flight");
+        assert_eq!(shell.writer.state(), WriterState::InFlight);
+        // The posted wake that starts the first read is taken before Core
+        // reads, so that the pipe's end comes behind the write's completion.
+        let woke = shell.wait(None).expect("a wake");
+        let then = if let Woke::Read { then, .. } = &woke {
+            Some(then)
+        } else {
+            None
+        };
+        assert!(matches!(then, Some(Reading::Going)), "{woke:?}");
+        turn(
+            &mut Waiting,
+            &mut shell,
+            &mut turns,
+            woke,
+            &mut Left::default(),
+        )
+        .expect("the read goes on");
+        let core = std::thread::spawn(move || {
+            let reads = verbatim_process::transport::BlockingReader::new(core_reads);
+            let mut reads = std::io::BufReader::new(reads.expect("a reader"));
+            let read = verbatim_process::transport::read_frame(&mut reads);
+            assert!(read.expect("a frame").is_some(), "the reader's message");
+            drop(core_writes);
+        });
+        let ending = serve(&mut Waiting, &mut shell, &mut turns, &mut Left::default());
+        assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
+        core.join().expect("Core's side");
+        // Its completion was taken, not left in the port.
+        assert_eq!(shell.writer.state(), WriterState::Idle);
+        let log = memory.log().expect("the log loads");
+        let own = log.lines.first().expect("a line").line.th;
+        let lines = log.lines.iter().filter(|line| line.line.th == own);
+        let kinds = lines.map(|line| line.line.kind.name());
+        kinds.collect::<Vec<_>>()
+    })
+    .join()
+    .expect("the shell's thread");
+    assert_eq!(kinds, ["process", "thread", "send"]);
+}
+
 /// A root that panics at its start, holding an element on its way to a
 /// worker, as a root's unwind may drop one.
 struct Panicking(Option<verbatim_reader_rules_rewrite::platform::UnopenedElement<Element>>);
@@ -518,15 +640,19 @@ impl Root<Element> for Panicking {
         panic!("a test root panics, on purpose, with an element in flight");
     }
 
-    fn message(&mut self, _: &[u8], _: Time) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
+    fn message<T: Turns>(
+        &mut self,
+        _: &[u8],
+        _: &mut Turn<'_, T>,
+    ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
         panic!("a root that panicked at its start is stepped again");
     }
 
-    fn step(
+    fn step<T: Turns>(
         &mut self,
         _: ShellInput<Element, FromListener>,
-        _: Time,
-    ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
+        _: &mut Turn<'_, T>,
+    ) -> Stepped<Element, FromListener> {
         panic!("a root that panicked at its start is stepped again");
     }
 

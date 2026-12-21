@@ -37,7 +37,7 @@ use crate::rig::Shown;
 use crate::saved::Saved;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{ClockApi, Missed, Replayed, Source};
+use verbatim_windows_calls::api::{Replayed, Source};
 use verbatim_windows_calls::api::{ReplayedSink, Route};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -46,7 +46,7 @@ pub type Element = ObjectId;
 use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
 use crate::role::{FollowRegistered, Hears, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
-use crate::shell::{self, Defect, Item, Left, Link, Unsent};
+use crate::shell::{self, Defect, Left, Link, Unsent};
 use crate::worker::{Job, Outcome, Worker};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
@@ -799,30 +799,10 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     }
 }
 
-impl<M: Pair, S: Source + Clone + 'static> ClockApi for Bench<M, S> {
-    type Unread = Missed;
-
-    fn now(&mut self) -> Result<u64, Missed> {
-        Replayed::new(self.answers.clone()).now()
-    }
-}
-
 /// The bench's link: what the shell's neutral half makes, written down
 /// for a test, or the replay, to take ([`Bench::did`]), the workers and
 /// registration thread run when the replay says.
 impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
-    type Posted = Item<Element, M>;
-
-    fn take(&mut self, posted: Item<Element, M>) -> Item<Element, M> {
-        posted
-    }
-
-    /// The replay entered the frame's `receive` line.
-    fn received(&mut self, _: &[u8]) {}
-
-    /// The replay entered the `due` line.
-    fn due(&mut self) {}
-
     /// Fails exactly where the recording holds the write failing as it was
     /// made, so the replayed reader stops where the live one did.
     fn send(&mut self, message: M) -> Result<(), Unsent> {

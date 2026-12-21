@@ -40,7 +40,7 @@ impl<S: Served> Shell<S> {
                 return;
             }
         };
-        let Some(places) = &self.places else {
+        let Some(sent) = &self.sent else {
             // The places are counted whenever the reader records, and a
             // checkpoint is due only then.
             verbatim_log::defect!(
@@ -50,8 +50,8 @@ impl<S: Served> Shell<S> {
             return;
         };
         let shell = ShellFacts {
-            received: places.received.next(),
-            sent: places.sent.next(),
+            received: self.received,
+            sent: sent.next(),
         };
         let state = serde_json::value::RawValue::from_string(saved.as_str().to_owned())
             .and_then(|root| Json::of(&RootPart { root: &root, shell }));

@@ -13,8 +13,11 @@ use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::saved::{
     self, Element, NotQuiet, Quiet, Quiets, Saved, Unrestorable,
 };
-use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, decode};
+use verbatim_reader_rules_rewrite::shell::{
+    Root, ShellInput, Stepped, Stop, decode, message_time, timed,
+};
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
+use verbatim_windows_calls::api::{Turn, Turns};
 
 use crate::{Input, Listener, StartFailed};
 
@@ -122,21 +125,27 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
         std::mem::take(&mut self.start)
     }
 
-    fn message(&mut self, body: &[u8], now: Time) -> Result<Vec<Effect<E, FromListener>>, Stop> {
+    fn message<T: Turns>(
+        &mut self,
+        body: &[u8],
+        turn: &mut Turn<'_, T>,
+    ) -> Result<Vec<Effect<E, FromListener>>, Stop> {
+        let now = message_time(turn)?;
         let message = decode::<ToListener>(body)?;
         let stepped = self.listener.step(Input::Core(message), now);
         stepped.map_err(|StartFailed| Stop::Ends(ReaderEnd::StartFailed))
     }
 
-    fn step(
+    fn step<T: Turns>(
         &mut self,
         input: ShellInput<E, FromListener>,
-        now: Time,
-    ) -> Result<Vec<Effect<E, FromListener>>, ReaderEnd> {
+        turn: &mut Turn<'_, T>,
+    ) -> Stepped<E, FromListener> {
+        let (input, now) = timed(input, turn)?;
         let input = match input {
             // It asks for no due (`next_due`), as a foreground's events pass
             // at once, so a due is the shell's defect.
-            ShellInput::Due => return Err(ReaderEnd::Defect),
+            ShellInput::Due => return Err(ReaderEnd::Defect.into()),
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, *outcome, figures)
             }
@@ -148,7 +157,7 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
         // Only the desktop's registration, made at its start, fails it.
         self.listener
             .step(input, now)
-            .map_err(|StartFailed| ReaderEnd::StartFailed)
+            .map_err(|StartFailed| ReaderEnd::StartFailed.into())
     }
 
     fn next_due(&self) -> Option<Time> {
@@ -170,6 +179,8 @@ mod tests {
     use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiets, Saves};
     use verbatim_reader_rules_rewrite::shell::{Root, ShellInput};
     use verbatim_reader_rules_rewrite::win_event::DesktopHook;
+
+    use verbatim_windows_calls::api::At;
 
     use super::ListenerRoot;
     use crate::{ListenedApp, Workers};
@@ -209,7 +220,7 @@ mod tests {
     fn filled(hooks: Vec<DesktopHook>) -> Listening {
         let mut root = Listening::new(BTreeSet::from([Pid::of::<77>()]), hooks);
         root.start();
-        root.message(&ask(9, ListenerAsk::Barrier), NOW)
+        root.message(&ask(9, ListenerAsk::Barrier), &mut At(NOW.0).turn())
             .expect("a barrier");
         let listener = &mut root.listener;
         let check = listener.reader.crew.open();
@@ -250,13 +261,16 @@ mod tests {
         assert_eq!(text(&restored.listener), text(&root.listener));
         let exited = serde_json::to_vec(&ToListener::Exited(RUN)).expect("a frame");
         for frame in [ask(3, ListenerAsk::Ping), exited] {
-            let went = text(&root.message(&frame, NOW));
-            assert_eq!(text(&restored.message(&frame, NOW)), went);
+            let went = text(&root.message(&frame, &mut At(NOW.0).turn()));
+            assert_eq!(text(&restored.message(&frame, &mut At(NOW.0).turn())), went);
         }
         let registered = || ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
-        let went = text(&root.step(registered(), NOW));
+        let went = text(&root.step(registered(), &mut At(NOW.0).turn()));
         assert!(went.contains("Send(Answer"), "{went}");
-        assert_eq!(text(&restored.step(registered(), NOW)), went);
+        assert_eq!(
+            text(&restored.step(registered(), &mut At(NOW.0).turn())),
+            went
+        );
     }
 
     /// A saved desktop hook with no recording id, which only a process

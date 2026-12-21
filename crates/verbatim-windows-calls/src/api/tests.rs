@@ -222,6 +222,12 @@ impl Writes for Written {
         panic!("the API's tests step no timer")
     }
 
+    fn frame(&self, _: std::num::NonZeroU32, _: &[u8], _: Only) -> Option<u64> {
+        None
+    }
+
+    fn failed(&self, _: &std::io::Error, _: Only) {}
+
     fn clock(&self, us: u64, _: Only) {
         self.push(Kind::Clock(Clock { us }));
     }

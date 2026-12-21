@@ -1,14 +1,20 @@
 //! A reader's main thread over a scripted link: its due stepped before
-//! queued input, an undecodable frame's end, a worker that could not start,
+//! queued input and only once it has come, the time each step is made at, an undecodable frame's end, a worker that could not start,
 //! and each ending's code.
 
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, Time};
-use verbatim_windows_calls::api::ClockApi;
+use verbatim_windows_calls::api::{
+    At, Call, FailedWrite, Frames, ReplayedSink, ReplayedTurns, Source, Stamp, Stamped, Turn,
+    Turns, Untaken, WinEventSink,
+};
+use verbatim_windows_calls::blob::Hash;
+use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::object::ObjectId;
 
 use super::{
-    Defect, Ending, Io, Item, Left, Link, Reading, Root, ShellInput, Stop, Stopped, Undecoded,
-    Unsent, Woke, exit_code, woken,
+    Defect, Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded,
+    Unsent, Woke, exit_code, message_time, timed, turn,
 };
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -20,51 +26,27 @@ use crate::worker::{Job, Outcome};
 /// The elements of these tests, which hold nothing.
 type E = ();
 
-/// A link whose clock reads `now`, which writes down what the shell made
+/// A link which writes down what the shell made
 /// through it.
 #[derive(Default)]
 struct Scripted {
-    now: u64,
     made: Vec<&'static str>,
     /// What each send fails with, in turn; a send past them is written.
     unsent: Vec<Unsent>,
     /// What each wait brings, in turn.
-    wakes: std::collections::VecDeque<std::io::Result<Woke<Item<E, FromListener>>>>,
+    wakes: std::collections::VecDeque<std::io::Result<Woke<E, FromListener>>>,
 }
 
 impl super::Waits<E, FromListener> for Scripted {
     fn between<R: crate::saved::Saves>(&mut self, _: &R) {}
 
-    fn wait(&mut self, _: Option<Time>) -> std::io::Result<Woke<Item<E, FromListener>>> {
+    fn wait(&mut self, _: Option<Time>) -> std::io::Result<Woke<E, FromListener>> {
         self.made.push("wait");
         self.wakes.pop_front().expect("a wake the test scripted")
     }
 }
 
-impl ClockApi for Scripted {
-    type Unread = std::convert::Infallible;
-
-    fn now(&mut self) -> Result<u64, Self::Unread> {
-        Ok(self.now)
-    }
-}
-
 impl Link<E, FromListener> for Scripted {
-    type Posted = Item<E, FromListener>;
-
-    fn take(&mut self, posted: Self::Posted) -> Item<E, FromListener> {
-        self.made.push("take");
-        posted
-    }
-
-    fn received(&mut self, _: &[u8]) {
-        self.made.push("received");
-    }
-
-    fn due(&mut self) {
-        self.made.push("due");
-    }
-
     fn send(&mut self, _: FromListener) -> Result<(), Unsent> {
         self.made.push("send");
         if self.unsent.is_empty() {
@@ -110,12 +92,13 @@ impl Link<E, FromListener> for Scripted {
 }
 
 /// A root due at `due` until it is stepped with `Due`, which takes only the
-/// frame `ok`, writes down each input's kind and answers each with
-/// `effects`'s next.
+/// frame `ok`, writes down each input's kind and its step's time, and
+/// answers each with `effects`'s next.
 #[derive(Default)]
 struct Writing {
     due: Option<Time>,
     stepped: Vec<&'static str>,
+    times: Vec<u64>,
     effects: Vec<Vec<Effect<E, FromListener>>>,
 }
 
@@ -141,7 +124,13 @@ impl Root<E> for Writing {
         Vec::new()
     }
 
-    fn message(&mut self, body: &[u8], _: Time) -> Result<Vec<Effect<E, FromListener>>, Stop> {
+    fn message<T: Turns>(
+        &mut self,
+        body: &[u8],
+        turn: &mut Turn<'_, T>,
+    ) -> Result<Vec<Effect<E, FromListener>>, Stop> {
+        let now = message_time(turn)?;
+        self.times.push(now.0);
         if body != b"ok" {
             return Err(Stop::Undecoded(Undecoded("not ok".to_owned())));
         }
@@ -149,11 +138,13 @@ impl Root<E> for Writing {
         Ok(self.effects())
     }
 
-    fn step(
+    fn step<T: Turns>(
         &mut self,
         input: ShellInput<E, FromListener>,
-        _: Time,
-    ) -> Result<Vec<Effect<E, FromListener>>, ReaderEnd> {
+        turn: &mut Turn<'_, T>,
+    ) -> Stepped<E, FromListener> {
+        let (input, now) = timed(input, turn)?;
+        self.times.push(now.0);
         self.stepped.push(match input {
             ShellInput::Due => {
                 self.due = None;
@@ -186,6 +177,39 @@ fn ended(stopped: Stopped) -> Ending {
     }
 }
 
+/// A wake of `items`.
+fn posted(items: Vec<Item<E, FromListener>>) -> Woke<E, FromListener> {
+    let items = items.into_iter().map(|item| Stamped::new(Stamp::Off, item));
+    Woke::Own(Untaken::items(items))
+}
+
+/// A wake of a read that gave the frames `bodies`, then stood as `then`.
+fn a_read(bodies: &[&[u8]], then: Reading) -> Woke<E, FromListener> {
+    let bodies = bodies.iter().map(|body| body.to_vec()).collect();
+    let frames = Frames::read(&mut std::num::NonZeroU32::MIN.clone(), bodies);
+    Woke::Read { frames, then }
+}
+
+/// Takes `woke` at time `at`.
+fn woken_at(
+    at: u64,
+    (root, link): (&mut Writing, &mut Scripted),
+    woke: Woke<E, FromListener>,
+    left: &mut Left<E, FromListener>,
+) -> Result<(), Stopped> {
+    turn(root, link, &mut At(at), woke, left)
+}
+
+/// Takes `woke` at time 0.
+fn woken(
+    root: &mut Writing,
+    link: &mut Scripted,
+    woke: Woke<E, FromListener>,
+    left: &mut Left<E, FromListener>,
+) -> Result<(), Stopped> {
+    woken_at(0, (root, link), woke, left)
+}
+
 fn registered() -> Item<E, FromListener> {
     Item::Answered(ListenerAnswer::Registered(Ok(())))
 }
@@ -198,29 +222,32 @@ fn a_passed_due_is_stepped_before_queued_input() {
         due: Some(Time(100)),
         ..Writing::default()
     };
-    let mut link = Scripted {
-        now: 99,
-        ..Scripted::default()
-    };
+    let mut link = Scripted::default();
     let mut left = Left::default();
-    woken(
-        &mut root,
-        &mut link,
-        Woke::Items(vec![registered()]),
-        &mut left,
-    )
-    .expect("a turn");
+    let mut at = |root: &mut Writing, at| {
+        woken_at(at, (root, &mut link), posted(vec![registered()]), &mut left).expect("a turn");
+    };
+    at(&mut root, 99);
     assert_eq!(root.stepped, ["registered"]);
-    link.now = 100;
-    woken(
-        &mut root,
-        &mut link,
-        Woke::Items(vec![registered()]),
-        &mut left,
-    )
-    .expect("a turn");
+    at(&mut root, 100);
     assert_eq!(root.stepped, ["registered", "due", "registered"]);
-    assert_eq!(link.made, ["take", "take", "due"]);
+    // Each input's first step is made at its line's time, and only a later
+    // one reads the clock.
+    assert_eq!(root.times, [99, 100, 101]);
+}
+
+/// The due is stepped before a frame of Core's as before an item.
+#[test]
+fn a_passed_due_is_stepped_before_a_frame() {
+    let mut root = Writing {
+        due: Some(Time(100)),
+        ..Writing::default()
+    };
+    let (mut link, mut left) = (Scripted::default(), Left::default());
+    let frames = a_read(&[b"ok", b"ok"], Reading::Going);
+    woken_at(100, (&mut root, &mut link), frames, &mut left).expect("a turn");
+    assert_eq!(root.stepped, ["due", "message", "message"]);
+    assert_eq!(root.times, [100, 101, 101]);
 }
 
 /// An input whose overdue `Due` ends the reader is kept, as the item behind
@@ -237,7 +264,7 @@ fn an_input_whose_overdue_due_ends_the_reader_is_kept() {
         ..Scripted::default()
     };
     let mut left = Left::default();
-    let items = Woke::Items(vec![registered(), registered()]);
+    let items = posted(vec![registered(), registered()]);
     let stopped = woken(&mut root, &mut link, items, &mut left).expect_err("its stop");
     assert!(matches!(stopped, Stopped::PipeClosed), "{stopped:?}");
     assert_eq!(root.stepped, ["due"]);
@@ -246,7 +273,70 @@ fn an_input_whose_overdue_due_ends_the_reader_is_kept() {
         "{:?}",
         left.input
     );
-    assert_eq!(left.items.len(), 1);
+    assert_eq!(left.untaken(), 1);
+}
+
+/// A recording that holds a turn's first line and no clock read after it.
+struct Unclocked;
+
+impl Source for Unclocked {
+    fn answer(&mut self, _: &Call) -> Option<Json> {
+        None
+    }
+
+    fn unparsed(&mut self, _: &Call, _: &serde_json::Error) {}
+
+    fn now(&mut self) -> Option<u64> {
+        None
+    }
+
+    fn began(&mut self) -> Option<u64> {
+        Some(0)
+    }
+
+    fn undue(&mut self, _: u64) {}
+
+    fn hooked(&mut self, _: ObjectId, _: WinEventSink) {}
+
+    fn handled(&mut self, _: ObjectId, _: ReplayedSink) {}
+
+    fn refused(&mut self) -> bool {
+        false
+    }
+
+    fn unwritten(&mut self) -> Option<std::io::Error> {
+        None
+    }
+
+    fn blob(&mut self, _: &Call, _: Hash) -> Option<std::sync::Arc<[u8]>> {
+        None
+    }
+}
+
+/// An input whose step's clock read the recording lacks, the due having taken
+/// the turn's first time, is kept with the item behind it: either may hold
+/// an element, which the main thread does not release.
+#[test]
+fn an_input_whose_clock_read_misses_is_kept() {
+    let mut root = Writing {
+        due: Some(Time(0)),
+        ..Writing::default()
+    };
+    let (mut link, mut left) = (Scripted::default(), Left::default());
+    let items = posted(vec![registered(), registered()]);
+    let mut turns = ReplayedTurns(Unclocked);
+    let stopped = turn(&mut root, &mut link, &mut turns, items, &mut left).expect_err("its stop");
+    assert!(
+        matches!(stopped, Stopped::Ends(Ending::Unread(_))),
+        "{stopped:?}"
+    );
+    assert_eq!(root.stepped, ["due"]);
+    assert!(
+        matches!(left.input, Some(ShellInput::Answered(_))),
+        "{:?}",
+        left.input
+    );
+    assert_eq!(left.untaken(), 1);
 }
 
 /// A frame of Core's that does not decode ends the reader as `Malformed`,
@@ -257,22 +347,16 @@ fn an_undecodable_frame_ends_the_reader() {
     let mut root = Writing::default();
     let mut link = Scripted::default();
     let mut left = Left::default();
-    let read = Io::Read {
-        frames: vec![b"ok".to_vec()],
-        then: Reading::Undecoded("not a frame".to_owned()),
-    };
-    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left)
+    let read = a_read(&[b"ok"], Reading::Undecoded("not a frame".to_owned()));
+    let ending = woken(&mut root, &mut link, read, &mut left)
         .map_err(ended)
         .expect_err("its end");
     assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
     assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
 
-    let read = Io::Read {
-        frames: vec![b"not ok".to_vec()],
-        then: Reading::Going,
-    };
-    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left)
+    let read = a_read(&[b"not ok"], Reading::Going);
+    let ending = woken(&mut root, &mut link, read, &mut left)
         .map_err(ended)
         .expect_err("its end");
     assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
@@ -291,7 +375,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
     let ending = woken(
         &mut root,
         &mut link,
-        Woke::Items(vec![unstarted, registered()]),
+        posted(vec![unstarted, registered()]),
         &mut left,
     )
     .map_err(ended)
@@ -301,7 +385,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
         "{ending:?}"
     );
     assert_eq!(root.stepped, Vec::<&str>::new());
-    assert_eq!(left.items.len(), 1);
+    assert_eq!(left.untaken(), 1);
     assert_eq!(exit_code(&ending), ReaderEnd::StartFailed);
 }
 
@@ -319,19 +403,14 @@ fn effects_are_made_in_order_until_a_defect() {
     };
     let mut link = Scripted::default();
     let mut left = Left::default();
-    let ending = woken(
-        &mut root,
-        &mut link,
-        Woke::Items(vec![registered()]),
-        &mut left,
-    )
-    .map_err(ended)
-    .expect_err("its end");
+    let ending = woken(&mut root, &mut link, posted(vec![registered()]), &mut left)
+        .map_err(ended)
+        .expect_err("its end");
     assert!(
         matches!(ending, Ending::Defect("no such worker")),
         "{ending:?}"
     );
-    assert_eq!(link.made, ["take", "logged"]);
+    assert_eq!(link.made, ["logged"]);
     assert_eq!(left.effects.len(), 1);
     assert_eq!(exit_code(&ending), ReaderEnd::Defect);
 }
@@ -360,45 +439,34 @@ fn each_ending_exits_with_its_code() {
 
 /// What the pipes complete ends the reader as it says: Core's pipe ended
 /// between frames, failed, or a write that failed; frames read before the
-/// pipe's end are stepped first, and a completion for no pipe of the
-/// reader's ends nothing.
+/// pipe's end are stepped first.
 #[test]
 fn the_pipes_completions_end_the_reader_as_they_say() {
     let error = || std::io::Error::other("failed");
     let mut root = Writing::default();
     let mut link = Scripted::default();
     let mut left = Left::default();
-    let mut io = |root: &mut Writing, io| woken(root, &mut link, Woke::Io(io), &mut left);
-    let pipe_ended = Io::Read {
-        frames: vec![b"ok".to_vec()],
-        then: Reading::Ended(Ok(())),
-    };
+    let mut io = |root: &mut Writing, io| woken(root, &mut link, io, &mut left);
+    let pipe_ended = a_read(&[b"ok"], Reading::Ended(Ok(())));
     let ending = io(&mut root, pipe_ended)
         .map_err(ended)
         .expect_err("its end");
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
-    let failed = Io::Read {
-        frames: Vec::new(),
-        then: Reading::Ended(Err(error())),
-    };
+    let failed = a_read(&[], Reading::Ended(Err(error())));
     let ending = io(&mut root, failed).map_err(ended).expect_err("its end");
     assert!(matches!(ending, Ending::PipeFailed(_)), "{ending:?}");
-    let ending = io(&mut root, Io::Written(Err(error())))
+    let ending = io(&mut root, Woke::Failed(FailedWrite::new(error())))
         .map_err(ended)
         .expect_err("its end");
     assert!(matches!(ending, Ending::WriteFailed(_)), "{ending:?}");
-    io(&mut root, Io::Written(Ok(()))).expect("a write that succeeded");
-    io(&mut root, Io::Stray(9)).expect("a stray completion");
-    let going = Io::Read {
-        frames: vec![b"ok".to_vec()],
-        then: Reading::Going,
-    };
+    let going = a_read(&[b"ok"], Reading::Going);
     io(&mut root, going).expect("a read that goes on");
     assert_eq!(root.stepped, ["message", "message"]);
 }
 
-/// A wake for the root's due steps it with `Due`, told to the link first.
+/// A wake for the root's due steps it with `Due` once its time has come, and
+/// one that came early steps nothing.
 #[test]
 fn a_due_wake_steps_the_root_with_due() {
     let mut root = Writing {
@@ -407,12 +475,18 @@ fn a_due_wake_steps_the_root_with_due() {
     };
     let mut link = Scripted::default();
     let mut left = Left::default();
-    woken(&mut root, &mut link, Woke::Due, &mut left).expect("a turn");
+    let mut due_at = |root: &mut Writing, at| {
+        let due = Woke::Own(Untaken::due(100));
+        woken_at(at, (root, &mut link), due, &mut left).expect("a turn");
+    };
+    due_at(&mut root, 99);
+    assert_eq!(root.stepped, [] as [&str; 0], "the wake came early");
+    due_at(&mut root, 100);
     assert_eq!(
         (root.stepped.as_slice(), root.due),
         (["due"].as_slice(), None)
     );
-    assert_eq!(link.made, ["due"]);
+    assert_eq!(root.times, [100]);
 }
 
 /// A message for Core: a program's record.
@@ -445,16 +519,11 @@ fn a_failed_send_ends_the_reader_keeping_the_effects_after_it() {
             ..Scripted::default()
         };
         let mut left = Left::default();
-        let ending = woken(
-            &mut root,
-            &mut link,
-            Woke::Items(vec![registered()]),
-            &mut left,
-        )
-        .map_err(ended)
-        .expect_err("its end");
+        let ending = woken(&mut root, &mut link, posted(vec![registered()]), &mut left)
+            .map_err(ended)
+            .expect_err("its end");
         assert_eq!(exit_code(&ending), code, "{ending:?}");
-        assert_eq!(link.made, ["take", "send"]);
+        assert_eq!(link.made, ["send"]);
         assert_eq!(left.effects.len(), 1);
     }
 }
@@ -471,7 +540,7 @@ fn serving_steps_each_wake_until_the_reader_ends() {
     };
     let mut link = Scripted {
         wakes: [
-            Ok(Woke::Items(vec![registered()])),
+            Ok(posted(vec![registered()])),
             Err(std::io::Error::other("the port")),
         ]
         .into(),
@@ -479,30 +548,30 @@ fn serving_steps_each_wake_until_the_reader_ends() {
     };
     let mut left = Left::default();
 
-    let ending = super::serve(&mut root, &mut link, &mut left);
+    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut left);
     assert!(matches!(ending, Ending::Port(_)), "{ending:?}");
     assert_eq!(exit_code(&ending), ReaderEnd::Defect);
     assert_eq!(root.stepped, ["registered"]);
-    assert_eq!(link.made, ["wait", "take", "send", "wait"]);
-    assert_eq!((left.items.len(), left.effects.len()), (0, 0));
+    assert_eq!(link.made, ["wait", "send", "wait"]);
+    assert_eq!((left.untaken(), left.effects.len()), (0, 0));
 
     let mut root = Writing {
         effects: vec![vec![Effect::Abandon(WorkerId::mint(1)), process()]],
         ..Writing::default()
     };
     let mut link = Scripted {
-        wakes: [Ok(Woke::Items(vec![registered(), registered()]))].into(),
+        wakes: [Ok(posted(vec![registered(), registered()]))].into(),
         ..Scripted::default()
     };
     let mut left = Left::default();
 
-    let ending = super::serve(&mut root, &mut link, &mut left);
+    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut left);
     assert!(
         matches!(ending, Ending::Defect("no such worker")),
         "{ending:?}"
     );
-    assert_eq!(link.made, ["wait", "take"]);
-    assert_eq!((left.items.len(), left.effects.len()), (1, 1));
+    assert_eq!(link.made, ["wait"]);
+    assert_eq!((left.untaken(), left.effects.len()), (1, 1));
 }
 
 /// A write that fails because Core closed its pipe, which std gives as
@@ -519,17 +588,10 @@ fn a_write_to_a_closed_pipe_waits_for_the_reads_end() {
             effects: vec![vec![process(), Effect::Log(None, "after")]],
             ..Writing::default()
         };
-        let read_ended = Io::Read {
-            frames: vec![b"ok".to_vec()],
-            then: Reading::Ended(Ok(())),
-        };
-        let mut wakes = vec![Ok(Woke::Items(vec![registered()]))];
-        wakes.extend(written.map(|()| Ok(Woke::Io(Io::Written(Err(closed()))))));
-        wakes.extend([
-            Ok(Woke::Items(vec![registered()])),
-            Ok(Woke::Due),
-            Ok(Woke::Io(read_ended)),
-        ]);
+        let read_ended = a_read(&[b"ok"], Reading::Ended(Ok(())));
+        let mut wakes = vec![Ok(posted(vec![registered()]))];
+        wakes.extend(written.map(|()| Ok(Woke::Failed(FailedWrite::new(closed())))));
+        wakes.extend([Ok(posted(vec![registered()])), Ok(read_ended)]);
         let mut link = Scripted {
             unsent: unsent.into_iter().collect(),
             wakes: wakes.into(),
@@ -537,12 +599,12 @@ fn a_write_to_a_closed_pipe_waits_for_the_reads_end() {
         };
         let mut left = Left::default();
 
-        let ending = super::serve(&mut root, &mut link, &mut left);
+        let ending = super::serve(&mut root, &mut link, &mut At(0), &mut left);
         assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
         assert_eq!(exit_code(&ending), ReaderEnd::PipeClosed);
         assert_eq!(root.stepped, ["registered"]);
         let effects_left = usize::from(written.is_none());
-        assert_eq!((left.items.len(), left.effects.len()), (1, effects_left));
+        assert_eq!((left.untaken(), left.effects.len()), (1, effects_left));
     }
 }
 
@@ -555,20 +617,13 @@ fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
         effects: vec![vec![process()]],
         ..Writing::default()
     };
-    let read_failed = Io::Read {
-        frames: Vec::new(),
-        then: Reading::Ended(Err(std::io::Error::other("failed"))),
-    };
+    let read_failed = a_read(&[], Reading::Ended(Err(std::io::Error::other("failed"))));
     let mut link = Scripted {
         unsent: vec![Unsent::Failed(closed())],
-        wakes: [
-            Ok(Woke::Items(vec![registered()])),
-            Ok(Woke::Io(read_failed)),
-        ]
-        .into(),
+        wakes: [Ok(posted(vec![registered()])), Ok(read_failed)].into(),
         ..Scripted::default()
     };
-    let ending = super::serve(&mut root, &mut link, &mut Left::default());
+    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
     assert!(matches!(ending, Ending::PipeFailed(_)), "{ending:?}");
     assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
 
@@ -577,18 +632,18 @@ fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
             effects: vec![vec![process()]],
             ..Writing::default()
         };
-        let mut wakes = vec![Ok(Woke::Items(vec![registered()]))];
+        let mut wakes = vec![Ok(posted(vec![registered()]))];
         if unsent.is_none() {
-            wakes.push(Ok(Woke::Io(Io::Written(Err(std::io::Error::other(
+            wakes.push(Ok(Woke::Failed(FailedWrite::new(std::io::Error::other(
                 "failed",
-            ))))));
+            )))));
         }
         let mut link = Scripted {
             unsent: unsent.into_iter().collect(),
             wakes: wakes.into(),
             ..Scripted::default()
         };
-        let ending = super::serve(&mut root, &mut link, &mut Left::default());
+        let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
         assert!(matches!(ending, Ending::WriteFailed(_)), "{ending:?}");
         assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
     }
@@ -603,17 +658,34 @@ fn a_closed_write_read_with_the_pipes_end_ends_at_once() {
         effects: vec![vec![process()]],
         ..Writing::default()
     };
-    let read = Io::Read {
-        frames: vec![b"ok".to_vec(), b"ok".to_vec()],
-        then: Reading::Ended(Ok(())),
-    };
+    let read = a_read(&[b"ok", b"ok"], Reading::Ended(Ok(())));
     let mut link = Scripted {
         unsent: vec![Unsent::Failed(closed())],
-        wakes: [Ok(Woke::Io(read))].into(),
+        wakes: [Ok(read)].into(),
         ..Scripted::default()
     };
-    let ending = super::serve(&mut root, &mut link, &mut Left::default());
+    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
-    assert_eq!(link.made, ["wait", "received", "send"]);
+    assert_eq!(link.made, ["wait", "send"]);
+}
+
+/// An overdue due whose write finds Core's pipe closed, woken by a read
+/// that holds only the pipe's end: the reader ends at that end, which no
+/// further wait would bring.
+#[test]
+fn a_due_whose_write_finds_the_pipe_closed_keeps_the_reads_end() {
+    let mut root = Writing {
+        due: Some(Time(0)),
+        effects: vec![vec![process()]],
+        ..Writing::default()
+    };
+    let read = a_read(&[], Reading::Ended(Ok(())));
+    let mut link = Scripted {
+        unsent: vec![Unsent::Failed(closed())],
+        wakes: [Ok(read)].into(),
+        ..Scripted::default()
+    };
+    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
+    assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
 }

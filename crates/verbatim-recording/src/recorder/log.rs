@@ -205,7 +205,7 @@ impl Given {
 /// at, whose place its thread's entry keeps for a panic slot.
 fn role_of(kind: &Kind) -> Role {
     match kind {
-        Kind::Take(_) | Kind::Receive(_) | Kind::Delivered(_) | Kind::Due(_) => Role::Input,
+        Kind::Take(_) | Kind::Receive(_) | Kind::Delivered(_) => Role::Input,
         Kind::Process(_)
         | Kind::Thread(_)
         | Kind::Call(_)

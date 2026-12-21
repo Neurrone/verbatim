@@ -136,7 +136,6 @@ fn every_kind_reads_back_as_written() {
             item: json(&serde_json::json!({"ask": 1})),
         }),
         Kind::Clock(Clock { us: 99 }),
-        Kind::Due(Due {}),
         Kind::Refused(Refused {}),
         Kind::Unwritten(Unwritten::Sending {
             at: pipe,

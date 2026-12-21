@@ -34,6 +34,7 @@ use verbatim_recording::load::Log;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Checkpoints, Recorder, Stamped, Window};
 use verbatim_recording::start::Start;
+use verbatim_windows_calls::api::At;
 use verbatim_windows_calls::api::{
     HookScope, MsaaCallback, Recorded, Replayed, WinEventApi, WinEventSink,
 };
@@ -217,7 +218,7 @@ fn told(
     message: &ToListener,
 ) -> Vec<Effect<Element, FromListener>> {
     let body = serde_json::to_vec(message).unwrap();
-    root.message(&body, NOW).unwrap()
+    root.message(&body, &mut At(NOW.0).turn()).unwrap()
 }
 
 /// `root` gives a plain read, request `number`, to its plain worker, and
@@ -357,7 +358,7 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
     let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), vec![hook]);
     drop(root.start());
     let registered = ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
-    drop(root.step(registered, NOW).unwrap());
+    drop(root.step(registered, &mut At(NOW.0).turn()).unwrap());
 
     let (hung, job, late) = abandoned(&mut root, 2);
     assert_eq!(hung, WorkerId::mint(0));

@@ -426,10 +426,10 @@ impl verbatim_reader_rules_rewrite::shell::Root<verbatim_live::reader::platform:
         self.reader.finish()
     }
 
-    fn message(
+    fn message<T: verbatim_windows_calls::api::Turns>(
         &mut self,
         body: &[u8],
-        _: Time,
+        _: &mut verbatim_windows_calls::api::Turn<'_, T>,
     ) -> Result<Effects, verbatim_reader_rules_rewrite::shell::Stop> {
         use verbatim_reader_rules_rewrite::shell::{Stop, Undecoded};
         match body {
@@ -448,14 +448,20 @@ impl verbatim_reader_rules_rewrite::shell::Root<verbatim_live::reader::platform:
         Ok(self.reader.finish())
     }
 
-    fn step(
+    fn step<T: verbatim_windows_calls::api::Turns>(
         &mut self,
         input: verbatim_reader_rules_rewrite::shell::ShellInput<
             verbatim_live::reader::platform::Element,
             FromOutpost,
         >,
-        _: Time,
-    ) -> Result<Effects, verbatim_protocol::peer::end::ReaderEnd> {
+        _: &mut verbatim_windows_calls::api::Turn<'_, T>,
+    ) -> Result<
+        Effects,
+        verbatim_reader_rules_rewrite::shell::Unstepped<
+            verbatim_live::reader::platform::Element,
+            FromOutpost,
+        >,
+    > {
         use verbatim_protocol::peer::{Answer, Outcome as Ending, Spent};
         use verbatim_reader_rules_rewrite::worker::Completed;
         if let verbatim_reader_rules_rewrite::shell::ShellInput::Completed(worker, outcome, _) =

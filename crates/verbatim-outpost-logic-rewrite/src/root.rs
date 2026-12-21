@@ -16,8 +16,10 @@ use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::saved::{
     self, Element, NotQuiet, Quiet, Quiets, Saved, Unrestorable,
 };
-use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Undecoded, decode};
-use verbatim_windows_calls::api::ProcessApi;
+use verbatim_reader_rules_rewrite::shell::{
+    Root, ShellInput, Stepped, Stop, Undecoded, decode, message_time, timed,
+};
+use verbatim_windows_calls::api::{ProcessApi, Turn, Turns};
 
 use crate::{Input, Outpost, Refused, Stage, Untaken};
 
@@ -130,7 +132,12 @@ impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {
     /// Decodes a frame by whether the outpost has its program: before it
     /// only `Ping`, `Handled` and `Assign` decode, after it only requests,
     /// cancels and held views.
-    fn message(&mut self, body: &[u8], _: Time) -> Result<Vec<Effect<E, FromOutpost>>, Stop> {
+    fn message<T: Turns>(
+        &mut self,
+        body: &[u8],
+        turn: &mut Turn<'_, T>,
+    ) -> Result<Vec<Effect<E, FromOutpost>>, Stop> {
+        message_time(turn)?;
         let untaken = |Untaken(stage)| {
             Stop::Undecoded(Undecoded(format!(
                 "a message its {stage:?} state cannot take"
@@ -155,15 +162,16 @@ impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {
         }
     }
 
-    fn step(
+    fn step<T: Turns>(
         &mut self,
         input: ShellInput<E, FromOutpost>,
-        _: Time,
-    ) -> Result<Vec<Effect<E, FromOutpost>>, ReaderEnd> {
+        turn: &mut Turn<'_, T>,
+    ) -> Stepped<E, FromOutpost> {
+        let (input, _) = timed(input, turn)?;
         let input = match input {
             // It asks for no due (`next_due`), as no caret watch waits in an
             // outpost, so a due is the shell's defect.
-            ShellInput::Due => return Err(ReaderEnd::Defect),
+            ShellInput::Due => return Err(ReaderEnd::Defect.into()),
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, *outcome, figures)
             }

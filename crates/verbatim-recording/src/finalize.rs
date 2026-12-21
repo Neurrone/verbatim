@@ -222,7 +222,6 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
             | Kind::Take(_)
             | Kind::Receive(_)
             | Kind::Clock(_)
-            | Kind::Due(_)
             | Kind::Panic(_)
             | Kind::Gap(_)
             | Kind::Stopped(_)

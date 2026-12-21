@@ -458,7 +458,6 @@ fn write_log(
             | Kind::Take(_)
             | Kind::Receive(_)
             | Kind::Clock(_)
-            | Kind::Due(_)
             | Kind::Panic(_)
             | Kind::Gap(_)
             | Kind::Stopped(_)

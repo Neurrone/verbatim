@@ -18,7 +18,8 @@ use verbatim_protocol::peer::{AppFailure, Ask, Handled, HeldView, ListenerAsk, T
 use verbatim_reader_rules_rewrite::platform::CallError;
 use verbatim_reader_rules_rewrite::rig::Element;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
-use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop};
+use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Unstepped};
+use verbatim_windows_calls::api::At;
 
 const NOW: Time = Time(1_000);
 
@@ -67,10 +68,12 @@ fn the_start_is_taken_once() {
 #[test]
 fn a_frame_is_stepped_as_cores_message() {
     let (mut root, mut listener) = pair();
-    let stepped = root.message(&frame(&ping(3)), NOW).unwrap();
+    let stepped = root
+        .message(&frame(&ping(3)), &mut At(NOW.0).turn())
+        .unwrap();
     let expected = listener.step(Input::Core(ping(3)), NOW).unwrap();
     assert_eq!(text(&stepped), text(&expected));
-    let garbled = root.message(b"{\"Ask\":", NOW);
+    let garbled = root.message(b"{\"Ask\":", &mut At(NOW.0).turn());
     assert!(matches!(garbled, Err(Stop::Undecoded(_))), "{garbled:?}");
 }
 
@@ -83,19 +86,19 @@ fn a_failed_registration_ends_the_listener() {
     let failed = CallError::Failed(AppFailure::TimedOut);
     let ended = root.step(
         ShellInput::Answered(ListenerAnswer::Registered(Err(failed))),
-        NOW,
+        &mut At(NOW.0).turn(),
     );
-    assert_eq!(
-        ended.map(|effects| text(&effects)),
-        Err(ReaderEnd::StartFailed)
+    assert!(
+        matches!(ended, Err(Unstepped::Ends(ReaderEnd::StartFailed))),
+        "{ended:?}"
     );
     let (mut root, mut listener) = pair();
     let made = root.step(
         ShellInput::Answered(ListenerAnswer::Registered(Ok(()))),
-        NOW,
+        &mut At(NOW.0).turn(),
     );
     let expected = listener.step(Input::Registered(Ok(())), NOW).unwrap();
-    assert_eq!(made.map(|effects| text(&effects)), Ok(text(&expected)));
+    assert_eq!(text(&made.expect("its step")), text(&expected));
 }
 
 /// The listener asks for no due, so a due its shell steps is the shell's
@@ -104,6 +107,9 @@ fn a_failed_registration_ends_the_listener() {
 fn a_due_is_the_shells_defect() {
     let mut root = ListenerRoot::<Element>::new(ignored(), Vec::new());
     root.start();
-    let due = root.step(ShellInput::Due, NOW);
-    assert_eq!(due.map(|effects| text(&effects)), Err(ReaderEnd::Defect));
+    let due = root.step(ShellInput::Due, &mut At(NOW.0).turn());
+    assert!(
+        matches!(due, Err(Unstepped::Ends(ReaderEnd::Defect))),
+        "{due:?}"
+    );
 }

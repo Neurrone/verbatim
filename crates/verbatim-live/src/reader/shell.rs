@@ -22,6 +22,7 @@
 //! next cancel.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
@@ -43,12 +44,12 @@ use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
 use verbatim_reader_rules_rewrite::role::{ListenerAsks, OutpostAsks};
 use verbatim_reader_rules_rewrite::saved::Saves;
 use verbatim_reader_rules_rewrite::shell::{
-    self as neutral, Defect, Ending, Io, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
+    self as neutral, Defect, Ending, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 use verbatim_win32::threads::Mta;
-use verbatim_windows_calls::api::{ClockApi, Recorded};
+use verbatim_windows_calls::api::{FailedWrite, Frames, LiveTurns, Untaken};
 
 use crate::reader::Started;
 use crate::reader::begin::StartFault;
@@ -57,7 +58,7 @@ use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
 use crate::reader::worker::{self, Done, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
-use verbatim_recording::line::{IoFailure, Json, Unwritten};
+use verbatim_recording::line::{IoFailure, Unwritten};
 use verbatim_recording::recorder::{Recorder, Stamped};
 
 /// A reader's own part of the shell, named by what it writes Core: what
@@ -265,17 +266,17 @@ struct Shell<S: Served> {
     process: Process<S>,
     reader: PortReader,
     writer: PipeWriter,
-    /// The places of Core's messages and of the reader's own, while it
-    /// records.
-    places: Option<PipePlaces>,
+    /// The place of Core's next message, counted as each is read.
+    received: NonZeroU32,
+    /// The places of the reader's own messages, as each is written, while
+    /// it records.
+    sent: Option<Places>,
     workers: BTreeMap<WorkerId, Live<S>>,
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<Ended>,
     /// What a worker's channel refused, which only a defect does, kept
     /// unreleased until the process ends.
     unsent: Vec<Posted<S>>,
-    /// The run's clock, each read recorded.
-    clock: Recorded<crate::System>,
     /// The process's recorder, handed out by its start.
     recorder: &'static Recorder,
     /// The main thread's membership of the apartment, held for its life.
@@ -283,14 +284,6 @@ struct Shell<S: Served> {
     runs: Runs,
     /// A test's start fault, taken at the first turn.
     fault: StartFault,
-}
-
-/// The places of a reader's pipe, counted by its main thread.
-struct PipePlaces {
-    /// Of Core's messages, as each is read.
-    received: Places,
-    /// Of the reader's own, as each is written.
-    sent: Places,
 }
 
 impl<S: Served> Shell<S> {
@@ -331,25 +324,21 @@ impl<S: Served> Shell<S> {
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
         let writer = PipeWriter::new(port.associate(messages)?);
-        let places = recorder.id().map(|child| PipePlaces {
-            received: Places::new(PipeId {
-                child,
-                dir: Dir::ToChild,
-            }),
-            sent: Places::new(PipeId {
+        let sent = recorder.id().map(|child| {
+            Places::new(PipeId {
                 child,
                 dir: Dir::ToCore,
-            }),
+            })
         });
         Ok(Self {
             port,
             reader,
             writer,
-            places,
+            received: NonZeroU32::MIN,
+            sent,
             workers: BTreeMap::new(),
             ended: Vec::new(),
             unsent: Vec::new(),
-            clock: Recorded::new(crate::System, recorder),
             recorder,
             process: Process {
                 hearing,
@@ -368,8 +357,12 @@ impl<S: Served> Shell<S> {
         // reader serves its pipes.
         self.fault.raise();
         let mut left = neutral::Left::default();
+        let Some(mut turns) = LiveTurns::of_thread(crate::System, self.recorder) else {
+            let ending = Ending::Defect("the main thread's turns are open already");
+            self.end(&ending, hooks, (root, left))
+        };
         let served = catching("a reader's main thread", || {
-            neutral::serve(&mut root, &mut self, &mut left)
+            neutral::serve(&mut root, &mut self, &mut turns, &mut left)
         });
         // After a panic the root is not stepped again: its records are the
         // process's state, and none can be trusted after an unwind.
@@ -378,19 +371,24 @@ impl<S: Served> Shell<S> {
     }
 
     /// Takes a completion of the port's: the writer's, the reader's, or
-    /// another's, which is a defect. A write that failed as it completed is
-    /// written as its `unwritten` line, a turn of the replay's.
-    fn completed(&mut self, completion: &verbatim_process::overlapped::Completion) -> Io {
+    /// another's, which is a defect. A write that completed is settled here,
+    /// with no line and no clock read: it changes nothing the root reads.
+    /// None for what is settled.
+    fn completed(
+        &mut self,
+        completion: &verbatim_process::overlapped::Completion,
+    ) -> Option<Woke<Element, S>> {
         if self.writer.owns(completion) {
-            let written = self.writer.complete(completion);
-            if let Err(error) = &written {
-                let error = IoFailure::of(error);
-                self.recorder.unwritten(Unwritten::Completing { error });
-            }
-            return Io::Written(written);
+            let failed = self.writer.complete(completion).err()?;
+            return Some(Woke::Failed(FailedWrite::new(failed)));
         }
         if completion.key != self.reader.key() {
-            return Io::Stray(completion.key);
+            verbatim_log::defect!(
+                Category::Processes,
+                key = completion.key,
+                "a completion for no pipe of the reader's"
+            );
+            return None;
         }
         let mut frames = Vec::new();
         let mut undecoded = None;
@@ -411,7 +409,15 @@ impl<S: Served> Shell<S> {
             (None, PortReading::Waiting | PortReading::Yielded) => Reading::Going,
             (None, PortReading::Ended(ended)) => Reading::Ended(ended),
         };
-        Io::Read { frames, then }
+        #[cfg(test)]
+        for (place, _) in (self.received.get()..).zip(&frames) {
+            assert!(
+                !verbatim_faults::hit(verbatim_faults::Fault::ReaderMessagePanics, &place),
+                "a reader's main thread panics reading a message at its fault point"
+            );
+        }
+        let frames = Frames::read(&mut self.received, frames);
+        Some(Woke::Read { frames, then })
     }
 
     /// Joins each ended worker's thread that has finished, which does not
@@ -506,56 +512,12 @@ impl<S: Served> Shell<S> {
     }
 }
 
-impl<S: Served> ClockApi for Shell<S> {
-    type Unread = std::convert::Infallible;
-
-    fn now(&mut self) -> Result<u64, std::convert::Infallible> {
-        self.clock.now()
-    }
-}
-
 impl<S: Served> Link<Element, S> for Shell<S> {
-    type Posted = Posting<S>;
-
-    fn take(&mut self, posted: Self::Posted) -> Item<Element, S> {
-        self.recorder.take(posted)
-    }
-
-    fn received(&mut self, body: &[u8]) {
-        let Some(places) = &mut self.places else {
-            return;
-        };
-        // The `receive` line is the root's input, taken on this thread with
-        // no hand-off, so its stamp names nothing more. A body that is not
-        // JSON, which ends the reader, is kept as text.
-        let at = places.received.next_place();
-        #[cfg(test)]
-        assert!(
-            !verbatim_faults::hit(verbatim_faults::Fault::ReaderMessagePanics, &at.place.get()),
-            "a reader's main thread panics reading a message at its fault point"
-        );
-        let recorder = self.recorder;
-        match Json::parse(body) {
-            Ok(content) => drop(recorder.receive(at, content)),
-            Err(error) => drop(recorder.receive(
-                at,
-                serde_json::json!({
-                    "undecoded": String::from_utf8_lossy(body),
-                    "error": error.to_string(),
-                }),
-            )),
-        }
-    }
-
-    fn due(&mut self) {
-        self.recorder.due();
-    }
-
     /// Writes `send` before the write and, when the write fails as it is
     /// made, its `unwritten` line, so the replay fails the same write.
     fn send(&mut self, message: S) -> Result<(), Unsent> {
         let frame = encode(&message).map_err(Unsent::Failed)?;
-        let at = self.places.as_mut().map(|places| places.sent.next_place());
+        let at = self.sent.as_mut().map(Places::next_place);
         if let Some(at) = at {
             self.recorder.pipe_send(at);
         }
@@ -682,24 +644,27 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
     /// cancel too, which is made and the wait made again, unseen by the
     /// root, since a cancel changes no fact the root reads: its call's
     /// failure comes as the worker's answer.
-    fn wait(&mut self, until: Option<Time>) -> std::io::Result<Woke<Self::Posted>> {
+    fn wait(&mut self, until: Option<Time>) -> std::io::Result<Woke<Element, S>> {
         loop {
             let now = Time(verbatim_process::clock::now_us());
             let cancel = self.cancel_due(now);
             // The next cancel times the wait only when it comes before the
             // root's due.
             let cancel = cancel.filter(|cancel| until.is_none_or(|due| cancel.0 < due.0));
-            // The timeout is the wait's own: the due is judged by a
-            // recorded read after the wake.
+            // The timeout is the wait's own: the due is judged as its wake is
+            // taken.
             let timeout = cancel
                 .or(until)
                 .map(|at| Duration::from_micros(at.0.saturating_sub(now.0)));
-            return Ok(match self.port.wait(timeout)? {
-                PortWoke::Due if cancel.is_some() => continue,
-                PortWoke::Due => Woke::Due,
-                PortWoke::Inbox(items) => Woke::Items(items),
-                PortWoke::Io(completion) => Woke::Io(self.completed(&completion)),
-            });
+            let woke = match self.port.wait(timeout)? {
+                PortWoke::Due if cancel.is_some() => None,
+                PortWoke::Due => until.map(|due| Woke::Own(Untaken::due(due.0))),
+                PortWoke::Inbox(items) => Some(Woke::Own(Untaken::items(items))),
+                PortWoke::Io(completion) => self.completed(&completion),
+            };
+            if let Some(woke) = woke {
+                return Ok(woke);
+            }
         }
     }
 }

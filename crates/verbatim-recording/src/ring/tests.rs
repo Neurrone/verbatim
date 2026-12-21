@@ -8,6 +8,7 @@ mod window;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use verbatim_windows_calls::api::Stamped;
 
 use super::layout::{Layout, RESERVED, WRITTEN, frame_words};
 use super::{Copied, Held, Input, Slot, copy, parse_slots, ring};
@@ -156,13 +157,16 @@ fn a_ring_loads_as_the_log_its_recorder_wrote() {
     let stamped = recorder.send(7_u32);
     recorder.clock(5);
     assert_eq!(recorder.take(stamped), 7);
-    recorder.due();
+    recorder.take(Stamped::pass(1, ()));
     let Dumped::FromStart(log) = dumped(&section).unwrap() else {
         panic!("an unwrapped ring replays from its start");
     };
     assert_eq!(log.header, header());
     let kinds: Vec<&str> = log.lines.iter().map(|line| line.line.kind.name()).collect();
-    assert_eq!(kinds, ["process", "thread", "send", "clock", "take", "due"]);
+    assert_eq!(
+        kinds,
+        ["process", "thread", "send", "clock", "take", "take"]
+    );
     let numbers: Vec<u64> = log.lines.iter().map(|line| line.n.get()).collect();
     assert_eq!(numbers, [1, 2, 3, 4, 5, 6]);
     // The settings' blob, stored before the header, is in the start region.
@@ -502,14 +506,14 @@ fn a_panic_line_names_its_threads_last_input_and_its_slot_holds_it() {
 fn the_ninth_panic_overwrites_the_oldest_slot() {
     let (recorder, section) = traced(8192, 1024);
     for _ in 0..9 {
-        recorder.due();
+        recorder.take(Stamped::pass(1, ()));
         panic(&recorder);
     }
     let numbers: Vec<(u64, u64)> = held(&copy(&*section))
         .into_iter()
         .map(|(panic, input, _)| (panic, input))
         .collect();
-    // Each turn's `due` and `panic` lines are 3 and 4, 5 and 6, and on.
+    // Each turn's `take` and `panic` lines are 3 and 4, 5 and 6, and on.
     assert_eq!(
         numbers,
         [
@@ -528,7 +532,7 @@ fn the_ninth_panic_overwrites_the_oldest_slot() {
 #[test]
 fn a_slot_marks_an_overwritten_or_too_long_input_and_keeps_its_numbers() {
     let (recorder, section) = traced(640, 64);
-    recorder.due();
+    recorder.take(Stamped::pass(1, ()));
     let clocks = 80;
     for us in 1..=clocks {
         recorder.clock(us);
@@ -550,7 +554,7 @@ fn a_slot_marks_an_overwritten_or_too_long_input_and_keeps_its_numbers() {
 fn a_slot_torn_by_the_copy_or_past_its_bounds_is_not_read() {
     let (recorder, section) = traced(4096, 1024);
     for _ in 0..3 {
-        recorder.due();
+        recorder.take(Stamped::pass(1, ()));
         panic(&recorder);
     }
     let copy = copy(&*section);

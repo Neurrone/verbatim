@@ -164,10 +164,11 @@ crates/verbatim-scenario-replay/src/lib.rs 2
 # reason: a reader's process's recorded answers, which its replayed
 # Windows reads inside the product's composition while the scheduler
 # places its turns: the one process's answers, held once, reached from both.
-# And what a replayed hook's sink heard, handed from the sink, which the
+crates/verbatim-scenario-replay/src/reader.rs 1
+# reason: what a replayed hook's sink heard, handed from the sink, which the
 # world keeps and the delivery calls, to the root that the delivery then
 # steps: the hand-off itself, emptied at each delivery.
-crates/verbatim-scenario-replay/src/reader.rs 2
+crates/verbatim-scenario-replay/src/reader/hooks.rs 1
 # reason: the one list of misses and departures, which every process's
 # answers add to as the replay runs; it is read once, at the end. And
 # `Turns`, the replayed APIs' source, the handle on a process's recorded

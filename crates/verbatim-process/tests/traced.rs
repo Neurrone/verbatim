@@ -21,6 +21,7 @@ use std::ffi::OsString;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use verbatim_windows_calls::api::Stamped;
 
 use verbatim_process::crash::{DumpWriter, WriterEnd};
 use verbatim_process::guardian::job::start_outside_jobs;
@@ -156,7 +157,7 @@ fn child_writes_a_traced_log() {
         for step in 0..steps {
             recorder.clock(step);
             if step % 10 == 0 {
-                recorder.due();
+                recorder.take(Stamped::pass(1, ()));
             }
             if step % 50 == 0 {
                 let (name, _) = FILES[usize::try_from(step / 50).unwrap() % FILES.len()];
@@ -168,7 +169,7 @@ fn child_writes_a_traced_log() {
             }
         }
     });
-    recorder.due();
+    recorder.take(Stamped::pass(1, ()));
     recorder.panic(
         ("boom", "traced.rs:1:1"),
         PanicCatch::Caught {
@@ -214,7 +215,7 @@ fn text_of(log: &Log, n: NonZeroU64) -> Vec<u8> {
     numbered.line.text().unwrap().into_bytes()
 }
 
-/// The one slot filled holds the panic's input line: the `due` before it.
+/// The one slot filled holds the panic's input line: the `take` before it.
 fn assert_the_panics_input_held(written: &Log, slots: &[Slot]) {
     let last = written.lines.last().unwrap();
     assert_eq!(last.line.kind.name(), "panic");

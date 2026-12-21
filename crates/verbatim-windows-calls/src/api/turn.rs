@@ -9,12 +9,13 @@
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt::Debug;
+use std::io;
 use std::marker::PhantomData;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::Serialize;
 
-use super::{ClockApi, Only, Writes};
+use super::{ClockApi, Missed, Only, Writes};
 use crate::json::Json;
 
 /// A hand-off's stamp.
@@ -107,7 +108,7 @@ impl<T> Stamped<T> {
 /// opened; replayed, each the recording's.
 pub trait Turns {
     /// What a read the recording does not answer gives.
-    type Miss: Debug;
+    type Miss: Into<Missed> + Debug;
 
     /// Takes `given`, with its line's time.
     ///
@@ -124,6 +125,22 @@ pub trait Turns {
     ///
     /// Only a replayed one, when the recording holds no such line.
     fn timer(&mut self, due: u64, only: Only) -> Result<Option<u64>, Self::Miss>;
+
+    /// The time of the line of the message `body`, the `place`th a reader
+    /// read from Core's pipe.
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed one, when the recording holds no such line.
+    fn frame(&mut self, place: NonZeroU32, body: &[u8], only: Only) -> Result<u64, Self::Miss>;
+
+    /// Takes that a reader's write to Core failed as it completed, with
+    /// `error`, which ends its root, so it gives no time.
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed one, when the recording holds no such line.
+    fn failed(&mut self, error: &io::Error, only: Only) -> Result<(), Self::Miss>;
 
     /// Reads the clock inside a turn: a `clock` line.
     ///
@@ -205,7 +222,7 @@ pub struct Untaken<T> {
     due: Option<u64>,
 }
 
-impl<T: Serialize> Untaken<T> {
+impl<T> Untaken<T> {
     /// Items, to be taken in order.
     #[must_use]
     pub fn items(items: impl IntoIterator<Item = Stamped<T>>) -> Self {
@@ -224,6 +241,14 @@ impl<T: Serialize> Untaken<T> {
         }
     }
 
+    /// How many items are left in it.
+    #[must_use]
+    pub fn left(&self) -> usize {
+        self.items.len()
+    }
+}
+
+impl<T: Serialize> Untaken<T> {
     /// Opens the next of it; none when nothing is left, or its timer's due
     /// has not come.
     ///
@@ -246,6 +271,88 @@ impl<T: Serialize> Untaken<T> {
     }
 }
 
+/// A message of Core's opened: its body, with its turn.
+pub type Message<'t, S> = (Vec<u8>, Turn<'t, S>);
+
+/// The messages one read of Core's pipe gave a reader, in order, not yet
+/// taken: each is opened, and its `receive` line written, only as its turn
+/// comes.
+///
+/// ```compile_fail,E0616
+/// fn peek(frames: verbatim_windows_calls::api::Frames) {
+///     let _bodies = frames.bodies;
+/// }
+/// ```
+#[derive(Debug)]
+pub struct Frames {
+    /// The next one's place on the pipe.
+    next: NonZeroU32,
+    bodies: VecDeque<Vec<u8>>,
+}
+
+impl Frames {
+    /// The messages `bodies`, the first at place `next` on the pipe, which
+    /// is moved past them.
+    #[must_use]
+    pub fn read(next: &mut NonZeroU32, bodies: Vec<Vec<u8>>) -> Self {
+        let first = *next;
+        let count = u32::try_from(bodies.len()).unwrap_or(u32::MAX);
+        *next = first.saturating_add(count);
+        Self {
+            next: first,
+            bodies: bodies.into(),
+        }
+    }
+
+    /// How many are left.
+    #[must_use]
+    pub fn left(&self) -> usize {
+        self.bodies.len()
+    }
+
+    /// Opens the next; none when nothing is left.
+    ///
+    /// # Errors
+    ///
+    /// As [`Turns::frame`].
+    pub fn open<'t, S: Turns>(
+        &mut self,
+        turns: &'t mut S,
+    ) -> Result<Option<Message<'t, S>>, S::Miss> {
+        let Some(body) = self.bodies.pop_front() else {
+            return Ok(None);
+        };
+        let place = self.next;
+        self.next = place.saturating_add(1);
+        let began = turns.frame(place, &body, Only(()))?;
+        Ok(Some((body, Turn::begun(turns, began))))
+    }
+}
+
+/// A reader's write to Core that failed as it completed, not yet taken.
+#[derive(Debug)]
+pub struct FailedWrite {
+    error: io::Error,
+}
+
+impl FailedWrite {
+    /// The write that failed with `error`.
+    #[must_use]
+    pub const fn new(error: io::Error) -> Self {
+        Self { error }
+    }
+
+    /// Opens it. It gives no [`Turn`], since the failure ends the root.
+    ///
+    /// # Errors
+    ///
+    /// As [`Turns::failed`].
+    pub fn open<S: Turns>(self, turns: &mut S) -> Result<io::Error, S::Miss> {
+        turns.failed(&self.error, Only(()))?;
+        Ok(self.error)
+    }
+}
+
 /// An input opened, with its turn.
 #[derive(Debug)]
 pub enum Opened<'t, T, S> {
@@ -253,6 +360,48 @@ pub enum Opened<'t, T, S> {
     Item(T, Turn<'t, S>),
     /// The thread's own timer, whose due has come.
     Timer(Turn<'t, S>),
+}
+
+/// A thread's inputs all opened at the time it holds, which each read of its
+/// clock moves on by one microsecond, with nothing recorded: what a test steps a root by. Behind the `test-support`
+/// feature, which only a dev-dependency enables.
+#[cfg(feature = "test-support")]
+#[derive(Clone, Copy, Debug)]
+pub struct At(pub u64);
+
+#[cfg(feature = "test-support")]
+impl At {
+    /// A turn of its own.
+    pub const fn turn(&mut self) -> Turn<'_, Self> {
+        let began = self.0;
+        Turn::begun(self, began)
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Turns for At {
+    type Miss = std::convert::Infallible;
+
+    fn take<T: Serialize>(&mut self, given: Stamped<T>, _: Only) -> Result<(T, u64), Self::Miss> {
+        Ok((given.refused(), self.0))
+    }
+
+    fn timer(&mut self, due: u64, _: Only) -> Result<Option<u64>, Self::Miss> {
+        Ok((due <= self.0).then_some(self.0))
+    }
+
+    fn frame(&mut self, _: NonZeroU32, _: &[u8], _: Only) -> Result<u64, Self::Miss> {
+        Ok(self.0)
+    }
+
+    fn failed(&mut self, _: &io::Error, _: Only) -> Result<(), Self::Miss> {
+        Ok(())
+    }
+
+    fn clock(&mut self, _: Only) -> Result<u64, Self::Miss> {
+        self.0 = self.0.saturating_add(1);
+        Ok(self.0)
+    }
 }
 
 thread_local! {
@@ -311,6 +460,16 @@ impl<A: ClockApi> Turns for LiveTurns<A> {
             return Ok(None);
         }
         Ok(Some(self.recorder.timer(Only(())).unwrap_or(now)))
+    }
+
+    fn frame(&mut self, place: NonZeroU32, body: &[u8], _: Only) -> Result<u64, Self::Miss> {
+        let at = self.recorder.frame(place, body, Only(()));
+        at.map_or_else(|| self.clock.now(), Ok)
+    }
+
+    fn failed(&mut self, error: &io::Error, _: Only) -> Result<(), Self::Miss> {
+        self.recorder.failed(error, Only(()));
+        Ok(())
     }
 
     fn clock(&mut self, _: Only) -> Result<u64, Self::Miss> {

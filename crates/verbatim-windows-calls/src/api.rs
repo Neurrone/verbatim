@@ -34,7 +34,7 @@ mod shape;
 mod turn;
 
 use std::fmt::{self, Debug};
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
@@ -62,7 +62,11 @@ pub use gate::{Count, Counted, Gate, Gated, Unmade};
 pub use replay::Unrecorded;
 pub use replay::{Missed, Replayed, ReplayedTurns, Source};
 pub use shape::{Arg, Bl, Cd, El, En, I2, Lent, Named, Ob, P, Pr, Pt, Reach, Rn, Rq, Shape, Wk};
-pub use turn::{LiveTurns, Opened, Stamp, Stamped, Turn, Turns, Untaken};
+#[cfg(feature = "test-support")]
+pub use turn::At;
+pub use turn::{
+    FailedWrite, Frames, LiveTurns, Message, Opened, Stamp, Stamped, Turn, Turns, Untaken,
+};
 
 /// What writes a recorded API's input lines: the recording crate's
 /// recorder, or nothing for a process that does not record.
@@ -100,6 +104,15 @@ pub trait Writes: Debug + Sync {
     /// Writes the `take` line of a thread's own timer, whose due has come,
     /// and gives its time, as [`Writes::take`] does.
     fn timer(&self, only: Only) -> Option<u64>;
+
+    /// Writes the `receive` line of the message `body`, the `place`th a
+    /// reader read from Core's pipe, and gives its time, as
+    /// [`Writes::take`] does. A body that is not JSON is kept as text.
+    fn frame(&self, place: NonZeroU32, body: &[u8], only: Only) -> Option<u64>;
+
+    /// Writes the `unwritten` line of a reader's write to Core that failed
+    /// as it completed, with `error`.
+    fn failed(&self, error: &std::io::Error, only: Only);
 
     /// Writes a read of the clock, `us`, as a `clock` line.
     fn clock(&self, us: u64, only: Only);

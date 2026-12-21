@@ -11,9 +11,12 @@ use verbatim_core_rewrite::ToChild;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{self, TRACE};
-use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
+use verbatim_protocol::peer::message::{
+    Ask, Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost,
+};
 use verbatim_protocol::peer::{
-    FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, WinEvent, WinEventTell,
+    Assignment, FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, WinEvent,
+    WinEventTell,
 };
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -22,7 +25,7 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Stopped};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{IoFailure, Kind, Unwritten};
+use verbatim_recording::line::{IoFailure, Kind, Take, Unwritten};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{ProcessApi, Recorded};
@@ -387,58 +390,119 @@ fn a_roots_own_end_is_listed_past_a_cut() {
 
 mod starts;
 
-/// A reader whose log a dump cut between Core's message and the clock read
-/// of its step stops there with nothing listed, since its live thread went
-/// on past the cut; in a log not cut, the read is the one miss, and no end
-/// is made up beside it.
+/// A reader's log that ends at Core's first message, cut there or not, with
+/// a reader started from `start`, which the message `message` is given to:
+/// what it wrote, whether it ended, and the misses and departures.
+fn given_the_last_message(
+    cut: bool,
+    start: &Start,
+    message: &ToChild,
+) -> (usize, bool, Vec<String>, Vec<String>) {
+    let Logged {
+        world,
+        judge,
+        thread,
+        lines,
+    } = world_cut(cut, |memory| {
+        let places = PipePlace {
+            pipe: PipeId {
+                child: LISTENER,
+                dir: Dir::ToChild,
+            },
+            place: NonZeroU32::MIN,
+        };
+        let _received = memory.recorder.receive(places, "Core's message");
+    });
+    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+    let (mut reader, _) = Reader::start(
+        start,
+        (generation, TRACE.origin()),
+        (&world, super::RecordedEnd::Otherwise, false),
+        (thread, lines[0]),
+    )
+    .unwrap();
+    let written = reader.message((thread, *lines.last().unwrap()), message);
+    let judge = judge.borrow();
+    let (misses, departures) = (judge.misses.clone(), judge.departures.clone());
+    (written.len(), reader.ended(), misses, departures)
+}
+
+/// An outpost whose log a dump cut between Core's `Assign` and the process
+/// calls of its step stops there with nothing listed, since its live thread
+/// went on past the cut; in a log not cut, the call is the one miss, and no
+/// end is made up beside it.
 #[test]
-fn a_message_whose_clock_read_the_log_lacks_is_judged_once() {
-    let listed = |cut: bool| {
-        let Logged {
-            world,
-            judge,
-            thread,
-            lines,
-        } = world_cut(cut, |memory| {
-            let places = PipePlace {
-                pipe: PipeId {
-                    child: LISTENER,
-                    dir: Dir::ToChild,
-                },
-                place: NonZeroU32::MIN,
-            };
-            let _received = memory.recorder.receive(places, "Core's message");
-        });
-        let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
-        let (mut reader, _) = Reader::start(
-            &Start::Listener {
-                ignored: Vec::new(),
-            },
-            (generation, TRACE.origin()),
-            (&world, super::RecordedEnd::Otherwise, false),
-            (thread, lines[0]),
-        )
-        .unwrap();
-        let ping = ToChild::Listener(ToListener::Ask(Ask {
-            number: generation.0,
-            deadline: None,
-            held: HeldView {
-                handled: Handled::NoneYet,
-                ids: std::collections::BTreeSet::new(),
-            },
-            trace: TRACE,
-            ask: ListenerAsk::Ping,
-        }));
-        let written = reader.message((thread, *lines.last().unwrap()), &ping);
-        assert!(written.is_empty(), "{written:?}");
-        let judge = judge.borrow();
-        assert_eq!(judge.departures, Vec::<String>::new());
-        judge.misses.clone()
+fn a_message_whose_calls_the_log_lacks_is_judged_once() {
+    let assign = ToChild::Unassigned(ToUnassignedOutpost::Assign(Assignment {
+        program: fixtures::RUN,
+    }));
+    let start = Start::Outpost {
+        remote_operations: false,
     };
-    assert_eq!(listed(true), Vec::<String>::new());
-    let misses = listed(false);
+    let none = Vec::<String>::new;
+    let (written, ended, misses, departures) = given_the_last_message(true, &start, &assign);
+    assert_eq!(
+        (written, ended, misses, departures),
+        (0, true, none(), none())
+    );
+    let (written, ended, misses, departures) = given_the_last_message(false, &start, &assign);
+    assert_eq!((written, ended, departures), (0, true, none()));
     assert!(
-        matches!(misses.as_slice(), [read] if read.contains("a clock read")),
+        matches!(misses.as_slice(), [call] if call.contains("none in its turn")),
         "{misses:?}"
+    );
+}
+
+/// A message's step is made at the time of its own line, so a log with no
+/// `clock` line after it replays with nothing listed.
+#[test]
+fn a_message_is_stepped_at_its_lines_time() {
+    let ping = ToChild::Listener(ToListener::Ask(Ask {
+        number: RequestNumber(NonZeroU64::MIN),
+        deadline: None,
+        held: HeldView {
+            handled: Handled::NoneYet,
+            ids: std::collections::BTreeSet::new(),
+        },
+        trace: TRACE,
+        ask: ListenerAsk::Ping,
+    }));
+    let start = Start::Listener {
+        ignored: Vec::new(),
+    };
+    let none = Vec::<String>::new;
+    assert_eq!(
+        given_the_last_message(false, &start, &ping),
+        (1, false, none(), none())
+    );
+}
+
+/// A recorded step of a timer that the replayed root has not set is a
+/// departure, and steps nothing.
+#[test]
+fn a_timers_step_the_root_never_set_is_a_departure() {
+    let Logged {
+        world,
+        judge,
+        thread,
+        lines,
+    } = world_of(|_| {});
+    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+    let (mut reader, _) = Reader::start(
+        &Start::Listener {
+            ignored: Vec::new(),
+        },
+        (generation, TRACE.origin()),
+        (&world, super::RecordedEnd::Otherwise, false),
+        (thread, lines[0]),
+    )
+    .unwrap();
+    let written = reader.main((thread, lines[0]), &Kind::Take(Take::Timer));
+    assert!(written.is_empty() && !reader.ended(), "{written:?}");
+    let judge = judge.borrow();
+    assert!(
+        matches!(judge.departures.as_slice(), [step] if step.contains("the listener's timer")),
+        "{:?}",
+        judge.departures
     );
 }

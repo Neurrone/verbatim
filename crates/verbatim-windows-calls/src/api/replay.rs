@@ -214,6 +214,14 @@ impl<S: Source> Turns for ReplayedTurns<S> {
         Ok(Some(began))
     }
 
+    fn frame(&mut self, _: std::num::NonZeroU32, _: &[u8], _: Only) -> Result<u64, Missed> {
+        self.0.began().ok_or(Missed(()))
+    }
+
+    fn failed(&mut self, _: &std::io::Error, _: Only) -> Result<(), Missed> {
+        self.0.began().map(|_| ()).ok_or(Missed(()))
+    }
+
     fn clock(&mut self, _: Only) -> Result<u64, Missed> {
         self.0.now().ok_or(Missed(()))
     }

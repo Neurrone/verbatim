@@ -29,7 +29,8 @@ use verbatim_protocol::peer::{
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::rig::Element;
 use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiets, Saves};
-use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop};
+use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Unstepped};
+use verbatim_windows_calls::api::At;
 use verbatim_windows_calls::api::{Objects, ProcessApi};
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -149,14 +150,23 @@ fn each_frame_is_decoded_by_the_outposts_stage() {
     let mut outpost = Outpost::new(RUNNING);
     assert_eq!(text(&outpost.start()), "[Start(WorkerId(0))]");
     assert_eq!(outpost.next_due(), None);
-    let early = outpost.message(&asked(1), NOW);
+    let early = outpost.message(&asked(1), &mut At(NOW.0).turn());
     assert!(matches!(early, Err(Stop::Undecoded(_))), "{early:?}");
-    assert_eq!(text(&outpost.message(&ping(2), NOW).unwrap()), pong(2));
-    assert_eq!(text(&outpost.message(&assign(), NOW).unwrap()), "[]");
+    assert_eq!(
+        text(&outpost.message(&ping(2), &mut At(NOW.0).turn()).unwrap()),
+        pong(2)
+    );
+    assert_eq!(
+        text(&outpost.message(&assign(), &mut At(NOW.0).turn()).unwrap()),
+        "[]"
+    );
     assert_eq!(outpost.outpost().stage(), Stage::Assigned);
-    let again = outpost.message(&assign(), NOW);
+    let again = outpost.message(&assign(), &mut At(NOW.0).turn());
     assert!(matches!(again, Err(Stop::Undecoded(_))), "{again:?}");
-    assert_eq!(text(&outpost.message(&asked(3), NOW).unwrap()), pong(3));
+    assert_eq!(
+        text(&outpost.message(&asked(3), &mut At(NOW.0).turn()).unwrap()),
+        pong(3)
+    );
 }
 
 /// An assignment whose run has ended ends the outpost as its program
@@ -166,7 +176,7 @@ fn an_assignment_whose_run_cannot_be_held_ends_the_outpost() {
     let end = |program: Program| {
         let mut outpost = Outpost::new(program);
         outpost.start();
-        match outpost.message(&assign(), NOW) {
+        match outpost.message(&assign(), &mut At(NOW.0).turn()) {
             Err(Stop::Ends(end)) => end,
             other => panic!("{other:?}"),
         }
@@ -197,7 +207,10 @@ fn a_program_whose_image_is_not_read_is_held() {
         ..RUNNING
     });
     outpost.start();
-    assert_eq!(text(&outpost.message(&assign(), NOW).unwrap()), "[]");
+    assert_eq!(
+        text(&outpost.message(&assign(), &mut At(NOW.0).turn()).unwrap()),
+        "[]"
+    );
     assert_eq!(outpost.outpost().stage(), Stage::Assigned);
 }
 
@@ -207,8 +220,11 @@ fn a_program_whose_image_is_not_read_is_held() {
 fn a_due_is_the_shells_defect() {
     let mut outpost = Outpost::new(RUNNING);
     outpost.start();
-    let due = outpost.step(ShellInput::Due, NOW);
-    assert_eq!(due.map(|effects| text(&effects)), Err(ReaderEnd::Defect));
+    let due = outpost.step(ShellInput::Due, &mut At(NOW.0).turn());
+    assert!(
+        matches!(due, Err(Unstepped::Ends(ReaderEnd::Defect))),
+        "{due:?}"
+    );
 }
 
 /// A quiet outpost's part, its program's run held and more answers than
@@ -222,9 +238,11 @@ fn a_quiet_outposts_part_restores_and_goes_on_alike() {
     // Its worker's start waits to be taken.
     assert_eq!(outpost.quiet().err(), Some(NotQuiet::Effects));
     outpost.start();
-    outpost.message(&assign(), NOW).unwrap();
+    outpost.message(&assign(), &mut At(NOW.0).turn()).unwrap();
     for number in 1..=WINDOW + 3 {
-        outpost.message(&asked(number), NOW).unwrap();
+        outpost
+            .message(&asked(number), &mut At(NOW.0).turn())
+            .unwrap();
     }
     let saved = outpost.saved().unwrap().unwrap();
     let mut restored = Saving::restore(&saved, RUNNING, |_| {}).unwrap();
@@ -234,7 +252,10 @@ fn a_quiet_outposts_part_restores_and_goes_on_alike() {
         handled: Handled::Through(Position(NonZeroU64::new(WINDOW).unwrap())),
         ids: BTreeSet::new(),
     }));
-    let went = text(&outpost.message(&handled, NOW).unwrap());
+    let went = text(&outpost.message(&handled, &mut At(NOW.0).turn()).unwrap());
     assert_eq!(went.matches("Pong").count(), 3, "{went}");
-    assert_eq!(text(&restored.message(&handled, NOW).unwrap()), went);
+    assert_eq!(
+        text(&restored.message(&handled, &mut At(NOW.0).turn()).unwrap()),
+        went
+    );
 }

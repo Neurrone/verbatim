@@ -108,8 +108,8 @@ pub struct NumberedLine<'a> {
 /// What a numbered line is to the thread that writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// An input line, one a turn begins at: a `take`, `receive`,
-    /// `delivered` or `due` line.
+    /// An input line, one a turn begins at: a `take`, `receive` or
+    /// `delivered` line.
     Input,
     /// A `panic` line, with the thread's last input line, where it has
     /// written one: a ring copies that line into a panic slot.
