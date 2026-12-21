@@ -57,7 +57,8 @@ fn replays(names: &Names, whole: Folder, generations: &[u32]) {
         } = part;
         assert!(readers > 0, "Core {generation} had readers");
         let listed = outcome.unwrap_or_else(|failed| panic!("Core {generation}: {failed}"));
-        eprintln!("Core {generation}: {:#?}", listed.excused);
+        let excused = listed.excused.iter().map(ToString::to_string);
+        eprintln!("Core {generation}: {:#?}", excused.collect::<Vec<_>>());
         assert_eq!(listed.departures, Vec::<String>::new(), "Core {generation}");
     }
     assert_eq!(names.dumps(), dumps);

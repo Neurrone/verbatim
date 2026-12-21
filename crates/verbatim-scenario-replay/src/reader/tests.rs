@@ -31,7 +31,7 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{ProcessApi, Recorded};
 
 use super::Reader;
-use crate::judge::Judge;
+use crate::judge::{Excuse, Judge, Lack, Past};
 use crate::recording::Process;
 use crate::world::{Turns, World};
 
@@ -372,7 +372,12 @@ fn a_roots_own_end_is_excused_only_past_its_threads_last_line() {
         let end = |found: &[String]| matches!(found, [end] if end.contains("the listener ended: Undecoded("));
         let listed = answered || went_on;
         assert_eq!(end(&judge.departures), listed, "{:?}", *judge);
-        assert_eq!(end(&judge.excused), !listed, "{:?}", *judge);
+        let excused = matches!(judge.excused.as_slice(), [Excuse {
+            past: Past::LastLine,
+            lack: Lack::ReaderEnd("the listener", why),
+            ..
+        }] if why.starts_with("Undecoded("));
+        assert_eq!(excused, !listed, "{:?}", *judge);
     }
 }
 
@@ -444,7 +449,17 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     let call = |found: &[String]| matches!(found, [call] if call.contains("none in its turn"));
     let (written, ended, judge) = given_the_first_message((false, false), &start, &assign);
     assert_eq!((written, ended), (0, true));
-    assert!(call(&judge.excused), "{judge:?}");
+    let excused = judge.excused.as_slice();
+    assert!(
+        matches!(
+            excused,
+            [Excuse {
+                lack: Lack::Call(_),
+                ..
+            }]
+        ),
+        "{judge:?}"
+    );
     assert!(
         judge.misses.is_empty() && judge.departures.is_empty(),
         "{judge:?}"

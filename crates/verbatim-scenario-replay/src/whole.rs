@@ -8,13 +8,13 @@ use std::num::NonZeroU32;
 use verbatim_recording::load::Folder;
 
 use crate::checks::Base;
-use crate::judge::Judge;
+use crate::judge::{Excuse, Judge};
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
 use crate::{Replayed, replay};
 
 /// One generation of a recording, checked.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Checked {
     /// The generation of its Core.
     pub generation: NonZeroU32,
@@ -29,12 +29,12 @@ pub struct Checked {
 }
 
 /// What the replay of a generation that passed listed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listed {
     /// Its departures.
     pub departures: Vec<String>,
     /// What it did past the last line of a turn that may have stopped there.
-    pub excused: Vec<String>,
+    pub excused: Vec<Excuse>,
 }
 
 /// Checks each generation the recording `folder` holds, in order; one whose

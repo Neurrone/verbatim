@@ -62,13 +62,11 @@ pub fn verdict(replayed: &Replayed) -> Verdict {
     for miss in &replayed.judge.misses {
         let _ = writeln!(out, "{miss}");
     }
-    for listed in replayed
-        .judge
-        .departures
-        .iter()
-        .chain(&replayed.judge.excused)
-    {
-        let _ = writeln!(out, "{listed}");
+    for departure in &replayed.judge.departures {
+        let _ = writeln!(out, "{departure}");
+    }
+    for excuse in &replayed.judge.excused {
+        let _ = writeln!(out, "{excuse}");
     }
     if differs || !replayed.judge.misses.is_empty() {
         Verdict::Differs(out)

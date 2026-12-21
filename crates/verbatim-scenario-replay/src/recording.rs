@@ -17,6 +17,7 @@ use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Call, UiaCall};
 
 use crate::parts;
+use crate::proof::Proof;
 
 /// What one thread of a process is to the replay: one of the threads it
 /// runs again, or one whose hand-offs it takes from the recording.
@@ -182,24 +183,30 @@ impl Process {
     /// caught panic's is: one outside its catch, in its clean end, is no
     /// turn's. A thread's last turn is open unless the log proves its end:
     ///
+    /// - It is followed by a line of its own thread that is written only between
+    ///   two turns or after the last ([`Proof::Ended`]).
     /// - A worker or the registration thread sent what the turn came to,
     ///   which is the last thing it does, or took its end.
+    /// - A callback handed on what it heard, the last thing it does, on UI
+    ///   Automation's threads and the hook thread alike.
+    /// - Core's thread wrote anything, which its main thread starts only once
+    ///   what the replay runs of its start is over.
     /// - The listener's hooks were set, in the first turn of their thread:
     ///   its main thread, which waits for them, sent or took something after.
     /// - Its process ended cleanly after it:
-    ///   - Core's thread or a reader's main thread wrote its log's `stopped`
-    ///     line at a quit ([`Process::quits_in`]), whatever it quit for.
     ///   - The reader's registrations were ended
     ///     ([`Process::registrations_ended`]), by the registration thread after
     ///     its last turn, and only once every worker was waited for. The quit
-    ///     alone proves neither, since a reader that found a defect in itself
-    ///     quits at once.
+    ///     of the main thread alone proves neither, since a reader that found a
+    ///     defect in itself quits at once.
     ///   - The reader quit after its registrations' end, so its hook thread was
     ///     waited for, a last callback of a hook's too.
     ///
     /// The last turn of a UI Automation callback's thread, one of Windows',
-    /// stays open: nothing in the log proves that a registration's end waited
-    /// for it.
+    /// that handed on nothing stays open: a registration's end does not wait
+    /// for it, since `RemoveAllEventHandlers` returns while a callback of what
+    /// it removes still runs
+    /// (`uia-facts/a-client-processs-events-run-on-one-worker`, `removal`).
     #[must_use]
     pub fn turn_end(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> TurnEnd {
         let Some(of) = self.threads.get(&thread) else {
@@ -219,28 +226,36 @@ impl Process {
         if limit < of.lines.len() {
             return TurnEnd::Finished;
         }
+        let turn = of.lines.get(at..limit).unwrap_or_default();
+        let proofs = own.iter().map(|place| self.proof(of.role, turn, *place));
+        if proofs.into_iter().any(|proof| proof == Proof::Ended) {
+            return TurnEnd::Finished;
+        }
+        let hands_on = own.iter().any(|at| kind(*at).and_then(hand_of).is_some());
+        let first = turn.first().copied().and_then(kind);
         let proven = match of.role {
-            Role::Core | Role::Reader(ReaderThread::Root) => self.quits_in(thread, (at, limit)),
+            Role::Core | Role::Reader(ReaderThread::Root) => false,
             Role::Reader(ReaderThread::Worker(_) | ReaderThread::Registration) => {
-                let took_end = of.lines.get(at).is_some_and(|place| {
-                    let Some(Kind::Take(Take::Line(sent))) = kind(*place) else {
+                let took_end = first.is_some_and(|first| {
+                    let Kind::Take(Take::Line(sent)) = first else {
                         return false;
                     };
                     let sent = self.place(sent.get()).and_then(kind).and_then(hand_of);
                     let sent = sent.map(serde_json::from_str::<ToWorkerKind>);
                     matches!(sent, Some(Ok(ToWorkerKind::End(_))))
                 });
-                took_end
-                    || own.iter().any(|at| kind(*at).and_then(hand_of).is_some())
-                    || self.registrations_ended().is_some()
+                took_end || hands_on || self.registrations_ended().is_some()
             }
-            _ if of.name.as_deref() == Some(threads::EVENTS) => {
-                // A callback of a hook's comes after them.
-                let callback = of.lines.get(at).copied().and_then(kind);
-                !matches!(callback, Some(Kind::Delivered(_))) && self.root_went_on()
-                    || self.registrations_ended().is_some() && self.quit()
+            Role::Reader(ReaderThread::Callbacks) | Role::World => {
+                let named = |name: &str| of.name.as_deref() == Some(name);
+                // A hook's callback comes after the turn that sets the hooks.
+                let callback = matches!(first, Some(Kind::Delivered(_)));
+                let hooks = named(threads::EVENTS);
+                callback && hands_on
+                    || hooks && !callback && self.root_went_on()
+                    || hooks && self.registrations_ended().is_some() && self.quit()
+                    || named(threads::MAIN) && at == 0 && self.core_started()
             }
-            Role::Reader(ReaderThread::Callbacks) | Role::World => false,
         };
         if proven {
             return TurnEnd::Finished;
@@ -265,7 +280,7 @@ impl Process {
     }
 
     /// Whether the line at `place` is the `stopped` line of a quit.
-    fn quits(&self, place: usize) -> bool {
+    pub(crate) fn quits(&self, place: usize) -> bool {
         matches!(
             self.lines.get(place).map(|line| &line.kind),
             Some(Kind::Stopped(Stopped { why: StopWhy::Quit }))
@@ -311,6 +326,12 @@ impl Process {
                 None
             }
         })
+    }
+
+    /// Whether Core's thread wrote anything.
+    fn core_started(&self) -> bool {
+        let mut threads = self.threads.values();
+        threads.any(|thread| thread.role == Role::Core)
     }
 
     /// Whether a reader's main thread sent or took anything, which it does

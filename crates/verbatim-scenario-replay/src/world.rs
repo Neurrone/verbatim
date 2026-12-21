@@ -13,7 +13,8 @@ use verbatim_recording::line::{Json, Kind, Sent, Typed, Unwritten};
 use verbatim_windows_calls::api::{Call, ReplayedSink, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
-use crate::judge::{As, Judge, must_use};
+use crate::judge::{As, Judge, Lack, must_use};
+use crate::proof::Proof;
 use crate::recording::{Process, Role, Thread, TurnEnd};
 use crate::starts::ThreadStart;
 
@@ -60,6 +61,9 @@ pub struct World {
     /// turn's calls that ran: what each heard is matched to its `send` only
     /// after the call it ran inside ([`World::match_heard`]).
     ran: Vec<usize>,
+    /// The place of the `delivered` line of the callback running now inside
+    /// the call answered last.
+    calling: Option<usize>,
     /// The event numbers given to the callbacks delivered, each its
     /// `delivered` line's.
     numbered: BTreeSet<NonZeroU64>,
@@ -87,6 +91,7 @@ impl World {
             judge,
             inside: Vec::new(),
             ran: Vec::new(),
+            calling: None,
             numbered: BTreeSet::new(),
             wrote: Vec::new(),
             start: 0,
@@ -126,6 +131,7 @@ impl World {
     /// begins.
     fn begin(&mut self, thread: ThreadNo, at: usize) {
         self.ran.clear();
+        self.calling = None;
         let Some(of) = self.process.threads.get(&thread) else {
             return;
         };
@@ -212,14 +218,21 @@ impl World {
         }
     }
 
-    /// The places of the current turn's lines that the replay has yet to use.
-    fn unused_now(&self) -> Vec<usize> {
+    /// Whether the replay must use the line at `place` ([`must_use`]).
+    fn owed(&self, place: usize) -> bool {
+        let line = self.process.lines.get(place);
+        line.is_some_and(|line| must_use(&line.kind).is_some())
+    }
+
+    /// The places of the current turn's lines that `which` picks and the
+    /// replay has yet to use.
+    fn unused_now(&self, which: impl Fn(usize) -> bool) -> Vec<usize> {
         let thread = self.turn.and_then(|turn| {
             let thread = self.process.threads.get(&turn.thread)?;
             Some((turn, thread))
         });
         thread.map_or_else(Vec::new, |(turn, thread)| {
-            self.unused_in(thread, (turn.from, turn.limit), turn.end)
+            self.unused_in(thread, (turn.from, turn.limit), turn.end, which)
         })
     }
 
@@ -227,12 +240,16 @@ impl World {
     /// its name.
     #[must_use]
     pub fn unused(&self) -> Option<String> {
-        self.unused_now().first().map(|place| self.named(*place))
+        self.unused_now(|place| self.owed(place))
+            .first()
+            .map(|place| self.named(*place))
     }
 
     /// The first line of the current turn's that proves that its live thread
-    /// went on past what the replay does now, by its name: one the replay has
-    /// yet to use, whether or not it uses it later. Some prove nothing of it:
+    /// went on past what the replay does now ([`Process::proof`]), by its
+    /// name: one that proves that the turn ended, used or not, or one the
+    /// replay has yet to use, whether or not it uses it later. Some prove
+    /// nothing of it:
     ///
     /// - A line of a callback about to be delivered inside the call under way,
     ///   which ran before that call returned.
@@ -243,7 +260,19 @@ impl World {
     ///   say nothing of how far the work that panicked went. Past it, a line
     ///   before it.
     fn went_on(&self) -> Option<String> {
-        let turn = self.turn?;
+        self.proofs().first().map(|place| self.named(*place))
+    }
+
+    /// The places of the lines [`World::went_on`] finds, in order.
+    fn proofs(&self) -> Vec<usize> {
+        let Some((turn, of)) = self
+            .turn
+            .and_then(|turn| Some((turn, self.process.threads.get(&turn.thread)?)))
+        else {
+            return Vec::new();
+        };
+        let lines = of.lines.get(turn.from..turn.limit).unwrap_or_default();
+        let proves = |place: usize| self.process.proof(of.role, lines, place);
         let within = |callbacks: &[usize], place: usize| {
             callbacks.iter().any(|delivered| {
                 let end = self.process.callback_end(*delivered);
@@ -254,22 +283,26 @@ impl World {
             let line = self.process.lines.get(place);
             matches!(line.map(|line| &line.kind), Some(Kind::Send(_)))
         };
-        let proof = |place: &usize| {
-            let this_side = match turn.end {
-                TurnEnd::Panicked { at } => (*place > at) == turn.unwound,
-                TurnEnd::Finished | TurnEnd::Open { .. } => true,
-            };
-            this_side
-                && !within(&self.inside, *place)
-                && !(sent(*place) && within(&self.ran, *place))
+        let this_side = |place: usize| match turn.end {
+            TurnEnd::Panicked { at } => (place > at) == turn.unwound,
+            TurnEnd::Finished | TurnEnd::Open { .. } => true,
         };
-        let unused = self.unused_now().into_iter().find(proof);
-        unused.map(|place| self.named(place))
+        let unused = self.unused_now(|place| proves(place) == Proof::WentOn);
+        let unused = unused.into_iter().filter(|place| {
+            !(within(&self.inside, *place) || sent(*place) && within(&self.ran, *place))
+        });
+        // The first line begins the turn, or came before the registrations' end.
+        let ended = lines.iter().skip(1).copied();
+        let ended = ended.filter(|place| proves(*place) == Proof::Ended);
+        let mut found: Vec<usize> = unused.chain(ended).collect();
+        found.retain(|place| this_side(*place));
+        found.sort_unstable();
+        found
     }
 
     /// The places of the lines of `thread`'s turn from `from` to `limit` in
-    /// them, which ended as `end`, that the replay has yet to use
-    /// ([`must_use`]). Past the turn's panic, if it holds one, only what the
+    /// them, which ended as `end`, that `which` picks and the replay has yet
+    /// to use. Past the turn's panic, if it holds one, only what the
     /// replay runs again there: what it handed on, and on Core's thread the
     /// acts of Core's end, which sends its unsent keys. None of a callback
     /// delivered inside a call that panicked, since the replay drops it.
@@ -278,6 +311,7 @@ impl World {
         thread: &Thread,
         (from, limit): (usize, usize),
         end: TurnEnd,
+        which: impl Fn(usize) -> bool,
     ) -> Vec<usize> {
         let lines = &thread.lines;
         let end = match end {
@@ -303,7 +337,7 @@ impl World {
             } else {
                 self.used.contains(&place)
             };
-            if must_use(kind).is_some() && !used {
+            if which(place) && !used {
                 unused.push(place);
             }
             let end = self.process.callback_end(place);
@@ -416,7 +450,7 @@ impl World {
                 let limit = self.limit(*number, lines, at);
                 let run = thread.role != Role::World;
                 let end = self.process.turn_end(*number, (at, limit));
-                for place in self.unused_in(thread, (at, limit), end) {
+                for place in self.unused_in(thread, (at, limit), end, |place| self.owed(place)) {
                     let Some(kind) = self.process.lines.get(place).map(|line| &line.kind) else {
                         continue;
                     };
@@ -510,10 +544,7 @@ impl World {
     pub fn match_send(&mut self, content: &serde_json::Value) -> Option<usize> {
         let matched = self.matched(content);
         if matched.is_none() {
-            self.lacks(
-                As::Departure,
-                format_args!("{content} has no recorded send"),
-            );
+            self.lacks(Lack::HandOff(content.clone()));
         }
         matched
     }
@@ -521,8 +552,8 @@ impl World {
     /// Matches `content`, what the callback of event `number` heard, as
     /// [`World::match_send`] does. It is matched after the call the callback
     /// ran inside, though the live callback handed it on before that call
-    /// returned: so any line of the turn past the callback's own, used by now
-    /// or not, proves that the live one handed on nothing.
+    /// returned: so what proves that the callback ended, used by now or not,
+    /// proves that the live one handed on no more.
     pub fn match_heard(
         &mut self,
         number: NonZeroU64,
@@ -530,31 +561,30 @@ impl World {
     ) -> Option<usize> {
         let matched = self.matched(content);
         if matched.is_none() {
-            let past = self.past_callback(number).or_else(|| self.went_on());
-            self.judge.borrow_mut().lacks(
-                &self.process.id,
-                (self.turn_end(), past.as_deref()),
-                As::Departure,
-                format_args!("{content} has no recorded send"),
-            );
+            let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
+            let is = |place: &usize| matches!(kind(*place), Some(Kind::Delivered(line)) if line.trace == number);
+            let callback = self.ran.iter().copied().find(is);
+            let past = callback.and_then(|delivered| self.callback_ended(delivered));
+            let past = past.or_else(|| self.went_on());
+            self.judge_lack(past.as_deref(), Lack::HandOff(content.clone()));
         }
         matched
     }
 
-    /// The first line of the current turn's past the lines of its callback of
-    /// event `number`, which ran inside a call of it, by its name.
-    fn past_callback(&self, number: NonZeroU64) -> Option<String> {
+    /// The first line of the current turn's that proves that the callback
+    /// delivered at `delivered`, inside a call of it, ran to its end, by its
+    /// name: what it handed on, the last thing it does, or any line past its
+    /// own, such as the call's answer.
+    fn callback_ended(&self, delivered: usize) -> Option<String> {
         let turn = self.turn?;
         let lines = &self.process.threads.get(&turn.thread)?.lines;
-        let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
-        let delivered = self.ran.iter().copied().find(
-            |place| matches!(kind(*place), Some(Kind::Delivered(line)) if line.trace == number),
-        )?;
         let end = self.process.callback_end(delivered)?;
-        let mut lines = lines.iter().take(turn.limit);
-        lines
-            .find(|place| **place >= end)
-            .map(|place| self.named(*place))
+        let at = lines.iter().position(|place| *place == delivered)?;
+        let own = self.process.own_lines(lines, at, |place| place >= end);
+        let handed = own.into_iter().find(|place| self.sent(*place).is_some());
+        let mut turn = lines.iter().take(turn.limit).copied();
+        let ended = handed.or_else(|| turn.find(|place| *place >= end));
+        ended.map(|place| self.named(place))
     }
 
     /// [`World::match_send`]'s matching: none where the turn holds no hand-off
@@ -609,13 +639,7 @@ impl World {
             Some((_, place)) => {
                 self.used.insert(place);
             }
-            None => self.lacks(
-                As::Departure,
-                format_args!(
-                    "a message at place {} on {} has no recorded send",
-                    at.place, at.pipe.child
-                ),
-            ),
+            None => self.lacks(Lack::ToReader(at)),
         }
     }
 
@@ -709,42 +733,58 @@ impl World {
         self.handlers.get(&handler).cloned()
     }
 
-    /// Something the replay made now that the recording lacks, `what`, which
-    /// is `as_` unless the live thread may have stopped before it
+    /// Judges `lack`, which the replay made now and the recording lacks: a
+    /// miss or a departure unless the live thread may have stopped before it
     /// ([`Judge::lacks`]). It is judged at once: a line the replay has yet to
-    /// use now is proof, though it uses it later.
-    pub fn lacks(&self, as_: As, what: impl std::fmt::Display) {
-        self.judge.borrow_mut().lacks(
-            &self.process.id,
-            (self.turn_end(), self.went_on().as_deref()),
-            as_,
-            what,
-        );
+    /// use now is proof, though it uses it later. In a callback inside a call,
+    /// so is what proves that callback's end.
+    pub fn lacks(&self, lack: Lack) {
+        let calling = self.calling;
+        let ended = calling.and_then(|delivered| self.callback_ended(delivered));
+        let later = ended.or_else(|| self.went_on());
+        self.judge_lack(later.as_deref(), lack);
+    }
+
+    /// Judges `lack` with `later`, the line that proves that the live thread
+    /// went on without it.
+    fn judge_lack(&self, later: Option<&str>, lack: Lack) {
+        let end = (self.turn_end(), later);
+        let mut judge = self.judge.borrow_mut();
+        judge.lacks(&self.process.id, self.role(), end, lack);
+    }
+
+    /// What the current turn's thread is to the replay; with no turn, in which
+    /// nothing is excused, a thread's it does not run.
+    fn role(&self) -> Role {
+        let thread = self.turn.map(|turn| turn.thread);
+        let thread = thread.and_then(|thread| self.process.threads.get(&thread));
+        thread.map_or(Role::World, |thread| thread.role)
     }
 
     /// The replayed reader's root ended its reader in the current turn, with
-    /// exit code `code`, for a reason of its own, as `what` says. The log tells
-    /// a reader's end only by its exit code, which finalizing a recording
-    /// writes: where the live main thread quit there with the same code, the
-    /// two agree; where its log names no code, as a dump's, it may have ended
-    /// so, or at its pipe's end, so the end is excused; and otherwise the live
-    /// one did not end so.
-    pub fn reader_ended(&self, code: u32, what: impl std::fmt::Display) {
+    /// exit code `code`, for a reason of its own, `why`, by its kind and the
+    /// reason's text. The log tells a reader's end only by its exit code, which
+    /// finalizing a recording writes: where the live main thread quit there with
+    /// the same code, the two agree; where its log names no code, as a dump's,
+    /// it may have ended so, or at its pipe's end, so the end is excused unless
+    /// something but the quit proves that the turn went on; and otherwise the
+    /// live one did not end so.
+    pub fn reader_ended(&self, code: u32, (reader, why): (&'static str, String)) {
+        let lack = Lack::ReaderEnd(reader, why);
         let quit = self
             .turn
             .is_some_and(|turn| self.process.quits_in(turn.thread, (turn.from, turn.limit)));
         match self.process.exit() {
             Some(exit) if quit && exit == code => {}
             None if quit => {
-                let open = TurnEnd::Open { in_call: None };
-                self.judge.borrow_mut().lacks(
-                    &self.process.id,
-                    (open, self.went_on().as_deref()),
-                    As::Departure,
-                    what,
-                );
+                let mut proofs = self.proofs().into_iter();
+                let later = proofs.find(|place| !self.process.quits(*place));
+                let later = later.map(|place| self.named(place));
+                let open = (TurnEnd::Open { in_call: None }, later.as_deref());
+                let mut judge = self.judge.borrow_mut();
+                judge.lacks(&self.process.id, self.role(), open, lack);
             }
-            Some(_) | None => self.lacks(As::Departure, what),
+            Some(_) | None => self.lacks(lack),
         }
     }
 
@@ -799,7 +839,7 @@ impl World {
             (!self.used.contains(place)).then_some((*at, *place, sent.place))
         });
         let Some((at, place, sent)) = found else {
-            self.lacks(As::Departure, "a message to Core with no recorded send");
+            self.lacks(Lack::ToCore);
             self.wrote.push(None);
             return None;
         };
@@ -837,7 +877,7 @@ impl World {
             }
         });
         let Some((at, place, us)) = clock else {
-            self.lacks(As::Miss, "a clock read its turn has no clock line for");
+            self.lacks(Lack::Clock);
             return None;
         };
         self.reach(at);
@@ -874,7 +914,7 @@ impl World {
                 )
         });
         let Some((at, place)) = found else {
-            self.lacks(As::Miss, format_args!("{call:?}: none in its turn"));
+            self.lacks(Lack::Call(call.clone()));
             return None;
         };
         self.reach(at);
@@ -887,10 +927,7 @@ impl World {
         {
             return Some(returned.answer.clone());
         }
-        self.lacks(
-            As::Miss,
-            format_args!("{call:?}: its recorded call never returned"),
-        );
+        self.lacks(Lack::Answer(call.clone()));
         None
     }
 }

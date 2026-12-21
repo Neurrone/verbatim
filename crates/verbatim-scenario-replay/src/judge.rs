@@ -9,16 +9,17 @@
 //! What the recording holds otherwise ([`Judge::differs`]), and what it could
 //! never hold ([`Judge::wrong`]), no end of a turn's explains.
 
-use std::fmt::Display;
+use std::fmt::{self, Display};
 
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::{Kind, Typed};
+use verbatim_windows_calls::api::Call;
 
 use crate::core::posted_from_outside;
-use crate::recording::{TurnEnd, hand_of};
+use crate::recording::{Role, TurnEnd, hand_of};
 
 /// What the replay found so far, each one greppable line.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Judge {
     /// Each call the recording does not answer, key decided otherwise, or
     /// callback with no registration: each fails the scenario.
@@ -27,7 +28,117 @@ pub struct Judge {
     pub departures: Vec<String>,
     /// What the replay did past the last line of a turn that may have
     /// stopped there, which the recording cannot hold.
-    pub excused: Vec<String>,
+    pub excused: Vec<Excuse>,
+}
+
+/// Something the replay made that its recording lacks, excused, since the
+/// live thread may have stopped before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Excuse {
+    /// The log that lacks it.
+    pub log: LogId,
+    /// What its thread is to the replay.
+    pub role: Role,
+    /// What it came past.
+    pub past: Past,
+    /// What was lacking.
+    pub lack: Lack,
+}
+
+/// How a turn ended that may have stopped before what the replay did there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Past {
+    /// At any point past its thread's last line.
+    LastLine,
+    /// Inside a call that never returned.
+    Call,
+    /// At its thread's panic.
+    Panic,
+}
+
+impl Display for Excuse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            log, past, lack, ..
+        } = self;
+        let past = match past {
+            Past::LastLine => "its thread's last line",
+            Past::Call => "a call its thread never left",
+            Past::Panic => "its thread's panic",
+        };
+        write!(f, "excused {log}, past {past}: {lack}")
+    }
+}
+
+/// Something the replay made that its recording lacks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Lack {
+    /// A call its turn holds none of.
+    Call(Call),
+    /// The answer of a call that never returned.
+    Answer(Call),
+    /// A read of the clock.
+    Clock,
+    /// A hand-off of this content.
+    HandOff(serde_json::Value),
+    /// A message of Core's to a reader, at this place.
+    ToReader(PipePlace),
+    /// A message of a reader's to Core.
+    ToCore,
+    /// A hand-off of this kind to speech.
+    ToSpeech(&'static str),
+    /// An utterance Core said, as its hand-off writes it.
+    Said(serde_json::Value),
+    /// A panic, by its message and where it was.
+    Panic(Option<String>, Option<String>),
+    /// The end of a reader of this kind, for this reason of its own, written
+    /// as text since what it holds, such as an I/O error, cannot be compared.
+    ReaderEnd(&'static str, String),
+}
+
+impl Lack {
+    /// What it is where nothing excuses it.
+    #[must_use]
+    pub const fn found(&self) -> As {
+        match self {
+            Self::Call(_) | Self::Answer(_) | Self::Clock | Self::Said(_) | Self::Panic(..) => {
+                As::Miss
+            }
+            Self::HandOff(_)
+            | Self::ToReader(_)
+            | Self::ToCore
+            | Self::ToSpeech(_)
+            | Self::ReaderEnd(..) => As::Departure,
+        }
+    }
+}
+
+impl Display for Lack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Call(call) => write!(f, "{call:?}: none in its turn"),
+            Self::Answer(call) => write!(f, "{call:?}: its recorded call never returned"),
+            Self::Clock => f.write_str("a clock read its turn has no clock line for"),
+            Self::HandOff(content) => write!(f, "{content} has no recorded send"),
+            Self::ToReader(at) => write!(
+                f,
+                "a message at place {} on {} has no recorded send",
+                at.place, at.pipe.child
+            ),
+            Self::ToCore => f.write_str("a message to Core with no recorded send"),
+            Self::ToSpeech(kind) => {
+                write!(f, "a hand-off to speech, {kind}, has no recorded send")
+            }
+            Self::Said(content) => write!(f, "Core said {content}"),
+            Self::Panic(message, location) => write!(
+                f,
+                "a panic, {}, at {}",
+                message.as_deref().unwrap_or("with no text"),
+                location.as_deref().unwrap_or("no known place")
+            ),
+            Self::ReaderEnd(reader, why) => write!(f, "{reader} ended: {why}"),
+        }
+    }
 }
 
 /// What a finding is.
@@ -40,8 +151,9 @@ pub enum As {
 }
 
 /// What a line of a turn that was run again is, which the replay did not use:
-/// the one `match` over every kind of line. None is a line that no replayed
-/// code makes.
+/// the one `match` over every kind of line that says so. None is a line that no
+/// replayed code makes. What a line proves is asked apart
+/// ([`crate::proof`]).
 #[must_use]
 pub fn must_use(kind: &Kind) -> Option<As> {
     match kind {
@@ -49,10 +161,7 @@ pub fn must_use(kind: &Kind) -> Option<As> {
         Kind::Typed(Typed(call)) if call.acts() => Some(As::Miss),
         // Posted on Core's own thread from outside its turns: by the log's
         // callback, a lost thread's notice, and an open pipe's drop. The
-        // replay posts none of them, so it uses none of their lines, and one
-        // is no proof that the live thread went on, though it is never used:
-        // an `ErrorLogged` still unused may as well have been posted before
-        // what the replay does now as after it.
+        // replay posts none of them, so it uses none of their lines.
         Kind::Send(_) if hand_of(kind).is_some_and(posted_from_outside) => None,
         Kind::Send(_) | Kind::Clock(_) | Kind::Refused(_) | Kind::Typed(_) | Kind::Call(_) => {
             Some(As::Departure)
@@ -85,35 +194,40 @@ pub fn must_use(kind: &Kind) -> Option<As> {
 }
 
 impl Judge {
-    /// Judges `what`, which the replay of process `of` made in a turn that
-    /// ended as `end`, and which the recording lacks. It is excused only where
+    /// Judges `lack`, which the replay of process `of` made in a turn of a
+    /// thread of `role`'s that ended as `end`, and which the recording lacks. It is excused only where
     /// the turn may have stopped before it, and only where the turn holds no
     /// line past it, `later`: such a line proves that the live thread went on
     /// without it.
     pub fn lacks(
         &mut self,
         of: &LogId,
+        role: Role,
         (end, later): (TurnEnd, Option<&str>),
-        as_: As,
-        what: impl Display,
+        lack: Lack,
     ) {
-        let stopped = match (end, later) {
+        let as_ = lack.found();
+        let past = match (end, later) {
             (TurnEnd::Finished, _) => {
-                return self.list(of, as_, what);
+                return self.list(of, as_, lack);
             }
             (TurnEnd::Open { .. } | TurnEnd::Panicked { .. }, Some(later)) => {
                 return self.list(
                     of,
                     as_,
-                    format_args!("{what}, with a recorded line still ahead: {later}"),
+                    format_args!("{lack}, with a recorded line still ahead: {later}"),
                 );
             }
-            (TurnEnd::Open { in_call: None }, None) => "its thread's last line",
-            (TurnEnd::Open { in_call: Some(_) }, None) => "a call its thread never left",
-            (TurnEnd::Panicked { .. }, None) => "its thread's panic",
+            (TurnEnd::Open { in_call: None }, None) => Past::LastLine,
+            (TurnEnd::Open { in_call: Some(_) }, None) => Past::Call,
+            (TurnEnd::Panicked { .. }, None) => Past::Panic,
         };
-        self.excused
-            .push(format!("excused {of}, past {stopped}: {what}"));
+        self.excused.push(Excuse {
+            log: *of,
+            role,
+            past,
+            lack,
+        });
     }
 
     /// Lists `what`, which the replay of process `of` made otherwise than its

@@ -34,7 +34,7 @@ use super::breaking::Breaking;
 use super::finished::Finished;
 use super::read_back::Line;
 use super::{Spoken, Stopped, number};
-use crate::judge::As;
+use crate::judge::Lack;
 use crate::keys::Hook;
 use crate::recording::TurnEnd;
 use crate::world::{Turns, World};
@@ -186,14 +186,11 @@ impl Replaying {
 
     /// Core's hand-off of the kind `kind` to speech, made now: one the turn
     /// holds no `send` of is lacking.
-    fn handed(&self, kind: &str) {
+    fn handed(&self, kind: &'static str) {
         let mut world = self.world.borrow_mut();
         // One whose content no line holds is written as its kind alone.
         if !world.claim_send(|sent| sent == kind || sent.get(kind).is_some()) {
-            world.lacks(
-                As::Departure,
-                format_args!("a hand-off to speech, {kind}, has no recorded send"),
-            );
+            world.lacks(Lack::ToSpeech(kind));
         }
     }
 
@@ -344,7 +341,7 @@ impl Outside for Replaying {
         // Its words are compared with the recording's at the end.
         if !world.claim_send(|sent| said(sent) == Some(id)) && world.turn_end() != TurnEnd::Finished
         {
-            world.lacks(As::Miss, format_args!("Core said {content}"));
+            world.lacks(Lack::Said(content));
             return;
         }
         drop(world);

@@ -28,7 +28,7 @@ use crate::world::{Turns, World};
 use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
-pub(crate) use read_back::{awaits_idle, posted_from_outside};
+pub(crate) use read_back::{awaits_idle, ends_unwaited, may_drain_keys, posted_from_outside};
 use replaying::Replaying;
 pub use started::{Started, core_start, started};
 

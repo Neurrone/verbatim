@@ -296,7 +296,7 @@ where
                 ) => {}
                 Stopped::Ends(ending) => {
                     let code = shell::exit_code(&ending).code();
-                    world.reader_ended(code, format_args!("{} ended: {ending:?}", R::Sent::NAME));
+                    world.reader_ended(code, (R::Sent::NAME, format!("{ending:?}")));
                 }
             }
         }

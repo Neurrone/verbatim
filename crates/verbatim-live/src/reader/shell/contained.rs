@@ -34,6 +34,7 @@ use verbatim_recording::recorder::{
     Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store,
 };
 use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
+use verbatim_scenario_replay::judge::Past;
 use verbatim_scenario_replay::recording::Process;
 
 use super::{Shell, Started};
@@ -703,10 +704,7 @@ fn went_past(ran: &Ran) {
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert_eq!(judge.departures, Vec::<String>::new());
     let mut excused = judge.excused.iter();
-    assert!(
-        excused.all(|each| each.contains("past its thread's panic: ")),
-        "{judge:?}"
-    );
+    assert!(excused.all(|each| each.past == Past::Panic), "{judge:?}");
     assert_eq!(ran.replayed.written, ran.read);
 }
 

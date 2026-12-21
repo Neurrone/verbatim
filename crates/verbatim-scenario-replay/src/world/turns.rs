@@ -95,6 +95,7 @@ impl World {
             return None;
         };
         self.reach(at);
+        self.calling = Some(delivered);
         let number = self.number_of(delivered)?;
         let end = self.process.callback_end(delivered).unwrap_or(usize::MAX);
         let panicked = self
@@ -154,6 +155,7 @@ impl World {
     /// before the next callback inside the call, or before the call's
     /// answer.
     fn left_callback(&mut self, delivered: usize) {
+        self.calling = None;
         let Some(end) = self.process.callback_end(delivered) else {
             return;
         };

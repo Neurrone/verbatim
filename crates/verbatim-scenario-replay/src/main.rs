@@ -149,8 +149,11 @@ fn replayed(recording: &Recorded, exact: bool) -> bool {
                     departures.len(),
                     excused.len()
                 );
-                for listed in departures.iter().chain(&excused) {
-                    println!("  {listed}");
+                for departure in &departures {
+                    println!("  {departure}");
+                }
+                for excuse in &excused {
+                    println!("  {excuse}");
                 }
             }
             Err(text) => {

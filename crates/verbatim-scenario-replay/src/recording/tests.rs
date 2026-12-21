@@ -104,7 +104,9 @@ fn a_last_turn_is_open_unless_its_log_proves_its_end() {
         // What a root or a hook's callback handed on proves nothing.
         (MAIN, job(), hands_on, false, open),
         (EVENTS, job(), hands_on, false, open),
-        (MAIN, job(), panics_uncaught, false, open),
+        // Every turn of a reader's main thread runs under its catch, so this
+        // one came after the last.
+        (MAIN, job(), panics_uncaught, false, TurnEnd::Finished),
     ] {
         assert_eq!(ended(name, item, does, root_did), end, "{name}");
     }

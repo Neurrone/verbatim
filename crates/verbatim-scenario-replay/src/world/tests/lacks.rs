@@ -10,16 +10,16 @@ use verbatim_windows_calls::api::{
 };
 
 use super::*;
-use crate::judge::As;
+use crate::judge::Lack;
 
 /// Core's log.
-const CORE: LogId = LogId::Core {
+pub(super) const CORE: LogId = LogId::Core {
     pid: NonZeroU32::MIN,
     generation: NonZeroU32::MIN,
 };
 
 /// An outpost's log, its Core's child `peer`.
-fn outpost(peer: u64) -> LogId {
+pub(super) fn outpost(peer: u64) -> LogId {
     LogId::Reader {
         role: ReaderRole::Outpost,
         pid: NonZeroU32::MIN,
@@ -40,7 +40,7 @@ fn message_to(peer: u64) -> PipePlace {
 }
 
 /// The log `id` of the lines `write` wrote on its thread `name`.
-fn log_of(id: LogId, name: &str, write: impl FnOnce(&'static Recorder) + Send) -> Log {
+pub(super) fn log_of(id: LogId, name: &str, write: impl FnOnce(&'static Recorder) + Send) -> Log {
     let memory = Memory::start(id).unwrap();
     let recorder = memory.recorder;
     std::thread::scope(|scope| {
@@ -53,7 +53,7 @@ fn log_of(id: LogId, name: &str, write: impl FnOnce(&'static Recorder) + Send) -
 
 /// The world over `log`, in the first turn of the thread [`log_of`] wrote it on, with its
 /// judge.
-fn over_log(log: Log) -> (Turns, Rc<RefCell<Judge>>) {
+pub(super) fn over_log(log: Log) -> (Turns, Rc<RefCell<Judge>>) {
     let process = Process::of(log);
     // Numbered after the one that started the log.
     let thread = *process.threads.keys().nth(1).unwrap();
@@ -64,7 +64,7 @@ fn over_log(log: Log) -> (Turns, Rc<RefCell<Judge>>) {
 }
 
 /// How many misses, departures and excuses `judge` lists.
-fn counts(judge: &RefCell<Judge>) -> (usize, usize, usize) {
+pub(super) fn counts(judge: &RefCell<Judge>) -> (usize, usize, usize) {
     let judge = judge.borrow();
     (
         judge.misses.len(),
@@ -74,7 +74,7 @@ fn counts(judge: &RefCell<Judge>) -> (usize, usize, usize) {
 }
 
 /// Writes a panic, as the hook writes it.
-fn panics(recorder: &'static Recorder) {
+pub(super) fn panics(recorder: &'static Recorder) {
     let backtrace = || Backtrace::NotCaptured;
     let what = ("a defect", "a.rs:1:1");
     recorder.panic(what, PanicCatch::Uncaught, backtrace, Waits::ForTheLock);
@@ -146,10 +146,7 @@ fn the_keys_core_sends_after_its_panic_are_checked() {
                 api.send_keys(&right_arrow(pressed)).unwrap();
             }
         }));
-        turns
-            .0
-            .borrow()
-            .lacks(As::Miss, "what the work did past the live panic");
+        turns.0.borrow().lacks(Lack::Clock);
         assert_eq!(counts(&judge), (0, 0, 1), "{:?}", judge.borrow());
         judge.borrow_mut().excused.clear();
         turns.0.borrow_mut().unwound();
@@ -244,12 +241,12 @@ fn what_core_posts_from_outside_its_turns_is_not_awaited() {
 }
 
 /// The id of the hook `n` of the log's first thread.
-fn hook(n: u32) -> ObjectId {
+pub(super) fn hook(n: u32) -> ObjectId {
     format!("o1.{n}").parse().unwrap()
 }
 
 /// The `delivered` line of the event `trace`, a callback of [`hook`] `n`'s.
-fn focused(n: u32, trace: u64) -> Kind {
+pub(super) fn focused(n: u32, trace: u64) -> Kind {
     Kind::Delivered(Delivered {
         to: hook(n),
         callback: Callback::Msaa(MsaaCallback::WinEvent {
@@ -265,7 +262,7 @@ fn focused(n: u32, trace: u64) -> Kind {
 }
 
 /// The registration of a focus hook.
-fn registers() -> Call {
+pub(super) fn registers() -> Call {
     Call::Registration(Registration::WinEvent {
         event: 0x8005,
         process: HookScope::AllProcesses,
@@ -273,7 +270,7 @@ fn registers() -> Call {
 }
 
 /// `line`, numbered after `log`'s last.
-fn after(log: &Log, line: Line) -> Numbered {
+pub(super) fn after(log: &Log, line: Line) -> Numbered {
     let last = log.lines.last().unwrap().n.get();
     Numbered {
         n: NonZeroU64::new(last + 1).unwrap(),
@@ -285,7 +282,7 @@ fn after(log: &Log, line: Line) -> Numbered {
 /// callback inside it for each of `inside`, of that [`hook`], its events
 /// numbered from 1, and its answer where it `returned`: a recorded open and
 /// clock reads, each changed to what stands in its place.
-fn registering(inside: &[u32], returned: bool) -> Log {
+pub(super) fn registering(inside: &[u32], returned: bool) -> Log {
     let mut log = log_of(outpost(1), threads::REGISTRATIONS, |recorder| {
         let mut api = Recorded::new(Fake::default(), recorder);
         api.open(&Pid::of::<7>()).unwrap().unwrap();
@@ -472,7 +469,7 @@ fn what_a_callback_handed_on_is_no_proof_past_its_call() {
             world.ran.push(delivered);
         }
         assert_eq!(counts(&judge), (0, 0, 0), "{:?}", judge.borrow());
-        world.lacks(As::Miss, "a call after it");
+        world.lacks(Lack::Clock);
         assert_eq!(counts(&judge), found, "{:?}", judge.borrow());
     }
 }
@@ -513,7 +510,7 @@ fn a_readers_own_end_is_held_against_its_exit_code() {
         let take = world.process().lines.iter().position(is_take).unwrap();
         let thread = world.process().thread_of(take).unwrap();
         world.enter(thread, take);
-        world.reader_ended(3, "the outpost ended");
+        world.reader_ended(3, ("the outpost", "its defect".to_owned()));
         assert_eq!(counts(&judge), found, "quit {quit}, exit {exit:?}");
     }
 }

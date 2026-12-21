@@ -230,7 +230,11 @@ fn a_dump_with_messages_across_its_cut_replays() {
         assert_eq!(judge.departures, Vec::<String>::new(), "{name}");
         eprintln!(
             "{name}: {crossed} messages across the cut, excused {:#?}",
-            judge.excused
+            judge
+                .excused
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
         );
     }
 }

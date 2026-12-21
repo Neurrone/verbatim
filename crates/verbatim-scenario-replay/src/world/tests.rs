@@ -895,3 +895,4 @@ fn a_call_before_the_live_panic_is_listed() {
 }
 
 mod lacks;
+mod proofs;

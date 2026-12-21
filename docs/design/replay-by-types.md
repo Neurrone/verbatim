@@ -138,18 +138,25 @@ pub enum TurnEnd {
 
 `Process::turn_end` computes it from the loaded log for any turn. A turn followed by another on its thread is `Finished`, or `Panicked` if it holds a `panic` line. **A thread's last turn is `Open` unless its log proves the end** (Claude, 2026-12-22). So a dump's cut, a killed reader, a crashed Core, a power loss and a worker inside a call at its reader's end are one case, and no reader asks how the process ended. The takes Core makes at its exit follow its last turn, so that turn is `Finished`.
 
+`Process::proof` (`proof.rs`) is one `match` over every kind of line, with no catch-all arm, that says what a line proves: that its thread's turn ended, that the thread went on while the replay has yet to use the line, or nothing, with the reason. It is apart from which lines the replay must use (`must_use`), since a line never owed may prove as much (Claude, 2026-12-22).
+
 Which line proves which thread's last turn:
 
+- **A saved part,** a thread's own: written only between two turns.
+- **A `key` line,** Core's thread's, which writes the hook's records as its wait returns. It proves nothing in a turn that may have written them itself: a child's exit or an exit that could not be waited for, either of which may be dumped, a dump asked for, and a quit. The log does not say whether an exit was dumped, so every one counts.
 - **The turn's own result,** sent by a worker or the registration thread as its last act, or the end it took: that thread's.
+- **What a callback handed on,** the last thing it does, on UI Automation's threads and the hook thread alike, inside a call or not. The answer of the call it ran inside proves its end too.
+- **Any line of Core's own thread:** what the replay runs of Core's main thread, the hold on the processes to ignore, made before that thread starts.
+- **A reader's main thread's panic outside its catch,** which is its clean end's: that thread's.
 - **Anything the listener's main thread sent or took,** since it waits for its hooks first: the turn that sets them on the hook thread, never a hook's callback after it.
 - **`stopped` with `Quit`:** only the thread that wrote it, which is Core's thread, after its last step, and a reader's main thread. It is written after every other thread's end too, except where a reader finds a defect in itself and quits at once, so alone it proves none of theirs.
 - **The `RemoveAllEventHandlers` call,** the last of a reader's clean end and made in no other: every worker's, all waited for before it, and the registration thread's.
 - **Both of these:** the hook thread's, a hook's last callback included, since the reader waits for that thread between them.
-- **Nothing proves the last callback on a UI Automation thread,** one of Windows': no line shows that a removal waited for it, so it stays `Open`. So does a worker's last turn after the registration thread's panic, when the clean end makes no call.
+- **Nothing proves the last callback on a UI Automation thread,** one of Windows', that handed on nothing: `RemoveAllEventHandlers` returns while a callback still runs ([its fact](../../uia-facts/a-client-processs-events-run-on-one-worker/readme.md), `removal`), so it stays `Open`. So does a worker's last turn after the registration thread's panic, when the clean end makes no call.
 
 The end of a reader's registrations is run again after its last turn, and is `Finished` where that last call returned.
 
-**One function judges everything missing,** `Judge::lacks`. It takes the turn's `TurnEnd` and the first line that proves that the live thread went on, so nothing is judged without them. `Judge`'s `miss` and `departure` are private to `judge.rs`; its other two entries are for what no end of a turn's explains: `differs`, what the recording holds otherwise, and `wrong`, what no sound recording holds. A lack is judged as it is made (Claude, 2026-12-22): a line of the turn that the replay has yet to use is proof, though it uses that line later. Three kinds of line are none:
+**One function judges everything missing,** `Judge::lacks`. It takes the turn's `TurnEnd` and the first line that proves that the live thread went on, so nothing is judged without them. `Judge`'s `miss` and `departure` are private to `judge.rs`; its other two entries are for what no end of a turn's explains: `differs`, what the recording holds otherwise, and `wrong`, what no sound recording holds. A lack is judged as it is made (Claude, 2026-12-22): a line of the turn that the replay has yet to use is proof, though it uses that line later. Beside the kinds that are never proof, such as an object's release, which the replay matches to nothing, three are none:
 
 - What a callback handed on inside an earlier call, which the replay matches only after that call, and the lines of a callback about to be delivered inside the call under way.
 - A line on the other side of the turn's panic: a thread's catch, or Core's end, says nothing of how far the work that panicked went.
@@ -157,7 +164,7 @@ The end of a reader's registrations is run again after its last turn, and is `Fi
 
 What a callback heard is itself matched late, so for it any line past the callback's own is proof, used by then or not. `lacks` answers:
 
-- **Excused**, listed with its reason in a third list, only if the turn is `Open` or `Panicked` and no line proves that the live thread went on.
+- **Excused**, listed in a third list as a typed `Excuse`, its log, its thread's role, how its turn ended and what was lacking, only if the turn is `Open` or `Panicked` and no line proves that the live thread went on.
 - Otherwise a miss or a departure, by what is lacking.
 
 What follows from it:

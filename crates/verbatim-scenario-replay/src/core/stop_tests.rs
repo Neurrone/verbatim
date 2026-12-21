@@ -19,11 +19,11 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::recorder::testing::{TestLines as _, by};
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::{Injected, Signalled, TestFault};
+use verbatim_windows_calls::api::{Call, Injected, ShellCall, Signalled, TestFault};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Core, From, Started, State};
-use crate::judge::Judge;
+use crate::judge::{Judge, Lack};
 use crate::recording::Process;
 use crate::world::World;
 
@@ -208,7 +208,12 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
         core.world().borrow().every_line_used();
         let mut judge = judge.borrow_mut();
         // The turn's own work, which read what its live one never got to.
-        judge.excused.retain(|each| each.contains("SendKeys"));
+        judge.excused.retain(|each| {
+            matches!(
+                &each.lack,
+                Lack::Call(Call::Shell(ShellCall::SendKeys { .. }))
+            )
+        });
         let listed = (judge.misses.len(), judge.excused.len());
         assert_eq!(listed, found, "{sent:?}: {judge:?}, {:?}", core.state);
     }

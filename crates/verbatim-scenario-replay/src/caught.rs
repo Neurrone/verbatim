@@ -16,7 +16,7 @@ use std::sync::Once;
 
 use verbatim_recording::line::Kind;
 
-use crate::judge::As;
+use crate::judge::Lack;
 use crate::recording::TurnEnd;
 use crate::world::World;
 
@@ -61,7 +61,10 @@ impl std::fmt::Debug for Caught {
 /// column differ with every edit above them; and lacking where it holds none.
 pub fn judged(world: &World, caught: &Caught) {
     let TurnEnd::Panicked { at } = world.turn_end() else {
-        return world.lacks(As::Miss, format_args!("a panic, {caught:?}"));
+        return world.lacks(Lack::Panic(
+            caught.message().map(str::to_owned),
+            caught.location.clone(),
+        ));
     };
     let Some(Kind::Panic(recorded)) = world.process().lines.get(at).map(|line| &line.kind) else {
         return;
