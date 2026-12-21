@@ -5,9 +5,9 @@
 use std::io;
 use std::os::windows::io::OwnedHandle;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::WaitForMultipleObjects;
 
 use verbatim_win32::section::{Section, Typed};
@@ -211,22 +211,37 @@ impl Claimed {
 
 impl Asked {
     /// Waits up to [`SNAPSHOT_WAIT`] for the parent's snapshot, or until
-    /// the parent ends, which leaves nothing to wait for.
+    /// the parent ends, which leaves nothing to wait for. A parent that
+    /// cannot be waited on ends no wait: its snapshot may still be under
+    /// way, so the rest of the time is waited on `taken` alone.
     #[must_use]
     fn wait(self) -> Answer {
-        let handles = [raw(self.link.taken.handle()), raw(&self.link.parent)];
-        let limit = u32::try_from(SNAPSHOT_WAIT.as_millis()).unwrap_or(u32::MAX);
-        // SAFETY: the handles the link owns, open for the process's life.
-        let waited = unsafe { WaitForMultipleObjects(&handles, false, limit) };
-        if waited == WAIT_OBJECT_0 {
-            Answer::Taken
-        } else if waited == PARENT_ENDED {
-            Answer::NotTaken(WaitMiss::ParentEnded)
-        } else if waited == WAIT_TIMEOUT {
-            Answer::NotTaken(WaitMiss::TimedOut)
-        } else {
-            Answer::NotTaken(WaitMiss::Failed(io::Error::last_os_error()))
+        let started = Instant::now();
+        let taken = raw(self.link.taken.handle());
+        match wait_first(&[taken, raw(&self.link.parent)], SNAPSHOT_WAIT) {
+            Answer::NotTaken(WaitMiss::Failed(_)) => {
+                wait_first(&[taken], SNAPSHOT_WAIT.saturating_sub(started.elapsed()))
+            }
+            answer @ (Answer::Taken
+            | Answer::NotTaken(WaitMiss::TimedOut | WaitMiss::ParentEnded)) => answer,
         }
+    }
+}
+
+/// Waits up to `limit` for the first of `handles`, the link's `taken` and,
+/// after it, the parent when it is waited on too.
+fn wait_first(handles: &[HANDLE], limit: Duration) -> Answer {
+    let limit = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the handles the link owns, open for the process's life.
+    let waited = unsafe { WaitForMultipleObjects(handles, false, limit) };
+    if waited == WAIT_OBJECT_0 {
+        Answer::Taken
+    } else if waited == PARENT_ENDED {
+        Answer::NotTaken(WaitMiss::ParentEnded)
+    } else if waited == WAIT_TIMEOUT {
+        Answer::NotTaken(WaitMiss::TimedOut)
+    } else {
+        Answer::NotTaken(WaitMiss::Failed(io::Error::last_os_error()))
     }
 }
 
@@ -263,12 +278,20 @@ pub fn park_forever() -> ! {
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use verbatim_win32::section::{Section, Typed};
 
     use super::super::CrashLink;
-    use super::{Answer, Claim, CrashReason, LINK, WaitMiss, claim, take};
+    use super::super::record::CrashPage;
+    use super::{
+        Answer, Asked, Claim, CrashReason, LINK, Linked, SNAPSHOT_WAIT, WaitMiss, claim, take,
+    };
     use crate::ExitRead;
     use crate::guardian::job::{Access, ProcessHandle, start_outside_jobs};
+    use crate::signal::Signal;
 
     /// Which process of the test this one is.
     const ROLE: &str = "VERBATIM_TEST_CRASH_ROLE";
@@ -325,6 +348,58 @@ mod tests {
         })
     }
 
+    /// A handle to `event` with the right to set it alone, on which a wait
+    /// fails.
+    fn unwaitable(event: &Signal) -> OwnedHandle {
+        use windows::Win32::Foundation::{DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE};
+        use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, GetCurrentProcess};
+        let mut copy = HANDLE::default();
+        // SAFETY: no arguments; gives this process's pseudo-handle.
+        let own = unsafe { GetCurrentProcess() };
+        // SAFETY: this process's pseudo-handle, an event open for the call
+        // and a local it writes.
+        unsafe {
+            DuplicateHandle(
+                own,
+                crate::raw(event.handle()),
+                own,
+                &raw mut copy,
+                EVENT_MODIFY_STATE.0,
+                false,
+                DUPLICATE_HANDLE_OPTIONS(0),
+            )
+        }
+        .expect("a copy");
+        // SAFETY: the handle just made, owned by nothing else.
+        unsafe { OwnedHandle::from_raw_handle(copy.0) }
+    }
+
+    /// A parent's handle that cannot be waited on does not end the wait: an
+    /// answer is still waited for, up to the wait's whole bound.
+    #[test]
+    fn a_parent_that_cannot_be_waited_on_leaves_the_wait_for_the_snapshot() {
+        let section = Section::new(size_of::<CrashPage>()).expect("a section");
+        let taken = Signal::new().expect("an event");
+        let link: &'static Linked = Box::leak(Box::new(Linked {
+            page: Box::leak(Box::new(Typed::map(&section).expect("a page"))),
+            asked: Signal::new().expect("an event"),
+            parent: unwaitable(&taken),
+            taken,
+        }));
+        let started = Instant::now();
+        let unanswered = Asked { link }.wait();
+        assert!(
+            matches!(unanswered, Answer::NotTaken(WaitMiss::TimedOut)),
+            "{unanswered:?}"
+        );
+        // A wait may end up to a clock tick, about 16 ms, early.
+        let waited = started.elapsed() + Duration::from_millis(20);
+        assert!(waited >= SNAPSHOT_WAIT, "{waited:?}");
+        link.taken.set().expect("the answer");
+        let answered = Asked { link }.wait();
+        assert!(matches!(answered, Answer::Taken), "{answered:?}");
+    }
+
     /// A child that crashes once its parent is gone ends at once: its wait is
     /// ended by its parent's end, not by its bound.
     #[test]
@@ -354,7 +429,7 @@ mod tests {
         let mut input = parent.stdin.take().expect("its input");
         writeln!(input, "held").expect("the parent is told");
         parent.wait().expect("the parent ends");
-        let bound = std::time::Duration::from_secs(30);
+        let bound = Duration::from_secs(30);
         assert!(child.wait_exit(bound).expect("the wait"), "the child ends");
         let exit = child.exit();
         assert!(matches!(exit, ExitRead::Exited(BY_PARENTS_END)), "{exit:?}");
