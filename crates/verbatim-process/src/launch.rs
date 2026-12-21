@@ -319,11 +319,11 @@ fn spawn_in_job(
 /// the jobs this process is in alone, inheriting exactly `inherited`,
 /// which are made inheritable for the `CreateProcessW` call alone, with
 /// `standard` as its standard input, output and error when given (each of
-/// them among `inherited`), and `flags`. Every process Verbatim starts is
-/// started here, and labelled from its creation at this process's level,
-/// which its token gives it too, with no read, write or execute up
-/// ([`ProcessLabel`]), so no moment of its life lets a Low-integrity
-/// process terminate, wait on or query it.
+/// them among `inherited`), and `flags`. Every process Verbatim starts, but
+/// the ffmpeg its recording process starts, is started here, and labelled
+/// from its creation at this process's level, which its token gives it too,
+/// with no read, write or execute up ([`ProcessLabel`]), so no moment of its
+/// life lets a Low-integrity process terminate, wait on or query it.
 pub(super) fn spawn_listed(
     command_line: &OsStr,
     job: Option<&OwnedHandle>,
@@ -426,6 +426,9 @@ pub(super) fn spawn_listed(
                 &raw mut info,
             )
         };
+        // Straight after the call, which may have replaced the error mode,
+        // whether or not it succeeded.
+        crate::error_reporting::hold();
         // Best effort: the caller closes these handles next anyway.
         let _ = set_inheritable(&inherited, false);
         created.map_err(to_io)?;

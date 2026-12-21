@@ -1607,12 +1607,10 @@ std::int32_t run_event_loop(const GuiCore& core, const ShellText& text) {
     char* argv[] = {name, nullptr};
     int argc = 1;
     // wxEntryStart replaces the process's whole error mode
-    // (wxAppConsoleBase::Initialize), and every process Core starts later
-    // inherits it. Without the bit the process came with, Windows Error
-    // Reporting would hold a Core that fails fast for seconds.
-    const UINT before = ::GetErrorMode();
+    // (wxAppConsoleBase::Initialize), so the process's own choice is applied
+    // again after it.
     const bool started = wxEntryStart(argc, argv);
-    ::SetErrorMode(before | ::GetErrorMode());
+    hold_error_mode();
     if (!started) {
         g_shell = nullptr;
         return -1;

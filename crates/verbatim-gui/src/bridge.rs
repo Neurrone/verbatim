@@ -205,6 +205,12 @@ fn gui_terminated(what: &str) {
     panic!("a C++ exception reached std::terminate on the GUI thread: {what}");
 }
 
+/// Applies the process's choice of error mode again
+/// ([`verbatim_process::error_reporting`]).
+fn hold_error_mode() {
+    verbatim_process::error_reporting::hold();
+}
+
 #[allow(
     clippy::multiple_unsafe_ops_per_block,
     reason = "cxx generates the shims' unsafe blocks; there is no hand-written unsafe code here"
@@ -712,6 +718,9 @@ pub(crate) mod ffi {
         /// The GUI thread's terminate handler: `what` is the exception's
         /// text. Never returns in Core.
         fn gui_terminated(what: &str);
+        /// Applies the process's choice of error mode again, after
+        /// wxWidgets' start has replaced it.
+        fn hold_error_mode();
         /// The tray icon was clicked with either button.
         fn tray_clicked(self: &GuiCore);
         /// A menu item was chosen.

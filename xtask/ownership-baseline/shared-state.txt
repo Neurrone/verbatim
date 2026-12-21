@@ -70,6 +70,10 @@ crates/verbatim-process/src/clock.rs 1
 crates/verbatim-process/src/crash/child.rs 2
 # reason: the crash record is memory a crashing child shares with its parent.
 crates/verbatim-process/src/crash/record.rs 3
+# reason: the error mode is the whole process's and other threads replace it
+# for a moment, so the choice each launch and the GUI's start apply again is
+# kept beside it, never read back from it.
+crates/verbatim-process/src/error_reporting.rs 1
 # reason: the Core page is memory shared between Core and its guardian, the
 # busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
 crates/verbatim-process/src/guardian/page.rs 3
