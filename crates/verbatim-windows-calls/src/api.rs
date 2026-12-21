@@ -448,6 +448,20 @@ macro_rules! gate {
     };
 }
 
+/// Whether a call acts, by the word its method declares: every method of
+/// [`api`] has one, and no other word is one.
+macro_rules! acts {
+    (reads) => {
+        false
+    };
+    (acts) => {
+        true
+    };
+    (acts $on:ident.$when:ident) => {
+        $on.$when()
+    };
+}
+
 /// Declares an API: its trait, its call enum, and the [`Recorded`] and
 /// [`Replayed`] implementations, from one list of its methods. It is this
 /// module's own, since [`Recorded`]'s implementation makes an [`Only`].
@@ -455,14 +469,18 @@ macro_rules! gate {
 /// Each method is written as its call enum's variant, then its signature
 /// with a shape for each argument and for its answer (see `WindowsApi`'s
 /// declaration below): an argument is a plain value or one object, and the
-/// answer any shape.
+/// answer any shape. After the answer it says `reads`, or `acts` for an act on
+/// an application, on the input or on the harness, which what the recording
+/// holds after it reacted to, so that a replay must make it where the run made
+/// it; `acts if` names an argument and its method that says so. The macro has
+/// no form without one, so a method that leaves it out does not compile.
 macro_rules! api {
     (
         $(#[$meta:meta])*
         pub trait $api:ident, calls $calls:ident, kinds $kinds:ident, in $wrap:ident, $gate:tt {
             $(
                 $(#[$method_meta:meta])*
-                $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),* $(,)?) -> $answer:ty $(, counts $counted:ident)?;
+                $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),* $(,)?) -> $answer:ty, $act:ident $(if $on:ident.$when:ident)? $(, counts $counted:ident)?;
             )*
         }
     ) => {
@@ -517,6 +535,17 @@ macro_rules! api {
             pub fn method(&self) -> &'static str {
                 match self {
                     $( Self::$variant { .. } => stringify!($method), )*
+                }
+            }
+
+            /// Whether it acts, as its method declares.
+            #[must_use]
+            pub fn acts(&self) -> bool {
+                match self {
+                    $(
+                        #[allow(unused_variables, reason = "a condition reads one argument")]
+                        Self::$variant { $($arg),* } => acts!($act $($on.$when)?),
+                    )*
                 }
             }
 
@@ -751,48 +780,48 @@ api! {
     /// failed and set none.
     pub trait WindowsApi, calls WindowsCall, kinds WindowsKind, in Windows, open {
         /// `IsWindow`.
-        IsWindow => fn is_window(window: P<WindowHandle>) -> P<bool>;
+        IsWindow => fn is_window(window: P<WindowHandle>) -> P<bool>, reads;
         /// `GetClassNameW`'s text; every class has a name, so an empty
         /// answer is its failure.
-        ClassName => fn class_name(window: P<WindowHandle>) -> P<Result<Utf16, i32>>;
+        ClassName => fn class_name(window: P<WindowHandle>) -> P<Result<Utf16, i32>>, reads;
         /// `GetWindowThreadProcessId`: the owning thread and process, none
         /// for no window (Windows' zeros).
-        Owner => fn owner(window: P<WindowHandle>) -> P<Option<WindowOwner>>;
+        Owner => fn owner(window: P<WindowHandle>) -> P<Option<WindowOwner>>, reads;
         /// The console host serving console client `client`, none when it
         /// cannot be read.
-        ConsoleHost => fn console_host(client: P<Pid>) -> P<Option<Pid>>;
+        ConsoleHost => fn console_host(client: P<Pid>) -> P<Option<Pid>>, reads;
         /// `IsWindowVisible`.
-        Visible => fn visible(window: P<WindowHandle>) -> P<bool>;
+        Visible => fn visible(window: P<WindowHandle>) -> P<bool>, reads;
         /// `GetWindowLongW(GWL_EXSTYLE)`; a 0 is its failure only when the
         /// last error it leaves is set.
-        ExStyle => fn ex_style(window: P<WindowHandle>) -> P<Result<u32, i32>>;
+        ExStyle => fn ex_style(window: P<WindowHandle>) -> P<Result<u32, i32>>, reads;
         /// `GetWindowLongPtrW(GWL_STYLE)`; a 0 is its failure only when the
         /// last error it leaves is set.
-        Style => fn style(window: P<WindowHandle>) -> P<Result<isize, i32>>;
+        Style => fn style(window: P<WindowHandle>) -> P<Result<isize, i32>>, reads;
         /// `InternalGetWindowText`'s text; an empty text is its failure
         /// only when the last error it leaves is set.
-        Text => fn text(window: P<WindowHandle>) -> P<Result<Utf16, i32>>;
+        Text => fn text(window: P<WindowHandle>) -> P<Result<Utf16, i32>>, reads;
         /// `GetAncestor`, none for none.
-        Ancestor => fn ancestor(window: P<WindowHandle>, which: P<Ancestor>) -> P<Option<WindowHandle>>;
+        Ancestor => fn ancestor(window: P<WindowHandle>, which: P<Ancestor>) -> P<Option<WindowHandle>>, reads;
         /// `GetWindow(GW_HWNDPREV)`: the window before it among its
         /// siblings, none for none or for no window.
-        PreviousWindow => fn previous_window(window: P<WindowHandle>) -> P<Option<WindowHandle>>;
+        PreviousWindow => fn previous_window(window: P<WindowHandle>) -> P<Option<WindowHandle>>, reads;
         /// `GetDesktopWindow`, none for none.
-        Desktop => fn desktop() -> P<Option<WindowHandle>>;
+        Desktop => fn desktop() -> P<Option<WindowHandle>>, reads;
         /// `GetForegroundWindow`, none for none.
-        Foreground => fn foreground() -> P<Option<WindowHandle>>;
+        Foreground => fn foreground() -> P<Option<WindowHandle>>, reads;
         /// `GetGUIThreadInfo` of a thread: its active and focus windows, or
         /// none when the call failed.
-        GuiThread => fn gui_thread(thread: P<GuiThreadOf>) -> P<Option<ThreadWindows>>;
+        GuiThread => fn gui_thread(thread: P<GuiThreadOf>) -> P<Option<ThreadWindows>>, reads;
         /// `GhostWindowFromHungWindow`, none for none.
-        GhostOf => fn ghost_of(window: P<WindowHandle>) -> P<Option<WindowHandle>>;
+        GhostOf => fn ghost_of(window: P<WindowHandle>) -> P<Option<WindowHandle>>, reads;
         /// `HungWindowFromGhostWindow`, none for none.
-        HungOfGhost => fn hung_of_ghost(window: P<WindowHandle>) -> P<Option<WindowHandle>>;
+        HungOfGhost => fn hung_of_ghost(window: P<WindowHandle>) -> P<Option<WindowHandle>>, reads;
         /// `IsHungAppWindow`.
-        HungApp => fn hung_app(window: P<WindowHandle>) -> P<bool>;
+        HungApp => fn hung_app(window: P<WindowHandle>) -> P<bool>, reads;
         /// Whether `OpenInputDesktop` opens the input desktop now, its
         /// handle closed at once.
-        InputDesktopOpens => fn input_desktop_opens() -> P<bool>;
+        InputDesktopOpens => fn input_desktop_opens() -> P<bool>, reads;
     }
 }
 

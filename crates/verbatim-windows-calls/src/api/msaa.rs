@@ -94,42 +94,42 @@ api! {
     pub trait MsaaApi, calls MsaaCall, kinds MsaaKind, in Msaa, gated {
         /// `AccessibleObjectFromEvent`: the object and the child id it
         /// gives.
-        ObjectFromEvent => fn object_from_event(window: P<WindowHandle>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>, counts Msaa;
+        ObjectFromEvent => fn object_from_event(window: P<WindowHandle>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>, reads, counts Msaa;
         /// The same `IAccessible` at another child id: no call into the
         /// application, but a new object.
-        WithChild => fn with_child(object: Ob, child: P<i32>) -> Ob, counts nothing;
+        WithChild => fn with_child(object: Ob, child: P<i32>) -> Ob, reads, counts nothing;
         /// `WindowFromAccessibleObject`, none for none.
-        WindowOf => fn window_of(object: Ob) -> Result<P<Option<WindowHandle>>, P<i32>>, counts Msaa;
+        WindowOf => fn window_of(object: Ob) -> Result<P<Option<WindowHandle>>, P<i32>>, reads, counts Msaa;
         /// `QueryInterface` for `IAccIdentity`: whether the object has one.
         /// It crosses into the application the first time an object's proxy
         /// is asked, as a measurement over mockapp's objects showed (about
         /// as long as `accChildCount`, and waiting while the application's
         /// thread is held), so it counts.
-        QueryIdentity => fn query_identity(object: Ob) -> Result<P<bool>, P<i32>>, counts Msaa;
+        QueryIdentity => fn query_identity(object: Ob) -> Result<P<bool>, P<i32>>, reads, counts Msaa;
         /// `IAccIdentity::GetIdentityString`, none for an object with none.
         /// Its own query for the interface, after [`MsaaApi::query_identity`]
         /// answered, is the proxy's, in the process.
-        IdentityString => fn identity_string(object: Ob) -> Result<P<Option<Vec<u8>>>, P<i32>>, counts Msaa;
+        IdentityString => fn identity_string(object: Ob) -> Result<P<Option<Vec<u8>>>, P<i32>>, reads, counts Msaa;
         /// `IAccPropServices::DecomposeHwndIdentityString`: the window,
         /// object and child ids, none for an identity that names none.
-        AddressOf => fn address_of(identity: P<Vec<u8>>) -> Result<P<Option<(isize, i32, i32)>>, P<i32>>, counts nothing;
+        AddressOf => fn address_of(identity: P<Vec<u8>>) -> Result<P<Option<(isize, i32, i32)>>, P<i32>>, reads, counts nothing;
         /// The address of the object's canonical `IUnknown`, none when the
         /// query fails.
-        Canonical => fn canonical(object: Ob) -> P<Option<usize>>, counts nothing;
+        Canonical => fn canonical(object: Ob) -> P<Option<usize>>, reads, counts nothing;
         /// A text field's `get_acc` read.
-        TextField => fn text_field(object: Ob, field: P<TextField>) -> Result<P<Utf16>, P<i32>>, counts Msaa;
+        TextField => fn text_field(object: Ob, field: P<TextField>) -> Result<P<Utf16>, P<i32>>, reads, counts Msaa;
         /// `get_accRole`.
-        Role => fn role(object: Ob) -> Result<P<Raw>, P<i32>>, counts Msaa;
+        Role => fn role(object: Ob) -> Result<P<Raw>, P<i32>>, reads, counts Msaa;
         /// `get_accState`.
-        State => fn state(object: Ob) -> Result<P<Raw>, P<i32>>, counts Msaa;
+        State => fn state(object: Ob) -> Result<P<Raw>, P<i32>>, reads, counts Msaa;
         /// `accLocation`: left, top, width and height.
-        Location => fn location(object: Ob) -> Result<P<(i32, i32, i32, i32)>, P<i32>>, counts Msaa;
+        Location => fn location(object: Ob) -> Result<P<(i32, i32, i32, i32)>, P<i32>>, reads, counts Msaa;
         /// `get_accParent`, none for none.
-        Parent => fn parent(object: Ob) -> Result<Option<Ob>, P<i32>>, counts Msaa;
+        Parent => fn parent(object: Ob) -> Result<Option<Ob>, P<i32>>, reads, counts Msaa;
         /// `AccessibleChildren` of up to `count` children from place
         /// `start`, each object of its own asked for `IAccessible`, a query
         /// the call's answer brings with it, in this process.
-        Children => fn children(object: Ob, start: P<i32>, count: P<usize>) -> Result<Vec<Reach>, P<i32>>, counts Msaa;
+        Children => fn children(object: Ob, start: P<i32>, count: P<usize>) -> Result<Vec<Reach>, P<i32>>, reads, counts Msaa;
         /// The object's `IAccessible2`, as NVDA asks for it as it makes an
         /// MSAA object at `CHILDID_SELF` (`normalizeIAccessible`,
         /// `nvda/source/IAccessibleHandler/__init__.py` 326 to 348): a
@@ -139,35 +139,35 @@ api! {
         /// answers a null pointer, as NVDA treats a null; the error of a
         /// query or service that failed otherwise. It crosses into the
         /// application as [`MsaaApi::query_identity`] does, so it counts.
-        Ia2Of => fn ia2_of(object: Ob) -> Result<Option<I2>, P<i32>>, counts Msaa;
+        Ia2Of => fn ia2_of(object: Ob) -> Result<Option<I2>, P<i32>>, reads, counts Msaa;
         /// `get_accChildCount`.
-        ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>, counts Msaa;
+        ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>, reads, counts Msaa;
         /// `get_accFocus`.
-        Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
+        Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>, reads, counts Msaa;
         /// `accNavigate` in direction `navdir`.
-        Navigate => fn navigate(object: Ob, navdir: P<NavDir>) -> Result<Reach, P<i32>>, counts Msaa;
+        Navigate => fn navigate(object: Ob, navdir: P<NavDir>) -> Result<Reach, P<i32>>, reads, counts Msaa;
         /// `accSelect` with `SELFLAG_TAKEFOCUS`.
-        TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>, counts Msaa;
+        TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>, acts, counts Msaa;
         /// `SendMessageTimeoutW` of a message whose parameters and answer
         /// are integers, its failure the thread's last error as an
         /// `HRESULT`, 0 when it set none.
-        SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> Result<P<isize>, P<i32>>, counts WindowMessage;
+        SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> Result<P<isize>, P<i32>>, reads, counts WindowMessage;
         /// `SendMessageTimeoutW` of `EM_GETSEL` with two `DWORD`s, which
         /// Windows marshals into the sender's memory: the selection's start
         /// and end, its failure as [`MsaaApi::send_message`]'s.
-        EditSelection => fn edit_selection(window: P<WindowHandle>) -> Result<P<(u32, u32)>, P<i32>>, counts WindowMessage;
+        EditSelection => fn edit_selection(window: P<WindowHandle>) -> Result<P<(u32, u32)>, P<i32>>, reads, counts WindowMessage;
         /// `SendMessageTimeoutW` of `WM_GETTEXT` into a buffer of
         /// `length + 2` UTF-16 units, offering `length + 1`, as NVDA's
         /// `windowText` sizes it (`nvda/source/NVDAObjects/window/__init__.py`
         /// 234 to 238): the units copied, as many as the answer counts, its
         /// failure as [`MsaaApi::send_message`]'s.
-        WindowText => fn window_text(window: P<WindowHandle>, length: P<u32>) -> Result<P<Utf16>, P<i32>>, counts WindowMessage;
+        WindowText => fn window_text(window: P<WindowHandle>, length: P<u32>) -> Result<P<Utf16>, P<i32>>, reads, counts WindowMessage;
         /// `SendMessageTimeoutW` of `EM_GETLINE` for line `line`, counted
         /// from 0, into a buffer of `length` UTF-16 units whose first word
         /// holds that size, as the message asks, so a line is read by it
         /// to 65,535 units: the units copied, as many as the answer counts
         /// and at most `length`, its failure as [`MsaaApi::send_message`]'s.
-        EditLine => fn edit_line(window: P<WindowHandle>, line: P<u32>, length: P<u16>) -> Result<P<Utf16>, P<i32>>, counts WindowMessage;
+        EditLine => fn edit_line(window: P<WindowHandle>, line: P<u32>, length: P<u16>) -> Result<P<Utf16>, P<i32>>, reads, counts WindowMessage;
     }
 }
 

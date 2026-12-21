@@ -45,7 +45,7 @@ pub enum As {
 pub fn must_use(kind: &Kind) -> Option<As> {
     match kind {
         Kind::Take(_) | Kind::Delivered(_) | Kind::Unwritten(_) => Some(As::Miss),
-        Kind::Typed(Typed(call)) if call.deed() => Some(As::Miss),
+        Kind::Typed(Typed(call)) if call.acts() => Some(As::Miss),
         // Posted on Core's own thread from outside its turns: by the log's
         // callback, a lost thread's notice, and an open pipe's drop.
         Kind::Send(_) if posted_from_outside(kind) => None,

@@ -116,6 +116,24 @@ impl ToChildPipe {
 }
 
 impl Replaying {
+    /// What the live shell handed Core as it started its keyboard hook, before
+    /// Core's first turn: the hook is Windows', so its word is the
+    /// recording's.
+    pub(super) fn hook_started(&mut self, thread: ThreadNo) {
+        let mut world = self.world.borrow_mut();
+        world.from_start(thread);
+        let _ = world.claim_send(|sent| sent == "Hooked");
+    }
+
+    /// Asks the menu's end and waits for it, as the live shell does at Core's
+    /// exit, after its last step.
+    pub(super) fn end_menu(&mut self) {
+        // A call the recording lacks is judged where it is made.
+        if let Ok(ending) = self.menu.end(&verbatim_core_shell_logic::items::EXIT_LIMIT) {
+            let _ = self.menu.ended(&ending);
+        }
+    }
+
     /// The kind of its thread's line at `place`.
     pub(super) fn line(&self, place: usize) -> Option<Kind> {
         self.world

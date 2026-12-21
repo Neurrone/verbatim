@@ -7,7 +7,7 @@
 //! Tier: tool. It replays a recording of Verbatim's own run on one thread with no desktop: Core's reducer, the listener's and each outpost's roots, their workers, registration threads and callbacks run again, each turn of each thread at its recorded place. Start reading at `turns` in `lib.rs` and `Recording::load`; `cargo xtask scenario replay` runs it.
 //!
 //! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks; it is judged only on what the turn finished, never on what the stop drops (`core/finished.rs`).
-//! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
+//! - Each recorded line of a turn run again that the replay never used is listed at the end (`World::every_line_used`): a call that acts (`Call::acts`), a failed write, a take or a callback as a miss, a hand-off, a clock read or a call that only reads as a departure.
 //! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code does past the live panic is excused once it has used every line before it. A panic in a thread's last turn, which may have stopped anywhere past its last line, is judged as any other lack is; any other stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
 //! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
@@ -340,15 +340,16 @@ impl Replay {
             }
             self.deliver_core();
         }
+        for reader in self.readers.values_mut() {
+            reader.end_registrations();
+        }
         for (at, world) in self.worlds.iter().enumerate() {
             if self.unrun(at) {
                 continue;
             }
             let world = world.borrow();
             world.settle();
-            world.unmade_deeds();
-            world.undelivered();
-            world.unreached_failures();
+            world.every_line_used();
         }
         let mut unread = std::mem::take(&mut self.unread);
         let core = self.processes.get(self.core_at.0).map(Rc::clone);

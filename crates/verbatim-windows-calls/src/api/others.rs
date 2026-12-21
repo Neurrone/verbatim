@@ -21,20 +21,20 @@ api! {
     pub trait ProcessApi, calls ProcessCall, kinds ProcessKind, in Process, open {
         /// `OpenProcess` for limited query and to be waited on, since every
         /// rule of whether a run has ended waits on it (`run_state`).
-        Open => fn open(pid: P<Pid>) -> Result<Pr, P<i32>>;
+        Open => fn open(pid: P<Pid>) -> Result<Pr, P<i32>>, reads;
         /// `GetExitCodeProcess`.
-        ExitCode => fn exit_code(process: Pr) -> Result<P<u32>, P<i32>>;
+        ExitCode => fn exit_code(process: Pr) -> Result<P<u32>, P<i32>>, reads;
         /// `GetProcessTimes`' creation time, in 100 ns.
-        Created => fn created(process: Pr) -> Result<P<u64>, P<i32>>;
+        Created => fn created(process: Pr) -> Result<P<u64>, P<i32>>, reads;
         /// `QueryFullProcessImageNameW`.
-        Image => fn image(process: Pr) -> Result<P<Utf16>, P<i32>>;
+        Image => fn image(process: Pr) -> Result<P<Utf16>, P<i32>>, reads;
         /// Whether the process is signalled, which is whether it has
         /// exited: `WaitForSingleObject` for no time, so no caller of this
         /// API can block on a process.
-        HasExited => fn has_exited(process: Pr) -> Result<P<bool>, P<i32>>;
+        HasExited => fn has_exited(process: Pr) -> Result<P<bool>, P<i32>>, reads;
         /// The integrity level of the process's token, its mandatory
         /// label's relative identifier; none when the token cannot be read.
-        Integrity => fn integrity(process: Pr) -> P<Option<u32>>;
+        Integrity => fn integrity(process: Pr) -> P<Option<u32>>, reads;
     }
 }
 
@@ -118,9 +118,9 @@ api! {
     /// reads (`Start`): a file's bytes and a folder's list.
     pub trait FilesApi, calls FilesCall, kinds FilesKind, in Files, open {
         /// Reads the file at `path`, whole: its bytes a blob.
-        Read => fn read(path: P<Utf16>) -> Rd;
+        Read => fn read(path: P<Utf16>) -> Rd, reads;
         /// Lists the folder at `folder`.
-        List => fn list(folder: P<Utf16>) -> P<FolderRead>;
+        List => fn list(folder: P<Utf16>) -> P<FolderRead>, reads;
     }
 }
 
@@ -204,17 +204,18 @@ api! {
     /// Core's posts to the GUI's thread, which pops Verbatim's menu and
     /// ends it: each a call whose answer Core's shell acts on, so that the
     /// replay checks it where it is made and answers it from the log. The
-    /// GUI's own drawing is not replayed.
+    /// GUI's own drawing is not replayed. Its end and the wait for it read,
+    /// since they come after Core's last step.
     pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open {
         /// Asks the GUI to pop the menu, as `at` says.
-        Show => fn show(at: P<MenuAt>) -> P<MenuPosted>;
+        Show => fn show(at: P<MenuAt>) -> P<MenuPosted>, acts;
         /// Asks the GUI to end, its end to be waited for up to `within`
         /// from now: the end asked for, which [`MenuApi::ended`] waits on,
         /// so that no wait is made for an end not asked. A GUI already gone
         /// ends at once.
-        End => fn end(within: P<std::time::Duration>) -> En;
+        End => fn end(within: P<std::time::Duration>) -> En, reads;
         /// Waits for `ending`, until its bound.
-        Ended => fn ended(ending: En) -> P<MenuEnded>;
+        Ended => fn ended(ending: En) -> P<MenuEnded>, reads;
     }
 }
 
@@ -226,18 +227,19 @@ api! {
     /// here, and no fact is written twice.
     pub trait ShellApi, calls ShellCall, kinds ShellKind, in Shell, open {
         /// Sets the harness's ready event named `name`.
-        Ready => fn ready(name: P<Utf16>) -> P<Signalled>;
+        Ready => fn ready(name: P<Utf16>) -> P<Signalled>, acts;
         /// Acts a test's fault on the calling thread: its `call` line is
         /// written before the act, which may end the process, so the log
-        /// names why it ended.
-        Fault => fn fault(fault: P<TestFault>) -> P<()>;
+        /// names why it ended. It reads, since it acts on Core's own process,
+        /// whose end its log holds.
+        Fault => fn fault(fault: P<TestFault>) -> P<()>, reads;
         /// Sends `keys`, in order, with one `SendInput`: a held stroke as
         /// NVDA's gesture send sends it, each other transition as it is,
         /// each input carrying its place among the hook's unsent keys.
-        SendKeys => fn send_keys(keys: P<Vec<SentTransition>>) -> P<Injected>;
+        SendKeys => fn send_keys(keys: P<Vec<SentTransition>>) -> P<Injected>, acts;
         /// Releases each of `strokes` that Windows still has down, in order,
         /// with one `SendInput`, and sends nothing else: Core's exit.
-        ReleaseAtExit => fn release_at_exit(strokes: P<Vec<Stroke>>) -> P<Injected>;
+        ReleaseAtExit => fn release_at_exit(strokes: P<Vec<Stroke>>) -> P<Injected>, acts;
     }
 }
 

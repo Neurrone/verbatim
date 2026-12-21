@@ -26,13 +26,13 @@ api! {
     /// An API of windows that each hold one element, for these tests.
     pub trait TestApi, calls TestCall, kinds TestKind, in Test, gated {
         /// The element of a window.
-        ElementOf => fn element_of(window: P<isize>) -> Result<El, P<i32>>, counts UiaConnecting;
+        ElementOf => fn element_of(window: P<isize>) -> Result<El, P<i32>>, reads, counts UiaConnecting;
         /// An element's name.
-        NameOf => fn name_of(element: El) -> Result<P<String>, P<i32>>, counts Uia;
+        NameOf => fn name_of(element: El) -> Result<P<String>, P<i32>>, reads, counts Uia;
         /// An element's children.
-        Kids => fn kids(element: El) -> Vec<El>, counts nothing;
+        Kids => fn kids(element: El) -> Vec<El>, reads, counts nothing;
         /// A window's file: its bytes, a blob, or an error.
-        FileOf => fn file_of(window: P<isize>) -> super::others::Rd, counts nothing;
+        FileOf => fn file_of(window: P<isize>) -> super::others::Rd, reads, counts nothing;
     }
 }
 

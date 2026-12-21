@@ -637,6 +637,8 @@ where
             Ok(item) => {
                 if before {
                     self.recorded = self.recorded.saturating_add(1);
+                } else if let Some(sent) = sent {
+                    self.world.borrow_mut().uses(sent);
                 }
                 Some(item)
             }
@@ -814,6 +816,26 @@ impl Reader {
         match self {
             Self::Listener(reading, _) => reading.write_failed(thread, place, error),
             Self::Outpost(reading) => reading.write_failed(thread, place, error),
+        }
+    }
+
+    /// Ends its registrations where the recording holds its registration
+    /// thread doing so, at the reader's clean end after its last turn: the one
+    /// part of that end that calls an application.
+    pub fn end_registrations(&mut self) {
+        let world = match self {
+            Self::Listener(reading, _) => &reading.world,
+            Self::Outpost(reading) => &reading.world,
+        };
+        if !world
+            .borrow_mut()
+            .enter_end(verbatim_recording::threads::REGISTRATIONS)
+        {
+            return;
+        }
+        match self {
+            Self::Listener(reading, _) => reading.bench.end_registrations(),
+            Self::Outpost(reading) => reading.bench.end_registrations(),
         }
     }
 

@@ -1,6 +1,8 @@
 //! What each item Core's thread takes comes to: the one body, which the
 //! live shell and the replay both run over their [`Outside`].
 
+use std::time::Duration;
+
 use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
 use verbatim_input::FromHook;
 use verbatim_protocol::peer::PeerGeneration;
@@ -12,6 +14,14 @@ use crate::effects;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
 use crate::outside::{Defect, Outside, Told};
 use crate::serve::{Steps, Taken};
+
+/// How long Core waits at its exit, from the exit's start: for the exit
+/// sound and its readers' exits, until the one deadline the exit computes,
+/// and for the GUI's end, which the GUI bounds by this limit from its own
+/// asking, made at the exit's start, since the bound is a recorded call's
+/// argument. The old app's bound for the exit sound, inside the guardian's
+/// 15-second exiting limit.
+pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
 
 /// The inputs `woken` comes to for `reducer`, or the thread of Core's it
 /// says is lost; what taking it hands on to other threads, by `by`.

@@ -227,6 +227,13 @@ impl Shapes {
         }
     }
 
+    /// Whether one of its steps selects, which its run does in the
+    /// application.
+    #[must_use]
+    pub fn selects(&self) -> bool {
+        self.0.iter().any(|shape| matches!(shape, Shape::Select(_)))
+    }
+
     /// Its steps' shapes, in order.
     pub fn iter(&self) -> std::slice::Iter<'_, Shape> {
         self.0.iter()

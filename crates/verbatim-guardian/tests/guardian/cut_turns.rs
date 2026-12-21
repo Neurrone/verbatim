@@ -369,7 +369,10 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
         let whole = load(&folder);
         let processes = processes(&whole);
         let whole = replayed(whole, Options::default());
+        // The ended listener is a child closed before the dump, which holds no
+        // section of its.
         assert_eq!(whole.judge.misses, Vec::<String>::new());
+        assert_eq!(whole.judge.departures, Vec::<String>::new());
         let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
         let cuts = cuts(&processes, &answered);
         let unstepped =
@@ -437,10 +440,37 @@ fn item_cuts(reader: &Process) -> Vec<Cut> {
     found
 }
 
+/// The first, the middle and the last call of `reader`'s workers' jobs, each
+/// cut at its answer, so that the log holds a job inside a call that never
+/// returned.
+fn job_cuts(reader: &Process) -> Vec<Cut> {
+    let mut answers = Vec::new();
+    for thread in reader.threads.values() {
+        if matches!(thread.role, Role::Reader(ReaderThread::Worker(_))) {
+            answers.extend(
+                thread
+                    .lines
+                    .iter()
+                    .filter_map(|place| reader.answer_of(*place)),
+            );
+        }
+    }
+    let chosen = [
+        answers.first(),
+        answers.get(answers.len() / 2),
+        answers.last(),
+    ];
+    let chosen = chosen.into_iter().flatten();
+    chosen
+        .map(|place| cut_at(reader.numbers[*place], reader.lines[*place].t))
+        .collect()
+}
+
 /// A reader, cut as it woke for a callback's event or a worker's outcome
-/// and before the turn's next line, replays with no miss and no departure:
-/// the root is stepped with the item, at its line's time, and the calls the
-/// registration thread makes past the cut are not held against it.
+/// and before the turn's next line, or inside a call of a worker's job,
+/// replays with no miss and no departure: the root is stepped with the item,
+/// at its line's time, and what its threads do past the cut is not held
+/// against it.
 #[test]
 fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     let names = Names::new("cut-items");
@@ -453,12 +483,19 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     assert_eq!(guardian.exited(), 0);
     let whole = load(&folder);
     let processes = processes(&whole);
-    let cuts: Vec<Cut> = processes.iter().flat_map(item_cuts).collect();
-    eprintln!("{} cuts", cuts.len());
+    let mut cuts: Vec<Cut> = processes.iter().flat_map(item_cuts).collect();
+    let jobs: Vec<Cut> = processes.iter().flat_map(job_cuts).collect();
+    eprintln!(
+        "{} cuts as items are taken, {} inside jobs' calls",
+        cuts.len(),
+        jobs.len()
+    );
+    assert!(!jobs.is_empty(), "no worker made a call");
     assert!(
         !cuts.is_empty(),
         "no reader wrote a line in a turn that took a callback's event or a worker's outcome: was a window in front as Core started?"
     );
+    cuts.extend(jobs);
     assert_cuts_list_nothing(&folder, cuts);
 }
 

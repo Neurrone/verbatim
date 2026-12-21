@@ -65,39 +65,23 @@ impl Call {
         format!("{api} {method}")
     }
 
-    /// Whether it is a deed: an act on an application, on the input or on
-    /// the harness, which what the recording holds after it reacted to, so
-    /// that a replay must make it where the run made it.
-    /// A remote program
-    /// is a deed when one of its steps selects, since its run selects in the
-    /// application. Every other call is a read, answered when the replay
-    /// asks it: the menu's end and its wait come after Core's last step, and
-    /// a test's fault acts on Core's own process, whose end its log holds.
+    /// Whether it acts, so that a replay must make it where the run made it:
+    /// what the recording holds after it reacted to it. Each API's list
+    /// declares it of its methods.
     #[must_use]
-    pub fn deed(&self) -> bool {
+    pub fn acts(&self) -> bool {
         match self {
-            Self::Uia(UiaCall::Run { shapes, .. }) => shapes
-                .iter()
-                .any(|shape| matches!(shape, super::program::Shape::Select(_))),
-            Self::Uia(call) => matches!(call, UiaCall::SetFocus { .. } | UiaCall::Select { .. }),
-            Self::Msaa(call) => matches!(call, MsaaCall::TakeFocus { .. }),
-            Self::Shell(call) => match call {
-                ShellCall::SendKeys { .. }
-                | ShellCall::ReleaseAtExit { .. }
-                | ShellCall::Ready { .. } => true,
-                ShellCall::Fault { .. } => false,
-            },
-            Self::Menu(call) => match call {
-                MenuCall::Show { .. } => true,
-                MenuCall::End { .. } | MenuCall::Ended { .. } => false,
-            },
-            Self::Windows(_)
-            | Self::UiaCache(_)
-            | Self::Process(_)
-            | Self::Files(_)
-            | Self::Registration(_) => false,
+            Self::Windows(call) => call.acts(),
+            Self::Uia(call) => call.acts(),
+            Self::UiaCache(call) => call.acts(),
+            Self::Msaa(call) => call.acts(),
+            Self::Process(call) => call.acts(),
+            Self::Files(call) => call.acts(),
+            Self::Menu(call) => call.acts(),
+            Self::Shell(call) => call.acts(),
+            Self::Registration(call) => call.acts(),
             #[cfg(test)]
-            Self::Test(_) => false,
+            Self::Test(call) => call.acts(),
         }
     }
 

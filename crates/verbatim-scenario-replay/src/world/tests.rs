@@ -17,7 +17,8 @@ use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Json, Kind, Line};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::{Checkpoints, Window};
+use verbatim_recording::recorder::{Checkpoints, Recorder, Window};
+use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
 use verbatim_windows_calls::api::{
@@ -233,6 +234,24 @@ fn replaying(record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>)
     replaying_to(true, record)
 }
 
+/// [`replaying`], over what `write` writes itself, on Core's thread, whose
+/// every turn the replay runs.
+fn replaying_lines(write: fn(&'static Recorder)) -> (Turns, Rc<RefCell<Judge>>) {
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    let recorder = memory.recorder;
+    let core = std::thread::Builder::new().name(threads::CORE.to_owned());
+    let writes = move || {
+        write(recorder);
+        taken(recorder);
+    };
+    core.spawn(writes).unwrap().join().unwrap();
+    over(&memory)
+}
+
 /// [`replaying`], another turn following only where it `went_on`.
 fn replaying_to(went_on: bool, record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>) {
     let memory = Memory::start(LogId::Core {
@@ -242,15 +261,40 @@ fn replaying_to(went_on: bool, record: impl FnOnce(Recorded<Fake>)) -> (Turns, R
     .unwrap();
     record(Recorded::new(Fake::default(), memory.recorder));
     if went_on {
-        let next = memory.recorder.send("next");
-        let _ = memory.recorder.take(next);
+        taken(memory.recorder);
     }
+    over(&memory)
+}
+
+/// Writes an item's hand-off, by another thread than the turn's, and its take.
+fn taken(recorder: &'static Recorder) {
+    let handed = std::thread::spawn(move || recorder.send("next"));
+    let _ = recorder.take(handed.join().unwrap());
+}
+
+/// The world over `memory`'s log, in the first turn of its first thread, with
+/// its judge.
+fn over(memory: &Memory) -> (Turns, Rc<RefCell<Judge>>) {
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
     world.from_start(thread);
     (Turns(Rc::new(RefCell::new(world))), judge)
+}
+
+/// Has the thread of [`replaying`]'s turn go on to the next, and the replay
+/// end.
+fn ended(turns: &Turns) {
+    let mut world = turns.0.borrow_mut();
+    let lines = &world.process().lines;
+    let taken = lines
+        .iter()
+        .rposition(|line| matches!(line.kind, Kind::Take(_)))
+        .unwrap();
+    let thread = world.process().thread_of(taken).unwrap();
+    world.enter(thread, taken);
+    world.every_line_used();
 }
 
 /// Each call takes the next unused recorded call equal to it, so the
@@ -593,15 +637,77 @@ fn a_deed_the_replay_never_made_is_a_miss() {
     });
     let mut replayed = Replayed::new(turns.clone());
     assert_eq!(replayed.send_keys(&right_arrow(true)), Ok(Injected::All(1)));
-    turns.0.borrow().unmade_deeds();
+    ended(&turns);
     let misses = judge.borrow().misses.clone();
     assert_eq!(misses.len(), 1, "{misses:?}");
     assert!(
-        misses[0].contains("a recorded deed the replay never made")
-            && misses[0].contains("shell send_keys")
+        misses[0].contains("a recorded line the replay never used")
+            && misses[0].contains("SendKeys")
             && misses[0].contains("pressed: false"),
         "{misses:?}"
     );
+}
+
+/// Each recorded line of a turn that was run again and that the replay never
+/// used is listed at its end, by what it is: a hand-off, a clock read or a call
+/// that only reads departs, and a callback never delivered, as an act, is a
+/// miss.
+#[test]
+fn each_line_the_replay_never_used_is_listed() {
+    let judged = |write: fn(&'static Recorder)| {
+        let (turns, judge) = replaying_lines(write);
+        ended(&turns);
+        let judge = judge.borrow();
+        (judge.misses.len(), judge.departures.len())
+    };
+    assert_eq!(judged(|_| {}), (0, 0));
+    assert_eq!(judged(|recorder| recorder.clock(1)), (0, 1));
+    assert_eq!(
+        judged(|recorder| {
+            let _ = recorder.send("item");
+        }),
+        (0, 1)
+    );
+    assert_eq!(
+        judged(|recorder| {
+            let _ = Recorded::new(Fake::default(), recorder).open(&Pid::of::<7>());
+        }),
+        (0, 1)
+    );
+    assert_eq!(
+        judged(|recorder| {
+            let _ = Recorded::new(Fake::default(), recorder).send_keys(&right_arrow(true));
+        }),
+        (1, 0)
+    );
+}
+
+/// In a thread's last turn, a call made while a recorded hand-off is still
+/// ahead is listed: the live thread went on past it without that call.
+#[test]
+fn an_extra_call_before_a_recorded_send_is_listed() {
+    for (sent, listed) in [(false, 0), (true, 1)] {
+        let memory = Memory::start(LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        })
+        .unwrap();
+        memory.recorder.clock(1);
+        if sent {
+            let _ = memory.recorder.send("item");
+        }
+        let (turns, judge) = over(&memory);
+        let world = Rc::clone(&turns.0);
+        assert!(world.borrow_mut().now().is_some());
+        assert!(Replayed::new(turns).open(&Pid::of::<7>()).is_err());
+        world.borrow().settle();
+        let judge = judge.borrow();
+        assert_eq!(
+            (judge.misses.len(), judge.excused.len()),
+            (listed, 1 - listed),
+            "{judge:?}"
+        );
+    }
 }
 
 /// A deed Core's thread did after a root part and before its next take is no
@@ -635,7 +741,7 @@ fn a_deed_between_a_start_point_and_the_next_take_is_checked() {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
     world.start_at(part);
-    world.unmade_deeds();
+    world.every_line_used();
     let misses = judge.borrow().misses.clone();
     assert_eq!(misses.len(), 1, "{misses:?}");
     assert!(misses[0].contains("pressed: false"), "{misses:?}");
@@ -652,7 +758,7 @@ fn deeds_made_as_recorded_are_no_miss() {
     let mut replayed = Replayed::new(turns.clone());
     assert_eq!(replayed.send_keys(&right_arrow(true)), Ok(Injected::All(1)));
     assert_eq!(replayed.release_at_exit(&Vec::new()), Ok(Injected::All(0)));
-    turns.0.borrow().unmade_deeds();
+    ended(&turns);
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
@@ -717,17 +823,17 @@ fn a_program_that_selects_is_a_deed_and_one_that_reads_is_not() {
         through: None,
     };
     let (world, judge) = world_of_call(program_of(Step::Select(ends)));
-    world.unmade_deeds();
+    world.every_line_used();
     let misses = judge.borrow().misses.clone();
     assert_eq!(misses.len(), 1, "{misses:?}");
     assert!(
-        misses[0].contains("a recorded deed the replay never made")
-            && misses[0].contains("uia run")
+        misses[0].contains("a recorded line the replay never used")
+            && misses[0].contains("Uia(Run")
             && misses[0].contains("Select"),
         "{misses:?}"
     );
     let (world, judge) = world_of_call(program_of(Step::ReadRange(ends)));
-    world.unmade_deeds();
+    world.every_line_used();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }

@@ -88,6 +88,22 @@ pub enum Registration {
 }
 
 impl Registration {
+    /// Whether it acts, as each method of an API's list declares it: none
+    /// does, since a registration changes only what this process hears, and
+    /// what it hears is delivered through it.
+    #[must_use]
+    pub const fn acts(&self) -> bool {
+        match self {
+            Self::WinEvent { .. }
+            | Self::UiaGroup {}
+            | Self::UiaHandler { .. }
+            | Self::UiaAddGroup { .. }
+            | Self::UiaRemoveGroup { .. }
+            | Self::UiaFocus { .. }
+            | Self::UiaRemoveFocus { .. } => false,
+        }
+    }
+
     /// The method's name, which a line's call writes after `registration`.
     #[must_use]
     pub const fn method(&self) -> &'static str {

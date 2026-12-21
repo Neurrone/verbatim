@@ -127,6 +127,7 @@ impl World {
             return;
         };
         let limit = self.limit(thread, &of.lines, at);
+        self.used.extend(of.lines.get(at));
         let began = self.line(&of.lines, at).map(|line| line.t);
         self.turn = Some(Turn {
             thread,
@@ -137,6 +138,52 @@ impl World {
             clock: None,
             end: self.process.turn_end(thread, (at, limit)),
         });
+    }
+
+    /// Enters what the thread `name` did after its last turn, at its first
+    /// call there the replay has yet to use, and says whether it did anything:
+    /// it may have stopped anywhere, so it is open.
+    pub fn enter_end(&mut self, name: &str) -> bool {
+        self.settle();
+        let process = Rc::clone(&self.process);
+        let Some((thread, of)) = process
+            .named(name)
+            .and_then(|thread| Some((thread, process.threads.get(&thread)?)))
+        else {
+            return false;
+        };
+        let turns = |place: &usize| process.begins_turn_at(*place);
+        let last = of.lines.iter().rposition(turns).unwrap_or(0);
+        let calls = |place: &usize| {
+            matches!(
+                process.lines.get(*place).map(|line| &line.kind),
+                Some(Kind::Typed(_))
+            )
+        };
+        let rest = of.lines.iter().enumerate().skip(last.saturating_add(1));
+        let mut rest = rest.filter(|(_, place)| {
+            calls(place) && !self.used.contains(place) && !self.turn_before_start(**place)
+        });
+        let Some((first, _)) = rest.next() else {
+            return false;
+        };
+        let at = first.saturating_sub(1);
+        self.turn = Some(Turn {
+            thread,
+            from: at,
+            at,
+            limit: of.lines.len(),
+            began: self.line(&of.lines, at).map(|line| line.t),
+            clock: None,
+            end: TurnEnd::Open { in_call: None },
+        });
+        true
+    }
+
+    /// Uses the line at `place`, whose content the replay took from the
+    /// recording.
+    pub fn uses(&mut self, place: usize) {
+        self.used.insert(place);
     }
 
     /// Judges what the current turn did that the recording lacks, at the
@@ -160,41 +207,53 @@ impl World {
         self.turn.map_or(TurnEnd::Finished, |turn| turn.end)
     }
 
-    /// The first line of the current turn's that the replay has yet to use
-    /// ([`must_use`]), up to the turn's panic, if it holds one: the lines of
-    /// a callback delivered inside a call that panicked aside, since the
-    /// replay drops it.
+    /// The first line of the current turn's that the replay has yet to use, by
+    /// its name.
     pub fn unused(&self) -> Option<String> {
         let turn = self.turn?;
         let lines = &self.process.threads.get(&turn.thread)?.lines;
-        let end = match turn.end {
+        let unused = self.unused_in(lines, (turn.from, turn.limit), turn.end);
+        unused.first().map(|place| self.named(*place))
+    }
+
+    /// The places of the lines of the turn of `lines` from `from` to `limit`,
+    /// which ended as `end`, that the replay has yet to use ([`must_use`]):
+    /// past the turn's panic, if it holds one, only those handed on, and none
+    /// of a callback delivered inside a call that panicked, since the replay
+    /// drops it.
+    fn unused_in(
+        &self,
+        lines: &[usize],
+        (from, limit): (usize, usize),
+        end: TurnEnd,
+    ) -> Vec<usize> {
+        let end = match end {
             TurnEnd::Panicked { at } => at,
             TurnEnd::Finished | TurnEnd::Open { .. } => usize::MAX,
         };
+        let mut unused = Vec::new();
         let mut dropped_until = 0;
-        let after = turn.from.saturating_add(1);
-        for place in lines.get(after..turn.limit)?.iter().copied() {
-            if place >= end {
-                break;
-            }
-            if place < dropped_until {
+        for place in lines.get(from..limit).unwrap_or_default().iter().copied() {
+            let Some(kind) = self.process.lines.get(place).map(|line| &line.kind) else {
+                continue;
+            };
+            if place < dropped_until || place >= end && !matches!(kind, Kind::Send(_)) {
                 continue;
             }
-            let kind = &self.process.lines.get(place)?.kind;
             let used = if let Kind::Delivered(delivered) = kind {
                 self.numbered.contains(&delivered.trace)
             } else {
                 self.used.contains(&place)
             };
             if must_use(kind).is_some() && !used {
-                return Some(self.named(place));
+                unused.push(place);
             }
             let end = self.process.callback_end(place);
             dropped_until = end
                 .filter(|end| self.panics_between(lines, (place, *end)))
-                .unwrap_or(0);
+                .unwrap_or(dropped_until);
         }
-        None
+        unused
     }
 
     /// The line at `place`, by its number in its log and its kind.
@@ -276,6 +335,56 @@ impl World {
                     Some(Kind::Thread(_) | Kind::Checkpoint(_))
                 )
         })
+    }
+
+    /// Lists each line that no replayed code used of each turn that was run
+    /// again, as [`must_use`] judges it: an act, a write that failed, a take
+    /// or a callback changed what the recording's later inputs reacted to, so
+    /// each is a miss, and the rest departures, since a later build may
+    /// rightly make fewer. A turn never run is listed once, by its first line.
+    /// Asked once the replay has run every turn. What it leaves out:
+    ///
+    /// - A turn before its thread's start point, which the restored state
+    ///   holds.
+    /// - What a thread wrote past its panic, as its catch and its stack's
+    ///   unwinding did, but for what it handed on.
+    /// - The lines of a callback that panicked inside a call, which the replay
+    ///   drops.
+    /// - What a thread that no replay runs did, but for its acts.
+    pub fn every_line_used(&self) {
+        for (number, thread) in &self.process.threads {
+            let lines = &thread.lines;
+            let mut at = 0;
+            while at < lines.len() {
+                let limit = self.limit(*number, lines, at);
+                let run = thread.role != crate::recording::Role::World;
+                let end = self.process.turn_end(*number, (at, limit));
+                for place in self.unused_in(lines, (at, limit), end) {
+                    let Some(kind) = self.process.lines.get(place).map(|line| &line.kind) else {
+                        continue;
+                    };
+                    let Some(as_) = must_use(kind) else {
+                        continue;
+                    };
+                    let acts = matches!(kind, Kind::Typed(Typed(call)) if call.acts());
+                    if self.turn_before_start(place) || !run && !acts {
+                        continue;
+                    }
+                    let what = format!(
+                        "a recorded line the replay never used: {}",
+                        self.named(place)
+                    );
+                    match as_ {
+                        As::Miss => self.wrong(what),
+                        As::Departure => self.differs(what),
+                    }
+                    if lines.get(at) == Some(&place) {
+                        break;
+                    }
+                }
+                at = limit;
+            }
+        }
     }
 
     fn line<'a>(
@@ -655,7 +764,6 @@ impl World {
     }
 }
 
-mod ends;
 mod turns;
 pub use turns::Turns;
 

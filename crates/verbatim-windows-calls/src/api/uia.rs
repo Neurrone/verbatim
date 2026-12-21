@@ -176,7 +176,7 @@ api! {
     /// handler's API has it and none of the others.
     pub trait UiaCacheApi, calls UiaCacheCall, kinds UiaCacheKind, in UiaCache, open {
         /// `GetCachedPropertyValueEx`.
-        Cached => fn cached(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<CachedFailure>>;
+        Cached => fn cached(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<CachedFailure>>, reads;
     }
 }
 
@@ -186,82 +186,82 @@ api! {
     pub trait UiaApi, calls UiaCall, kinds UiaKind, in Uia, gated {
         /// `CreateCacheRequest` with these properties cached and the
         /// element mode full.
-        CacheRequest => fn cache_request(properties: P<Vec<UiaPropertyId>>) -> Result<Rq, P<i32>>, counts nothing;
+        CacheRequest => fn cache_request(properties: P<Vec<UiaPropertyId>>) -> Result<Rq, P<i32>>, reads, counts nothing;
         /// `GetFocusedElementBuildCache`.
-        Focused => fn focused(request: Rq) -> Result<El, P<i32>>, counts UiaConnecting;
+        Focused => fn focused(request: Rq) -> Result<El, P<i32>>, reads, counts UiaConnecting;
         /// `GetRootElementBuildCache`, the desktop's root, which UI
         /// Automation serves in this process.
-        RootElement => fn root_element(request: Rq) -> Result<El, P<i32>>, counts nothing;
+        RootElement => fn root_element(request: Rq) -> Result<El, P<i32>>, reads, counts nothing;
         /// `RemoveAllEventHandlers`, once the registration thread has
         /// finished: what a failed removal left live goes with it.
-        RemoveAllEventHandlers => fn remove_all_event_handlers() -> Result<P<()>, P<i32>>, counts nothing;
+        RemoveAllEventHandlers => fn remove_all_event_handlers() -> Result<P<()>, P<i32>>, reads, counts nothing;
         /// `ElementFromHandleBuildCache`.
-        ElementFromHandle => fn element_from_handle(window: P<WindowHandle>, request: Rq) -> Result<El, P<i32>>, counts UiaConnecting;
+        ElementFromHandle => fn element_from_handle(window: P<WindowHandle>, request: Rq) -> Result<El, P<i32>>, reads, counts UiaConnecting;
         /// `BuildUpdatedCache` through the request's shape, the one refill
         /// of an element `verbatim-uia` makes, so that its cache holds
         /// exactly what the request asks.
-        Refill => fn refill(element: El, request: Rq) -> Result<El, P<i32>>, counts Uia;
+        Refill => fn refill(element: El, request: Rq) -> Result<El, P<i32>>, reads, counts Uia;
         /// `GetCurrentPropertyValueEx`.
-        Current => fn current(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<i32>>, counts Uia;
+        Current => fn current(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<i32>>, reads, counts Uia;
         /// `GetCurrentPropertyValueEx` of a property whose value names
         /// elements, each element read from its array by `GetElement`.
-        CurrentElements => fn current_elements(element: El, property: P<UiaPropertyId>) -> Result<Named, P<i32>>, counts Uia;
+        CurrentElements => fn current_elements(element: El, property: P<UiaPropertyId>) -> Result<Named, P<i32>>, reads, counts Uia;
         /// `GetRuntimeId`.
-        RuntimeId => fn runtime_id(element: El) -> Result<P<Vec<i32>>, P<i32>>, counts nothing;
+        RuntimeId => fn runtime_id(element: El) -> Result<P<Vec<i32>>, P<i32>>, reads, counts nothing;
         /// `CompareElements`.
-        CompareElements => fn compare_elements(one: El, other: El) -> Result<P<bool>, P<i32>>, counts Uia;
+        CompareElements => fn compare_elements(one: El, other: El) -> Result<P<bool>, P<i32>>, reads, counts Uia;
         /// `get_RawViewWalker`.
-        RawViewWalker => fn raw_view_walker() -> Result<Wk, P<i32>>, counts nothing;
+        RawViewWalker => fn raw_view_walker() -> Result<Wk, P<i32>>, reads, counts nothing;
         /// `get_ControlViewWalker`.
-        ControlViewWalker => fn control_view_walker() -> Result<Wk, P<i32>>, counts nothing;
+        ControlViewWalker => fn control_view_walker() -> Result<Wk, P<i32>>, reads, counts nothing;
         /// `get_RawViewCondition`.
-        RawCondition => fn raw_condition() -> Result<Cd, P<i32>>, counts nothing;
+        RawCondition => fn raw_condition() -> Result<Cd, P<i32>>, reads, counts nothing;
         /// `get_ControlViewCondition`.
-        ControlCondition => fn control_condition() -> Result<Cd, P<i32>>, counts nothing;
+        ControlCondition => fn control_condition() -> Result<Cd, P<i32>>, reads, counts nothing;
         /// `CreatePropertyCondition`.
-        PropertyCondition => fn property_condition(property: P<UiaPropertyId>, value: P<ConditionValue>) -> Result<Cd, P<i32>>, counts nothing;
+        PropertyCondition => fn property_condition(property: P<UiaPropertyId>, value: P<ConditionValue>) -> Result<Cd, P<i32>>, reads, counts nothing;
         /// `CreateNotCondition`.
-        NotCondition => fn not_condition(condition: Cd) -> Result<Cd, P<i32>>, counts nothing;
+        NotCondition => fn not_condition(condition: Cd) -> Result<Cd, P<i32>>, reads, counts nothing;
         /// `CreateTreeWalker`.
-        TreeWalker => fn tree_walker(condition: Cd) -> Result<Wk, P<i32>>, counts nothing;
+        TreeWalker => fn tree_walker(condition: Cd) -> Result<Wk, P<i32>>, reads, counts nothing;
         /// A walker's step, building `request`'s cache.
-        Walk => fn walk(walker: Wk, from: El, step: P<TreeStep>, request: Rq) -> Result<Option<El>, P<i32>>, counts Uia;
+        Walk => fn walk(walker: Wk, from: El, step: P<TreeStep>, request: Rq) -> Result<Option<El>, P<i32>>, reads, counts Uia;
         /// `GetCurrentPatternAs` of the text pattern, none when the element
         /// has none.
-        TextPattern => fn text_pattern(element: El) -> Result<Option<Pt>, P<i32>>, counts Uia;
+        TextPattern => fn text_pattern(element: El) -> Result<Option<Pt>, P<i32>>, reads, counts Uia;
         /// `get_DocumentRange`.
-        DocumentRange => fn document_range(pattern: Pt) -> Result<Rn, P<i32>>, counts Uia;
+        DocumentRange => fn document_range(pattern: Pt) -> Result<Rn, P<i32>>, reads, counts Uia;
         /// `GetSelection`, its ranges read from their array.
-        Selection => fn selection(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, counts Uia;
+        Selection => fn selection(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, reads, counts Uia;
         /// `GetVisibleRanges`, its ranges read from their array.
-        VisibleRanges => fn visible_ranges(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, counts Uia;
+        VisibleRanges => fn visible_ranges(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, reads, counts Uia;
         /// `GetText`, -1 for no limit.
-        Text => fn text(range: Rn, most: P<i32>) -> Result<P<Utf16>, P<i32>>, counts Uia;
+        Text => fn text(range: Rn, most: P<i32>) -> Result<P<Utf16>, P<i32>>, reads, counts Uia;
         /// `CompareEndpoints`.
-        CompareEndpoints => fn compare_endpoints(range: Rn, end: P<Endpoint>, other: Rn, other_end: P<Endpoint>) -> Result<P<i32>, P<i32>>, counts Uia;
+        CompareEndpoints => fn compare_endpoints(range: Rn, end: P<Endpoint>, other: Rn, other_end: P<Endpoint>) -> Result<P<i32>, P<i32>>, reads, counts Uia;
         /// `Clone`.
-        CloneRange => fn clone_range(range: Rn) -> Result<Rn, P<i32>>, counts Uia;
+        CloneRange => fn clone_range(range: Rn) -> Result<Rn, P<i32>>, reads, counts Uia;
         /// `ExpandToEnclosingUnit`, which changes the range.
-        ExpandToEnclosingUnit => fn expand_to_enclosing_unit(range: Rn, unit: P<TextUnit>) -> Result<P<()>, P<i32>>, counts Uia;
+        ExpandToEnclosingUnit => fn expand_to_enclosing_unit(range: Rn, unit: P<TextUnit>) -> Result<P<()>, P<i32>>, reads, counts Uia;
         /// `Move`, which changes the range.
-        Move => fn move_by(range: Rn, unit: P<TextUnit>, count: P<i32>) -> Result<P<i32>, P<i32>>, counts Uia;
+        Move => fn move_by(range: Rn, unit: P<TextUnit>, count: P<i32>) -> Result<P<i32>, P<i32>>, reads, counts Uia;
         /// `MoveEndpointByUnit`, which changes the range.
-        MoveEndpointByUnit => fn move_endpoint_by_unit(range: Rn, end: P<Endpoint>, unit: P<TextUnit>, count: P<i32>) -> Result<P<i32>, P<i32>>, counts Uia;
+        MoveEndpointByUnit => fn move_endpoint_by_unit(range: Rn, end: P<Endpoint>, unit: P<TextUnit>, count: P<i32>) -> Result<P<i32>, P<i32>>, reads, counts Uia;
         /// `MoveEndpointByRange`, which changes the range.
-        MoveEndpointByRange => fn move_endpoint_by_range(range: Rn, end: P<Endpoint>, other: Rn, other_end: P<Endpoint>) -> Result<P<()>, P<i32>>, counts Uia;
+        MoveEndpointByRange => fn move_endpoint_by_range(range: Rn, end: P<Endpoint>, other: Rn, other_end: P<Endpoint>) -> Result<P<()>, P<i32>>, reads, counts Uia;
         /// `GetAttributeValue`.
-        AttributeValue => fn attribute_value(range: Rn, attribute: P<UiaAttributeId>) -> Result<P<Raw>, P<i32>>, counts Uia;
+        AttributeValue => fn attribute_value(range: Rn, attribute: P<UiaAttributeId>) -> Result<P<Raw>, P<i32>>, reads, counts Uia;
         /// `Select`.
-        Select => fn select(range: Rn) -> Result<P<()>, P<i32>>, counts Uia;
+        Select => fn select(range: Rn) -> Result<P<()>, P<i32>>, acts, counts Uia;
         /// `SetFocus`.
-        SetFocus => fn set_focus(element: El) -> Result<P<()>, P<i32>>, counts Uia;
+        SetFocus => fn set_focus(element: El) -> Result<P<()>, P<i32>>, acts, counts Uia;
         /// `LCIDToLocaleName`, none when it gives no name.
-        LocaleName => fn locale_name(locale: P<u32>) -> P<Option<Utf16>>, counts nothing;
+        LocaleName => fn locale_name(locale: P<u32>) -> P<Option<Utf16>>, reads, counts nothing;
         /// The raw provider probe.
-        ProviderProbe => fn provider_probe(window: P<WindowHandle>) -> P<Probe>, counts WindowMessage;
+        ProviderProbe => fn provider_probe(window: P<WindowHandle>) -> P<Probe>, reads, counts WindowMessage;
         /// A remote program of `shapes`, one text's steps, run on
         /// `element`'s text with `ranges` imported: built from its steps,
         /// run, and each of its registers read.
-        Run => fn run(element: El, ranges: Vec<Rn>, shapes: P<Shapes>) -> Result<Answered, P<ProgramFailure>>, counts Uia;
+        Run => fn run(element: El, ranges: Vec<Rn>, shapes: P<Shapes>) -> Result<Answered, P<ProgramFailure>>, acts if shapes.selects, counts Uia;
     }
 }

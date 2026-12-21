@@ -334,9 +334,7 @@ fn replayed(log: Log) -> Replay {
         let made = reader.turn((ran, kind), (turn.thread, turn.place));
         written.extend(made.into_iter().map(|(_, content, _)| content));
     }
-    world.borrow().unmade_deeds();
-    world.borrow().undelivered();
-    world.borrow().unreached_failures();
+    world.borrow().every_line_used();
     let Reader::Listener(reading, _) = &reader else {
         unreachable!("a listener");
     };

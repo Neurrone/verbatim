@@ -179,8 +179,9 @@ impl Core {
                 breaking: Breaking::default(),
             },
         };
-        if let From::Checkpoint(place) = from {
-            core.restore_at(place);
+        match from {
+            From::Checkpoint(place) => core.restore_at(place),
+            From::Start => core.shell.hook_started(thread),
         }
         Ok(core)
     }
@@ -410,6 +411,7 @@ impl Core {
             Err(Stopped::Exit) => {
                 self.state = State::Exited;
                 self.shell.settle();
+                self.shell.end_menu();
             }
             Err(Stopped::Missed(miss)) => {
                 self.state = State::Missed(miss);

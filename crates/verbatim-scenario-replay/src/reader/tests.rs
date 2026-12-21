@@ -130,7 +130,7 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
     assert!(matches!(made, Err(Stopped::PipeClosed)), "{made:?}");
     assert_eq!(bench.did(), [], "neither the message nor the worker");
     assert_eq!(left.effects.len(), 1, "the worker's start, left unmade");
-    world.borrow().unreached_failures();
+    world.borrow().every_line_used();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
@@ -209,17 +209,22 @@ fn only_a_write_failed_as_it_completed_begins_a_turn() {
 #[test]
 fn a_failed_write_the_replay_never_made_is_a_miss() {
     let Logged { world, judge, .. } = world_of(|memory| {
-        memory.recorder.pipe_send(FIRST);
-        memory.recorder.unwritten(Unwritten::Sending {
-            at: FIRST,
-            error: IoFailure::of(&closed()),
-        });
+        let recorder = memory.recorder;
+        let writes = move || {
+            recorder.pipe_send(FIRST);
+            recorder.unwritten(Unwritten::Sending {
+                at: FIRST,
+                error: IoFailure::of(&closed()),
+            });
+        };
+        let main = std::thread::Builder::new().name(verbatim_recording::threads::MAIN.to_owned());
+        main.spawn(writes).unwrap().join().unwrap();
     });
-    world.borrow().unreached_failures();
+    world.borrow().every_line_used();
     let misses = judge.borrow().misses.clone();
     assert_eq!(misses.len(), 1, "{misses:?}");
     assert!(
-        misses[0].contains("a recorded failed write the replay never made")
+        misses[0].contains("a recorded line the replay never used")
             && misses[0].contains("BrokenPipe"),
         "{misses:?}"
     );

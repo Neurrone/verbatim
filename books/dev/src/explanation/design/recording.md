@@ -97,7 +97,7 @@ The epoch counts world inputs at arrival: in a reader its `callback` lines, writ
 | Divergence | Exact replay | Test replay |
 | --- | --- | --- |
 | A call with no recorded answer at its epoch | departure | miss, answered as `Missed`, fails |
-| A recorded call the replay never makes | departure | nothing |
+| A recorded call the replay never makes | departure | listed as a departure; a deed is a miss |
 | A reducer's output differs | departure | judged by speech only |
 | A hand-off taken in another order | departure | listed |
 | A callback registered for with no recorded registration | departure | miss, fails |
@@ -107,7 +107,7 @@ The epoch counts world inputs at arrival: in a reader its `callback` lines, writ
 | A key or a deed decided otherwise | departure | miss, fails |
 | Speech added, dropped, reordered or reworded | departure | shown beside the recorded speech, fails |
 
-A deed is a typed call that acts on an application, the input or the harness (`Call::deed` in `crates/verbatim-windows-calls/src/api/call.rs` names which); a remote program with a select step is one. A recording holds only the reaction to what the live run did, so a deed or key done otherwise is a miss, and once every turn has run each recorded deed no call took is a miss too (`World::unmade_deeds`). Each miss and departure is one greppable line with its kind, process, thread, step and call, and a verdict failed by a miss ends with the command that records the scenario again.
+A deed is a typed call that acts on an application, the input or the harness (each method of an API's list in `crates/verbatim-windows-calls/src/api/` declares whether it reads or acts); a remote program with a select step is one. A recording holds only the reaction to what the live run did, so a deed or key done otherwise is a miss, and once every turn has run, each recorded line the replay never used is listed (`World::every_line_used`): a deed, a failed write, a take or a callback as a miss; a hand-off, a clock read or a call that only reads as a departure. Each miss and departure is one greppable line with its kind, process, thread, step and call, and a verdict failed by a miss ends with the command that records the scenario again.
 
 A replayed utterance lasts as long as the recorded utterance with the same words, by its samples at the recorded rate, the k-th with those words taking the k-th; a mark is reached at the samples before its recorded mark. A recorded utterance that was cut has no end, so its counterpart waits for whatever cuts it. Lengths come from recordings, never a guessed rate.
 

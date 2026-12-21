@@ -550,6 +550,13 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         (self.registration).take(asked, &ReplayMayBlock, sink, Unstrayed(catch))
     }
 
+    /// Has the registration thread end its registrations, as the live one does
+    /// at its reader's clean end; those of one that panicked are kept.
+    pub fn end_registrations(&mut self) {
+        let none = Serving::new(Registrar::default(), Replayed::new(self.answers.clone()));
+        std::mem::forget(std::mem::replace(&mut self.registration, none).end());
+    }
+
     /// What its handlers heard since this was last asked, in order.
     #[must_use]
     pub fn heard(&self) -> Vec<M::Delivered> {
