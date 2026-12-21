@@ -220,6 +220,12 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
 - **Tests:** existing shell tests move to the shared bodies. Before deleting, list what each copy does that the other does not. `compile_fail`: `now_us` from Core's shell.
 - If one builder cannot finish it, items land before effects.
 
+### A worker's job and a registration item, one body each
+
+- **Crates:** `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-scenario-replay`. No format change.
+- **Deletes:** the bodies in `Reading::work`, `Bench::run_on`, `Bench::register`, and in `worker.rs` and `events.rs`; the second sink closure.
+- **Tests:** existing worker and registration tests move to the shared bodies; only releases are made after a panic, in one place.
+
 ### How each last turn ended, and every line used
 
 - **Builds:** `TurnEnd`, `lacks`, the excused list, `must_use`, `reads` and `acts`, the outcome for each section, and the exact replay of a new recording.
@@ -244,17 +250,10 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-scenario-replay`. No format change.
 - **Tests:** one table test of `deliver`, cell by cell; the start-at-each-checkpoint check, failing with one cell reversed; an extra last message each way is a departure; a pipe Core closed first lists nothing. `compile_fail`: a `send` of a type with no route.
 
-### A worker's job and a registration item, one body each
-
-- **Crates:** `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-scenario-replay`. No format change.
-- **Deletes:** the bodies in `Reading::work`, `Bench::run_on`, `Bench::register`, and in `worker.rs` and `events.rs`; the second sink closure.
-- **Tests:** existing worker and registration tests move to the shared bodies; only releases are made after a panic, in one place.
-
 ### What must come before what
 
-- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, and how each last turn ended. The first three change what a log holds; the last decides whether a new recording is accepted. Core's items and effects should also come first: a difference between its two copies would make a good recording be refused.
+- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, Core's items and effects, a worker's job and a registration item, and how each last turn ended. The first three change what a log holds. The bodies come first because a difference between a body's two copies would make a good recording be refused. The last decides whether a new recording is accepted.
 - **Before the harness collects dumps and replays one end to end:** all of those, and routes and delivery. Hung readers and crashed Cores are the dumps it will collect.
-- **The worker's and the registration bodies** can follow both.
 
 ## The findings
 

@@ -142,9 +142,9 @@ Next action (Claude, 2026-12-21): the crash dump work's next step, one dump writ
   - [x] Core's turn.
   - [ ] The readers' roots on the turn.
   - [ ] Core's items and effects, one body each.
+  - [ ] A worker's job and a registration item, one body each.
   - [ ] How each last turn ended, and every line used.
   - [ ] Routes and delivery.
-  - [ ] A worker's job and a registration item, one body each.
  - [ ] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay").
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
 
