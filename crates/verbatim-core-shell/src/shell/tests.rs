@@ -12,9 +12,9 @@ use verbatim_recording::recorder::{Carrier, carrier};
 use super::to_core::{Writer, WritingEnd};
 use super::{CoreShell, Detached, ToCore};
 use crate::launch::Launcher;
-use crate::table::Settles;
 use crate::tests::Brought;
 use crate::windows::{IgnoredProcesses, Windows};
+use verbatim_core_shell_logic::table::Settles;
 
 /// A child's pipe that breaks: the first write fails, and every later
 /// one is dropped with no defect, since the child's end reaches the
@@ -375,6 +375,40 @@ impl crate::Steps for NoSteps {
     ) -> Option<Result<verbatim_core_rewrite::Saved, verbatim_core_rewrite::Unsaved>> {
         None
     }
+}
+
+/// A watched program's process is held until its exit is stepped, so that
+/// its id names no other, and let go before the next wait.
+#[test]
+fn an_exited_programs_process_is_let_go_between_turns() {
+    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let (_commands, _messages, child) = pinging();
+    let verbatim_live::core_shell::door::process::ProcessRead::Running { created, .. } =
+        verbatim_live::core_shell::door::process::read_process(child.pid)
+    else {
+        panic!("the child runs");
+    };
+    let run = ProcessRun {
+        pid: child.pid,
+        created,
+    };
+    shell.watch_run(run, &by());
+    child.terminate(1).expect("the child ends");
+    let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
+    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+        .expect("Core's wait");
+    let inputs = inputs_of(
+        &mut shell,
+        verbatim_recording::recorder::unrecorded(),
+        woken,
+    );
+    assert!(
+        matches!(inputs.as_slice(), [Input::ProgramExited(exited)] if *exited == run),
+        "{inputs:?}"
+    );
+    assert_eq!(shell.stepped_exits.len(), 1, "held until it is stepped");
+    crate::Waits::between(&mut shell, &NoSteps);
+    assert!(shell.stepped_exits.is_empty(), "let go");
 }
 
 /// The generation the tests open for.

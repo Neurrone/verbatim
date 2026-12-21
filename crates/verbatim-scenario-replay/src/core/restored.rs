@@ -13,7 +13,7 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::replaying::{Child, Replaying};
+use super::replaying::{Replaying, ToChildPipe};
 use super::{Core, State};
 
 impl Core {
@@ -43,8 +43,13 @@ impl Core {
         let saved = read.saved();
         let shell = &mut self.shell;
         for child in read.shell.children {
-            let held = Child::restored(child.log, child.next, child.closed);
-            shell.children.insert(child.generation, held);
+            let pipe = ToChildPipe::from_next(child.log, child.next);
+            shell.children.insert(child.generation, pipe, child.log);
+            // The part does not say whether a closed child's exit was
+            // taken: one whose was has no later line of its end.
+            if child.closed {
+                let _ = shell.children.close(child.generation, |_| Some(()));
+            }
         }
         shell.ignored = read.shell.ignored;
         shell.world.borrow_mut().start_at(place);

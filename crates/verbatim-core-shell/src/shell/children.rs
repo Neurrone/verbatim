@@ -28,8 +28,8 @@ use super::dumping::{Dumping, Dumps, DumpsFinished, Ended};
 use super::to_core::{Exit, Item, ToCore, Writer, WritingEnd, decode_of, pipe_places, write};
 use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
-use crate::table::Closed;
 use crate::windows::Windows;
+use verbatim_core_shell_logic::table::Closed;
 use verbatim_live::core_shell::door::launch::Kept;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's

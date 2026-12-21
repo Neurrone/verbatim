@@ -60,9 +60,9 @@ use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 
 use crate::harness::{Acts, Fault, Keyboard, ReadyEvent};
 use crate::launch::Launcher;
-use crate::table::Table;
 use crate::windows::Windows;
 use crate::{Ended, Lost};
+use verbatim_core_shell_logic::table::Table;
 
 pub use inbox::Stop;
 

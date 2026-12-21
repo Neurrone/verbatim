@@ -16,7 +16,7 @@ use verbatim_recording::recorder::{Carrier, Hands, Recorder, Sends, Stamped, car
 
 use crate::Lost;
 use crate::launch::Resources;
-use crate::table::Settles;
+use verbatim_core_shell_logic::table::Settles;
 
 /// How a child of `kind` has its frames decoded, as its pair's, on the I/O
 /// thread as each is read.

@@ -15,6 +15,7 @@ use verbatim_core_shell_logic::inbox::{LaunchedChild, Read, UnreadThread};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
 use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
+use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
 use verbatim_model::{
     CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
@@ -48,7 +49,7 @@ pub(super) struct Replaying {
     /// shell makes it and answered from it.
     pub(super) menu: Replayed<Turns>,
     pub(super) tickets: BTreeMap<PeerGeneration, LaunchTicket>,
-    pub(super) children: BTreeMap<PeerGeneration, Child>,
+    pub(super) children: Children,
     pub(super) hook: Hook,
     /// The readers' logs the replay runs, each with the place of its first
     /// message to Core the replayed reader writes again: those after its
@@ -78,39 +79,38 @@ pub(super) struct Replaying {
     pub(super) breaking: Breaking,
 }
 
-/// A child Core launched, as the replay's shell holds it: it stays once its
-/// exit is taken, since its log is still replayed.
+/// The children Core launched, as the replay's shell holds them: the live
+/// shell's table, each child by its log's name.
+pub(super) type Children = Table<ToChildPipe, LogId, ()>;
+
+/// The places of Core's messages to a child, on its log's pipe.
 #[derive(Debug)]
-pub(super) struct Child {
-    /// The places of Core's messages to it, on its log's pipe.
-    places: Places,
-    /// Whether Core closed its pipe, after which Core reads none of its
-    /// messages.
-    pub(super) closed: bool,
+pub(super) struct ToChildPipe(Places);
+
+/// It never settles, so that a child stays held once its exit is taken,
+/// since its log is still replayed.
+impl Settles for ToChildPipe {
+    fn close(&mut self) {}
+
+    fn settled(&self) -> bool {
+        false
+    }
 }
 
-impl Child {
-    /// The child whose log is `log`, just launched.
-    pub(super) const fn new(log: LogId) -> Self {
-        Self::restored(log, NonZeroU32::MIN, false)
-    }
-
-    /// The child whose log is `log`, the next message to it at the place
-    /// `next`.
-    pub(super) const fn restored(log: LogId, next: NonZeroU32, closed: bool) -> Self {
+impl ToChildPipe {
+    /// The pipe to the child whose log is `log`, the next message to it at
+    /// the place `next`.
+    pub(super) const fn from_next(log: LogId, next: NonZeroU32) -> Self {
         let pipe = PipeId {
             child: log,
             dir: Dir::ToChild,
         };
-        Self {
-            places: Places::from_next(pipe, next),
-            closed,
-        }
+        Self(Places::from_next(pipe, next))
     }
 
-    /// Its log.
+    /// The child's log.
     pub(super) const fn log(&self) -> LogId {
-        self.places.pipe().child
+        self.0.pipe().child
     }
 }
 
@@ -151,10 +151,10 @@ impl Replaying {
         Some(json.text().to_owned())
     }
 
-    /// The child of `generation`, whose pipe Core has open.
-    fn open_pipe(&mut self, generation: PeerGeneration) -> Result<&mut Child, NotOpen> {
-        let child = self.children.get_mut(&generation);
-        child.filter(|child| !child.closed).ok_or(NotOpen)
+    /// Holds the child of `generation`, just launched, whose log is `log`.
+    pub(super) fn launched(&mut self, generation: PeerGeneration, log: LogId) {
+        let pipe = ToChildPipe::from_next(log, NonZeroU32::MIN);
+        self.children.insert(generation, pipe, log);
     }
 
     pub(super) fn miss(&self, what: impl std::fmt::Display) {
@@ -243,7 +243,7 @@ impl Outside for Replaying {
         match self.log.generation() {
             Some(core) => {
                 let log = child_log(core, kind, pid, generation);
-                self.children.insert(generation, Child::new(log));
+                self.launched(generation, log);
             }
             None => self.miss("Core's log names no generation"),
         }
@@ -251,11 +251,13 @@ impl Outside for Replaying {
     }
 
     fn exiting(&self, generation: PeerGeneration) -> Option<Pid> {
-        self.children.get(&generation)?.log().pid().map(Pid::from)
+        self.children.exiting(generation)?.pid().map(Pid::from)
     }
 
     /// What a child leaves is its process's, for the live shell's dumps.
-    fn ended(&mut self, _: PeerGeneration, _: Pid, _: ExitRead) {}
+    fn ended(&mut self, generation: PeerGeneration, _: Pid, _: ExitRead) {
+        let _ = self.children.exited(generation, |_| ());
+    }
 
     /// Each watched run's exit comes as recorded.
     fn watch(&mut self, _: ProcessRun, _: &impl Hands) {}
@@ -264,8 +266,10 @@ impl Outside for Replaying {
 
     /// The child's exit comes as recorded.
     fn close(&mut self, generation: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
-        self.open_pipe(generation)?.closed = true;
-        Ok(())
+        match self.children.close(generation, |_| Some(())) {
+            Closed::Waiting | Closed::Ended => Ok(()),
+            Closed::NotOpen => Err(NotOpen),
+        }
     }
 
     /// The launch's answer comes as recorded.
@@ -281,9 +285,10 @@ impl Outside for Replaying {
         message: ToChild,
         _: &impl Sends,
     ) -> Result<(), Unwritten> {
-        let child = self.open_pipe(generation).map_err(Unwritten::NotOpen)?;
-        let place = child.places.next_place();
-        self.outbox.push((place, message));
+        let Some(ToChildPipe(places)) = self.children.writer(generation) else {
+            return Err(Unwritten::NotOpen(NotOpen));
+        };
+        self.outbox.push((places.next_place(), message));
         Ok(())
     }
 

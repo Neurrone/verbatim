@@ -11,7 +11,9 @@
 //! leaves once both have come, whichever is second.
 //!
 //! The table is generic over the writer, the child and the exit wait, so
-//! that its rules are tested without processes.
+//! that its rules are tested without processes and the replay runs them over
+//! its own: the places of a pipe, a log's name and no wait. A replayed writer
+//! never settles, so its child's entry stays while its log is replayed.
 
 use std::collections::BTreeMap;
 

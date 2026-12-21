@@ -141,9 +141,7 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
     let from = (super::From::Start, false, std::collections::BTreeMap::new());
     let mut core = Core::new((id, thread), world, started, from).unwrap();
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
-    core.shell
-        .children
-        .insert(generation, super::replaying::Child::new(child));
+    core.shell.launched(generation, child);
     let asked = |number| {
         ToChild::Unassigned(ToUnassignedOutpost::Ping {
             number: RequestNumber(number),

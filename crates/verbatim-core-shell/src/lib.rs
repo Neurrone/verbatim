@@ -47,7 +47,6 @@ pub mod log;
 pub mod menu;
 pub mod shell;
 pub mod speech;
-pub mod table;
 pub mod windows;
 
 pub use verbatim_core_shell_logic::serve::{

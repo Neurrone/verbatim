@@ -140,7 +140,7 @@ impl Core {
                 ready: (started.ready, Replayed::new(Turns(Rc::clone(&world)))),
                 world,
                 tickets: BTreeMap::new(),
-                children: BTreeMap::new(),
+                children: replaying::Children::default(),
                 hook,
                 senders,
                 at: 0,
@@ -189,8 +189,8 @@ impl Core {
     /// that it read none of the child's messages after.
     #[must_use]
     pub fn closed(&self, child: LogId) -> bool {
-        let mut children = self.shell.children.values();
-        children.any(|each| each.closed && each.log() == child)
+        let mut children = self.shell.children.writers();
+        children.any(|(_, pipe, closed)| closed && pipe.log() == child)
     }
 
     /// The messages Core wrote to its children since the last call, each

@@ -79,14 +79,25 @@ impl Replaying {
     }
 
     /// `item`, unless it tells of a child Core never launched, which is
-    /// listed.
-    fn known(&self, item: Item) -> Option<Item> {
+    /// listed. A child that Core's shell ended, since its exit could not be
+    /// waited for, has its exit taken here, and is listed too unless Core
+    /// closed its pipe.
+    fn known(&mut self, item: Item) -> Option<Item> {
         if let Item::Exited(generation) | Item::Unwaited(generation) | Item::Unjoined(generation) =
             &item
-            && !self.children.contains_key(generation)
+            && !self.children.holds(*generation)
         {
             self.miss(format_args!(
                 "an end of generation {}, which Core never launched",
+                number(*generation)
+            ));
+            return None;
+        }
+        if let Item::Unwaited(generation) = &item
+            && self.children.exited(*generation, |_| ()).is_none()
+        {
+            self.miss(format_args!(
+                "an end of generation {}, whose pipe Core never closed",
                 number(*generation)
             ));
             return None;
@@ -158,8 +169,8 @@ impl Replaying {
     /// The generation of the child whose log is `child`.
     fn generation_of(&self, child: LogId) -> Option<PeerGeneration> {
         self.children
-            .iter()
-            .find(|(_, each)| each.log() == child)
-            .map(|(generation, _)| *generation)
+            .writers()
+            .find(|(_, pipe, _)| pipe.log() == child)
+            .map(|(generation, _, _)| generation)
     }
 }

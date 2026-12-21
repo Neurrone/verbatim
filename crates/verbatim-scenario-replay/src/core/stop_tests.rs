@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Integrity, Reducer};
+use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -16,11 +17,10 @@ use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
-use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::testing::{TestLines as _, by};
 use verbatim_windows_calls::api::{Injected, Signalled, TestFault};
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::replaying::Child;
 use super::{Core, From, Started, State};
 use crate::judge::Judge;
 use crate::recording::Process;
@@ -60,7 +60,7 @@ pub(super) fn running(write: impl FnOnce(&'static Recorder)) -> (Core, Rc<RefCel
     };
     let from = (From::Start, false, BTreeMap::new());
     let mut core = Core::new((CORE, thread), world, started, from).unwrap();
-    core.shell.children.insert(GENERATION, Child::new(CHILD));
+    core.shell.launched(GENERATION, CHILD);
     core.state = State::Running(Box::new(Reducer::new(
         Time(0),
         &ReaderSettings::default(),
@@ -93,13 +93,14 @@ fn taken(recorder: &Recorder, item: serde_json::Value) {
     recorder.take(sent);
 }
 
-/// A child's exit whose code the recording does not hold stops Core there:
+/// A closing child's exit whose code the recording does not hold stops Core there:
 /// the read's miss is listed once, and nothing is stepped on it.
 #[test]
 fn an_exit_whose_code_the_recording_lacks_stops_core() {
     let (mut core, judge) = running(|recorder| {
         taken(recorder, serde_json::json!({ "Exited": 1 }));
     });
+    core.shell.close(GENERATION, &by()).unwrap();
     wake(&mut core);
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     assert_eq!(
@@ -108,6 +109,50 @@ fn an_exit_whose_code_the_recording_lacks_stops_core() {
         "{:?}",
         judge.borrow().misses
     );
+}
+
+/// The end of a child whose pipe the recorded Core closed and the replayed
+/// one did not is listed, not stepped as a closing child's: its exit, its
+/// code recorded, and the end of one whose exit could not be waited for.
+/// One the replayed Core closed too lists nothing, and is taken once.
+#[test]
+fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
+    use verbatim_core_shell_logic::{Composing, Windows as _};
+    use verbatim_windows_calls::api::Recorded;
+    for (item, closes) in [
+        ("Exited", false),
+        ("Unwaited", false),
+        ("Exited", true),
+        ("Unwaited", true),
+    ] {
+        let (mut core, judge) = running(|recorder| {
+            taken(recorder, serde_json::json!({ item: 1 }));
+            let windows = Recorded::new(crate::world::tests::Fake::default(), recorder);
+            let mut windows = Composing::new(windows);
+            if item == "Exited" {
+                windows.exit_code(Pid::of::<1>()).unwrap();
+            }
+            // What the reducer's first step has the shell read.
+            let own = ProcessRun {
+                pid: Pid::of::<7>(),
+                created: 1,
+            };
+            windows.open_run(own).unwrap();
+            windows.in_use().unwrap();
+            windows.foreground_window().unwrap();
+            // The reads of the clock that the steps make.
+            for _ in 0..4 {
+                recorder.clock(5);
+            }
+        });
+        if closes {
+            core.shell.close(GENERATION, &by()).unwrap();
+        }
+        wake(&mut core);
+        let misses = judge.borrow().misses.len();
+        assert_eq!(misses, usize::from(!closes), "{item}: {:?}", judge.borrow());
+        assert_eq!(core.shell.exiting(GENERATION), None, "{item}");
+    }
 }
 
 /// A menu's post the recording does not hold stops Core there.
@@ -132,7 +177,7 @@ fn a_menu_the_recording_lacks_stops_core() {
 /// another thread, ends nothing.
 #[test]
 fn a_fault_ends_core_where_its_call_has_no_answer() {
-    for (returns, fault) in [(false, TestFault::Hang), (true, TestFault::Crash)] {
+    for (returns, fault) in [(false, TestFault::Hang), (true, TestFault::PanicThread)] {
         let (mut core, judge) = running(|recorder| {
             taken(
                 recorder,
