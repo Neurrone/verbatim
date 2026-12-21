@@ -265,16 +265,20 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
 /// from the reader's start, which makes no checkpoint item: the part holds
 /// the call caches and the worker keeps them, so the live worker reuses
 /// the cache request the replayed one reuses (`docs/design/trace.md`, "The
-/// readers' call caches are saved").
+/// readers' call caches are saved"). A worker restored from the part makes
+/// the read alike: the live cache holds a clone of the request, which the
+/// part names by its own id and the restore by the request it is a clone of.
 #[test]
 fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     use std::cell::RefCell;
     use std::num::{NonZeroU32, NonZeroU64};
     use std::rc::Rc;
 
-    use verbatim_reader_rules_rewrite::platform::{Platform, ReadsBy};
+    use verbatim_reader_rules_rewrite::platform::{Platform, ReadsBy, ReplayMayBlock};
+    use verbatim_reader_rules_rewrite::saved::Saved;
     use verbatim_reader_rules_rewrite::worker::Worker;
     use verbatim_recording::ids::{LogId, ReaderRole};
+    use verbatim_recording::line::{Checkpoint, Kind, Part};
     use verbatim_recording::memory::Memory;
     use verbatim_scenario_replay::judge::Judge;
     use verbatim_scenario_replay::recording::Process;
@@ -310,15 +314,47 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     .expect("a thread")
     .join()
     .expect("the worker's thread");
-    let process = Process::of(memory.log().expect("the log loads"));
+    let process = Rc::new(Process::of(memory.log().expect("the log loads")));
     let thread = *process.threads.keys().last().expect("the worker's thread");
     let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.resume(thread, 0);
-    let mut replayed = Platform::new(Replayed::new(Turns(Rc::new(RefCell::new(world)))), runs);
+    let world = || {
+        let mut world = World::new(Rc::clone(&process), Rc::clone(&judge));
+        world.resume(thread, 0);
+        world
+    };
+    let turns = |world| Replayed::new(Turns(Rc::new(RefCell::new(world))));
+    let mut replayed = Platform::new(turns(world()), runs);
     // The replay makes no checkpoint item, so it writes no part between them.
     let _read = replayed.window_element(desktop, &NAME);
     let _read = replayed.window_element(desktop, &NAME);
-    let judge = judge.borrow();
-    assert_eq!(judge.misses, Vec::<String>::new());
+    assert_eq!(judge.borrow().misses, Vec::<String>::new());
+
+    let part = process
+        .lines
+        .iter()
+        .find_map(|line| {
+            if let Kind::Checkpoint(Checkpoint {
+                part: Part::Worker { state, .. },
+                ..
+            }) = &line.kind
+            {
+                Some(Saved::from_text(state.text().to_owned()))
+            } else {
+                None
+            }
+        })
+        .expect("the worker's part");
+    let world = world();
+    let named = world.part_by_origin(&part).expect("a part");
+    assert_ne!(named, part, "the part names a clone");
+    let mut restored = Worker::restore(
+        WorkerId::mint(1),
+        turns(world),
+        runs,
+        ReplayMayBlock,
+        &named,
+    )
+    .expect("a worker's part");
+    let _read = restored.platform.window_element(desktop, &NAME);
+    assert_eq!(judge.borrow().misses, Vec::<String>::new());
 }

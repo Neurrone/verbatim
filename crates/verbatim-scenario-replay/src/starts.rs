@@ -1,21 +1,22 @@
 //! Where each reader's replay starts (`docs/design/trace.md`, "Start
 //! points and the one rule"): at its start, or at a whole checkpoint, its
 //! root part and the parts it names. A thread with a part starts at its
-//! part's line; a worker the root started after its root part, which the
-//! root's thread table does not hold, at its thread's first line, since the
-//! re-run root starts it and gives it every job; every other thread, the
-//! callbacks' and the event thread's and an abandoned worker's, at the
-//! process's start point, the last of the parts' lines. The replay runs a
-//! thread's turns that begin after its start point, and none before.
+//! part's line; a worker whose first job its root sent after its root part,
+//! at its thread's first line, since the re-run root starts it and gives it
+//! every job; any other worker, one abandoned before the root part, is
+//! never re-run, since no root gives it its job again; every other thread,
+//! the callbacks' and the event thread's, starts at the process's start
+//! point, the last of the parts' lines. The replay runs a thread's turns
+//! that begin after its start point, and none before.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use verbatim_reader_rules_rewrite::saved::{RootPart, Saved, ShellFacts};
 use verbatim_recording::ids::{LogId, ThreadNo};
-use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
+use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Take};
 
-use crate::recording::{Process, Role};
+use crate::recording::{Process, Role, Thread, taken};
 
 /// Where each reader whose log a dump's ring wrapped starts; a reader
 /// whose log holds its start starts there, unless [`ReadersFrom::At`]
@@ -33,6 +34,27 @@ pub enum ReadersFrom {
     At(LogId, NonZeroU64),
 }
 
+/// Which of a thread's turns the replay runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThreadStart {
+    /// Those that begin at the line at this place, or after it.
+    At(usize),
+    /// None: an abandoned worker's, whose late answer is delivered from its
+    /// recorded content.
+    Never,
+}
+
+impl ThreadStart {
+    /// Whether the replay runs the turn the line at `began` begins.
+    #[must_use]
+    pub const fn runs(self, began: usize) -> bool {
+        match self {
+            Self::At(start) => began >= start,
+            Self::Never => false,
+        }
+    }
+}
+
 /// A reader's start at a whole checkpoint.
 #[derive(Debug)]
 pub(crate) struct ReaderStart {
@@ -47,7 +69,7 @@ pub(crate) struct ReaderStart {
     pub(crate) parts: Vec<(PartName, usize, Saved)>,
     /// Each thread that does not start at the process's start point, with
     /// its own.
-    threads: BTreeMap<ThreadNo, usize>,
+    threads: BTreeMap<ThreadNo, ThreadStart>,
     /// The process's start point: the place of the last of its parts.
     pub(crate) process: usize,
 }
@@ -72,12 +94,7 @@ impl ReaderStart {
     /// Why it is not a reader's whole checkpoint.
     pub(crate) fn of(process: &Process, root: usize) -> Result<Self, String> {
         let Some(Kind::Checkpoint(Checkpoint {
-            part:
-                Part::Root {
-                    threads: table,
-                    parts,
-                    state,
-                },
+            part: Part::Root { parts, state, .. },
             ..
         })) = process.lines.get(root).map(|line| &line.kind)
         else {
@@ -90,7 +107,7 @@ impl ReaderStart {
                 .thread_of(place)
                 .ok_or_else(|| format!("the part at place {place} is on no thread"))
         };
-        let mut threads = BTreeMap::from([(thread(root)?, root)]);
+        let mut threads = BTreeMap::from([(thread(root)?, ThreadStart::At(root))]);
         let mut found = Vec::new();
         let mut process_start = root;
         for name in parts {
@@ -112,17 +129,16 @@ impl ReaderStart {
             let Some((place, state)) = place else {
                 return Err(format!("its part {name:?} is not written after it"));
             };
-            threads.insert(thread(place)?, place);
+            threads.insert(thread(place)?, ThreadStart::At(place));
             process_start = process_start.max(place);
             found.push((*name, place, Saved::from_text(state.to_owned())));
         }
         for (number, thread) in &process.threads {
-            let after = usize::try_from(number.0.get()).is_ok_and(|number| number > table.len());
-            if after
-                && matches!(thread.role, Role::Worker(_))
-                && let Some(first) = thread.lines.first()
-            {
-                threads.insert(*number, *first);
+            if matches!(thread.role, Role::Worker(_)) {
+                // A worker with a part has its start already.
+                threads
+                    .entry(*number)
+                    .or_insert_with(|| unnamed_worker(process, thread, root));
             }
         }
         Ok(Self {
@@ -136,13 +152,40 @@ impl ReaderStart {
     }
 
     /// The start point of `thread`: its own, or the process's.
-    pub(crate) fn of_thread(&self, thread: ThreadNo) -> usize {
-        self.threads.get(&thread).copied().unwrap_or(self.process)
+    pub(crate) fn of_thread(&self, thread: ThreadNo) -> ThreadStart {
+        let own = self.threads.get(&thread).copied();
+        own.unwrap_or(ThreadStart::At(self.process))
     }
 
     /// Each thread with a start point of its own, with its place.
-    pub(crate) fn threads(&self) -> BTreeMap<ThreadNo, usize> {
+    pub(crate) fn threads(&self) -> BTreeMap<ThreadNo, ThreadStart> {
         self.threads.clone()
+    }
+}
+
+/// Where a worker's `thread` with no part of the root part at `root` starts:
+/// at its first line when its first job was sent after the root part, by the
+/// root the replay re-runs. One whose thread's first held line is not its
+/// `thread` line took lines before the window, which holds the root part,
+/// and one whose first job's `send` the window lost was given it before; both
+/// were abandoned before the root part, as one is whose first job came
+/// before it, whenever its thread took it.
+fn unnamed_worker(process: &Process, thread: &Thread, root: usize) -> ThreadStart {
+    let kind = |place: &usize| process.lines.get(*place).map(|line| &line.kind);
+    let Some(first) = thread.lines.first() else {
+        return ThreadStart::Never;
+    };
+    if !matches!(kind(first), Some(Kind::Thread(_))) {
+        return ThreadStart::Never;
+    }
+    let mut takes = thread.lines.iter().filter_map(|place| taken(kind(place)?));
+    let sent = match takes.next() {
+        Some(Take::Line(sent)) => process.place(sent.get()),
+        Some(_) | None => None,
+    };
+    match sent {
+        Some(sent) if sent > root => ThreadStart::At(*first),
+        Some(_) | None => ThreadStart::Never,
     }
 }
 

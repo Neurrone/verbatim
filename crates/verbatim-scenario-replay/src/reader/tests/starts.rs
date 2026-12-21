@@ -1,0 +1,527 @@
+//! A reader started at a whole checkpoint, over logs the real recorder
+//! writes from the reader's own named threads: which of its threads' turns
+//! the replay runs, and the hand-offs of the others, delivered from their
+//! recorded content.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+
+use verbatim_listener_logic_rewrite::root::ListenerRoot;
+use verbatim_model::WindowHandle;
+use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet, Subject};
+use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_protocol::peer::{
+    Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, PeerGeneration,
+    PlainWindow, RequestNumber, Time, ToListener, Worked,
+};
+use verbatim_reader_rules_rewrite::bench::{Element, Pair};
+use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::platform::ReplayMayBlock;
+use verbatim_reader_rules_rewrite::reader::Effect;
+use verbatim_reader_rules_rewrite::registration::Registrar;
+use verbatim_reader_rules_rewrite::role::ListenerAnswer;
+use verbatim_reader_rules_rewrite::saved::{RootPart, Saves, ShellFacts};
+use verbatim_reader_rules_rewrite::shell::{Item, Root, ShellInput};
+use verbatim_reader_rules_rewrite::win_event::DesktopHook;
+use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName};
+use verbatim_recording::load::Log;
+use verbatim_recording::memory::Memory;
+use verbatim_recording::recorder::{Checkpoints, Recorder, Stamped, Window};
+use verbatim_recording::start::Start;
+use verbatim_windows_calls::api::{
+    HookScope, MsaaCallback, Recorded, Replayed, WinEventApi, WinEventSink,
+};
+use verbatim_windows_calls::object::ObjectId;
+
+use super::super::{Reader, RecordedEnd};
+use super::{LISTENER, bench, heard_focus, world_of};
+use crate::alone::turned;
+use crate::judge::Judge;
+use crate::recording::Process;
+use crate::starts::{ReaderStart, ThreadStart};
+use crate::turns;
+use crate::world::tests::Fake;
+use crate::world::{Turns, World};
+
+/// The time every step is given.
+const NOW: Time = Time(1_000);
+
+/// A focus `WinEvent`, as Windows calls a hook back.
+const FOCUSED: MsaaCallback = MsaaCallback::WinEvent {
+    event: 0x8005,
+    window: 0x10,
+    object: 0,
+    child: 0,
+    thread: 3,
+    time: 99,
+};
+
+/// What a thread of [`Threads`] runs.
+type Run = Box<dyn FnOnce() + Send>;
+
+/// A reader's named threads, each of which runs what it is given and waits
+/// for more, so that a test writes their lines in one order.
+struct Threads {
+    recorder: &'static Recorder,
+    named: BTreeMap<String, (mpsc::Sender<Run>, JoinHandle<()>)>,
+}
+
+impl Threads {
+    fn new(recorder: &'static Recorder) -> Self {
+        Self {
+            recorder,
+            named: BTreeMap::new(),
+        }
+    }
+
+    /// Runs `run` on the thread `name`, started if it is not, to its end.
+    fn on<T: Send + 'static>(
+        &mut self,
+        name: &str,
+        run: impl FnOnce(&'static Recorder) -> T + Send + 'static,
+    ) -> T {
+        let (thread, _) = self.named.entry(name.to_owned()).or_insert_with(|| {
+            let (to, runs) = mpsc::channel::<Run>();
+            let thread = std::thread::Builder::new().name(name.to_owned());
+            (
+                to,
+                thread
+                    .spawn(move || runs.iter().for_each(|run| run()))
+                    .unwrap(),
+            )
+        });
+        let recorder = self.recorder;
+        let (gave, given) = mpsc::channel();
+        let run = Box::new(move || gave.send(run(recorder)).unwrap());
+        thread.send(run).unwrap();
+        given.recv().unwrap()
+    }
+
+    /// Hands `content` on from the thread `name`.
+    fn send(&mut self, name: &str, content: serde_json::Value) -> Stamped<serde_json::Value> {
+        self.on(name, move |recorder| recorder.send(content))
+    }
+
+    /// The thread `name` takes `sent`.
+    fn take(&mut self, name: &str, sent: Stamped<serde_json::Value>) {
+        self.on(name, move |recorder| drop(recorder.take(sent)));
+    }
+
+    /// The main thread writes its root part, once one is due, whose root's
+    /// saved form is `root`, naming `workers` and the registrations.
+    fn root_part(&mut self, root: String, workers: &[u64]) {
+        let mut parts: Vec<PartName> = workers
+            .iter()
+            .map(|worker| PartName::Worker { worker: *worker })
+            .collect();
+        parts.push(PartName::Registrations);
+        self.on("main", move |recorder| {
+            let root = serde_json::value::RawValue::from_string(root).unwrap();
+            let shell = ShellFacts {
+                received: NonZeroU32::MIN,
+                sent: NonZeroU32::MIN,
+            };
+            let state = Json::of(&RootPart { root: &root, shell }).unwrap();
+            loop {
+                match recorder.checkpoint_due() {
+                    Checkpoints::Counting(_) => recorder.clock(1),
+                    Checkpoints::Due(due) => {
+                        due.write(state, parts).unwrap();
+                        return;
+                    }
+                    Checkpoints::Never => panic!("no checkpoint will be due"),
+                }
+            }
+        });
+    }
+
+    /// The thread `name` writes its part, `part`, whose saved form is
+    /// `state`.
+    fn part(&mut self, name: &str, part: PartName, state: String) {
+        self.on(name, move |recorder| {
+            let state = serde_json::value::RawValue::from_string(state).unwrap();
+            recorder.part(part, Json::of(&state).unwrap()).unwrap();
+        });
+    }
+}
+
+/// A recorder whose log keeps every line and on which a checkpoint falls due.
+fn recorder() -> &'static Memory {
+    let window = Window::Bytes(NonZeroU64::new(4096).unwrap());
+    Box::leak(Box::new(Memory::windowed(LISTENER, window).unwrap()))
+}
+
+thread_local! {
+    /// The sink of the hook this thread set.
+    static SINK: RefCell<Option<WinEventSink>> = const { RefCell::new(None) };
+}
+
+/// A hook whose sink its thread keeps, for a test to call back.
+impl WinEventApi for Fake {
+    type Hook = u32;
+
+    fn set_win_event_hook(
+        &mut self,
+        event: u32,
+        _: HookScope,
+        sink: WinEventSink,
+    ) -> Result<Option<u32>, Infallible> {
+        SINK.with(|kept| kept.replace(Some(sink)));
+        Ok(Some(event))
+    }
+}
+
+/// The event thread's name.
+const EVENTS: &str = "verbatim-event";
+
+/// The event thread sets its hook, for the focus event, whose recording id
+/// it gives.
+fn hooked(threads: &mut Threads) -> ObjectId {
+    threads.on(EVENTS, |recorder| {
+        let mut api = Recorded::new(Fake::default(), recorder);
+        // What the live sink reads and hands on is the test's own to write.
+        let sink = WinEventSink::new(std::sync::Arc::default(), |_, _| {});
+        let hook = api
+            .set_win_event_hook(0x8005, HookScope::AllProcesses, sink)
+            .unwrap()
+            .unwrap();
+        let id = hook.id().unwrap();
+        // Kept to the process's end, as the live thread keeps it.
+        std::mem::forget(hook);
+        id
+    })
+}
+
+/// The event thread's hook is called back, which writes its `delivered`
+/// line and begins its turn.
+fn called_back(threads: &mut Threads) {
+    threads.on(EVENTS, |_| {
+        SINK.with(|sink| sink.borrow().as_ref().unwrap().deliver(FOCUSED));
+    });
+}
+
+/// `item` as its thread's `send` writes it.
+fn content(item: &Item<Element, FromListener>) -> serde_json::Value {
+    serde_json::to_value(item).unwrap()
+}
+
+/// What the message `message` of Core's has `root` do.
+fn told(
+    root: &mut ListenerRoot<Element>,
+    message: &ToListener,
+) -> Vec<Effect<Element, FromListener>> {
+    let body = serde_json::to_vec(message).unwrap();
+    root.message(&body, NOW).unwrap()
+}
+
+/// `root` gives a plain read, request `number`, to its plain worker, and
+/// abandons that worker at the request's foreground stop: the worker, its
+/// job as its root's `send` writes it, and what the worker hands its root
+/// late, its next call refused.
+fn abandoned(
+    root: &mut ListenerRoot<Element>,
+    number: u64,
+) -> (WorkerId, serde_json::Value, Item<Element, FromListener>) {
+    let held = HeldView {
+        handled: Handled::NoneYet,
+        ids: BTreeSet::new(),
+    };
+    let plain = Op::Read(BatchStep::boxed(Read {
+        subject: Subject::<CoreRef<PlainWindow>>::plain(WindowHandle::of::<10>()).into(),
+        set: ReadSet::new(),
+    }));
+    let asked = FromListener::ask_steps(Ask {
+        trace: TRACE,
+        number: request(number),
+        deadline: None,
+        held: held.clone(),
+        ask: Batch::new(vec![plain], Vec::new()).unwrap(),
+    });
+    let given = told(root, &asked).into_iter().find_map(|effect| {
+        if let Effect::Job(posted, job, names) = effect {
+            Some((posted.worker(), job, names))
+        } else {
+            None
+        }
+    });
+    let (worker, job, names) = given.expect("the plain worker is given the read");
+    let lent: Vec<_> = names.iter().collect();
+    let sent = serde_json::json!({ "Job": [job, lent] });
+    let cancel = FromListener::cancel(Cancel {
+        cancelled: vec![(request(number), CancelReason::ForegroundStop)],
+        held,
+    });
+    let stopped = told(root, &cancel);
+    assert!(
+        stopped
+            .iter()
+            .any(|effect| matches!(effect, Effect::Abandon(of) if *of == worker)),
+        "{stopped:?}"
+    );
+    let Job::Steps(run) = job else {
+        panic!("a batch's job: {job:?}");
+    };
+    let figures = Worked::between(NOW, NOW, 0).unwrap();
+    let late = Item::Completed(worker, Outcome::Abandoned(run), figures);
+    (worker, sent, late)
+}
+
+/// The start at the log's one root part.
+fn start_of(process: &Process) -> ReaderStart {
+    let root = process.lines.iter().position(|line| {
+        matches!(
+            line.kind,
+            Kind::Checkpoint(Checkpoint {
+                part: Part::Root { .. },
+                ..
+            })
+        )
+    });
+    ReaderStart::of(process, root.unwrap()).unwrap()
+}
+
+/// What a listener restored at `log`'s one root part did in every turn the
+/// replay runs: how many items its root took from their recorded content,
+/// its messages to Core, how many workers it still holds abandoned, and
+/// what was found.
+struct Replay {
+    from_recorded: usize,
+    written: Vec<serde_json::Value>,
+    abandoned: u32,
+    judge: Judge,
+}
+
+fn replayed(log: Log) -> Replay {
+    let process = Rc::new(Process::of(log));
+    let start = start_of(&process);
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::clone(&process), Rc::clone(&judge));
+    world.start_threads(start.process, start.threads());
+    let world = Rc::new(RefCell::new(world));
+    let started = Start::Listener {
+        ignored: Vec::new(),
+    };
+    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+    let mut reader = Reader::restore(
+        (&process, &started),
+        (generation, TRACE.origin()),
+        (&world, RecordedEnd::Otherwise, false),
+        &start,
+    )
+    .unwrap();
+    let mut written = Vec::new();
+    for turn in turns(std::slice::from_ref(&process)) {
+        if !start.of_thread(turn.thread).runs(turn.place) {
+            continue;
+        }
+        let role = process.threads[&turn.thread].role;
+        let kind = &process.lines[turn.place].kind;
+        let made = turned(&mut reader, (role, kind), (turn.thread, turn.place));
+        written.extend(made.into_iter().map(|(_, content, _)| content));
+    }
+    world.borrow().unmade_deeds();
+    world.borrow().undelivered();
+    world.borrow().unreached_failures();
+    let Reader::Listener(reading, _) = &reader else {
+        unreachable!("a listener");
+    };
+    let abandoned = reading.root.listener().dump().vitals.abandoned;
+    let judge = std::mem::take(&mut *judge.borrow_mut());
+    Replay {
+        from_recorded: reader.from_recorded(),
+        written,
+        abandoned,
+        judge,
+    }
+}
+
+/// A listener's log around one checkpoint: worker 0 hangs in its first job
+/// from before the root part, worker 1 is given its first job before it and
+/// takes it only after, both abandoned at their foreground stops, and the
+/// focus hook is called back before the root part. The three hand on what
+/// they made after the last part, and the root takes them. With the number
+/// of the callback's `delivered` line, the last before worker 1's job.
+fn around_a_checkpoint() -> (Log, NonZeroU64) {
+    let memory = recorder();
+    let mut threads = Threads::new(memory.recorder);
+    let hook = DesktopHook {
+        event: 0x8005,
+        hook: Some(hooked(&mut threads)),
+    };
+    let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), vec![hook]);
+    drop(root.start());
+    let registered = ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
+    drop(root.step(registered, NOW).unwrap());
+
+    let (hung, job, late) = abandoned(&mut root, 2);
+    assert_eq!(hung, WorkerId::mint(0));
+    let hung_late = content(&late);
+    let job = threads.send("main", job);
+    threads.take("verbatim-worker-0", job);
+    called_back(&mut threads);
+    let began = memory.log().unwrap().lines.last().unwrap().n;
+    let (slow, job, late) = abandoned(&mut root, 3);
+    assert_eq!(slow, WorkerId::mint(1));
+    let slow_late = content(&late);
+    let slow_job = threads.send("main", job);
+
+    let saved = root.saved().unwrap().unwrap();
+    threads.root_part(saved.as_str().to_owned(), &[2]);
+    let empty = world_of(|_| {});
+    let platform = bench(&empty.world).platform();
+    let plain = Worker::new(WorkerId::mint(2), platform, ReplayMayBlock);
+    threads.part(
+        "verbatim-worker-2",
+        PartName::Worker { worker: 2 },
+        plain.checkpoint().unwrap().as_str().to_owned(),
+    );
+    let registrar = Registrar::<Replayed<Turns>>::default();
+    threads.part(
+        "verbatim-uia-registrations",
+        PartName::Registrations,
+        registrar.save().unwrap().as_str().to_owned(),
+    );
+
+    threads.take("verbatim-worker-1", slow_job);
+    let event = threads.send(EVENTS, content(&heard_focus(1)));
+    let slow_late = threads.send("verbatim-worker-1", slow_late);
+    let hung_late = threads.send("verbatim-worker-0", hung_late);
+    for handed in [event, slow_late, hung_late] {
+        threads.take("main", handed);
+        // The shell's read of the clock for the root's step.
+        threads.on("main", |recorder| recorder.clock(NOW.0));
+    }
+    (memory.log().unwrap(), began)
+}
+
+/// Checks that `log`'s replay delivers its three hand-offs once each, from
+/// their recorded content, and finds nothing.
+fn delivered_once(log: Log) {
+    let replayed = replayed(log);
+    assert_eq!(replayed.judge.misses, Vec::<String>::new());
+    assert_eq!(replayed.judge.departures, Vec::<String>::new());
+    assert_eq!(replayed.from_recorded, 3);
+    assert_eq!(replayed.abandoned, 0, "each late answer let its worker go");
+    let [told] = replayed.written.as_slice() else {
+        panic!("the event told once: {:?}", replayed.written);
+    };
+    let Item::Delivered(heard) = heard_focus(1) else {
+        unreachable!("an event");
+    };
+    let heard = serde_json::to_value(&heard).unwrap();
+    assert_eq!(told["Event"], heard);
+}
+
+/// What turns begun before a reader's start point hand its root after it is
+/// delivered once, from its recorded content: a callback's event, a hung
+/// worker's late answer, and that of an abandoned worker that took its job
+/// only after the checkpoint, which is not re-run, since the restored root
+/// gives it no job.
+#[test]
+fn hand_offs_of_turns_not_re_run_are_delivered_from_recorded_content() {
+    let (log, _) = around_a_checkpoint();
+    delivered_once(log);
+}
+
+/// The same when the ring has overwritten the hung worker's `take` and the
+/// callback's `delivered` line, and all before them: their turns began
+/// before the window.
+#[test]
+fn hand_offs_are_delivered_when_the_ring_lost_their_turns_first_lines() {
+    let (mut log, began) = around_a_checkpoint();
+    log.lines.retain(|line| line.n > began);
+    delivered_once(log);
+}
+
+/// Four workers and the event thread around one root part: worker 5, named
+/// in it; worker 1, given its first job before it, which it takes after the
+/// parts; worker 6, given its first job after it; and worker 4, whose
+/// thread took its job before the window.
+#[test]
+fn a_worker_starts_at_its_part_at_its_first_line_or_never() {
+    let memory = recorder();
+    let mut threads = Threads::new(memory.recorder);
+    let job = || serde_json::json!({ "Job": [] });
+    let hung = threads.send("main", job());
+    threads.take("verbatim-worker-4", hung);
+    let took = memory.log().unwrap().lines.last().unwrap().n;
+    let named = threads.send("main", job());
+    threads.take("verbatim-worker-5", named);
+    let early = threads.send("main", job());
+    hooked(&mut threads);
+    threads.root_part("{}".to_owned(), &[5]);
+    let part = PartName::Worker { worker: 5 };
+    threads.part("verbatim-worker-5", part, "{}".to_owned());
+    let later = threads.send("main", job());
+    threads.take("verbatim-worker-6", later);
+    threads.part(
+        "verbatim-uia-registrations",
+        PartName::Registrations,
+        "{}".to_owned(),
+    );
+    threads.take("verbatim-worker-1", early);
+    drop(threads.send("verbatim-worker-4", job()));
+
+    let mut log = memory.log().unwrap();
+    log.lines.retain(|line| line.n > took);
+    let process = Process::of(log);
+    let start = start_of(&process);
+    let thread = |name| process.named(name).unwrap();
+    let of = |name| start.of_thread(thread(name));
+    let place = |name| {
+        process.lines.iter().position(|line| {
+            matches!(&line.kind, Kind::Checkpoint(checkpoint) if checkpoint.part.name() == Some(name))
+        })
+    };
+    let registrations = place(PartName::Registrations).unwrap();
+    assert_eq!(
+        of("verbatim-worker-5"),
+        ThreadStart::At(place(PartName::Worker { worker: 5 }).unwrap())
+    );
+    let sixth = process.threads[&thread("verbatim-worker-6")].lines[0];
+    assert!(sixth < registrations, "before the process's start point");
+    assert_eq!(of("verbatim-worker-6"), ThreadStart::At(sixth));
+    assert_eq!(of("verbatim-worker-1"), ThreadStart::Never);
+    assert_eq!(of("verbatim-worker-4"), ThreadStart::Never);
+    assert_eq!(of(EVENTS), ThreadStart::At(registrations));
+}
+
+/// A hand-off a re-run turn makes otherwise than it was recorded is held
+/// against that turn's own `send`, never against one of a turn before the
+/// start point, which no replayed thread is to make.
+#[test]
+fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
+    let memory = recorder();
+    let mut threads = Threads::new(memory.recorder);
+    hooked(&mut threads);
+    called_back(&mut threads);
+    drop(threads.send(EVENTS, content(&heard_focus(1))));
+    threads.root_part("{}".to_owned(), &[]);
+    threads.part(
+        "verbatim-uia-registrations",
+        PartName::Registrations,
+        "{}".to_owned(),
+    );
+    called_back(&mut threads);
+    drop(threads.send(EVENTS, content(&heard_focus(2))));
+
+    let process = Process::of(memory.log().unwrap());
+    let start = start_of(&process);
+    let events = process.named(EVENTS).unwrap();
+    let last = *process.threads[&events].lines.last().unwrap();
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    world.start_threads(start.process, start.threads());
+    let differing = content(&heard_focus(3));
+    assert_eq!(world.match_send(events, &differing), Some(last));
+    assert_eq!(judge.borrow().departures.len(), 1);
+    // The one sent before the start point is matched to none.
+    let before = content(&heard_focus(1));
+    assert_eq!(world.match_send(events, &before), None);
+}

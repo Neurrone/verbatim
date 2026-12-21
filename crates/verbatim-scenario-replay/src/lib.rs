@@ -49,7 +49,7 @@ mod restoring;
 mod starts;
 pub mod world;
 
-pub use starts::ReadersFrom;
+pub use starts::{ReadersFrom, ThreadStart};
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -355,7 +355,10 @@ impl Replay {
             }
             self.deliver_core();
         }
-        for world in &self.worlds {
+        for (at, world) in self.worlds.iter().enumerate() {
+            if self.unrun(at) {
+                continue;
+            }
             let world = world.borrow();
             world.unmade_deeds();
             world.undelivered();

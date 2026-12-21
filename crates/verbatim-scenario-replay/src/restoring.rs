@@ -22,8 +22,15 @@ impl Replay {
         match self.readers_at.get(&turn.process) {
             None => false,
             Some(ReaderFrom::Unrun(_)) => true,
-            Some(ReaderFrom::Checkpoint(start)) => turn.place < start.of_thread(turn.thread),
+            Some(ReaderFrom::Checkpoint(start)) => !start.of_thread(turn.thread).runs(turn.place),
         }
+    }
+
+    /// Whether the replay does not run the reader `process` at all, so that
+    /// nothing its log holds is held against the replay but the reason, which
+    /// is listed.
+    pub(crate) fn unrun(&self, process: usize) -> bool {
+        matches!(self.readers_at.get(&process), Some(ReaderFrom::Unrun(_)))
     }
 
     /// Restores each reader that starts at a checkpoint, and lists as a
@@ -63,10 +70,11 @@ impl Replay {
                 Ok(reader) => {
                     self.readers.insert(at, reader);
                 }
-                Err(why) => self
-                    .judge
-                    .borrow_mut()
-                    .miss(&process.id, format_args!("it does not restore: {why}")),
+                Err(why) => {
+                    let why = format!("it does not restore: {why}");
+                    self.judge.borrow_mut().miss(&process.id, &why);
+                    self.readers_at.insert(at, ReaderFrom::Unrun(why));
+                }
             }
         }
     }

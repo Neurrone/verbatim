@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::Log;
 
@@ -76,29 +77,13 @@ pub fn replay_reader(
                 reader = Some(started);
                 made
             }
-            (Some(reader), _, Kind::Receive(receive)) => {
-                reader.read(at, receive.item.text().as_bytes())
-            }
-            (Some(reader), Role::Root, kind) => reader.main(at, kind),
-            (Some(reader), Role::Worker(worker), _) => {
-                reader.work(at, worker);
-                Vec::new()
-            }
-            (Some(reader), Role::Registration, _) => {
-                reader.register(at);
-                Vec::new()
-            }
-            (Some(reader), Role::Callbacks, _) => {
-                reader.callback(at);
-                Vec::new()
-            }
+            (Some(reader), role, kind) => turned(reader, (role, kind), at),
             (None, _, _) => {
                 world
                     .borrow()
                     .miss("a turn of a reader the replay never started");
                 Vec::new()
             }
-            (Some(_), Role::Core | Role::World, _) => Vec::new(),
         };
         written.extend(made.into_iter().map(|(_, content, _)| content));
     }
@@ -130,4 +115,23 @@ pub fn replay_reader(
         written,
         ended,
     })
+}
+
+/// Runs one turn of `reader`'s, begun by the line of kind `kind` at `at` on
+/// a thread of `role`, Core's messages taken as its `receive` lines hold
+/// them, and says what it wrote to Core.
+pub(crate) fn turned(
+    reader: &mut Reader,
+    (role, kind): (Role, &Kind),
+    at: (ThreadNo, usize),
+) -> Written {
+    match (role, kind) {
+        (_, Kind::Receive(receive)) => return reader.read(at, receive.item.text().as_bytes()),
+        (Role::Root, kind) => return reader.main(at, kind),
+        (Role::Worker(worker), _) => reader.work(at, worker),
+        (Role::Registration, _) => reader.register(at),
+        (Role::Callbacks, _) => reader.callback(at),
+        (Role::Core | Role::World, _) => {}
+    }
+    Vec::new()
 }

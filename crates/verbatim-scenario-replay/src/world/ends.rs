@@ -1,6 +1,6 @@
 //! The checks at a replay's end over one process's world: each recorded
-//! deed, failed write and callback after its thread's start point that the
-//! replay never made.
+//! deed, failed write and callback of a turn the replay runs that it never
+//! made.
 
 use verbatim_recording::line::{Kind, Unwritten};
 
@@ -14,7 +14,7 @@ impl World {
     /// replay has run every turn.
     pub fn unmade_deeds(&self) {
         for (place, call) in &self.typed {
-            if call.deed() && self.after_start(*place) && !self.used.contains(place) {
+            if call.deed() && !self.turn_before_start(*place) && !self.used.contains(place) {
                 // Every place has its line's number (`Process::of`).
                 let line = match self.process.numbers.get(*place) {
                     Some(number) => format!("line {number}"),
@@ -35,7 +35,7 @@ impl World {
     pub fn unreached_failures(&self) {
         for (place, line) in self.process.lines.iter().enumerate() {
             if let Kind::Unwritten(Unwritten::Sending { at, error }) = &line.kind
-                && self.after_start(place)
+                && !self.turn_before_start(place)
                 && !self.used.contains(&place)
             {
                 let line = match self.process.numbers.get(place) {
@@ -56,7 +56,7 @@ impl World {
     pub fn undelivered(&self) {
         for (place, line) in self.process.lines.iter().enumerate() {
             if let Kind::Delivered(delivered) = &line.kind
-                && self.after_start(place)
+                && !self.turn_before_start(place)
                 && !self.numbered.contains(&delivered.trace)
             {
                 let line = match self.process.numbers.get(place) {

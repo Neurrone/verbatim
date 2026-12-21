@@ -2,132 +2,43 @@
 //! (`docs/design/trace.md`, "Start points and the one rule", "5. Load and
 //! replay"), over a dump of a real run: Core traced on a small ring, asked
 //! whether it is idle until it has written several root parts and its ring
-//! has wrapped, then dumped until a dump's window holds two root parts.
+//! has wrapped, then dumped until a dump's window holds two root parts a
+//! replay may start at.
 //! The loader starts Core, and each reader whose ring wrapped, at its
 //! newest usable root part; the replay from them, the checkpoint check and
 //! the start-at-each-checkpoint check run over the dump, the last shown
 //! failing with the one rule broken on purpose: a hand-off Core took
 //! before its start point delivered again.
 
-use std::path::{Path, PathBuf};
+use std::num::NonZeroU64;
 
 use verbatim_control::client::Client;
-use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
-use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Checkpoint, Kind, Part};
-use verbatim_recording::load::{Dumped, Folder, Log, load_dump, start_points};
+use verbatim_recording::line::Kind;
+use verbatim_recording::load::start_points;
 use verbatim_scenario_replay::checks::{Broken, from_each_checkpoint, restored_at_quiet_turns};
 use verbatim_scenario_replay::{Options, replay_with};
 
+use super::dumps::{Loaded, RING, until_whole};
 use super::{Guardian, Names, quit};
 
-/// The ring's size: a root part falls due each half of it.
-const RING: &str = "1048576";
-
-/// How many times Core is asked whether it is idle: each asks every
-/// reader, so that Core takes their answers, hand-offs of both kinds.
+/// How many times Core is asked whether it is idle before the first dump,
+/// which wraps its ring.
 const ASKS: usize = 600;
 
 /// How many times Core is asked again between two dumps: a third of its
 /// window's worth, at about 3,600 bytes each.
 const MORE: usize = 100;
 
-/// The dumps asked for, at most, until Core's ring has wrapped and its
-/// window holds two root parts.
-const DUMPS: usize = 10;
-
-/// Asks Core `times` whether it is idle.
-fn ask(client: &mut Client, times: usize) {
-    for _ in 0..times {
-        let frame = client
-            .request(Request::AwaitIdle {
-                after_input: None,
-                timeout_us: 5_000_000,
-            })
-            .expect("the reply");
-        assert!(
-            matches!(
-                frame,
-                Frame::Reply {
-                    payload: ReplyPayload::Idle | ReplyPayload::NotIdle(_),
-                    ..
-                }
-            ),
-            "{frame:?}"
-        );
+/// What `loaded` lacks of what the test asserts over: Core's window wrapped,
+/// and two root parts in it that a replay may start at, since the last
+/// check replays from each after the oldest.
+fn lacks(loaded: &Loaded) -> Option<String> {
+    if loaded.core_from.is_none() {
+        return Some("a wrapped ring of Core's".to_owned());
     }
-}
-
-/// Asks Core for a dump, and its folder.
-fn dump(client: &mut Client) -> PathBuf {
-    let frame = client.request(Request::DumpRecorder).expect("the reply");
-    let Frame::Reply {
-        payload: ReplyPayload::DumpRecorder { path },
-        ..
-    } = frame
-    else {
-        panic!("a dump's folder: {frame:?}");
-    };
-    PathBuf::from(path)
-}
-
-/// The dump's processes whose window replays: Core's, from where the
-/// loader starts it, and each reader whose ring holds its start or a whole
-/// checkpoint; with Core's start point, and how many of its root parts the
-/// window holds.
-fn loaded(folder: &Path) -> (Folder, Option<std::num::NonZeroU64>, usize) {
-    let text = std::fs::read(folder.join(DUMP_FILE)).expect("the dump's record");
-    let record = DumpRecord::parse(&text).expect("a dump's record");
-    let mut logs: Vec<Log> = Vec::new();
-    let mut start = None;
-    let mut parts = 0;
-    for section in &record.sections {
-        let image = std::fs::read(folder.join(ring_file(section.log))).expect("the ring");
-        let core = matches!(section.log, LogId::Core { .. });
-        // A reader launched just before the copy may not have begun its
-        // ring: its image is all zeros.
-        if !core && image.iter().all(|byte| *byte == 0) {
-            eprintln!("{}'s ring is unbegun: {section:?}", section.log);
-            continue;
-        }
-        let dumped = load_dump(section.log, &image).expect("the ring loads");
-        let log = match dumped {
-            Dumped::FromStart(log) => log,
-            Dumped::FromCheckpoint { log, start: at, .. } => {
-                if core {
-                    start = Some(at);
-                } else {
-                    eprintln!("{}'s ring wrapped: replayed from line {at}", section.log);
-                }
-                log
-            }
-            // A window with no whole checkpoint has no start point.
-            Dumped::NoWholeCheckpoint { .. } => {
-                assert!(!core, "Core's window holds no usable root part");
-                eprintln!("{}'s window holds no whole checkpoint", section.log);
-                continue;
-            }
-        };
-        if core {
-            parts = log
-                .lines
-                .iter()
-                .filter(|line| {
-                    matches!(
-                        line.line.kind,
-                        Kind::Checkpoint(Checkpoint {
-                            part: Part::Root { .. },
-                            ..
-                        })
-                    )
-                })
-                .count();
-        }
-        logs.push(log);
-    }
-    logs.sort_by_key(|log| log.id);
-    (Folder { logs }, start, parts)
+    let usable = start_points(loaded.core()).len();
+    (usable < 2)
+        .then(|| format!("a second root part of Core's a replay may start at, holding {usable}"))
 }
 
 /// Core, asked `ASKS` times whether it is idle on a small ring, then
@@ -144,42 +55,24 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    ask(&mut client, ASKS);
     // Root parts fall due half a window apart and are written at a later
-    // quiet turn, so whether a window holds two depends on where the dump
-    // falls, and one held only one. Core is asked again until one holds
-    // two, each round under half a window's worth. How many bytes an ask
-    // takes depends on how many readers have started, so whether the ring
-    // has wrapped is read from the dump too, never from the asks made.
-    let mut dumped = None;
-    for _ in 0..DUMPS {
-        let window = loaded(&dump(&mut client));
-        if window.2 >= 2 && window.1.is_some() {
-            dumped = Some(window);
-            break;
-        }
-        eprintln!(
-            "Core's window holds {} root parts, starting at {:?}; asking again",
-            window.2, window.1
-        );
-        ask(&mut client, MORE);
-    }
+    // quiet turn, so how many a window holds depends on where the dump
+    // falls.
+    let loaded = until_whole(&mut client, (ASKS, MORE), lacks);
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    let (folder, start, parts) = dumped.expect("a dump whose window holds two root parts");
+    let loaded = loaded.expect("a dump that holds what the checks need");
+    let points = start_points(loaded.core());
+    let (start, base) = (loaded.core_from, points.first().copied());
     eprintln!(
-        "Core's window: {} lines, {parts} root parts, starting at {start:?}; {} logs",
-        folder
-            .logs
-            .iter()
-            .find(|log| matches!(log.id, LogId::Core { .. }))
-            .map_or(0, |log| log.lines.len()),
-        folder.logs.len()
+        "Core's window: {} lines, usable root parts {points:?}, starting at {start:?}; {} logs",
+        loaded.core().lines.len(),
+        loaded.folder.logs.len()
     );
-    assert!(
-        start.is_some(),
-        "Core's ring wrapped and starts at a root part"
-    );
+    for (log, at) in &loaded.wrapped {
+        eprintln!("{log}'s ring wrapped: replayed from line {at}");
+    }
+    let folder = loaded.folder;
     let replayed = replay_with(
         folder.clone(),
         Options {
@@ -192,11 +85,6 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
     // The checks start from the oldest root part the window holds, and
     // replay from each later one.
-    let core = folder
-        .logs
-        .iter()
-        .find(|log| matches!(log.id, LogId::Core { .. }));
-    let base = core.and_then(|core| start_points(core).first().copied());
     let from_base = replay_with(
         folder.clone(),
         Options {
@@ -218,16 +106,20 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     eprintln!("the broken rule: {}", broken.unwrap_err());
 }
 
-/// How many times Core is asked between two dumps, one ask on another: well
+/// How many times Core is asked before each dump, one ask on another: well
 /// under its window's worth, so that a silence's end falls in some window.
 const BUSY: usize = 200;
-
-/// The dumps asked for, at most, until one holds the steps looked for.
-const SILENCE_DUMPS: usize = 60;
 
 /// How many steps of Core's own timer a dump must hold after its start
 /// point: a silence's end steps one for each reader it pings.
 const DUES: usize = 2;
+
+/// The root part Core is replayed from over its silences: the oldest one,
+/// where the window lost Core's start, or none for its start.
+fn over_silences_from(loaded: &Loaded) -> Option<NonZeroU64> {
+    let points = start_points(loaded.core());
+    loaded.core_from.and_then(|_| points.first().copied())
+}
 
 /// Core, whose silences end as it is asked whether it is idle, replays with
 /// no miss and no departure over its own timer's steps: the replay makes
@@ -239,33 +131,22 @@ fn core_replays_over_its_silences() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    let mut dumped = None;
-    for _ in 0..SILENCE_DUMPS {
-        ask(&mut client, BUSY);
-        let (folder, start, _) = loaded(&dump(&mut client));
-        let core = folder
-            .logs
-            .iter()
-            .find(|log| matches!(log.id, LogId::Core { .. }))
-            .expect("Core's log");
-        // The oldest root part, where the window lost Core's start.
-        let from = start.and_then(|_| start_points(core).first().copied());
-        let dues = core
-            .lines
-            .iter()
-            .filter(|line| Some(line.n) >= from && matches!(line.line.kind, Kind::Due(_)))
-            .count();
-        if dues >= DUES {
-            eprintln!("Core's timer stepped {dues} times after {from:?}");
-            dumped = Some((folder, from));
-            break;
+    let loaded = until_whole(&mut client, (BUSY, BUSY), |loaded| {
+        let from = over_silences_from(loaded);
+        let mut dues = 0;
+        for line in &loaded.core().lines {
+            dues += usize::from(Some(line.n) >= from && matches!(line.line.kind, Kind::Due(_)));
         }
-    }
+        (dues < DUES).then(|| {
+            format!("{DUES} steps of Core's timer after where it is replayed from, holding {dues}")
+        })
+    });
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    let (folder, core_from) = dumped.expect("a dump holding the timer's steps");
+    let loaded = loaded.expect("a dump holding the timer's steps");
+    let core_from = over_silences_from(&loaded);
     let replayed = replay_with(
-        folder,
+        loaded.folder,
         Options {
             core_from,
             ..Options::default()

@@ -1,7 +1,8 @@
 //! The readers' checkpoints (`docs/design/trace.md`, "3. Checkpoints") in
 //! a real traced run: Core traced on a small ring and asked whether it is
-//! idle, in rounds, each round followed by a dump, until a dump holds a
-//! whole checkpoint of the listener's and of an outpost's: its root part
+//! idle, in rounds, each round followed by a dump, until a dump holds all
+//! the test asserts over, a whole checkpoint of the listener's and of an
+//! outpost's to start at after a base among it: its root part
 //! and, after it, the part of each worker and of the registrations it
 //! names. Every reader's root part followed by a later one is whole, so a
 //! reader with no whole checkpoint holds at most its newest root part,
@@ -16,31 +17,28 @@
 //! trace's design asks of this build that a test can give.
 
 use std::num::NonZeroU64;
-use std::path::{Path, PathBuf};
 
 use verbatim_control::client::Client;
-use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
-use verbatim_recording::load::{Dumped, Folder, Log, load_dump, usable};
+use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent};
+use verbatim_recording::load::{Folder, Log, usable};
 use verbatim_scenario_replay::checks::{
     Broken, from_each_checkpoint, items_read_back, reader_points, restored_at_quiet_turns,
 };
-use verbatim_scenario_replay::{Options, replay_with};
+use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
+use super::dumps::{Loaded, RING, until_whole};
 use super::{Guardian, Names, quit};
 
-/// The ring's size: a checkpoint falls due each half of it.
-const RING: &str = "1048576";
+/// How many times Core is asked whether it is idle before the first dump:
+/// somewhat fewer than a reader's first checkpoint takes to fall due.
+const ASKS: usize = 300;
 
-/// How many times Core is asked whether it is idle between two dumps: few,
-/// so that a dump holds a reader's first checkpoints before its ring wraps.
-const ROUND: usize = 5;
+/// How many times Core is asked again between two dumps.
+const ROUND: usize = 10;
 
-/// The most rounds before the listener and an outpost must have written a
-/// whole checkpoint.
-const ROUNDS: usize = 200;
+/// Each role a reader has.
+const ROLES: [ReaderRole; 2] = [ReaderRole::Listener, ReaderRole::Outpost];
 
 /// A whole checkpoint of a reader's: its root part's number, how many
 /// parts it holds, root included, their lines' bytes, and the time from
@@ -120,72 +118,86 @@ fn roots(log: &Log) -> Vec<(NonZeroU64, bool)> {
     roots
 }
 
-/// A dump's folder, from its reply.
-fn dumped(client: &mut Client) -> PathBuf {
-    let frame = client.request(Request::DumpRecorder).expect("the reply");
-    let Frame::Reply {
-        payload: ReplyPayload::DumpRecorder { path },
-        ..
-    } = frame
-    else {
-        panic!("a dump's folder: {frame:?}");
-    };
-    PathBuf::from(path)
+/// Whether `id` is a reader's log of `role`.
+fn is(id: LogId, role: ReaderRole) -> bool {
+    matches!(id, LogId::Reader { role: of, .. } if of == role)
 }
 
-/// Each section's log in `folder`, every ring loading with no error, with
-/// how it replays; a reader launched just before the copy whose ring is
-/// unbegun is left out.
-fn sections(folder: &Path) -> Vec<(LogId, Dumped)> {
-    let text = std::fs::read(folder.join(DUMP_FILE)).expect("the dump's record");
-    let record = DumpRecord::parse(&text).expect("a dump's record");
-    let mut sections = Vec::new();
-    for section in &record.sections {
-        let image = std::fs::read(folder.join(ring_file(section.log))).expect("the ring");
-        if !matches!(section.log, LogId::Core { .. }) && image.iter().all(|byte| *byte == 0) {
-            continue;
+/// What `loaded` lacks of what the test asserts over: for a reader of each
+/// role, a root part to start at after its base, any in a window that holds
+/// its start, a second in a wrapped one, one of them where the broken rule
+/// shows ([`shows_broken`]); and an item a thread handed its root.
+fn lacks(loaded: &Loaded) -> Option<String> {
+    let points = reader_points(&loaded.folder);
+    for role in ROLES {
+        let mut of_role = points.iter().filter(|(id, _)| is(*id, role)).peekable();
+        let name = role.name();
+        if of_role.peek().is_none() {
+            return Some(format!("a root part of the {name}'s after its base"));
         }
-        let loaded = load_dump(section.log, &image).expect("the ring loads");
-        sections.push((section.log, loaded));
+        if !of_role.any(|(id, point)| shows_broken(loaded, *id, *point)) {
+            return Some(format!(
+                "a root part of the {name}'s between a message it read and one it wrote that Core read"
+            ));
+        }
     }
-    sections
-}
-
-/// The log a dump's section holds.
-const fn log_of(dumped: &Dumped) -> &Log {
-    match dumped {
-        Dumped::FromStart(log)
-        | Dumped::FromCheckpoint { log, .. }
-        | Dumped::NoWholeCheckpoint { log, .. } => log,
+    match items_read_back(&loaded.folder) {
+        Ok(0) => Some("an item a thread of a reader's handed its root".to_owned()),
+        // One that does not read back fails the test, at its own assertion.
+        Ok(_) | Err(_) => None,
     }
 }
 
-/// Asks Core `ROUND` times whether it is idle.
-fn asked(client: &mut Client) {
-    for _ in 0..ROUND {
-        let frame = client
-            .request(Request::AwaitIdle {
-                after_input: None,
-                timeout_us: 5_000_000,
-            })
-            .expect("the reply");
-        assert!(
-            matches!(
-                frame,
-                Frame::Reply {
-                    payload: ReplyPayload::Idle | ReplyPayload::NotIdle(_),
-                    ..
-                }
-            ),
-            "{frame:?}"
-        );
-    }
+/// Whether the one rule broken at the root part `point` of the reader `id`
+/// shows: the reader read a request of Core's before it, which the check has
+/// it read and answer again, and wrote after it a message Core read, which
+/// the second answer then comes in place of.
+fn shows_broken(loaded: &Loaded, id: LogId, point: NonZeroU64) -> bool {
+    let mut logs = loaded.folder.logs.iter();
+    let Some(log) = logs.find(|log| log.id == id) else {
+        return false;
+    };
+    let asked = log.lines.iter().any(|line| {
+        line.n < point
+            && matches!(&line.line.kind, Kind::Receive(receive)
+                if receive.item.text().starts_with("{\"Ask\""))
+    });
+    let read = |at| {
+        let mut lines = loaded.core().lines.iter();
+        lines.any(|line| matches!(&line.line.kind, Kind::Receive(receive) if receive.at == at))
+    };
+    asked
+        && log.lines.iter().any(|line| {
+            line.n > point && matches!(&line.line.kind, Kind::Send(Sent::Pipe(at)) if read(*at))
+        })
+}
+
+/// A reader the replay does not run, asked to start at a line that is no
+/// root part, is one miss, its reason, and nothing its log holds is held
+/// against it.
+fn an_unrun_reader_is_one_miss(folder: &Folder, core_from: Option<NonZeroU64>) {
+    let mut logs = folder.logs.iter();
+    let listener = logs.find(|log| is(log.id, ReaderRole::Listener));
+    let listener = listener.expect("the listener's log").id;
+    let options = Options {
+        core_from,
+        readers_from: ReadersFrom::At(listener, NonZeroU64::MIN),
+        ..Options::default()
+    };
+    let replayed = replay_with(folder.clone(), options).expect("the dump replays");
+    let name = listener.to_string();
+    let mut of = replayed.judge.misses;
+    of.retain(|miss| miss.contains(&name));
+    let [why] = of.as_slice() else {
+        panic!("the reason alone: {of:?}");
+    };
+    assert!(why.contains("is not one a replay may start at"), "{why}");
 }
 
 /// Every reader of a traced run writes whole checkpoints, which load, and
 /// the dump that first holds one of each replays over them, each reader
 /// from its start or its newest usable root part, and holds through both
-/// checks over the readers.
+/// checks over the readers, the rule broken at each role's shown failing.
 #[test]
 fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let mut names = Names::new("reader-checkpoints");
@@ -194,106 +206,40 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    let mut found = None;
-    for round in 1..=ROUNDS {
-        asked(&mut client);
-        let folder = dumped(&mut client);
-        let sections = sections(&folder);
-        let readers: Vec<_> = sections
-            .iter()
-            .filter(|(id, _)| matches!(id, LogId::Reader { .. }))
-            .map(|(id, loaded)| (*id, wholes(log_of(loaded))))
-            .collect();
-        let whole = |role: ReaderRole| {
-            readers.iter().any(|(id, wholes)| {
-                matches!(id, LogId::Reader { role: of, .. } if *of == role) && !wholes.is_empty()
-            })
-        };
-        // The start-at-each-checkpoint check needs a root part after the
-        // reader's base: any in a window that holds its start, a second in
-        // a wrapped one. Which a dump holds depends on where it falls.
-        let logs = sections.iter().map(|(_, loaded)| log_of(loaded).clone());
-        let points = reader_points(&Folder {
-            logs: logs.collect(),
-        });
-        let after_base = |role: ReaderRole| {
-            points
-                .iter()
-                .any(|(id, _)| matches!(id, LogId::Reader { role: of, .. } if *of == role))
-        };
-        if whole(ReaderRole::Listener)
-            && whole(ReaderRole::Outpost)
-            && after_base(ReaderRole::Listener)
-            && after_base(ReaderRole::Outpost)
-        {
-            eprintln!("after {round} rounds of {ROUND} asks");
-            found = Some((sections, readers));
-            break;
-        }
-    }
+    let loaded = until_whole(&mut client, (ASKS, ROUND), lacks);
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    let Some((sections, readers)) = found else {
-        panic!(
-            "no dump held a checkpoint of the listener's and an outpost's to start at after a base"
-        );
-    };
-    for (id, loaded) in &sections {
-        if !matches!(id, LogId::Reader { .. }) {
+    let loaded = loaded.expect("a dump that holds what the checks need");
+    for log in &loaded.folder.logs {
+        if !matches!(log.id, LogId::Reader { .. }) {
             continue;
         }
         // Only the newest root part's parts may be unwritten at the copy.
-        let roots = roots(log_of(loaded));
+        let roots = roots(log);
         if let Some((_, older)) = roots.split_last() {
             for (root, whole) in older {
                 assert!(
                     *whole,
-                    "{id}'s root part {root} has a later one and is not whole"
+                    "{}'s root part {root} has a later one and is not whole",
+                    log.id
                 );
             }
         }
-    }
-    for (id, wholes) in &readers {
-        for whole in wholes {
+        for whole in wholes(log) {
             eprintln!(
-                "{id}: root part {}, {} parts, {} bytes, written over {} us",
-                whole.root, whole.parts, whole.bytes, whole.micros
+                "{}: root part {}, {} parts, {} bytes, written over {} us",
+                log.id, whole.root, whole.parts, whole.bytes, whole.micros
             );
             assert!(whole.parts >= 2, "a reader's names its registrations");
         }
     }
     // Each reader from its start or its newest usable root part, Core
     // from its newest usable root part.
-    let mut core_from = None;
-    let mut logs = Vec::new();
-    let mut over = 0;
-    for (id, loaded) in sections {
-        let core = matches!(id, LogId::Core { .. });
-        match loaded {
-            Dumped::FromStart(log) => {
-                if !core && !wholes(&log).is_empty() {
-                    over += 1;
-                }
-                logs.push(log);
-            }
-            Dumped::FromCheckpoint { log, start, .. } => {
-                if core {
-                    core_from = Some(start);
-                } else {
-                    over += 1;
-                    eprintln!("{id}'s ring wrapped: replayed from line {start}");
-                }
-                logs.push(log);
-            }
-            Dumped::NoWholeCheckpoint { .. } => {
-                assert!(!core, "Core's window replays");
-                eprintln!("{id}'s window holds no whole checkpoint");
-            }
-        }
+    let core_from = loaded.core_from;
+    for (id, start) in &loaded.wrapped {
+        eprintln!("{id}'s ring wrapped: replayed from line {start}");
     }
-    assert!(over > 0, "a reader replayed over its checkpoints");
-    logs.sort_by_key(|log| log.id);
-    let folder = Folder { logs };
+    let folder = loaded.folder;
     let replayed = replay_with(
         folder.clone(),
         Options {
@@ -324,7 +270,16 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
         started.readers
     );
     assert_eq!(started.readers, reader_points(&folder));
-    let broken = from_each_checkpoint(&folder, core_from, Broken::Readers);
-    assert!(broken.is_err(), "the broken rule went unseen at a reader");
-    eprintln!("the broken rule at a reader: {}", broken.unwrap_err());
+    for role in ROLES {
+        let broken = from_each_checkpoint(&folder, core_from, Broken::Readers(role));
+        let Err(seen) = broken else {
+            panic!(
+                "the broken rule went unseen at a reader of role {}",
+                role.name()
+            );
+        };
+        assert!(seen.contains(role.name()), "{seen}");
+        eprintln!("the broken rule at the {}: {seen}", role.name());
+    }
+    an_unrun_reader_is_one_miss(&folder, core_from);
 }

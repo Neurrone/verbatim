@@ -25,12 +25,12 @@
 
 use std::num::NonZeroU64;
 
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::load::{Folder, start_points};
 
 use crate::core::Spoken;
 use crate::reader::reads_back;
-use crate::recording::{Process, Unloaded, hand_of};
+use crate::recording::{Process, Unloaded, hand_of, reader_role};
 use crate::{Options, ReadersFrom, Replayed, replay_with};
 
 /// How many times the checkpoint check restored Core and the readers'
@@ -97,8 +97,9 @@ pub enum Broken {
     No,
     /// Core's: replayed from each of its root parts.
     Core,
-    /// The readers': replayed from each of their root parts.
-    Readers,
+    /// That of the readers of this role, each replayed from each of its
+    /// root parts; Core and the other readers as they should be.
+    Readers(ReaderRole),
 }
 
 /// The root parts the start-at-each-checkpoint check started at.
@@ -167,7 +168,7 @@ pub fn from_each_checkpoint(
             folder,
             Options {
                 readers_from: ReadersFrom::At(*log, *point),
-                deliver_before_start: broken == Broken::Readers,
+                deliver_before_start: reader_role(*log).map(Broken::Readers) == Some(broken),
                 ..from(base)
             },
         )?;

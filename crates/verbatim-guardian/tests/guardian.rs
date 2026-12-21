@@ -60,6 +60,10 @@ mod traces;
 #[path = "guardian/checkpoints.rs"]
 mod checkpoints;
 
+/// The dumps those checks and the readers' run over.
+#[path = "guardian/dumps.rs"]
+mod dumps;
+
 /// The readers' checkpoints in a traced run.
 #[path = "guardian/reader_checkpoints.rs"]
 mod reader_checkpoints;

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
+use verbatim_reader_rules_rewrite::saved::Saved;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Json, Kind, Sent, Unwritten};
 use verbatim_windows_calls::api::{Call as Typed, Copies, ReplayedSink, WinEventSink};
@@ -15,6 +16,7 @@ use verbatim_windows_calls::object::ObjectId;
 
 use crate::judge::Judge;
 use crate::recording::Process;
+use crate::starts::ThreadStart;
 
 /// Where a thread is in its recorded lines: the turn it is replaying.
 #[derive(Clone, Copy, Debug)]
@@ -65,10 +67,10 @@ pub struct World {
     /// The place of the process's start point: the replay makes nothing
     /// recorded before it, which its restored state holds.
     start: usize,
-    /// The start point of each thread with a part of its own, a reader's
-    /// root, workers and registration thread, where it is not the
-    /// process's.
-    starts: BTreeMap<ThreadNo, usize>,
+    /// The start of each thread of a reader's that does not start at the
+    /// process's start point: its root's, its workers' and its registration
+    /// thread's.
+    starts: BTreeMap<ThreadNo, ThreadStart>,
 }
 
 /// Whether the code the replay runs now may go past a panic the live thread
@@ -259,37 +261,53 @@ impl World {
         self.start = place;
     }
 
-    /// Starts each thread `starts` names at its own part's line, the
-    /// others at the process's start point, the line at `place`.
-    pub fn start_threads(&mut self, place: usize, starts: BTreeMap<ThreadNo, usize>) {
+    /// Starts each thread `starts` names as it says, the others at the
+    /// process's start point, the line at `place`.
+    pub fn start_threads(&mut self, place: usize, starts: BTreeMap<ThreadNo, ThreadStart>) {
         self.start = place;
         self.starts = starts;
     }
 
-    /// Whether the turn that holds the line at `place` began before its
-    /// thread's start point, so that the replay does not run it and what it
-    /// handed on is delivered from its recorded content.
+    /// Whether the turn that holds the line at `place` is one the replay
+    /// does not run, since it began before its thread's start point, or its
+    /// thread is never re-run: what it handed on is delivered from its
+    /// recorded content, and nothing it did is awaited. A turn whose first
+    /// line a dump's window lost began before the window, so before any
+    /// start point in it.
+    ///
+    /// Core's thread reads a line by its own place: its root part is the last
+    /// line of its quiet turn, and its timer's steps, whose `due` lines begin
+    /// no turn here, go on after it ([`Self::on_from_last`]).
     #[must_use]
     pub fn turn_before_start(&self, place: usize) -> bool {
         let thread = self.process.thread_of(place);
-        let thread = thread.and_then(|thread| self.process.threads.get(&thread));
-        let Some(lines) = thread.map(|thread| &thread.lines) else {
-            return false;
-        };
-        let mut before = lines.iter().rev().filter(|each| **each <= place);
-        let began = before.find(|each| self.process.begins_turn_at(**each));
-        !self.after_start(began.or(lines.first()).copied().unwrap_or(place))
+        let own = thread.and_then(|thread| self.starts.get(&thread)).copied();
+        let start = own.unwrap_or(ThreadStart::At(self.start));
+        if self.on_from_last.is_some() {
+            return !start.runs(place);
+        }
+        self.turn_began(place)
+            .is_none_or(|began| !start.runs(began))
     }
 
-    /// Whether the line at `place` comes after its thread's start point,
-    /// so that the replay makes it.
-    fn after_start(&self, place: usize) -> bool {
+    /// The place of the line that begins the turn holding the line at
+    /// `place`: its thread's last at or before it that begins one, or the
+    /// thread's own first line, its `thread` line; none when the log lost it,
+    /// as a dump's window does. A line on no thread is its own.
+    fn turn_began(&self, place: usize) -> Option<usize> {
         let thread = self.process.thread_of(place);
-        let start = thread
-            .and_then(|thread| self.starts.get(&thread))
-            .copied()
-            .unwrap_or(self.start);
-        place >= start
+        let Some(thread) = thread.and_then(|thread| self.process.threads.get(&thread)) else {
+            return Some(place);
+        };
+        let held = thread.lines.partition_point(|each| *each <= place);
+        let mut before = thread.lines.iter().take(held).rev().copied();
+        before.find(|each| {
+            self.process.begins_turn_at(*each)
+                || matches!(
+                    self.process.lines.get(*each).map(|line| &line.kind),
+                    Some(Kind::Thread(_))
+                )
+        })
     }
 
     /// Makes `thread`'s turns run on from where its last one stopped.
@@ -383,8 +401,9 @@ impl World {
 
     /// Matches a hand-off `content` that `thread` gave to the first of its
     /// recorded `send` lines with the same content not yet matched; failing
-    /// that, to its first not yet matched, listed as a departure. Says the
-    /// line's place.
+    /// that, to its first not yet matched, listed as a departure. A `send`
+    /// of a turn the replay does not run is matched to none. Says the line's
+    /// place.
     pub fn match_send(&mut self, thread: ThreadNo, content: &serde_json::Value) -> Option<usize> {
         let lines = self
             .process
@@ -393,7 +412,7 @@ impl World {
             .map(|thread| thread.lines.clone())?;
         let sends: Vec<(usize, serde_json::Value)> = lines
             .iter()
-            .filter(|place| !self.used.contains(place))
+            .filter(|place| !self.used.contains(place) && !self.turn_before_start(**place))
             .filter_map(|place| Some((*place, self.sent(*place)?)))
             .collect();
         let content = &self.by_origin(content.clone());
@@ -433,6 +452,19 @@ impl World {
     pub(crate) fn sent(&self, place: usize) -> Option<serde_json::Value> {
         let text = crate::recording::hand_of(&self.process.lines.get(place)?.kind)?;
         Some(self.by_origin(serde_json::from_str(text).ok()?))
+    }
+
+    /// The saved form `saved` of a part of the process's checkpoint, with
+    /// its objects named by origin ([`Self::by_origin`]): a live thread keeps
+    /// and saves clones, whose ids its calls after the part are not compared
+    /// by.
+    ///
+    /// # Errors
+    ///
+    /// It is no JSON.
+    pub fn part_by_origin(&self, saved: &Saved) -> Result<Saved, serde_json::Error> {
+        let content = self.by_origin(serde_json::from_str(saved.as_str())?);
+        Ok(Saved::from_text(content.to_string()))
     }
 
     /// A hand-off's content `content` with each object named by the
