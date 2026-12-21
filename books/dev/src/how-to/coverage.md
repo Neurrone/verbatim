@@ -7,8 +7,8 @@ the CI workflow, which adds the end-to-end suite.
 Coverage is line coverage from LLVM's source-based instrumentation, read
 with cargo-llvm-cov, per test level:
 
-- unit: every test of the workspace, run by cargo-nextest
-  with the filters and one-at-a-time runs of `cargo xtask ci`
+- unit: every test of the workspace, run by `cargo xtask ci`'s own steps,
+  the build of the programs the tests run first
   (`books/dev/src/how-to/setup.md`, "What cargo xtask ci runs").
 - faults: the fault tests as `cargo xtask faults` runs them, the
   `FAULT_TESTS` of `xtask/src/ci.rs`, each target through `cargo test`
@@ -55,8 +55,10 @@ workspace. It ends by printing each level's line coverage, such as
 every level's tests run and are reported, from the profiles they wrote,
 and the command then fails, naming each step that failed.
 
-The instrumented build goes to `target/llvm-cov-target`, apart from
-`target/debug`, and took 5.2 GB; `cargo llvm-cov clean` empties it. On
+Every step runs in the environment `cargo llvm-cov show-env` prints for
+`target/llvm-cov-target`, so whatever cargo builds there is instrumented,
+a program a test starts included. That folder is apart from
+`target/debug`; the build took 5.2 GB; `cargo llvm-cov clean` empties it. On
 the 12-processor development machine the whole command took 5.5 minutes
 with no build cached, of which the tests took 84 seconds, 1.08 times
 their uninstrumented time. Like `cargo xtask ci`, the run makes

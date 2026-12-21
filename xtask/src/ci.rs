@@ -473,20 +473,18 @@ pub(super) fn fault_steps() -> Vec<Step> {
             )
         })
         .collect();
-    steps.extend(fault_test_steps(&["test"]));
+    steps.extend(fault_test_steps());
     steps
 }
 
-/// Each of [`FAULT_TESTS`] as a step, cargo's arguments `prefix` and then
-/// the package with its `faults` feature and the test target: `test` for
-/// `ci`, `llvm-cov test` for a coverage run.
+/// Each of [`FAULT_TESTS`] as a step, the package with its `faults` feature
+/// and the test target, for `ci` and a coverage run.
 #[cfg(windows)]
-pub(super) fn fault_test_steps(prefix: &[&str]) -> Vec<Step> {
+pub(super) fn fault_test_steps() -> Vec<Step> {
     FAULT_TESTS
         .iter()
         .map(|(package, tests)| {
-            let mut cargo_args = args(prefix);
-            cargo_args.extend(args(&["-p", package, "--features", "faults"]));
+            let mut cargo_args = args(&["test", "-p", package, "--features", "faults"]);
             cargo_args.extend(args(tests));
             ("fault tests", cargo_args)
         })
@@ -554,8 +552,7 @@ pub(super) fn unit_test_filter() -> String {
 }
 
 /// One cargo-nextest run of the workspace's tests as a step: cargo's
-/// arguments `command` (`nextest run`, or `cargo llvm-cov`'s `llvm-cov
-/// nextest` with its options), then `--workspace`, one test at a time when
+/// arguments `command` (`nextest run` with its options), then `--workspace`, one test at a time when
 /// `serial`, and `filter` as the filter expression.
 pub(super) fn nextest_step(
     name: &'static str,
@@ -573,13 +570,11 @@ pub(super) fn nextest_step(
 }
 
 /// `ci`'s cargo steps on Windows: the workspace-hack checks, rustfmt, and
-/// clippy, the build of `programs`, those the tests run
-/// ([`programs_step`]), and unit tests for the whole workspace. The workspace-hack crate
-/// must match what cargo-hakari would generate, and every package must
-/// depend on it, or commands that select different packages build
-/// dependencies apart again. The unit tests run under cargo-nextest, many at once, but for
-/// [`SERIAL_TESTS`], which run after them, one at a time; then the
-/// doctests, which nextest does not run.
+/// clippy, the whole workspace's unit tests ([`unit_test_steps`]), then the
+/// doctests, which nextest does not run. The workspace-hack crate must
+/// match what cargo-hakari would generate, and every package must depend on
+/// it, or commands that select different packages build dependencies apart
+/// again.
 pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
     let mut steps = vec![
         ("workspace-hack", args(&["hakari", "generate", "--diff"])),
@@ -601,21 +596,26 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
         ),
         without_the_sim_feature(),
     ];
-    steps.extend(programs_step(programs));
+    steps.extend(unit_test_steps(programs));
+    steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
+    steps
+}
+
+/// The whole workspace's unit tests on Windows, for `ci` and a coverage
+/// run: the build of `programs`, those the tests run ([`programs_step`]),
+/// then the tests under cargo-nextest, many at once, but for
+/// [`SERIAL_TESTS`], which run after them, one at a time.
+pub(super) fn unit_test_steps(programs: &BTreeSet<String>) -> Vec<Step> {
+    let command = &["nextest", "run"];
+    let mut steps = Vec::from_iter(programs_step(programs));
     steps.extend([
-        nextest_step(
-            "unit tests",
-            &["nextest", "run"],
-            &unit_test_filter(),
-            false,
-        ),
+        nextest_step("unit tests", command, &unit_test_filter(), false),
         nextest_step(
             "unit tests that run one at a time",
-            &["nextest", "run"],
+            command,
             SERIAL_TESTS,
             true,
         ),
-        ("doctests", args(&["test", "--workspace", "--doc"])),
     ]);
     steps
 }

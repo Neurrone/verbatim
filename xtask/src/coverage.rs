@@ -1,11 +1,14 @@
 //! `cargo xtask coverage`: line coverage per test level, measured with
 //! cargo-llvm-cov. It runs on every host.
 //!
-//! With no arguments it runs the instrumented tests level by level, the
-//! unit tests, on Windows through cargo-nextest with the filters and
-//! one-at-a-time runs `cargo xtask ci` uses, then the fault tests as `ci`'s fault step runs them (on another
-//! host, the unit tests of [`LINUX_CRATES`] through `cargo test`, as `ci`
-//! runs them there). Each level's profiles are
+//! With no arguments it runs the instrumented tests level by level: on
+//! Windows the unit tests, by `cargo xtask ci`'s own steps, the build of the
+//! programs the tests run among them, then the fault tests, by `ci`'s fault
+//! step's (on another host, the unit tests of [`LINUX_CRATES`] through
+//! `cargo test`, as `ci` runs them there). Each step runs in the environment
+//! `cargo llvm-cov show-env` prints ([`instrumented::instrumented`]), so that whatever
+//! cargo builds is instrumented, in the one target folder the tests start
+//! programs from and the reports read. Each level's profiles are
 //! reported on their own: an HTML report in `target/coverage/<level>/html`
 //! and an lcov file, `target/coverage/<level>.lcov`, whose paths are
 //! relative to the workspace, and its line coverage is printed. A failing
@@ -39,16 +42,20 @@
 //! `TerminateProcess`, and write theirs first through
 //! `verbatim_process::child::write_coverage_profile`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use crate::ci::LINUX_CRATES;
-#[cfg(windows)]
-use crate::ci::{SERIAL_TESTS, nextest_step, unit_test_filter};
 use crate::ci::{Step, args};
-use crate::tiers::{TIERS, Tier, WORKSPACE_HACK};
+#[cfg(windows)]
+use crate::ci::{fault_test_steps, unit_test_steps};
+use crate::reach::Workspace;
+use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
+use instrumented::{Variables, instrumented};
+
+mod instrumented;
 
 /// The cargo-llvm-cov release this command runs, the one GitHub Actions
 /// installs (`.github/workflows/ci.yml`): another fails the command, so a
@@ -105,44 +112,32 @@ fn output_dir() -> PathBuf {
     workspace().join("target").join("coverage")
 }
 
-/// cargo-llvm-cov's arguments for a test run of a level: no report, which
-/// also means no clean, since [`measure`] cleans once and reports each
-/// level itself.
-#[cfg(windows)]
-const COVERED_NEXTEST: &[&str] = &["llvm-cov", "nextest", "--no-report"];
-
-/// The levels on Windows: the unit tests, through the same nextest runs
-/// as `cargo xtask ci`'s, then the fault tests, last because their
+/// The levels on Windows: the unit tests, by `cargo xtask ci`'s steps, the
+/// build of `programs`, those the tests run, first, then the fault tests,
+/// last because their
 /// `faults` build replaces binaries whose file names do not change with a
 /// feature, and so would leave an earlier level's profiles with no binary
 /// to match.
 #[cfg(windows)]
-fn levels() -> Vec<Level> {
+fn levels(programs: &BTreeSet<String>) -> Vec<Level> {
     vec![
         Level {
             name: "unit",
-            steps: vec![
-                nextest_step("unit tests", COVERED_NEXTEST, &unit_test_filter(), false),
-                nextest_step(
-                    "unit tests that run one at a time",
-                    COVERED_NEXTEST,
-                    SERIAL_TESTS,
-                    true,
-                ),
-            ],
+            steps: unit_test_steps(programs),
         },
         Level {
             name: "faults",
-            steps: crate::ci::fault_test_steps(&["llvm-cov", "test", "--no-report"]),
+            steps: fault_test_steps(),
         },
     ]
 }
 
 /// The level on another host: the unit tests of [`LINUX_CRATES`], through
-/// `cargo test` as `ci` runs them there.
+/// `cargo test` as `ci` runs them there. They run none of the workspace's
+/// programs, which are Windows' alone.
 #[cfg(not(windows))]
-fn levels() -> Vec<Level> {
-    let mut test = args(&["llvm-cov", "test", "--no-report"]);
+fn levels(_: &BTreeSet<String>) -> Vec<Level> {
+    let mut test = args(&["test"]);
     for name in LINUX_CRATES {
         test.extend(["-p".to_owned(), (*name).to_owned()]);
     }
@@ -152,11 +147,13 @@ fn levels() -> Vec<Level> {
     }]
 }
 
-/// Runs cargo with `cargo_args` in the workspace.
-fn cargo(cargo_args: &[String]) -> Result<(), String> {
+/// Runs cargo with `cargo_args` in the workspace, its environment given
+/// `variables` too.
+fn cargo(cargo_args: &[String], variables: &Variables) -> Result<(), String> {
     let status = Command::new(env!("CARGO"))
         .args(cargo_args)
         .current_dir(workspace())
+        .envs(variables.iter().map(|(name, value)| (name, value)))
         .status()
         .map_err(|error| format!("could not run cargo {}: {error}", cargo_args.join(" ")))?;
     if status.success() {
@@ -201,29 +198,32 @@ fn check_tools() -> Result<(), String> {
 /// and the command fails at the end, naming each step that failed.
 fn measure() -> Result<(), String> {
     check_tools()?;
+    let workspace = Workspace::from_metadata(&tiers::metadata(&workspace())?)?;
+    let variables = instrumented()?;
     // The workspace's own artifacts, every old profile and every old
     // report go, so a report reads only this run's binaries and profiles.
-    cargo(&args(&["llvm-cov", "clean", "--workspace"]))?;
+    cargo(&args(&["llvm-cov", "clean", "--workspace"]), &variables)?;
     let out = output_dir();
     if out.exists() {
         std::fs::remove_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     }
     let mut summary = String::new();
     let mut failures = Vec::new();
-    for level in levels() {
+    for level in levels(&workspace.programs_run_by(None)) {
         // A level whose old profiles cannot be removed would be reported
-        // with the last level's counts, so it is not run.
-        if let Err(error) = cargo(&args(&["llvm-cov", "clean", "--profraw-only"])) {
+        // with the last level's counts, so it is not run. No binary goes.
+        let clean = args(&["llvm-cov", "clean", "--profraw-only"]);
+        if let Err(error) = cargo(&clean, &variables) {
             failures.push(format!("{}: {error}", level.name));
             continue;
         }
         for (name, cargo_args) in &level.steps {
             println!("xtask coverage: {}: {name}", level.name);
-            if let Err(error) = cargo(cargo_args) {
+            if let Err(error) = cargo(cargo_args, &variables) {
                 failures.push(format!("{}: {name}: {error}", level.name));
             }
         }
-        match write_reports(level.name, None) {
+        match write_reports(level.name, None, &variables) {
             Ok(line) => summary.push_str(&line),
             Err(error) => failures.push(format!("{}: the report: {error}", level.name)),
         }
@@ -263,7 +263,10 @@ fn report(name: &str, profiles: &Path) -> Result<(), String> {
         return Err(format!("{} holds no profile", profiles.display()));
     }
     println!("xtask coverage: {name}: {copied} profiles");
-    print!("{}", write_reports(name, Some(HARNESS_FILES))?);
+    print!(
+        "{}",
+        write_reports(name, Some(HARNESS_FILES), &Variables::new())?
+    );
     Ok(())
 }
 
@@ -294,7 +297,7 @@ fn gate() -> Result<(), String> {
     for name in LINUX_CRATES {
         run.extend(["-p".to_owned(), (*name).to_owned()]);
     }
-    cargo(&run)?;
+    cargo(&run, &Variables::new())?;
     let text =
         std::fs::read_to_string(&lcov).map_err(|error| format!("{}: {error}", lcov.display()))?;
     let root = workspace();
@@ -485,8 +488,13 @@ fn is_profile(path: &Path) -> bool {
 
 /// Writes level `name`'s HTML report and lcov file from the profiles in
 /// cargo-llvm-cov's target directory, leaving out files matching
-/// `ignore`, and returns its summary line.
-fn write_reports(name: &str, ignore: Option<&str>) -> Result<String, String> {
+/// `ignore`, and returns its summary line. cargo-llvm-cov runs in the
+/// environment the build ran in, `variables` or this process's own.
+fn write_reports(
+    name: &str,
+    ignore: Option<&str>,
+    variables: &Variables,
+) -> Result<String, String> {
     let out = output_dir();
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let lcov = out.join(format!("{name}.lcov"));
@@ -496,11 +504,11 @@ fn write_reports(name: &str, ignore: Option<&str>) -> Result<String, String> {
     let mut lcov_args = args(&["llvm-cov", "report", "--lcov", "--output-path"]);
     lcov_args.push(lcov.display().to_string());
     lcov_args.extend(ignored.iter().cloned());
-    cargo(&lcov_args)?;
+    cargo(&lcov_args, variables)?;
     let mut html_args = args(&["llvm-cov", "report", "--html", "--output-dir"]);
     html_args.push(html.display().to_string());
     html_args.extend(ignored);
-    cargo(&html_args)?;
+    cargo(&html_args, variables)?;
     let text =
         std::fs::read_to_string(&lcov).map_err(|error| format!("{}: {error}", lcov.display()))?;
     let lines = relative(parse_lcov(&text)?, &workspace());
@@ -764,6 +772,24 @@ mod tests {
         list.iter()
             .map(|(path, counts)| ((*path).to_owned(), counts.iter().copied().collect()))
             .collect()
+    }
+
+    /// Coverage's unit level is `ci`'s build of the programs the tests run
+    /// and its unit test runs, in `ci`'s order.
+    #[cfg(windows)]
+    #[test]
+    fn the_unit_level_is_cis_steps_with_the_programs_the_tests_run_built_first() {
+        let programs = BTreeSet::from(["verbatim-recorder".to_owned()]);
+        let levels = levels(&programs);
+        let unit = &levels[0].steps;
+        let build = unit.first().expect("the build");
+        assert_eq!(build.0, "programs the tests run");
+        assert!(build.1.ends_with(&args(&["--bin", "verbatim-recorder"])));
+        let ci = crate::ci::windows_steps(&programs);
+        let from = ci.iter().position(|step| step == build);
+        let from = from.expect("the build in ci");
+        assert_eq!(unit.as_slice(), &ci[from..from + unit.len()]);
+        assert_eq!(unit.len(), 3);
     }
 
     #[test]
