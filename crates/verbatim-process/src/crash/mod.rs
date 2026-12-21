@@ -15,6 +15,8 @@
 //!   minidump and a trace alike ([`crate::recording::dump`] writes each).
 
 mod child;
+#[cfg(test)]
+mod host_tests;
 mod link;
 mod record;
 mod snapshot;

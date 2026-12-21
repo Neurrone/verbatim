@@ -77,27 +77,38 @@ fn start(reader: Reader) -> Started {
 
 /// A reader started as [`start`] does, recording as `recording` says.
 fn start_recording(reader: Reader, recording: Recording<SectionValue>) -> Started {
+    start_as(reader, GENERATION, None, recording)
+}
+
+/// The reader of `generation`, its line naming `crash` as its crash link's
+/// argument.
+fn start_as(
+    reader: Reader,
+    generation: ReaderGeneration,
+    crash: Option<&'static str>,
+    recording: Recording<SectionValue>,
+) -> Started {
     let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let log_name = match reader {
         Reader::Listener => ProcessName::listener(),
-        Reader::Outpost => ProcessName::outpost(GENERATION.peer),
+        Reader::Outpost => ProcessName::outpost(generation.peer),
     };
     let arguments = move |pipe_in, pipe_out| {
         let pipes = Pipes { pipe_in, pipe_out };
         match reader {
             Reader::Listener => ListenerLine {
-                generation: GENERATION,
+                generation,
                 windows_crash_dumps: false,
                 ignored: Vec::new(),
             }
-            .command_line(pipes, None, &recording),
+            .command_line(pipes, crash, &recording),
             Reader::Outpost => OutpostLine {
-                generation: GENERATION,
+                generation,
                 windows_crash_dumps: false,
                 options: OutpostOptions::default(),
             }
-            .command_line(pipes, None, &recording),
+            .command_line(pipes, crash, &recording),
         }
     };
     let exe = match reader {
@@ -255,6 +266,50 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
     started.send(&ToAssignedOutpost::Ask(ask(2, OutpostAsk::Ping)));
     answered(&mut started, 2);
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+}
+
+/// An outpost whose crash link is malformed, or names handles that are not
+/// open, warns of it in its log and runs without one.
+#[test]
+fn an_outpost_with_a_bad_crash_link_warns_and_runs() {
+    let exe = Path::new(env!("CARGO_BIN_EXE_verbatim-outpost-rewrite"));
+    let logs = verbatim_process::launch_log_dir(exe.parent().expect("its folder"));
+    // Each of a generation, and so a log, of its own.
+    for (peer, crash, why) in [
+        (41, "--crash 1,2,3", "a malformed --crash argument"),
+        (
+            42,
+            "--crash 999992,999996,1000000,1000004",
+            "the handle 999992 is not open",
+        ),
+    ] {
+        let generation = ReaderGeneration {
+            core: NonZeroU32::MIN,
+            peer: NonZeroU64::new(peer).expect("not zero"),
+        };
+        let name = ProcessName::outpost(generation.peer);
+        let log = logs.join(format!("{}.log", name.as_str()));
+        // One an earlier process of this id left would be appended to.
+        let _ = std::fs::remove_file(&log);
+        let mut started = start_as(Reader::Outpost, generation, Some(crash), Recording::Off);
+        started.send(&ToUnassignedOutpost::Ping {
+            number: request(1),
+            deadline: None,
+            handled: Handled::NoneYet,
+            trace: TRACE,
+        });
+        let reply = started.read::<FromOutpost>();
+        assert!(
+            matches!(&reply, FromOutpost::Answer(Answer { number, .. }) if *number == request(1)),
+            "{reply:?}"
+        );
+        assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+        let log = std::fs::read_to_string(&log).expect("its log");
+        let warned = log
+            .lines()
+            .any(|line| line.contains("the crash link cannot be taken") && line.contains(why));
+        assert!(warned, "{log}");
+    }
 }
 
 /// An outpost assigned a run whose id now names a process created at

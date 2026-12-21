@@ -112,3 +112,7 @@ impl CrashLink {
         format!("{CRASH} {}", listed(&self.inherited()))
     }
 }
+
+#[cfg(test)]
+#[path = "link_tests.rs"]
+mod tests;
