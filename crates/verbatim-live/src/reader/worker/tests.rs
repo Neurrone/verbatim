@@ -24,7 +24,12 @@ use verbatim_windows_calls::api::LiveTurns;
 
 /// What a worker that could not start tells: the test fails.
 #[expect(clippy::needless_pass_by_value, reason = "the shape `spawn` takes")]
-fn unstarted(_: WorkerId, error: String, _: &Carrier<carrier::Start>) {
+fn unstarted(
+    _: WorkerId,
+    error: String,
+    _: mpsc::Receiver<Posted<FromListener>>,
+    _: &Carrier<carrier::Start>,
+) {
     panic!("the worker did not start: {error}");
 }
 
@@ -140,7 +145,7 @@ fn a_jobs_lines_show_the_trace_that_asked() {
             run(
                 WorkerId::mint(7),
                 worker,
-                &jobs,
+                jobs,
                 (&|_, _: &InTurn<'_>| {}, unstarted),
                 may_block,
                 recorder,

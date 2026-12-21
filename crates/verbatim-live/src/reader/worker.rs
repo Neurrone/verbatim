@@ -45,6 +45,8 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 use crate::System;
 use crate::reader::platform::{Element, WinApis};
 use crate::reader::shell::Served;
+#[cfg(test)]
+use crate::reader::shell::contained::StartFails;
 use cancel::WorkerThread;
 
 pub mod cancel;
@@ -70,7 +72,11 @@ pub enum Posted<R: Served> {
 /// Starts worker `id`'s thread, which runs each job it is sent, with its
 /// `runs`, and gives what it tells the root to `done`, in the job's turn, until its end
 /// or its channel's close; one that cannot start tells `unstarted` why, its
-/// first and only word, by what it writes by before its first turn. It makes
+/// first and only word, by what it writes by before its first turn, and
+/// gives up its channel to it, unclosed, so that a message the root sends
+/// it before it takes that word is no send to a closed channel. So a closed
+/// channel is only a thread's that ended without a word, a defect (Claude,
+/// 2026-12-22). It makes
 /// its calls only while
 /// `leased`'s lease is held.
 ///
@@ -84,7 +90,7 @@ pub fn spawn<R: Served>(
     jobs: Receiver<Posted<R>>,
     (done, unstarted): (
         impl Fn(Item<Element, R>, &InTurn<'_>) + Send + 'static,
-        impl FnOnce(WorkerId, String, &Carrier<carrier::Start>) + Send + 'static,
+        impl FnOnce(WorkerId, String, Receiver<Posted<R>>, &Carrier<carrier::Start>) + Send + 'static,
     ),
     recorder: &'static Recorder,
 ) -> std::io::Result<WorkerThread> {
@@ -93,7 +99,7 @@ pub fn spawn<R: Served>(
         run(
             id,
             (runs, leased),
-            &jobs,
+            jobs,
             (&done, unstarted),
             may_block,
             recorder,
@@ -107,30 +113,39 @@ pub fn spawn<R: Served>(
 fn run<R: Served>(
     id: WorkerId,
     (runs, leased): (Runs, Leased),
-    jobs: &Receiver<Posted<R>>,
+    jobs: Receiver<Posted<R>>,
     (done, unstarted): (
         &impl Fn(Item<Element, R>, &InTurn<'_>),
-        impl FnOnce(WorkerId, String, &Carrier<carrier::Start>),
+        impl FnOnce(WorkerId, String, Receiver<Posted<R>>, &Carrier<carrier::Start>),
     ),
     may_block: &MayBlock,
     recorder: &'static Recorder,
 ) {
     let start = Carrier::of(recorder);
+    #[cfg(test)]
+    match crate::reader::shell::contained::start_fails(id) {
+        Some(StartFails::Saying) => {
+            let error = "a worker's start fails at its fault point".to_owned();
+            return unstarted(id, error, jobs, &start);
+        }
+        Some(StartFails::Silently) => return,
+        None => {}
+    }
     let platform =
         Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, recorder));
     let platform = match platform {
         Ok(platform) => platform,
-        Err(error) => return unstarted(id, error.to_string(), &start),
+        Err(error) => return unstarted(id, error.to_string(), jobs, &start),
     };
     let turns = match LiveTurns::of_thread(System, start) {
         Ok(turns) => turns,
         Err(start) => {
             let error = "the worker's turns are open already".to_owned();
-            return unstarted(id, error, &start);
+            return unstarted(id, error, jobs, &start);
         }
     };
     let mut serving = Serving::new(id, Worker::new(id, platform, may_block.clone()));
-    serve(id, &mut serving, jobs, done, (recorder, turns));
+    serve(id, &mut serving, &jobs, done, (recorder, turns));
     // Its objects are let go here, before it leaves the apartment.
     let mta = crate::reader::platform::end(serving.end());
     mta.leave();

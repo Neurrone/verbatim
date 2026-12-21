@@ -63,6 +63,12 @@ impl WorkerThread {
         self.0.finished()
     }
 
+    /// Waits up to `timeout` for its thread to end: `true` once it has.
+    #[must_use]
+    pub fn ended_within(&self, timeout: Duration) -> bool {
+        self.0.ended_within(timeout)
+    }
+
     /// Waits for its thread to end, giving what `JoinHandle::join` gives.
     ///
     /// # Errors
@@ -177,7 +183,7 @@ pub fn end_all(mut threads: Vec<WorkerThread>) {
         for thread in &running {
             let _ = thread.cancel();
         }
-        let _ = first.0.ended_within(RECANCEL);
+        let _ = first.ended_within(RECANCEL);
         threads = running;
     }
 }

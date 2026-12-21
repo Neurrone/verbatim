@@ -24,8 +24,10 @@ pub trait Works<E: Debug, S: Hears<E>> {
     ///
     /// # Errors
     ///
-    /// Its thread has ended, which only a defect does: the message comes
-    /// back.
+    /// Its thread has ended without its end or a word to the root, which
+    /// only a defect does: the message comes back. One that could not start
+    /// takes the message, never to run it, since its word, already on its
+    /// way to the root, ends the reader.
     fn post(&mut self, message: ToWorker<E, S>, by: &impl Sends) -> Result<(), Self::Unsent>;
 
     /// Abandons it to the call it is in.
@@ -91,8 +93,6 @@ pub(super) fn end<E: Debug, S: Hears<E>, L: Link<E, S>>(
     let Some(mut worker) = link.workers().0.remove(&id) else {
         return Err(Defect("the end of a worker the shell has no channel for"));
     };
-    // A worker's thread ends only at its end: after a panic it waits for
-    // that end.
     if let Err(unsent) = worker.post(end, by) {
         link.keep(unsent);
         return Err(Defect("the end of a worker whose thread has ended"));

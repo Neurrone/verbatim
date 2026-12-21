@@ -150,6 +150,9 @@ impl<S: Served> Jobs<S> {
 
 /// A live worker, as the main thread reaches it.
 struct Live<S: Served> {
+    /// Which it is, for a test's fault point.
+    #[cfg(test)]
+    id: WorkerId,
     jobs: Jobs<S>,
     lease: Leased,
     thread: WorkerThread,
@@ -481,6 +484,7 @@ impl<S: Served> Shell<S> {
                 jobs,
                 lease,
                 thread,
+                ..
             } = live;
             // The lease first, so that a program its cancel stops makes no
             // further call.
@@ -503,6 +507,8 @@ impl<S: Served> Works<Element, S> for Live<S> {
     type Unsent = Box<mpsc::SendError<Posted<S>>>;
 
     fn post(&mut self, message: ToWorker<S>, by: &impl Sends) -> Result<(), Self::Unsent> {
+        #[cfg(test)]
+        contained::posting(self.id, &self.thread);
         self.jobs.send(message, by)
     }
 
@@ -549,12 +555,18 @@ impl<S: Served> Link<Element, S> for Shell<S> {
             let _ = inbox.send(item, turn);
         };
         let inbox = self.process.inbox.clone();
-        let unstarted = move |worker, error, start: &Carrier<carrier::Start>| {
+        let unstarted = move |worker, error, jobs, start: &Carrier<carrier::Start>| {
+            // Never closed, so that what the root sends the worker before it
+            // takes this word, which ends the reader, is kept unreleased
+            // until the process ends, as all the root holds is.
+            std::mem::forget(jobs);
             let _ = inbox.send(Item::Unstarted(worker, error), start);
         };
         let tells = (done, unstarted);
         match worker::spawn(id, self.runs, leased, taken, tells, self.recorder) {
             Ok(thread) => Live {
+                #[cfg(test)]
+                id,
                 jobs: Jobs(jobs),
                 lease: Leased::Held(lease),
                 thread,
@@ -640,6 +652,6 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
 
 mod checkpoint;
 #[cfg(test)]
-mod contained;
+pub(crate) mod contained;
 #[cfg(test)]
 mod tests;

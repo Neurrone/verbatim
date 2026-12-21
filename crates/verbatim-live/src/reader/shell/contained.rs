@@ -12,6 +12,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::OwnedHandle;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
@@ -21,8 +23,9 @@ use verbatim_protocol::peer::batch::{Batch, BatchStep, ListenerBatch, Op, Read, 
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{
-    Addressed, Ask, FromListener, Handled, HeldView, ListenerAsk, ToListener,
+    Addressed, Ask, FromListener, Handled, HeldView, ListenerAsk, ProcessKey, ToListener,
 };
+use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ReaderRole};
@@ -35,6 +38,7 @@ use verbatim_scenario_replay::recording::Process;
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
+use crate::reader::worker::cancel::WorkerThread;
 
 /// Set in a child to the case it runs.
 const CHILD: &str = "VERBATIM_TEST_CONTAINED_CHILD";
@@ -72,6 +76,15 @@ enum Case {
     Callback,
     /// No fault: Core asks a read, and closes its end once it is answered.
     Read,
+    /// The worker that checks the focus's event cannot start, and its thread
+    /// has ended as the root sends it that job.
+    UnstartedJob,
+    /// The worker that reads for the focus's application cannot start, and
+    /// its thread has ended as the root, told by Core of that application's
+    /// exit, sends it its end.
+    UnstartedEnd,
+    /// As `UnstartedJob`, but the worker's thread ended without a word.
+    EndedSilently,
     /// As `Plain`, but the main thread panics in the reader's clean end,
     /// outside its catch, once Core has closed its end.
     End,
@@ -86,6 +99,9 @@ impl Case {
             Self::Plain => "plain",
             Self::Callback => "callback",
             Self::Read => "read",
+            Self::UnstartedJob => "unstarted-job",
+            Self::UnstartedEnd => "unstarted-end",
+            Self::EndedSilently => "ended-silently",
             Self::End => "end",
         }
     }
@@ -98,6 +114,9 @@ impl Case {
             Self::Plain,
             Self::Callback,
             Self::Read,
+            Self::UnstartedJob,
+            Self::UnstartedEnd,
+            Self::EndedSilently,
             Self::End,
         ]
         .into_iter()
@@ -111,10 +130,69 @@ impl Case {
             Self::Job => vec![plain_read(2), ping(3)],
             Self::Read => vec![plain_read(2)],
             // Core asks nothing and keeps its end open.
-            Self::Registration => Vec::new(),
+            Self::Registration | Self::UnstartedJob | Self::UnstartedEnd | Self::EndedSilently => {
+                Vec::new()
+            }
             Self::MainThread => vec![ping(2), ping(3)],
             Self::Plain | Self::Callback | Self::End => vec![ping(2)],
         }
+    }
+}
+
+/// How a worker's start fails at its fault point.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum StartFails {
+    /// It tells the root why.
+    Saying,
+    /// Its thread ends without a word, as only a defect has one do.
+    Silently,
+}
+
+/// The worker whose start fails, once the root sends to it.
+struct Failing {
+    how: StartFails,
+    worker: WorkerId,
+    posting: Sender<()>,
+    posted: Mutex<Receiver<()>>,
+}
+
+/// Set in a child whose case has one.
+static FAILING: OnceLock<Failing> = OnceLock::new();
+
+/// How long a step of the case is waited for.
+const STEP_LIMIT: Duration = Duration::from_secs(5);
+
+/// Has the start of `worker` fail, as `how` says, at the root's first
+/// message to it.
+fn fail_start(worker: WorkerId, how: StartFails) {
+    let (posting, posted) = std::sync::mpsc::channel();
+    let failing = Failing {
+        how,
+        worker,
+        posting,
+        posted: Mutex::new(posted),
+    };
+    assert!(FAILING.set(failing).is_ok(), "one worker's start fails");
+}
+
+/// The fault point at worker `id`'s start: how it fails, which it does
+/// only once the main thread is about to send to it ([`posting`]), so that
+/// the root has not taken its word.
+pub(crate) fn start_fails(id: WorkerId) -> Option<StartFails> {
+    let failing = FAILING.get().filter(|failing| failing.worker == id)?;
+    let posted = failing.posted.lock().expect("one worker waits");
+    posted
+        .recv_timeout(STEP_LIMIT)
+        .expect("the root sends to it");
+    Some(failing.how)
+}
+
+/// The main thread is about to send to worker `id`: one whose start fails
+/// fails now, and its thread has ended before the message is sent.
+pub(super) fn posting(id: WorkerId, thread: &WorkerThread) {
+    if let Some(failing) = FAILING.get().filter(|failing| failing.worker == id) {
+        let _ = failing.posting.send(());
+        assert!(thread.ended_within(STEP_LIMIT), "its thread ends");
     }
 }
 
@@ -261,6 +339,8 @@ struct Pacing {
     /// Whether Core keeps its end open, once answered, until it has read the
     /// focus's event.
     until_focus: bool,
+    /// Whether Core says the first program it is told of has exited.
+    exits: bool,
 }
 
 /// Core's side, on a thread of the child's: sends each of `asks` once the
@@ -298,11 +378,10 @@ fn play_core(
     let mut asks = asks.into_iter();
     // With nothing to ask, Core keeps its end open until the reader's own
     // end, so that the reader ends by what happened to it, not by Core.
-    let Some(first) = asks.next() else {
-        while let Ok(Some(_)) = read_frame(&mut reader) {}
-        return;
-    };
-    send(&mut core, &first);
+    if let Some(first) = asks.next() {
+        send(&mut core, &first);
+    }
+    let mut exits = pacing.exits;
     let mut answered = false;
     let mut read = Vec::new();
     while let Ok(Some(frame)) = read_frame(&mut reader) {
@@ -316,6 +395,14 @@ fn play_core(
                 Some(ask) => send(&mut core, &ask),
                 None => answered = true,
             }
+        }
+        if exits && let Some(process) = message.get("Process") {
+            let key = serde_json::from_value(process.clone()).expect("a program");
+            let ProcessKey::Run(run) = key else {
+                panic!("the focus's process could not be opened: {process}");
+            };
+            send(&mut core, &ToListener::Exited(run));
+            exits = false;
         }
         read.push(message);
         if answered && (!pacing.until_focus || told_focus(&read)) {
@@ -331,6 +418,21 @@ fn child(case: Case, folder: &Path) -> ! {
     let recorder = install_recorder(folder);
     let armed = match case {
         Case::Plain | Case::Read => None,
+        // The root starts the plain reads' worker, 0, then the focus's
+        // application's two: 1, which checks its events, and 2, which reads
+        // for it.
+        Case::UnstartedJob => {
+            fail_start(WorkerId::mint(1), StartFails::Saying);
+            None
+        }
+        Case::EndedSilently => {
+            fail_start(WorkerId::mint(1), StartFails::Silently);
+            None
+        }
+        Case::UnstartedEnd => {
+            fail_start(WorkerId::mint(2), StartFails::Saying);
+            None
+        }
         Case::Callback => Some(verbatim_faults::arm(
             verbatim_faults::Fault::UiaCallbackPanics,
             |kind: &verbatim_protocol::peer::EventKind| {
@@ -366,18 +468,27 @@ fn child(case: Case, folder: &Path) -> ! {
             Pacing {
                 after: None,
                 until_focus: true,
+                exits: false,
             }
         }
         Case::Callback => Pacing {
             after: armed,
             until_focus: false,
+            exits: false,
         },
-        Case::Job | Case::Read | Case::Registration | Case::MainThread => {
+        Case::Job
+        | Case::Read
+        | Case::Registration
+        | Case::MainThread
+        | Case::UnstartedJob
+        | Case::UnstartedEnd
+        | Case::EndedSilently => {
             // The process ends without dropping it, as the reader ends.
             std::mem::forget(armed);
             Pacing {
                 after: None,
                 until_focus: false,
+                exits: matches!(case, Case::UnstartedEnd),
             }
         }
     };
@@ -651,6 +762,69 @@ fn a_worker_ends_as_its_channel_closes_live_and_replayed() {
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
     assert_eq!(replayed.written, recorded.read);
     assert_eq!(answers(&recorded.read).len(), 1, "{:?}", recorded.read);
+}
+
+/// A worker that could not start ends the reader `StartFailed`, live and
+/// replayed, though its thread had ended when the root sent it `what`
+/// before taking its word, which says why.
+fn unstarted(case: Case, what: &str, test: &str) {
+    let recorded = record(case, test);
+    let ended = recorded.code.map(ReaderEnd::of_code);
+    assert_eq!(
+        recorded.code,
+        Some(ReaderEnd::StartFailed.code()),
+        "{ended:?}: {}",
+        recorded.stderr
+    );
+    let log = recorded.log();
+    let sent: Vec<serde_json::Value> = (log.lines.iter())
+        .filter_map(|numbered| {
+            let Kind::Send(Sent::Hand(content)) = &numbered.line.kind else {
+                return None;
+            };
+            serde_json::from_str(content.text()).ok()
+        })
+        .collect();
+    let said = |kind: &str| sent.iter().find_map(|content| content.get(kind));
+    assert!(said(what).is_some(), "the root sent it: {sent:?}");
+    let why = said("Unstarted").expect("its word").to_string();
+    assert!(why.contains("start fails at its fault point"), "{why}");
+    let replayed = recorded.replay();
+    let judge = &replayed.judge;
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+    assert_eq!(replayed.written, recorded.read);
+    assert!(replayed.ended);
+}
+
+/// A job sent to it.
+#[test]
+fn a_worker_that_could_not_start_ends_the_reader_past_a_job_sent_to_it() {
+    unstarted(
+        Case::UnstartedJob,
+        "Job",
+        "reader::shell::contained::a_worker_that_could_not_start_ends_the_reader_past_a_job_sent_to_it",
+    );
+}
+
+/// A job sent to a worker whose thread ended without a word is a defect.
+#[test]
+fn a_job_for_a_worker_that_ended_without_a_word_is_a_defect() {
+    let recorded = record(
+        Case::EndedSilently,
+        "reader::shell::contained::a_job_for_a_worker_that_ended_without_a_word_is_a_defect",
+    );
+    assert_eq!(recorded.code, Some(ReaderEnd::Defect.code()));
+}
+
+/// Its end sent to it.
+#[test]
+fn a_worker_that_could_not_start_ends_the_reader_past_an_end_sent_to_it() {
+    unstarted(
+        Case::UnstartedEnd,
+        "End",
+        "reader::shell::contained::a_worker_that_could_not_start_ends_the_reader_past_an_end_sent_to_it",
+    );
 }
 
 /// The registration thread's panic, at the desktop's registration, ends the

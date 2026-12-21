@@ -314,7 +314,12 @@ pub fn hung_after(
 
 /// What a worker that could not start tells: the test fails.
 #[expect(clippy::needless_pass_by_value, reason = "the shape `spawn` takes")]
-pub fn never_unstarted(_: WorkerId, error: String, _: &Carrier<carrier::Start>) {
+pub fn never_unstarted(
+    _: WorkerId,
+    error: String,
+    _: mpsc::Receiver<Posted<FromOutpost>>,
+    _: &Carrier<carrier::Start>,
+) {
     panic!("the worker did not start: {error}");
 }
 
