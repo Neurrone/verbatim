@@ -11,7 +11,7 @@
 //! - An event's element is kept by the reducer and lent to whichever worker reads it, so no worker's end loses it, and a kept element's id is recorded only by sending the message that tells it, so no element is kept for a message not sent.
 //! - The outbox sends messages in order, a bounded number beyond what Core has stepped, and a newer event replaces an older one it merges with, by the kinds' table.
 //! - A handler that takes every failure alike takes a replay's `CallError::Missed` as a failure too, so the replay's judge lists each miss and fails it.
-//! - A root is saved only with the `saved::Quiet` token, which `Crew::quiet` gives only when no post holds a job; a worker's part (`Worker::checkpoint`) empties its call caches as it is written, and the registration part is `Registrar::save`. Each element in a saved form is its recording id, and a type whose making is guarded is restored only inside `saved::restore` (`saved`'s docs).
+//! - A root is saved only with the `saved::Quiet` token, which `Crew::quiet` gives only when no post holds a job; a worker's part (`Worker::checkpoint`) empties its call caches as it is written, and the registration part is `Registrar::save`. The live shell asks a root for its part through `saved::Saves`, from `shell::Waits::between`, which the replay never runs; a reader's root part's state is `saved::RootPart`. Each element in a saved form is its recording id, and a type whose making is guarded is restored only inside `saved::restore` (`saved`'s docs).
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

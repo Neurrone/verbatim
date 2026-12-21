@@ -33,6 +33,8 @@ struct Scripted {
 }
 
 impl super::Waits<E, FromListener> for Scripted {
+    fn between<R: crate::saved::Saves>(&mut self, _: &R) {}
+
     fn wait(&mut self, _: Option<Time>) -> std::io::Result<Woke<Item<E, FromListener>>> {
         self.made.push("wait");
         self.wakes.pop_front().expect("a wake the test scripted")
@@ -118,6 +120,15 @@ struct Writing {
 impl Writing {
     fn effects(&mut self) -> Vec<Effect<E, FromListener>> {
         self.effects.pop().unwrap_or_default()
+    }
+}
+
+/// It holds no part: a checkpoint is the live shell's.
+impl crate::saved::Saves for Writing {
+    fn saved(
+        &self,
+    ) -> Result<Result<crate::saved::Saved, crate::saved::Unsaved>, crate::saved::NotQuiet> {
+        Err(crate::saved::NotQuiet::Job)
     }
 }
 

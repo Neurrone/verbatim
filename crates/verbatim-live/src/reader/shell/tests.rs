@@ -20,6 +20,7 @@ use verbatim_reader_rules_rewrite::shell::{
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
+use verbatim_reader_rules_rewrite::saved::{NotQuiet, Saved, Saves, Unsaved};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Kind, Sent, Unwritten};
 use verbatim_recording::memory::Memory;
@@ -31,6 +32,13 @@ use verbatim_recording::recorder::unrecorded;
 #[derive(Default)]
 struct Overdue {
     stepped: Vec<&'static str>,
+}
+
+/// It holds no part: these tests write no checkpoint.
+impl Saves for Overdue {
+    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
+        Err(NotQuiet::Job)
+    }
 }
 
 impl Root<Element> for Overdue {
@@ -494,6 +502,13 @@ fn stderr_recorder() -> &'static verbatim_recording::recorder::Recorder {
 /// A root that panics at its start, holding an element on its way to a
 /// worker, as a root's unwind may drop one.
 struct Panicking(Option<verbatim_reader_rules_rewrite::platform::UnopenedElement<Element>>);
+
+/// It holds no part: these tests write no checkpoint.
+impl Saves for Panicking {
+    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
+        Err(NotQuiet::Job)
+    }
+}
 
 impl Root<Element> for Panicking {
     type Sent = FromListener;

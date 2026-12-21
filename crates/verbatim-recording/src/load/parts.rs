@@ -48,7 +48,26 @@ impl Parts {
         given: &BTreeSet<ObjectId>,
         highest: Option<ThreadNo>,
     ) -> Result<(), String> {
-        let Part::Root { threads, .. } = &checkpoint.part;
+        if let Part::Root { threads, .. } = &checkpoint.part {
+            self.table(threads, highest)?;
+        }
+        let minted = checkpoint.minted;
+        if let Some(past) = given
+            .iter()
+            .find(|id| id.thread == thread && id.n.get() > minted)
+        {
+            return Err(format!(
+                "{past} was given before the part, which says its thread minted {minted}"
+            ));
+        }
+        let before = at_or_below(given, thread, minted);
+        self.parts.push((n, thread, minted, before));
+        Ok(())
+    }
+
+    /// Holds a root part's thread table, `threads`, to the `thread` lines
+    /// the log holds, which number threads up to `highest`.
+    fn table(&self, threads: &[ThreadStart], highest: Option<ThreadNo>) -> Result<(), String> {
         for (number, start) in &self.threads {
             let at = usize::try_from(number.0.get())
                 .ok()
@@ -67,17 +86,6 @@ impl Parts {
                 threads.len()
             ));
         }
-        let minted = checkpoint.minted;
-        if let Some(past) = given
-            .iter()
-            .find(|id| id.thread == thread && id.n.get() > minted)
-        {
-            return Err(format!(
-                "{past} was given before the part, which says its thread minted {minted}"
-            ));
-        }
-        let before = at_or_below(given, thread, minted);
-        self.parts.push((n, thread, minted, before));
         Ok(())
     }
 

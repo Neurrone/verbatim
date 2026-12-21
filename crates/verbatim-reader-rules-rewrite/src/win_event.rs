@@ -648,13 +648,41 @@ pub enum HooksFailed {
 /// raw event it is set for, over every process, and its recording id,
 /// none in a process that records nothing, which writes no part. They are
 /// set once at the listener's start and never change, so the root holds
-/// them, and a replay's restore seeds its hooks from them.
+/// them, and a replay's restore seeds its hooks from them. A saved hook
+/// with no recording id is refused at the restore, never read as a hook
+/// the replay cannot seed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "SavedHook")]
 pub struct DesktopHook {
     /// The raw event.
     pub event: u32,
     /// The hook's recording id.
     pub hook: Option<verbatim_windows_calls::object::ObjectId>,
+}
+
+/// A desktop hook as its saved form reads, before its id is checked.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedHook {
+    event: u32,
+    hook: Option<verbatim_windows_calls::object::ObjectId>,
+}
+
+impl TryFrom<SavedHook> for DesktopHook {
+    type Error = String;
+
+    fn try_from(saved: SavedHook) -> Result<Self, String> {
+        match saved.hook {
+            Some(hook) => Ok(Self {
+                event: saved.event,
+                hook: Some(hook),
+            }),
+            None => Err(format!(
+                "the desktop hook for event {:#x} has no recording id",
+                saved.event
+            )),
+        }
+    }
 }
 
 /// Sets the listener's hooks through `api`, one per raw event of

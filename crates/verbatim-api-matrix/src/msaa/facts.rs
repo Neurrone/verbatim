@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use verbatim_live::reader::worker::cancel::{CancelWake, Cancelling, WorkerThread, end_all};
-use verbatim_live::reader::worker::{Done, Lease, ToWorker, spawn};
+use verbatim_live::reader::worker::{Done, Lease, Posted, ToWorker, spawn};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{FromOutpost, Time};
@@ -16,7 +16,7 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_recording::recorder::{Stamped, unrecorded};
+use verbatim_recording::recorder::unrecorded;
 
 use crate::common::{Api, CLIENT, Child, Job, MockApp, Outcome, WAIT, batch, msaa_child, read};
 use crate::messages::object;
@@ -37,7 +37,7 @@ struct HeldCall {
     app: MockApp,
     thread: WorkerThread,
     lease: Lease,
-    jobs: mpsc::Sender<Stamped<ToWorker<FromOutpost>>>,
+    jobs: mpsc::Sender<Posted<FromOutpost>>,
     /// Each job's outcome, and when it was answered.
     answered: mpsc::Receiver<(Instant, Outcome)>,
     /// The provider method held.
@@ -66,8 +66,10 @@ impl HeldCall {
             .expect("a worker thread");
         let notes = msaa_child(app.window(), Child::Notes.place().0);
         let send = |job: Job| {
-            jobs.send(unrecorded().send(ToWorker::Job(job, Names::new())))
-                .expect("the worker waits");
+            jobs.send(Posted::Stamped(Box::new(
+                unrecorded().send(ToWorker::Job(job, Names::new())),
+            )))
+            .expect("the worker waits");
         };
         send(Job::Steps(Run::new(
             request(1),
@@ -139,9 +141,9 @@ impl HeldCall {
         drop(lease);
         // Its job answers once its call returns, if it has not already.
         let _ = answered.recv_timeout(WAIT);
-        jobs.send(unrecorded().send(ToWorker::End(
+        jobs.send(Posted::Stamped(Box::new(unrecorded().send(ToWorker::End(
             verbatim_reader_rules_rewrite::worker::Outcome::Done,
-        )))
+        )))))
         .expect("the worker waits");
         thread.join().expect("the worker ends, not unwound");
     }
@@ -206,9 +208,9 @@ fn at_the_clean_end_a_workers_held_call_ends() {
             method,
         } = held;
         drop(lease);
-        jobs.send(unrecorded().send(ToWorker::End(
+        jobs.send(Posted::Stamped(Box::new(unrecorded().send(ToWorker::End(
             verbatim_reader_rules_rewrite::worker::Outcome::Done,
-        )))
+        )))))
         .expect("the worker waits");
         let origin = Instant::now();
         // On a thread of its own, so that a call no cancel ends fails the
@@ -394,6 +396,22 @@ impl HeldByShell {
     fn give(&mut self, number: u64, op: verbatim_protocol::peer::batch::Op) {
         let run = Run::new(request(number), None, batch(vec![op]), TRACE);
         self.reader.crew.give(self.slot, Job::Steps(run));
+    }
+}
+
+/// It holds no part: the test's process records nothing, so no checkpoint
+/// falls due.
+impl verbatim_reader_rules_rewrite::saved::Saves for HeldByShell {
+    fn saved(
+        &self,
+    ) -> Result<
+        Result<
+            verbatim_reader_rules_rewrite::saved::Saved,
+            verbatim_reader_rules_rewrite::saved::Unsaved,
+        >,
+        verbatim_reader_rules_rewrite::saved::NotQuiet,
+    > {
+        Err(verbatim_reader_rules_rewrite::saved::NotQuiet::Job)
     }
 }
 

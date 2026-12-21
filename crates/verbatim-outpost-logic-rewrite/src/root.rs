@@ -14,7 +14,7 @@ use verbatim_reader_rules_rewrite::answers::{Unheld, held_exe, hold_run};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::saved::{
-    self, Element, NotQuiet, Quiet, Saved, Unrestorable, Unsaved,
+    self, Element, NotQuiet, Quiet, Saved, Saves, Unrestorable, Unsaved,
 };
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Undecoded, decode};
 use verbatim_windows_calls::api::ProcessApi;
@@ -126,6 +126,16 @@ fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Proces
         log::ASSIGNED
     );
     Ok(held)
+}
+
+impl<E, A> Saves for OutpostRoot<E, A>
+where
+    E: Clone + Debug + serde::Serialize,
+    A: ProcessApi<Process: serde::Serialize>,
+{
+    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
+        self.quiet().map(|quiet| self.save(quiet))
+    }
 }
 
 impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {

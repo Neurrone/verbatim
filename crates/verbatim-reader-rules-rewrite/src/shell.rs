@@ -30,6 +30,7 @@ use crate::crew::WorkerId;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::Hears;
+use crate::saved::Saves;
 use crate::worker::{Job, Outcome};
 
 /// What a root takes besides Core's messages ([`Root::message`]).
@@ -256,6 +257,12 @@ pub trait Link<E: Debug, S: Hears<E>>: ClockApi {
 /// A link that waits for its wakes itself: the live shell's. The replay is
 /// woken by its recording, a [`woken`] at a time, and has no wait.
 pub trait Waits<E: Debug, S: Hears<E>>: Link<E, S> {
+    /// Between two turns, before its wait: the live shell writes the
+    /// root's checkpoint when one is due and the root is quiet
+    /// (`docs/design/trace.md`, "3. Checkpoints"). The replay never
+    /// decides one.
+    fn between<R: Saves>(&mut self, root: &R);
+
     /// Waits for one wake, or for `until`, the root's due.
     ///
     /// # Errors
@@ -352,12 +359,12 @@ impl<E: Debug, S: Hears<E>, P> Default for Left<E, S, P> {
     }
 }
 
-/// Serves `root` until its end: its start's effects, then a [`woken`] for
-/// each wait; after a write that found Core's pipe closed, the read's end
+/// Serves `root` until its end: its start's effects, then, after
+/// [`Waits::between`], a [`woken`] for each wait; after a write that found Core's pipe closed, the read's end
 /// ([`read_to_end`]). What is left unstepped and unmade at the end is put
 /// in `left`, which the caller holds, so that a panic the caller catches
 /// around this drops none of it on this thread.
-pub fn serve<E: Debug, R: Root<E>, L: Waits<E, R::Sent>>(
+pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>>(
     root: &mut R,
     link: &mut L,
     left: &mut Left<E, R::Sent, L::Posted>,
@@ -366,6 +373,7 @@ pub fn serve<E: Debug, R: Root<E>, L: Waits<E, R::Sent>>(
     let stopped = match make(link, started, left) {
         Err(stopped) => stopped,
         Ok(()) => loop {
+            link.between(root);
             let woke = match link.wait(root.next_due()) {
                 Ok(woke) => woke,
                 Err(error) => break Stopped::Ends(Ending::Port(error)),

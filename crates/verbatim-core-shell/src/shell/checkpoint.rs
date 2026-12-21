@@ -63,7 +63,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             // A lost line starts the count again, as any failed attempt
             // does; a stop is the recorder's to write.
             Ok(state) => {
-                let _written = due.write(state);
+                let _written = due.write(state, Vec::new());
             }
             Err(unwritten) => {
                 verbatim_log::defect!(Category::Processes, %unwritten, "Core's root part was not written");

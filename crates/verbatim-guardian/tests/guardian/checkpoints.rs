@@ -95,7 +95,12 @@ fn loaded(folder: &Path) -> (Folder, Option<std::num::NonZeroU64>, usize) {
                 start = Some(at);
                 log
             }
-            Dumped::FromCheckpoint { .. } => panic!("a reader's root part"),
+            // A reader whose ring wrapped is not replayed until the
+            // readers replay from a start point.
+            Dumped::FromCheckpoint { .. } => {
+                eprintln!("{}'s ring wrapped: not replayed", section.log);
+                continue;
+            }
             Dumped::NoWholeCheckpoint { log, .. } => {
                 assert!(!core, "Core's window holds no usable root part");
                 let _ = log;

@@ -11,7 +11,7 @@ use verbatim_reader_rules_rewrite::event::Listened;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::saved::{
-    self, Element, NotQuiet, Quiet, Saved, Unrestorable, Unsaved,
+    self, Element, NotQuiet, Quiet, Saved, Saves, Unrestorable, Unsaved,
 };
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, decode};
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
@@ -115,6 +115,12 @@ impl<E: Clone + Debug> ListenerRoot<E> {
     #[must_use]
     pub const fn listener(&self) -> &Listener<E> {
         &self.listener
+    }
+}
+
+impl<E: Clone + Debug + serde::Serialize> Saves for ListenerRoot<E> {
+    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
+        self.quiet().map(|quiet| self.save(quiet))
     }
 }
 
@@ -257,6 +263,27 @@ mod tests {
         let went = text(&root.step(registered(), NOW));
         assert!(went.contains("Send(Answer"), "{went}");
         assert_eq!(text(&restored.step(registered(), NOW)), went);
+    }
+
+    /// A saved desktop hook with no recording id, which only a process
+    /// that records nothing has, is an error at the restore.
+    #[test]
+    fn a_desktop_hook_with_no_id_is_refused_at_the_restore() {
+        let mut root = filled();
+        root.hooked(vec![DesktopHook {
+            event: 0x8005,
+            hook: None,
+        }]);
+        let saved = root.save(root.quiet().expect("quiet")).expect("saved");
+        let refused = Listening::restore(&saved, forget)
+            .err()
+            .map(|error| error.to_string());
+        assert!(
+            refused
+                .as_deref()
+                .is_some_and(|why| why.contains("event 0x8005 has no recording id")),
+            "{refused:?}"
+        );
     }
 
     /// A root whose start is not taken is not quiet, and its own

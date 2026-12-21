@@ -224,10 +224,16 @@ fn every_kind_reads_back_as_written() {
                     role: ThreadRole::Named("reducer".to_owned()),
                     apartment: Apartment::Sta,
                 }],
+                parts: vec![PartName::Worker { worker: 3 }, PartName::Registrations],
                 state: json(&serde_json::json!({"core": [1, 2], "shell": {}})),
             },
         }),
     ];
+    reads_back(kinds);
+}
+
+/// Each of `kinds`, written and read back equal.
+fn reads_back(kinds: Vec<Kind>) {
     for kind in kinds {
         assert_eq!(key_of(kind.name()), Some(kind.key()), "{kind:?}");
         let line = Line {
@@ -241,6 +247,26 @@ fn every_kind_reads_back_as_written() {
         let read: Line = serde_json::from_str(&text).unwrap();
         assert_eq!(read, line, "{text}");
     }
+}
+
+/// A worker's and the registrations' parts, written and read back equal.
+#[test]
+fn a_readers_parts_read_back_as_written() {
+    reads_back(vec![
+        Kind::Checkpoint(Checkpoint {
+            minted: 2,
+            part: Part::Worker {
+                worker: 3,
+                state: json(&serde_json::json!({"slots": []})),
+            },
+        }),
+        Kind::Checkpoint(Checkpoint {
+            minted: 0,
+            part: Part::Registrations {
+                state: json(&serde_json::json!({"desktop": null})),
+            },
+        }),
+    ]);
 }
 
 #[test]

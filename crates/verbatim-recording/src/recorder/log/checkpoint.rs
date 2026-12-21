@@ -11,7 +11,7 @@ use std::num::NonZeroU64;
 use std::sync::atomic::Ordering;
 
 use super::{Given, Log, Naming, Own, State, Writing, lose, unwritable};
-use crate::line::{Checkpoint, Json, Kind, Part};
+use crate::line::{Checkpoint, Json, Kind, Part, PartName};
 use crate::recorder::Role;
 
 /// The count's value while no checkpoint will be due: before the log's
@@ -50,17 +50,17 @@ impl std::fmt::Debug for DueCheckpoint<'_> {
 
 impl DueCheckpoint<'_> {
     /// Writes the process's root part, a `checkpoint` line holding `state`
-    /// with the calling thread's minted ids and every numbered thread's
-    /// `thread` line, and starts the count again. Its number; none when
-    /// its recording stopped, or the line was lost, when the count starts
-    /// again as at any failed attempt. Only a process's reducer thread
-    /// calls it, at a quiet turn, with the state its reducer's quiet token
-    /// alone saves.
+    /// with the calling thread's minted ids, every numbered thread's
+    /// `thread` line and the `parts` other threads write after it, and
+    /// starts the count again. Its number; none when its recording
+    /// stopped, or the line was lost, when the count starts again as at
+    /// any failed attempt. Only a process's reducer thread calls it, at a
+    /// quiet turn, with the state its reducer's quiet token alone saves.
     #[must_use]
-    pub fn write(self, state: Json) -> Option<NonZeroU64> {
+    pub fn write(self, state: Json, parts: Vec<PartName>) -> Option<NonZeroU64> {
         let log = self.log;
         std::mem::forget(self);
-        log.root_part(state)
+        log.root_part(state, parts)
     }
 
     /// Puts it off: the turn is not quiet, and the count stays due, so the
@@ -111,12 +111,16 @@ impl Log {
 
     /// [`DueCheckpoint::write`]'s writing: a failure of the sink or of the
     /// line's encoding stops recording.
-    fn root_part(&self, state: Json) -> Option<NonZeroU64> {
+    fn root_part(&self, state: Json, parts: Vec<PartName>) -> Option<NonZeroU64> {
         let mut held = self.lock();
         let State::Recording(writing) = &mut *held else {
             return None;
         };
-        let outcome = self.write_root(writing, state);
+        let outcome = self.write_part(writing, |writing| Part::Root {
+            threads: writing.threads.clone(),
+            parts,
+            state,
+        });
         match outcome {
             Ok(Given::Written(number, ..)) => {
                 self.restart_count(writing);
@@ -133,12 +137,39 @@ impl Log {
         }
     }
 
-    /// Under the lock: [`Self::root_part`]'s line, the thread numbered
-    /// first if it is new, when it minted none.
-    fn write_root(
+    /// Writes the part `name` a root part named, holding `state`, with the
+    /// calling thread's minted ids: its number; none when its recording
+    /// stopped or the line was lost. A failure of the sink or of the line's
+    /// encoding stops recording. The count is the root part's alone.
+    pub(in crate::recorder) fn named_part(
+        &self,
+        name: PartName,
+        state: Json,
+    ) -> Option<NonZeroU64> {
+        let mut held = self.lock();
+        let State::Recording(writing) = &mut *held else {
+            return None;
+        };
+        let outcome = self.write_part(writing, |_| match name {
+            PartName::Worker { worker } => Part::Worker { worker, state },
+            PartName::Registrations => Part::Registrations { state },
+        });
+        match outcome {
+            Ok(Given::Written(number, ..)) => Some(number),
+            Ok(Given::Lost(_)) => None,
+            Err(why) => {
+                self.halt(&mut held, why);
+                None
+            }
+        }
+    }
+
+    /// Under the lock: a part's line, which `part` makes, the thread
+    /// numbered first if it is new, when it minted none.
+    fn write_part(
         &self,
         writing: &mut Writing,
-        state: Json,
+        part: impl FnOnce(&Writing) -> Part,
     ) -> Result<Given, crate::line::StopWhy> {
         let (number, minted) = match self.own() {
             Own::Numbered { number, minted } => (number, minted),
@@ -150,10 +181,7 @@ impl Log {
         };
         let kind = Kind::Checkpoint(Checkpoint {
             minted,
-            part: Part::Root {
-                threads: writing.threads.clone(),
-                state,
-            },
+            part: part(writing),
         });
         let content = kind.content().map_err(unwritable)?;
         self.put(writing, number, (kind.key(), Role::Other), &content)

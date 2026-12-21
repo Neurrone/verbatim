@@ -41,6 +41,7 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
 use verbatim_reader_rules_rewrite::role::{ListenerAsks, OutpostAsks};
+use verbatim_reader_rules_rewrite::saved::Saves;
 use verbatim_reader_rules_rewrite::shell::{
     self as neutral, Defect, Ending, Io, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
 };
@@ -54,7 +55,7 @@ use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
-use crate::reader::worker::{self, Done, Lease, ToWorker};
+use crate::reader::worker::{self, Done, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::line::{IoFailure, Json, Unwritten};
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -130,8 +131,9 @@ impl<S: Served> Posts<S> {
 }
 
 /// A worker's channel: each job and end is written in a `send` line by
-/// the main thread and stamped by it, which the worker's `take` names.
-struct Jobs<S: Served>(Sender<Stamped<ToWorker<S>>>, &'static Recorder);
+/// the main thread and stamped by it, which the worker's `take` names; a
+/// checkpoint item is unstamped.
+struct Jobs<S: Served>(Sender<Posted<S>>, &'static Recorder);
 
 impl<S: Served> std::fmt::Debug for Jobs<S> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -141,8 +143,15 @@ impl<S: Served> std::fmt::Debug for Jobs<S> {
 
 impl<S: Served> Jobs<S> {
     /// Sends `message`, stamped.
-    fn send(&self, message: ToWorker<S>) -> Result<(), Box<mpsc::SendError<Stamped<ToWorker<S>>>>> {
-        self.0.send(self.1.send(message)).map_err(Box::new)
+    fn send(&self, message: ToWorker<S>) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
+        self.0
+            .send(Posted::Stamped(Box::new(self.1.send(message))))
+            .map_err(Box::new)
+    }
+
+    /// Posts the checkpoint item, unstamped.
+    fn checkpoint(&self) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
+        self.0.send(Posted::Checkpoint).map_err(Box::new)
     }
 }
 
@@ -205,7 +214,7 @@ pub(crate) fn start_failed() -> ! {
 /// says. It installs no hooks: the outpost's. Its lines are written
 /// through the recorder `started` holds, which the reader's start handed out,
 /// and the root is made with it, so that the calls it makes are recorded.
-pub fn run<R: Root<Element, Sent: Served>>(
+pub fn run<R: Root<Element, Sent: Served> + Saves>(
     make: impl FnOnce(&'static Recorder) -> R,
     started: Started,
     runs: Runs,
@@ -218,7 +227,7 @@ pub fn run<R: Root<Element, Sent: Served>>(
 /// Runs the root `make` makes as [`run`] does, with the listener's hooks
 /// over the desktop installed on a hook thread before its start; `make` is
 /// given each hook's event and recording id, which the root's part holds.
-pub fn run_listener<R: Root<Element, Sent = FromListener>>(
+pub fn run_listener<R: Root<Element, Sent = FromListener> + Saves>(
     make: impl FnOnce(&'static Recorder, Vec<DesktopHook>) -> R,
     started: Started,
     runs: Runs,
@@ -264,7 +273,7 @@ struct Shell<S: Served> {
     ended: Vec<Ended>,
     /// What a worker's channel refused, which only a defect does, kept
     /// unreleased until the process ends.
-    unsent: Vec<Stamped<ToWorker<S>>>,
+    unsent: Vec<Posted<S>>,
     /// The run's clock, each read recorded.
     clock: Recorded<crate::System>,
     /// The process's recorder, handed out by its start.
@@ -354,7 +363,7 @@ impl<S: Served> Shell<S> {
     }
 
     /// Serves until the clean end.
-    fn serve<R: Root<Element, Sent = S>>(mut self, mut root: R, hooks: Option<Hooks>) -> ! {
+    fn serve<R: Root<Element, Sent = S> + Saves>(mut self, mut root: R, hooks: Option<Hooks>) -> ! {
         // A debug build's `listener:crash` or `outpost:crash`, raised at
         // the first turn, once the reader serves its pipes.
         if self.fault == StartFault::Crash {
@@ -664,6 +673,10 @@ impl<S: Served> Link<Element, S> for Shell<S> {
 }
 
 impl<S: Served> Waits<Element, S> for Shell<S> {
+    fn between<R: Saves>(&mut self, root: &R) {
+        self.checkpoint(root);
+    }
+
     /// Waits until `until` or what wakes the port first. While an
     /// abandoned worker's thread has not ended, the wait ends at its next
     /// cancel too, which is made and the wait made again, unseen by the
@@ -691,6 +704,7 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
     }
 }
 
+mod checkpoint;
 #[cfg(test)]
 mod contained;
 #[cfg(test)]

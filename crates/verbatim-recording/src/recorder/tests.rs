@@ -183,7 +183,7 @@ fn a_checkpoint_is_due_at_half_the_window_and_a_root_part_restarts_the_count() {
         recorder.clock(7);
     }
     let state = Json::of(&serde_json::json!({"core": 1})).unwrap();
-    assert!(due(recorder).write(state).is_some());
+    assert!(due(recorder).write(state, Vec::new()).is_some());
     assert_eq!(left(recorder), 500);
     let at = taken(&memory);
     let Recorder::On(log) = recorder else {
@@ -317,7 +317,7 @@ fn a_root_part_holds_the_thread_table_and_its_threads_minted_ids() {
     }
     let state = Json::of(&serde_json::json!({"core": [1, 2]})).unwrap();
     fill(recorder);
-    let number = due(recorder).write(state.clone()).unwrap();
+    let number = due(recorder).write(state.clone(), Vec::new()).unwrap();
     let log = memory.log().unwrap();
     let threads: Vec<ThreadStart> = log
         .lines
@@ -342,7 +342,11 @@ fn a_root_part_holds_the_thread_table_and_its_threads_minted_ids() {
         part.line.kind,
         Kind::Checkpoint(crate::line::Checkpoint {
             minted: 3,
-            part: crate::line::Part::Root { threads, state },
+            part: crate::line::Part::Root {
+                threads,
+                parts: Vec::new(),
+                state,
+            },
         })
     );
 }

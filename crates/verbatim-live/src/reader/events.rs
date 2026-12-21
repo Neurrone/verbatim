@@ -40,6 +40,7 @@ use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswe
 use verbatim_reader_rules_rewrite::win_event::{
     DesktopHook, LISTENER_EVENTS, hooked_tell, set_hooks,
 };
+use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -346,6 +347,13 @@ impl<S: Registers> Registering<S> {
         }
     }
 
+    /// Its registrar's key on the registration thread, which a test's
+    /// fault selects.
+    #[cfg(test)]
+    pub(crate) const fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Has the thread make `registration`, after everything asked before.
     pub fn register(&self, registration: S::Registration) {
         self.ask(Asked::Register(registration));
@@ -361,6 +369,30 @@ impl<S: Registers> Registering<S> {
     /// everything asked before.
     pub fn release(&self, elements: Vec<UnopenedElement<Element>>) {
         self.ask(Asked::Release(elements));
+    }
+
+    /// Has the thread write the registration part after everything asked
+    /// before: the shell's unstamped `Checkpoint` item, which writes no
+    /// `send` or `take` line. A registrar that panicked, or whose
+    /// registrations have ended, writes none, and its checkpoint is left
+    /// not whole.
+    pub fn checkpoint(&self) {
+        let (id, recorder) = (self.id, self.recorder);
+        let work = move |_: &MayBlock| {
+            SERVED.with_borrow(|registrars| match registrars.get(&id) {
+                Some(Serving::Making(served)) => registration_part(&served.registrar, recorder),
+                Some(Serving::Panicked(_)) | None => {
+                    log::handled!(
+                        Category::Events,
+                        "a registrar that panicked or ended writes no part"
+                    );
+                }
+            });
+        };
+        if let Err(error) = verbatim_uia::Registration::run_queued(Box::new(work)) {
+            log::defect!(Category::Events, %error,
+                "the registration thread ended before the reader's end; no part is written");
+        }
     }
 
     /// Writes `asked` in a `send` line, and has the thread take and make it,
@@ -452,6 +484,27 @@ impl<S: Registers> Registering<S> {
             Err(error) => log::defect!(Category::Events, %error,
                 "the registration thread ended before the reader's end"),
         }
+    }
+}
+
+/// Writes `registrar`'s part; one that could not be saved is a defect,
+/// logged.
+fn registration_part(registrar: &Registrar<WinApis>, recorder: &'static Recorder) {
+    let state = registrar
+        .save()
+        .map_err(|unsaved| unsaved.to_string())
+        .and_then(|saved| {
+            Json::parse(saved.as_str().as_bytes()).map_err(|error| error.to_string())
+        });
+    match state {
+        // A lost line leaves the checkpoint not whole, which the loader
+        // tells.
+        Ok(state) => drop(recorder.part(PartName::Registrations, state)),
+        Err(why) => log::defect!(
+            Category::Events,
+            why,
+            "the registration part was not written"
+        ),
     }
 }
 

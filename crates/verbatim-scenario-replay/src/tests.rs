@@ -141,7 +141,7 @@ fn a_thread_whose_thread_line_was_lost_is_named_by_the_root_parts_table() {
             Checkpoints::Counting(_) => recorder.clock(7),
             Checkpoints::Due(due) => {
                 let state = Json::of(&serde_json::json!({})).unwrap();
-                assert!(due.write(state).is_some());
+                assert!(due.write(state, Vec::new()).is_some());
                 break;
             }
             Checkpoints::Never => panic!("no checkpoint will be due"),

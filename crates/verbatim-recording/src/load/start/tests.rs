@@ -13,7 +13,7 @@ use super::{Unusable, start_points, usable};
 use crate::blob::Hash;
 use crate::files::Disk;
 use crate::ids::LogId;
-use crate::line::{Checkpoint, Json, Kind, Line, Part, Take};
+use crate::line::{Checkpoint, Json, Kind, Line, Part, PartName, Take};
 use crate::load::check::check;
 use crate::load::{Cut, Cuts, Ending, LoadError, Log, Span, header_of};
 use crate::memory::Memory;
@@ -35,12 +35,18 @@ fn windowed() -> Memory {
 /// Writes clock lines until a checkpoint is due, then the root part; its
 /// number.
 fn root_part(recorder: &Recorder) -> NonZeroU64 {
+    named_root_part(recorder, Vec::new())
+}
+
+/// Writes clock lines until a checkpoint is due, then a root part naming
+/// `parts`; its number.
+fn named_root_part(recorder: &Recorder, parts: Vec<PartName>) -> NonZeroU64 {
     loop {
         match recorder.checkpoint_due() {
             Checkpoints::Counting(_) => recorder.clock(7),
             Checkpoints::Due(due) => {
                 let state = Json::of(&serde_json::json!({"core": 1})).unwrap();
-                return due.write(state).unwrap();
+                return due.write(state, parts).unwrap();
             }
             Checkpoints::Never => panic!("no checkpoint will be due"),
         }
@@ -177,7 +183,9 @@ fn text(header: &crate::line::Header, lines: &[Line]) -> String {
 
 /// The root part's thread table.
 fn threads(checkpoint: &mut Checkpoint) -> &mut Vec<crate::line::ThreadStart> {
-    let Part::Root { threads, .. } = &mut checkpoint.part;
+    let Part::Root { threads, .. } = &mut checkpoint.part else {
+        panic!("a root part");
+    };
     threads
 }
 
@@ -261,5 +269,86 @@ fn an_id_given_after_the_part_at_or_below_its_minted_is_refused() {
         &memory,
         |checkpoint| checkpoint.minted += 1,
         "an id given after the part is at or below its minted 2",
+    );
+}
+
+/// Writes the part `name` on a thread of its own, as a worker or the
+/// registration thread does, after that thread gave one id; its number.
+fn named_part(recorder: &'static Recorder, name: PartName) -> NonZeroU64 {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let _opened = open(recorder);
+                let state = Json::of(&serde_json::json!({"part": 1})).unwrap();
+                recorder.part(name, state).unwrap()
+            })
+            .join()
+            .unwrap()
+    })
+}
+
+const WORKER: PartName = PartName::Worker { worker: 3 };
+
+/// A reader's root part is usable only once each part it names is written
+/// after it and before the next root part: with none, with one of two, or
+/// with its part after the next root part, its checkpoint is not whole,
+/// and the next root part, naming none, is.
+#[test]
+fn a_root_part_is_usable_only_with_each_part_it_names_after_it() {
+    let memory = windowed();
+    let recorder = memory.recorder;
+    let parts = vec![WORKER, PartName::Registrations];
+    let first = named_root_part(recorder, parts.clone());
+    let log = memory.log().unwrap();
+    assert_eq!(usable(&log, first), Err(Unusable::PartMissing(WORKER)));
+    named_part(recorder, WORKER);
+    let log = memory.log().unwrap();
+    assert_eq!(
+        usable(&log, first),
+        Err(Unusable::PartMissing(PartName::Registrations))
+    );
+    let second = named_root_part(recorder, Vec::new());
+    named_part(recorder, PartName::Registrations);
+    let log = memory.log().unwrap();
+    assert_eq!(
+        usable(&log, first),
+        Err(Unusable::PartMissing(PartName::Registrations))
+    );
+    assert_eq!(start_points(&log), [second]);
+    let third = named_root_part(recorder, parts);
+    named_part(recorder, PartName::Registrations);
+    named_part(recorder, WORKER);
+    let log = memory.log().unwrap();
+    assert_eq!(start_points(&log), [second, third]);
+}
+
+/// A worker's part is held to its own thread's ids as a root part is: one
+/// saying its thread minted fewer than it gave before it is refused, and
+/// it holds no thread table to check.
+#[test]
+fn a_workers_part_past_its_minted_is_refused() {
+    let memory = windowed();
+    named_root_part(memory.recorder, vec![WORKER]);
+    named_part(memory.recorder, WORKER);
+    let (header, mut lines) = written(&memory);
+    assert!(memory.load_text(&text(&header, &lines)).is_ok());
+    for line in &mut lines {
+        if let Kind::Checkpoint(
+            checkpoint @ Checkpoint {
+                part: Part::Worker { .. },
+                ..
+            },
+        ) = &mut line.kind
+        {
+            assert_eq!(checkpoint.minted, 1);
+            checkpoint.minted -= 1;
+        }
+    }
+    let Err(LoadError::Rule { why, .. }) = memory.load_text(&text(&header, &lines)) else {
+        panic!("refused");
+    };
+    assert!(
+        why.contains("was given before the part, which says its thread minted 0"),
+        "{why}"
     );
 }

@@ -43,6 +43,48 @@ impl Quiet<'_> {
     }
 }
 
+/// A reader's root, which its live shell saves between two turns once a
+/// checkpoint is due: the listener's and an outpost's.
+pub trait Saves {
+    /// Its part, when it is quiet.
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`] while a job is under way or effects wait.
+    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet>;
+}
+
+/// The state a reader's root part holds: its root's saved form, as
+/// written, and its shell's facts.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RootPart<'a> {
+    /// The root's saved form.
+    #[serde(borrow)]
+    pub root: &'a serde_json::value::RawValue,
+    /// The shell's facts.
+    pub shell: ShellFacts,
+}
+
+/// What a reader's shell holds beside its root at a checkpoint: the places
+/// of its pipe's next messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellFacts {
+    /// The place of Core's next message, which it reads.
+    pub received: std::num::NonZeroU32,
+    /// The place of its own next message, which it writes.
+    pub sent: std::num::NonZeroU32,
+}
+
+impl RootPart<'_> {
+    /// The root's saved form.
+    #[must_use]
+    pub fn saved(&self) -> Saved {
+        Saved(self.root.get().to_owned())
+    }
+}
+
 /// Why a root is not quiet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotQuiet {

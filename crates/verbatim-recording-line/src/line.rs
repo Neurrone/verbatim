@@ -213,15 +213,59 @@ pub struct Checkpoint {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Part {
-    /// The process's root part, written by its reducer's thread: the
-    /// process's start point.
+    /// The process's root part, written by its reducer's thread.
     Root {
         /// Each numbered thread's `thread` line, the thread numbered `n` at
         /// `n - 1`, as the log held them when this line was written.
         threads: Vec<ThreadStart>,
+        /// The parts of other threads its checkpoint holds, each written
+        /// after this line: a reader's workers' and its registration
+        /// thread's; none of Core's. The checkpoint is whole once each is
+        /// written before the next root part, and the process's start
+        /// point is the last of them, or this line if it names none.
+        parts: Vec<PartName>,
         /// The root's state, as its process writes it.
         state: Json,
     },
+    /// A reader's worker's part, written by the worker's thread at its
+    /// `Checkpoint` item, between jobs.
+    Worker {
+        /// The worker's id.
+        worker: u64,
+        /// Its state, as its process writes it.
+        state: Json,
+    },
+    /// A reader's registrations, written by its registration thread at its
+    /// `Checkpoint` item.
+    Registrations {
+        /// Its state, as its process writes it.
+        state: Json,
+    },
+}
+
+/// A part a root part names, which its checkpoint holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum PartName {
+    /// Worker `worker`'s.
+    Worker {
+        /// The worker's id.
+        worker: u64,
+    },
+    /// The registration thread's.
+    Registrations,
+}
+
+impl Part {
+    /// The name a root part gives it; none for a root part.
+    #[must_use]
+    pub const fn name(&self) -> Option<PartName> {
+        match self {
+            Self::Root { .. } => None,
+            Self::Worker { worker, .. } => Some(PartName::Worker { worker: *worker }),
+            Self::Registrations { .. } => Some(PartName::Registrations),
+        }
+    }
 }
 
 /// A reader's write to Core that failed: the frames from the one that

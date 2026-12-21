@@ -18,7 +18,9 @@ faults = []
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
+# `raw_value`, so that a reader's root part holds its root's saved form as
+# written.
+serde_json = { workspace = true, features = ["raw_value"] }
 verbatim-log.workspace = true
 verbatim-model.workspace = true
 verbatim-window-classes.workspace = true

@@ -60,6 +60,10 @@ mod traces;
 #[path = "guardian/checkpoints.rs"]
 mod checkpoints;
 
+/// The readers' checkpoints in a traced run.
+#[path = "guardian/reader_checkpoints.rs"]
+mod reader_checkpoints;
+
 /// The longest any one awaited line or exit may take: a Core's start or a
 /// generation's end, with every test's Core starting at once.
 const BOUND: Duration = Duration::from_secs(60);

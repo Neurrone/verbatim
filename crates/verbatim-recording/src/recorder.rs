@@ -50,8 +50,8 @@ use serde::Serialize;
 use crate::ids::{LogId, PipePlace};
 use crate::line::{
     Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, GenerationLine, Header, Json,
-    KeyRecord, Kind, Panic, PanicCatch, Pass, ProcessStart, Receive, Recorded, Refused, Release,
-    Returned, Sent, StopWhy, Synth, Take, ThreadRole, ThreadStart, Typed, header_text,
+    KeyRecord, Kind, Panic, PanicCatch, PartName, Pass, ProcessStart, Receive, Recorded, Refused,
+    Release, Returned, Sent, StopWhy, Synth, Take, ThreadRole, ThreadStart, Typed, header_text,
 };
 pub use verbatim_windows_calls::api::ObjectRef;
 use verbatim_windows_calls::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
@@ -697,6 +697,18 @@ impl Recorder {
         match self {
             Self::Off => Checkpoints::Never,
             Self::On(log) => log.checkpoint_due(),
+        }
+    }
+
+    /// Writes the part `name`, holding `state`, which a root part named:
+    /// a reader's worker's or registration thread's, on that thread, at its
+    /// `Checkpoint` item. Its number; none while the process does not
+    /// record, once its recording stopped, or when the line was lost.
+    #[must_use]
+    pub fn part(&self, name: PartName, state: Json) -> Option<NonZeroU64> {
+        match self {
+            Self::Off => None,
+            Self::On(log) => log.named_part(name, state),
         }
     }
 

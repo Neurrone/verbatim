@@ -112,7 +112,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
     let written = parts(&memory);
     let [
         Checkpoint {
-            part: Part::Root { threads, state },
+            part: Part::Root { threads, state, .. },
             ..
         },
     ] = written.as_slice()

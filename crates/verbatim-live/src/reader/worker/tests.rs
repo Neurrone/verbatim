@@ -13,7 +13,7 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
-use super::{Done, ToWorker, run, spawn};
+use super::{Done, Posted, ToWorker, run, spawn};
 use crate::Lease;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_win32::threads::MayBlock;
@@ -66,8 +66,10 @@ fn ran(
     .expect("a thread");
     let lease = held.then_some(lease);
     let before = clock::now_us();
-    to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::Job(reads(), Names::new())))
-        .expect("the worker waits");
+    to.send(Posted::Stamped(Box::new(
+        verbatim_recording::recorder::unrecorded().send(ToWorker::Job(reads(), Names::new())),
+    )))
+    .expect("the worker waits");
     let (id, done) = answered.recv().expect("an answer");
     let after = clock::now_us();
     assert_eq!(id, WorkerId::mint(7));
@@ -77,8 +79,10 @@ fn ran(
     // The job is timed on the run's clock, inside the test's own reads.
     assert!(worked.began().0 >= before, "{worked:?} before {before}");
     assert!(worked.ended().0 <= after, "{worked:?} after {after}");
-    to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::End(Outcome::Done)))
-        .expect("the worker waits");
+    to.send(Posted::Stamped(Box::new(
+        verbatim_recording::recorder::unrecorded().send(ToWorker::End(Outcome::Done)),
+    )))
+    .expect("the worker waits");
     thread.join().expect("the worker ends");
     drop(lease);
     (outcome, worked)
@@ -119,7 +123,7 @@ fn a_jobs_lines_show_the_trace_that_asked() {
             ToWorker::Job(reads(), Names::new()),
             ToWorker::End(Outcome::Done),
         ] {
-            to.send(recorder.send(message))
+            to.send(Posted::Stamped(Box::new(recorder.send(message))))
                 .expect("the test holds its end");
         }
         let worker = (Runs::Listener, leased);
@@ -176,7 +180,8 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
         ToWorker::Job(reads(), Names::new()),
         ToWorker::End(Outcome::Done),
     ] {
-        to.send(recorder.send(message)).expect("the worker waits");
+        to.send(Posted::Stamped(Box::new(recorder.send(message))))
+            .expect("the worker waits");
     }
     thread.join().expect("the worker ends, not unwound");
     let words: Vec<_> = answered.try_iter().collect();
@@ -185,4 +190,73 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
     };
     assert_eq!(*id, WorkerId::mint(9));
     drop(panics);
+}
+
+/// A worker writes its part at its `Checkpoint` item, between jobs, with no
+/// `send` or `take` line of the item's own; one queued behind its end is
+/// dropped with its channel at its thread's end, its part unwritten.
+#[test]
+fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
+    use verbatim_recording::ids::{LogId, ReaderRole};
+    use verbatim_recording::line::{Checkpoint, Kind, Part, Sent, Take};
+    let memory = verbatim_recording::memory::Memory::start(LogId::Reader {
+        role: ReaderRole::Listener,
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+        peer: std::num::NonZeroU64::MIN,
+    })
+    .expect("the test's recorder");
+    let memory: &'static verbatim_recording::memory::Memory = Box::leak(Box::new(memory));
+    let recorder = memory.recorder;
+    let (lease, leased) = Lease::new();
+    let (to, jobs) = mpsc::channel();
+    let thread = spawn(
+        WorkerId::mint(5),
+        Runs::Listener,
+        leased,
+        jobs,
+        |_, _| {},
+        recorder,
+    )
+    .expect("a thread");
+    for posted in [
+        Posted::Stamped(Box::new(
+            recorder.send(ToWorker::Job(reads(), Names::new())),
+        )),
+        Posted::Checkpoint,
+        Posted::Stamped(Box::new(recorder.send(ToWorker::End(Outcome::Done)))),
+        Posted::Checkpoint,
+    ] {
+        to.send(posted).expect("the worker waits");
+    }
+    thread.join().expect("the worker ends");
+    assert!(
+        to.send(Posted::Checkpoint).is_err(),
+        "the channel holds no item past its thread's end"
+    );
+    drop(lease);
+    let log = memory.log().expect("the log loads");
+    let kinds: Vec<&Kind> = log.lines.iter().map(|line| &line.line.kind).collect();
+    let parts: Vec<&Part> = kinds
+        .iter()
+        .filter_map(|kind| {
+            if let Kind::Checkpoint(Checkpoint { part, .. }) = kind {
+                Some(part)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let [Part::Worker { worker: 5, .. }] = parts.as_slice() else {
+        panic!("one part of worker 5's: {parts:?}");
+    };
+    let sends = kinds
+        .iter()
+        .filter(|kind| matches!(kind, Kind::Send(Sent::Hand(_))))
+        .count();
+    let takes = kinds
+        .iter()
+        .filter(|kind| matches!(kind, Kind::Take(Take::Line(_))))
+        .count();
+    assert_eq!((sends, takes), (2, 2), "the job's and the end's alone");
 }

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use verbatim_live::reader::events::{self, Hearing};
 use verbatim_live::reader::platform::{Element, WinPlatform, end, worker};
-use verbatim_live::reader::worker::{Done, Lease, ToWorker, spawn};
+use verbatim_live::reader::worker::{Done, Lease, Posted, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -338,8 +338,10 @@ pub fn abandoned(
     )
     .expect("a worker thread");
     let run = |job: Job| {
-        to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())))
-            .expect("the worker waits");
+        to.send(Posted::Stamped(Box::new(
+            verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())),
+        )))
+        .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
     };
     let steps = |steps: Vec<Op>| match run(Job::Steps(Run::new(
@@ -356,14 +358,18 @@ pub fn abandoned(
     let (subject, _reached) = reached(app, child, steps);
     let job = job(&run, subject);
     app.hold();
-    to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())))
-        .expect("the worker waits");
+    to.send(Posted::Stamped(Box::new(
+        verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())),
+    )))
+    .expect("the worker waits");
     let held = app.held();
     drop(lease);
     app.release();
     let outcome = answered.recv_timeout(WAIT).expect("the worker answers");
-    to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::End(Outcome::Done)))
-        .expect("the worker waits");
+    to.send(Posted::Stamped(Box::new(
+        verbatim_recording::recorder::unrecorded().send(ToWorker::End(Outcome::Done)),
+    )))
+    .expect("the worker waits");
     thread.join().expect("the worker ends");
     (held, outcome)
 }

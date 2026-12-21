@@ -11,6 +11,11 @@
 //! Its outgoing COM calls may be cancelled from the main thread, which
 //! cancels the call of an abandoned worker and of every worker at the
 //! clean end ([`cancel`]).
+//!
+//! At a [`Posted::Checkpoint`] item, between two jobs, it writes its part
+//! (`docs/design/trace.md`, "3. Checkpoints"), emptying its call caches;
+//! the item is unstamped, so the part's line is its only trace. An item
+//! queued behind its end is dropped with its channel, unwritten.
 
 use std::sync::mpsc::Receiver;
 
@@ -22,6 +27,7 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 
 pub use crate::{Lease, Leased};
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_win32::threads::{MayBlock, Mta};
 
@@ -69,6 +75,18 @@ pub enum ToWorker<R: Served> {
     End(Outcome<Element, R>),
 }
 
+/// What a worker's channel carries: the root's messages, each stamped by
+/// its `send` line, and the shell's unstamped checkpoint items.
+#[derive(Debug)]
+pub enum Posted<R: Served> {
+    /// A message of the root's, boxed so that an item is a word.
+    Stamped(Box<Stamped<ToWorker<R>>>),
+    /// The shell's item, posted after the root's part: the worker writes
+    /// its own, between jobs. It writes no `send` or `take` line, and the
+    /// replay never makes one.
+    Checkpoint,
+}
+
 /// Starts worker `id`'s thread, which runs each job it is sent, with its
 /// `runs`, and gives its outcome to `done`, until its end; one that
 /// cannot start gives `done` that alone. It makes its calls only while
@@ -81,7 +99,7 @@ pub fn spawn<R: Served>(
     id: WorkerId,
     runs: Runs,
     leased: Leased,
-    jobs: Receiver<Stamped<ToWorker<R>>>,
+    jobs: Receiver<Posted<R>>,
     done: impl Fn(WorkerId, Done<R>) + Send + 'static,
     recorder: &'static Recorder,
 ) -> std::io::Result<WorkerThread> {
@@ -97,7 +115,7 @@ pub fn spawn<R: Served>(
 fn run<R: Served>(
     id: WorkerId,
     (runs, leased): (Runs, Leased),
-    jobs: &Receiver<Stamped<ToWorker<R>>>,
+    jobs: &Receiver<Posted<R>>,
     done: &impl Fn(WorkerId, Done<R>),
     may_block: &MayBlock,
     recorder: &'static Recorder,
@@ -136,11 +154,18 @@ fn run<R: Served>(
 fn serve<R: Served>(
     id: WorkerId,
     worker: &mut Worker<WinApis>,
-    jobs: &Receiver<Stamped<ToWorker<R>>>,
+    jobs: &Receiver<Posted<R>>,
     done: &impl Fn(WorkerId, Done<R>),
     (may_block, recorder): (&MayBlock, &'static Recorder),
 ) -> JobsEnded {
-    while let Ok(message) = jobs.recv() {
+    while let Ok(posted) = jobs.recv() {
+        let message = match posted {
+            Posted::Stamped(message) => *message,
+            Posted::Checkpoint => {
+                checkpoint(id, worker, recorder);
+                continue;
+            }
+        };
         match recorder.take(message) {
             ToWorker::Job(job, names) => {
                 // The job's figures are the root's input: each clock
@@ -187,11 +212,23 @@ fn serve<R: Served>(
 /// once it has retired the worker. A job sent meanwhile is a defect, let go
 /// here, on this thread, which may block.
 fn await_end<R: Served>(
-    jobs: &Receiver<Stamped<ToWorker<R>>>,
+    jobs: &Receiver<Posted<R>>,
     may_block: &MayBlock,
     recorder: &'static Recorder,
 ) {
-    while let Ok(message) = jobs.recv() {
+    while let Ok(posted) = jobs.recv() {
+        let message = match posted {
+            Posted::Stamped(message) => *message,
+            // Its state is not trusted after the unwind: its checkpoint
+            // is left without its part, so not whole.
+            Posted::Checkpoint => {
+                log::handled!(
+                    Category::Processes,
+                    "a worker whose job panicked writes no part"
+                );
+                continue;
+            }
+        };
         match recorder.take(message) {
             ToWorker::Job(job, names) => {
                 log::defect!(
@@ -204,6 +241,33 @@ fn await_end<R: Served>(
                 outcome.let_go(may_block);
                 return;
             }
+        }
+    }
+}
+
+/// Writes worker `id`'s part, its caches emptied; a part that could not
+/// be saved is a defect, logged, and its checkpoint is left not whole.
+fn checkpoint(id: WorkerId, worker: &mut Worker<WinApis>, recorder: &'static Recorder) {
+    let state = worker
+        .checkpoint()
+        .map_err(|unsaved| unsaved.to_string())
+        .and_then(|saved| {
+            Json::parse(saved.as_str().as_bytes()).map_err(|error| error.to_string())
+        });
+    match state {
+        Ok(state) => {
+            let name = PartName::Worker { worker: id.get() };
+            // A lost line leaves the checkpoint not whole, which the
+            // loader tells.
+            let _written = recorder.part(name, state);
+        }
+        Err(why) => {
+            log::defect!(
+                Category::Processes,
+                worker = id.get(),
+                why,
+                "a worker's part was not written"
+            );
         }
     }
 }
