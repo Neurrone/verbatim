@@ -762,7 +762,7 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
 }
 
 /// What the replay reads of an item's live parts, as its own `Parts` says
-/// (`verbatim-scenario-replay`'s `core.rs`).
+/// (`verbatim-scenario-replay`'s `core/read_back.rs`).
 #[derive(Debug)]
 enum Line {}
 

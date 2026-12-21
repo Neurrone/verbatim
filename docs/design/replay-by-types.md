@@ -184,7 +184,7 @@ pub fn deliver(route: Route, sent: Seen, taken: Seen, ends: &Ends, starts: &Star
 - **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or excused past an `Open` turn's end. At the run's end every message still held is judged so, Core's to a reader among them, which nothing reads today.
 - `deliver` runs once for each recorded hand-off when the recording loads. The scheduler removes each answer as it uses it.
 
-It replaces `before_core_start`, `read_before_window`, `sent_before_core_start`, `never_read`, `unreplayed` with `senders`, `given_at`'s conditions and `match_send`'s. `unnamed_worker` stays: it decides a start.
+It replaces `before_core_start`, `read_before_window`, `sent_before_core_start`, `never_read`, the departure in `received` with `senders`, `given_at`'s conditions and `match_send`'s. `unnamed_worker` stays: it decides a start.
 
 ### Loading a dump
 
