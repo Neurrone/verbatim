@@ -10,6 +10,8 @@ use std::rc::Rc;
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::Log;
 
+use crate::delivery::Delivery;
+use crate::delivery::table::{At, Deliveries};
 use crate::judge::Judge;
 use crate::reader::{Reader, Written};
 use crate::recording::{Process, ReaderThread, Role};
@@ -51,6 +53,20 @@ pub fn replay_reader(log: Log, read: &[serde_json::Value]) -> Result<ReaderRepla
         Rc::clone(&process),
         Rc::clone(&judge),
     )));
+    // What becomes of each of its own hand-offs, as the whole replay's table
+    // says; Core's messages are taken from their `receive` lines, with no
+    // Core's log to hold them against.
+    let runs = |_, place| world.borrow().runs_line(place);
+    let deliveries = Deliveries::of_part(std::slice::from_ref(&process), runs);
+    for (at, delivery) in deliveries.each() {
+        if let (At::Line(..), Delivery::Broken(why)) = (at, delivery) {
+            judge.borrow_mut().wrong(
+                &process.id,
+                format_args!("the hand-off at {at:?} is broken: {why:?}"),
+            );
+        }
+    }
+    world.borrow_mut().deliver(Rc::new(deliveries));
     let mut reader: Option<Reader> = None;
     let mut written = Vec::new();
     for turn in turns(std::slice::from_ref(&process)) {
