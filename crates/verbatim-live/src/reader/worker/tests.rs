@@ -17,6 +17,7 @@ use super::{Done, Posted, ToWorker, run, spawn};
 use crate::Lease;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_win32::threads::MayBlock;
+use verbatim_windows_calls::api::LiveTurns;
 
 /// Two reads of the desktop window's client object's name.
 fn reads() -> Job<crate::reader::platform::Element, FromListener> {
@@ -164,8 +165,12 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
     let (_lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
-    let send = move |id: WorkerId, done| answers.send((id, done)).expect("the test waits");
     let recorder = verbatim_recording::recorder::unrecorded();
+    let send = move |id: WorkerId, done| {
+        let held = LiveTurns::of_thread(crate::System, recorder).is_none();
+        assert!(held, "the worker's thread holds its own turns");
+        answers.send((id, done)).expect("the test waits");
+    };
     let thread = spawn(
         WorkerId::mint(9),
         Runs::Listener,

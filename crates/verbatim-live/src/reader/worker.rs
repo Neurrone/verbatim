@@ -8,6 +8,10 @@
 //! drops its arena on its own thread and leaves the apartment, as at any
 //! end.
 //!
+//! Its loop holds its thread's own turns, made once as the thread starts,
+//! which take each message it is sent; a job's own clock reads are calls
+//! inside that input.
+//!
 //! Its outgoing COM calls may be cancelled from the main thread, which
 //! cancels the call of an abandoned worker and of every worker at the
 //! clean end ([`cancel`]).
@@ -30,10 +34,12 @@ use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_windows_calls::api::{LiveTurns, Turn};
 
 use verbatim_process::panics::{Panicked, catching};
 use verbatim_reader_rules_rewrite::platform::Runs;
 
+use crate::System;
 use crate::reader::platform::{Element, WinApis};
 use crate::reader::shell::Served;
 use cancel::WorkerThread;
@@ -57,8 +63,9 @@ pub enum Done<R: Served> {
 enum JobsEnded {
     /// At its end, or at its channel's close.
     Ended,
-    /// At a panic in a job.
-    Panicked(Panicked),
+    /// At a panic in a job, its thread's turns given back for the takes
+    /// that follow it.
+    Panicked(Panicked, LiveTurns<System>),
 }
 
 /// What the root sends a worker, stamped by the root's `send` line.
@@ -120,6 +127,11 @@ fn run<R: Served>(
     may_block: &MayBlock,
     recorder: &'static Recorder,
 ) {
+    let Some(turns) = LiveTurns::of_thread(System, recorder) else {
+        let error = "the worker's turns are open already".to_owned();
+        done(id, Done::Unstarted(error));
+        return;
+    };
     let platform =
         Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, recorder));
     let platform = match platform {
@@ -130,9 +142,9 @@ fn run<R: Served>(
         }
     };
     let mut worker = Worker::new(id, platform, may_block.clone());
-    match serve(id, &mut worker, jobs, done, (may_block, recorder)) {
+    match serve(id, &mut worker, jobs, done, (may_block, recorder, turns)) {
         JobsEnded::Ended => {}
-        JobsEnded::Panicked(panicked) => {
+        JobsEnded::Panicked(panicked, turns) => {
             log::defect!(
                 Category::Processes,
                 worker = id.get(),
@@ -141,7 +153,7 @@ fn run<R: Served>(
                 "a worker's job panicked"
             );
             done(id, Done::Panicked);
-            await_end(jobs, may_block, recorder);
+            await_end(jobs, may_block, turns);
         }
     }
     // Its objects are let go here, before it leaves the apartment.
@@ -156,7 +168,7 @@ fn serve<R: Served>(
     worker: &mut Worker<WinApis>,
     jobs: &Receiver<Posted<R>>,
     done: &impl Fn(WorkerId, Done<R>),
-    (may_block, recorder): (&MayBlock, &'static Recorder),
+    (may_block, recorder, mut turns): (&MayBlock, &'static Recorder, LiveTurns<System>),
 ) -> JobsEnded {
     while let Ok(posted) = jobs.recv() {
         let message = match posted {
@@ -166,7 +178,8 @@ fn serve<R: Served>(
                 continue;
             }
         };
-        match recorder.take(message) {
+        let Ok((message, _turn)) = Turn::start(&mut turns, message);
+        match message {
             ToWorker::Job(job, names) => {
                 // The job's figures are the root's input: each clock
                 // reading is recorded, and its calls are those its
@@ -193,7 +206,7 @@ fn serve<R: Served>(
                 });
                 let (outcome, [began, ended], counts) = match ran {
                     Ok(ran) => ran,
-                    Err(panicked) => return JobsEnded::Panicked(panicked),
+                    Err(panicked) => return JobsEnded::Panicked(panicked, turns),
                 };
                 let figures = timed(began, ended, counts.total());
                 done(id, Done::Ran(outcome, figures));
@@ -214,7 +227,7 @@ fn serve<R: Served>(
 fn await_end<R: Served>(
     jobs: &Receiver<Posted<R>>,
     may_block: &MayBlock,
-    recorder: &'static Recorder,
+    mut turns: LiveTurns<System>,
 ) {
     while let Ok(posted) = jobs.recv() {
         let message = match posted {
@@ -231,7 +244,8 @@ fn await_end<R: Served>(
                 continue;
             }
         };
-        match recorder.take(message) {
+        let Ok((message, _turn)) = Turn::start(&mut turns, message);
+        match message {
             ToWorker::Job(job, names) => {
                 log::defect!(
                     Category::Processes,

@@ -170,7 +170,9 @@ impl<'t, S: Turns> Turn<'t, S> {
         }
     }
 
-    /// Opens the thread's start, `given`.
+    /// Opens `given` alone: a thread's start, or what the wait of a thread
+    /// that takes one item at a time gave, a worker's or the registration
+    /// thread's.
     ///
     /// # Errors
     ///

@@ -141,7 +141,7 @@ Next action (Claude, 2026-12-21): the rest of "The readers' roots on the turn", 
  - [ ] One route for every input, live and replayed ([its design](../design/replay-by-types.md); Dickson, 2026-12-21), its steps in this order:
   - [x] Lines name objects. Built: 82321596b through 43a379dda.
   - [x] Core's turn.
-  - [ ] The readers' roots on the turn. Both roots are built; left are the workers' and the registration thread's own turns, the closed list of carriers with the recorder's raw writes private, and the lines between a root part and the next take.
+  - [ ] The readers' roots on the turn. Both roots are built, and every loop holds its thread's turns; left are the closed list of carriers with the recorder's raw writes private, and the lines between a root part and the next take.
   - [ ] Core's items and effects, one body each.
   - [ ] A worker's job and a registration item, one body each.
   - [ ] How each last turn ended, and every line used.
