@@ -476,7 +476,7 @@ impl Source for Lines {
         refusal.is_some()
     }
 
-    fn unwritten(&mut self) -> Option<std::io::Error> {
+    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
         panic!("the API's tests write nothing to Core");
     }
 

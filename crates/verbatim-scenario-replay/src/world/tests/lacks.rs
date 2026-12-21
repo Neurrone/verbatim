@@ -147,8 +147,9 @@ fn a_readers_extra_last_message_is_listed() {
             }
         }));
         let mut world = turns.0.borrow_mut();
-        assert!(world.unwritten().is_none());
-        assert!(world.unwritten().is_none());
+        let second = sent.place.saturating_add(1);
+        assert!(world.unwritten(sent.place).is_none());
+        assert!(world.unwritten(second).is_none());
         assert_eq!(world.wrote(), [Some(sent.place), None]);
         drop(world);
         assert_eq!(

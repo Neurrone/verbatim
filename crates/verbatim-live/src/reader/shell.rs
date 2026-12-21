@@ -43,7 +43,7 @@ use verbatim_reader_rules_rewrite::registration::{Asked, Registers};
 use verbatim_reader_rules_rewrite::saved::Saves;
 use verbatim_reader_rules_rewrite::shell::workers::{Workers, Works};
 use verbatim_reader_rules_rewrite::shell::{
-    self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
+    self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, SentPlaces, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 use verbatim_win32::threads::Mta;
@@ -55,7 +55,7 @@ use crate::reader::events::{Hearing, Hooks, Registering, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
 use crate::reader::worker::{self, InTurn, Lease, Posted, ToWorker};
-use verbatim_recording::ids::{Dir, PipeId, Places};
+use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 
 /// A reader whose shell this is: what its root asks and is told crosses its
@@ -263,9 +263,11 @@ struct Shell<S: Served> {
     writer: PipeWriter,
     /// The place of Core's next message, counted as each is read.
     received: NonZeroU32,
-    /// The places of the reader's own messages, as each is written, while
-    /// it records.
-    sent: Option<Places>,
+    /// The pipe of the reader's own messages, while it records.
+    to_core: Option<PipeId>,
+    /// The places of the reader's own messages, which the shell's neutral
+    /// half counts as each is written.
+    sent: SentPlaces,
     workers: Workers<Live<S>>,
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<Ended>,
@@ -313,18 +315,17 @@ impl<S: Served> Shell<S> {
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
         let writer = PipeWriter::new(port.associate(messages)?);
-        let sent = recorder.id().map(|child| {
-            Places::new(PipeId {
-                child,
-                dir: Dir::ToCore,
-            })
+        let to_core = recorder.id().map(|child| PipeId {
+            child,
+            dir: Dir::ToCore,
         });
         Ok(Self {
             port,
             reader,
             writer,
             received: NonZeroU32::MIN,
-            sent,
+            to_core,
+            sent: SentPlaces::FIRST,
             workers: Workers::default(),
             ended: Vec::new(),
             unsent: Vec::new(),
@@ -527,9 +528,9 @@ impl<S: Served> Link<Element, S> for Shell<S> {
 
     /// Writes `send` before the write and, when the write fails as it is
     /// made, its `unwritten` line, so the replay fails the same write.
-    fn send(&mut self, message: S, by: &impl Sends) -> Result<(), Unsent> {
+    fn send(&mut self, message: S, place: NonZeroU32, by: &impl Sends) -> Result<(), Unsent> {
         let frame = encode(&message).map_err(Unsent::Failed)?;
-        let at = self.sent.as_mut().map(Places::next_place);
+        let at = self.to_core.map(|pipe| PipePlace { pipe, place });
         if let Some(at) = at {
             by.pipe_send(at);
         }
@@ -546,6 +547,10 @@ impl<S: Served> Link<Element, S> for Shell<S> {
 
     fn workers(&mut self) -> &mut Workers<Live<S>> {
         &mut self.workers
+    }
+
+    fn places(&mut self) -> &mut SentPlaces {
+        &mut self.sent
     }
 
     fn start(&mut self, id: WorkerId) -> Live<S> {

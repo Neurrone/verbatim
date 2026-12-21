@@ -67,7 +67,7 @@ impl Source for Script {
         panic!("a hook's filter makes no counted call; the gate is never asked");
     }
 
-    fn unwritten(&mut self) -> Option<std::io::Error> {
+    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
         panic!("a hook's filter writes nothing to Core");
     }
 

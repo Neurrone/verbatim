@@ -154,6 +154,50 @@ fn a_write_that_was_made_is_made_in_the_replay() {
     );
 }
 
+/// A replay that writes Core one message more than the live reader did in a
+/// turn is found again in the next turn by the place its shell counts, not
+/// trusted from the line: that turn's message is at the place after its
+/// recorded one, and departs.
+#[test]
+fn a_message_more_moves_the_next_off_its_recorded_place() {
+    let second = PipePlace {
+        place: NonZeroU32::new(2).unwrap(),
+        ..FIRST
+    };
+    let Logged {
+        world,
+        judge,
+        thread,
+        ..
+    } = world_of(|memory| {
+        memory.recorder.pipe_send(FIRST);
+        let _received = memory.recorder.receive(to_child(1), "Core's message");
+        memory.recorder.pipe_send(second);
+    });
+    let mut bench = bench(&world);
+    let mut left = Left::default();
+    let start = bench.before();
+    let twice = vec![Effect::Send(told()), Effect::Send(told())];
+    let made = shell::make(&mut bench, twice, &start, &mut left);
+    assert!(made.is_ok(), "{made:?}");
+    let received = received_at(&world);
+    world.borrow_mut().enter(thread, received);
+    let made = shell::make(&mut bench, vec![Effect::Send(told())], &start, &mut left);
+    assert!(made.is_ok(), "{made:?}");
+    let places: Vec<Option<u32>> = (world.borrow_mut().wrote().iter())
+        .map(|at| at.map(NonZeroU32::get))
+        .collect();
+    assert_eq!(places, [Some(1), None, Some(3)]);
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert_eq!(judge.departures.len(), 2, "{:?}", judge.departures);
+    assert!(
+        judge.departures[1].contains("a message to Core at place 3 was recorded at place 2"),
+        "{:?}",
+        judge.departures
+    );
+}
+
 /// A write in flight that failed as it completed, a wake of the live main
 /// thread, is a turn of the replay's: its main thread's turn at that line
 /// gives the reader the failure, not a take, and the replayed reader stops

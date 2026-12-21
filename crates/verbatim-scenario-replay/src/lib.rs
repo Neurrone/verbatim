@@ -66,7 +66,7 @@ pub use starts::{ReadersFrom, ThreadStart};
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::ToChild;
@@ -535,9 +535,6 @@ impl Replay {
             return;
         };
         for (place, replayed, message) in written {
-            let Some(place) = NonZeroU32::new(place) else {
-                continue;
-            };
             let at = PipePlace {
                 pipe: PipeId {
                     child,

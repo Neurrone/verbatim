@@ -266,8 +266,8 @@ impl Source for Turns {
         self.0.borrow_mut().refused()
     }
 
-    fn unwritten(&mut self) -> Option<std::io::Error> {
-        self.0.borrow_mut().unwritten()
+    fn unwritten(&mut self, at: std::num::NonZeroU32) -> Option<std::io::Error> {
+        self.0.borrow_mut().unwritten(at)
     }
 
     fn blob(&mut self, call: &Typed, hash: Hash) -> Option<Arc<[u8]>> {

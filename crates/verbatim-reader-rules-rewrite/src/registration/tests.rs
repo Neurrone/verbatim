@@ -153,7 +153,7 @@ impl Source for Plan {
         panic!("a registration is no counted call; the gate is never asked");
     }
 
-    fn unwritten(&mut self) -> Option<std::io::Error> {
+    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
         panic!("a registration writes nothing to Core");
     }
 

@@ -676,9 +676,10 @@ impl World {
         }
     }
 
-    /// The recorded place on its pipe of each message to Core the replay made
-    /// since this was last asked, in order; none for one whose `send` the
-    /// turn lacks, judged as it was made.
+    /// The place on its pipe, as the replayed shell counted it, of each
+    /// message to Core the replay made since this was last asked, in order,
+    /// each judged against its recorded `send` as it was made; none for one
+    /// whose `send` the turn lacks, which no live reader wrote.
     pub fn wrote(&mut self) -> Vec<Option<NonZeroU32>> {
         std::mem::take(&mut self.wrote)
     }
@@ -858,11 +859,15 @@ impl World {
         true
     }
 
-    /// How a write to Core made now ended: it takes the turn's next unused
-    /// pipe `send` line; when the thread's line after it is the `unwritten`
-    /// line of that write failing as it was made, the turn moves on to it and
-    /// its error is given. A write the turn holds no `send` for is lacking.
-    pub fn unwritten(&mut self) -> Option<std::io::Error> {
+    /// How a write to Core made now at the place `at`, as the replayed shell
+    /// counted it, ended: it takes the turn's next unused pipe `send` line,
+    /// and departs where that line's place is another, so that a replay that
+    /// sent one message more or fewer before is found by the place, not
+    /// trusted from the line; when the thread's line after it is the
+    /// `unwritten` line of that write failing as it was made, the turn moves
+    /// on to it and its error is given. A write the turn holds no `send` for
+    /// is lacking.
+    pub fn unwritten(&mut self, at: NonZeroU32) -> Option<std::io::Error> {
         let ahead = self.ahead();
         let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
         let found = ahead.iter().find_map(|(at, place)| {
@@ -871,15 +876,20 @@ impl World {
             };
             (!self.used.contains(place)).then_some((*at, *place, sent.place))
         });
-        let Some((at, place, sent)) = found else {
+        let Some((line, place, sent)) = found else {
             self.lacks(Lack::ToCore);
             self.wrote.push(None);
             return None;
         };
+        if sent != at {
+            self.differs(format_args!(
+                "a message to Core at place {at} was recorded at place {sent}"
+            ));
+        }
         let after = ahead
             .iter()
             .copied()
-            .find(|(each, _)| *each == at.saturating_add(1));
+            .find(|(each, _)| *each == line.saturating_add(1));
         let failed = after.and_then(|(next, failed)| match kind(failed) {
             Some(Kind::Unwritten(Unwritten::Sending { error, .. })) => {
                 Some((next, failed, error.error()))
@@ -888,7 +898,7 @@ impl World {
         });
         self.used.insert(place);
         let Some((next, failed, error)) = failed else {
-            self.wrote.push(Some(sent));
+            self.wrote.push(Some(at));
             return None;
         };
         self.used.insert(failed);

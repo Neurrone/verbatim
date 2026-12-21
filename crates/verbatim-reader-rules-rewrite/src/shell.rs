@@ -19,6 +19,7 @@
 
 use std::fmt::Debug;
 use std::io;
+use std::num::NonZeroU32;
 
 use serde::de::DeserializeOwned;
 use verbatim_log::{self as log, Category};
@@ -211,8 +212,12 @@ where
 {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
         match self {
-            Self::Completed(..) | Self::Panicked(_) | Self::Unstarted(..) => verbatim_windows_calls::api::route::Route::WorkerToRoot,
-            Self::RegistrationPanicked | Self::Answered(_) => verbatim_windows_calls::api::route::Route::RegistrationToRoot,
+            Self::Completed(..) | Self::Panicked(_) | Self::Unstarted(..) => {
+                verbatim_windows_calls::api::route::Route::WorkerToRoot
+            }
+            Self::RegistrationPanicked | Self::Answered(_) => {
+                verbatim_windows_calls::api::route::Route::RegistrationToRoot
+            }
             Self::Delivered(_) => verbatim_windows_calls::api::route::Route::CallbackToRoot,
         }
     }
@@ -256,6 +261,45 @@ pub enum Unsent {
     AfterEnd,
 }
 
+/// The place of a reader's next message on its pipe to Core: one count, held
+/// by the link and stepped by [`make`] alone as it sends, live and replayed,
+/// so a replay that sends one message more or fewer than the live reader
+/// numbers every later one otherwise, and its place, not its line, shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SentPlaces(NonZeroU32);
+
+impl SentPlaces {
+    /// The count before a reader's first message.
+    pub const FIRST: Self = Self(NonZeroU32::MIN);
+
+    /// The count whose next message takes the place `next`, as a root part
+    /// saved it.
+    #[must_use]
+    pub const fn from_next(next: NonZeroU32) -> Self {
+        Self(next)
+    }
+
+    /// The place the next message takes.
+    #[must_use]
+    pub const fn next(self) -> NonZeroU32 {
+        self.0
+    }
+
+    /// The next message's place, counted.
+    const fn take(&mut self) -> NonZeroU32 {
+        let at = self.0;
+        self.0 = at.saturating_add(1);
+        at
+    }
+}
+
+/// A new reader's count, before its first message.
+impl Default for SentPlaces {
+    fn default() -> Self {
+        Self::FIRST
+    }
+}
+
 /// Something only a defect of the shell's does.
 #[derive(Debug)]
 pub struct Defect(pub &'static str);
@@ -269,23 +313,30 @@ pub struct Defect(pub &'static str);
 /// ```compile_fail,E0061
 /// use verbatim_protocol::peer::FromListener;
 /// use verbatim_reader_rules_rewrite::shell::Link;
-/// fn waited<E: std::fmt::Debug>(link: &mut impl Link<E, FromListener>, message: FromListener)
-/// where
+/// fn waited<E: std::fmt::Debug>(
+///     link: &mut impl Link<E, FromListener>,
+///     message: FromListener,
+///     at: std::num::NonZeroU32,
+/// ) where
 ///     FromListener: verbatim_reader_rules_rewrite::role::Hears<E>,
 /// {
-///     let _ = link.send(message);
+///     let _ = link.send(message, at);
 /// }
 /// ```
 pub trait Link<E: Debug, S: Hears<E>> {
     /// A worker, as it reaches one.
     type Worker: Works<E, S>;
 
-    /// Writes `message` to Core.
+    /// Writes `message` to Core, at the place `at` on its pipe, which
+    /// [`make`] counted ([`SentPlaces`]).
     ///
     /// # Errors
     ///
     /// It was not written.
-    fn send(&mut self, message: S, by: &impl Sends) -> Result<(), Unsent>;
+    fn send(&mut self, message: S, at: NonZeroU32, by: &impl Sends) -> Result<(), Unsent>;
+
+    /// The places of its messages to Core, which [`make`] alone steps.
+    fn places(&mut self) -> &mut SentPlaces;
 
     /// Its workers, which [`workers`]' rules alone look up for an effect.
     fn workers(&mut self) -> &mut Workers<Self::Worker>;
@@ -727,13 +778,16 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
 ) -> Result<(), Stopped> {
     let defect = |Defect(what)| Ending::Defect(what);
     match effect {
-        Effect::Send(message) => match link.send(message, by) {
-            Ok(()) => {}
-            Err(Unsent::Failed(error)) => return Err(write_failed(error)),
-            Err(Unsent::AfterEnd) => {
-                return Err(Ending::Defect("a message sent after the writer's end").into());
+        Effect::Send(message) => {
+            let at = link.places().take();
+            match link.send(message, at, by) {
+                Ok(()) => {}
+                Err(Unsent::Failed(error)) => return Err(write_failed(error)),
+                Err(Unsent::AfterEnd) => {
+                    return Err(Ending::Defect("a message sent after the writer's end").into());
+                }
             }
-        },
+        }
         Effect::Start(id) => {
             let worker = link.start(id);
             link.workers().hold(id, worker);

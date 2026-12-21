@@ -40,18 +40,9 @@ impl<S: Served> Shell<S> {
                 return;
             }
         };
-        let Some(sent) = &self.sent else {
-            // The places are counted whenever the reader records, and a
-            // checkpoint is due only then.
-            verbatim_log::defect!(
-                Category::Processes,
-                "a reader's pipe places are not counted while it records; no root part is written"
-            );
-            return;
-        };
         let shell = ShellFacts {
             received: self.received,
-            sent: sent.next(),
+            sent: self.sent.next(),
         };
         let state = serde_json::value::RawValue::from_string(saved.as_str().to_owned())
             .and_then(|root| Json::of(&RootPart { root: &root, shell }));

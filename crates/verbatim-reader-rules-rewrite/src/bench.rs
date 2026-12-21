@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::convert::Infallible;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_model::TraceId;
@@ -47,7 +47,7 @@ use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
 use crate::role::Role;
 use crate::shell::workers::{Workers, Works};
-use crate::shell::{self, Item, Left, Link, Unsent};
+use crate::shell::{self, Item, Left, Link, SentPlaces, Unsent};
 use crate::worker::{Outcome, Worker};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
@@ -248,6 +248,8 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     /// What the registration thread is asked and has not made.
     registry: VecDeque<Asked<Element, M::Registration>>,
     did: Rc<RefCell<Vec<Did<M>>>>,
+    /// The places of its messages to Core, which the shell counts.
+    places: SentPlaces,
 }
 
 /// What a bench's workers were sent, with the worker of each.
@@ -325,7 +327,14 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             posted: Rc::default(),
             registry: VecDeque::new(),
             did: Rc::default(),
+            places: SentPlaces::FIRST,
         }
+    }
+
+    /// Its count of places on the pipe to Core, restored from a root part:
+    /// its next message takes the place `next`.
+    pub fn sent_from(&mut self, next: SentPlaces) {
+        self.places = next;
     }
 
     /// A platform over the recording's answers.
@@ -736,8 +745,8 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
 
     /// Fails exactly where the recording holds the write failing as it was
     /// made, so the replayed reader stops where the live one did.
-    fn send(&mut self, message: M, _: &impl Sends) -> Result<(), Unsent> {
-        if let Some(error) = self.answers.unwritten() {
+    fn send(&mut self, message: M, at: NonZeroU32, _: &impl Sends) -> Result<(), Unsent> {
+        if let Some(error) = self.answers.unwritten(at) {
             return Err(Unsent::Failed(error));
         }
         self.did.borrow_mut().push(Did::Sent(message));
@@ -746,6 +755,10 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
 
     fn workers(&mut self) -> &mut Workers<Channel<M>> {
         &mut self.workers
+    }
+
+    fn places(&mut self) -> &mut SentPlaces {
+        &mut self.places
     }
 
     fn start(&mut self, worker: WorkerId) -> Channel<M> {

@@ -14,8 +14,8 @@ use verbatim_windows_calls::object::ObjectId;
 
 use super::workers::{Workers, Works};
 use super::{
-    Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded, Unsent,
-    Woke, exit_code, message_time, timed, turn,
+    Ending, Item, Left, Link, Reading, Root, SentPlaces, ShellInput, Stepped, Stop, Stopped,
+    Undecoded, Unsent, Woke, exit_code, message_time, timed, turn,
 };
 use crate::crew::WorkerId;
 use crate::job::ToWorker;
@@ -32,6 +32,9 @@ type E = ();
 struct Scripted {
     workers: Workers<Counted>,
     made: Vec<&'static str>,
+    places: SentPlaces,
+    /// The place each send was made at, in order.
+    sent_at: Vec<u32>,
     /// What each send fails with, in turn; a send past them is written.
     unsent: Vec<Unsent>,
     /// What each wait brings, in turn.
@@ -64,8 +67,14 @@ impl Works<E, FromListener> for Counted {
 impl Link<E, FromListener> for Scripted {
     type Worker = Counted;
 
-    fn send(&mut self, _: FromListener, _: &impl Sends) -> Result<(), Unsent> {
+    fn send(
+        &mut self,
+        _: FromListener,
+        at: std::num::NonZeroU32,
+        _: &impl Sends,
+    ) -> Result<(), Unsent> {
         self.made.push("send");
+        self.sent_at.push(at.get());
         if self.unsent.is_empty() {
             Ok(())
         } else {
@@ -75,6 +84,10 @@ impl Link<E, FromListener> for Scripted {
 
     fn workers(&mut self) -> &mut Workers<Counted> {
         &mut self.workers
+    }
+
+    fn places(&mut self) -> &mut SentPlaces {
+        &mut self.places
     }
 
     fn start(&mut self, _: WorkerId) -> Counted {
@@ -331,7 +344,7 @@ impl Source for Unclocked {
         false
     }
 
-    fn unwritten(&mut self) -> Option<std::io::Error> {
+    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
         None
     }
 
@@ -443,6 +456,37 @@ fn effects_are_made_in_order_until_a_defect() {
     assert_eq!(link.made, ["logged"]);
     assert_eq!(left.effects.len(), 1);
     assert_eq!(exit_code(&ending), ReaderEnd::Defect);
+}
+
+/// The shell counts each message's place on the pipe to Core as it sends it,
+/// across steps and turns, from where the link's count stands, a failed
+/// write's place taken too, so no link numbers its own.
+#[test]
+fn each_message_to_core_takes_the_next_place() {
+    let mut root = Writing {
+        effects: vec![vec![process(), process()], vec![process()], vec![process()]],
+        ..Writing::default()
+    };
+    let mut link = Scripted {
+        places: SentPlaces::from_next(std::num::NonZeroU32::new(5).unwrap()),
+        unsent: vec![Unsent::AfterEnd],
+        ..Scripted::default()
+    };
+    // The first write fails as a defect; the scripted link then writes the rest.
+    let mut left = Left::default();
+    let first = woken(&mut root, &mut link, posted(vec![registered()]), &mut left);
+    assert!(first.is_err(), "{first:?}");
+    let (mut root, mut left) = (
+        Writing {
+            effects: vec![vec![process(), process()], vec![process()]],
+            ..Writing::default()
+        },
+        Left::default(),
+    );
+    let items = posted(vec![registered(), registered()]);
+    woken(&mut root, &mut link, items, &mut left).expect("a turn");
+    assert_eq!(link.sent_at, [5, 6, 7, 8]);
+    assert_eq!(link.places.next().get(), 9);
 }
 
 /// Each ending exits with its deliberate end's code.

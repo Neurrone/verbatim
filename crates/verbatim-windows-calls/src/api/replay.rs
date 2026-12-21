@@ -59,10 +59,12 @@ pub trait Source {
     /// `refused` line before its next call, which it then uses.
     fn refused(&mut self) -> bool;
 
-    /// How a reader's write to Core made now ended: the error of a write the
-    /// recording holds failing as it was made, which its `unwritten` line
-    /// after the write's `send` line names; none for one that was made.
-    fn unwritten(&mut self) -> Option<std::io::Error>;
+    /// How a reader's write to Core made now, at the place `at` its shell
+    /// counted, ended: the error of a write the recording holds failing as it
+    /// was made, which its `unwritten` line after the write's `send` line
+    /// names; none for one that was made. The source holds `at` against the
+    /// recorded `send`'s place.
+    fn unwritten(&mut self, at: std::num::NonZeroU32) -> Option<std::io::Error>;
 
     /// The bytes of the blob `hash`, which the answer to `call` names, from
     /// the recording's blob store; none for a miss, which the source lists.
@@ -116,7 +118,7 @@ impl Source for Unrecorded {
         false
     }
 
-    fn unwritten(&mut self) -> Option<std::io::Error> {
+    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
         None
     }
 

@@ -218,7 +218,7 @@ impl Source for Silent {
         false
     }
 
-    fn unwritten(&mut self) -> Option<std::io::Error> {
+    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
         panic!("no write to Core");
     }
 

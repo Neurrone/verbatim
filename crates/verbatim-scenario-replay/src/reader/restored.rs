@@ -24,7 +24,7 @@ use verbatim_reader_rules_rewrite::event::EventTraces;
 use verbatim_reader_rules_rewrite::platform::{CallbackApis, ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
 use verbatim_reader_rules_rewrite::saved::{self, NotQuiet, Saved, Saves, Unrestorable};
-use verbatim_reader_rules_rewrite::shell::{Item, Root};
+use verbatim_reader_rules_rewrite::shell::{Item, Root, SentPlaces};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, PartName};
 use verbatim_recording::start::Start;
@@ -147,7 +147,7 @@ where
     ) -> Result<Self, String> {
         let root =
             R::restore(&start.saved, world).map_err(|error| format!("its root part: {error}"))?;
-        let sent = start.shell.sent.get().saturating_sub(1);
+        let sent = SentPlaces::from_next(start.shell.sent);
         let abandoned = root.abandoned();
         let mut reading = Self::new(root, traces, (world, sent), how);
         for worker in abandoned {

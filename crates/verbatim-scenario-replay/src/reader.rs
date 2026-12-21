@@ -59,7 +59,7 @@ use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
 use verbatim_reader_rules_rewrite::shell::{
-    self, Ending, Item, Left, Reading as PipeReading, Root, Stopped, Woke,
+    self, Ending, Item, Left, Reading as PipeReading, Root, SentPlaces, Stopped, Woke,
 };
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind, Take, Unwritten};
@@ -83,7 +83,7 @@ pub enum Reader {
 
 /// What a reader wrote to Core: a message at its place on the pipe, with
 /// the message itself.
-pub type Written = Vec<(u32, serde_json::Value, FromChild)>;
+pub type Written = Vec<(NonZeroU32, serde_json::Value, FromChild)>;
 
 /// What a reader writes Core.
 pub trait ToCore: Pair + serde::Serialize + Into<FromChild> {
@@ -170,8 +170,6 @@ pub struct Reading<R: Root<Element, Sent: Pair>> {
     world: Rc<RefCell<World>>,
     /// Its workers and registration thread, and its main thread's link.
     bench: Bench<R::Sent, Turns>,
-    /// The next place on the pipe to Core.
-    sent: u32,
     /// What its threads handed its root, by the place of the recorded
     /// `send` it was matched to, until the root takes it.
     given: BTreeMap<usize, Item<Element, R::Sent>>,
@@ -193,19 +191,21 @@ where
     R: Restores,
 {
     /// The reader whose root is `root`, over `world`, its
-    /// events' traces `traces`, its last message to Core at place `sent`,
+    /// events' traces `traces`, its next message to Core at the place `sent`
+    /// says,
     /// restored at each quiet turn when `restores`.
     fn new(
         root: R,
         traces: Rc<EventTraces>,
-        (world, sent): (&Rc<RefCell<World>>, u32),
+        (world, sent): (&Rc<RefCell<World>>, SentPlaces),
         (runs, restores): (Runs, bool),
     ) -> Self {
+        let mut bench = Bench::over(Turns(Rc::clone(world)), runs, traces);
+        bench.sent_from(sent);
         Self {
             root,
             world: Rc::clone(world),
-            bench: Bench::over(Turns(Rc::clone(world)), runs, traces),
-            sent,
+            bench,
             given: BTreeMap::new(),
             ended: false,
             restores: restores.then_some(0),
@@ -221,7 +221,7 @@ where
         world: &Rc<RefCell<World>>,
         how: (Runs, bool),
     ) -> (Self, Written) {
-        let mut reading = Self::new(root, traces, (world, 0), how);
+        let mut reading = Self::new(root, traces, (world, SentPlaces::FIRST), how);
         let written = reading.stepped(|root, bench, left| {
             let by = bench.before();
             shell::begin(root, bench, &by, left)
@@ -304,11 +304,13 @@ where
         }
     }
 
-    /// Its messages to Core since this was last asked, each at its place,
-    /// those its turn holds the `send` of: any other was judged as it was
-    /// made, and no live reader wrote it. One whose `send` is of another
-    /// place than the pipe's next departs, as an answer made twice does, and
-    /// is taken for the message there.
+    /// Its messages to Core since this was last asked that its turn holds
+    /// the `send` of, each at the place its shell counted, as the live one
+    /// counts them: each was judged against its recorded `send` as it was
+    /// made ([`World::unwritten`]), and is held against Core's `receive` at
+    /// its place, so that one message more or fewer moves every later one
+    /// off its recorded place. One the turn lacks was judged as it was made,
+    /// and no live reader wrote it.
     fn written(&mut self) -> Written {
         let mut written = Vec::new();
         let sent = self.bench.did().into_iter().filter_map(|did| {
@@ -320,18 +322,11 @@ where
         });
         let places = self.world.borrow_mut().wrote();
         for (message, place) in sent.zip(places) {
-            let Some(place) = place.map(NonZeroU32::get) else {
+            let Some(place) = place else {
                 continue;
             };
-            let next = self.sent.saturating_add(1);
-            if place != next {
-                self.world.borrow().differs(format_args!(
-                    "a message to Core at place {next} was recorded at place {place}"
-                ));
-            }
-            self.sent = place;
             let content = serde_json::to_value(&message).unwrap_or(serde_json::Value::Null);
-            written.push((self.sent, content, message.into()));
+            written.push((place, content, message.into()));
         }
         written
     }
@@ -736,7 +731,7 @@ impl Reader {
                 let how = (Runs::Listener, restores);
                 let (reading, written) = if matches!(hooks, Hooks::Unset) {
                     // The live reader ended there, before its root's start.
-                    let mut reading = Reading::new(root, given, (world, 0), how);
+                    let mut reading = Reading::new(root, given, (world, SentPlaces::FIRST), how);
                     reading.ended = true;
                     (reading, Vec::new())
                 } else {

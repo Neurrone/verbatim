@@ -401,6 +401,7 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
         shell
             .send(
                 too_large_to_take(),
+                NonZeroU32::MIN,
                 &Carrier::<carrier::Start>::of(memory.recorder),
             )
             .expect("in flight");
@@ -650,6 +651,7 @@ fn a_completed_write_writes_no_line() {
         shell
             .send(
                 too_large_to_take(),
+                NonZeroU32::MIN,
                 &Carrier::<carrier::Start>::of(memory.recorder),
             )
             .expect("in flight");
