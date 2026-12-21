@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 use std::convert::Infallible;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
@@ -13,8 +13,9 @@ use verbatim_core_shell_logic::{Composing, ExitRead, Windows, live};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Json, Kind, Line};
 use verbatim_recording::memory::Memory;
+use verbatim_recording::recorder::{Checkpoints, Window};
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
 use verbatim_windows_calls::api::{
@@ -593,6 +594,43 @@ fn a_deed_the_replay_never_made_is_a_miss() {
             && misses[0].contains("pressed: false"),
         "{misses:?}"
     );
+}
+
+/// A deed Core's thread did after a root part and before its next take is no
+/// turn's before the start point there, so a replay that starts there and
+/// never makes it lists it; one done before the part is in the restored
+/// state, and is not listed.
+#[test]
+fn a_deed_between_a_start_point_and_the_next_take_is_checked() {
+    let id = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    let window = Window::Bytes(NonZeroU64::new(400).unwrap());
+    let memory = Memory::windowed(id, window).unwrap();
+    let mut api = Recorded::new(Fake::default(), memory.recorder);
+    loop {
+        match memory.recorder.checkpoint_due() {
+            Checkpoints::Counting(_) => drop(api.send_keys(&right_arrow(true)).unwrap()),
+            Checkpoints::Due(due) => {
+                let state = Json::of(&serde_json::json!({})).unwrap();
+                assert!(due.write(state, Vec::new()).is_some());
+                break;
+            }
+            Checkpoints::Never => panic!("no checkpoint will be due"),
+        }
+    }
+    api.send_keys(&right_arrow(false)).unwrap();
+    let process = Process::of(memory.log().unwrap());
+    let is_part = |line: &Line| matches!(line.kind, Kind::Checkpoint(_));
+    let part = process.lines.iter().position(is_part).unwrap();
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    world.start_at(part);
+    world.unmade_deeds();
+    let misses = judge.borrow().misses.clone();
+    assert_eq!(misses.len(), 1, "{misses:?}");
+    assert!(misses[0].contains("pressed: false"), "{misses:?}");
 }
 
 /// A replay that makes every recorded deed where it was made lists none at

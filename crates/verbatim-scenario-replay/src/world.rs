@@ -205,7 +205,11 @@ impl World {
     /// The place of the line that begins the turn holding the line at
     /// `place`: its thread's last at or before it that begins one, or the
     /// thread's own first line, its `thread` line; none when the log lost it,
-    /// as a dump's window does. A line on no thread is its own.
+    /// as a dump's window does. A line on no thread is its own. A part ends
+    /// its thread's turn before it, since it is written between two turns:
+    /// what the thread writes after it, before its next input, as a shell's
+    /// wait may, is of no turn before a start point there, so it is checked
+    /// as a replayed turn's lines are (Claude, 2026-12-21).
     fn turn_began(&self, place: usize) -> Option<usize> {
         let thread = self.process.thread_of(place);
         let Some(thread) = thread.and_then(|thread| self.process.threads.get(&thread)) else {
@@ -217,7 +221,7 @@ impl World {
             self.process.begins_turn_at(*each)
                 || matches!(
                     self.process.lines.get(*each).map(|line| &line.kind),
-                    Some(Kind::Thread(_))
+                    Some(Kind::Thread(_) | Kind::Checkpoint(_))
                 )
         })
     }
