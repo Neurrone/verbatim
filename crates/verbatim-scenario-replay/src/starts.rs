@@ -5,8 +5,8 @@
 //! root's thread table does not hold, at its thread's first line, since the
 //! re-run root starts it and gives it every job; every other thread, the
 //! callbacks' and the event thread's and an abandoned worker's, at the
-//! process's start point, the last of the parts' lines. The replay runs a thread's turns that begin after its
-//! start point, and none before.
+//! process's start point, the last of the parts' lines. The replay runs a
+//! thread's turns that begin after its start point, and none before.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
