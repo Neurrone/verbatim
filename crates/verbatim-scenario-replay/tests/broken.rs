@@ -21,6 +21,7 @@ use verbatim_recording::line::{Line, header_text};
 use verbatim_recording::load::{Folder, load_sealed_log, sealed_header};
 use verbatim_recording::recorder::hash_of;
 use verbatim_scenario_replay::checks::{Broken, from_each_checkpoint, restored_at_quiet_turns};
+use verbatim_scenario_replay::parts::{Part, split};
 use verbatim_scenario_replay::report::{Verdict, verdict};
 use verbatim_scenario_replay::{Replayed, replay};
 
@@ -77,7 +78,15 @@ fn replay_of(folder: &Folder, text: &str, added: &[Vec<u8>]) -> Result<Replayed,
         .map(|(id, lines)| load_sealed_log(id, header.clone(), lines, &blobs))
         .collect::<Result<_, _>>()
         .map_err(|error| error.to_string())?;
-    replay(Folder { logs }).map_err(|error| error.to_string())
+    replay(part_of(Folder { logs })).map_err(|error| error.to_string())
+}
+
+/// The one Core's part of `folder`.
+fn part_of(folder: Folder) -> Part {
+    let split = split(folder).expect("the recording splits by its Cores");
+    assert_eq!(split.coreless, [], "readers of a Core not recorded");
+    let [part] = <[Part; 1]>::try_from(split.parts).expect("the recording holds one Core");
+    part
 }
 
 /// Replays `text`, [`RECORDING`] as a test changed it.
@@ -113,8 +122,9 @@ fn the_recording_as_made_replays_exactly() {
     let replayed = replay_text(&RECORDING).expect("it loads");
     assert_eq!(verdict(&replayed), Verdict::Same);
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
-    restored_at_quiet_turns(&SEALED, None).expect("the checkpoint check");
-    from_each_checkpoint(&SEALED, None, Broken::No).expect("the start-at-each-checkpoint check");
+    let part = part_of(SEALED.clone());
+    restored_at_quiet_turns(&part, None).expect("the checkpoint check");
+    from_each_checkpoint(&part, None, Broken::No).expect("the start-at-each-checkpoint check");
 }
 
 /// An answer changed, a button's name read as another, changes what Core

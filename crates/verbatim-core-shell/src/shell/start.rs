@@ -1,6 +1,7 @@
 //! What Core's shell starts with, and why a start fails.
 
 use verbatim_core_rewrite::Integrity;
+use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_model::ReaderSettings;
@@ -12,44 +13,6 @@ use crate::keys::KeysStart;
 use crate::launch::Launcher;
 use crate::speech::SpeechStart;
 use crate::windows::IgnoredProcesses;
-
-/// What Core's reducer starts from: the `[reader]` settings, Core's own
-/// process and integrity level, and the recording's announcement. It is a hand-off like any
-/// other, written in a `send` line by the thread that builds Core's start
-/// and named by Core's thread's `take` before the reducer's first step.
-#[derive(Debug, serde::Serialize)]
-pub struct Reducing {
-    /// The `[reader]` settings.
-    pub(super) settings: ReaderSettings,
-    /// Core's own process, whose outpost the reducer opens.
-    pub(super) own: ProcessRun,
-    /// Core's own integrity level, read once at its start, against which
-    /// the hook's view holds keys.
-    pub(super) own_integrity: Integrity,
-    /// The words the recording's level is announced with, owed to the
-    /// first focus, or none when the generation records nothing.
-    pub(super) announcement: Option<verbatim_model::Message>,
-}
-
-impl Reducing {
-    /// What the reducer starts from, `settings`, `own` with its integrity
-    /// level and `announcement`, given to Core's thread through a `send`
-    /// line.
-    #[must_use]
-    pub fn send(
-        recorder: &Recorder,
-        settings: ReaderSettings,
-        (own, own_integrity): (ProcessRun, Integrity),
-        announcement: Option<verbatim_model::Message>,
-    ) -> Stamped<Self> {
-        recorder.send(Self {
-            settings,
-            own,
-            own_integrity,
-            announcement,
-        })
-    }
-}
 
 /// Everything Core's run takes at its start, by value.
 #[derive(Debug)]
@@ -108,7 +71,13 @@ impl Start {
         ),
         (link, pipe, fault, dumps): (GuardianLink, String, Fault, super::Dumps),
     ) -> Self {
-        let reducing = Reducing::send(recorder, settings, own, launcher.announcement());
+        let (own, own_integrity) = own;
+        let reducing = recorder.send(Reducing {
+            settings,
+            own,
+            own_integrity,
+            announcement: launcher.announcement(),
+        });
         Self {
             reducing,
             launcher,

@@ -14,6 +14,7 @@ use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::load::{Dumped, Folder, Log, load_dump, load_dump_folder};
+use verbatim_scenario_replay::parts::{Part, split};
 
 /// The ring's size: a checkpoint falls due each half of it.
 pub const RING: &str = "1048576";
@@ -24,7 +25,7 @@ const ROUNDS_FOR: Duration = Duration::from_secs(90);
 /// A dump, loaded.
 pub struct Loaded {
     /// The logs whose window replays: Core's, and each reader's.
-    pub folder: Folder,
+    pub part: Part,
     /// The root part the loader starts Core at; none for its start.
     pub core_from: Option<NonZeroU64>,
     /// Each reader's root part the loader starts it at, where its ring
@@ -35,14 +36,8 @@ pub struct Loaded {
 impl Loaded {
     /// Core's log.
     pub fn core(&self) -> &Log {
-        core_of(&self.folder).expect("Core's log")
+        self.part.core()
     }
-}
-
-/// Core's log in `folder`.
-fn core_of(folder: &Folder) -> Option<&Log> {
-    let mut logs = folder.logs.iter();
-    logs.find(|log| matches!(log.id, LogId::Core { .. }))
 }
 
 /// Asks Core `times` times whether it is idle, or until `until`: each asks
@@ -178,6 +173,14 @@ fn crossed(folder: &Path) -> bool {
     !read.is_subset(&sent)
 }
 
+/// The one part a dump's logs are: its Core's, with its readers'.
+fn one_part(folder: Folder) -> Part {
+    let split = split(folder).expect("a dump splits by its Core");
+    assert_eq!(split.coreless, [], "a dump holds one Core's readers");
+    let [part] = <[Part; 1]>::try_from(split.parts).expect("a dump holds one Core");
+    part
+}
+
 /// A dump's `sections`, without each reader whose window holds no whole
 /// checkpoint, which has no start point.
 ///
@@ -206,7 +209,7 @@ fn loaded(sections: Vec<(LogId, Dumped)>) -> Result<Loaded, String> {
     }
     logs.sort_by_key(|log| log.id);
     Ok(Loaded {
-        folder: Folder { logs },
+        part: one_part(Folder { logs }),
         core_from,
         wrapped,
     })

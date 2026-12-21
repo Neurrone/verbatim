@@ -24,10 +24,11 @@ use std::num::NonZeroU64;
 use verbatim_control::client::Client;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent};
-use verbatim_recording::load::{Folder, Log, usable};
+use verbatim_recording::load::{Log, usable};
 use verbatim_scenario_replay::checks::{
     Broken, from_each_checkpoint, items_read_back, reader_points, restored_at_quiet_turns,
 };
+use verbatim_scenario_replay::parts;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 use super::dumps::{Loaded, RING, until_whole};
@@ -131,7 +132,7 @@ fn is(id: LogId, role: ReaderRole) -> bool {
 /// its start, a second in a wrapped one, one of them where the broken rule
 /// shows ([`shows_broken`]); and an item a thread handed its root.
 fn lacks(loaded: &Loaded) -> Option<String> {
-    let points = reader_points(&loaded.folder);
+    let points = reader_points(&loaded.part);
     for role in ROLES {
         let mut of_role = points.iter().filter(|(id, _)| is(*id, role)).peekable();
         let name = role.name();
@@ -144,7 +145,7 @@ fn lacks(loaded: &Loaded) -> Option<String> {
             ));
         }
     }
-    match items_read_back(&loaded.folder) {
+    match items_read_back(&loaded.part) {
         Ok(0) => Some("an item a thread of a reader's handed its root".to_owned()),
         Ok(_) => None,
         Err(why) => panic!("an item handed a root does not read back: {why}"),
@@ -156,7 +157,7 @@ fn lacks(loaded: &Loaded) -> Option<String> {
 /// it read and answer again, and wrote after it a message Core read, which
 /// the second answer then comes in place of.
 fn shows_broken(loaded: &Loaded, id: LogId, point: NonZeroU64) -> bool {
-    let mut logs = loaded.folder.logs.iter();
+    let mut logs = loaded.part.logs();
     let Some(log) = logs.find(|log| log.id == id) else {
         return false;
     };
@@ -178,22 +179,22 @@ fn shows_broken(loaded: &Loaded, id: LogId, point: NonZeroU64) -> bool {
 /// Whether a reader of `loaded` replays from its start over a whole
 /// checkpoint of its own.
 fn over_its_checkpoints(loaded: &Loaded) -> bool {
-    loaded.folder.logs.iter().any(|log| {
+    loaded.part.logs().any(|log| {
         matches!(log.id, LogId::Reader { .. })
             && loaded.wrapped.iter().all(|(id, _)| *id != log.id)
             && !wholes(log).is_empty()
     })
 }
 
-/// `folder` replays with no miss and no departure, each reader from its
+/// `part` replays with no miss and no departure, each reader from its
 /// start or its newest usable root part and Core from `core_from`. Gives
 /// how many items the readers' roots took from their recorded content.
-fn replays(folder: &Folder, core_from: Option<NonZeroU64>) -> usize {
+fn replays(part: &parts::Part, core_from: Option<NonZeroU64>) -> usize {
     let options = Options {
         core_from,
         ..Options::default()
     };
-    let replayed = replay_with(folder.clone(), options).expect("the dump replays");
+    let replayed = replay_with(part.clone(), options).expect("the dump replays");
     assert_eq!(replayed.judge.misses, Vec::<String>::new());
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
     replayed.readers_from_recorded
@@ -202,8 +203,8 @@ fn replays(folder: &Folder, core_from: Option<NonZeroU64>) -> usize {
 /// A reader the replay does not run, asked to start at a line that is no
 /// root part, is one miss, its reason, and nothing its log holds is held
 /// against it.
-fn an_unrun_reader_is_one_miss(folder: &Folder, core_from: Option<NonZeroU64>) {
-    let mut logs = folder.logs.iter();
+fn an_unrun_reader_is_one_miss(part: &parts::Part, core_from: Option<NonZeroU64>) {
+    let mut logs = part.logs();
     let listener = logs.find(|log| is(log.id, ReaderRole::Listener));
     let listener = listener.expect("the listener's log").id;
     let options = Options {
@@ -211,7 +212,7 @@ fn an_unrun_reader_is_one_miss(folder: &Folder, core_from: Option<NonZeroU64>) {
         readers_from: ReadersFrom::At(listener, NonZeroU64::MIN),
         ..Options::default()
     };
-    let replayed = replay_with(folder.clone(), options).expect("the dump replays");
+    let replayed = replay_with(part.clone(), options).expect("the dump replays");
     let name = listener.to_string();
     let mut of = replayed.judge.misses;
     of.retain(|miss| miss.contains(&name));
@@ -241,7 +242,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let unwrapped = RefCell::new(None);
     let loaded = until_whole(&mut client, (ASKS, ROUND), |loaded| {
         if over_its_checkpoints(loaded) {
-            unwrapped.replace(Some((loaded.folder.clone(), loaded.core_from)));
+            unwrapped.replace(Some((loaded.part.clone(), loaded.core_from)));
         }
         let none = || "a reader's whole checkpoint in a ring that holds its start".to_owned();
         lacks(loaded).or_else(|| unwrapped.borrow().is_none().then(none))
@@ -249,7 +250,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let loaded = loaded.expect("a dump that holds what the checks need");
-    for log in &loaded.folder.logs {
+    for log in loaded.part.logs() {
         if !matches!(log.id, LogId::Reader { .. }) {
             continue;
         }
@@ -280,31 +281,31 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     for (id, start) in &loaded.wrapped {
         eprintln!("{id}'s ring wrapped: replayed from line {start}");
     }
-    let folder = loaded.folder;
-    let taken = replays(&folder, core_from);
+    let part = loaded.part;
+    let taken = replays(&part, core_from);
     eprintln!("the readers' roots took {taken} items from their recorded content");
     if !over {
-        let (folder, core_from) = unwrapped.take().expect("found only after it");
-        replays(&folder, core_from);
+        let (part, core_from) = unwrapped.take().expect("found only after it");
+        replays(&part, core_from);
     }
-    let read = items_read_back(&folder).expect("each item handed a root reads back");
+    let read = items_read_back(&part).expect("each item handed a root reads back");
     eprintln!("{read} items read back");
     assert!(read > 0, "a thread handed its root an item");
-    let restored = restored_at_quiet_turns(&folder, core_from).expect("the checkpoint check");
+    let restored = restored_at_quiet_turns(&part, core_from).expect("the checkpoint check");
     eprintln!("the checkpoint check restored {restored:?}");
     assert!(
         restored.readers > 0,
         "the checkpoint check restored a reader"
     );
-    let started = from_each_checkpoint(&folder, core_from, Broken::No)
+    let started = from_each_checkpoint(&part, core_from, Broken::No)
         .expect("the start-at-each-checkpoint check");
     eprintln!(
         "replayed from the readers' root parts {:?}",
         started.readers
     );
-    assert_eq!(started.readers, reader_points(&folder));
+    assert_eq!(started.readers, reader_points(&part));
     for role in ROLES {
-        let broken = from_each_checkpoint(&folder, core_from, Broken::Readers(role));
+        let broken = from_each_checkpoint(&part, core_from, Broken::Readers(role));
         let Err(seen) = broken else {
             panic!(
                 "the broken rule went unseen at a reader of role {}",
@@ -314,5 +315,5 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
         assert!(seen.contains(role.name()), "{seen}");
         eprintln!("the broken rule at the {}: {seen}", role.name());
     }
-    an_unrun_reader_is_one_miss(&folder, core_from);
+    an_unrun_reader_is_one_miss(&part, core_from);
 }

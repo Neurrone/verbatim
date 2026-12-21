@@ -206,17 +206,17 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
   - `drop_items` keeps an exit that was held before the quit.
 - **`compile_fail`:** opening an `Untaken` outside the loop; making a `Turns`; stepping with a `Time`.
 
-### A recording of a crash
+### A recording of a crash (built)
 
-It needs none of the steps below and changes no format. Neither fault is fixed yet.
+It needs none of the steps below and changes no line kind.
 
-- **A reader whose pipe ended.** A dump that holds one gives the miss "an item that does not read back". Core's I/O thread hands the end on as a bare generation number (`Arrived::Ended`, `Waking::Ended`), and `Replaying::item` reads only an `inbox::Item`. A recording is expected to have the same fault, since it is replayed by the same code; the first test shows whether it has.
-- **A restarted Core.** `Replay::new` runs only the first Core of a recording but is given every Core's turns, and the speech is compared across all of them. Instead one function splits the loaded folder by `LogId::generation()` into parts that each hold exactly one Core's log, its readers' logs and the guardian's log, and `Replay::new` takes one part.
+- **What Core's thread takes is one type, live and replayed:** `inbox::Waking` in `verbatim-core-shell-logic`, an item, a reader's message, a reader's frame that did not decode, or what the hook told. Both sides match every variant, so a new kind does not compile until the replay reads it back. What crosses by a `send` line is an `inbox::Item`, a pipe's end (`Item::Ended`) among them, and Core's start values are one type too (`start::Reducing`).
+- **Two items read back and are still a miss:** `Strayed`, a defect of Core's, and `ReleaseHeldKeys`, which "How each last turn ended" covers.
+- **A recording is split by its Cores.** `parts::split` gives each generation's part: one Core's log, its readers' logs and the guardian's log. `Replay::new` takes a `Part`, which only the split makes.
   - Nothing carries over from one Core to the next: each log has its own settings and start values, and the guardian waits, up to a bound, for a dead Core's readers before it starts the next.
-  - Speech, its words included, and every check are judged for each part. A scenario's snapshot is compared with the parts' speech joined in order.
+  - Speech, its words included, and every check are judged for each part (`whole::check`). The replay compares speech with the recording's own; whatever compares it with a scenario's snapshot joins the parts' speech in order.
   - `recording open` prints a heading for each part and fails if any part fails. Readers with no Core's log are a miss that names the generation.
-- **Tests:** a reader crashed on purpose in a recorded run, replaced by Core, and the whole replayed, with no dump written by the replay; Core crashed on purpose and restarted, the whole replayed, and shown failing with one part given the other's readers. The second replaces the loop over generations in the guardian's `recorded.rs`.
-- **Limit until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end.
+- **Limits until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end, a message a reader wrote that the crashed Core had not read is a departure, and so is each reader's exit Core takes as it quits.
 
 ### The readers' roots on the turn
 
@@ -268,7 +268,7 @@ It needs none of the steps below and changes no format. Neither fault is fixed y
 
 ### What must come before what
 
-- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, Core's items and effects, a worker's job and a registration item, and how each last turn ended. The first three change what a log holds. The bodies come first because a difference between a body's two copies would make a good recording be refused. The last decides whether a new recording is accepted. A recording of a crash is built before all of those left, and waits for none of them.
+- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, Core's items and effects, a worker's job and a registration item, and how each last turn ended. The first three change what a log holds. The bodies come first because a difference between a body's two copies would make a good recording be refused. The last decides whether a new recording is accepted. A recording of a crash is built, and waited for none of them.
 - **Before the harness collects dumps and replays one end to end:** all of those, and routes and delivery. Hung readers and crashed Cores are the dumps it will collect.
 
 ## The findings

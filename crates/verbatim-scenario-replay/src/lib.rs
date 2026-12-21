@@ -12,7 +12,9 @@
 //! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
-//! - Each recording is replayed twice, and the two must say and depart alike.
+//! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
+//! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
+//! - Each part is replayed twice, and the two must say and depart alike.
 //! - Hand-offs and messages are compared whole, trace ids among them: each callback's event takes the number its `delivered` line holds, the one the live sink took before writing it (`World::number_of`); a number given twice is a departure, and a recorded callback never delivered a miss (`World::undelivered`).
 //! - A scenario with no recording is listed in `awaiting-recording.txt`; one with no recording off it, one on it with a recording, and a name on it that is no scenario each fail.
 //! - Core may start at a root part (`Options::core_from`, `docs/design/trace.md`, "Start points and the one rule"): restored from it with its shell's facts (`core/restored.rs`), its thread's turns before it not run, each key taken from its `take` (`keys::Hook`), a reader's message Core took before it never delivered, and Core's message written before it delivered to a reader from the reader's recorded `receive`; a message Core takes from a reader the replay does not run, as one whose ring a dump lost, is delivered from its recorded content with no departure. From Core's start, the hook's stand-in must give Core the `HookedKey` its `take` recorded, whole. A reader whose log wrapped starts at its newest usable root part, or where `Options::readers_from` says (`starts.rs`): its root, its shell's pipe places, each worker with its call caches and its registrations restored from their parts before any turn (`reader/restored.rs`), each saved registration's handler and the listener's desktop hooks given their sinks through `Source::handled` and `Source::hooked`; each thread's turns before its start point, its part's line or the process's, are not run (`restoring.rs`). A reader's message sent before its root part is delivered to Core from its recorded content with no departure. The replay names every object by its recorded id, so a thread with no part mints none and needs no next id. `checks` holds the checkpoint check and the start-at-each-checkpoint check, over Core and the readers.
@@ -42,11 +44,13 @@ pub mod checks;
 pub mod core;
 pub mod judge;
 mod keys;
+pub mod parts;
 pub mod reader;
 pub mod recording;
 pub mod report;
 mod restoring;
 mod starts;
+pub mod whole;
 pub mod world;
 
 pub use starts::{ReadersFrom, ThreadStart};
@@ -58,14 +62,15 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_model::{Origin, ReaderGeneration};
-use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
+use verbatim_protocol::peer::{PeerGeneration, RequestNumber, UndecodedFrame};
 use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Sent, StopWhy, Take};
-use verbatim_recording::load::{Folder, start_points};
+use verbatim_recording::load::start_points;
 
 use crate::core::{Core, Spoken};
 use crate::judge::Judge;
+use crate::parts::Part;
 use crate::reader::{Reader, RecordedEnd, Written};
 use crate::recording::{Process, Recording, Role, Unloaded};
 use crate::starts::{ReaderFrom, reader_from};
@@ -110,19 +115,18 @@ pub struct Replayed {
     pub readers_from_recorded: usize,
 }
 
-/// Replays the sealed recording's logs, `folder`, as
-/// `verbatim_recording_db::load` reads them.
+/// Replays `part`, one Core of a recording ([`parts::split`]).
 ///
 /// # Errors
 ///
-/// When it holds no Core.
+/// As [`Unloaded`] says.
 ///
 /// # Panics
 ///
 /// When the code under test panics where the recording holds no contained
 /// panic, which stops the replay there.
-pub fn replay(folder: Folder) -> Result<Replayed, Unloaded> {
-    replay_with(folder, Options::default())
+pub fn replay(part: Part) -> Result<Replayed, Unloaded> {
+    replay_with(part, Options::default())
 }
 
 /// How a replay runs: where Core starts, and the checks it adds.
@@ -155,14 +159,14 @@ pub struct Options {
 ///
 /// # Errors
 ///
-/// When it holds no Core, or `options` start Core at a line that is not
-/// its root part.
+/// As [`Unloaded`] says, `options` starting Core at a line that is not its
+/// root part among it.
 ///
 /// # Panics
 ///
 /// As [`replay`].
-pub fn replay_with(folder: Folder, options: Options) -> Result<Replayed, Unloaded> {
-    Ok(Replay::new(folder, options)?.run())
+pub fn replay_with(part: Part, options: Options) -> Result<Replayed, Unloaded> {
+    Ok(Replay::new(part, options)?.run())
 }
 
 /// A replay under way.
@@ -231,15 +235,14 @@ fn in_flight_at_cut(core: &Process, at: PipePlace) -> bool {
 }
 
 impl Replay {
-    fn new(folder: Folder, options: Options) -> Result<Self, Unloaded> {
-        let ends = exit_codes(folder.logs.iter());
-        let points: BTreeMap<LogId, Vec<NonZeroU64>> = folder
-            .logs
-            .iter()
-            .filter(|log| matches!(log.id, LogId::Reader { .. }))
+    fn new(part: Part, options: Options) -> Result<Self, Unloaded> {
+        let ends = exit_codes(part.logs());
+        let points: BTreeMap<LogId, Vec<NonZeroU64>> = part
+            .logs()
+            .filter(|log| is_reader(log.id))
             .map(|log| (log.id, start_points(log)))
             .collect();
-        let recording = Recording::of(folder)?;
+        let recording = Recording::of(part);
         let judge = Rc::new(RefCell::new(Judge::default()));
         let processes: Vec<Rc<Process>> = recording.processes.into_iter().map(Rc::new).collect();
         let worlds: Vec<Rc<RefCell<World>>> = processes
@@ -617,7 +620,7 @@ impl Replay {
                 },
                 place,
             };
-            let Some((core, line, recorded)) = receive_of(&self.processes, at) else {
+            let Some((line, recorded)) = receive_of(&self.processes, at) else {
                 self.unread.push(Unread { process, at });
                 continue;
             };
@@ -626,7 +629,10 @@ impl Replay {
                     "a message to Core at place {place} differs: replayed {replayed}"
                 ));
             }
-            if self.processes.get(core).map(|core| core.id) == Some(self.core.log()) {
+            // A frame Core could not decode is taken as recorded.
+            let undecoded =
+                recorded.is_some_and(|item| serde_json::from_value::<UndecodedFrame>(item).is_ok());
+            if !undecoded {
                 self.to_core.insert(line, input);
             }
         }
@@ -664,6 +670,11 @@ fn taken_before(core: &Process, thread: ThreadNo, start: usize) -> Option<usize>
             let sent = core.place(sent.get()).and_then(|sent| core.lines.get(sent));
             sent.is_some_and(|sent| matches!(sent.kind, Kind::Send(Sent::Hand(_))))
         })
+}
+
+/// Whether `id` is a reader's log.
+pub(crate) const fn is_reader(id: LogId) -> bool {
+    matches!(id, LogId::Reader { .. })
 }
 
 /// The generation and the events' origin of the reader whose log is `id`;
@@ -716,22 +727,20 @@ pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
     turns
 }
 
-/// Core's `receive` of the message at `at`: Core's process, the line's
-/// place, and the message as it was read.
+/// Core's `receive` of the message at `at`: the line's place, and the
+/// message as it was read.
 fn receive_of(
     processes: &[Rc<Process>],
     at: PipePlace,
-) -> Option<(usize, usize, Option<serde_json::Value>)> {
-    let generation = at.pipe.child.generation()?;
-    let core = processes.iter().position(|process| {
-        matches!(process.id, LogId::Core { .. }) && process.id.generation() == Some(generation)
-    })?;
-    let lines = &processes.get(core)?.lines;
-    lines.iter().enumerate().find_map(|(place, line)| {
+) -> Option<(usize, Option<serde_json::Value>)> {
+    let core = processes
+        .iter()
+        .find(|process| matches!(process.id, LogId::Core { .. }))?;
+    core.lines.iter().enumerate().find_map(|(place, line)| {
         let Kind::Receive(receive) = &line.kind else {
             return None;
         };
-        (receive.at == at).then(|| (core, place, serde_json::from_str(receive.item.text()).ok()))
+        (receive.at == at).then(|| (place, serde_json::from_str(receive.item.text()).ok()))
     })
 }
 

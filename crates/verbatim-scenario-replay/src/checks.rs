@@ -26,9 +26,10 @@
 use std::num::NonZeroU64;
 
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::load::{Folder, start_points};
+use verbatim_recording::load::start_points;
 
 use crate::core::Spoken;
+use crate::parts::Part;
 use crate::reader::reads_back;
 use crate::recording::{Process, Unloaded, hand_of, reader_role};
 use crate::{Options, ReadersFrom, Replayed, replay_with};
@@ -43,7 +44,7 @@ pub struct Restores {
     pub readers: usize,
 }
 
-/// The checkpoint check over `folder`, Core replayed from its root part
+/// The checkpoint check over `part`, Core replayed from its root part
 /// numbered `base`, or from its start, each wrapped reader from its oldest
 /// root part a replay may start at. Gives how many times it restored Core
 /// and the readers' roots.
@@ -51,13 +52,10 @@ pub struct Restores {
 /// # Errors
 ///
 /// What differs, or why it did not replay.
-pub fn restored_at_quiet_turns(
-    folder: &Folder,
-    base: Option<NonZeroU64>,
-) -> Result<Restores, String> {
-    let plain = run(folder, from(base))?;
+pub fn restored_at_quiet_turns(part: &Part, base: Option<NonZeroU64>) -> Result<Restores, String> {
+    let plain = run(part, from(base))?;
     let restored = run(
-        folder,
+        part,
         Options {
             restore_at_quiet: true,
             ..from(base)
@@ -111,7 +109,7 @@ pub struct Started {
     pub readers: Vec<(LogId, NonZeroU64)>,
 }
 
-/// The start-at-each-checkpoint check over `folder`, against Core
+/// The start-at-each-checkpoint check over `part`, against Core
 /// replayed from its root part numbered `base`, or from its start, and each
 /// wrapped reader from its oldest root part a replay may start at; the one
 /// rule broken on purpose as `broken` says. Gives the root parts after the
@@ -122,21 +120,16 @@ pub struct Started {
 /// What differs from the first root part it differs at, or why it did not
 /// replay.
 pub fn from_each_checkpoint(
-    folder: &Folder,
+    part: &Part,
     base: Option<NonZeroU64>,
     broken: Broken,
 ) -> Result<Started, String> {
-    let core = folder
-        .logs
-        .iter()
-        .find(|log| matches!(log.id, LogId::Core { .. }))
-        .ok_or("the recording holds no Core")?;
-    let mut points = start_points(core);
+    let mut points = start_points(part.core());
     points.retain(|point| base.is_none_or(|base| *point > base));
-    let whole = run(folder, from(base))?;
+    let whole = run(part, from(base))?;
     for point in &points {
         let from = run(
-            folder,
+            part,
             Options {
                 core_from: Some(*point),
                 readers_from: ReadersFrom::Oldest,
@@ -162,10 +155,10 @@ pub fn from_each_checkpoint(
         alike(&what, (&said, &after), (&answered, &answered_after))?;
         unlike_nowhere(&what, &from, &whole)?;
     }
-    let readers = reader_points(folder);
+    let readers = reader_points(part);
     for (log, point) in &readers {
         let from = run(
-            folder,
+            part,
             Options {
                 readers_from: ReadersFrom::At(*log, *point),
                 deliver_before_start: reader_role(*log).map(Broken::Readers) == Some(broken),
@@ -189,10 +182,10 @@ pub fn from_each_checkpoint(
 /// Each reader's root parts a replay may start at after its base: its
 /// start, or for a wrapped log its oldest such part.
 #[must_use]
-pub fn reader_points(folder: &Folder) -> Vec<(LogId, NonZeroU64)> {
+pub fn reader_points(part: &Part) -> Vec<(LogId, NonZeroU64)> {
     let mut points = Vec::new();
-    for log in &folder.logs {
-        if !matches!(log.id, LogId::Reader { .. }) {
+    for log in part.logs() {
+        if !crate::is_reader(log.id) {
             continue;
         }
         let mut each = start_points(log);
@@ -205,17 +198,17 @@ pub fn reader_points(folder: &Folder) -> Vec<(LogId, NonZeroU64)> {
     points
 }
 
-/// Reads back every item a thread of a reader in `folder` handed its root,
+/// Reads back every item a thread of a reader in `part` handed its root,
 /// as the replay does to deliver one from its recorded content: each must
 /// write as its line holds it. Gives how many it read.
 ///
 /// # Errors
 ///
 /// The first line that does not.
-pub fn items_read_back(folder: &Folder) -> Result<usize, String> {
+pub fn items_read_back(part: &Part) -> Result<usize, String> {
     let mut read: usize = 0;
-    for log in &folder.logs {
-        if !matches!(log.id, LogId::Reader { .. }) {
+    for log in part.logs() {
+        if !crate::is_reader(log.id) {
             continue;
         }
         let process = Process::of(log.clone());
@@ -295,7 +288,7 @@ fn from(base: Option<NonZeroU64>) -> Options {
     }
 }
 
-/// The replay of `folder` as `options` say.
-fn run(folder: &Folder, options: Options) -> Result<Replayed, String> {
-    replay_with(folder.clone(), options).map_err(|unloaded: Unloaded| unloaded.to_string())
+/// The replay of `part` as `options` say.
+fn run(part: &Part, options: Options) -> Result<Replayed, String> {
+    replay_with(part.clone(), options).map_err(|unloaded: Unloaded| unloaded.to_string())
 }

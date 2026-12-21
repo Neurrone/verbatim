@@ -311,6 +311,9 @@ where
                 // the recording lacks is judged where it is made: a miss, or
                 // nothing past a dump's cut.
                 Stopped::PipeClosed | Stopped::Ends(Ending::Unread(_)) => {}
+                // Past a dump's cut nothing is held against the replay: a
+                // start whose answers the cut took ends the root.
+                Stopped::Ends(_) if world.past_cut() => {}
                 Stopped::Ends(ending) => {
                     world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
                 }

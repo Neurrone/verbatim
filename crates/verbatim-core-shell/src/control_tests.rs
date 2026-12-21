@@ -749,7 +749,7 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
 enum Line {}
 
 impl verbatim_core_shell_logic::inbox::Parts for Line {
-    type Arrived = std::convert::Infallible;
+    type Message = std::convert::Infallible;
     type Ticket = verbatim_protocol::peer::PeerGeneration;
     type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
     type Exit = verbatim_protocol::peer::PeerGeneration;
@@ -757,15 +757,44 @@ impl verbatim_core_shell_logic::inbox::Parts for Line {
     type Reply = ();
 }
 
+/// Whether `item` is one no test makes by itself, since its live parts come
+/// from a real child, thread or speech: a new kind is asked for here.
+const fn in_a_run(item: &Item) -> bool {
+    match item {
+        Item::Launched(..)
+        | Item::LaunchFailed(_)
+        | Item::Exited(_)
+        | Item::Spoke(_)
+        | Item::ReleaseHeldKeys(_) => true,
+        Item::Ended(_)
+        | Item::Strayed(_)
+        | Item::ProgramExited(_)
+        | Item::Unwaited(_)
+        | Item::Unjoined(_)
+        | Item::Hooked
+        | Item::Control(_)
+        | Item::Stop(_)
+        | Item::Quit
+        | Item::ErrorLogged { .. } => false,
+    }
+}
+
 /// Each item Core writes reads back as the replay's item of the same form:
 /// Core's and the replay's are one type, differing only in the parts a
-/// line does not hold.
+/// line does not hold. [`in_a_run`] names the items this leaves to the runs
+/// whose recordings the replay reads.
 #[test]
 fn an_item_core_writes_is_read_back_in_the_same_form() {
     let generation = verbatim_protocol::peer::PeerGeneration(
         verbatim_protocol::peer::RequestNumber(std::num::NonZeroU64::new(5).unwrap()),
     );
     let items = [
+        Item::Ended(generation),
+        Item::Strayed(generation),
+        Item::ProgramExited(verbatim_protocol::peer::ProcessRun {
+            pid: verbatim_model::Pid::of::<40>(),
+            created: 7,
+        }),
         Item::Unwaited(generation),
         Item::Unjoined(generation),
         Item::Hooked,
@@ -777,6 +806,7 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         },
     ];
     for item in items {
+        assert!(!in_a_run(&item), "{item:?}");
         let written = serde_json::to_string(&item).unwrap();
         let read: verbatim_core_shell_logic::inbox::Item<Line> =
             serde_json::from_str(&written).unwrap();

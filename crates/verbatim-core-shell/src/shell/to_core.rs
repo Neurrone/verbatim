@@ -4,9 +4,8 @@
 use verbatim_control::plane::Responder;
 use verbatim_core_rewrite::{ChildKind, Input, LaunchTicket};
 use verbatim_core_shell_logic::inbox;
-use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::{
-    Arrived, Decode, Inbox, PipeWriter, UndecodedFrame, Unposted, Unsent, decode,
+    Arrived, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
 };
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
@@ -48,11 +47,10 @@ impl FromChild {
     }
 }
 
-/// What other threads send Core's thread, with its live parts. Each but
-/// `Arrived` crosses stamped by the `send` line its sender writes, which
-/// Core's `take` names; a
-/// message the I/O thread read is stamped by its `receive` line instead.
-/// Its form is the one the replay reads ([`inbox::Item`]).
+/// What other threads send Core's thread, with its live parts. Each
+/// crosses stamped by the `send` line its sender writes, which Core's
+/// `take` names; a message the I/O thread read is no item, stamped by its
+/// `receive` line instead. Its form is the one the replay reads ([`inbox::Item`]).
 pub type Item = inbox::Item<Live>;
 
 /// The live parts of Core's inbox items.
@@ -60,7 +58,7 @@ pub type Item = inbox::Item<Live>;
 pub enum Live {}
 
 impl inbox::Parts for Live {
-    type Arrived = std::convert::Infallible;
+    type Message = FromChild;
     type Ticket = LaunchTicket;
     type Launched = Resources;
     type Exit = Exit;
@@ -79,8 +77,9 @@ pub struct Exit(pub(super) PeerGeneration);
 pub enum ToCore {
     /// An item Core's thread takes in turn, stamped.
     Item(Stamped<Item>),
-    /// What the I/O thread read, stamped by its `receive` line.
-    Arrived(Arrived<FromChild>),
+    /// What the I/O thread read: a frame, stamped by its `receive` line, or
+    /// a pipe's end, an item.
+    Arrived(Arrived<FromChild, Item>),
     /// The shell I/O thread's wait failed, and nothing reads the children's
     /// pipes: Core's wait fails with it, so that both failed waits end the
     /// process on one path (ADR 0010, "The guardian").
@@ -113,23 +112,7 @@ impl CoreInbox {
     ///
     /// As [`Inbox::send`].
     pub fn send(&self, item: Item) -> Result<(), Unposted<ToCore>> {
-        self.inbox.send(match item {
-            Item::Arrived(never) => match never {},
-            item @ (Item::Launched(..)
-            | Item::LaunchFailed(_)
-            | Item::Exited(_)
-            | Item::ProgramExited(_)
-            | Item::Unwaited(_)
-            | Item::Unjoined(_)
-            | Item::Strayed(_)
-            | Item::Spoke(_)
-            | Item::Hooked
-            | Item::Control(_)
-            | Item::Stop(_)
-            | Item::ReleaseHeldKeys(_)
-            | Item::Quit
-            | Item::ErrorLogged { .. }) => ToCore::Item(self.recorder.send(item)),
-        })
+        self.inbox.send(ToCore::Item(self.recorder.send(item)))
     }
 
     /// The inbox itself, for what is not an item: an arrival's reader and
@@ -146,8 +129,8 @@ impl CoreInbox {
     }
 }
 
-impl From<Arrived<FromChild>> for ToCore {
-    fn from(arrived: Arrived<FromChild>) -> Self {
+impl From<Arrived<FromChild, Item>> for ToCore {
+    fn from(arrived: Arrived<FromChild, Item>) -> Self {
         Self::Arrived(arrived)
     }
 }
@@ -157,21 +140,9 @@ impl From<Arrived<FromChild>> for ToCore {
 #[serde(transparent)]
 pub struct Woken(pub(super) Waking);
 
-/// What an item of Core's turn is.
-#[derive(Debug, serde::Serialize)]
-#[serde(untagged)]
-pub(super) enum Waking {
-    /// An item of the inbox.
-    Item(Item),
-    /// A reader's message.
-    Message(#[serde(skip)] PeerGeneration, FromChild),
-    /// A reader's frame that did not decode.
-    Undecoded(UndecodedFrame),
-    /// A reader's pipe's end.
-    Ended(PeerGeneration),
-    /// What the keyboard hook told, in the order it decided keys.
-    Hooked(FromHook),
-}
+/// What an item of Core's turn is, with its live parts, of the one type
+/// the replay reads ([`inbox::Waking`]).
+pub(super) type Waking = inbox::Waking<Live>;
 
 /// A child's writer, as its entry holds it.
 #[derive(Debug)]

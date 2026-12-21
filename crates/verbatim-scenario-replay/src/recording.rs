@@ -9,7 +9,8 @@ use std::sync::Arc;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Checkpoint, Kind, Line, Origin, Part, Sent, Take, Unwritten};
-use verbatim_recording::load::Folder;
+
+use crate::parts;
 
 /// What one thread of a process is to the replay: one of the threads it
 /// runs again, or one whose hand-offs it takes from the recording.
@@ -229,17 +230,17 @@ pub const fn begins_turn(kind: &Kind) -> bool {
     )
 }
 
-/// A recording, loaded.
+/// One Core's part of a recording, indexed.
 #[derive(Debug)]
 pub struct Recording {
-    /// Its processes, the guardian's, Core's and the readers'.
+    /// Its processes, the guardian's, its one Core's and its readers'.
     pub processes: Vec<Process>,
 }
 
-/// Why a recording cannot be replayed.
+/// Why a part of a recording cannot be replayed.
 #[derive(Debug)]
 pub enum Unloaded {
-    /// It holds no Core.
+    /// Its Core's log holds no line of Core's thread.
     NoCore,
     /// The keyboard's tables do not parse.
     Gestures(verbatim_model::GestureParseError),
@@ -252,7 +253,7 @@ pub enum Unloaded {
 impl std::fmt::Display for Unloaded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NoCore => f.write_str("the recording holds no Core"),
+            Self::NoCore => f.write_str("Core's log holds no line of Core's thread"),
             Self::Gestures(error) => write!(f, "the keyboard's tables: {error}"),
             Self::Settings(why) => write!(f, "Core's settings: {why}"),
             Self::NoStart(n) => write!(f, "Core's log holds no line {n} to start at"),
@@ -261,21 +262,12 @@ impl std::fmt::Display for Unloaded {
 }
 
 impl Recording {
-    /// The sealed recording's logs, `folder`, indexed.
-    ///
-    /// # Errors
-    ///
-    /// When it holds no Core.
-    pub fn of(folder: Folder) -> Result<Self, Unloaded> {
-        let Folder { logs } = folder;
-        let processes: Vec<Process> = logs.into_iter().map(Process::of).collect();
-        if !processes
-            .iter()
-            .any(|process| matches!(process.id, LogId::Core { .. }))
-        {
-            return Err(Unloaded::NoCore);
+    /// The logs of `part`, indexed.
+    #[must_use]
+    pub fn of(part: parts::Part) -> Self {
+        Self {
+            processes: part.into_logs().map(Process::of).collect(),
         }
-        Ok(Self { processes })
     }
 
     /// The process of log `id`.

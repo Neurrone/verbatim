@@ -1,0 +1,120 @@
+//! A whole recording's checks, each run on each of its Cores' parts
+//! ([`split`]): the speech and the misses ([`verdict`]), the run-twice
+//! check, the checkpoint check and the start-at-each-checkpoint check
+//! ([`checks`]).
+
+use std::num::NonZeroU32;
+
+use verbatim_recording::load::Folder;
+
+use crate::parts::{Part, Unsplit, split};
+use crate::report::{Verdict, verdict};
+use crate::{Replayed, checks, replay};
+
+/// One generation of a recording, checked.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Checked {
+    /// The generation of its Core.
+    pub generation: NonZeroU32,
+    /// How many readers of its the recording holds.
+    pub readers: usize,
+    /// Its departures, which fail nothing.
+    ///
+    /// # Errors
+    ///
+    /// What failed, to print.
+    pub outcome: Result<Vec<String>, String>,
+}
+
+/// Checks each generation the recording `folder` holds, in order; one whose
+/// readers have no Core's log fails with the miss that names it.
+///
+/// # Errors
+///
+/// When the recording holds no Core, or two of one generation.
+pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
+    let split = split(folder)?;
+    let parts = split.parts.iter().map(|part| Checked {
+        generation: part.generation(),
+        readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
+        outcome: check_part(part),
+    });
+    let coreless = split.coreless.iter().map(|coreless| Checked {
+        generation: coreless.generation,
+        readers: coreless.readers.len(),
+        outcome: Err(coreless.to_string()),
+    });
+    let mut checked: Vec<Checked> = parts.chain(coreless).collect();
+    checked.sort_by_key(|each| each.generation);
+    Ok(checked)
+}
+
+/// Replays `part` twice: each must say what the recording said with no
+/// miss, and the two must do the same; then the two checks over its
+/// checkpoints. Gives its departures.
+fn check_part(part: &Part) -> Result<Vec<String>, String> {
+    let run = || replay(part.clone()).map_err(|error| error.to_string());
+    let (first, second) = (run()?, run()?);
+    if let Verdict::Differs(text) = verdict(&first) {
+        return Err(text);
+    }
+    twice(&first, &second)?;
+    checks::restored_at_quiet_turns(part, None)?;
+    checks::from_each_checkpoint(part, None, checks::Broken::No)?;
+    Ok(first.judge.departures)
+}
+
+/// The run-twice check: two replays of one recording said and departed
+/// alike.
+fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
+    if first.spoken != second.spoken || first.judge.departures != second.judge.departures {
+        return Err(format!(
+            "two replays differ:\n  first {:?}\n  second {:?}",
+            first.judge.departures, second.judge.departures
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use crate::Replayed;
+    use crate::core::Spoken;
+    use crate::judge::Judge;
+
+    fn replayed(spoken: Vec<Spoken>, departures: Vec<String>) -> Replayed {
+        Replayed {
+            spoken_at: vec![0; spoken.len()],
+            spoken,
+            recorded: Vec::new(),
+            words: BTreeMap::new(),
+            judge: Judge {
+                misses: Vec::new(),
+                departures,
+            },
+            answered: Vec::new(),
+            restored: 0,
+            readers_restored: 0,
+            readers_from_recorded: 0,
+        }
+    }
+
+    /// Two replays that said or departed otherwise fail the run-twice
+    /// check; two alike pass it.
+    #[test]
+    fn two_replays_that_differ_fail_the_run_twice_check() {
+        let said = || vec![Spoken::StopAll];
+        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), Vec::new())).is_ok());
+        assert!(
+            super::twice(
+                &replayed(said(), Vec::new()),
+                &replayed(Vec::new(), Vec::new())
+            )
+            .is_err()
+        );
+        let departed = vec!["departure".to_owned()];
+        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), departed)).is_err());
+    }
+}

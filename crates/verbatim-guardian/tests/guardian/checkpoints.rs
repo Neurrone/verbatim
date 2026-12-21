@@ -69,14 +69,14 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     eprintln!(
         "Core's window: {} lines, usable root parts {points:?}, starting at {start:?}; {} logs",
         loaded.core().lines.len(),
-        loaded.folder.logs.len()
+        loaded.part.logs().count()
     );
     for (log, at) in &loaded.wrapped {
         eprintln!("{log}'s ring wrapped: replayed from line {at}");
     }
-    let folder = loaded.folder;
+    let part = loaded.part;
     let replayed = replay_with(
-        folder.clone(),
+        part.clone(),
         Options {
             core_from: start,
             ..Options::default()
@@ -88,7 +88,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     // The checks start from the oldest root part the window holds, and
     // replay from each later one.
     let from_base = replay_with(
-        folder.clone(),
+        part.clone(),
         Options {
             core_from: base,
             ..Options::default()
@@ -96,14 +96,14 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     )
     .expect("the dump replays from the oldest root part");
     assert_eq!(from_base.judge.misses, Vec::<String>::new());
-    let restored = restored_at_quiet_turns(&folder, base).expect("the checkpoint check");
+    let restored = restored_at_quiet_turns(&part, base).expect("the checkpoint check");
     eprintln!("the checkpoint check restored {restored:?}");
     assert!(restored.core > 0, "the checkpoint check restored Core");
-    let points = from_each_checkpoint(&folder, base, Broken::No)
-        .expect("the start-at-each-checkpoint check");
+    let points =
+        from_each_checkpoint(&part, base, Broken::No).expect("the start-at-each-checkpoint check");
     eprintln!("replayed from root parts {points:?} after {base:?}");
     assert!(!points.core.is_empty(), "a root part after the oldest");
-    let broken = from_each_checkpoint(&folder, base, Broken::Core);
+    let broken = from_each_checkpoint(&part, base, Broken::Core);
     assert!(broken.is_err(), "the broken rule went unseen");
     eprintln!("the broken rule: {}", broken.unwrap_err());
 }
@@ -150,7 +150,7 @@ fn core_replays_over_its_silences() {
     let loaded = loaded.expect("a dump holding the timer's steps");
     let core_from = over_silences_from(&loaded);
     let replayed = replay_with(
-        loaded.folder,
+        loaded.part,
         Options {
             core_from,
             ..Options::default()
@@ -207,7 +207,7 @@ fn a_dump_taken_as_core_works_replays() {
             core_from: loaded.core_from,
             ..Options::default()
         };
-        let judge = replay_with(loaded.folder, options)
+        let judge = replay_with(loaded.part, options)
             .expect("the dump replays")
             .judge;
         if !judge.misses.is_empty() || !judge.departures.is_empty() {

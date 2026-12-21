@@ -25,8 +25,7 @@ use std::thread;
 use std::time::Duration;
 
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario_replay::report::{Verdict, verdict};
-use verbatim_scenario_replay::{Replayed, checks, replay};
+use verbatim_scenario_replay::whole::{self, Checked};
 
 /// How long the replays may take, many times what they do: the committed
 /// recordings, each replayed twice, take about 40 seconds in a debug build.
@@ -68,27 +67,9 @@ fn main() -> ExitCode {
                 if Path::new(&name) == path {
                     print_files(&path);
                 }
-                let ran = replay_twice(&path).and_then(|departures| {
-                    if exact && !departures.is_empty() {
-                        return Err(departures.join("\n"));
-                    }
-                    Ok(departures)
-                });
-                passed &= ran.is_ok();
-                match ran {
-                    Ok(departures) => {
-                        println!(
-                            "{name}: same speech, no miss, {} departures",
-                            departures.len()
-                        );
-                        for departure in departures {
-                            println!("  {departure}");
-                        }
-                    }
-                    Err(text) => {
-                        println!("FAILED {name}:\n{text}");
-                        println!("record it again with: cargo xtask e2e {name} --keep-recording");
-                    }
+                if !replayed(&name, &path, exact) {
+                    passed = false;
+                    println!("record it again with: cargo xtask e2e {name} --keep-recording");
                 }
             }
             if passed {
@@ -127,38 +108,59 @@ fn print_files(path: &Path) {
     }
 }
 
-/// Replays the recording at `path` twice: each must say what the recording
-/// said with no miss, and the two must do the same (the run-twice check);
-/// then the checkpoint check and the start-at-each-checkpoint check
-/// (`checks`).
-fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
+/// Checks each Core of the recording at `path`, called `name`, and prints
+/// what each did, under a heading for each Core where the recording was
+/// opened by its path or holds more than one. Whether all passed, a
+/// departure failing too when `exact`.
+fn replayed(name: &str, path: &Path, exact: bool) -> bool {
     let database = database_of(path);
-    let load = || {
-        verbatim_recording_db::load(&database)
-            .map_err(|error| format!("{}: {error}", database.display()))
+    let checked = verbatim_recording_db::load(&database)
+        .map_err(|error| format!("{}: {error}", database.display()))
+        .and_then(|folder| whole::check(folder).map_err(|error| error.to_string()));
+    let checked = match checked {
+        Ok(checked) => checked,
+        Err(error) => {
+            println!("FAILED {name}:\n{error}");
+            return false;
+        }
     };
-    let first = replay(load()?).map_err(|error| error.to_string())?;
-    let second = replay(load()?).map_err(|error| error.to_string())?;
-    if let Verdict::Differs(text) = verdict(&first) {
-        return Err(text);
+    let headed = Path::new(name) == path || checked.len() > 1;
+    let mut passed = true;
+    for part in checked {
+        if headed {
+            println!("{}", heading(&part));
+        }
+        match part.outcome {
+            Ok(departures) if exact && !departures.is_empty() => {
+                passed = false;
+                println!("FAILED {name}:\n{}", departures.join("\n"));
+            }
+            Ok(departures) => {
+                println!(
+                    "{name}: same speech, no miss, {} departures",
+                    departures.len()
+                );
+                for departure in departures {
+                    println!("  {departure}");
+                }
+            }
+            Err(text) => {
+                passed = false;
+                println!("FAILED {name}:\n{text}");
+            }
+        }
     }
-    twice(&first, &second)?;
-    let folder = load()?;
-    checks::restored_at_quiet_turns(&folder, None)?;
-    checks::from_each_checkpoint(&folder, None, checks::Broken::No)?;
-    Ok(first.judge.departures)
+    passed
 }
 
-/// The run-twice check: two replays of one recording said and departed
-/// alike.
-fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
-    if first.spoken != second.spoken || first.judge.departures != second.judge.departures {
-        return Err(format!(
-            "two replays differ:\n  first {:?}\n  second {:?}",
-            first.judge.departures, second.judge.departures
-        ));
-    }
-    Ok(())
+/// The heading of a recording's part.
+fn heading(part: &Checked) -> String {
+    let Checked {
+        generation,
+        readers,
+        ..
+    } = part;
+    format!("Core {generation}, with {readers} readers:")
 }
 
 /// The scenarios awaiting a recording in the current format, one name a
@@ -260,29 +262,6 @@ fn every(scenarios: Vec<(String, PathBuf, bool)>, awaiting: &[&str]) -> Result<C
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use verbatim_scenario_replay::Replayed;
-    use verbatim_scenario_replay::core::Spoken;
-    use verbatim_scenario_replay::judge::Judge;
-
-    fn replayed(spoken: Vec<Spoken>, departures: Vec<String>) -> Replayed {
-        Replayed {
-            spoken_at: vec![0; spoken.len()],
-            spoken,
-            recorded: Vec::new(),
-            words: BTreeMap::new(),
-            judge: Judge {
-                misses: Vec::new(),
-                departures,
-            },
-            answered: Vec::new(),
-            restored: 0,
-            readers_restored: 0,
-            readers_from_recorded: 0,
-        }
-    }
-
     /// The scenarios of [`super::every`]'s cases: `recorded` has a
     /// recording, `waiting` has none.
     fn scenarios() -> Vec<(String, std::path::PathBuf, bool)> {
@@ -315,22 +294,5 @@ mod tests {
         let names = super::awaiting(super::AWAITING);
         assert!(names.contains(&"verbatim_menu_exit"), "{names:?}");
         assert!(names.iter().all(|name| !name.contains(' ')), "{names:?}");
-    }
-
-    /// Two replays that said or departed otherwise fail the run-twice
-    /// check; two alike pass it.
-    #[test]
-    fn two_replays_that_differ_fail_the_run_twice_check() {
-        let said = || vec![Spoken::StopAll];
-        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), Vec::new())).is_ok());
-        assert!(
-            super::twice(
-                &replayed(said(), Vec::new()),
-                &replayed(Vec::new(), Vec::new())
-            )
-            .is_err()
-        );
-        let departed = vec!["departure".to_owned()];
-        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), departed)).is_err());
     }
 }

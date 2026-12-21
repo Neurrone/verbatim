@@ -6,7 +6,7 @@ use std::os::windows::io::OwnedHandle;
 
 use serde::Serialize;
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::{PeerGeneration, UndecodedFrame};
 use verbatim_recording::ids::Places;
 use verbatim_recording::recorder::{Recorder, Stamped};
 
@@ -30,27 +30,18 @@ pub enum ReadControl<M> {
 }
 
 /// What Core's I/O thread read from a peer, sent to Core's inbox in the
-/// order read.
+/// order read. `E` is the form its end has, an item of Core's inbox, so
+/// that the end's `send` line is read back as any other item's.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Arrived<M> {
+pub enum Arrived<M, E> {
     /// A message, stamped by its `receive` line.
     Message(PeerGeneration, Stamped<M>),
     /// A frame that did not decode as a message, stamped by its `receive`
     /// line.
     Undecoded(Stamped<UndecodedFrame>),
     /// The pipe ended, after every frame the peer wrote before its end,
-    /// stamped by a `send` line of the generation.
-    Ended(Stamped<PeerGeneration>),
-}
-
-/// A frame of a peer's that did not decode, as its `receive` line holds
-/// it: its generation and its body as text.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct UndecodedFrame {
-    /// The peer's generation.
-    pub generation: PeerGeneration,
-    /// The frame's body, lossily as text.
-    pub undecoded: String,
+    /// stamped by its `send` line.
+    Ended(Stamped<E>),
 }
 
 /// Core's inbox has gone, so nothing read can be handed on.
@@ -62,12 +53,14 @@ pub struct CoreGone;
 /// each pipe's end. Every frame read is decoded once, by its pipe's
 /// [`Decode`], and sent to Core's inbox as an [`Arrived`] in the order
 /// read, a pipe's end after its last frame.
-pub struct ReadSet<M, T> {
+pub struct ReadSet<M, E, T> {
     /// By port key, which is never used twice.
     pub(super) pipes: BTreeMap<usize, Pipe<M>>,
     out: Inbox<T>,
     /// Core's recorder, which writes each message's `receive` line.
     recorder: &'static Recorder,
+    /// The item that says a peer's pipe ended.
+    ended: fn(PeerGeneration) -> E,
 }
 
 /// A pipe of a [`ReadSet`].
@@ -85,15 +78,20 @@ pub(super) enum Pipe<M> {
     Cancelled { reader: PortReader },
 }
 
-impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
-    /// An empty set, handing what it reads to `out`, Core's inbox, and
-    /// recording to `recorder`.
+impl<M: Serialize, E: Serialize, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
+    /// An empty set, handing what it reads to `out`, Core's inbox, a
+    /// pipe's end as the item `ended` makes, and recording to `recorder`.
     #[must_use]
-    pub const fn new(out: Inbox<T>, recorder: &'static Recorder) -> Self {
+    pub const fn new(
+        out: Inbox<T>,
+        recorder: &'static Recorder,
+        ended: fn(PeerGeneration) -> E,
+    ) -> Self {
         Self {
             pipes: BTreeMap::new(),
             out,
             recorder,
+            ended,
         }
     }
 
@@ -154,7 +152,7 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                             ?generation, %error, "a peer's pipe could not start reading"
                         );
                         self.pipes.remove(&key);
-                        return self.hand_on(Arrived::Ended(self.recorder.send(generation)));
+                        return self.hand_on_end(generation);
                     }
                     Ok(())
                 }
@@ -163,7 +161,7 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                         Category::Processes,
                         ?generation, %error, "a peer's pipe could not join the port"
                     );
-                    self.hand_on(Arrived::Ended(self.recorder.send(generation)))
+                    self.hand_on_end(generation)
                 }
             },
             ReadControl::Close(generation) => {
@@ -269,15 +267,16 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                             );
                         }
                         self.pipes.remove(&completion.key);
-                        self.hand_on(Arrived::Ended(self.recorder.send(generation)))
+                        self.hand_on_end(generation)
                     }
                 }
             }
         }
     }
 
-    fn hand_on(&self, arrived: Arrived<M>) -> Result<(), CoreGone> {
-        handed(self.out.send(arrived.into()))
+    fn hand_on_end(&self, generation: PeerGeneration) -> Result<(), CoreGone> {
+        let ended = self.recorder.send((self.ended)(generation));
+        handed(self.out.send(Arrived::Ended(ended).into()))
     }
 }
 

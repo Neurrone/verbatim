@@ -8,15 +8,16 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
+use verbatim_input::FromHook;
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
 
 /// The parts of an item that differ between Core's shell, which holds
 /// them live, and the replay, which reads what a line holds of them.
 pub trait Parts {
-    /// What the I/O thread read from a child: never written as an item,
-    /// since its `receive` line stamps it.
-    type Arrived: Debug;
+    /// A child's message, whose `receive` line holds it as the child's pair
+    /// writes it.
+    type Message: Debug;
     /// A launch's ticket, written as its generation.
     type Ticket: Debug;
     /// A launched child's resources, written as a [`LaunchedChild`].
@@ -29,7 +30,29 @@ pub trait Parts {
     type Reply: Debug;
 }
 
-/// An item of Core's inbox.
+/// What Core's thread takes in one turn, live and replayed: every kind of
+/// line its `take` may name is a variant here, and both read this one type
+/// with a `match` of every variant, so a new kind does not compile until
+/// the replay reads it back.
+#[derive(Debug, Serialize)]
+#[serde(
+    untagged,
+    bound(serialize = "Item<P>: Serialize, P::Message: Serialize")
+)]
+pub enum Waking<P: Parts> {
+    /// An item of the inbox, whose `send` line holds it.
+    Item(Item<P>),
+    /// A child's message, whose `receive` line holds it.
+    Message(#[serde(skip)] PeerGeneration, P::Message),
+    /// A child's frame that did not decode, whose `receive` line holds it.
+    Undecoded(UndecodedFrame),
+    /// What the keyboard hook told, in the order it decided keys, which the
+    /// `take` itself holds.
+    Hooked(FromHook),
+}
+
+/// An item of Core's inbox: all that crosses to Core's thread stamped by a
+/// `send` line.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(bound(
     serialize = "P::Ticket: Serialize, P::Launched: Serialize, P::Exit: Serialize, \
@@ -38,13 +61,13 @@ pub trait Parts {
                    P::Exit: Deserialize<'de>, P::Lost: Deserialize<'de>, P::Reply: Default"
 ))]
 pub enum Item<P: Parts> {
-    /// What the I/O thread read from a child, decoded as its pair's.
-    #[serde(skip)]
-    Arrived(P::Arrived),
     /// A launch's child started, with its resources.
     Launched(P::Ticket, P::Launched),
     /// A launch's child could not be started.
     LaunchFailed(P::Ticket),
+    /// A child's pipe ended, after every frame the child wrote before its
+    /// end: told by the I/O thread, which read it.
+    Ended(PeerGeneration),
     /// A closing child's process exited, told by its wait.
     Exited(P::Exit),
     /// A program's run that Core had its shell watch exited, told by its

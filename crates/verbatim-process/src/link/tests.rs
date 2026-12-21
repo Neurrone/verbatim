@@ -15,7 +15,7 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc;
 use std::time::Duration;
 use std::time::Instant;
-use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::{PeerGeneration, UndecodedFrame};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
@@ -428,12 +428,19 @@ fn a_message_round_trips_through_the_codec_and_a_raw_section_is_refused() {
     assert_eq!(why, "JSON of another shape at line 1, column 8");
 }
 
+/// The item a test's set makes of a pipe's end.
+#[derive(Debug, PartialEq, serde::Serialize)]
+struct PipeEnd(PeerGeneration);
+
+/// What a test's set hands on.
+type Read<M> = Arrived<M, PipeEnd>;
+
 /// Core's side of a test: the I/O thread's port and set, and Core's port,
 /// driven by the test's thread.
 struct CoreEnd<M> {
     io: RootPort<ReadControl<M>>,
-    set: ReadSet<M, Arrived<M>>,
-    core: RootPort<Arrived<M>>,
+    set: ReadSet<M, PipeEnd, Read<M>>,
+    core: RootPort<Read<M>>,
 }
 
 impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
@@ -445,7 +452,7 @@ impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
         let core = RootPort::new().expect("Core's port");
         Self {
             io: RootPort::new().expect("the I/O thread's port"),
-            set: ReadSet::new(core.inbox(), recorder),
+            set: ReadSet::new(core.inbox(), recorder, PipeEnd),
             core,
         }
     }
@@ -470,7 +477,7 @@ impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
     }
 
     /// What Core's inbox holds now.
-    fn arrived(&mut self) -> Vec<Arrived<M>> {
+    fn arrived(&mut self) -> Vec<Read<M>> {
         match self.core.wait(Some(Duration::ZERO)).expect("waited") {
             Woke::Inbox(items) => items,
             Woke::Due => Vec::new(),
@@ -480,10 +487,10 @@ impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
 
     /// Turns the I/O thread until `generation`'s end has reached Core,
     /// and returns everything that did.
-    fn until_ended(&mut self, generation: PeerGeneration) -> Vec<Arrived<M>> {
+    fn until_ended(&mut self, generation: PeerGeneration) -> Vec<Read<M>> {
         let mut arrived = Vec::new();
-        let ended = |arrived: &Arrived<M>| match arrived {
-            Arrived::Ended(ended) => *ended.item() == generation,
+        let ended = |arrived: &Read<M>| match arrived {
+            Arrived::Ended(ended) => *ended.item() == PipeEnd(generation),
             Arrived::Message(..) | Arrived::Undecoded(_) => false,
         };
         while !arrived.iter().any(ended) {
@@ -598,7 +605,7 @@ fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
             Arrived::Message(peer_one, unrecorded(Note(1))),
             Arrived::Undecoded(undecoded(peer_one, "not a note")),
             Arrived::Message(peer_one, unrecorded(Note(2))),
-            Arrived::Ended(unrecorded(peer_one)),
+            Arrived::Ended(unrecorded(PipeEnd(peer_one))),
         ]
     );
     assert!(!end.set.holds(peer_one));
@@ -636,12 +643,12 @@ fn each_pipe_decodes_its_frames_as_its_own_pairs() {
             vec![
                 Arrived::Message(notes, unrecorded(Either::Note(Note(1)))),
                 Arrived::Undecoded(undecoded(notes, r#""one""#)),
-                Arrived::Ended(unrecorded(notes)),
+                Arrived::Ended(unrecorded(PipeEnd(notes))),
             ],
             vec![
                 Arrived::Undecoded(undecoded(words, "1")),
                 Arrived::Message(words, unrecorded(Either::Word(Word("one".to_owned())))),
-                Arrived::Ended(unrecorded(words)),
+                Arrived::Ended(unrecorded(PipeEnd(words))),
             ],
         ]
     );
@@ -667,7 +674,7 @@ fn a_frame_cut_by_the_pipes_end_is_the_end() {
         end.until_ended(peer_one),
         [
             Arrived::Message(peer_one, unrecorded(Note(1))),
-            Arrived::Ended(unrecorded(peer_one))
+            Arrived::Ended(unrecorded(PipeEnd(peer_one)))
         ]
     );
 }

@@ -8,15 +8,35 @@ use std::io;
 use std::path::Path;
 
 use verbatim_config::{ConfigError, ConfigStore, Settings};
+use verbatim_core_rewrite::Integrity;
 use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_input::{DecisionConfig, Tables};
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
-use verbatim_model::{GestureId, GestureParseError, Pid};
+use verbatim_model::{GestureId, GestureParseError, Message, Pid, ReaderSettings};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_windows_calls::api::ProcessApi;
 
 use crate::{RunOpened, Windows};
 use verbatim_windows_calls::start::CoreStart;
+
+/// What Core's reducer starts from: the `[reader]` settings, Core's own
+/// process and integrity level, and the recording's announcement. It is a
+/// hand-off like any other, written in a `send` line by the thread that
+/// builds Core's start and named by Core's thread's `take` before the
+/// reducer's first step, which the replay reads back.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct Reducing {
+    /// The `[reader]` settings.
+    pub settings: ReaderSettings,
+    /// Core's own process, whose outpost the reducer opens.
+    pub own: ProcessRun,
+    /// Core's own integrity level, read once at its start, against which
+    /// the hook's view holds keys.
+    pub own_integrity: Integrity,
+    /// The words the recording's level is announced with, owed to the
+    /// first focus, or none when the generation records nothing.
+    pub announcement: Option<Message>,
+}
 
 /// The manual-reset event the end-to-end harness made before the launch,
 /// which Core sets once it is ready: read by Core's start, and named in

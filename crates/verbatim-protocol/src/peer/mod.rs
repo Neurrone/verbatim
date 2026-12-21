@@ -36,7 +36,7 @@ mod tests;
 
 pub use failure::{Failure, NoAnswer, NotRead, StepFailed, Unanswered};
 pub use identity::Identity;
-pub use ids::{Id, Keeper, NamesIds, PeerGeneration, SeenRef, WorkerId};
+pub use ids::{Id, Keeper, NamesIds, PeerGeneration, SeenRef, UndecodedFrame, WorkerId};
 pub use matcher::Matcher;
 pub use message::{
     Answer, Ask, Assignment, Backwards, Cancel, CancelReason, Follow, FromListener, FromOutpost,

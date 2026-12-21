@@ -9,17 +9,17 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{
-    ChildKind, ControlInput, Decision, Effect, HarnessNumber, Input, Integrity, LaunchTicket,
-    Leaving, Reducer, Reply, ToChild,
+    ChildKind, ControlInput, Decision, Effect, HarnessNumber, Input, LaunchTicket, Leaving,
+    Reducer, Reply, ToChild,
 };
 use verbatim_core_shell_logic::inbox::{self, LaunchedChild, Parts, Stop};
 use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
-use verbatim_core_shell_logic::start::Ignored;
+use verbatim_core_shell_logic::start::{Ignored, Reducing};
 use verbatim_core_shell_logic::{Composing, Windows as _};
 use verbatim_input::FromHook;
-use verbatim_model::{HookForeground, Message, Pid, ReaderSettings};
+use verbatim_model::{HookForeground, Pid};
 use verbatim_protocol::peer::end::ChildEnd;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_protocol::peer::{PeerGeneration, Time, UndecodedFrame};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_windows_calls::api::{
@@ -34,22 +34,14 @@ use breaking::Breaking;
 use finished::Finished;
 pub use started::{Started, core_start, started};
 
-/// What Core's reducer starts from, read back from its `send` line.
-#[derive(Debug, serde::Deserialize)]
-struct Reducing {
-    settings: ReaderSettings,
-    own: ProcessRun,
-    own_integrity: Integrity,
-    announcement: Option<Message>,
-}
-
 /// What a line holds of an inbox item's live parts: the form Core's shell
 /// writes them in ([`inbox::Item`]).
 #[derive(Debug)]
 enum Line {}
 
 impl Parts for Line {
-    type Arrived = std::convert::Infallible;
+    /// The input the message is.
+    type Message = Input;
     type Ticket = PeerGeneration;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
@@ -60,8 +52,17 @@ impl Parts for Line {
 /// An item of Core's inbox as its hand-off writes it.
 type Item = inbox::Item<Line>;
 
+/// What a `take` of Core's thread names, read back.
+type Waking = inbox::Waking<Line>;
+
 /// A control request as its hand-off writes it, without its reply.
 type Control = inbox::Control<()>;
+
+/// The frame a `receive` line of `text` says did not decode; none for a
+/// message.
+fn undecoded(text: &str) -> Option<UndecodedFrame> {
+    serde_json::from_str(text).ok()
+}
 
 /// A generation's number, as Core's launches are kept by.
 const fn number(generation: PeerGeneration) -> u64 {
@@ -483,59 +484,85 @@ impl Replaying {
 
     /// The inputs a `take` of Core's thread gives its reducer.
     fn taken<D: Steps>(&mut self, take: &Take, reducer: &D) -> Vec<Input> {
+        let Some(waking) = self.read_back(take) else {
+            return Vec::new();
+        };
+        match waking {
+            Waking::Item(item) => self.item(item),
+            Waking::Message(_, input) => vec![input],
+            Waking::Undecoded(frame) => vec![Input::Undecoded(frame.generation)],
+            Waking::Hooked(FromHook::Key(told)) => match self.hook.reached(told) {
+                Ok(hooked) => reducer.key(&hooked),
+                Err(differs) => {
+                    self.miss(differs);
+                    Vec::new()
+                }
+            },
+            Waking::Hooked(FromHook::Handled(number)) => {
+                vec![Input::HarnessKey(HarnessNumber::new(number))]
+            }
+            // Logged live, stepping nothing.
+            Waking::Hooked(FromHook::WakeRefused { .. }) => Vec::new(),
+        }
+    }
+
+    /// What `take` names, read back from the line that holds it; none,
+    /// listed, for what does not read back.
+    fn read_back(&mut self, take: &Take) -> Option<Waking> {
         match take {
             Take::Line(number) => {
                 let place = self.world.borrow().process().place(number.get());
                 let Some(place) = place else {
                     self.miss(format_args!("a take of line {number}, which the log lacks"));
-                    return Vec::new();
+                    return None;
                 };
                 match self.line(place) {
                     Some(Kind::Receive(receive)) => self.unreplayed(&receive),
                     Some(Kind::Send(verbatim_recording::line::Sent::Hand(json))) => {
-                        self.item(json.text())
+                        let text = json.text();
+                        self.parsed("an item", text).map(Waking::Item)
                     }
                     Some(_) | None => {
                         self.miss(format_args!(
                             "a take of line {number}, which is no hand-off"
                         ));
-                        Vec::new()
+                        None
                     }
                 }
             }
-            Take::Key { item, .. } => match serde_json::from_str::<FromHook>(item.text()) {
-                Ok(FromHook::Key(told)) => match self.hook.reached(told) {
-                    Ok(hooked) => reducer.key(&hooked),
-                    Err(differs) => {
-                        self.miss(differs);
-                        Vec::new()
-                    }
-                },
-                Ok(FromHook::Handled(number)) => {
-                    vec![Input::HarnessKey(HarnessNumber::new(number))]
-                }
-                // Logged live, stepping nothing.
-                Ok(FromHook::WakeRefused { .. }) => Vec::new(),
-                Err(error) => {
-                    self.miss(format_args!(
-                        "a hook's post that does not read back: {error}"
-                    ));
-                    Vec::new()
-                }
-            },
+            Take::Key { item, .. } => self
+                .parsed("a hook's post", item.text())
+                .map(Waking::Hooked),
             Take::Pass { .. } | Take::Off { .. } | Take::Timer => {
                 self.miss(format_args!("a take Core's thread never makes: {take:?}"));
-                Vec::new()
+                None
             }
         }
     }
 
-    /// The input of a reader's message no replayed reader wrote: the
-    /// recorded one, read back, and listed only where its reader's turn
-    /// that sent it is replayed, which should have written it; one sent
-    /// before the reader's root part, or by a reader the replay does not
-    /// run, is delivered from its recorded content.
-    fn unreplayed(&mut self, receive: &verbatim_recording::line::Receive) -> Vec<Input> {
+    /// `text`, a line's content, as `what` says it is; none, listed, where
+    /// it does not read back.
+    fn parsed<T: serde::de::DeserializeOwned>(&self, what: &str, text: &str) -> Option<T> {
+        serde_json::from_str(text)
+            .inspect_err(|error| {
+                self.miss(format_args!(
+                    "{what} that does not read back: {error}: {text}"
+                ));
+            })
+            .ok()
+    }
+
+    /// A reader's frame no replayed reader wrote: the recorded one, read
+    /// back. A message is listed only where its reader's turn that sent it
+    /// is replayed, which should have written it; one sent before the
+    /// reader's root part, or by a reader the replay does not run, is
+    /// delivered from its recorded content. A frame that did not decode is
+    /// listed where its reader's message differs from it.
+    fn unreplayed(&mut self, receive: &verbatim_recording::line::Receive) -> Option<Waking> {
+        let text = receive.item.text();
+        if let Some(frame) = undecoded(text) {
+            return Some(Waking::Undecoded(frame));
+        }
         let child = receive.at.pipe.child;
         if self
             .senders
@@ -547,30 +574,20 @@ impl Replaying {
                 receive.at
             ));
         }
-        let Some(generation) = self.generation_of(child) else {
-            return Vec::new();
-        };
-        let text = receive.item.text();
-        let read = match child {
+        let generation = self.generation_of(child)?;
+        let what = "a reader's message";
+        let input = match child {
             LogId::Reader {
                 role: ReaderRole::Listener,
                 ..
-            } => serde_json::from_str(text).map(|message| Input::Listener(generation, message)),
+            } => Input::Listener(generation, self.parsed(what, text)?),
             LogId::Reader {
                 role: ReaderRole::Outpost,
                 ..
-            } => serde_json::from_str(text).map(|message| Input::Outpost(generation, message)),
-            LogId::Guardian | LogId::Core { .. } => return Vec::new(),
+            } => Input::Outpost(generation, self.parsed(what, text)?),
+            LogId::Guardian | LogId::Core { .. } => return None,
         };
-        match read {
-            Ok(input) => vec![input],
-            Err(error) => {
-                self.miss(format_args!(
-                    "a reader's message that does not read back: {error}"
-                ));
-                Vec::new()
-            }
-        }
+        Some(Waking::Message(generation, input))
     }
 
     /// The generation of the child whose log is `child`.
@@ -581,20 +598,10 @@ impl Replaying {
             .map(|(generation, _)| *generation)
     }
 
-    /// The inputs of an item Core's inbox took, read back from its
-    /// hand-off's content.
-    fn item(&mut self, text: &str) -> Vec<Input> {
-        let item = match serde_json::from_str::<Item>(text) {
-            Ok(item) => item,
-            Err(error) => {
-                self.miss(format_args!(
-                    "an item that does not read back: {error}: {text}"
-                ));
-                return Vec::new();
-            }
-        };
+    /// The inputs of an item Core's inbox took.
+    fn item(&mut self, item: Item) -> Vec<Input> {
         match item {
-            Item::Arrived(never) => match never {},
+            Item::Ended(generation) => vec![Input::PipeEnded(generation)],
             Item::Launched(ticket, LaunchedChild { pid, kind }) => {
                 self.launched(number(ticket), pid, kind)
             }
@@ -620,8 +627,19 @@ impl Replaying {
             Item::Stop(Stop::Quit) | Item::Quit => vec![Input::Quit(Leaving::Quit)],
             Item::Stop(Stop::Replaced) => vec![Input::Quit(Leaving::Replaced)],
             Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
-            Item::Strayed(_) | Item::ReleaseHeldKeys(_) => {
-                self.miss(format_args!("an item the replay does not take: {text}"));
+            // A defect of Core's, which fails the replay as it does Core.
+            Item::Strayed(generation) => {
+                self.miss(format_args!(
+                    "Core's shell was told of a stray open pipe, of generation {}",
+                    number(generation)
+                ));
+                Vec::new()
+            }
+            // Core's end at another thread's loss, which the replay does not
+            // follow yet (`docs/design/replay-by-types.md`, "How each last
+            // turn ended").
+            Item::ReleaseHeldKeys(_) => {
+                self.miss("Core's end as another of its threads was lost, which is not replayed");
                 Vec::new()
             }
         }

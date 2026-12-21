@@ -15,7 +15,7 @@
 use std::num::NonZeroU32;
 
 use verbatim_core_shell::first;
-use verbatim_core_shell::shell::Reducing;
+use verbatim_core_shell_logic::start::Reducing;
 use verbatim_process::run::{ProcessRead, read_process, this_process};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::ids::LogId;
@@ -58,8 +58,12 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
         created,
     };
     let recorder = memory.recorder;
-    let own = (own, verbatim_core_rewrite::Integrity::Level(0x2000));
-    let sent = Reducing::send(recorder, settings.reader, own, None);
+    let sent = recorder.send(Reducing {
+        settings: settings.reader,
+        own,
+        own_integrity: verbatim_core_rewrite::Integrity::Level(0x2000),
+        announcement: None,
+    });
     std::thread::spawn(move || {
         let _reducing = recorder.take(sent);
     })

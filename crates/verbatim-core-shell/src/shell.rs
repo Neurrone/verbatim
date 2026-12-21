@@ -35,6 +35,7 @@ mod waiting;
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
+use verbatim_core_shell_logic::start::Reducing;
 use verbatim_core_shell_logic::{inbox, live};
 use verbatim_log::{Category, SpanKind};
 use verbatim_windows_calls::api::{LiveTurns, Stamped, Turn, Untaken};
@@ -77,7 +78,7 @@ pub use devices::{Attached, Detached, Devices, Heard, MenuEnding};
 pub use dumping::{Dumps, NOTHING_TRACED};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
-pub use start::{Reducing, Start, Unstarted};
+pub use start::{Start, Unstarted};
 pub use to_core::{CoreInbox, Exit, FromChild, Item, Live, ToCore, Woken};
 use to_core::{Waking, Writer, WritingEnd};
 use verbatim_recording::recorder::Recorder;
@@ -412,14 +413,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
         Taken::Inputs(match woken.0 {
             Waking::Message(generation, message) => vec![message.input(generation)],
             Waking::Undecoded(frame) => vec![Input::Undecoded(frame.generation)],
-            // An arrival is its own kind above ([`given`]).
-            Waking::Item(Item::Arrived(never)) => match never {},
             Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
             Waking::Item(Item::ProgramExited(run)) => self.program_exited(run),
             Waking::Item(Item::Unwaited(generation)) => self.unwaited(generation),
-            Waking::Ended(generation) | Waking::Item(Item::Unjoined(generation)) => {
+            Waking::Item(Item::Ended(generation) | Item::Unjoined(generation)) => {
                 vec![Input::PipeEnded(generation)]
             }
             Waking::Item(Item::Strayed(generation)) => self.strayed(generation),
@@ -508,15 +507,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
 /// The failed wait another thread of Core's posted.
 fn given(next: ToCore) -> std::io::Result<Stamped<Woken>> {
     match next {
-        ToCore::Item(item) => Ok(item.map(|item| Woken(Waking::Item(item)))),
+        ToCore::Item(item) | ToCore::Arrived(Arrived::Ended(item)) => {
+            Ok(item.map(|item| Woken(Waking::Item(item))))
+        }
         ToCore::Arrived(Arrived::Message(generation, message)) => {
             Ok(message.map(|message| Woken(Waking::Message(generation, message))))
         }
         ToCore::Arrived(Arrived::Undecoded(frame)) => {
             Ok(frame.map(|frame| Woken(Waking::Undecoded(frame))))
-        }
-        ToCore::Arrived(Arrived::Ended(generation)) => {
-            Ok(generation.map(|generation| Woken(Waking::Ended(generation))))
         }
         ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
     }
@@ -737,7 +735,11 @@ fn start_io(core: CoreInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
             if made.send(Ok(io.inbox())).is_err() {
                 return;
             }
-            let read = ReadSet::<FromChild, ToCore>::new(core.inbox().clone(), core.recorder());
+            let read = ReadSet::<FromChild, Item, ToCore>::new(
+                core.inbox().clone(),
+                core.recorder(),
+                Item::Ended,
+            );
             if let Err(error) = read.serve(&mut io) {
                 verbatim_log::defect!(
                     Category::Processes,

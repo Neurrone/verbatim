@@ -29,7 +29,7 @@
 pub mod link {
     pub use verbatim_process::link::{
         Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingPoster, RingTaker, RootPort,
-        SleepTimer, Slept, UndecodedFrame, Unposted, Unsent, Woke, decode, encode,
+        SleepTimer, Slept, Unposted, Unsent, Woke, decode, encode,
     };
     pub use verbatim_process::overlapped::Completion;
     pub use verbatim_process::port_queue::{PortQueue, Poster, port_queue};

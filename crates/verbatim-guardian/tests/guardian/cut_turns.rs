@@ -19,8 +19,7 @@ use verbatim_scenario_replay::{Options, Replayed, replay_with};
 use verbatim_windows_calls::api::{Call, ProcessCall};
 
 use super::dumps::{Loaded, ask, cut, dump, load};
-use super::held::Held;
-use super::{BOUND, Guardian, Names, error_mode, quit};
+use super::{Guardian, Names, quit};
 
 /// How many times Core is asked whether it is idle before each dump.
 const ASKS: usize = 20;
@@ -102,7 +101,7 @@ impl Turn {
 
 /// Each log of the dump `whole`, indexed.
 fn processes(whole: &Loaded) -> Vec<Process> {
-    let logs = whole.folder.logs.iter().cloned();
+    let logs = whole.part.logs().cloned();
     logs.map(Process::of).collect()
 }
 
@@ -141,8 +140,11 @@ fn outside_deliveries(mut cuts: Vec<Cut>, processes: &[Process]) -> Vec<Cut> {
 }
 
 /// Each cut of a turn of Core's ([`Turn::cut`]) that began with a child
-/// launched whose exit Core had not taken, so that Core holds an open pipe
-/// to drop. No line says that Core closed a pipe, only that its child exited.
+/// launched whose pipe's end and exit Core had not taken, so that Core holds
+/// an open pipe to drop. A pipe that ended is an item Core takes, in a turn
+/// of its own before the child's exit, and Core closes the pipe there; no
+/// line says that Core closed the pipe of a child it judged dead, only that
+/// the child exited.
 /// The last turn, which the dump itself may have cut, is left out, and so is
 /// each cut [`outside_deliveries`] leaves out of the dump's `processes`.
 /// `answered` are the numbers of the lines of the turns Core answered in.
@@ -183,8 +185,8 @@ fn cuts(processes: &[Process], answered: &[u64]) -> Vec<Cut> {
                     });
                 }
                 children.extend(item["Launched"][0].as_u64());
-                if let Some(exited) = exited {
-                    children.remove(&exited);
+                for ended in [item["Ended"].as_u64(), exited].into_iter().flatten() {
+                    children.remove(&ended);
                 }
                 asked += usize::from(!item["Control"]["AwaitIdle"].is_null());
             }
@@ -206,7 +208,7 @@ fn replayed(loaded: Loaded, options: Options) -> Replayed {
         core_from,
         ..options
     };
-    replay_with(loaded.folder, options).expect("the dump replays")
+    replay_with(loaded.part, options).expect("the dump replays")
 }
 
 /// What `loaded` misses with Core broken on purpose in its turn at the line
@@ -312,7 +314,7 @@ fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
         cut(folder, each.at);
         let loaded = load(folder);
         let to_break = Loaded {
-            folder: loaded.folder.clone(),
+            part: loaded.part.clone(),
             core_from: loaded.core_from,
             wrapped: Vec::new(),
         };
@@ -367,37 +369,48 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
     );
 }
 
-/// Core, cut as it reads the exit code of a listener it judged dead,
-/// replays ([`replay_cut`]): the listener is held still until Core has closed
-/// its pipe. Whether a step of Core's timer came first in the turn is for the
-/// log to say: the other readers' pings are often due at that time.
+/// Core, cut as it reads the exit code of a crashed listener, replays
+/// ([`replay_cut`]), one such turn that finished no step before the cut among
+/// them, which lists nothing when it is broken. Every listener of the run
+/// crashes, and Core takes the exit of each. A step of Core's timer comes
+/// first in an exit's turn only where another reader's ping fell due as Core
+/// took it, which nothing here decides, so dumps are taken, each after one
+/// more exit, until one holds a turn it did not come first in.
 #[test]
 fn a_dump_cut_as_core_takes_an_exit_replays() {
     let names = Names::new("cut-exits");
-    let mut guardian = Guardian::start(&names, &[], None);
+    let mut guardian = Guardian::start(&names, &[], Some("listener:crash"));
     guardian.core_started();
-    let listener = error_mode::next_reader(&mut guardian, "verbatim-listener-rewrite.exe");
-    guardian.expect_once("Core is ready");
-    let held = Held::hold(listener.pid().expect("its id"));
-    guardian.expect("decision=Ended(Listener");
-    // It finds its pipe closed, and exits.
-    drop(held);
-    guardian.expect("decision=Exited(");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    // So that the exit's turn is not the last.
-    ask(&mut client, 1, Instant::now() + BOUND);
-    let folder = dump(&mut client);
+    let mut client = earliest(&names);
+    let until = Instant::now() + DUMPS_FOR;
+    let mut dumps = 0;
+    let (folder, whole, cuts) = loop {
+        guardian.expect("decision=Exited(");
+        // Core takes the request in a later turn, so that the exit's is not
+        // the last.
+        let folder = dump(&mut client);
+        dumps += 1;
+        let whole = load(&folder);
+        let processes = processes(&whole);
+        let whole = replayed(whole, Options::default());
+        assert_eq!(whole.judge.misses, Vec::<String>::new());
+        let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
+        let cuts = cuts(&processes, &answered);
+        let unstepped =
+            |cut: &Cut| cut.exit && !cut.stepped && broken_in(load(&folder), cut.turn).is_some();
+        if cuts.iter().any(unstepped) || Instant::now() >= until {
+            break (folder, whole, cuts);
+        }
+    };
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    let whole = load(&folder);
-    let processes = processes(&whole);
-    let whole = replayed(whole, Options::default());
-    assert_eq!(whole.judge.misses, Vec::<String>::new());
-    let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
-    let cuts = cuts(&processes, &answered);
     let exits = cuts.iter().filter(|cut| cut.exit).count();
-    assert!(exits > 0, "no cut in the turn that took the exit");
-    replay_cut(&folder, &whole, cuts);
+    eprintln!("{exits} cuts in a turn that took an exit, in dump {dumps}");
+    let broken = replay_cut(&folder, &whole, cuts);
+    assert!(
+        broken.unstepped > 0,
+        "in {DUMPS_FOR:?} of dumps, {dumps} of them, a step of Core's timer came first in each turn that took an exit"
+    );
 }
 
 /// The main thread's wakes for an item of its own threads' in `reader`'s

@@ -67,6 +67,18 @@ impl Id {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PeerGeneration(pub RequestNumber);
 
+/// A frame of a peer's that did not decode, as its `receive` line holds
+/// it. No message has its fields, so a line's content reads back as one or
+/// the other.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UndecodedFrame {
+    /// The peer's generation.
+    pub generation: PeerGeneration,
+    /// The frame's body, lossily as text.
+    pub undecoded: String,
+}
+
 /// Takes each reference a message holds.
 pub type SeenRef<'a> = dyn FnMut(&mut Reference) + 'a;
 

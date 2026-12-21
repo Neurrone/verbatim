@@ -470,7 +470,7 @@ fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
     })
     .expect("a memory recorder");
     let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    let ended = Arrived::Ended(memory.recorder.send(GENERATION));
+    let ended = Arrived::Ended(memory.recorder.send(super::Item::Ended(GENERATION)));
     let inbox = shell.inbox.inbox().clone();
     for item in [
         ToCore::from(ended),

@@ -27,7 +27,7 @@ use verbatim_log::json_error;
 use crate::transport::{Parts, put_frame};
 
 pub use pipe_writer::{PipeWriter, Unsent, WriterState};
-pub use read_set::{Arrived, CoreGone, ReadControl, ReadSet, UndecodedFrame};
+pub use read_set::{Arrived, CoreGone, ReadControl, ReadSet};
 pub use root_port::{
     Inbox, RingPoster, RingRefused, RingSent, RingTaker, RootPort, SleepTimer, Slept, Unposted,
     Woke,
