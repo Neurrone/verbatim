@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::step::Found;
-use verbatim_protocol::peer::{Answers, Identity, NotRead, PropertySet, Time, Unanswered};
+use verbatim_protocol::peer::{Answers, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{CoreRef, OutpostTell, Token, Told, UiaTell};
+use verbatim_protocol::peer::{CoreRef, Identity, OutpostTell, Token, Told, UiaTell};
 use verbatim_protocol::peer::{PropertyReads, SetMismatch};
 
 use crate::core::NotSend;
@@ -117,19 +117,37 @@ impl Entry for Job {
 pub fn watched(tell: OutpostTell) -> Job {
     Job::new("watched", move |mut cx: Cx| async move {
         let kind = tell.kind();
-        let element = match tell {
+        match &tell {
             OutpostTell::Uia(UiaTell { element, .. }) => {
                 let identity = element.identity();
-                match element {
-                    Told::Element { token, .. } => Some((token, identity)),
+                let token = match element {
+                    Told::Element { token, .. } => Some(token),
                     Told::Followed { .. } => None,
-                }
+                };
+                happened(&mut cx, kind, token.map(|token| (token, &identity)));
             }
-            OutpostTell::Terminal(_) | OutpostTell::Hung(_) => None,
-        };
-        cx.change(move |core| core.features.probe.tell(kind, element));
+            OutpostTell::Terminal(_) | OutpostTell::Hung(_) => happened(&mut cx, kind, None),
+        }
         Ok(())
     })
+}
+
+/// Keeps an event of `kind` on `element` in the probe's record. The record
+/// keeps the element's text and not its counted reference, which only this
+/// crate's own tests keep: with it, Core would release the element at the
+/// reader later than the product does, so another crate's test, or a replay
+/// built with it, would meet questions no product asks.
+#[cfg(any(test, feature = "sim"))]
+fn happened(cx: &mut Cx, kind: EventKind, element: Option<(&CoreRef<Token>, &Identity)>) {
+    let happened = Happened::new(kind, element.map(|(token, _)| format!("{token:?}")));
+    #[cfg(test)]
+    let element = element.map(|(token, identity)| (token.clone(), identity.clone()));
+    cx.change(move |core| {
+        let probe = &mut core.features.probe;
+        probe.told.push(happened);
+        #[cfg(test)]
+        probe.keep_element(element);
+    });
 }
 
 /// Keeps what an event a reader told was about, before its list runs: its
@@ -150,10 +168,10 @@ pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
             let element = match object {
                 EventObject::Element(element) => element
                     .identity()
-                    .map(|identity| (element.token().clone(), identity.clone())),
+                    .map(|identity| (element.token(), identity)),
                 EventObject::Followed(_) | EventObject::Msaa(_) => None,
             };
-            cx.change(move |core| core.features.probe.tell(kind, element));
+            happened(cx, kind, element);
         }
         On::Ancestor(_) => {}
     }
@@ -301,6 +319,7 @@ impl Happened {
 }
 
 /// An event's element, with its identity.
+#[cfg(test)]
 pub type Element = (CoreRef<Token>, Identity);
 
 /// What the probe's focus reactions saw, in order.
@@ -360,7 +379,9 @@ pub struct Probe {
     told: Vec<Happened>,
     /// The results whose jobs ran, in order.
     woke: Vec<Woke>,
-    /// The elements of the last two events, in order.
+    /// The elements of the last two events, in order, which only this
+    /// crate's own tests keep (`happened`).
+    #[cfg(test)]
     #[serde(with = "crate::machinery::saved::held")]
     elements: Vec<Element>,
     /// What its focus reactions saw, in order.
@@ -388,6 +409,7 @@ impl Probe {
     }
 
     /// The elements of the last two events, in order.
+    #[cfg(test)]
     #[must_use]
     pub fn elements(&self) -> &[Element] {
         &self.elements
@@ -459,11 +481,9 @@ impl Probe {
         self.due = due;
     }
 
-    #[cfg(any(test, feature = "sim"))]
-    /// Takes an event.
-    pub(crate) fn tell(&mut self, kind: EventKind, element: Option<Element>) {
-        let to = element.as_ref().map(|element| format!("{:?}", element.0));
-        self.told.push(Happened::new(kind, to));
+    /// Keeps an event's element, and lets go of the one two events before.
+    #[cfg(test)]
+    fn keep_element(&mut self, element: Option<Element>) {
         if self.elements.len() == 2 {
             self.elements.remove(0);
         }
