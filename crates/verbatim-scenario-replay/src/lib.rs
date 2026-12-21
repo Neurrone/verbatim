@@ -381,9 +381,11 @@ impl Replay {
     }
 
     /// Judges every message the replay made that is still held, each way, at
-    /// its end, by its delivery: one its receiver took live and the replay
-    /// never delivered is listed; one in flight, never taken, or whose taking
-    /// a log lost, is not; a broken one was listed as the recording loaded.
+    /// its end, by its delivery: one its receiver took live in a turn the
+    /// replay runs and the replay never delivered is listed; one its receiver
+    /// took before its start point, whose restored state holds it, one in
+    /// flight, never taken, or whose taking a log lost, is not; a broken one
+    /// was listed as the recording loaded.
     fn still_held(&mut self) {
         let to_core = std::mem::take(&mut self.to_core)
             .into_values()
@@ -394,9 +396,7 @@ impl Replay {
             .collect();
         for at in held {
             let delivery = self.deliveries.of(At::Pipe(at));
-            if let Some(delivery @ (Delivery::Remade | Delivery::Recorded | Delivery::Held)) =
-                delivery
-            {
+            if let Some(delivery @ (Delivery::Remade | Delivery::Recorded)) = delivery {
                 self.judge.borrow_mut().wrong(
                     &at.pipe.child,
                     format_args!(
