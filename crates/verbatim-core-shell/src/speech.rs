@@ -204,7 +204,7 @@ impl Speech {
         // is logged, and the join names the missing sound.
         mixer.record(recorder, |at| placed(at, "an audio pass").0);
         if let Some(path) = record {
-            match WavRecorder::stamped(&path, verbatim_live::core_shell::door::run::now_us) {
+            match WavRecorder::stamped(&path, || clock::ToldAt::now().micros()) {
                 Ok(recorder) => mixer.tap(Box::new(recorder)),
                 Err(error) => log::warning!(
                     Category::Speech,
@@ -445,11 +445,6 @@ impl<S: Sink> ToCoreEvents<S> {
     }
 }
 
-/// Now, on the run's clock.
-fn now() -> Time {
-    Time(clock::now_us())
-}
-
 /// When `at`, a callback's own time, was on the run's clock. One that
 /// cannot be placed is a defect, stamped as it is told.
 fn placed(at: Instant, what: &'static str) -> Time {
@@ -462,7 +457,7 @@ fn placed(at: Instant, what: &'static str) -> Time {
                 what,
                 "a speech event's time could not be placed on the run's clock; it is stamped as told"
             );
-            now()
+            Time(clock::ToldAt::now().micros())
         }
     }
 }
@@ -542,11 +537,11 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
     }
 
     fn sound_played(&self, indication: Indication, _: Instant) {
-        self.report(Broadcast::sound(indication.id(), now()));
+        self.report(Broadcast::sound(indication.id(), clock::ToldAt::now()));
     }
 
     fn speech_paused(&self, paused: bool, _: Instant) {
-        self.report(Broadcast::speech_paused(paused, now()));
+        self.report(Broadcast::speech_paused(paused, clock::ToldAt::now()));
     }
 
     /// Reported to the plane before Core is told, so a harness answered

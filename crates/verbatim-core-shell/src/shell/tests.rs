@@ -720,7 +720,7 @@ fn an_exit_held_before_the_quit_is_kept() {
     // The first is the last turn's; the rest are held.
     let woken = crate::Waits::wait(&mut shell, None).expect("Core's wait");
     assert_eq!(inputs_of(&mut shell, memory.recorder, woken).len(), 1);
-    shell.await_exits(std::time::Instant::now());
+    shell.await_exits(crate::tests::instant());
     assert!(!shell.table.awaiting(), "the held exit settled its child");
     let lines = memory.log().expect("the log loads").lines;
     let takes = lines
@@ -796,7 +796,7 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
     assert_eq!(end, ChildEnd::EndedByCore);
     let _ = shell
         .dumps
-        .finish(std::time::Instant::now() + std::time::Duration::from_secs(10));
+        .finish(crate::tests::instant() + std::time::Duration::from_secs(10));
     let dumps = super::dumping::tests::entries(&folder);
     assert!(dumps.is_empty(), "{dumps:?}");
 }

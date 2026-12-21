@@ -65,7 +65,8 @@ impl MenuApi for Gui {
     fn end(&mut self, within: &Duration) -> Result<GuiEnding, Infallible> {
         #[expect(
             clippy::arithmetic_side_effects,
-            reason = "a clock reading plus the exit's bound of seconds stays in the clock's range"
+            clippy::disallowed_methods,
+            reason = "it bounds a wait at Core's exit, after the last step; a clock reading plus the exit's bound of seconds stays in the clock's range"
         )]
         let until = Instant::now() + *within;
         Ok(GuiEnding {

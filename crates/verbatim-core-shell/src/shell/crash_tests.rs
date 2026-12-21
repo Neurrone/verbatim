@@ -4,7 +4,7 @@
 //! since readers inherit it from Core's environment.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use verbatim_recording::recorder::testing::by;
 
 use verbatim_core_rewrite::{ChildKind, Effect, Input, LaunchTicket, Open};
@@ -96,7 +96,7 @@ fn exited(shell: &mut TestShell, open: Open) {
 /// The dumps in `folder` once `shell`'s are written: each one's reason, and
 /// whether it has a minidump, which is a whole one.
 fn dumped(shell: TestShell, folder: &TempFolder) -> Vec<(String, bool)> {
-    let _ = shell.dumps.finish(Instant::now() + BOUND);
+    let _ = shell.dumps.finish(crate::tests::instant() + BOUND);
     let names = entries(folder);
     let minidumps: Vec<&str> = names
         .iter()
@@ -287,7 +287,7 @@ fn a_launch_that_comes_as_core_exits_holds_it_for_no_snapshot() {
         }
         // The first is the last turn's; the launch is held.
         drop(crate::Waits::wait(&mut shell, None).expect("Core's wait"));
-        shell.await_exits(Instant::now());
+        shell.await_exits(crate::tests::instant());
         left.send(()).expect("the test waits");
     });
     let go = holds.recv_timeout(BOUND).expect("the capture is held");

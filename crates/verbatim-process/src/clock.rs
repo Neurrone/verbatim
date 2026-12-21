@@ -19,7 +19,7 @@ use std::env::VarError;
 use std::fmt;
 use std::num::{NonZeroU64, ParseIntError};
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use verbatim_log::{self as log, Category};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -215,6 +215,32 @@ pub fn frequency() -> NonZeroU64 {
 pub fn now_us() -> u64 {
     let clock = clock();
     clock.offset.saturating_add(counter_us(clock.frequency))
+}
+
+/// How long until `due`, in microseconds since the Unix epoch on this run's
+/// clock: nothing once it has come.
+#[must_use]
+pub fn left_until(due: u64) -> Duration {
+    Duration::from_micros(due.saturating_sub(now_us()))
+}
+
+/// When something was told outside every reducer, to the control plane or an
+/// audio recorder. No reducer takes this type: each steps at its turn's time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToldAt(u64);
+
+impl ToldAt {
+    /// Now.
+    #[must_use]
+    pub fn now() -> Self {
+        Self(now_us())
+    }
+
+    /// The time, in microseconds since the Unix epoch on this run's clock.
+    #[must_use]
+    pub const fn micros(self) -> u64 {
+        self.0
+    }
 }
 
 /// Why [`at_us`] could not place an instant on the run's clock.

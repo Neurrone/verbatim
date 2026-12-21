@@ -1,6 +1,6 @@
 //! Core's wait for a job's sleep, on the shell's sleep timer.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use verbatim_core_rewrite::Wake;
 use verbatim_protocol::peer::Time;
@@ -56,9 +56,12 @@ fn a_sleep_after_an_abandoned_one_ends_at_its_time() {
         matches!(brought.as_slice(), [Brought::Item(_)]),
         "the item ends the first sleep's wait: {brought:?}"
     );
-    let bound = Instant::now() + Duration::from_secs(20);
+    let bound = crate::tests::instant() + Duration::from_secs(20);
     while shell.port.sleep.went_off() == 0 {
-        assert!(Instant::now() < bound, "the abandoned timer goes off");
+        assert!(
+            crate::tests::instant() < bound,
+            "the abandoned timer goes off"
+        );
         std::thread::yield_now();
     }
     let due = Time(now().0 + 200_000);

@@ -2,11 +2,10 @@
 //! writes no line, and what it brought is written as its turn takes it.
 
 use std::collections::VecDeque;
-use std::time::Duration;
 
 use verbatim_core_rewrite::Wake;
 use verbatim_live::core_shell::door::link::{Completion, RootPort, SleepTimer, Slept, Woke};
-use verbatim_live::core_shell::door::run::now_us;
+use verbatim_live::core_shell::door::run::left_until;
 use verbatim_protocol::peer::Time;
 
 use super::ToCore;
@@ -66,7 +65,7 @@ impl Waiting {
             if let Some(next) = self.next_waiting() {
                 return Ok(Came::Item(next));
             }
-            let left = |at: Time| Duration::from_micros(at.0.saturating_sub(now_us()));
+            let left = |at: Time| left_until(at.0);
             idle();
             let woke = match due {
                 Some(Wake::Sleep(at)) => match self.port.wait_for_sleep(&self.sleep, left(at))? {

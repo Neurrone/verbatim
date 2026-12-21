@@ -90,8 +90,18 @@ pub mod panics {
 }
 
 /// The process's log, its clock and its threads' priorities.
+///
+/// Core's shell reads no time to step its reducer at, since a turn gives its
+/// own. It is given what is left until a due, and a type no reducer takes for
+/// what it tells the control plane and the audio recorder.
+///
+/// ```compile_fail,E0432
+/// use verbatim_live::core_shell::door::run::now_us;
+/// ```
 pub mod run {
-    pub use verbatim_process::clock::{Unplaced, at_us, counter, frequency, hand_on, now_us};
+    pub use verbatim_process::clock::{
+        ToldAt, Unplaced, at_us, counter, frequency, hand_on, left_until,
+    };
     pub use verbatim_process::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
     };

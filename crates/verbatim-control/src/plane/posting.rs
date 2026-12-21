@@ -2,6 +2,7 @@
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_process::clock::ToldAt;
 use verbatim_process::link::{Inbox, Unposted};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
@@ -130,13 +131,15 @@ impl Broadcast {
 
     /// [`Frame::Sound`].
     #[must_use]
-    pub const fn sound(indication: String, at: Time) -> Self {
+    pub const fn sound(indication: String, at: ToldAt) -> Self {
+        let at = Time(at.micros());
         Self::speech_frame(Frame::Sound { indication, at })
     }
 
     /// [`Frame::SpeechPaused`].
     #[must_use]
-    pub const fn speech_paused(paused: bool, at: Time) -> Self {
+    pub const fn speech_paused(paused: bool, at: ToldAt) -> Self {
+        let at = Time(at.micros());
         Self::speech_frame(Frame::SpeechPaused { paused, at })
     }
 

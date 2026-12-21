@@ -215,6 +215,7 @@ fn mean(mut work: impl FnMut()) -> std::time::Duration {
     for _ in 0..1_000 {
         work();
     }
+    #[expect(clippy::disallowed_methods, reason = "it measures the calls' own cost")]
     let started = std::time::Instant::now();
     for _ in 0..20_000 {
         work();

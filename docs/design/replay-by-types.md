@@ -110,7 +110,7 @@ impl<T: Serialize> Untaken<T> {
 
 **Core's failed writes.** Core's shell writes the `send` line of every message it means to send, whether or not the child's pipe is broken, and drops the frame when it is. Live and replay then do the same and neither needs to know: no reducer reads whether a write failed. The failed writer drops its handle, which closes the pipe (`a_failed_write_ends_the_pipe_for_a_reader_still_reading`), and a reader still running reads its pipe's end and ends cleanly (`a_ping_is_answered_and_the_pipes_end_ends_the_listener`), so the shell does nothing more to end it. Core learns of a reader's end only from its pipe's end. So a failed write has no line, no saved fact and no part in the replay, and a `send` its reader never read is excused by that reader's end.
 
-**The raw clock.** The shell's door stops exporting `now_us` (`verbatim-live`, `core_shell/door.rs:90`). It exports instead the time left until a due, as a `Duration`, and a stamp for the control plane and the audio recorder, a type no reducer takes. In `verbatim-core-shell` and `verbatim-live`, a `clippy.toml` bans `Instant::now` and `SystemTime::now`, with an `#[expect]` and its reason at each allowed site.
+**The raw clock** (built). `verbatim-live`'s door gives Core's shell no `now_us`. It gives the time left until a due (`left_until`, a `Duration`) and `ToldAt`, a type no reducer takes, for what the shell tells the control plane and the audio recorder. In `verbatim-core-shell` and `verbatim-live`, a `clippy.toml` bans `Instant::now` and `SystemTime::now`, with an `#[expect]` and its reason at each allowed site: outside tests, the bounds of the waits at Core's exit. A speech callback's own `Instant` is still placed on the run's clock by `at_us`, since it crosses to Core in a recorded hand-off.
 
 ### One body per kind of turn
 
@@ -249,7 +249,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Built: `Turns` is sealed** by a private supertrait.
 - **Built: a line after a part is of no turn before it.** A thread writes its part between two turns, so what it writes after the part and before its next input is checked, from a start point there, as a replayed turn's lines are; a deed there that the replay does not make is a miss. Types cannot forbid such a line: a defect logged in Core's wait posts `ErrorLogged` from the log's own callback, and a recorded Windows call needs no `Turn`. An unused `send` there is listed once every line is ("How each last turn ended").
 
-### Core's items and effects, one body each (items and effects built)
+### Core's items and effects, one body each (built)
 
 - **Crates:** `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-live` (the door), `verbatim-speech`, `verbatim-scenario-replay`. No format change.
 - **Deletes:** `Replaying::taken`, `item` and `apply`; `CoreShell::take` and `make`; `now_us` from the door.
@@ -258,7 +258,6 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Where each side is right** (Claude, 2026-12-22): a program's exit is always an input, and one not watched is also a logged defect; a refused wake is said and is no miss, since it is Windows' failure and steps nothing.
 - **A child's lifecycle is one type** (Claude, 2026-12-22): `table::Table` in the logic crate holds each launched child's pipe as open, closed or its exit taken, live and replayed. So an end of a child whose pipe the replayed Core never closed is a miss.
 - **Settled with the effects** (Claude, 2026-12-22): a message to a child whose pipe Core closed takes no place on it, live or replayed, and is a defect; so is a close of a pipe not open, and work of a kind not built. The replay encodes no message, so one too long for a frame is a defect live alone.
-- **Left: the raw clock.**
 
 ### A worker's job and a registration item, one body each
 

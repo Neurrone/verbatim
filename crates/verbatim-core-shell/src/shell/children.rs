@@ -135,7 +135,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.fault.at_exit(&mut self.acts);
         #[expect(
             clippy::arithmetic_side_effects,
-            reason = "a clock reading plus two seconds stays in the clock's range"
+            clippy::disallowed_methods,
+            reason = "it bounds the exit's waits, after Core's last step; a clock reading plus two seconds stays in the clock's range"
         )]
         let deadline = Instant::now() + EXIT_LIMIT;
         let ending = self.devices.end_menu(EXIT_LIMIT);
@@ -192,6 +193,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let held = self.port.take_waiting();
         self.drop_items(held);
         while self.table.awaiting() {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "what is left of the exit's bound, after Core's last step"
+            )]
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 log::warning!(

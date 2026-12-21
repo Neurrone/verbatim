@@ -2,7 +2,6 @@
 //! of what speech reached, and the settings it gives a synthesizer.
 
 use std::collections::BTreeMap;
-use std::time::Instant;
 use verbatim_recording::recorder::{Carrier, unrecorded};
 
 use std::sync::Mutex;
@@ -63,9 +62,9 @@ const CORES: UtteranceId = CallerUtteranceId::FIRST.id();
 #[test]
 fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
     let events = told();
-    let before = verbatim_live::core_shell::door::run::now_us();
-    let now = Instant::now();
-    let after = verbatim_live::core_shell::door::run::now_us();
+    let before = verbatim_process::clock::now_us();
+    let now = crate::tests::instant();
+    let after = verbatim_process::clock::now_us();
     events.mark_reached(CORES, trace(1), SpeechMark(3), now);
     events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
     let mut told = taken(&events);
@@ -96,7 +95,7 @@ fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
 #[test]
 fn speech_is_reported_to_the_plane() {
     let events = told();
-    let now = Instant::now();
+    let now = crate::tests::instant();
     let own = UtteranceId::PIPELINE_FIRST;
     let trace = trace(1);
     events.utterance_queued(own, trace, "hello", now);
@@ -135,7 +134,7 @@ fn cores_speech_frame_carries_its_keys_time() {
     .said(Time(5_000_200));
     events.ledger.said(CORES, path);
     let trace = trace(17);
-    events.utterance_queued(CORES, trace, "hello", Instant::now());
+    events.utterance_queued(CORES, trace, "hello", crate::tests::instant());
     let reported = taken(&events);
     let reported: Vec<_> = reported.iter().map(|frame| strip_times(frame)).collect();
     assert_eq!(
@@ -223,7 +222,7 @@ fn strip_times(frame: &str) -> String {
 #[test]
 fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
     let events = told();
-    let now = Instant::now();
+    let now = crate::tests::instant();
     let own = UtteranceId::PIPELINE_FIRST;
     events.mark_reached(own, trace(1), SpeechMark(3), now);
     events.utterance_ended(own, trace(1), &UtteranceEnding::Completed, now);
@@ -294,7 +293,7 @@ fn an_utterances_progress_is_written_as_speech_lines() {
     .expect("a recorder");
     let mut events = told();
     events.lines = Carrier::of(memory.recorder);
-    let now = Instant::now();
+    let now = crate::tests::instant();
     let next = UtteranceId(CORES.0 + 1);
     events.utterance_queued(CORES, trace(1), "hello", now);
     events.audio_started(CORES, trace(1), true, now);

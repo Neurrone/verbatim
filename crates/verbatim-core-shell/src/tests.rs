@@ -219,7 +219,17 @@ fn a_call_another_thread_made_first_is_logged() {
 
 /// The time now, on the run's clock.
 pub(crate) fn now() -> Time {
-    Time(verbatim_live::core_shell::door::run::now_us())
+    Time(verbatim_process::clock::now_us())
+}
+
+/// This instant, for a test's bound on a wait and for a speech callback's
+/// own time.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's bound, and a callback's time, step no reducer"
+)]
+pub(crate) fn instant() -> std::time::Instant {
+    std::time::Instant::now()
 }
 
 /// Runs `body` with a turn of this thread's start, on the run's clock and

@@ -186,7 +186,7 @@ fn launcher(folder: &Path) -> Launcher {
 
 /// The time now, on the run's clock.
 fn now() -> Time {
-    Time(verbatim_live::core_shell::door::run::now_us())
+    Time(verbatim_process::clock::now_us())
 }
 
 /// Applies `effect`, and returns what it gave at once.
