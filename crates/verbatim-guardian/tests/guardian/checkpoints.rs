@@ -8,13 +8,16 @@
 //! failing with the one rule broken on purpose: a hand-off Core took
 //! before its start point delivered again.
 
+use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Checkpoint, Kind, Part};
+use verbatim_recording::line::{Checkpoint, Kind, Part, Take};
 use verbatim_recording::load::{Dumped, Folder, Log, load_dump, start_points};
 use verbatim_scenario_replay::checks::{from_each_checkpoint, restored_at_quiet_turns};
 use verbatim_scenario_replay::{Options, replay_with};
@@ -32,8 +35,9 @@ const ASKS: usize = 600;
 /// window's worth, at about 3,600 bytes each.
 const MORE: usize = 100;
 
-/// The dumps asked for, at most, until Core's window holds two root parts.
-const DUMPS: usize = 5;
+/// The dumps asked for, at most, until Core's ring has wrapped and its
+/// window holds two root parts.
+const DUMPS: usize = 10;
 
 /// Asks Core `times` whether it is idle.
 fn ask(client: &mut Client, times: usize) {
@@ -73,7 +77,7 @@ fn dump(client: &mut Client) -> PathBuf {
 /// The dump's processes whose window replays: Core's, from where the
 /// loader starts it, and each reader whose ring holds its start; with
 /// Core's start point, and how many of its root parts the window holds.
-fn loaded(folder: &Path) -> (Folder, Option<std::num::NonZeroU64>, usize) {
+fn loaded(folder: &Path) -> (Folder, Option<NonZeroU64>, usize) {
     let text = std::fs::read(folder.join(DUMP_FILE)).expect("the dump's record");
     let record = DumpRecord::parse(&text).expect("a dump's record");
     let mut logs: Vec<Log> = Vec::new();
@@ -146,15 +150,20 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     // Root parts fall due half a window apart and are written at a later
     // quiet turn, so whether a window holds two depends on where the dump
     // falls, and one held only one. Core is asked again until one holds
-    // two, each round under half a window's worth.
+    // two, each round under half a window's worth. How many bytes an ask
+    // takes depends on how many readers have started, so whether the ring
+    // has wrapped is read from the dump too, never from the asks made.
     let mut dumped = None;
     for _ in 0..DUMPS {
         let window = loaded(&dump(&mut client));
-        if window.2 >= 2 {
+        if window.2 >= 2 && window.1.is_some() {
             dumped = Some(window);
             break;
         }
-        eprintln!("Core's window holds {} root parts; asking again", window.2);
+        eprintln!(
+            "Core's window holds {} root parts, starting at {:?}; asking again",
+            window.2, window.1
+        );
         ask(&mut client, MORE);
     }
     quit(&names);
@@ -209,4 +218,111 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     let broken = from_each_checkpoint(&folder, base, true);
     assert!(broken.is_err(), "the broken rule went unseen");
     eprintln!("the broken rule: {}", broken.unwrap_err());
+}
+
+/// How many times Core is asked between two dumps, one ask on another, so
+/// that a silence's end most often falls as a message comes; fewer than its
+/// window holds.
+const BUSY: usize = 900;
+
+/// How long Core is left alone after them, so that one also ends a wait.
+const ALONE: Duration = Duration::from_millis(100);
+
+/// The dumps asked for, at most, until one holds the steps looked for.
+const SILENCE_DUMPS: usize = 60;
+
+/// How many steps of Core's own timer `core` holds from line `from` on, and
+/// how many messages it took in the wake whose check stepped it, with no clock read of their
+/// own before their `take`.
+fn dues(core: &Log, from: Option<NonZeroU64>) -> (usize, usize) {
+    let thread = core
+        .lines
+        .iter()
+        .find(|line| matches!(line.line.kind, Kind::Due(_)))
+        .map(|line| line.line.th);
+    let own: Vec<_> = core
+        .lines
+        .iter()
+        .filter(|line| Some(line.line.th) == thread && Some(line.n) >= from)
+        .collect();
+    let received: BTreeSet<_> = core
+        .lines
+        .iter()
+        .filter(|line| matches!(line.line.kind, Kind::Receive(_)))
+        .map(|line| line.n)
+        .collect();
+    let stepped = own
+        .iter()
+        .filter(|line| matches!(line.line.kind, Kind::Due(_)))
+        .count();
+    let met = own
+        .windows(2)
+        .filter(|pair| {
+            !matches!(pair[0].line.kind, Kind::Clock(_))
+                && matches!(&pair[1].line.kind, Kind::Take(Take::Line(sent)) if received.contains(sent))
+        })
+        .count();
+    (stepped, met)
+}
+
+/// Core's log in the dump at `folder`, with the oldest root part a replay
+/// may start at when its window lost Core's start.
+fn core_of(folder: &Path) -> (Log, Option<NonZeroU64>) {
+    let text = std::fs::read(folder.join(DUMP_FILE)).expect("the dump's record");
+    let record = DumpRecord::parse(&text).expect("a dump's record");
+    let id = record
+        .sections
+        .iter()
+        .map(|section| section.log)
+        .find(|id| matches!(id, LogId::Core { .. }))
+        .expect("Core's section");
+    let image = std::fs::read(folder.join(ring_file(id))).expect("the ring");
+    match load_dump(id, &image).expect("the ring loads") {
+        Dumped::FromStart(log) => (log, None),
+        Dumped::FromCheckpoint { log, .. } => {
+            let from = start_points(&log).first().copied();
+            (log, from)
+        }
+        Dumped::NoWholeCheckpoint { .. } => panic!("Core's window holds no usable root part"),
+    }
+}
+
+/// Core, whose silences end as it is asked whether it is idle and as it is
+/// left alone, replays with no miss and no departure over its own timer's
+/// steps, one of them made by the check of a message that came as it fell
+/// due: the replay makes each clock read of Core's thread once, in order.
+#[test]
+fn core_replays_over_its_silences() {
+    let names = Names::new("silences");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let mut dumped = None;
+    for _ in 0..SILENCE_DUMPS {
+        ask(&mut client, BUSY);
+        std::thread::sleep(ALONE);
+        let folder = dump(&mut client);
+        // The rest of a dump is loaded only when Core's log serves.
+        let (core, from) = core_of(&folder);
+        let (stepped, met) = dues(&core, from);
+        if met > 0 && stepped > met {
+            eprintln!("Core's timer stepped {stepped} times, {met} with a message");
+            dumped = Some((loaded(&folder).0, from));
+            break;
+        }
+    }
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    let (folder, core_from) = dumped.expect("a dump holding the timer's steps");
+    let replayed = replay_with(
+        folder,
+        Options {
+            core_from,
+            ..Options::default()
+        },
+    )
+    .expect("the dump replays");
+    assert_eq!(replayed.judge.misses, Vec::<String>::new());
+    assert_eq!(replayed.judge.departures, Vec::<String>::new());
 }

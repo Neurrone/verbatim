@@ -185,6 +185,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// taken and dropped; a reader still running at the deadline is left to its
     /// guardian, as before (ADR 0010, "The guardian").
     fn await_exits(&mut self, deadline: Instant) {
+        // What the inbox gave before the quit's turn is held here.
+        let held = std::mem::take(&mut self.waiting);
+        self.drop_items(held);
         while self.table.awaiting() {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -204,21 +207,25 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                     return;
                 }
             };
-            let Woke::Inbox(items) = woke else {
+            if let Woke::Inbox(items) = woke {
+                self.drop_items(items);
+            }
+        }
+    }
+
+    /// Takes and drops `items`, but records each reader's exit among them.
+    fn drop_items(&mut self, items: impl IntoIterator<Item = ToCore>) {
+        for item in items {
+            let ToCore::Item(item) = item else {
                 continue;
             };
-            for item in items {
-                let ToCore::Item(item) = item else {
-                    continue;
-                };
-                // Taken, so that the recording shows what Core's inbox gave
-                // it after its last step.
-                let Item::Exited(Exit(generation)) = self.recorder.take(item) else {
-                    continue;
-                };
-                // Core has stepped its last: the exit is logged, not stepped.
-                drop(self.take_exit(generation));
-            }
+            // Taken, so that the recording shows what Core's inbox gave
+            // it after its last step.
+            let Item::Exited(Exit(generation)) = self.recorder.take(item) else {
+                continue;
+            };
+            // Core has stepped its last: the exit is logged, not stepped.
+            drop(self.take_exit(generation));
         }
     }
 

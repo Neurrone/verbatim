@@ -271,21 +271,45 @@ pub fn turn<D: Steps, S: Shell>(
     woken: Vec<S::Woken>,
 ) -> Result<(), Stop<S::Exited>> {
     for woken in woken {
-        if reducer
-            .next_due()
-            .is_some_and(|due| due.at() <= shell.now())
-        {
-            // A step of the reducer's own timer, told in the recording
-            // from a wake that steps nothing.
-            shell.due();
-            steps(reducer, shell, vec![Input::Time]).map_err(Stop::Exited)?;
-        }
-        match shell.take(woken, reducer) {
-            Taken::Inputs(inputs) => steps(reducer, shell, inputs).map_err(Stop::Exited)?,
-            Taken::Release(lost) => return Err(Stop::Released(lost)),
-        }
+        check(reducer, shell)?;
+        take(reducer, shell, woken)?;
     }
     Ok(())
+}
+
+/// A turn's check of the reducer's own timer: `Input::Time` when its next
+/// wake is due. Apart from [`take`] for the replay, whose recorded `due`
+/// line makes the check of the message taken next.
+///
+/// # Errors
+///
+/// Core exited.
+pub fn check<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Result<(), Stop<S::Exited>> {
+    if reducer
+        .next_due()
+        .is_some_and(|due| due.at() <= shell.now())
+    {
+        shell.due();
+        steps(reducer, shell, vec![Input::Time]).map_err(Stop::Exited)?;
+    }
+    Ok(())
+}
+
+/// Takes one thing a wait brought, its check made, and steps what it comes
+/// to.
+///
+/// # Errors
+///
+/// A lost thread's `ReleaseHeldKeys` was taken, or Core exited.
+pub fn take<D: Steps, S: Shell>(
+    reducer: &mut D,
+    shell: &mut S,
+    woken: S::Woken,
+) -> Result<(), Stop<S::Exited>> {
+    match shell.take(woken, reducer) {
+        Taken::Inputs(inputs) => steps(reducer, shell, inputs).map_err(Stop::Exited),
+        Taken::Release(lost) => Err(Stop::Released(lost)),
+    }
 }
 
 /// Serves `reducer` until a wait fails, another thread's panic is taken or

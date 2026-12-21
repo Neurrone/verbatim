@@ -56,7 +56,7 @@ use verbatim_live::core_shell::door::link::{
 };
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
-use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
+use verbatim_live::core_shell::door::run::{ThreadPriority, now_us, prioritize_role};
 use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
@@ -102,6 +102,8 @@ pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
 /// Core's shell, on Core's thread.
 pub struct CoreShell<W, D> {
     port: RootPort<ToCore>,
+    /// What the inbox gave and no turn has taken, in the order it came.
+    waiting: std::collections::VecDeque<ToCore>,
     /// The high-resolution timer a job's sleep is timed on, used for that wait
     /// only.
     sleep: SleepTimer,
@@ -323,6 +325,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let sleep = port.sleep_timer()?;
         Ok(Self {
             port,
+            waiting: std::collections::VecDeque::new(),
             sleep,
             inbox,
             io,
@@ -473,10 +476,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
                 );
                 Vec::new()
             }
-            Waking::Io(completion) => {
-                self.complete(&completion);
-                Vec::new()
-            }
             // Stepped as `Time`, before it is taken.
             Waking::Due | Waking::Slept => Vec::new(),
         })
@@ -488,52 +487,66 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
         self.checkpoint(reducer);
     }
 
+    /// Each wake it returns steps the reducer: a write's completion is
+    /// settled here, and a timer Windows ended early is waited for again,
+    /// since the check of a wake that steps nothing would write a `clock`
+    /// line no replayed turn reads, and each later turn would read the
+    /// clock line before its own.
     fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
-        let left = |at: Time| {
-            let now = verbatim_live::core_shell::door::run::now_us();
-            Duration::from_micros(at.0.saturating_sub(now))
-        };
-        // The stamp covers the whole turn: 0 just before the wait, busy as
-        // it returns (ADR 0010, "The guardian"). This is the
-        // one place Core's thread waits.
-        self.watched.idle();
-        // A sleep's end is timed on its own high-resolution timer; every
-        // other wake keeps the port's whole milliseconds.
-        let woke = match due {
-            Some(Wake::Sleep(at)) => match self.port.wait_for_sleep(&self.sleep, left(at)) {
-                Ok(Slept::Ended) => Ok(None),
-                Ok(Slept::Woke(woke)) => Ok(Some(woke)),
-                Err(error) => Err(error),
-            },
-            Some(Wake::Timer(at)) => self.port.wait(Some(left(at))).map(Some),
-            None => self.port.wait(None).map(Some),
-        };
-        self.watched.stamp.busy();
-        let Some(woke) = woke? else {
-            return Ok(vec![Woken(Waking::Slept)]);
-        };
-        Ok(match woke {
-            Woke::Inbox(items) => items
-                .into_iter()
-                .map(|item| match item {
-                    ToCore::Item(item) => Ok(Woken(Waking::Item(self.recorder.take(item)))),
-                    ToCore::Arrived(arrived) => Ok(Woken(Waking::Item(Item::Arrived(arrived)))),
-                    ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
-                })
-                .collect::<std::io::Result<_>>()?,
-            Woke::Io(completion) => match self.devices.keys(&completion) {
-                Some(told) => told
-                    .into_iter()
-                    .map(|told| Woken(Waking::Hooked(told)))
-                    .collect(),
-                None => vec![Woken(Waking::Io(completion))],
-            },
-            Woke::Due => vec![Woken(Waking::Due)],
-        })
+        loop {
+            if let Some(next) = self.waiting.pop_front() {
+                return self.one(next).map(|woken| vec![woken]);
+            }
+            let left = |at: Time| Duration::from_micros(at.0.saturating_sub(now_us()));
+            // The stamp covers the whole turn: 0 just before the wait, busy
+            // as it returns (ADR 0010, "The guardian"). This is the one
+            // place Core's thread waits.
+            self.watched.idle();
+            // A sleep's end is timed on its own high-resolution timer;
+            // every other wake keeps the port's whole milliseconds.
+            let woke = match due {
+                Some(Wake::Sleep(at)) => match self.port.wait_for_sleep(&self.sleep, left(at)) {
+                    Ok(Slept::Ended) => Ok(None),
+                    Ok(Slept::Woke(woke)) => Ok(Some(woke)),
+                    Err(error) => Err(error),
+                },
+                Some(Wake::Timer(at)) => self.port.wait(Some(left(at))).map(Some),
+                None => self.port.wait(None).map(Some),
+            };
+            self.watched.stamp.busy();
+            let come = || due.is_some_and(|due| due.at().0 <= now_us());
+            match woke? {
+                Some(Woke::Inbox(items)) => self.waiting.extend(items),
+                Some(Woke::Io(completion)) => match self.devices.keys(&completion) {
+                    Some(told) => {
+                        return Ok(told
+                            .into_iter()
+                            .map(|told| Woken(Waking::Hooked(told)))
+                            .collect());
+                    }
+                    None => self.complete(&completion),
+                },
+                Some(Woke::Due) if come() => return Ok(vec![Woken(Waking::Due)]),
+                None if come() => return Ok(vec![Woken(Waking::Slept)]),
+                Some(Woke::Due) | None => {}
+            }
+        }
     }
 }
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
+    /// The turn of `next`, from the inbox. One is given at a time, since an
+    /// item's `take` line is written here and an arrival's as it is stepped
+    /// ([`crate::Shell::take`]): of several given at once, an arrival's
+    /// would come after that of an item stepped after it.
+    fn one(&self, next: ToCore) -> std::io::Result<Woken> {
+        match next {
+            ToCore::Item(item) => Ok(Woken(Waking::Item(self.recorder.take(item)))),
+            ToCore::Arrived(arrived) => Ok(Woken(Waking::Item(Item::Arrived(arrived)))),
+            ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
+        }
+    }
+
     /// Makes `effect`, pushing the inputs its making gives at once.
     fn make(&mut self, effect: Effect, inline: &mut Vec<Input>) {
         match effect {

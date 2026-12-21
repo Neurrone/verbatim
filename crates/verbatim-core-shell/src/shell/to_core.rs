@@ -6,7 +6,7 @@ use verbatim_core_rewrite::{ChildKind, Input, LaunchTicket};
 use verbatim_core_shell_logic::inbox;
 use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::{
-    Arrived, Completion, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
+    Arrived, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
 };
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
@@ -161,8 +161,6 @@ pub struct Woken(pub(super) Waking);
 pub(super) enum Waking {
     /// An item of the inbox.
     Item(Item),
-    /// A write's completion.
-    Io(Completion),
     /// What the keyboard hook told, in the order it decided keys.
     Hooked(FromHook),
     /// The wake asked for is due.

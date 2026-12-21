@@ -29,6 +29,7 @@ use verbatim_windows_calls::api::{MenuApi, MenuAt, Missed, Replayed, ShellApi as
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
+use self::timer::Check;
 use crate::keys::{Hook, Keys};
 use crate::recording::Process;
 use crate::world::{Turns, World};
@@ -335,28 +336,11 @@ impl Core {
                             .and_then(|sent| received.remove(&sent)),
                         Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => None,
                     };
-                    self.turn(vec![Woke::Take(take, message.map(Box::new))]);
+                    let check = self.check_of(&take, *place);
+                    self.turn(check, Woke::Take(take, message.map(Box::new)));
                 }
                 Some(_) | None => {}
             }
-        }
-    }
-
-    /// The step of Core's own timer its `due` line at `place` records,
-    /// from a wake that brought nothing, unless the check before an input
-    /// already made it.
-    pub fn due_line(&mut self, place: usize) {
-        if self.shell.world.borrow().consumed(self.thread, place) {
-            return;
-        }
-        self.shell.begin(self.thread, place);
-        let dues = self.shell.dues;
-        self.turn(vec![Woke::Due]);
-        if self.shell.dues == dues {
-            self.shell
-                .world
-                .borrow()
-                .departure("a step of Core's timer the replayed Core found not due");
         }
     }
 
@@ -406,8 +390,9 @@ impl Core {
         self.restore_quiet();
     }
 
-    /// One turn of Core's loop, as its shell's neutral half makes it.
-    fn turn(&mut self, woken: Vec<Woke>) {
+    /// One turn of Core's loop, as its shell's neutral half makes it, with
+    /// its check unless that is made.
+    fn turn(&mut self, check: Check, woken: Woke) {
         let reducer = match &mut self.state {
             State::Running(reducer) => reducer,
             // Stopped at a miss its replay listed, which fails it: what
@@ -420,7 +405,11 @@ impl Core {
             }
         };
         let strayed = STRAYED.get();
-        match serve::turn(reducer.as_mut(), &mut self.shell, woken) {
+        let checked = match check {
+            Check::Own => serve::check(reducer.as_mut(), &mut self.shell),
+            Check::Made => Ok(()),
+        };
+        match checked.and_then(|()| serve::take(reducer.as_mut(), &mut self.shell, woken)) {
             Ok(()) => {}
             Err(serve::Stop::Exited(Stopped::Exit)) => self.state = State::Exited,
             Err(serve::Stop::Exited(Stopped::Missed(miss))) => self.state = State::Missed(miss),
@@ -978,6 +967,7 @@ pub fn core_start(process: &Process) -> Result<&CoreStart, String> {
 mod restored;
 #[cfg(test)]
 mod tests;
+mod timer;
 
 /// Where the replayed Core starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

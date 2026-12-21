@@ -14,7 +14,7 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::{Core, Replaying, State, Woke, stray};
+use super::{Check, Core, Replaying, State, Woke, stray};
 
 impl Core {
     /// Restores Core from its root part, its thread's line at `place`, as
@@ -118,7 +118,7 @@ impl Core {
     /// to the restored Core, from its recorded content.
     pub(crate) fn take_again(&mut self, place: usize) {
         if let Some(Kind::Take(take)) = self.shell.line(place) {
-            self.turn(vec![Woke::Take(take, None)]);
+            self.turn(Check::Own, Woke::Take(take, None));
         }
     }
 }

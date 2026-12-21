@@ -3,7 +3,8 @@
 //! idle, in rounds, each round followed by a dump, until a dump holds a
 //! whole checkpoint of the listener's and of an outpost's: its root part
 //! and, after it, the part of each worker and of the registrations it
-//! names. Every reader's root part followed by a later one is whole, so a
+//! names, and some dump a reader whose ring still holds its start and a
+//! checkpoint of its own. Every reader's root part followed by a later one is whole, so a
 //! reader with no whole checkpoint holds at most its newest root part,
 //! whose parts the dump may have copied before they were written. Each
 //! ring loads with no error, and the dump replays from each reader's start
@@ -154,6 +155,13 @@ const fn log_of(dumped: &Dumped) -> &Log {
     }
 }
 
+/// Whether `id`'s log is a reader's that replays from its start over a whole
+/// checkpoint of its own.
+fn over_its_checkpoints((id, loaded): &(LogId, Dumped)) -> bool {
+    matches!(id, LogId::Reader { .. })
+        && matches!(loaded, Dumped::FromStart(log) if !wholes(log).is_empty())
+}
+
 /// Asks Core `ROUND` times whether it is idle.
 fn asked(client: &mut Client) {
     for _ in 0..ROUND {
@@ -177,8 +185,8 @@ fn asked(client: &mut Client) {
 }
 
 /// Every reader of a traced run writes whole checkpoints, which load, and
-/// the dump that first holds one of each replays over them from each
-/// reader's start.
+/// the dump that first holds one of each, and one holding a reader that
+/// wrote one with its ring unwrapped, replay from each reader's start.
 #[test]
 fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let mut names = Names::new("reader-checkpoints");
@@ -188,6 +196,12 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
     let mut found = None;
+    // The last dump holding a reader that replays from its start over its
+    // own checkpoint. The first dump with a whole checkpoint of each role
+    // may hold none: the desktop's events fill the readers' rings too, and
+    // a busy desktop wraps the ring of the first reader to write one before
+    // the last does.
+    let mut unwrapped = None;
     for round in 1..=ROUNDS {
         asked(&mut client);
         let folder = dumped(&mut client);
@@ -202,7 +216,10 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
                 matches!(id, LogId::Reader { role: of, .. } if *of == role) && !wholes.is_empty()
             })
         };
-        if whole(ReaderRole::Listener) && whole(ReaderRole::Outpost) {
+        if sections.iter().any(over_its_checkpoints) {
+            unwrapped = Some(sections.clone());
+        }
+        if whole(ReaderRole::Listener) && whole(ReaderRole::Outpost) && unwrapped.is_some() {
             eprintln!("after {round} rounds of {ROUND} asks");
             found = Some((sections, readers));
             break;
@@ -211,8 +228,12 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let Some((sections, readers)) = found else {
-        panic!("no dump held a whole checkpoint of the listener's and an outpost's");
+        panic!(
+            "no dump held a whole checkpoint of the listener's and an outpost's, \
+             or none a reader's whose ring holds its start"
+        );
     };
+    let unwrapped = unwrapped.expect("found only after it");
     for (id, loaded) in &sections {
         if !matches!(id, LogId::Reader { .. }) {
             continue;
@@ -237,18 +258,29 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
             assert!(whole.parts >= 2, "a reader's names its registrations");
         }
     }
-    // Each reader from its start, Core from its newest usable root part.
+    if !sections.iter().any(over_its_checkpoints) {
+        replays(sections);
+    }
+    let over = replays(unwrapped);
+    assert!(
+        over > 0,
+        "a reader replayed from its start over its checkpoints"
+    );
+}
+
+/// Replays a dump's `sections` with no miss and no departure, each reader
+/// from its start and Core from its newest usable root part, and gives how
+/// many readers it replayed over whole checkpoints of their own.
+fn replays(sections: Vec<(LogId, Dumped)>) -> usize {
+    let over = sections
+        .iter()
+        .filter(|section| over_its_checkpoints(section))
+        .count();
     let mut core_from = None;
     let mut logs = Vec::new();
-    let mut over = 0;
     for (id, loaded) in sections {
         match loaded {
-            Dumped::FromStart(log) => {
-                if matches!(id, LogId::Reader { .. }) && !wholes(&log).is_empty() {
-                    over += 1;
-                }
-                logs.push(log);
-            }
+            Dumped::FromStart(log) => logs.push(log),
             Dumped::FromCheckpoint { log, start, .. } if matches!(id, LogId::Core { .. }) => {
                 core_from = Some(start);
                 logs.push(log);
@@ -259,10 +291,6 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
             }
         }
     }
-    assert!(
-        over > 0,
-        "a reader replayed from its start over its checkpoints"
-    );
     logs.sort_by_key(|log| log.id);
     let replayed = replay_with(
         Folder { logs },
@@ -274,4 +302,5 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     .expect("the dump replays");
     assert_eq!(replayed.judge.misses, Vec::<String>::new());
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
+    over
 }

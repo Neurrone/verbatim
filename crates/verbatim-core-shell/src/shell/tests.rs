@@ -379,3 +379,108 @@ fn an_ignored_programs_open_is_unopened() {
         "{open:?}"
     );
 }
+
+/// Core's wait, with what it brought and whether the time given had come.
+fn waited(
+    shell: &mut CoreShell<NoWindows, Detached>,
+    after: u64,
+) -> (Vec<super::to_core::Waking>, bool) {
+    let due = verbatim_live::core_shell::door::run::now_us() + after;
+    let wake = verbatim_core_rewrite::Wake::Timer(verbatim_protocol::peer::Time(due));
+    let woken = crate::Waits::wait(shell, Some(wake)).expect("Core's wait");
+    let come = verbatim_live::core_shell::door::run::now_us() >= due;
+    (woken.into_iter().map(|woken| woken.0).collect(), come)
+}
+
+/// A write's completion ends no wait: it is settled inside it, and the
+/// wait goes on to its time. A wake that steps nothing would read the
+/// clock for its check, a line no replayed turn makes
+/// (`docs/design/trace.md`, "Start points and the one rule").
+#[test]
+fn a_writes_completion_ends_no_wait() {
+    use std::io::Read as _;
+
+    use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
+    /// A frame no pipe's buffer takes whole, so that its write waits for
+    /// its reader.
+    const FRAME: usize = 1 << 20;
+    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let (_commands, _messages, child) = pinging();
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let file = shell.port.associate(ours).expect("the pipe joins");
+    let writer = Writer::Pipe(PipeWriter::new(file), None);
+    shell.table.insert(GENERATION, writer, child);
+    super::to_core::write(
+        verbatim_recording::recorder::unrecorded(),
+        shell.table.writer(GENERATION).expect("its writer"),
+        GENERATION,
+        vec![0; FRAME],
+    );
+    let read = std::thread::spawn(move || {
+        let mut frame = vec![0; FRAME];
+        std::fs::File::from(theirs).read_exact(&mut frame)
+    });
+    let (woken, come) = waited(&mut shell, 300_000);
+    assert!(
+        matches!(woken.as_slice(), [super::to_core::Waking::Due]),
+        "{woken:?}"
+    );
+    assert!(come, "the wait ended before its time");
+    read.join().expect("the reader").expect("the frame");
+}
+
+/// A wait for a time ends only once the time has come, though Windows may
+/// end one a tick early.
+#[test]
+fn a_wait_for_a_time_ends_no_earlier() {
+    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let early = (1..60)
+        .filter(|after| !waited(&mut shell, after * 700).1)
+        .count();
+    assert_eq!(early, 0, "waits that ended before their time");
+}
+
+/// Two things in the inbox at once, a pipe's end and then an item, are
+/// taken in the order they came, and so are their `take` lines, by which
+/// the replay takes them.
+#[test]
+fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
+    use verbatim_live::core_shell::door::link::Arrived;
+    use verbatim_recording::line::{Kind, Take};
+    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    })
+    .expect("a memory recorder");
+    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let ended = Arrived::Ended(memory.recorder.send(GENERATION));
+    let inbox = shell.inbox.clone();
+    for item in [super::Item::Arrived(ended), super::Item::Hooked] {
+        inbox.send(item).expect("Core's inbox takes it");
+    }
+    let mut inputs = Vec::new();
+    while inputs.len() < 2 {
+        for woken in crate::Waits::wait(&mut shell, None).expect("Core's wait") {
+            let verbatim_core_shell_logic::serve::Taken::Inputs(taken) =
+                crate::Shell::take(&mut shell, woken, &NoSteps)
+            else {
+                panic!("no thread is lost");
+            };
+            inputs.extend(taken);
+        }
+    }
+    assert!(
+        matches!(inputs.as_slice(), [Input::PipeEnded(_), Input::Hooked]),
+        "{inputs:?}"
+    );
+    let lines = memory.log().expect("the log loads").lines;
+    let takes: Vec<_> = lines
+        .iter()
+        .filter_map(|line| match &line.line.kind {
+            Kind::Take(Take::Line(sent)) => Some(*sent),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(takes.len(), 2);
+    assert!(takes.is_sorted(), "{takes:?}");
+}
