@@ -209,6 +209,7 @@ impl World {
 
     /// The first line of the current turn's that the replay has yet to use, by
     /// its name.
+    #[must_use]
     pub fn unused(&self) -> Option<String> {
         let turn = self.turn?;
         let lines = &self.process.threads.get(&turn.thread)?.lines;
