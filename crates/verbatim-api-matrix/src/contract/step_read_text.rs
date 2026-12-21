@@ -45,8 +45,7 @@ fn read(
 /// run is recorded as one typed call of its steps' shapes: its answer holds
 /// each register read, each range named once and released after, and every
 /// object the call names, the element it imports among them, is given by
-/// an answer before it, or cloned from one so given, and released after
-/// it.
+/// an answer before it, and a reference to it is released after it.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn contract() {
