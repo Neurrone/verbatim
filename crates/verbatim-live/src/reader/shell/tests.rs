@@ -11,7 +11,8 @@ use verbatim_process::link::WriterState;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingWriter, put_frame};
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, Time};
+use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
+use verbatim_protocol::peer::{FromListener, RequestNumber, Time};
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
@@ -298,6 +299,80 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
     assert_eq!(*failed, at);
     assert_eq!(error.kind, "BrokenPipe", "{error:?}");
     assert_eq!(error.error().kind(), std::io::ErrorKind::BrokenPipe);
+}
+
+/// A frame Core writes, by Core's own encoder, is read by the live reader and
+/// recorded in its `receive` line as the same bytes: the text from which the
+/// replay reads a message it delivers from its recorded content is the body
+/// the live read gave, and the body the replay makes of its own Core's
+/// message, `serde_json`'s writing of it, is that too.
+#[test]
+fn a_frame_core_writes_is_recorded_as_its_body() {
+    let message = ToListener::Ask(Ask {
+        number: RequestNumber(NonZeroU64::MIN),
+        deadline: None,
+        held: HeldView {
+            handled: Handled::NoneYet,
+            ids: std::collections::BTreeSet::new(),
+        },
+        trace: verbatim_protocol::peer::fixtures::TRACE,
+        ask: ListenerAsk::Ping,
+    });
+    let replayed = serde_json::to_vec(&message).expect("written");
+    let frame = verbatim_process::link::encode(&message).expect("framed");
+    let (body, recorded) = std::thread::spawn(move || {
+        let listener = LogId::Reader {
+            role: ReaderRole::Listener,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        };
+        let memory = Memory::start(listener).expect("a recorder");
+        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: memory.recorder,
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
+            .expect("the thread's turns");
+        let mut core = BlockingWriter::new(core_writes).expect("a writer");
+        core.write_all(&frame).expect("written");
+        // The posted wake that starts the first read, then the read's own:
+        // the frame comes by the second wake at the latest.
+        let mut body = None;
+        for _ in 0..2 {
+            if let Woke::Read { mut frames, .. } = shell.wait(None).expect("a wake")
+                && let Some((read, _turn)) = frames.open(&mut turns).expect("live")
+            {
+                body = Some(read);
+                break;
+            }
+        }
+        drop(core);
+        let log = memory.log().expect("the log loads");
+        let recorded = log
+            .lines
+            .into_iter()
+            .find_map(|numbered| match numbered.line.kind {
+                Kind::Receive(receive) => Some(receive.item.text().to_owned()),
+                _ => None,
+            });
+        (
+            body.expect("the frame read"),
+            recorded.expect("its receive line"),
+        )
+    })
+    .join()
+    .expect("the shell's thread");
+    assert_eq!(body, replayed);
+    assert_eq!(recorded.as_bytes(), body.as_slice());
 }
 
 /// A completion for no pipe of the reader's ends nothing: the message Core
