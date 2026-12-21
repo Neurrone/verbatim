@@ -27,6 +27,9 @@
 mod crashing;
 mod ending;
 mod launching;
+/// The program a test launches: this test binary, in a role.
+#[cfg(test)]
+pub(crate) mod test_child;
 
 use std::collections::BTreeMap;
 use std::io::{self, Write as _};

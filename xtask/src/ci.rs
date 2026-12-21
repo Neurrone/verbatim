@@ -596,7 +596,7 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
         ),
         without_the_sim_feature(),
     ];
-    steps.extend(unit_test_steps(programs));
+    steps.extend(unit_test_steps(programs, &["nextest", "run"]));
     steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
     steps
 }
@@ -604,9 +604,9 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
 /// The whole workspace's unit tests on Windows, for `ci` and a coverage
 /// run: the build of `programs`, those the tests run ([`programs_step`]),
 /// then the tests under cargo-nextest, many at once, but for
-/// [`SERIAL_TESTS`], which run after them, one at a time.
-pub(super) fn unit_test_steps(programs: &BTreeSet<String>) -> Vec<Step> {
-    let command = &["nextest", "run"];
+/// [`SERIAL_TESTS`], which run after them, one at a time. `command` is
+/// `nextest run` with its options.
+pub(super) fn unit_test_steps(programs: &BTreeSet<String>, command: &[&str]) -> Vec<Step> {
     let mut steps = Vec::from_iter(programs_step(programs));
     steps.extend([
         nextest_step("unit tests", command, &unit_test_filter(), false),

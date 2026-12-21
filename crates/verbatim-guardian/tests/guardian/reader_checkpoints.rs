@@ -220,7 +220,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
         let none = || "a reader's whole checkpoint in a ring that holds its start".to_owned();
         lacks(loaded).or_else(|| unwrapped.borrow().is_none().then(none))
     });
-    guardian.end();
+    guardian.end(&names);
     let loaded = loaded.expect("a dump that holds what the checks need");
     for log in loaded.part.logs() {
         if !matches!(log.id, LogId::Reader { .. }) {

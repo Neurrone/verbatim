@@ -348,6 +348,7 @@ pub fn wait_until_job_empty(pid: u32, timeout: Duration) -> io::Result<Vec<Proce
 mod tests {
     use super::*;
     use crate::process::launching::launch;
+    use crate::process::test_child::{self, Role};
     use crate::process::tests::{KILLED, WAIT, long_running, wait_for_job};
     use crate::process::{status, wait_for_exit, write_stdin};
     use crate::protocol::ProcessState;
@@ -359,27 +360,14 @@ mod tests {
         let _launching = crate::process::LAUNCHING
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        // ping in a hidden console of its own, so that its parent's end
+        // ping has a hidden console of its own, so that its parent's end
         // closes no console it shares.
-        let (pid, _) = launch(
-            "powershell",
-            &[
-                "-NoProfile".to_owned(),
-                "-Command".to_owned(),
-                "Start-Process ping -ArgumentList '-n','60','127.0.0.1' -WindowStyle Hidden; Wait-Event".to_owned(),
-            ],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns powershell");
+        let pid = test_child::started(Role::StartsPing);
         let ping = crate::jobs::wait_for_joined(pid, "PING.EXE", &[], WAIT)
             .expect("ping starts")
             .0;
         assert_eq!(
-            kill(pid, KillReach::ProcessAlone).expect("kills powershell"),
+            kill(pid, KillReach::ProcessAlone).expect("kills the child"),
             KillOutcome::Terminated
         );
         assert_eq!(wait_for_exit(pid, WAIT).expect("waits"), KILLED);
@@ -501,22 +489,27 @@ mod tests {
     /// A launch whose program has exited, but whose job still holds what it
     /// started for a moment, as a console program's console host outlives
     /// it, is waited for at its cleanup and has exited, not been ended. cmd
-    /// starts PowerShell in the background and exits; PowerShell exits once
-    /// it reads a line of the standard input it shares with cmd, which the
+    /// starts a child in the background and exits; the child exits once it
+    /// reads a line of the standard input it shares with cmd, which the
     /// test writes just before the cleanup.
     #[test]
     fn ending_a_launch_waits_for_what_it_left_in_its_job_to_exit() {
         let _launching = crate::process::LAUNCHING
             .read()
             .unwrap_or_else(PoisonError::into_inner);
+        // Named alone, in its own folder: `start` takes a quoted path for a
+        // window's title.
+        let image = test_child::image();
+        let exe = test_child::exe();
+        let folder = exe.parent().expect("a file's folder");
         let (pid, _) = launch(
             "cmd",
             &[
                 "/C".to_owned(),
-                "start /b powershell -NoProfile -Command [Console]::In.ReadLine()".to_owned(),
+                format!("start /b {image} {}", test_child::arguments().join(" ")),
             ],
-            None,
-            &[],
+            Some(folder.to_str().expect("a UTF-8 path")),
+            &test_child::environment(Role::ReadsLine),
             None,
             None,
             (false, false, true),
@@ -524,12 +517,9 @@ mod tests {
         .expect("spawns cmd");
         wait_for_job(pid, |job| {
             job.exits.iter().any(|exit| exit.image == "cmd.exe")
-                && job
-                    .running
-                    .values()
-                    .any(|(_, image)| image == "powershell.exe")
+                && job.running.values().any(|(_, running)| *running == image)
         });
-        write_stdin(pid, "done\r\n").expect("writes to PowerShell's stdin");
+        write_stdin(pid, "done\r\n").expect("writes to the child's stdin");
         assert_eq!(
             end_launch(pid, WAIT, WAIT).expect("ends"),
             LaunchEnd::Exited
@@ -552,31 +542,18 @@ mod tests {
         let _launching = crate::process::LAUNCHING
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        // A PowerShell that starts another and then waits forever itself,
-        // so it outlives its child whenever that ends; `cmd /C` would exit
+        // One that starts another and then waits for good itself, so it
+        // outlives its child whenever that ends; `cmd /C` would exit
         // with its child, and the check below would race that exit.
-        let (pid, _) = launch(
-            "powershell",
-            &[
-                "-NoProfile".to_owned(),
-                "-Command".to_owned(),
-                "Start-Process -NoNewWindow powershell -ArgumentList '-NoProfile','-Command','Wait-Event'; Wait-Event".to_owned(),
-            ],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns powershell");
-        // The PowerShell launched, its console host, and its child.
+        let pid = test_child::started(Role::StartsAnother);
+        // The child launched, its console host, and its own child.
         wait_for_job(pid, |job| job.running.len() == 3);
         let grandchild = child_processes(pid)
             .expect("lists children")
             .into_iter()
-            .find(|child| child.image.eq_ignore_ascii_case("powershell.exe"))
+            .find(|child| child.image.eq_ignore_ascii_case(&test_child::image()))
             .map(|child| child.pid)
-            .expect("the launch started powershell");
+            .expect("the launch started another");
         assert_eq!(
             end_launched_process(grandchild, WAIT).expect("ends"),
             LaunchedProcessEnd::Ended

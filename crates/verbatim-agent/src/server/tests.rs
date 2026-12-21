@@ -242,12 +242,8 @@ fn launch_verbatim_over_the_wire() {
     client.hello();
     // The child writes the pids it was told to ignore and exits.
     let launch = || Request::LaunchVerbatim {
-        command: "powershell".to_owned(),
-        args: vec![
-            "-NoProfile".to_owned(),
-            "-Command".to_owned(),
-            format!("[Console]::Error.Write($env:{IGNORE_PIDS_ENV})"),
-        ],
+        command: "cmd".to_owned(),
+        args: vec!["/c".to_owned(), format!("echo %{IGNORE_PIDS_ENV}% 1>&2")],
         working_dir: None,
         env: vec![],
         stderr_to: Some(stderr.to_string_lossy().into_owned()),
@@ -294,7 +290,9 @@ fn launch_verbatim_over_the_wire() {
     );
     let named = std::fs::read_to_string(&stderr).expect("the child wrote its ignored pids");
     let ignored: Vec<String> = ignored.iter().map(u32::to_string).collect();
-    assert_eq!(named, ignored.join(","));
+    // As cmd's echo writes it: with the space before the redirection and a
+    // line break.
+    assert_eq!(named, format!("{} \r\n", ignored.join(",")));
 }
 
 #[test]

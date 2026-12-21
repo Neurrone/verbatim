@@ -28,3 +28,9 @@ fail-fast = false
 # limit for a hung host. The tests of whole Verbatims take up to 5 seconds
 # here and about twice that on GitHub's ARM64 runner (Claude, 2026-12-22).
 slow-timeout = { period = "10s", terminate-after = 3 }
+
+# `cargo xtask coverage`'s unit tests, whose instrumented build runs the
+# tests of whole Verbatims up to 1.8 times as long (the longest 7.7 seconds
+# against 4.4): the same limit with that allowed for (Claude, 2026-12-22).
+[profile.coverage]
+slow-timeout = { period = "10s", terminate-after = 5 }

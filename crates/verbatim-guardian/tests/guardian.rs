@@ -388,9 +388,15 @@ impl Guardian {
 impl Guardian {
     /// Ends Verbatim at once, its dumps taken, for a test that is about
     /// what they hold: a quit plays the exit sound, over a second, and has
-    /// tests of its own ([`a_quit_ends_core_and_its_gui`]).
-    fn end(self) {
-        drop(self);
+    /// tests of its own ([`a_quit_ends_core_and_its_gui`]). In a build
+    /// instrumented for coverage it quits, since no job kills its processes
+    /// there and each writes its counts only as it exits
+    /// (`books/dev/src/how-to/coverage.md`).
+    fn end(mut self, names: &Names) {
+        if cfg!(coverage) {
+            quit(names);
+            assert_eq!(self.exited(), 0);
+        }
     }
 }
 
@@ -770,7 +776,7 @@ fn a_hung_core_is_judged_ended_and_dumped() {
     // The trace's line, which follows the minidump's, in no fixed order with
     // the new Core's.
     guardian.expect_once("a dump was written");
-    guardian.end();
+    guardian.end(&names);
     traces::assert_core_traces(&names, 1, "hang", true);
     let dumps = names.dmps();
     let [dump] = dumps.as_slice() else {

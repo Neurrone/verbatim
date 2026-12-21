@@ -123,7 +123,8 @@ fn levels(programs: &BTreeSet<String>) -> Vec<Level> {
     vec![
         Level {
             name: "unit",
-            steps: unit_test_steps(programs),
+            // The instrumented build's own limits (`.config/nextest.toml`).
+            steps: unit_test_steps(programs, &["nextest", "run", "--profile", "coverage"]),
         },
         Level {
             name: "faults",
@@ -788,8 +789,17 @@ mod tests {
         let ci = crate::ci::windows_steps(&programs);
         let from = ci.iter().position(|step| step == build);
         let from = from.expect("the build in ci");
-        assert_eq!(unit.as_slice(), &ci[from..from + unit.len()]);
         assert_eq!(unit.len(), 3);
+        // The same steps, each nextest run under coverage's own profile.
+        let own = args(&["--profile", "coverage"]);
+        for ((name, run), (ci_name, ci_run)) in unit.iter().zip(&ci[from..]) {
+            assert_eq!(name, ci_name);
+            let mut expected = ci_run.clone();
+            if expected[0] == "nextest" {
+                expected.splice(2..2, own.clone());
+            }
+            assert_eq!(run, &expected, "{name}");
+        }
     }
 
     #[test]

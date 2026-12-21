@@ -236,6 +236,7 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
+    use crate::process::test_child::{self, Role};
 
     /// Held by each test that writes a dump, since a dump is refused while
     /// another is written.
@@ -280,31 +281,15 @@ mod tests {
             .unwrap_or_else(PoisonError::into_inner);
         let ready = format!("Local\\verbatim-agent-test-read-{}", std::process::id());
         crate::events::create(&ready).expect("creates the event");
-        let (pid, _) = process::launch(
-            "powershell",
-            &[
-                "-NoProfile".to_owned(),
-                "-Command".to_owned(),
-                format!(
-                    "[void][Threading.EventWaitHandle]::OpenExisting('{ready}').Set(); Wait-Event"
-                ),
-            ],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns PowerShell");
+        let pid = test_child::start(Role::Waits, Some(&ready), false);
         let began = crate::events::wait(&ready, pid, Duration::from_secs(10)).expect("waits");
         let dir = TempFolder::new("agent-dump");
         let path = dir.join("running.dmp");
         let read = diagnostics(pid, path.to_str().expect("a UTF-8 temporary path"));
-        process::kill(pid, crate::protocol::KillReach::Job).expect("ends PowerShell");
+        process::kill(pid, crate::protocol::KillReach::Job).expect("ends the child");
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
-        let exe = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
-            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let exe = test_child::exe();
         assert_eq!(began, crate::protocol::EventOutcome::Signalled);
         assert_eq!(read.state, ProcessState::Running);
         assert!(read.user_us.is_some(), "user time read");
@@ -326,16 +311,16 @@ mod tests {
         u32::from_le_bytes(dump[offset..offset + 4].try_into().expect("four bytes"))
     }
 
-    /// A launched process blocked in a call, here PowerShell reading a
-    /// standard input nothing writes to, once it has set an event to say it
+    /// A launched process blocked in a call, here one reading a standard
+    /// input nothing writes to, once it has set an event to say it
     /// runs, is dumped as a debugger needs to
     /// name that call: the minidump lists its threads
     /// (`ThreadListStream`), each with its registers and the bytes of its
     /// stack, and its modules (`ModuleListStream`), by which a debugger
     /// finds their symbols; and it holds no stream of the process's whole
     /// memory (`Memory64ListStream`), so it stays small. A thread that ends
-    /// after the dump lists it and before the dump reads it, as PowerShell's
-    /// runtime ends some of its own, has no stack left to read, and the dump
+    /// after the dump lists it and before the dump reads it, as one
+    /// of its thread pool's can, has no stack left to read, and the dump
     /// says it has exited (`MINIDUMP_THREAD_INFO_EXITED_THREAD` in
     /// `ThreadInfoListStream`).
     #[test]
@@ -351,28 +336,13 @@ mod tests {
             .unwrap_or_else(PoisonError::into_inner);
         let ready = format!("Local\\verbatim-agent-test-dump-{}", std::process::id());
         crate::events::create(&ready).expect("creates the event");
-        let (pid, _) = process::launch(
-            "powershell",
-            &[
-                "-NoProfile".to_owned(),
-                "-Command".to_owned(),
-                format!(
-                    "[void][Threading.EventWaitHandle]::OpenExisting('{ready}').Set(); [Console]::In.ReadLine()"
-                ),
-            ],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, true),
-        )
-        .expect("spawns PowerShell");
+        let pid = test_child::start(Role::ReadsLine, Some(&ready), true);
         let began = crate::events::wait(&ready, pid, Duration::from_secs(10)).expect("waits");
         let dir = TempFolder::new("agent-blocked-dump");
         let path = dir.join("blocked.dmp");
         let written = write_dump(pid, path.to_str().expect("a UTF-8 temporary path"));
         let state = process::status(pid).expect("reads the state");
-        process::kill(pid, crate::protocol::KillReach::Job).expect("ends PowerShell");
+        process::kill(pid, crate::protocol::KillReach::Job).expect("ends the child");
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
         assert_eq!(began, crate::protocol::EventOutcome::Signalled);

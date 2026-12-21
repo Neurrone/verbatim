@@ -75,7 +75,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     // quiet turn, so how many a window holds depends on where the dump
     // falls.
     let loaded = until_whole(&mut client, (ASKS, MORE), lacks);
-    guardian.end();
+    guardian.end(&names);
     let loaded = loaded.expect("a dump that holds what the checks need");
     let points = start_points(loaded.core());
     let (start, base) = (loaded.core_from, oldest(&loaded));
@@ -156,7 +156,7 @@ fn core_replays_over_its_silences() {
         "{answer:?}"
     );
     let loaded = load(&dump(&mut client));
-    guardian.end();
+    guardian.end(&names);
     let lines = &loaded.core().lines;
     let dues = lines
         .iter()
@@ -204,7 +204,7 @@ fn a_dump_taken_as_core_works_replays() {
         asking.store(false, Ordering::Relaxed);
         dumps
     });
-    guardian.end();
+    guardian.end(&names);
     let crossed = dumps.iter().filter(|(_, crossed)| *crossed).count();
     let taken = dumps.len();
     eprintln!("{crossed} of {taken} dumps were taken with a message across the cut");
