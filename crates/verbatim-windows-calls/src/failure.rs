@@ -18,9 +18,8 @@ pub type Call<T> = Result<T, CallError>;
 /// Why a call has no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum CallError {
-    /// What it was made on is no longer there. Written with no word of what
-    /// told it.
-    Gone(#[serde(skip)] GoneBy),
+    /// What it was made on is no longer there, with what told it.
+    Gone(GoneBy),
     /// It failed, so: an application's own `E_ABORT` included, since the
     /// gate refuses before a call and never by its answer.
     Failed(AppFailure),
@@ -45,7 +44,7 @@ pub enum CallError {
 /// A call's failure as its line writes it.
 #[derive(Deserialize)]
 enum Written {
-    Gone(#[serde(skip)] ()),
+    Gone(GoneBy),
     Failed(AppFailure),
     Refused,
     Defect,
@@ -53,8 +52,7 @@ enum Written {
 }
 
 /// Read back from a recorded hand-off a replay delivers from its content.
-/// A [`CallError::Gone`] is refused, since its line holds no word of what
-/// told it, and so is a [`CallError::Missed`], which no live line holds.
+/// A [`CallError::Missed`] is refused, since no live line holds one.
 impl<'de> Deserialize<'de> for CallError {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error as _;
@@ -62,9 +60,7 @@ impl<'de> Deserialize<'de> for CallError {
             Written::Failed(failure) => Ok(Self::Failed(failure)),
             Written::Refused => Ok(Self::Refused),
             Written::Defect => Ok(Self::Defect),
-            Written::Gone(()) => Err(D::Error::custom(
-                "a subject gone, whose line does not say what told it",
-            )),
+            Written::Gone(by) => Ok(Self::Gone(by)),
             Written::Missed(()) => Err(D::Error::custom("a replay's miss")),
         }
     }
@@ -77,7 +73,7 @@ impl From<Missed> for CallError {
 }
 
 /// What told that a call's subject is gone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GoneBy {
     /// The call, which failed with this code.
     Answer(FailureCode),
@@ -375,9 +371,10 @@ mod tests {
     }
 
     /// A subject gone is told by each API's own codes and keeps the code,
-    /// which a recorded hand-off does not write.
+    /// which a recorded hand-off writes, and every error a live line holds
+    /// reads back as it was; a replay's miss does not.
     #[test]
-    fn a_gone_subject_keeps_its_code_and_is_written_without_it() {
+    fn a_gone_subject_keeps_its_code_and_reads_back_with_it() {
         let gone = failure(Api::Msaa, RPC_E_DISCONNECTED);
         let code = FailureCode::try_from(RPC_E_DISCONNECTED).expect("a failure");
         assert_eq!(gone, CallError::Gone(GoneBy::Answer(code)));
@@ -390,11 +387,25 @@ mod tests {
             CallError::Failed(_)
         ));
         let written = |error| serde_json::to_string(&error).expect("serialized");
-        assert_eq!(written(gone), "\"Gone\"");
-        assert_eq!(written(CallError::Gone(GoneBy::Check)), "\"Gone\"");
+        assert_eq!(written(gone), "{\"Gone\":{\"Answer\":-2147417848}}");
+        assert_eq!(
+            written(CallError::Gone(GoneBy::Check)),
+            "{\"Gone\":\"Check\"}"
+        );
         assert_eq!(
             written(CallError::Failed(AppFailure::TimedOut)),
             "{\"Failed\":\"TimedOut\"}"
         );
+        for error in [
+            gone,
+            CallError::Gone(GoneBy::Check),
+            CallError::Failed(AppFailure::TimedOut),
+            CallError::Refused,
+            CallError::Defect,
+        ] {
+            let read = serde_json::from_str::<CallError>(&written(error));
+            assert_eq!(read.expect("a live line's error reads back"), error);
+        }
+        assert!(serde_json::from_str::<CallError>("\"Missed\"").is_err());
     }
 }
