@@ -69,7 +69,7 @@ pub fn replay_reader(
         let made: Written = match (&mut reader, thread.role, &line.kind) {
             (None, Role::Root, Kind::Thread(_)) => {
                 let Some((started, made)) =
-                    Reader::start(&start, ids, (&world, RecordedEnd::of(code)), at)
+                    Reader::start(&start, ids, (&world, RecordedEnd::of(code), false), at)
                 else {
                     return Err(format!("its log starts as no reader's: {start:?}"));
                 };

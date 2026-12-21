@@ -69,6 +69,10 @@ pub struct World {
     /// The place of the process's start point: the replay makes nothing
     /// recorded before it, which its restored state holds.
     start: usize,
+    /// The start point of each thread with a part of its own, a reader's
+    /// root, workers and registration thread, where it is not the
+    /// process's.
+    starts: BTreeMap<ThreadNo, usize>,
 }
 
 /// Whether the code the replay runs now may go past a panic the live thread
@@ -122,6 +126,7 @@ impl World {
             inside: Vec::new(),
             numbered: BTreeSet::new(),
             start: 0,
+            starts: BTreeMap::new(),
         }
     }
 
@@ -256,6 +261,39 @@ impl World {
     /// Starts the process at its start point, the line at `place`.
     pub fn start_at(&mut self, place: usize) {
         self.start = place;
+    }
+
+    /// Starts each thread `starts` names at its own part's line, the
+    /// others at the process's start point, the line at `place`.
+    pub fn start_threads(&mut self, place: usize, starts: BTreeMap<ThreadNo, usize>) {
+        self.start = place;
+        self.starts = starts;
+    }
+
+    /// Whether the turn that holds the line at `place` began before its
+    /// thread's start point, so that the replay does not run it and what it
+    /// handed on is delivered from its recorded content.
+    #[must_use]
+    pub fn turn_before_start(&self, place: usize) -> bool {
+        let thread = self.process.thread_of(place);
+        let thread = thread.and_then(|thread| self.process.threads.get(&thread));
+        let Some(lines) = thread.map(|thread| &thread.lines) else {
+            return false;
+        };
+        let mut before = lines.iter().rev().filter(|each| **each <= place);
+        let began = before.find(|each| self.process.begins_turn_at(**each));
+        !self.after_start(began.or(lines.first()).copied().unwrap_or(place))
+    }
+
+    /// Whether the line at `place` comes after its thread's start point,
+    /// so that the replay makes it.
+    fn after_start(&self, place: usize) -> bool {
+        let thread = self.process.thread_of(place);
+        let start = thread
+            .and_then(|thread| self.starts.get(&thread))
+            .copied()
+            .unwrap_or(self.start);
+        place >= start
     }
 
     /// Makes `thread`'s turns run on from where its last one stopped.
@@ -581,49 +619,6 @@ impl World {
     pub fn departure(&self, what: impl std::fmt::Display) {
         self.judge.borrow_mut().departure(&self.process.id, what);
     }
-
-    /// Lists as a miss each recorded deed ([`Typed::deed`]) the replay never
-    /// made, by its line's number and its call: a deed done at another
-    /// turn, or not at all, changed what the recording's later inputs
-    /// reacted to. Asked once the
-    /// replay has run every turn.
-    pub fn unmade_deeds(&self) {
-        for (place, call) in &self.typed {
-            if call.deed() && *place >= self.start && !self.used.contains(place) {
-                // Every place has its line's number (`Process::of`).
-                let line = match self.process.numbers.get(*place) {
-                    Some(number) => format!("line {number}"),
-                    None => format!("place {place}"),
-                };
-                self.miss(format_args!(
-                    "a recorded deed the replay never made, {line}: {} {call:?}",
-                    call.kind()
-                ));
-            }
-        }
-    }
-
-    /// Lists as a miss each recorded write that failed as it was made
-    /// (`Unwritten::Sending`) whose write the replay never made at its
-    /// turn, so never failed: the live reader stopped there, and a replay
-    /// that does not has left the recording. Asked once the replay has run every turn.
-    pub fn unreached_failures(&self) {
-        for (place, line) in self.process.lines.iter().enumerate() {
-            if let Kind::Unwritten(Unwritten::Sending { at, error }) = &line.kind
-                && place >= self.start
-                && !self.used.contains(&place)
-            {
-                let line = match self.process.numbers.get(place) {
-                    Some(number) => format!("line {number}"),
-                    None => format!("place {place}"),
-                };
-                self.miss(format_args!(
-                    "a recorded failed write the replay never made, {line}: place {} on its pipe, {}",
-                    at.place, error.kind
-                ));
-            }
-        }
-    }
 }
 
 impl World {
@@ -880,27 +875,6 @@ impl World {
         Some(number)
     }
 
-    /// Lists as a miss each recorded callback the replay never delivered,
-    /// by its line's number and its event's: a skipped event. Asked once
-    /// the replay has run every turn.
-    pub fn undelivered(&self) {
-        for (place, line) in self.process.lines.iter().enumerate() {
-            if let Kind::Delivered(delivered) = &line.kind
-                && place >= self.start
-                && !self.numbered.contains(&delivered.trace)
-            {
-                let line = match self.process.numbers.get(place) {
-                    Some(number) => format!("line {number}"),
-                    None => format!("place {place}"),
-                };
-                self.miss(format_args!(
-                    "a recorded callback the replay never delivered, {line}: event {}",
-                    delivered.trace
-                ));
-            }
-        }
-    }
-
     /// Moves the current turn past the lines of the callback delivered
     /// inside a call at its `delivered` line at `delivered`, to the line
     /// before the next callback inside the call, or before the call's
@@ -980,5 +954,6 @@ impl Source for Turns {
     }
 }
 
+mod ends;
 #[cfg(test)]
 pub(crate) mod tests;

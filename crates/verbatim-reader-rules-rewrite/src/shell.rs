@@ -113,10 +113,13 @@ pub fn decode<M: DeserializeOwned>(body: &[u8]) -> Result<M, Undecoded> {
 }
 
 /// What a reader's other threads hand its main thread, in its inbox.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(bound(
     serialize = "Outcome<E, S>: serde::Serialize, S::Answer: serde::Serialize, \
-                           S::Delivered: serde::Serialize"
+                           S::Delivered: serde::Serialize",
+    deserialize = "Outcome<E, S>: serde::de::DeserializeOwned, \
+                   S::Answer: serde::de::DeserializeOwned, \
+                   S::Delivered: serde::de::DeserializeOwned"
 ))]
 pub enum Item<E: Debug, S: Hears<E>> {
     /// A worker's job ran.

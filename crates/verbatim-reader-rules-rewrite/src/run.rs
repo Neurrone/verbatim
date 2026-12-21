@@ -17,7 +17,7 @@ use crate::node::AnswerPrograms;
 use crate::platform::UnopenedElement;
 
 /// What a later step may name of a step.
-#[derive(serde::Serialize, Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub(crate) struct Found {
     pub(crate) nodes: Vec<Id>,
     pub(crate) points: Vec<(PointOf, Id)>,
@@ -29,16 +29,22 @@ pub(crate) struct Found {
 /// read it when it opened the follow. A follow hears only its element's own
 /// events (`TreeScope_Element`), so its callbacks judge each by this window
 /// and make no call into the application to find it.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
 pub struct FollowedElement<E> {
     /// The element.
+    #[serde(with = "crate::saved::unopened")]
     pub element: UnopenedElement<E>,
     /// Its nearest window.
     pub window: WindowHandle,
 }
 
 /// What a follow found to register on.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub struct Opened<E> {
     /// The elements to register on, none for one whose events another
     /// reader hears.
@@ -48,7 +54,7 @@ pub struct Opened<E> {
 }
 
 /// A batch with what it has answered so far.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct Run {
     /// Its request.
     pub number: RequestNumber,
@@ -73,7 +79,7 @@ pub struct Run {
 }
 
 /// Whether a run reads the owners of the windows its outcomes name.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub(crate) enum Owners {
     /// It does, into these.
     Read(Programs),

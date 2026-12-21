@@ -37,7 +37,8 @@ pub struct EventCheck<E> {
 }
 
 /// What the calls found.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub struct CheckedEvent<E> {
     /// The event, with the properties found beside those that came with it.
     pub about: About,
@@ -59,12 +60,16 @@ pub struct CheckedEvent<E> {
 
 /// A checked event's element, with the nearest window the same check found
 /// it in, in which its root can keep it.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
 pub enum CheckedElement<E> {
     /// Found in its nearest window.
-    Placed(Lent<E>),
+    Placed(#[serde(with = "crate::saved::lent")] Lent<E>),
     /// In no window the check found.
-    Unplaced(UnopenedElement<E>),
+    Unplaced(#[serde(with = "crate::saved::unopened")] UnopenedElement<E>),
 }
 
 impl<E> CheckedElement<E> {

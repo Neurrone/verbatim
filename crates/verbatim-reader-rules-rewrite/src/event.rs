@@ -66,7 +66,8 @@ impl EventTraces {
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub struct Heard<E> {
     /// What it says.
     pub about: About,
@@ -76,7 +77,8 @@ pub struct Heard<E> {
 
 /// What the listener's callbacks hand its root: a UI Automation event of
 /// the desktop's, or a `WinEvent` its hook kept.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub enum Listened<E> {
     /// A UI Automation event.
     Uia(Heard<E>),
@@ -85,7 +87,7 @@ pub enum Listened<E> {
 }
 
 /// What a UI Automation event says, by its kind.
-#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     /// The focus moved to its element.
     Focus,
@@ -128,7 +130,7 @@ impl Said {
 }
 
 /// What an event says beside its object.
-#[derive(serde::Serialize, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct About {
     /// What happened, with what its kind brings.
     pub said: Said,
@@ -187,9 +189,14 @@ impl About {
 }
 
 /// The UI Automation element an event names.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
 pub struct Object<E> {
     /// It.
+    #[serde(with = "crate::saved::unopened")]
     pub element: UnopenedElement<E>,
     /// Its runtime id, from the event's cache.
     pub runtime_id: ElementKey,

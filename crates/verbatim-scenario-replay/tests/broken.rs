@@ -20,7 +20,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Line, header_text};
 use verbatim_recording::load::{Folder, load_sealed_log, sealed_header};
 use verbatim_recording::recorder::hash_of;
-use verbatim_scenario_replay::checks::{from_each_checkpoint, restored_at_quiet_turns};
+use verbatim_scenario_replay::checks::{Broken, from_each_checkpoint, restored_at_quiet_turns};
 use verbatim_scenario_replay::report::{Verdict, verdict};
 use verbatim_scenario_replay::{Replayed, replay};
 
@@ -114,7 +114,7 @@ fn the_recording_as_made_replays_exactly() {
     assert_eq!(verdict(&replayed), Verdict::Same);
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
     restored_at_quiet_turns(&SEALED, None).expect("the checkpoint check");
-    from_each_checkpoint(&SEALED, None, false).expect("the start-at-each-checkpoint check");
+    from_each_checkpoint(&SEALED, None, Broken::No).expect("the start-at-each-checkpoint check");
 }
 
 /// An answer changed, a button's name read as another, changes what Core

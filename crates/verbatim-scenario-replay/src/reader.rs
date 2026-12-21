@@ -53,12 +53,11 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
-use verbatim_reader_rules_rewrite::role::{Hears, Role};
+use verbatim_reader_rules_rewrite::role::Role;
 use verbatim_reader_rules_rewrite::shell::{
     self, Ending, Io, Item, Left, PanickedOn, Root, Stopped, Woke,
 };
-use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
-use verbatim_reader_rules_rewrite::worker::Outcome;
+use verbatim_reader_rules_rewrite::win_event::{DesktopHook, hooked_tell, set_hooks};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind, PanicCatch, Unwritten};
 use verbatim_recording::start::Start;
@@ -151,8 +150,6 @@ pub struct Reading<R: Root<Element, Sent: Pair>> {
     root: R,
     generation: PeerGeneration,
     world: Rc<RefCell<World>>,
-    /// The traces its callbacks' events begin.
-    traces: Rc<EventTraces>,
     /// Its workers and registration thread, and its main thread's link.
     bench: Bench<R::Sent, Turns>,
     /// The next place on the pipe to Core.
@@ -164,13 +161,16 @@ pub struct Reading<R: Root<Element, Sent: Pair>> {
     ended: bool,
     /// How Core read its process ending.
     end: RecordedEnd,
+    /// How many times the checkpoint check restored its root from its own
+    /// saved form at a quiet turn; none where the check does not run.
+    restores: Option<usize>,
+    /// How many items its root took from their recorded content.
+    recorded: usize,
 }
 
 /// The listener's hooks in the replay.
 #[derive(Debug)]
 pub enum Hooks {
-    /// Not yet set.
-    Unset,
     /// Set, their sinks kept by the world under each hook's id, each
     /// putting what it heard in `heard` for the root.
     Set {
@@ -185,30 +185,41 @@ impl<R> Reading<R>
 where
     R: Root<Element, Sent: ToCore>,
     <R::Sent as Role<Element>>::Job: serde::Serialize,
-    <R::Sent as Role<Element>>::Answer: serde::Serialize,
-    <R::Sent as Hears<Element>>::Delivered: serde::Serialize,
-    Outcome<Element, R::Sent>: serde::Serialize,
+    Item<Element, R::Sent>: serde::Serialize + serde::de::DeserializeOwned,
+    R: Restores,
 {
-    /// The reader of `generation` whose root is `root`, over `world`,
-    /// started: its start's effects made. Its events' traces are `origin`'s.
-    fn start(
+    /// The reader of `generation` whose root is `root`, over `world`, its
+    /// events' traces `traces`, its last message to Core at place `sent`,
+    /// restored at each quiet turn when `restores`.
+    fn new(
         root: R,
-        (generation, origin): (PeerGeneration, Origin),
-        (world, at): (&Rc<RefCell<World>>, (ThreadNo, usize)),
-        (runs, end): (Runs, RecordedEnd),
-    ) -> (Self, Written) {
-        let traces = Rc::new(EventTraces::new(origin));
-        let mut reading = Self {
+        (generation, traces): (PeerGeneration, Rc<EventTraces>),
+        (world, sent): (&Rc<RefCell<World>>, u32),
+        (runs, end, restores): (Runs, RecordedEnd, bool),
+    ) -> Self {
+        Self {
             root,
             generation,
             world: Rc::clone(world),
-            bench: Bench::over(Turns(Rc::clone(world)), runs, Rc::clone(&traces)),
-            traces,
-            sent: 0,
+            bench: Bench::over(Turns(Rc::clone(world)), runs, traces),
+            sent,
             given: BTreeMap::new(),
             ended: false,
             end,
-        };
+            restores: restores.then_some(0),
+            recorded: 0,
+        }
+    }
+
+    /// The reader of `generation` whose root is `root`, over `world`,
+    /// started: its start's effects made. Its events' traces are `traces`.
+    fn start(
+        root: R,
+        ids: (PeerGeneration, Rc<EventTraces>),
+        (world, at): (&Rc<RefCell<World>>, (ThreadNo, usize)),
+        how: (Runs, RecordedEnd, bool),
+    ) -> (Self, Written) {
+        let mut reading = Self::new(root, ids, (world, 0), how);
         let written = reading.stepped(at, |root, bench, left| {
             let started = root.start();
             shell::make(bench, started, left)
@@ -243,7 +254,9 @@ where
         let Some((panic, recorded)) = recorded else {
             let ran = stepping(|| step(root, bench, &mut left));
             self.ran(ran);
-            return self.written(usize::MAX);
+            let written = self.written(usize::MAX);
+            self.restore_quiet();
+            return written;
         };
         let writes = self.world.borrow().writes_in_turn((thread, place));
         let steps = Steps::before();
@@ -611,25 +624,39 @@ where
     }
 
     /// What its root takes at the `take` at `place`: what a replayed
-    /// thread handed it, or, for what no thread the replay runs makes,
-    /// `unrun`'s reading of the recorded `send`.
-    fn given_at(
-        &mut self,
-        place: usize,
-        unrun: impl FnOnce(&serde_json::Value) -> Option<Item<Element, R::Sent>>,
-    ) -> Option<Item<Element, R::Sent>> {
+    /// thread handed it, or, where the turn that handed it began before its
+    /// thread's start point, which the replay does not run, the recorded
+    /// `send`'s content, read back. Anything else no replayed thread made
+    /// is a departure.
+    fn given_at(&mut self, place: usize) -> Option<Item<Element, R::Sent>> {
         let sent = self.sent_by(place);
         if let Some(item) = sent.and_then(|sent| self.given.remove(&sent)) {
             return Some(item);
         }
-        let item = self.recorded_send(place).as_ref().and_then(unrun);
-        if item.is_none() {
+        if !sent.is_some_and(|sent| self.world.borrow().turn_before_start(sent)) {
             self.world.borrow().departure(format_args!(
                 "{} took line {sent:?}, which no replayed thread made",
                 R::Sent::NAME
             ));
+            return None;
         }
-        item
+        let read = self
+            .recorded_send(place)
+            .ok_or_else(|| "it names no hand-off".to_owned())
+            .and_then(|content| restored::item(&content));
+        match read {
+            Ok(item) => {
+                self.recorded = self.recorded.saturating_add(1);
+                Some(item)
+            }
+            Err(why) => {
+                self.world.borrow().miss(format_args!(
+                    "{}'s take at place {place} is not delivered from its recorded content: {why}",
+                    R::Sent::NAME
+                ));
+                None
+            }
+        }
     }
 }
 
@@ -637,32 +664,57 @@ impl Reader {
     /// The reader of a generation and an origin that `start`, its log's `Start`, names,
     /// over `world`, started at its main thread's first line at `place`;
     /// none for a `Start` no reader has.
+    /// With the checkpoint check when `restores` (its root restored from
+    /// its own saved form at each quiet turn).
     pub fn start(
         start: &Start,
-        ids: (PeerGeneration, Origin),
-        (world, end): (&Rc<RefCell<World>>, RecordedEnd),
+        (generation, origin): (PeerGeneration, Origin),
+        (world, end, restores): (&Rc<RefCell<World>>, RecordedEnd, bool),
         (thread, place): (ThreadNo, usize),
     ) -> Option<(Self, Written)> {
-        world.borrow_mut().enter(thread, place);
+        let traces = Rc::new(EventTraces::new(origin));
+        let ids = (generation, Rc::clone(&traces));
         match start {
             Start::Listener { ignored } => {
+                // The event thread sets the desktop's hooks before the root
+                // is made, which holds them (`Hooks::start`).
+                let (hooks, set) = set_listener_hooks(world, &traces);
+                world.borrow_mut().enter(thread, place);
                 let ignored = ignored.iter().copied().collect();
-                // Its desktop hooks only its part holds, which the replay
-                // never writes; the replayed event thread sets its own.
-                let root = stepping(|| ListenerRoot::new(ignored, Vec::new()));
-                let (reading, written) =
-                    Reading::start(root, ids, (world, (thread, place)), (Runs::Listener, end));
-                Some((Self::Listener(Box::new(reading), Hooks::Unset), written))
+                let root = stepping(|| ListenerRoot::new(ignored, set));
+                let how = (Runs::Listener, end, restores);
+                let (reading, written) = Reading::start(root, ids, (world, (thread, place)), how);
+                Some((Self::Listener(Box::new(reading), hooks), written))
             }
             Start::Outpost { remote_operations } => {
+                world.borrow_mut().enter(thread, place);
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
                 let api = Replayed::new(Turns(Rc::clone(world)));
                 let root = OutpostRoot::new(api);
-                let (reading, written) =
-                    Reading::start(root, ids, (world, (thread, place)), (runs, end));
+                let how = (runs, end, restores);
+                let (reading, written) = Reading::start(root, ids, (world, (thread, place)), how);
                 Some((Self::Outpost(Box::new(reading)), written))
             }
             Start::Core(_) | Start::Unreplayed => None,
+        }
+    }
+
+    /// How many items its root took from their recorded content, their
+    /// sending turns begun before their threads' start points.
+    #[must_use]
+    pub fn from_recorded(&self) -> usize {
+        match self {
+            Self::Listener(reading, _) => reading.recorded,
+            Self::Outpost(reading) => reading.recorded,
+        }
+    }
+
+    /// How many times the checkpoint check restored its root.
+    #[must_use]
+    pub fn restored(&self) -> usize {
+        match self {
+            Self::Listener(reading, _) => reading.restores.unwrap_or_default(),
+            Self::Outpost(reading) => reading.restores.unwrap_or_default(),
         }
     }
 
@@ -719,14 +771,14 @@ impl Reader {
         match self {
             Self::Listener(reading, _) => {
                 reading.world.borrow_mut().enter(thread, place);
-                match reading.given_at(place, |_| None) {
+                match reading.given_at(place) {
                     Some(item) => reading.take((thread, place), item),
                     None => Vec::new(),
                 }
             }
             Self::Outpost(reading) => {
                 reading.world.borrow_mut().enter(thread, place);
-                match reading.given_at(place, |_| None) {
+                match reading.given_at(place) {
                     Some(item) => reading.take((thread, place), item),
                     None => Vec::new(),
                 }
@@ -799,18 +851,14 @@ impl Reader {
 }
 
 /// Delivers the recorded callback `delivered`, the hook thread's line at
-/// `place`, into the sink of the hook it names, setting the listener's
-/// hooks over the recording first, as the hook thread did at its start,
-/// and hands the root what the sink heard.
+/// `place`, into the sink of the hook it names, and hands the root what the
+/// sink heard.
 fn delivered_to_hooks(
     reading: &mut Reading<ListenerRoot<Element>>,
-    hooks: &mut Hooks,
+    hooks: &Hooks,
     (thread, place): (ThreadNo, usize),
     delivered: &Delivered,
 ) {
-    if matches!(hooks, Hooks::Unset) {
-        *hooks = set_listener_hooks(&reading.world, &reading.traces, thread);
-    }
     let Hooks::Set { heard } = hooks else {
         return;
     };
@@ -838,42 +886,67 @@ fn delivered_to_hooks(
     reading.hand_heard(thread);
 }
 
-/// Sets the listener's hooks over the recording, from the start of the
-/// hook thread `thread`, with the live hooks' sinks.
+/// The sink of one of the listener's hooks, as the live hook thread's:
+/// what it keeps of each callback goes to `heard`, for the root.
+fn hook_sink(
+    world: &Rc<RefCell<World>>,
+    traces: &Rc<EventTraces>,
+    heard: &Rc<RefCell<Vec<Listened<Element>>>>,
+) -> WinEventSink {
+    let world = Rc::downgrade(world);
+    let (heard, traces) = (Rc::clone(heard), Rc::clone(traces));
+    // The replay delivers each callback with its line's number
+    // (`WinEventSink::numbered`), never drawing one from the count.
+    WinEventSink::new(traces.numbers(), move |callback, number| {
+        let Some(world) = world.upgrade() else {
+            return;
+        };
+        let mut api = Replayed::new(Turns(world));
+        if let Some(tell) = hooked_tell(&mut api, callback, traces.of(number)) {
+            heard.borrow_mut().push(Listened::WinEvent(tell));
+        }
+    })
+}
+
+/// Sets the listener's hooks over the recording, from the start of its
+/// event thread, with the live hooks' sinks, and gives each hook's event
+/// and recorded id, which its root holds. A log with no event thread, a
+/// test's of the main thread alone, sets none, so a callback of a hook
+/// there is a miss at its delivery.
 fn set_listener_hooks(
     world: &Rc<RefCell<World>>,
     traces: &Rc<EventTraces>,
-    thread: ThreadNo,
-) -> Hooks {
-    world.borrow_mut().from_start(thread);
+) -> (Hooks, Vec<DesktopHook>) {
     let heard = Rc::new(RefCell::new(Vec::new()));
-    let sink = || {
-        let world = Rc::downgrade(world);
-        let (heard, traces) = (Rc::clone(&heard), Rc::clone(traces));
-        // The replay delivers each callback with its line's number
-        // (`WinEventSink::numbered`), never drawing one from the count.
-        WinEventSink::new(traces.numbers(), move |callback, number| {
-            let Some(world) = world.upgrade() else {
-                return;
-            };
-            let mut api = Replayed::new(Turns(world));
-            if let Some(tell) = hooked_tell(&mut api, callback, traces.of(number)) {
-                heard.borrow_mut().push(Listened::WinEvent(tell));
-            }
-        })
+    let Some(thread) = world.borrow().process().named(EVENT_THREAD) else {
+        return (Hooks::Set { heard }, Vec::new());
     };
+    world.borrow_mut().from_start(thread);
     let mut api = Replayed::new(Turns(Rc::clone(world)));
-    match set_hooks(&mut api, sink) {
-        // The replay's hooks are their ids, which hold nothing.
-        Ok(_) => Hooks::Set { heard },
+    match set_hooks(&mut api, || hook_sink(world, traces, &heard)) {
+        Ok(set) => {
+            let set = set.into_iter().map(|(event, hook)| DesktopHook {
+                event,
+                hook: Some(hook),
+            });
+            (Hooks::Set { heard }, set.collect())
+        }
         Err(failed) => {
             world.borrow().miss(format_args!(
                 "the listener's hooks were not set: {failed:?}"
             ));
-            Hooks::Failed
+            (Hooks::Failed, Vec::new())
         }
     }
 }
+
+/// The name of the listener's event thread, which sets its hooks and runs
+/// their callbacks (`verbatim-live`'s `Hooks::start`).
+const EVENT_THREAD: &str = "verbatim-event";
+
+mod restored;
+pub use restored::Restores;
+pub(crate) use restored::reads_back;
 
 #[cfg(test)]
 mod tests;

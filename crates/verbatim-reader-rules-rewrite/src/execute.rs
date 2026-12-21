@@ -185,7 +185,7 @@ impl Unfound {
 }
 
 /// Why a step, or a follow's opening, has no answer.
-#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unanswered {
     /// It was refused, for this reason.
     Refused(StepRefusal),

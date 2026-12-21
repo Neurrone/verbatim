@@ -144,9 +144,10 @@ struct Replaying {
     closed: BTreeSet<LogId>,
     places: BTreeMap<PeerGeneration, NonZeroU32>,
     hook: Hook,
-    /// The readers' logs the replay runs, whose messages to Core a
-    /// replayed reader should write again.
-    senders: BTreeSet<LogId>,
+    /// The readers' logs the replay runs, each with the place of its first
+    /// message to Core the replayed reader writes again: those after its
+    /// root part, or all from its start.
+    senders: BTreeMap<LogId, NonZeroU32>,
     /// The number of the line the turn under way began at.
     at: u64,
     /// The processes Core ignores, which it never opens, held from the
@@ -195,7 +196,8 @@ fn stray(_: PeerGeneration) {
 impl Core {
     /// Core of log `log`, whose thread is `thread`, over `world`, from
     /// `from`, with the checkpoint check when `restores`, and with the
-    /// readers' logs the replay runs, `senders`.
+    /// readers' logs the replay runs, `senders`, each with the place of its
+    /// first message to Core the replayed reader writes again.
     ///
     /// # Errors
     ///
@@ -204,7 +206,7 @@ impl Core {
         (log, thread): (LogId, ThreadNo),
         world: Rc<RefCell<World>>,
         started: Started,
-        (from, restores, senders): (From, bool, BTreeSet<LogId>),
+        (from, restores, senders): (From, bool, BTreeMap<LogId, NonZeroU32>),
     ) -> Result<Self, verbatim_model::GestureParseError> {
         // A Core whose ignored processes the recording does not hold never
         // starts: its replay listed the miss, which fails it. From a root
@@ -513,13 +515,17 @@ impl Replaying {
     }
 
     /// The input of a reader's message no replayed reader wrote: the
-    /// recorded one, read back, and listed.
-    /// Listed only where its reader is replayed, which should have written
-    /// it; a reader the replay does not run, as one whose ring a dump lost,
-    /// is delivered from.
+    /// recorded one, read back, and listed only where its reader's turn
+    /// that sent it is replayed, which should have written it; one sent
+    /// before the reader's root part, or by a reader the replay does not
+    /// run, is delivered from its recorded content.
     fn unreplayed(&mut self, receive: &verbatim_recording::line::Receive) -> Vec<Input> {
         let child = receive.at.pipe.child;
-        if self.senders.contains(&child) {
+        if self
+            .senders
+            .get(&child)
+            .is_some_and(|first| receive.at.place >= *first)
+        {
             self.departure(format_args!(
                 "Core took {:?}, which no replayed reader wrote",
                 receive.at

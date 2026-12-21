@@ -53,7 +53,8 @@ pub struct Following<E> {
 /// What an outpost's callback hands its root: an event of an element it
 /// follows under request `number`, with the facts of its nearest window.
 /// The listener's callbacks hand the event alone.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub struct FollowHeard<E> {
     /// The follow's request.
     pub number: RequestNumber,

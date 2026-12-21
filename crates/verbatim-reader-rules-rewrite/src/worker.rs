@@ -85,7 +85,11 @@ impl Opening {
 }
 
 /// What a job of a reader whose role is `M` gave.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(
+    serialize = "M::Done: serde::Serialize",
+    deserialize = "M::Done: serde::de::DeserializeOwned"
+))]
 pub enum Outcome<E: Debug, M: Role<E>> {
     /// A batch, some steps further on.
     Ran(Run),
@@ -134,7 +138,8 @@ impl<E: Debug, M: Role<E>> Outcome<E, M> {
 
 /// What a follow found to register on, or how it ended: an outpost's
 /// opening's outcome.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(deserialize = "E: crate::saved::Element"))]
 pub struct OpenedFollow<E> {
     /// The follow's request.
     pub number: RequestNumber,

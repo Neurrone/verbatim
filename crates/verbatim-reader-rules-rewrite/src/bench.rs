@@ -32,11 +32,13 @@ use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReplayMayBlock, Runs};
 use crate::reader::Effect;
-use crate::registration::{self, Desktop, Following, Of, Registrar};
+use crate::registration::{self, Desktop, Follow, Following, Handler, Of, Registrar};
 use crate::rig::Shown;
+use crate::saved::Saved;
+use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::ReplayedSink;
 use verbatim_windows_calls::api::{ClockApi, Replayed, Source};
+use verbatim_windows_calls::api::{ReplayedSink, Route};
 use verbatim_windows_calls::object::ObjectId;
 
 /// An element as the replay holds it: its recording id.
@@ -66,6 +68,16 @@ pub trait Pair: Shown<Element> + Hears<Element, Delivered: 'static> {
         bench: &mut Bench<Self, S>,
         registration: Self::Registration,
     ) -> Self::Answer;
+
+    /// The sink a handler of a restored registration, which hears events
+    /// of `kind` and routes them by `route`, delivers into, as
+    /// [`Pair::make`]'s registration made it; none for a route this
+    /// reader never registers.
+    fn seed<S: Source + Clone + 'static>(
+        bench: &Bench<Self, S>,
+        route: Route,
+        kind: EventKind,
+    ) -> Option<ReplayedSink>;
 
     /// A request of steps.
     fn ask_steps(ask: Ask<Batch>) -> Self::To;
@@ -128,6 +140,26 @@ impl Pair for FromOutpost {
             },
         )
     }
+
+    fn seed<S: Source + Clone + 'static>(
+        bench: &Bench<Self, S>,
+        route: Route,
+        kind: EventKind,
+    ) -> Option<ReplayedSink> {
+        let Route::Follow { number, window } = route else {
+            return None;
+        };
+        let number = RequestNumber(NonZeroU64::new(number)?);
+        let window = WindowHandle::try_from(u64::from_ne_bytes(window.to_ne_bytes())).ok()?;
+        Some(sink(
+            bench.answers.clone(),
+            Follow(number, window),
+            kind,
+            Rc::clone(&bench.traces),
+            Rc::clone(&bench.heard),
+        ))
+    }
+
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
         ToAssignedOutpost::Ask(Ask {
             trace: ask.trace,
@@ -205,6 +237,23 @@ impl Pair for FromListener {
                 Rc::clone(&heard),
             )
         }))
+    }
+
+    fn seed<S: Source + Clone + 'static>(
+        bench: &Bench<Self, S>,
+        route: Route,
+        kind: EventKind,
+    ) -> Option<ReplayedSink> {
+        match route {
+            Route::Desktop => Some(sink(
+                bench.answers.clone(),
+                Desktop,
+                kind,
+                Rc::clone(&bench.traces),
+                Rc::clone(&bench.heard),
+            )),
+            Route::Follow { .. } => None,
+        }
     }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
@@ -489,6 +538,50 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// only releases, as the live one does.
     pub fn registration_unwound(&mut self) {
         self.registration = Registration::Unwound;
+    }
+
+    /// Worker `id` restored from its part `part`, as a replay from a
+    /// reader's checkpoint starts it: its arena and its call caches.
+    ///
+    /// # Errors
+    ///
+    /// Why the part does not restore.
+    pub fn restore_worker(&mut self, id: WorkerId, part: &Saved) -> Result<(), String> {
+        let api = Replayed::new(self.answers.clone());
+        let worker = Worker::restore(id, api, self.runs, ReplayMayBlock, part)
+            .map_err(|error| format!("worker {}'s part: {error}", id.get()))?;
+        self.workers.insert(id, worker);
+        Ok(())
+    }
+
+    /// The registration thread's registrations restored from its part
+    /// `part`, as a replay from a reader's checkpoint starts it, each
+    /// handler's sink kept by the recording's answers under its recorded id
+    /// (`Source::handled`), the entry point the registration call that
+    /// made it keeps it by.
+    ///
+    /// # Errors
+    ///
+    /// Why the part does not restore, or a registration whose route this
+    /// reader never registers.
+    pub fn restore_registrations(&mut self, part: &Saved) -> Result<(), String> {
+        let registrar: Registrar<Replayed<S>> =
+            Registrar::restore(part).map_err(|error| format!("the registration part: {error}"))?;
+        for registration in registrar.registrations() {
+            let handler = match registration.handler {
+                Handler::Group { handler, .. } => *handler,
+                Handler::Focus(focus) => *focus,
+            };
+            let sink = M::seed(self, registration.route, registration.kind).ok_or_else(|| {
+                format!(
+                    "handler {handler} of the registration part routes to {:?}, which this reader never registers",
+                    registration.route
+                )
+            })?;
+            self.answers.handled(handler, sink);
+        }
+        self.registrar = registrar;
+        Ok(())
     }
 
     /// Has the registration thread take the first thing it was asked and

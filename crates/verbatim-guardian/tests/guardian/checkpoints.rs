@@ -1,9 +1,10 @@
-//! Core replayed from its checkpoints (`docs/design/trace.md`, "Start
-//! points and the one rule", "5. Load and replay"), over a dump of a real
-//! run: Core traced on a small ring, asked whether it is idle until it has
-//! written several root parts and its ring has wrapped, then dumped until
-//! a dump's window holds two root parts. The loader starts Core at its
-//! newest usable root part; the replay from it, the checkpoint check and
+//! Core and the readers replayed from their checkpoints
+//! (`docs/design/trace.md`, "Start points and the one rule", "5. Load and
+//! replay"), over a dump of a real run: Core traced on a small ring, asked
+//! whether it is idle until it has written several root parts and its ring
+//! has wrapped, then dumped until a dump's window holds two root parts.
+//! The loader starts Core, and each reader whose ring wrapped, at its
+//! newest usable root part; the replay from them, the checkpoint check and
 //! the start-at-each-checkpoint check run over the dump, the last shown
 //! failing with the one rule broken on purpose: a hand-off Core took
 //! before its start point delivered again.
@@ -16,7 +17,7 @@ use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_recording::load::{Dumped, Folder, Log, load_dump, start_points};
-use verbatim_scenario_replay::checks::{from_each_checkpoint, restored_at_quiet_turns};
+use verbatim_scenario_replay::checks::{Broken, from_each_checkpoint, restored_at_quiet_turns};
 use verbatim_scenario_replay::{Options, replay_with};
 
 use super::{Guardian, Names, quit};
@@ -72,8 +73,9 @@ fn dump(client: &mut Client) -> PathBuf {
 }
 
 /// The dump's processes whose window replays: Core's, from where the
-/// loader starts it, and each reader whose ring holds its start; with
-/// Core's start point, and how many of its root parts the window holds.
+/// loader starts it, and each reader whose ring holds its start or a whole
+/// checkpoint; with Core's start point, and how many of its root parts the
+/// window holds.
 fn loaded(folder: &Path) -> (Folder, Option<std::num::NonZeroU64>, usize) {
     let text = std::fs::read(folder.join(DUMP_FILE)).expect("the dump's record");
     let record = DumpRecord::parse(&text).expect("a dump's record");
@@ -92,19 +94,18 @@ fn loaded(folder: &Path) -> (Folder, Option<std::num::NonZeroU64>, usize) {
         let dumped = load_dump(section.log, &image).expect("the ring loads");
         let log = match dumped {
             Dumped::FromStart(log) => log,
-            Dumped::FromCheckpoint { log, start: at, .. } if core => {
-                start = Some(at);
+            Dumped::FromCheckpoint { log, start: at, .. } => {
+                if core {
+                    start = Some(at);
+                } else {
+                    eprintln!("{}'s ring wrapped: replayed from line {at}", section.log);
+                }
                 log
             }
-            // A reader whose ring wrapped is not replayed until the
-            // readers replay from a start point.
-            Dumped::FromCheckpoint { .. } => {
-                eprintln!("{}'s ring wrapped: not replayed", section.log);
-                continue;
-            }
-            Dumped::NoWholeCheckpoint { log, .. } => {
+            // A window with no whole checkpoint has no start point.
+            Dumped::NoWholeCheckpoint { .. } => {
                 assert!(!core, "Core's window holds no usable root part");
-                let _ = log;
+                eprintln!("{}'s window holds no whole checkpoint", section.log);
                 continue;
             }
         };
@@ -206,13 +207,13 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     .expect("the dump replays from the oldest root part");
     assert_eq!(from_base.judge.misses, Vec::<String>::new());
     let restored = restored_at_quiet_turns(&folder, base).expect("the checkpoint check");
-    eprintln!("the checkpoint check restored Core {restored} times");
-    assert!(restored > 0, "the checkpoint check restored Core");
-    let points =
-        from_each_checkpoint(&folder, base, false).expect("the start-at-each-checkpoint check");
+    eprintln!("the checkpoint check restored {restored:?}");
+    assert!(restored.core > 0, "the checkpoint check restored Core");
+    let points = from_each_checkpoint(&folder, base, Broken::No)
+        .expect("the start-at-each-checkpoint check");
     eprintln!("replayed from root parts {points:?} after {base:?}");
-    assert!(!points.is_empty(), "a root part after the oldest");
-    let broken = from_each_checkpoint(&folder, base, true);
+    assert!(!points.core.is_empty(), "a root part after the oldest");
+    let broken = from_each_checkpoint(&folder, base, Broken::Core);
     assert!(broken.is_err(), "the broken rule went unseen");
     eprintln!("the broken rule: {}", broken.unwrap_err());
 }

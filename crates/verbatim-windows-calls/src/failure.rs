@@ -42,6 +42,34 @@ pub enum CallError {
     Missed(#[serde(skip)] Missed),
 }
 
+/// A call's failure as its line writes it.
+#[derive(Deserialize)]
+enum Written {
+    Gone(#[serde(skip)] ()),
+    Failed(AppFailure),
+    Refused,
+    Defect,
+    Missed(#[serde(skip)] ()),
+}
+
+/// Read back from a recorded hand-off a replay delivers from its content.
+/// A [`CallError::Gone`] is refused, since its line holds no word of what
+/// told it, and so is a [`CallError::Missed`], which no live line holds.
+impl<'de> Deserialize<'de> for CallError {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        match Written::deserialize(deserializer)? {
+            Written::Failed(failure) => Ok(Self::Failed(failure)),
+            Written::Refused => Ok(Self::Refused),
+            Written::Defect => Ok(Self::Defect),
+            Written::Gone(()) => Err(D::Error::custom(
+                "a subject gone, whose line does not say what told it",
+            )),
+            Written::Missed(()) => Err(D::Error::custom("a replay's miss")),
+        }
+    }
+}
+
 impl From<Missed> for CallError {
     fn from(miss: Missed) -> Self {
         Self::Missed(miss)

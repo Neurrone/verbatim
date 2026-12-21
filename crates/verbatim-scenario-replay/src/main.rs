@@ -123,7 +123,7 @@ fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
     twice(&first, &second)?;
     let folder = load()?;
     checks::restored_at_quiet_turns(&folder, None)?;
-    checks::from_each_checkpoint(&folder, None, false)?;
+    checks::from_each_checkpoint(&folder, None, checks::Broken::No)?;
     Ok(first.judge.departures)
 }
 
@@ -256,6 +256,8 @@ mod tests {
             },
             answered: Vec::new(),
             restored: 0,
+            readers_restored: 0,
+            readers_from_recorded: 0,
         }
     }
 

@@ -63,7 +63,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     };
-    let from = (super::From::Start, false, std::collections::BTreeSet::new());
+    let from = (super::From::Start, false, std::collections::BTreeMap::new());
     let mut core = Core::new((log, thread), world, started, from).unwrap();
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     let misses = judge.borrow().misses.clone();
@@ -144,7 +144,7 @@ fn a_message_that_came_as_the_timer_fell_due_is_checked_once() {
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
     };
-    let from = (super::From::Start, false, std::collections::BTreeSet::new());
+    let from = (super::From::Start, false, std::collections::BTreeMap::new());
     let core = Core::new((id, thread), Rc::clone(&world), started, from).unwrap();
     let check_at = |place: usize| {
         let Some(Kind::Take(take)) = core.shell.line(place) else {

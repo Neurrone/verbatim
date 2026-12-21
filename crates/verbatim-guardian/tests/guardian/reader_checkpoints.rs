@@ -3,15 +3,17 @@
 //! idle, in rounds, each round followed by a dump, until a dump holds a
 //! whole checkpoint of the listener's and of an outpost's: its root part
 //! and, after it, the part of each worker and of the registrations it
-//! names, and some dump a reader whose ring still holds its start and a
-//! checkpoint of its own. Every reader's root part followed by a later one is whole, so a
+//! names. Every reader's root part followed by a later one is whole, so a
 //! reader with no whole checkpoint holds at most its newest root part,
 //! whose parts the dump may have copied before they were written. Each
-//! ring loads with no error, and the dump replays from each reader's start
-//! over the new lines, Core from its start point, with no miss and no
-//! departure. The bytes and the time each reader's checkpoint
-//! took are printed: the measurement the trace's design asks of this build
-//! that a test can give.
+//! ring loads with no error, and the dump replays, each reader from its
+//! start, or from its newest usable root part where its ring wrapped, Core
+//! from its start point, with no miss and no departure; the checkpoint
+//! check and the start-at-each-checkpoint check run over the readers, the
+//! last shown failing with the one rule broken on purpose: a message of
+//! Core's a reader read before its start point read again. The bytes and
+//! the time each reader's checkpoint took are printed: the measurement the
+//! trace's design asks of this build that a test can give.
 
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
@@ -22,6 +24,9 @@ use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
 use verbatim_recording::load::{Dumped, Folder, Log, load_dump, usable};
+use verbatim_scenario_replay::checks::{
+    Broken, from_each_checkpoint, items_read_back, reader_points, restored_at_quiet_turns,
+};
 use verbatim_scenario_replay::{Options, replay_with};
 
 use super::{Guardian, Names, quit};
@@ -155,13 +160,6 @@ const fn log_of(dumped: &Dumped) -> &Log {
     }
 }
 
-/// Whether `id`'s log is a reader's that replays from its start over a whole
-/// checkpoint of its own.
-fn over_its_checkpoints((id, loaded): &(LogId, Dumped)) -> bool {
-    matches!(id, LogId::Reader { .. })
-        && matches!(loaded, Dumped::FromStart(log) if !wholes(log).is_empty())
-}
-
 /// Asks Core `ROUND` times whether it is idle.
 fn asked(client: &mut Client) {
     for _ in 0..ROUND {
@@ -185,8 +183,9 @@ fn asked(client: &mut Client) {
 }
 
 /// Every reader of a traced run writes whole checkpoints, which load, and
-/// the dump that first holds one of each, and one holding a reader that
-/// wrote one with its ring unwrapped, replay from each reader's start.
+/// the dump that first holds one of each replays over them, each reader
+/// from its start or its newest usable root part, and holds through both
+/// checks over the readers.
 #[test]
 fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let mut names = Names::new("reader-checkpoints");
@@ -196,12 +195,6 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
     let mut found = None;
-    // The last dump holding a reader that replays from its start over its
-    // own checkpoint. The first dump with a whole checkpoint of each role
-    // may hold none: the desktop's events fill the readers' rings too, and
-    // a busy desktop wraps the ring of the first reader to write one before
-    // the last does.
-    let mut unwrapped = None;
     for round in 1..=ROUNDS {
         asked(&mut client);
         let folder = dumped(&mut client);
@@ -216,10 +209,23 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
                 matches!(id, LogId::Reader { role: of, .. } if *of == role) && !wholes.is_empty()
             })
         };
-        if sections.iter().any(over_its_checkpoints) {
-            unwrapped = Some(sections.clone());
-        }
-        if whole(ReaderRole::Listener) && whole(ReaderRole::Outpost) && unwrapped.is_some() {
+        // The start-at-each-checkpoint check needs a root part after the
+        // reader's base: any in a window that holds its start, a second in
+        // a wrapped one. Which a dump holds depends on where it falls.
+        let logs = sections.iter().map(|(_, loaded)| log_of(loaded).clone());
+        let points = reader_points(&Folder {
+            logs: logs.collect(),
+        });
+        let after_base = |role: ReaderRole| {
+            points
+                .iter()
+                .any(|(id, _)| matches!(id, LogId::Reader { role: of, .. } if *of == role))
+        };
+        if whole(ReaderRole::Listener)
+            && whole(ReaderRole::Outpost)
+            && after_base(ReaderRole::Listener)
+            && after_base(ReaderRole::Outpost)
+        {
             eprintln!("after {round} rounds of {ROUND} asks");
             found = Some((sections, readers));
             break;
@@ -229,11 +235,9 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     assert_eq!(guardian.exited(), 0);
     let Some((sections, readers)) = found else {
         panic!(
-            "no dump held a whole checkpoint of the listener's and an outpost's, \
-             or none a reader's whose ring holds its start"
+            "no dump held a checkpoint of the listener's and an outpost's to start at after a base"
         );
     };
-    let unwrapped = unwrapped.expect("found only after it");
     for (id, loaded) in &sections {
         if !matches!(id, LogId::Reader { .. }) {
             continue;
@@ -258,42 +262,40 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
             assert!(whole.parts >= 2, "a reader's names its registrations");
         }
     }
-    if !sections.iter().any(over_its_checkpoints) {
-        replays(sections);
-    }
-    let over = replays(unwrapped);
-    assert!(
-        over > 0,
-        "a reader replayed from its start over its checkpoints"
-    );
-}
-
-/// Replays a dump's `sections` with no miss and no departure, each reader
-/// from its start and Core from its newest usable root part, and gives how
-/// many readers it replayed over whole checkpoints of their own.
-fn replays(sections: Vec<(LogId, Dumped)>) -> usize {
-    let over = sections
-        .iter()
-        .filter(|section| over_its_checkpoints(section))
-        .count();
+    // Each reader from its start or its newest usable root part, Core
+    // from its newest usable root part.
     let mut core_from = None;
     let mut logs = Vec::new();
+    let mut over = 0;
     for (id, loaded) in sections {
+        let core = matches!(id, LogId::Core { .. });
         match loaded {
-            Dumped::FromStart(log) => logs.push(log),
-            Dumped::FromCheckpoint { log, start, .. } if matches!(id, LogId::Core { .. }) => {
-                core_from = Some(start);
+            Dumped::FromStart(log) => {
+                if !core && !wholes(&log).is_empty() {
+                    over += 1;
+                }
                 logs.push(log);
             }
-            Dumped::FromCheckpoint { .. } | Dumped::NoWholeCheckpoint { .. } => {
-                assert!(!matches!(id, LogId::Core { .. }), "Core's window replays");
-                eprintln!("{id}'s ring wrapped: not replayed");
+            Dumped::FromCheckpoint { log, start, .. } => {
+                if core {
+                    core_from = Some(start);
+                } else {
+                    over += 1;
+                    eprintln!("{id}'s ring wrapped: replayed from line {start}");
+                }
+                logs.push(log);
+            }
+            Dumped::NoWholeCheckpoint { .. } => {
+                assert!(!core, "Core's window replays");
+                eprintln!("{id}'s window holds no whole checkpoint");
             }
         }
     }
+    assert!(over > 0, "a reader replayed over its checkpoints");
     logs.sort_by_key(|log| log.id);
+    let folder = Folder { logs };
     let replayed = replay_with(
-        Folder { logs },
+        folder.clone(),
         Options {
             core_from,
             ..Options::default()
@@ -302,5 +304,27 @@ fn replays(sections: Vec<(LogId, Dumped)>) -> usize {
     .expect("the dump replays");
     assert_eq!(replayed.judge.misses, Vec::<String>::new());
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
-    over
+    eprintln!(
+        "the readers' roots took {} items from their recorded content",
+        replayed.readers_from_recorded
+    );
+    let read = items_read_back(&folder).expect("each item handed a root reads back");
+    eprintln!("{read} items read back");
+    assert!(read > 0, "a thread handed its root an item");
+    let restored = restored_at_quiet_turns(&folder, core_from).expect("the checkpoint check");
+    eprintln!("the checkpoint check restored {restored:?}");
+    assert!(
+        restored.readers > 0,
+        "the checkpoint check restored a reader"
+    );
+    let started = from_each_checkpoint(&folder, core_from, Broken::No)
+        .expect("the start-at-each-checkpoint check");
+    eprintln!(
+        "replayed from the readers' root parts {:?}",
+        started.readers
+    );
+    assert_eq!(started.readers, reader_points(&folder));
+    let broken = from_each_checkpoint(&folder, core_from, Broken::Readers);
+    assert!(broken.is_err(), "the broken rule went unseen at a reader");
+    eprintln!("the broken rule at a reader: {}", broken.unwrap_err());
 }

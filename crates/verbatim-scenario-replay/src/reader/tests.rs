@@ -165,7 +165,7 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
             ignored: Vec::new(),
         },
         (generation, TRACE.origin()),
-        (&world, super::RecordedEnd::Otherwise),
+        (&world, super::RecordedEnd::Otherwise, false),
         (thread, lines[0]),
     )
     .unwrap();
@@ -251,7 +251,7 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
                 ignored: Vec::new(),
             },
             (generation, TRACE.origin()),
-            (&world, super::RecordedEnd::Otherwise),
+            (&world, super::RecordedEnd::Otherwise, false),
             (thread, lines[0]),
         )
         .unwrap();
@@ -300,7 +300,7 @@ fn a_taken_job_naming_a_clone_reads_by_its_origin() {
             ignored: Vec::new(),
         },
         (generation, TRACE.origin()),
-        (&world, super::RecordedEnd::Otherwise),
+        (&world, super::RecordedEnd::Otherwise, false),
         (thread, lines[0]),
     )
     .unwrap();
