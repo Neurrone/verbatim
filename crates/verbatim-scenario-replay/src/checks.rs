@@ -47,25 +47,25 @@ pub struct Restores {
 }
 
 /// A part replayed plainly from the checks' base, once for every check of
-/// it: Core from its root part numbered [`Self::base`], or from its start,
+/// it: Core from its root part numbered [`Self::start`], or from its start,
 /// and each wrapped reader from its oldest root part a replay may start at.
 #[derive(Debug)]
 pub struct Base<'a> {
     part: &'a Part,
-    base: Option<NonZeroU64>,
+    start: Option<NonZeroU64>,
     whole: Replayed,
 }
 
 impl<'a> Base<'a> {
-    /// Replays `part` from Core's root part numbered `base`, or from its
-    /// start for none.
+    /// Replays `part` from Core's root part numbered `start`, or from
+    /// Core's own start for none.
     ///
     /// # Errors
     ///
     /// Why it did not replay.
-    pub fn of(part: &'a Part, base: Option<NonZeroU64>) -> Result<Self, String> {
-        let whole = run(part, from(base))?;
-        Ok(Self { part, base, whole })
+    pub fn of(part: &'a Part, start: Option<NonZeroU64>) -> Result<Self, String> {
+        let whole = run(part, from(start))?;
+        Ok(Self { part, start, whole })
     }
 
     /// The replay from the base.
@@ -85,7 +85,7 @@ impl<'a> Base<'a> {
             self.part,
             Options {
                 restore_at_quiet: true,
-                ..from(self.base)
+                ..from(self.start)
             },
         )?;
         restored_alike(&self.whole, &restored)
@@ -98,16 +98,16 @@ impl<'a> Base<'a> {
     ///
     /// What differs from the first root part it differs at, or why it did
     /// not replay.
-    pub fn from_each_checkpoint(&self) -> Result<Started, String> {
+    pub fn replay_from_each_checkpoint(&self) -> Result<Started, String> {
         let started = Started {
-            core: core_points(self.part, self.base),
+            core: core_points(self.part, self.start),
             readers: reader_points(self.part),
         };
         for point in &started.core {
-            self.from_core_point(*point, None)??;
+            self.replay_from_core_point(*point, None)??;
         }
         for at in &started.readers {
-            self.from_reader_point(*at, None)??;
+            self.replay_from_reader_point(*at, None)??;
         }
         Ok(started)
     }
@@ -123,9 +123,9 @@ impl<'a> Base<'a> {
         for each in breaks {
             let Break { point, again } = *each;
             let found = if again.log() == self.part.core().id {
-                self.from_core_point(point, Some(again))?
+                self.replay_from_core_point(point, Some(again))?
             } else {
-                self.from_reader_point((again.log(), point), Some(again))?
+                self.replay_from_reader_point((again.log(), point), Some(again))?
             };
             match found {
                 Err(found) => seen.push(found),
@@ -141,7 +141,11 @@ impl<'a> Base<'a> {
     /// # Errors
     ///
     /// It did not replay.
-    fn from_core_point(&self, point: NonZeroU64, again: Option<Again>) -> Result<Found, String> {
+    fn replay_from_core_point(
+        &self,
+        point: NonZeroU64,
+        again: Option<Again>,
+    ) -> Result<Found, String> {
         let from = run(
             self.part,
             Options {
@@ -176,7 +180,7 @@ impl<'a> Base<'a> {
     /// # Errors
     ///
     /// It did not replay.
-    fn from_reader_point(
+    fn replay_from_reader_point(
         &self,
         at: (LogId, NonZeroU64),
         again: Option<Again>,
@@ -187,7 +191,7 @@ impl<'a> Base<'a> {
             Options {
                 readers_from: ReadersFrom::At(log, point),
                 deliver_again: again,
-                ..from(self.base)
+                ..from(self.start)
             },
         )?;
         let what = format!("{log}'s root part at line {point}");

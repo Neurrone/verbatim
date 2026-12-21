@@ -273,7 +273,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
         "the checkpoint check restored a reader"
     );
     let started = base
-        .from_each_checkpoint()
+        .replay_from_each_checkpoint()
         .expect("the start-at-each-checkpoint check");
     eprintln!(
         "replayed from the readers' root parts {:?}",

@@ -7,9 +7,9 @@ use std::num::NonZeroU32;
 
 use verbatim_recording::load::Folder;
 
+use crate::checks::Base;
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
-use crate::checks::Base;
 use crate::{Replayed, replay};
 
 /// One generation of a recording, checked.
@@ -61,7 +61,7 @@ fn check_part(part: &Part) -> Result<Vec<String>, String> {
     let second = Base::of(part, None)?;
     twice(&first, second.replayed())?;
     second.restored_at_quiet_turns()?;
-    second.from_each_checkpoint()?;
+    second.replay_from_each_checkpoint()?;
     Ok(first.judge.departures)
 }
 

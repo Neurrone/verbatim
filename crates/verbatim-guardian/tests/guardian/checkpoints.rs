@@ -108,7 +108,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     eprintln!("the checkpoint check restored {restored:?}");
     assert!(restored.core > 0, "the checkpoint check restored Core");
     let points = from_base
-        .from_each_checkpoint()
+        .replay_from_each_checkpoint()
         .expect("the start-at-each-checkpoint check");
     eprintln!("replayed from root parts {points:?} after {base:?}");
     assert!(!points.core.is_empty(), "a root part after the oldest");

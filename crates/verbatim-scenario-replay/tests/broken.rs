@@ -126,7 +126,7 @@ fn the_recording_as_made_replays_exactly() {
     let base = Base::of(&part, None).expect("it replays");
     base.restored_at_quiet_turns()
         .expect("the checkpoint check");
-    base.from_each_checkpoint()
+    base.replay_from_each_checkpoint()
         .expect("the start-at-each-checkpoint check");
 }
 
