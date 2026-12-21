@@ -173,7 +173,7 @@ fn hand_offs(log: &Log) -> usize {
         .filter(|line| {
             matches!(
                 line.line.kind,
-                Kind::Send(Sent::Hand(_)) | Kind::Take(Take::Line(_))
+                Kind::Send(Sent::Hand { .. }) | Kind::Take(Take::Line(_))
             )
         })
         .count()

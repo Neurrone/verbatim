@@ -124,7 +124,7 @@ impl Replaying {
                 };
                 match self.line(place) {
                     Some(Kind::Receive(receive)) => self.received(&receive, message),
-                    Some(Kind::Send(Sent::Hand(json))) => {
+                    Some(Kind::Send(Sent::Hand { item: json, .. })) => {
                         let item = self.parsed("an item", json.text())?;
                         self.known(item).map(Waking::Item)
                     }

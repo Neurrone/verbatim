@@ -61,6 +61,42 @@ impl verbatim_recording::recorder::HandOff for QueueEvent {
     }
 }
 
+/// A command Core gives the speech queue other than speech: the one form
+/// that the live post sends and that the replay writes the content of, to
+/// hold against its recorded `send` line. Only this crate posts it.
+pub struct CoreCommand(pub(crate) QueueEvent);
+
+impl CoreCommand {
+    /// Cancels current and queued speech, and ends a pause
+    /// ([`SpeechControl::cancel`]).
+    #[must_use]
+    pub const fn cancel() -> Self {
+        Self(QueueEvent::Cancel(None))
+    }
+
+    /// Drops the utterances `ids` ([`SpeechControl::drop_utterances`]).
+    #[must_use]
+    pub const fn drop_utterances(ids: Vec<UtteranceId>) -> Self {
+        Self(QueueEvent::Drop(ids))
+    }
+
+    /// Runs `done` once everything given before it is taken in
+    /// ([`SpeechManager::after_queued`](super::SpeechManager::after_queued)).
+    #[must_use]
+    pub fn after_queued(done: impl FnOnce() + Send + 'static) -> Self {
+        Self(QueueEvent::AfterQueued(Box::new(done)))
+    }
+
+    /// Its content, as its `send` line holds it.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: each command's content is plain data.
+    pub fn content(&self) -> Result<serde_json::Value, serde_json::Error> {
+        serde_json::to_value(&self.0)
+    }
+}
+
 /// A handle for cutting speech off, from any thread, without blocking:
 /// what a key press and a focus change use. Cheap to clone. Each call is
 /// one post to the speech queue's inbox, which in Verbatim takes no lock.
@@ -73,7 +109,7 @@ impl SpeechControl {
     /// Cancels current and queued speech, and ends a pause, its line written
     /// by `by`.
     pub fn cancel(&self, by: &impl Hands) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::Cancel(None), by);
+        let _ = inbox::post(&*self.inbox, CoreCommand::cancel().0, by);
     }
 
     /// Posts a key press's cancel for key press `key`
@@ -113,7 +149,7 @@ impl SpeechControl {
     /// off"). An id the queue no longer holds is ignored. Its line is written
     /// by `by`.
     pub fn drop_utterances(&self, ids: Vec<UtteranceId>, by: &impl Hands) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::Drop(ids), by);
+        let _ = inbox::post(&*self.inbox, CoreCommand::drop_utterances(ids).0, by);
     }
 }
 

@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::WindowHandle;
@@ -108,9 +109,14 @@ impl Threads {
         given.recv().unwrap()
     }
 
-    /// Hands `content` on from the thread `name`.
-    fn send(&mut self, name: &str, content: serde_json::Value) -> Stamped<serde_json::Value> {
-        self.on(name, move |recorder| recorder.send(content))
+    /// Hands `content` on `route` from the thread `name`.
+    fn send(
+        &mut self,
+        name: &str,
+        route: Route,
+        content: serde_json::Value,
+    ) -> Stamped<serde_json::Value> {
+        self.on(name, move |recorder| recorder.send(route, content))
     }
 
     /// The thread `name` takes `sent`.
@@ -370,14 +376,14 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
     let (hung, job, late) = abandoned(&mut root, 2);
     assert_eq!(hung, WorkerId::mint(0));
     let hung_late = late;
-    let job = threads.send(MAIN, job);
+    let job = threads.send(MAIN, Route::RootToWorker, job);
     threads.take(&worker(0), job);
     called_back(&mut threads);
     let began = memory.log().unwrap().lines.last().unwrap().n;
     let (slow, job, late) = abandoned(&mut root, 3);
     assert_eq!(slow, WorkerId::mint(1));
     let slow_late = late;
-    let slow_job = threads.send(MAIN, job);
+    let slow_job = threads.send(MAIN, Route::RootToWorker, job);
 
     let saved = root.saved().unwrap().unwrap();
     threads.root_part(saved.as_str().to_owned(), &[2]);
@@ -397,9 +403,9 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
     );
 
     threads.take(&worker(1), slow_job);
-    let event = threads.send(EVENTS, content(&heard_focus(1)));
-    let slow_sent = threads.send(&worker(1), content(&slow_late));
-    let hung_sent = threads.send(&worker(0), content(&hung_late));
+    let event = threads.send(EVENTS, Route::CallbackToRoot, content(&heard_focus(1)));
+    let slow_sent = threads.send(&worker(1), Route::WorkerToRoot, content(&slow_late));
+    let hung_sent = threads.send(&worker(0), Route::WorkerToRoot, content(&hung_late));
     let mut written = 0;
     for (sent, item) in [
         (event, heard_focus(1)),
@@ -428,7 +434,11 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
                 threads.on(MAIN, move |recorder| recorder.pipe_send(at));
             } else if let Effect::End(_, outcome) = effect {
                 let end = ToWorker::<Element, FromListener>::end(outcome);
-                drop(threads.send(MAIN, serde_json::to_value(&end).unwrap()));
+                drop(threads.send(
+                    MAIN,
+                    Route::RootToWorker,
+                    serde_json::to_value(&end).unwrap(),
+                ));
             }
         }
     }
@@ -537,21 +547,21 @@ fn a_worker_starts_at_its_part_at_its_first_line_or_never() {
     let memory = recorder();
     let mut threads = Threads::new(memory.recorder);
     let job = || serde_json::json!({ "Job": [] });
-    let hung = threads.send(MAIN, job());
+    let hung = threads.send(MAIN, Route::RootToWorker, job());
     threads.take(&worker(4), hung);
     let took = memory.log().unwrap().lines.last().unwrap().n;
-    let named = threads.send(MAIN, job());
+    let named = threads.send(MAIN, Route::RootToWorker, job());
     threads.take(&worker(5), named);
-    let early = threads.send(MAIN, job());
+    let early = threads.send(MAIN, Route::RootToWorker, job());
     hooked(&mut threads);
     threads.root_part("{}".to_owned(), &[5]);
     let part = PartName::Worker { worker: 5 };
     threads.part(&worker(5), part, "{}".to_owned());
-    let later = threads.send(MAIN, job());
+    let later = threads.send(MAIN, Route::RootToWorker, job());
     threads.take(&worker(6), later);
     threads.part(REGISTRATIONS, PartName::Registrations, "{}".to_owned());
     threads.take(&worker(1), early);
-    drop(threads.send(&worker(4), job()));
+    drop(threads.send(&worker(4), Route::WorkerToRoot, job()));
 
     let mut log = memory.log().unwrap();
     log.lines.retain(|line| line.n > took);
@@ -586,11 +596,11 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     let mut threads = Threads::new(memory.recorder);
     hooked(&mut threads);
     called_back(&mut threads);
-    drop(threads.send(EVENTS, content(&heard_focus(1))));
+    drop(threads.send(EVENTS, Route::CallbackToRoot, content(&heard_focus(1))));
     threads.root_part("{}".to_owned(), &[]);
     threads.part(REGISTRATIONS, PartName::Registrations, "{}".to_owned());
     called_back(&mut threads);
-    drop(threads.send(EVENTS, content(&heard_focus(2))));
+    drop(threads.send(EVENTS, Route::CallbackToRoot, content(&heard_focus(2))));
 
     let process = Process::of(memory.log().unwrap());
     let start = start_of(&process);
@@ -603,9 +613,12 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     world.start_threads(start.process, start.threads());
     let differing = content(&heard_focus(3));
     world.enter(events, last_turn);
-    assert_eq!(world.match_send(&differing), Some(last));
+    assert_eq!(
+        world.match_send(Route::CallbackToRoot, &differing),
+        Some(last)
+    );
     assert_eq!(judge.borrow().departures.len(), 1);
     // The one sent before the start point is matched to none.
     let before = content(&heard_focus(1));
-    assert_eq!(world.match_send(&before), None);
+    assert_eq!(world.match_send(Route::CallbackToRoot, &before), None);
 }

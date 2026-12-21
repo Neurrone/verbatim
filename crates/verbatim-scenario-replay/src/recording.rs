@@ -695,7 +695,7 @@ pub fn taken(kind: &Kind) -> Option<&Take> {
 /// A `send` line's hand-off content, as JSON text.
 #[must_use]
 pub fn hand_of(kind: &Kind) -> Option<&str> {
-    if let Kind::Send(Sent::Hand(json)) = kind {
+    if let Kind::Send(Sent::Hand { item: json, .. }) = kind {
         Some(json.text())
     } else {
         None

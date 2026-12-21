@@ -58,7 +58,10 @@ enum Either {
 
 /// A message as Core's I/O thread hands it on while Core does not record.
 fn unrecorded<M: Serialize>(message: M) -> Stamped<M> {
-    Recorder::off().send(message)
+    Recorder::off().send(
+        verbatim_recording::recorder::route::Route::CoreInbox,
+        message,
+    )
 }
 
 /// An undecoded frame of `generation`'s with body `body`, unrecorded.

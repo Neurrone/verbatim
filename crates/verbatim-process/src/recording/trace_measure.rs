@@ -7,6 +7,7 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Instant;
+use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_recording::ids::LogId;
@@ -186,7 +187,7 @@ fn measure_a_rings_costs() {
         if step % 2 == 0 {
             recorder.clock(u64::try_from(step).unwrap());
         } else {
-            let _stamped = recorder.send(&message);
+            let _stamped = recorder.send(Route::CoreInbox, &message);
         }
         *time = u64::try_from(started.elapsed().as_nanos()).unwrap();
         cycles[step] = thread_cycles() - cycles_before;

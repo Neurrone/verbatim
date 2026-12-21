@@ -15,10 +15,13 @@
 //! The replay decides what becomes of each recorded hand-off on its route by
 //! one function, `verbatim_scenario_replay::delivery::deliver`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The way one hand-off travels, from its sender's thread to its receiver's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// A hand-off between threads of one process writes it on its `send` line,
+/// for the replay's table of deliveries to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Route {
     /// Core's start values, handed on by the thread that starts Core.
     CoreStart,
@@ -65,10 +68,10 @@ impl Route {
     ];
 }
 
-/// An item handed between threads, which names the route it travels. Its
-/// `route` is an exhaustive match over its variants, since one type may
-/// travel several: a reader's item comes from a worker, the registration
-/// thread or a callback.
+/// An item handed between threads, which names the route it travels: a
+/// type carried by one channel names that channel's route, and one that
+/// travels several matches its variants exhaustively, as a reader's item
+/// does, which comes from a worker, the registration thread or a callback.
 pub trait HandOff: Serialize {
     /// The route it travels.
     fn route(&self) -> Route;

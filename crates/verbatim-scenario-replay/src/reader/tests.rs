@@ -7,6 +7,7 @@ use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_core_rewrite::ToChild;
 use verbatim_model::objects::MsaaIds;
@@ -70,9 +71,10 @@ struct Logged {
 /// `record` after what its root's start hands on.
 fn world_of(record: impl FnOnce(&Memory)) -> Logged {
     let memory = Memory::start(LISTENER).unwrap();
-    let _ = memory
-        .recorder
-        .send(serde_json::json!({ "Register": null }));
+    let _ = memory.recorder.send(
+        Route::RootToRegistration,
+        serde_json::json!({ "Register": null }),
+    );
     record(&memory);
     let process = Process::of(memory.log().unwrap());
     let (thread, lines) = process.threads.iter().next().unwrap();
@@ -302,7 +304,7 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
             thread,
             lines,
         } = world_of(|memory| {
-            let _ = memory.recorder.send(heard_focus(2));
+            let _ = memory.recorder.send(Route::CallbackToRoot, heard_focus(2));
         });
         let (mut reader, _) = Reader::start(
             &Start::Listener {
@@ -344,9 +346,10 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
         let mut api = Recorded::new(crate::world::tests::Fake::default(), memory.recorder);
         let opened = api.open(&Pid::of::<7>()).unwrap().unwrap();
         let cloned = opened.clone();
-        let sent = memory
-            .recorder
-            .send(serde_json::json!({ "Job": [&cloned, "o1.2"] }));
+        let sent = memory.recorder.send(
+            Route::RootToWorker,
+            serde_json::json!({ "Job": [&cloned, "o1.2"] }),
+        );
         let _ = memory.recorder.take(sent);
         ids = Some((opened.id().unwrap(), cloned.id().unwrap()));
     });

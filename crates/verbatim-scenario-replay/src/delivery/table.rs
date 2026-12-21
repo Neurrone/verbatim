@@ -4,9 +4,10 @@
 //! read it, and decide nothing of a hand-off's delivery themselves.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
-use verbatim_recording::ids::{Dir, LogId, PipePlace, ThreadNo};
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ThreadNo};
 use verbatim_recording::line::{Kind, Sent, Take};
 use verbatim_windows_calls::api::route::Route;
 
@@ -75,7 +76,9 @@ impl Deliveries {
                 }
             })
         };
-        for (at, ends) in pipes(processes) {
+        let pipes = pipes(processes);
+        let read_to = read_to(&pipes);
+        for (at, ends) in pipes {
             let (sender, receiver) = match at.pipe.dir {
                 Dir::ToChild => (core, child(processes, at.pipe.child)),
                 Dir::ToCore => (child(processes, at.pipe.child), core),
@@ -87,14 +90,17 @@ impl Deliveries {
             let sent = seen(ends.send).unwrap_or_else(|| {
                 let sender = sender.and_then(|sender| processes.get(sender));
                 match (sender, time(ends.take)) {
-                    (Some(sender), Some(taken)) if !lost_before(sender, taken) => Seen::Absent,
+                    (Some(sender), Some(taken)) if !lost_before(sender, at, taken) => Seen::Absent,
                     _ => Seen::Lost,
                 }
             });
             let receiving = receiver.and_then(|receiver| processes.get(receiver));
             let taken = seen(ends.take).unwrap_or_else(|| match receiving {
                 None => Seen::Lost,
-                Some(receiving) => unread(receiving, at, time(ends.send)),
+                Some(receiving) => {
+                    let past = read_to.get(&at.pipe).is_some_and(|last| *last > at.place);
+                    unread(receiving, time(ends.send), past)
+                }
             });
             let peer = match at.pipe.child {
                 LogId::Reader { peer, .. } => Some(peer.get()),
@@ -109,24 +115,20 @@ impl Deliveries {
                 Dir::ToChild => Route::CoreToReader,
                 Dir::ToCore => Route::ReaderToCore,
             };
-            table.insert(At::Pipe(at), deliver(route, sent, taken, ended));
+            table.insert(At::Pipe(at), deliver(Some(route), sent, taken, ended));
         }
         for (index, process) in processes.iter().enumerate() {
             let ended = main_ended(process);
             for (number, ends) in lined(process) {
                 let sent = seen(ends.send.map(|place| (index, place)));
-                let sent = sent.unwrap_or_else(|| {
-                    if process.window_start().is_some() {
-                        Seen::Lost
-                    } else {
-                        Seen::Absent
-                    }
-                });
+                // A number the log passed and does not hold is a hole its
+                // ring or a gap left.
+                let passed = process.numbers.last().is_some_and(|last| number < *last);
+                let sent = sent.unwrap_or(if passed { Seen::Lost } else { Seen::Absent });
                 let taken = seen(ends.take.map(|place| (index, place))).unwrap_or(Seen::Absent);
-                let route = route_of(process, ends);
                 table.insert(
                     At::Line(process.id, number),
-                    deliver(route, sent, taken, ended),
+                    deliver(ends.route, sent, taken, ended),
                 );
             }
         }
@@ -136,8 +138,8 @@ impl Deliveries {
 
 /// The two lines of every message on a pipe that a log of `processes`
 /// holds a line of. A reader's root takes Core's message at its `receive`;
-/// Core's thread takes a reader's at the `take` that names its I/O thread's
-/// `receive`.
+/// Core's thread takes a reader's at the `take` that names its pipe thread's
+/// `receive`, which is that thread's read and not the take.
 fn pipes(processes: &[Rc<Process>]) -> BTreeMap<PipePlace, Pair> {
     let mut pipes: BTreeMap<PipePlace, Pair> = BTreeMap::new();
     for (index, process) in processes.iter().enumerate() {
@@ -176,13 +178,15 @@ fn lined(process: &Process) -> BTreeMap<u64, Lined> {
     let mut lined: BTreeMap<u64, Lined> = BTreeMap::new();
     for (place, line) in process.lines.iter().enumerate() {
         let number = process.numbers.get(place).copied();
-        if let (Some(_), Some(number)) = (hand_of(&line.kind), number) {
-            lined.entry(number).or_default().send = Some(place);
+        if let (Kind::Send(Sent::Hand { route, .. }), Some(number)) = (&line.kind, number) {
+            let ends = lined.entry(number).or_default();
+            ends.send = Some(place);
+            ends.route = Some(*route);
         }
         if let Kind::Take(Take::Line(number)) = &line.kind {
             let named = process.place(number.get());
             let named = named.and_then(|named| process.lines.get(named));
-            if named.is_none_or(|named| matches!(named.kind, Kind::Send(Sent::Hand(_)))) {
+            if named.is_none_or(|named| matches!(named.kind, Kind::Send(Sent::Hand { .. }))) {
                 lined.entry(number.get()).or_default().take = Some(place);
             }
         }
@@ -190,35 +194,13 @@ fn lined(process: &Process) -> BTreeMap<u64, Lined> {
     lined
 }
 
-/// The two lines of a hand-off between two threads of one process.
+/// The two lines of a hand-off between two threads of one process, and
+/// the route its `send` names.
 #[derive(Clone, Copy, Debug, Default)]
 struct Lined {
     send: Option<usize>,
     take: Option<usize>,
-}
-
-/// The route of a hand-off between two of `process`'s threads, by its
-/// sender's thread, or its receiver's where its log lost the `send`. The
-/// line holds its content, not its type, so this names the route its type's
-/// [`HandOff::route`](verbatim_windows_calls::api::HandOff::route) gives
-/// only as far as [`deliver`] tells routes apart: none of these is a pipe or
-/// sends with no line.
-fn route_of(process: &Process, ends: Lined) -> Route {
-    let role = |place: Option<usize>| {
-        let thread = process.thread_of(place?)?;
-        Some(process.threads.get(&thread)?.role)
-    };
-    match (role(ends.send), role(ends.take)) {
-        (
-            Some(Role::Reader(ReaderThread::Root)),
-            Some(Role::Reader(ReaderThread::Registration)),
-        ) => Route::RootToRegistration,
-        (Some(Role::Reader(ReaderThread::Root)), _) => Route::RootToWorker,
-        (Some(Role::Reader(ReaderThread::Worker(_))), _) => Route::WorkerToRoot,
-        (Some(Role::Reader(ReaderThread::Registration)), _) => Route::RegistrationToRoot,
-        (Some(Role::Reader(ReaderThread::Callbacks)), _) => Route::CallbackToRoot,
-        (Some(Role::Core | Role::World) | None, _) => Route::CoreInbox,
-    }
+    route: Option<Route>,
 }
 
 /// The process at `child`'s log, if the part holds it.
@@ -226,29 +208,54 @@ fn child(processes: &[Rc<Process>], child: LogId) -> Option<usize> {
     processes.iter().position(|process| process.id == child)
 }
 
-/// Whether `process`'s log may have lost a line written before the time
-/// `taken`: its ring wrapped, or it ends before then, as a dump's copy of
-/// it, made earlier than the other log's, does.
-fn lost_before(process: &Process, taken: u64) -> bool {
-    let ends = process.lines.last().is_none_or(|last| last.t < taken);
-    process.window_start().is_some() || ends
+/// The last place of each pipe its receiver took: Core's thread, at the
+/// `take` that names its pipe thread's read; a reader's root, at its
+/// `receive`.
+fn read_to(pipes: &BTreeMap<PipePlace, Pair>) -> BTreeMap<PipeId, NonZeroU32> {
+    let mut read_to = BTreeMap::new();
+    for (at, ends) in pipes {
+        if ends.take.is_some() {
+            let last = read_to.entry(at.pipe).or_insert(at.place);
+            *last = (*last).max(at.place);
+        }
+    }
+    read_to
 }
 
-/// Where the message at `at`, which `receiving` holds no taking of, is in
+/// Whether `sender`'s log may have lost the `send` of the message at `at`,
+/// which its receiver took at the time `taken`: the log ends before then,
+/// as a dump's copy of it, made earlier than the other log's, does; or it
+/// lost lines, where its ring wrapped or at a `gap`, after the last `send`
+/// of an earlier place on the pipe, which the sender writes in order, so
+/// that this one's could have been among them.
+fn lost_before(sender: &Process, at: PipePlace, taken: u64) -> bool {
+    if sender.lines.last().is_none_or(|last| last.t < taken) {
+        return true;
+    }
+    let earlier = sender.lines.iter().rposition(|line| {
+        matches!(&line.kind, Kind::Send(Sent::Pipe(sent))
+            if sent.pipe == at.pipe && sent.place < at.place)
+    });
+    let after = earlier.map_or(0, |place| place.saturating_add(1));
+    sender.window_start().is_some_and(|start| start >= after)
+        || sender
+            .lines
+            .iter()
+            .skip(after)
+            .any(|line| matches!(line.kind, Kind::Gap(_)))
+}
+
+/// Where a message that `receiving` holds no taking of is in
 /// the receiver's log: lost where its ring wrapped after the message was
-/// sent at `sent`, read past where it read a later one of the pipe, which it
-/// reads in order, and otherwise absent.
-fn unread(receiving: &Process, at: PipePlace, sent: Option<u64>) -> Seen {
+/// sent at `sent`, read past where the receiver took a later one of the
+/// pipe (`past`), which it takes in order, and otherwise absent.
+fn unread(receiving: &Process, sent: Option<u64>, past: bool) -> Seen {
     let first = receiving
         .window_start()
         .and_then(|place| receiving.lines.get(place));
     if first.is_some_and(|first| sent.is_none_or(|sent| sent < first.t)) {
         return Seen::Lost;
     }
-    let past = receiving.lines.iter().any(|line| {
-        matches!(&line.kind, Kind::Receive(receive)
-            if receive.at.pipe == at.pipe && receive.at.place > at.place)
-    });
     if past { Seen::Skipped } else { Seen::Absent }
 }
 

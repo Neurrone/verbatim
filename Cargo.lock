@@ -2610,6 +2610,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-recording-db",
  "verbatim-scenario",
+ "verbatim-speech",
  "verbatim-windows-calls",
  "workspace-hack",
 ]

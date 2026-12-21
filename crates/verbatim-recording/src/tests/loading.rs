@@ -1,5 +1,6 @@
 //! What the loader refuses in a log's text and in a recording's folder.
 
+use crate::recorder::route::Route;
 use std::num::{NonZeroU32, NonZeroU64};
 
 use super::{
@@ -22,7 +23,7 @@ fn a_take_of_a_stamp_no_line_holds_is_refused() {
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 0);
-    recorder.take(recorder.send(1_u8));
+    recorder.take(recorder.send(Route::CoreInbox, 1_u8));
     // Broken on purpose: the send line is removed, so the take names
     // nothing.
     let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();

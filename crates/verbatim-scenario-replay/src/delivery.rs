@@ -14,14 +14,12 @@ pub enum Seen {
     /// start point, on a thread no replay runs, or in a reader the replay
     /// does not run.
     Unrun,
-    /// Its sender writes no line of it: the keyboard hook and the audio pass,
-    /// whose items their `take` names by their own numbers.
-    Unlined,
-    /// Its log may have held its line but does not: a dump's window begins
-    /// after it, or the log ends before it.
+    /// Its log may have held its line but does not: lines were lost where
+    /// it could lie, at a dump's window's start or a `gap`, or the log ends
+    /// before it.
     Lost,
-    /// Its receiver took a later hand-off on the same pipe, which it reads in
-    /// order, and not this one.
+    /// Its receiver took a later hand-off on the same pipe, which it takes
+    /// in order, and not this one.
     Skipped,
     /// Its log covers the time and holds no line of it.
     Absent,
@@ -73,35 +71,43 @@ pub enum Why {
     Skipped,
     /// It has neither a line of its sending nor of its taking.
     Unseen,
-    /// Its route has no sender that writes no line or no pipe to close, or
-    /// it names a taking with no line.
+    /// Its pipe was closed, and its route is no pipe.
     NotOnRoute,
 }
 
 /// What becomes of the hand-off on `route` whose sending is `sent` and whose
-/// taking is `taken`, its receiver's side having ended as `ends`. Only the
-/// hook and the audio pass hand on with no line, and only a pipe is closed.
+/// taking is `taken`, its receiver's side having ended as `ends`. `route` is
+/// the one its `send` line names, none where its sender's log lost that
+/// line. Only a pipe is closed.
 #[must_use]
-pub const fn deliver(route: Route, sent: Seen, taken: Seen, ends: Ends) -> Delivery {
-    let unlined = matches!(route, Route::HookToCore | Route::ToSpeech);
-    let piped = matches!(route, Route::CoreToReader | Route::ReaderToCore);
-    if matches!(sent, Seen::Unlined) && !unlined {
-        return Delivery::Broken(Why::NotOnRoute);
-    }
+pub const fn deliver(route: Option<Route>, sent: Seen, taken: Seen, ends: Ends) -> Delivery {
+    let piped = match route {
+        Some(Route::CoreToReader | Route::ReaderToCore) => true,
+        Some(
+            Route::CoreStart
+            | Route::HookToCore
+            | Route::CoreInbox
+            | Route::SpeechToCore
+            | Route::ToSpeech
+            | Route::RootToWorker
+            | Route::WorkerToRoot
+            | Route::RootToRegistration
+            | Route::RegistrationToRoot
+            | Route::CallbackToRoot,
+        )
+        | None => false,
+    };
     match taken {
         Seen::Unrun => Delivery::Held,
         Seen::Run => match sent {
             Seen::Run => Delivery::Remade,
-            Seen::Unrun | Seen::Unlined | Seen::Lost => Delivery::Recorded,
+            Seen::Unrun | Seen::Lost => Delivery::Recorded,
             Seen::Skipped | Seen::Absent => Delivery::Broken(Why::TakenUnsent),
         },
         Seen::Lost => Delivery::Unknowable,
         Seen::Skipped => Delivery::Broken(Why::Skipped),
-        Seen::Unlined => Delivery::Broken(Why::NotOnRoute),
         Seen::Absent => match (sent, ends) {
-            (Seen::Unlined | Seen::Lost | Seen::Skipped | Seen::Absent, _) => {
-                Delivery::Broken(Why::Unseen)
-            }
+            (Seen::Lost | Seen::Skipped | Seen::Absent, _) => Delivery::Broken(Why::Unseen),
             (Seen::Run | Seen::Unrun, Ends::Closed) if piped => {
                 Delivery::NeverTaken(Why::PipeClosed)
             }

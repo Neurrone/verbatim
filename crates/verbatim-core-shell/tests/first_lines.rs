@@ -13,6 +13,7 @@
 )]
 
 use std::num::NonZeroU32;
+use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_core_shell::first;
@@ -59,12 +60,15 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
         created,
     };
     let recorder = memory.recorder;
-    let sent = recorder.send(Reducing {
-        settings: settings.reader,
-        own,
-        own_integrity: verbatim_core_rewrite::Integrity::Level(0x2000),
-        announcement: None,
-    });
+    let sent = recorder.send(
+        Route::CoreStart,
+        Reducing {
+            settings: settings.reader,
+            own,
+            own_integrity: verbatim_core_rewrite::Integrity::Level(0x2000),
+            announcement: None,
+        },
+    );
     std::thread::spawn(move || {
         let _reducing = recorder.take(sent);
     })

@@ -10,6 +10,7 @@ use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::{TestLines as _, by};
+use verbatim_windows_calls::api::route::Route;
 
 use super::stop_tests::{GENERATION, running, running_to};
 use super::{Core, State, Stopped};
@@ -33,7 +34,7 @@ fn an_act_the_recording_lacks_stops_core() {
         (Effect::ReleaseAtExit(Vec::new()), "ReleaseAtExit"),
     ] {
         let (mut core, judge) = running(|recorder| {
-            recorder.send("the one line of its thread");
+            recorder.send(Route::CoreInbox, "the one line of its thread");
         });
         core.shell.ready.0 = Some("ready-1".into());
         let (applied, _) = apply(&mut core, effect);
@@ -115,7 +116,7 @@ fn a_message() -> Effect {
 /// The speech of a job that says a word.
 fn some_speech() -> Effect {
     let (mut core, _) = running(|recorder| {
-        recorder.send("the one line of its thread");
+        recorder.send(Route::CoreInbox, "the one line of its thread");
     });
     let State::Running(reducer) = &mut core.state else {
         panic!("Core runs");
@@ -147,7 +148,7 @@ fn some_speech() -> Effect {
 #[test]
 fn a_message_after_its_pipes_close_takes_no_place() {
     let (mut core, judge) = running(|recorder| {
-        recorder.send("the one line of its thread");
+        recorder.send(Route::CoreInbox, "the one line of its thread");
     });
     let open = LaunchTicket::fixture(GENERATION).launched(|_| {});
     let mut sends = Vec::new();
@@ -174,7 +175,7 @@ fn a_message_after_its_pipes_close_takes_no_place() {
 #[test]
 fn an_unbuilt_kind_of_work_is_a_defect() {
     let (mut core, judge) = running(|recorder| {
-        recorder.send("the one line of its thread");
+        recorder.send(Route::CoreInbox, "the one line of its thread");
     });
     let reads = probe::Job::new("reads", |mut cx| async move {
         let _ = cx.blocking(Clipboard::read()).await;

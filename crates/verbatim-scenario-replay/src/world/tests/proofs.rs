@@ -4,6 +4,7 @@
 
 use verbatim_core_shell_logic::inbox::Control;
 use verbatim_recording::line::{Checkpoint, KeyRecord, Part, Returned};
+use verbatim_windows_calls::api::route::Route;
 
 use super::lacks::{CORE, after, counts, focused, hook, log_of, outpost, over_log, registering};
 use super::*;
@@ -29,7 +30,9 @@ fn in_place_of_clocks(log: &mut Log, kinds: impl IntoIterator<Item = Kind>) {
 /// The log `id` of a thread `name` that took `item` and then wrote `kinds`.
 fn took(id: LogId, name: &str, item: &serde_json::Value, kinds: Vec<Kind>) -> Log {
     let mut log = log_of(id, name, |recorder| {
-        let sent = std::thread::scope(|scope| scope.spawn(|| recorder.send(item)).join());
+        let sent = std::thread::scope(|scope| {
+            scope.spawn(|| recorder.send(Route::CoreInbox, item)).join()
+        });
         let _ = recorder.take(sent.unwrap());
         for _ in &kinds {
             recorder.clock(1);
@@ -163,7 +166,7 @@ fn a_key_proves_that_cores_last_turn_ended_unless_the_turn_drained_it() {
 
     let mut log = log_of(CORE, threads::CORE, |recorder| {
         taken(recorder);
-        let _ = recorder.send(serde_json::json!({ "Unwaited": 1 }));
+        let _ = recorder.send(Route::CoreInbox, serde_json::json!({ "Unwaited": 1 }));
         recorder.clock(1);
     });
     in_place_of_clocks(&mut log, [key()]);
@@ -171,7 +174,7 @@ fn a_key_proves_that_cores_last_turn_ended_unless_the_turn_drained_it() {
     enter(&turns, is_take);
     let mut world = turns.0.borrow_mut();
     let sent = serde_json::json!({ "Unwaited": 1 });
-    assert!(world.match_send(&sent).is_some());
+    assert!(world.match_send(Route::CoreInbox, &sent).is_some());
     drop(world);
     assert!(Replayed::new(turns).open(&Pid::of::<7>()).is_err());
     assert_eq!(counts(&judge), (0, 0, 1), "a child whose exit had no wait");
@@ -189,7 +192,7 @@ fn a_callbacks_own_hand_off_proves_that_it_ended() {
             let mut log = log_of(outpost(1), name, |recorder| {
                 recorder.clock(1);
                 if hands_on {
-                    let _ = recorder.send(&item);
+                    let _ = recorder.send(Route::CallbackToRoot, &item);
                 }
             });
             in_place_of_clocks(&mut log, [focused(1, 1)]);
@@ -197,9 +200,9 @@ fn a_callbacks_own_hand_off_proves_that_it_ended() {
             enter(&turns, is_delivered);
             let mut world = turns.0.borrow_mut();
             if hands_on {
-                assert!(world.match_send(&item).is_some());
+                assert!(world.match_send(Route::CallbackToRoot, &item).is_some());
             }
-            assert!(world.match_send(&item).is_none());
+            assert!(world.match_send(Route::CallbackToRoot, &item).is_none());
             assert_eq!(counts(&judge), found, "{name:?}, handed on {hands_on}");
         }
     }
@@ -214,7 +217,7 @@ fn a_hand_off_inside_a_call_proves_that_its_callback_ended() {
         let mut log = registering(&[1], false);
         if hands_on {
             let sent = log_of(CORE, threads::CORE, |recorder| {
-                let _ = recorder.send(&item);
+                let _ = recorder.send(Route::CallbackToRoot, &item);
             });
             let mut sent = sent.lines.into_iter().map(|line| line.line.kind);
             let mut line = log.lines.last().unwrap().line.clone();
@@ -231,9 +234,17 @@ fn a_hand_off_inside_a_call_proves_that_its_callback_ended() {
             world.ran.push(delivered);
         }
         if hands_on {
-            assert!(world.match_heard(NonZeroU64::MIN, &item).is_some());
+            assert!(
+                world
+                    .match_heard(NonZeroU64::MIN, Route::CallbackToRoot, &item)
+                    .is_some()
+            );
         }
-        assert!(world.match_heard(NonZeroU64::MIN, &item).is_none());
+        assert!(
+            world
+                .match_heard(NonZeroU64::MIN, Route::CallbackToRoot, &item)
+                .is_none()
+        );
         assert_eq!(counts(&judge), found, "handed on {hands_on}");
     }
 }

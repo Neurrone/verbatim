@@ -840,7 +840,7 @@ mod tests {
 
         fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
 
-        fn handed(&self, _: &serde_json::Value) {}
+        fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
 
         fn refused(&mut self) -> bool {
             panic!("no counted call");

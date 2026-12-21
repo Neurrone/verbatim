@@ -10,7 +10,8 @@
 //! ```compile_fail,E0061
 //! use verbatim_windows_calls::api::Writes;
 //! fn settled(recorder: &'static dyn Writes) {
-//!     let _ = recorder.send(&mut || verbatim_windows_calls::json::Json::of(&1));
+//!     let route = verbatim_windows_calls::api::route::Route::CoreInbox;
+//!     let _ = recorder.send(route, &mut || verbatim_windows_calls::json::Json::of(&1));
 //! }
 //! ```
 //!
@@ -228,7 +229,9 @@ pub trait Sends: Hands {
 
 impl<K: Gives, R: Writes> Hands for Carrier<K, R> {
     fn send<T: HandOff>(&self, item: T) -> Stamped<T> {
-        stamped(item, |content| self.recorder.send(content, Only(())))
+        stamped(item, |route, content| {
+            self.recorder.send(route, content, Only(()))
+        })
     }
 }
 
@@ -253,6 +256,8 @@ impl<R: Writes> Carrier<Pipe, R> {
     /// The message `item`, read at `at`, stamped by the `receive` line that
     /// this writes of it.
     pub fn receive<T: HandOff>(&self, at: PipePlace, item: T) -> Stamped<T> {
-        stamped(item, |content| self.recorder.receive(at, content, Only(())))
+        stamped(item, |_, content| {
+            self.recorder.receive(at, content, Only(()))
+        })
     }
 }

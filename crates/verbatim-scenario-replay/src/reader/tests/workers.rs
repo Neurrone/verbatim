@@ -2,6 +2,7 @@
 //! what the root says of one its shell does not hold.
 
 use super::*;
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
 use verbatim_reader_rules_rewrite::bench::Uncaught;
@@ -37,14 +38,14 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
         } = world_of(|memory| {
             if effects.len() > 1 {
                 let end: ToWorker<Element, FromListener> = ToWorker::end(Outcome::Done);
-                let _ = memory.recorder.send(end);
+                let _ = memory.recorder.send(Route::RootToWorker, end);
             }
             memory.recorder.input();
             let recorder = memory.recorder;
             let told = std::thread::spawn(move || {
                 let item: Item<Element, FromListener> =
                     Item::Unstarted(id, "no apartment".to_owned());
-                recorder.send(item)
+                recorder.send(Route::WorkerToRoot, item)
             });
             memory.recorder.take(told.join().unwrap());
         });
@@ -135,7 +136,7 @@ fn a_workers_end_is_the_one_its_root_sent() {
             lines,
         } = world_of(|memory| {
             let end: ToWorker<Element, FromListener> = ToWorker::end(Outcome::Done);
-            let end = memory.recorder.send(end);
+            let end = memory.recorder.send(Route::RootToWorker, end);
             memory.recorder.take(end);
         });
         let (mut reader, _) = Reader::start(
@@ -192,15 +193,15 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
     } = world_of(|memory| {
         let recorder = memory.recorder;
         recorder.input();
-        recorder.take(recorder.send(serde_json::to_value(read().1).unwrap()));
+        recorder.take(recorder.send(Route::RootToWorker, serde_json::to_value(read().1).unwrap()));
         for clock in clocks {
             recorder.clock(*clock);
         }
         if panicked {
             let told: Item<Element, FromListener> = Item::Panicked(id);
-            let _ = recorder.send(told);
+            let _ = recorder.send(Route::WorkerToRoot, told);
         }
-        recorder.take(recorder.send(serde_json::to_value(read().1).unwrap()));
+        recorder.take(recorder.send(Route::RootToWorker, serde_json::to_value(read().1).unwrap()));
     });
     let mut bench = bench(&world);
     let start = bench.before();

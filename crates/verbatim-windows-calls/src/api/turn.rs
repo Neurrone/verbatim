@@ -16,7 +16,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::Serialize;
 
 use super::carrier::{Carrier, Hands, Sends, Start};
-use super::route::HandOff;
+use super::route::{HandOff, Route};
 use super::{ClockApi, Missed, Only, Writes};
 use crate::ids::PipePlace;
 use crate::json::Json;
@@ -119,12 +119,12 @@ impl<T> Stamped<T> {
     }
 }
 
-/// `item`, stamped by the line `write` writes of its content.
-pub(super) fn stamped<T: Serialize>(
+/// `item`, stamped by the line `write` writes of its route and content.
+pub(super) fn stamped<T: HandOff>(
     item: T,
-    write: impl FnOnce(&mut dyn FnMut() -> Result<Json, serde_json::Error>) -> Stamp,
+    write: impl FnOnce(Route, &mut dyn FnMut() -> Result<Json, serde_json::Error>) -> Stamp,
 ) -> Stamped<T> {
-    let stamp = write(&mut || Json::of(&item));
+    let stamp = write(item.route(), &mut || Json::of(&item));
     Stamped::new(stamp, item)
 }
 
@@ -593,7 +593,9 @@ impl<A: ClockApi> Turns for LiveTurns<A> {
     }
 
     fn send<T: HandOff>(&self, item: T, _: Only) -> Stamped<T> {
-        stamped(item, |content| self.recorder.send(content, Only(())))
+        stamped(item, |route, content| {
+            self.recorder.send(route, content, Only(()))
+        })
     }
 
     fn pipe_send(&self, at: PipePlace, _: Only) {

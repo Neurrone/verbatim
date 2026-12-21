@@ -85,8 +85,8 @@ pub enum Lack {
     ToReader(PipePlace),
     /// A message of a reader's to Core.
     ToCore,
-    /// A hand-off of this kind to speech.
-    ToSpeech(&'static str),
+    /// A hand-off to speech, as its content writes it.
+    ToSpeech(serde_json::Value),
     /// An utterance Core said, as its hand-off writes it.
     Said(serde_json::Value),
     /// A panic, by its message and where it was.
@@ -126,8 +126,8 @@ impl Display for Lack {
                 at.place, at.pipe.child
             ),
             Self::ToCore => f.write_str("a message to Core with no recorded send"),
-            Self::ToSpeech(kind) => {
-                write!(f, "a hand-off to speech, {kind}, has no recorded send")
+            Self::ToSpeech(content) => {
+                write!(f, "a hand-off to speech, {content}, has no recorded send")
             }
             Self::Said(content) => write!(f, "Core said {content}"),
             Self::Panic(message, location) => write!(

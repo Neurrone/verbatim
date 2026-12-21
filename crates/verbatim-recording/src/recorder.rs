@@ -55,6 +55,7 @@ use crate::line::{
     ThreadRole, ThreadStart, Typed, Unwritten, header_text,
 };
 pub use verbatim_windows_calls::api::ObjectRef;
+use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
 use verbatim_windows_calls::blob::{BlobRef, Hash};
 
@@ -181,8 +182,13 @@ impl Writes for Recorder {
         Self::release(self, held);
     }
 
-    fn send(&self, item: &mut dyn FnMut() -> Result<Json, serde_json::Error>, _: Only) -> Stamp {
-        self.write_send(item)
+    fn send(
+        &self,
+        route: Route,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        _: Only,
+    ) -> Stamp {
+        self.write_send(route, item)
     }
 
     fn pipe_send(&self, at: PipePlace, _: Only) {
@@ -558,16 +564,20 @@ impl Recorder {
         }
     }
 
-    /// Writes the content `item` gives of a hand-off, as its own
-    /// `Serialize` writes it ([`Json`]), in a `send` line, and gives its
+    /// Writes the content `item` gives of a hand-off on `route`, as its
+    /// own `Serialize` writes it ([`Json`]), in a `send` line, and gives its
     /// stamp, that line's number.
-    fn write_send(&self, item: &mut dyn FnMut() -> Result<Json, serde_json::Error>) -> Stamp {
+    fn write_send(
+        &self,
+        route: Route,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+    ) -> Stamp {
         let Self::On(log) = self else {
             return Stamp::Off;
         };
         match item() {
-            Ok(content) => log
-                .write(&Kind::Send(Sent::Hand(content)))
+            Ok(item) => log
+                .write(&Kind::Send(Sent::Hand { route, item }))
                 .map_or(Stamp::Off, Stamp::Line),
             Err(error) => {
                 log.stop(StopWhy::Failed(format!(

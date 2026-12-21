@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Integrity, Reducer};
@@ -115,7 +116,7 @@ fn a_read_past_cores_last_line_is_excused() {
         let (mut core, judge) = running_to(went_on, |recorder| {
             taken(recorder, serde_json::json!({ "Exited": 1 }));
             if ahead {
-                drop(recorder.send(serde_json::json!({ "Drop": [1] })));
+                drop(recorder.send(Route::ToSpeech, serde_json::json!({ "Drop": [1] })));
             }
         });
         core.shell.close(GENERATION, &by()).unwrap();
@@ -265,7 +266,7 @@ fn hold_keys(reducer: &mut Reducer, behind: [SentTransition; 2]) {
 
 /// Writes `item` handed on and taken.
 fn taken(recorder: &Recorder, item: serde_json::Value) {
-    let sent = recorder.send(item);
+    let sent = recorder.send(Route::CoreInbox, item);
     recorder.take(sent);
 }
 

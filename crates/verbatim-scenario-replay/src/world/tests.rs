@@ -8,6 +8,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
 use verbatim_core_shell_logic::start::Ignored;
@@ -268,7 +269,7 @@ fn replaying_to(went_on: bool, record: impl FnOnce(Recorded<Fake>)) -> (Turns, R
 
 /// Writes an item's hand-off, by another thread than the turn's, and its take.
 fn taken(recorder: &'static Recorder) {
-    let handed = std::thread::spawn(move || recorder.send("next"));
+    let handed = std::thread::spawn(move || recorder.send(Route::CoreInbox, "next"));
     let _ = recorder.take(handed.join().unwrap());
 }
 
@@ -352,10 +353,16 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     let object = process.id().unwrap();
     let clone = process.clone();
     drop(process);
-    let job = memory.recorder.send(serde_json::json!("job"));
+    let job = memory
+        .recorder
+        .send(Route::RootToWorker, serde_json::json!("job"));
     let _ = memory.recorder.take(job);
     let created = recorded.created(&clone).unwrap();
-    drop(memory.recorder.send(serde_json::json!([&clone])));
+    drop(
+        memory
+            .recorder
+            .send(Route::WorkerToRoot, serde_json::json!([&clone])),
+    );
     let mut log = memory.log().unwrap();
     let copy = |kind: &Kind| matches!(kind, Kind::Copy(_));
     let at = log.lines.iter().position(|line| copy(&line.line.kind));
@@ -371,7 +378,12 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     let mut replayed = Replayed::new(Turns(Rc::clone(&world)));
     assert_eq!(replayed.created(&object).unwrap(), created);
     let handed = serde_json::json!([object]);
-    assert!(world.borrow_mut().match_send(&handed).is_some());
+    assert!(
+        world
+            .borrow_mut()
+            .match_send(Route::WorkerToRoot, &handed)
+            .is_some()
+    );
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
@@ -662,7 +674,7 @@ fn each_line_the_replay_never_used_is_listed() {
     assert_eq!(judged(|recorder| recorder.clock(1)), (0, 1));
     assert_eq!(
         judged(|recorder| {
-            let _ = recorder.send("item");
+            let _ = recorder.send(Route::CoreInbox, "item");
         }),
         (0, 1)
     );
@@ -680,6 +692,28 @@ fn each_line_the_replay_never_used_is_listed() {
     );
 }
 
+/// A replayed hand-off is held against its recorded `send`'s route as well
+/// as its content: one made on another route departs.
+#[test]
+fn a_hand_off_on_another_route_than_its_recorded_one_departs() {
+    for (route, departs) in [(Route::RootToWorker, 0), (Route::WorkerToRoot, 1)] {
+        let memory = Memory::start(LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        })
+        .unwrap();
+        memory.recorder.clock(1);
+        let _ = memory.recorder.send(Route::RootToWorker, "job");
+        let (turns, judge) = over(&memory);
+        let mut world = turns.0.borrow_mut();
+        assert!(world.now().is_some());
+        assert!(world.match_send(route, &serde_json::json!("job")).is_some());
+        drop(world);
+        let departures = judge.borrow().departures.clone();
+        assert_eq!(departures.len(), departs, "{route:?}: {departures:?}");
+    }
+}
+
 /// In a thread's last turn, a call made while a recorded hand-off is still
 /// ahead is listed: the live thread went on past it without that call.
 #[test]
@@ -692,7 +726,7 @@ fn an_extra_call_before_a_recorded_send_is_listed() {
         .unwrap();
         memory.recorder.clock(1);
         if sent {
-            let _ = memory.recorder.send("item");
+            let _ = memory.recorder.send(Route::CoreInbox, "item");
         }
         let (turns, judge) = over(&memory);
         let world = Rc::clone(&turns.0);

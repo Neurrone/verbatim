@@ -1,4 +1,5 @@
 use std::sync::mpsc;
+use verbatim_recording::recorder::route::Route;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
@@ -84,7 +85,10 @@ fn ran(
     let lease = held.then_some(lease);
     let before = clock::now_us();
     to.send(Posted::Stamped(Box::new(
-        verbatim_recording::recorder::unrecorded().send(ToWorker::job(reads(), Names::new())),
+        verbatim_recording::recorder::unrecorded().send(
+            verbatim_recording::recorder::route::Route::RootToWorker,
+            ToWorker::job(reads(), Names::new()),
+        ),
     )))
     .expect("the worker waits");
     let told = answered.recv().expect("an answer");
@@ -137,8 +141,10 @@ fn a_jobs_lines_show_the_trace_that_asked() {
             ToWorker::job(reads(), Names::new()),
             ToWorker::end(Outcome::Done),
         ] {
-            to.send(Posted::Stamped(Box::new(recorder.send(message))))
-                .expect("the test holds its end");
+            to.send(Posted::Stamped(Box::new(
+                recorder.send(Route::RootToWorker, message),
+            )))
+            .expect("the test holds its end");
         }
         let worker = (Runs::Listener, leased);
         let ((), lines) = verbatim_test_log::logged(|| {
@@ -198,8 +204,10 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
         ToWorker::job(reads(), Names::new()),
         ToWorker::end(Outcome::Done),
     ] {
-        to.send(Posted::Stamped(Box::new(recorder.send(message))))
-            .expect("the worker waits");
+        to.send(Posted::Stamped(Box::new(
+            recorder.send(Route::RootToWorker, message),
+        )))
+        .expect("the worker waits");
     }
     thread.join().expect("the worker ends, not unwound");
     let words: Vec<_> = answered.try_iter().collect();
@@ -239,10 +247,12 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
     .expect("a thread");
     for posted in [
         Posted::Stamped(Box::new(
-            recorder.send(ToWorker::job(reads(), Names::new())),
+            recorder.send(Route::RootToWorker, ToWorker::job(reads(), Names::new())),
         )),
         Posted::Checkpoint,
-        Posted::Stamped(Box::new(recorder.send(ToWorker::end(Outcome::Done)))),
+        Posted::Stamped(Box::new(
+            recorder.send(Route::RootToWorker, ToWorker::end(Outcome::Done)),
+        )),
         Posted::Checkpoint,
     ] {
         to.send(posted).expect("the worker waits");
@@ -270,7 +280,7 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
     };
     let sends = kinds
         .iter()
-        .filter(|kind| matches!(kind, Kind::Send(Sent::Hand(_))))
+        .filter(|kind| matches!(kind, Kind::Send(Sent::Hand { .. })))
         .count();
     let takes = kinds
         .iter()

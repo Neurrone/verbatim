@@ -3,6 +3,7 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
+use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
 
 use rusqlite::Connection;
@@ -74,7 +75,7 @@ fn recorded_folder(folder: &Path, pid: u32) -> LogId {
             inputs: Json::of(&serde_json::json!([{"say": 1}])).unwrap(),
         }))
     });
-    let stamped = memory.recorder.send(7_u8);
+    let stamped = memory.recorder.send(Route::CoreInbox, 7_u8);
     memory.recorder.take(stamped);
     let segment = SegmentName {
         log: id,

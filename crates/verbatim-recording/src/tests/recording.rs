@@ -1,5 +1,6 @@
 //! What a recorder writes, loses and stops at, as the loader reads it back.
 
+use crate::recorder::route::Route;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -53,7 +54,7 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
                 },
             );
             assert_eq!(answer, 7);
-            recorder.send("done".to_owned())
+            recorder.send(Route::WorkerToRoot, "done".to_owned())
         })
     };
     let done = worker.join().unwrap();
@@ -103,7 +104,11 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
             result: Raw::Object("o2.1".parse().unwrap()),
         })
     );
-    assert_eq!(line(6).kind, Kind::Send(Sent::Hand(json(&"done".into()))));
+    let done = Sent::Hand {
+        route: Route::WorkerToRoot,
+        item: json(&"done".into()),
+    };
+    assert_eq!(line(6).kind, Kind::Send(done));
     let worker = Origin::Thread(ThreadNo(NonZeroU32::new(2).unwrap()));
     assert_eq!(
         [line(3).th, line(4).th, line(5).th, line(6).th],
@@ -121,7 +126,7 @@ fn a_recorder_that_is_off_writes_nothing_and_stamps_off() {
         Registered::NotRecording
     );
     assert_eq!(recorder.mint(), ObjectRef::Off);
-    let item = recorder.send(1_u8);
+    let item = recorder.send(Route::CoreInbox, 1_u8);
     assert_eq!(item.stamp(), Stamp::Off);
     assert_eq!(
         recorder.call(
@@ -142,7 +147,7 @@ fn a_lost_line_is_counted_in_a_gap_and_its_take_is_accepted() {
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, opened(vec![Appended::Lost]), 0);
-    let item = recorder.send(1_u8);
+    let item = recorder.send(Route::CoreInbox, 1_u8);
     assert_eq!(item.stamp(), Stamp::Line(NonZeroU64::new(3).unwrap()));
     recorder.take(item);
     let log = load(core, &bytes).unwrap();
@@ -213,7 +218,7 @@ fn a_lost_gap_line_counts_the_line_after_it_lost_without_offering_it() {
         bytes,
         offered,
     } = recorder(core, opened(vec![Appended::Lost, Appended::Lost]), 0);
-    let item = recorder.send(1_u8);
+    let item = recorder.send(Route::CoreInbox, 1_u8);
     recorder.clock(7);
     recorder.take(item);
     assert!(
@@ -272,7 +277,7 @@ fn a_sink_that_fails_stops_recording_with_a_stopped_line() {
         opened(vec![Appended::Failed("disk full".to_owned())]),
         0,
     );
-    let item = recorder.send(1_u8);
+    let item = recorder.send(Route::CoreInbox, 1_u8);
     assert_eq!(item.stamp(), Stamp::Off);
     assert_eq!(
         recorder.stopped(),
@@ -319,7 +324,7 @@ fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
     } = recorder(core, Vec::new(), 0);
     let mut keyed = BTreeMap::new();
     keyed.insert((1_u8, 2_u8), 3_u8);
-    let item = recorder.send(keyed);
+    let item = recorder.send(Route::CoreInbox, keyed);
     assert_eq!(item.stamp(), Stamp::Off);
     assert!(matches!(recorder.stopped(), Some(StopWhy::Failed(_))));
     let log = load(core, &bytes).unwrap();

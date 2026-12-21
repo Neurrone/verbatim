@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use super::carrier::Start;
+use super::route::Route;
 use super::{Carrier, Recorder, Stamp, Stamped};
 use crate::ids::PipePlace;
 use crate::line::{Json, Kind, Unwritten};
@@ -23,8 +24,8 @@ pub trait TestLines {
     /// Writes an input line, a `take` of nothing.
     fn input(&self);
 
-    /// Hands `item` on in a `send` line.
-    fn send<T: Serialize>(&self, item: T) -> Stamped<T>;
+    /// Hands `item` on `route` in a `send` line.
+    fn send<T: Serialize>(&self, route: Route, item: T) -> Stamped<T>;
 
     /// Takes `given` in a `take` line.
     fn take<T: Serialize>(&self, given: Stamped<T>) -> T;
@@ -51,8 +52,8 @@ impl TestLines for Recorder {
         self.take(Stamped::made(Stamp::Pass(1), ()));
     }
 
-    fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
-        let stamp = self.write_send(&mut || Json::of(&item));
+    fn send<T: Serialize>(&self, route: Route, item: T) -> Stamped<T> {
+        let stamp = self.write_send(route, &mut || Json::of(&item));
         Stamped::made(stamp, item)
     }
 

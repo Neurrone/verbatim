@@ -24,13 +24,16 @@ fn a_hand_off_item_keeps_an_unpaired_surrogate() {
         p: core(),
         th: thread(1),
         t: 1,
-        kind: Kind::Send(Sent::Hand(json(&item))),
+        kind: Kind::Send(Sent::Hand {
+            route: Route::WorkerToRoot,
+            item: json(&item),
+        }),
     };
     let text = line.text().unwrap();
     assert!(text.contains(r#"[7,"A\uD800"]"#), "{text}");
     let read: Line = serde_json::from_str(&text).unwrap();
     assert_eq!(read, line);
-    let Kind::Send(Sent::Hand(back)) = read.kind else {
+    let Kind::Send(Sent::Hand { item: back, .. }) = read.kind else {
         panic!("{read:?}");
     };
     let back: (u32, Utf16) = serde_json::from_str(back.text()).unwrap();
@@ -119,7 +122,10 @@ fn every_kind_reads_back_as_written() {
             reference: "r2.1".parse().unwrap(),
             object: "o1.1".parse().unwrap(),
         }),
-        Kind::Send(Sent::Hand(json(&serde_json::json!({"focus": [1, "a"]})))),
+        Kind::Send(Sent::Hand {
+            route: Route::CallbackToRoot,
+            item: json(&serde_json::json!({"focus": [1, "a"]})),
+        }),
         Kind::Send(Sent::Pipe(pipe)),
         Kind::Take(Take::Line(NonZeroU64::new(9).unwrap())),
         Kind::Take(Take::Key {

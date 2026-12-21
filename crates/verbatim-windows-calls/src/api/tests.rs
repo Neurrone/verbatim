@@ -210,7 +210,12 @@ impl Writes for Written {
         }
     }
 
-    fn send(&self, _: &mut dyn FnMut() -> Result<Json, serde_json::Error>, _: Only) -> Stamp {
+    fn send(
+        &self,
+        _: super::route::Route,
+        _: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        _: Only,
+    ) -> Stamp {
         panic!("the API's tests hand nothing on")
     }
 
@@ -456,7 +461,7 @@ impl Source for Lines {
 
     fn unanswered(&mut self, _: super::replay::Unanswered) {}
 
-    fn handed(&self, _: &serde_json::Value) {}
+    fn handed(&self, _: super::route::Route, _: &serde_json::Value) {}
 
     fn refused(&mut self) -> bool {
         let next_call = self

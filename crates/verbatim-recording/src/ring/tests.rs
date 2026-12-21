@@ -5,6 +5,7 @@ mod cut;
 mod tearing;
 mod window;
 
+use crate::recorder::route::Route;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -154,7 +155,7 @@ fn held(copy: &Copied) -> Vec<(u64, u64, Input)> {
 #[test]
 fn a_ring_loads_as_the_log_its_recorder_wrote() {
     let (recorder, section) = traced(4096, 1024);
-    let stamped = recorder.send(7_u32);
+    let stamped = recorder.send(Route::CoreInbox, 7_u32);
     recorder.clock(5);
     assert_eq!(recorder.take(stamped), 7);
     recorder.input();
@@ -349,7 +350,7 @@ fn a_wrapped_window_may_begin_at_the_recorders_own_gap() {
 #[test]
 fn a_line_longer_than_the_ring_is_lost_as_a_gap() {
     let (recorder, section) = traced(640, 64);
-    let stamped = recorder.send("x".repeat(8192));
+    let stamped = recorder.send(Route::CoreInbox, "x".repeat(8192));
     recorder.take(stamped);
     let Dumped::FromStart(log) = dumped(&section).unwrap() else {
         panic!("no frame was overwritten");
@@ -466,7 +467,7 @@ fn an_image_no_writer_leaves_is_refused() {
 fn a_panic_line_names_its_threads_last_input_and_its_slot_holds_it() {
     let (recorder, section) = traced(4096, 1024);
     panic(&recorder);
-    let stamped = recorder.send(1_u32);
+    let stamped = recorder.send(Route::CoreInbox, 1_u32);
     recorder.take(stamped);
     recorder.clock(9);
     panic(&recorder);
@@ -538,7 +539,7 @@ fn a_slot_marks_an_overwritten_or_too_long_input_and_keeps_its_numbers() {
         recorder.clock(us);
     }
     panic(&recorder);
-    let stamped = recorder.send(1_u32);
+    let stamped = recorder.send(Route::CoreInbox, 1_u32);
     recorder.take(stamped);
     panic(&recorder);
     assert_eq!(

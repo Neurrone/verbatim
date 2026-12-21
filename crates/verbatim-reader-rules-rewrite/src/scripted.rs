@@ -677,7 +677,7 @@ impl Source for Script {
 
     fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
 
-    fn handed(&self, _: &serde_json::Value) {}
+    fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
 
     /// Refuses from the counted call a test named by [`Script::refuse_from`]
     /// on: the gate is asked once before each counted call while open.

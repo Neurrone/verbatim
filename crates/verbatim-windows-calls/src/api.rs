@@ -96,9 +96,14 @@ pub trait Writes: Debug + Sync {
     /// Writes a reference's `release` line.
     fn release(&self, held: ObjectRef, only: Only);
 
-    /// Writes the `send` line of a hand-off whose item `item` writes, and
-    /// gives its stamp: [`Stamp::Off`] when nothing was written.
-    fn send(&self, item: &mut dyn FnMut() -> Result<Json, serde_json::Error>, only: Only) -> Stamp;
+    /// Writes the `send` line of a hand-off on `route` whose item `item`
+    /// writes, and gives its stamp: [`Stamp::Off`] when nothing was written.
+    fn send(
+        &self,
+        route: route::Route,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        only: Only,
+    ) -> Stamp;
 
     /// Writes the `send` line of the message at `at`, about to be written
     /// to its pipe.

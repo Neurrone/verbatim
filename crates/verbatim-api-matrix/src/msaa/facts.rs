@@ -80,9 +80,10 @@ impl HeldCall {
         .expect("a worker thread");
         let notes = msaa_child(app.window(), Child::Notes.place().0);
         let send = |job: Job| {
-            jobs.send(Posted::Stamped(Box::new(
-                unrecorded().send(ToWorker::job(job, Names::new())),
-            )))
+            jobs.send(Posted::Stamped(Box::new(unrecorded().send(
+                verbatim_recording::recorder::route::Route::RootToWorker,
+                ToWorker::job(job, Names::new()),
+            ))))
             .expect("the worker waits");
         };
         send(Job::Steps(Run::new(

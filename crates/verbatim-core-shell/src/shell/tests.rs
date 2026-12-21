@@ -5,6 +5,7 @@ use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::{Carrier, carrier};
@@ -544,11 +545,15 @@ fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
     })
     .expect("a memory recorder");
     let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    let ended = Arrived::Ended(memory.recorder.send(super::Item::Ended(GENERATION)));
+    let ended = Arrived::Ended(
+        memory
+            .recorder
+            .send(Route::CoreInbox, super::Item::Ended(GENERATION)),
+    );
     let inbox = shell.inbox.outside().inbox().clone();
     for item in [
         ToCore::from(ended),
-        ToCore::Item(memory.recorder.send(super::Item::Hooked)),
+        ToCore::Item(memory.recorder.send(Route::CoreInbox, super::Item::Hooked)),
     ] {
         inbox.send(item).expect("Core's inbox takes it");
     }

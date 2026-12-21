@@ -26,6 +26,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 
+use verbatim_windows_calls::api::route::Route;
 pub use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{as_text, from_text};
 use verbatim_windows_calls::raw::Raw;
@@ -39,7 +40,7 @@ pub use text::{assemble, header_text, key_of};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,7 +519,13 @@ pub struct Release {
 pub enum Sent {
     /// An item handed to another thread of the process; its line number is
     /// its stamp.
-    Hand(Json),
+    Hand {
+        /// The route its type names
+        /// ([`HandOff::route`](verbatim_windows_calls::api::HandOff::route)).
+        route: Route,
+        /// The item, as its own `Serialize` writes it.
+        item: Json,
+    },
     /// A message to be written on a pipe, named by its place; the receiver
     /// writes its content.
     Pipe(PipePlace),

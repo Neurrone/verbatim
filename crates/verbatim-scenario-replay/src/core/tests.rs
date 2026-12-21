@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::testing::by;
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
@@ -47,7 +48,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
                 .recorder
                 .thread(threads::MAIN, "main", Apartment::None);
             assert!(matches!(registered, Registered::Now), "{registered:?}");
-            let sent = memory.recorder.send("not Core's start");
+            let sent = memory.recorder.send(Route::CoreInbox, "not Core's start");
             memory.recorder.take(sent);
         });
     });
@@ -304,7 +305,9 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
         generation: one,
     };
     let memory = Memory::start(id).unwrap();
-    memory.recorder.send("the one line of its thread");
+    memory
+        .recorder
+        .send(Route::CoreInbox, "the one line of its thread");
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));

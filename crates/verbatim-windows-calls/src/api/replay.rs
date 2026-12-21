@@ -51,9 +51,10 @@ pub trait Source {
     /// inside a call that never returned.
     fn unanswered(&mut self, sink: Unanswered);
 
-    /// Tells of `content`, a hand-off a replayed turn made, or a thread
-    /// before its first, which the source holds against its recorded `send`.
-    fn handed(&self, content: &serde_json::Value);
+    /// Tells of `content`, a hand-off on `route` a replayed turn made, or a
+    /// thread before its first, which the source holds against its recorded
+    /// `send`.
+    fn handed(&self, route: super::route::Route, content: &serde_json::Value);
 
     /// Whether the gate refuses now: true exactly where the turn holds a
     /// `refused` line before its next call, which it then uses.
@@ -112,7 +113,7 @@ impl Source for Unrecorded {
 
     fn unanswered(&mut self, _: Unanswered) {}
 
-    fn handed(&self, _: &serde_json::Value) {}
+    fn handed(&self, _: super::route::Route, _: &serde_json::Value) {}
 
     fn refused(&mut self) -> bool {
         false
@@ -230,7 +231,7 @@ impl<S: Source> ReplayedTurns<S> {
     fn hand<T: super::HandOff>(&self, item: T) -> Stamped<T> {
         // The live turn writes every item's line, so each one serializes.
         let content = serde_json::to_value(&item).unwrap_or(serde_json::Value::Null);
-        self.0.handed(&content);
+        self.0.handed(item.route(), &content);
         self.given(item)
     }
 }

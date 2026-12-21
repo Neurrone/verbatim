@@ -5,6 +5,7 @@ use verbatim_recording::ids::{Dir, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Backtrace, Delivered, End, Exit, Line, Origin, PanicCatch, Typed};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::Waits;
+use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
     Callback, HookScope, MsaaCallback, Registration, UiaCall, WinEventApi, WinEventSink,
 };
@@ -203,7 +204,7 @@ fn what_a_readers_thread_did_past_its_panic_is_not_awaited() {
             let mut api = Recorded::new(Fake::default(), recorder);
             api.send_keys(&right_arrow(true)).unwrap();
             if hands_on {
-                let _ = recorder.send("item");
+                let _ = recorder.send(Route::CoreInbox, "item");
             }
         }));
         turns.0.borrow().every_line_used();
@@ -260,7 +261,7 @@ fn what_core_posts_from_outside_its_turns_is_not_awaited() {
         (serde_json::json!({ "Unwaited": 1 }), false),
     ] {
         let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {
-            let _ = recorder.send(&posted);
+            let _ = recorder.send(Route::CoreInbox, &posted);
         }));
         turns.0.borrow().every_line_used();
         let awaited = usize::from(!outside);
@@ -391,7 +392,11 @@ fn what_a_callback_heard_is_judged_by_what_followed_the_callback() {
             world.ran.push(delivered);
         }
         let heard = serde_json::json!("an event");
-        assert!(world.match_heard(NonZeroU64::MIN, &heard).is_none());
+        assert!(
+            world
+                .match_heard(NonZeroU64::MIN, Route::CallbackToRoot, &heard)
+                .is_none()
+        );
         assert_eq!(
             counts(&judge),
             found,
@@ -476,7 +481,7 @@ fn what_a_callback_handed_on_is_no_proof_past_its_call() {
     for (inside_the_call, found) in [(true, (0, 0, 1)), (false, (1, 0, 0))] {
         let mut log = registering(&[1], true);
         let hand_off = log_of(CORE, threads::CORE, |recorder| {
-            let _ = recorder.send("an event");
+            let _ = recorder.send(Route::CoreInbox, "an event");
         });
         let mut line = log.lines.last().unwrap().line.clone();
         let is_send = |line: &&Numbered| matches!(line.line.kind, Kind::Send(_));

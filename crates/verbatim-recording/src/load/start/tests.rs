@@ -2,6 +2,7 @@
 //! the recorder wrote, each broken on purpose as a dump's window or a
 //! fault would break it.
 
+use crate::recorder::route::Route;
 use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 
@@ -77,7 +78,7 @@ fn a_root_part_is_usable_only_with_every_line_after_it_held() {
     let folder = TempFolder::new("start-usable");
     let memory = windowed();
     let recorder = memory.recorder;
-    let handed = recorder.send("an item");
+    let handed = recorder.send(Route::CoreInbox, "an item");
     let part = root_part(recorder);
     read(&memory, &folder, "a.wav", b"abc");
     let _ = recorder.take(handed);

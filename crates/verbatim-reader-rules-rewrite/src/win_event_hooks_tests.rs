@@ -61,7 +61,7 @@ impl Source for Script {
 
     fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
 
-    fn handed(&self, _: &serde_json::Value) {}
+    fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
 
     fn refused(&mut self) -> bool {
         panic!("a hook's filter makes no counted call; the gate is never asked");

@@ -1,6 +1,7 @@
 //! What is delivered again is what shows, or nothing.
 
 use std::num::{NonZeroU32, NonZeroU64};
+use verbatim_windows_calls::api::route::Route;
 
 use serde_json::{Value, json};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
@@ -52,7 +53,7 @@ fn places(log: &Process, is: fn(&Kind) -> bool) -> Vec<usize> {
 }
 
 fn took(recorder: &Recorder, item: &Value) {
-    recorder.take(recorder.send(item));
+    recorder.take(recorder.send(Route::CoreInbox, item));
 }
 
 fn ask(number: u64, what: &str) -> Value {

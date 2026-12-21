@@ -3,6 +3,7 @@
 //! refused.
 
 use super::*;
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_recording::threads;
 use verbatim_windows_calls::api::{HookScope, WinEventApi, WinEventSink};
@@ -37,12 +38,12 @@ fn a_registration_item_never_asked_is_a_miss_though_it_panicked() {
                 serde_json::json!({ "Register": null }),
                 serde_json::json!({ "Unregister": 1 }),
             ] {
-                let asked = recorder.send(content);
+                let asked = recorder.send(Route::RootToRegistration, content);
                 recorder.take(asked);
             }
             if panicked {
                 let told: Item<Element, FromListener> = Item::RegistrationPanicked;
-                let _ = recorder.send(told);
+                let _ = recorder.send(Route::RegistrationToRoot, told);
             }
         });
         let takes: Vec<usize> = {
@@ -78,7 +79,7 @@ fn a_registration_threads_panic_ends_the_reader_unlisted() {
     let (mut reader, logged) = started(|memory| {
         let recorder = memory.recorder;
         recorder.input();
-        let told = recorder.send(told());
+        let told = recorder.send(Route::RegistrationToRoot, told());
         recorder.take(told);
         recorder.quits();
     });

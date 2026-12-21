@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::line::{Json, Kind};
+use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
     Call as Typed, Callback, ReplayedSink, Source, Unanswered, WinEventSink,
 };
@@ -258,8 +259,8 @@ impl Source for Turns {
         self.called_back();
     }
 
-    fn handed(&self, content: &serde_json::Value) {
-        let _ = self.0.borrow_mut().match_send(content);
+    fn handed(&self, route: Route, content: &serde_json::Value) {
+        let _ = self.0.borrow_mut().match_send(route, content);
     }
 
     fn refused(&mut self) -> bool {

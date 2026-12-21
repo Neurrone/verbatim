@@ -62,6 +62,7 @@ Each step below raises the version by one. The last four ship a one-way converte
 
 - *Markers*, built: the database has the table `marker`, from version 17. No recording could be kept before it, so it has no converter.
 - *Keeping a recording*, built, version 18: a marker holds its run's token and what the runner did, a step or the steps' end, and a sound Core plays on its own is a `speech` line, `sound`, as the live run hears it. No recording was kept before it, so it has no converter.
+- *Routes and delivery* (`replay-by-types.md`), built, version 19: a hand-off's `send` line names its route. No recording is kept, so it has no converter.
 - *Waits in place of losses*: a pass and a device opening lose `dropped_before`. Converter: removes it, 0 in every kept recording by the check.
 - *Blobs with their line*: `BlobRef::Stored { n, bytes }` in place of the hash, the log's `n`th blob and its length, in `blobs/<log>-<n>`; the table `blob` is keyed by log and `n`. Converter: numbers each log's blobs in the order its lines name them.
 - *The log's switch*. Converter: the version alone, as no kept recording holds any of these three.

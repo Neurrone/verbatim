@@ -77,7 +77,7 @@ use crate::settings::{SettingId, SettingValue, SynthChoice, SynthId};
 use crate::theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 
 pub(crate) use control::QueueEvent;
-pub use control::SpeechControl;
+pub use control::{CoreCommand, SpeechControl};
 pub use observer::EarconHeard;
 use observer::{Observer, Waiters};
 use queue::QueueThread;
@@ -335,7 +335,7 @@ impl SpeechManager {
     /// that everything said so far has been announced. Non-blocking. Its
     /// line is written by `by`.
     pub fn after_queued(&self, done: impl FnOnce() + Send + 'static, by: &impl Hands) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::AfterQueued(Box::new(done)), by);
+        let _ = inbox::post(&*self.inbox, CoreCommand::after_queued(done).0, by);
     }
 
     /// Speaks `utterance`, as [`SpeechManager::speak`] does, caused by key

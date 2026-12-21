@@ -769,7 +769,7 @@ fn a_worker_ends_as_its_channel_closes_live_and_replayed() {
         ["Job", "End"].map(|kind| usize::from(content.get(kind).is_some()))
     };
     let sent = (log.lines.iter()).filter_map(|numbered| {
-        if let Kind::Send(Sent::Hand(content)) = &numbered.line.kind {
+        if let Kind::Send(Sent::Hand { item: content, .. }) = &numbered.line.kind {
             Some(of_worker(content.text()))
         } else {
             None
@@ -801,7 +801,7 @@ fn unstarted(case: Case, what: &str, test: &str) {
     let log = recorded.log();
     let sent: Vec<serde_json::Value> = (log.lines.iter())
         .filter_map(|numbered| {
-            let Kind::Send(Sent::Hand(content)) = &numbered.line.kind else {
+            let Kind::Send(Sent::Hand { item: content, .. }) = &numbered.line.kind else {
                 return None;
             };
             serde_json::from_str(content.text()).ok()

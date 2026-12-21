@@ -1,6 +1,7 @@
 //! How a thread's last turn ended, by what its log holds alone.
 
 use std::num::{NonZeroU32, NonZeroU64};
+use verbatim_windows_calls::api::route::Route;
 
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::ids::{ObjectId, ThreadNo};
@@ -25,7 +26,10 @@ fn reads_the_clock(recorder: &'static Recorder) {
 }
 
 fn hands_on(recorder: &'static Recorder) {
-    drop(recorder.send(serde_json::json!({ "Completed": null })));
+    drop(recorder.send(
+        Route::WorkerToRoot,
+        serde_json::json!({ "Completed": null }),
+    ));
 }
 
 fn panics(recorder: &'static Recorder, catch: PanicCatch) {
@@ -65,7 +69,7 @@ fn ended(name: &str, item: serde_json::Value, does: Does, root_did: bool) -> Tur
     if root_did {
         on(MAIN, Box::new(move || hands_on(recorder)));
     }
-    let sent = recorder.send(item);
+    let sent = recorder.send(Route::CoreInbox, item);
     let run = move || {
         let _ = recorder.take(sent);
         does(recorder);
@@ -133,7 +137,7 @@ fn ended_before_the_process(name: &str, ended: bool, quit: bool) -> TurnEnd {
     };
     let memory = Memory::start(id).unwrap();
     let recorder = memory.recorder;
-    let sent = recorder.send(serde_json::json!({ "Job": null }));
+    let sent = recorder.send(Route::RootToWorker, serde_json::json!({ "Job": null }));
     let (registration, main) = (name == REGISTRATIONS, name == MAIN);
     let mut sent = Some(sent);
     let mut on = |name: &str, takes: bool, ends: bool, quits: bool| {

@@ -246,7 +246,7 @@ pub(super) fn check(
                 object_line(&line.kind, n, &mut given, &mut early, gapped).map_err(rule)?;
             }
 
-            Kind::Send(Sent::Hand(_)) | Kind::Receive(_) => {
+            Kind::Send(Sent::Hand { .. }) | Kind::Receive(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
                 handed.insert(n);
             }

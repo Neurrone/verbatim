@@ -614,10 +614,11 @@ where
                 return;
             }
         };
+        let route = verbatim_windows_calls::api::HandOff::route(&item);
         let mut world = self.world.borrow_mut();
         let matched = match heard {
-            Some(event) => world.match_heard(event, &content),
-            None => world.match_send(&content),
+            Some(event) => world.match_heard(event, route, &content),
+            None => world.match_send(route, &content),
         };
         drop(world);
         if let Some(place) = matched {

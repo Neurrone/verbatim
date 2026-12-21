@@ -2,6 +2,7 @@
 //! [`ProcessApi`] recorded through [`Recorded`], and the loader reading each
 //! answer as its call's type.
 
+use crate::recorder::route::Route;
 use std::num::NonZeroU32;
 use verbatim_model::Pid;
 
@@ -112,7 +113,7 @@ fn cloned_on_another_thread() -> Memory {
             let clone = process.clone();
             let mut api = Recorded::new(Fake, recorder);
             api.created(&clone).unwrap().unwrap();
-            recorder.send(clone)
+            recorder.send(Route::CoreInbox, clone)
         });
         cloning.join().unwrap()
     });
@@ -144,7 +145,7 @@ fn a_clone_made_on_another_thread_is_named_by_its_object() {
             ("typed", r#"["process open",1]"#),
             ("copy", r#"{"reference":"r2.1","object":"o1.1"}"#),
             ("typed", r#"["process created","o1.1"]"#),
-            ("send", r#"{"hand":"o1.1"}"#),
+            ("send", r#"{"hand":{"route":"core_inbox","item":"o1.1"}}"#),
             ("typed", r#"["process image","o1.1"]"#),
             ("release", r#"{"reference":"r1.1","object":"o1.1"}"#),
             ("release", r#"{"reference":"r2.1","object":"o1.1"}"#),

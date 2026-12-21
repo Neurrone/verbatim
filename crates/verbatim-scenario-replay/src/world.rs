@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use verbatim_recording::ids::{PipePlace, ThreadNo};
 use verbatim_recording::line::{Json, Kind, Sent, Typed, Unwritten};
+use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Call, ReplayedSink, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -543,13 +544,14 @@ impl World {
         }
     }
 
-    /// Matches the hand-off `content`, made now, to the turn's first
-    /// recorded `send` not yet matched, a callback's delivered inside its
-    /// calls aside: a thread hands on in its own order, so a hand-off is
-    /// matched by its place, and content that differs is a departure of that
-    /// hand-off. One the turn holds none for is lacking. Says the line's place.
-    pub fn match_send(&mut self, content: &serde_json::Value) -> Option<usize> {
-        let matched = self.matched(content, None);
+    /// Matches the hand-off `content` on `route`, made now, to the turn's
+    /// first recorded `send` not yet matched, a callback's delivered inside
+    /// its calls aside: a thread hands on in its own order, so a hand-off is
+    /// matched by its place, and a route or content that differs is a
+    /// departure of that hand-off. One the turn holds none for is lacking.
+    /// Says the line's place.
+    pub fn match_send(&mut self, route: Route, content: &serde_json::Value) -> Option<usize> {
+        let matched = self.matched(route, content, None);
         if matched.is_none() {
             self.lacks(Lack::HandOff(content.clone()));
         }
@@ -564,12 +566,13 @@ impl World {
     pub fn match_heard(
         &mut self,
         number: NonZeroU64,
+        route: Route,
         content: &serde_json::Value,
     ) -> Option<usize> {
         let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
         let is = |place: &usize| matches!(kind(*place), Some(Kind::Delivered(line)) if line.trace == number);
         let callback = self.ran.iter().copied().find(is);
-        let matched = self.matched(content, callback);
+        let matched = self.matched(route, content, callback);
         if matched.is_none() {
             let past = callback.and_then(|delivered| self.callback_ended(delivered));
             let past = past.or_else(|| self.went_on());
@@ -597,13 +600,23 @@ impl World {
     /// [`World::match_send`]'s matching, among the lines of the callback
     /// delivered inside a call at `inside`, where it names one: none where
     /// they hold no hand-off not yet matched.
-    fn matched(&mut self, content: &serde_json::Value, inside: Option<usize>) -> Option<usize> {
+    fn matched(
+        &mut self,
+        route: Route,
+        content: &serde_json::Value,
+        inside: Option<usize>,
+    ) -> Option<usize> {
         let sends = self.hand_offs(inside);
         let (place, recorded) = sends.first()?;
         self.used.insert(*place);
-        if recorded != content {
+        let on = match self.process.lines.get(*place).map(|line| &line.kind) {
+            Some(Kind::Send(Sent::Hand { route, .. })) => Some(*route),
+            _ => None,
+        };
+        if recorded != content || on != Some(route) {
             self.differs(format_args!(
-                "a hand-off differs from its recorded one: replayed {content}, recorded {recorded}"
+                "a hand-off differs from its recorded one: replayed {content} on {route:?}, \
+                 recorded {recorded} on {on:?}"
             ));
         }
         Some(*place)

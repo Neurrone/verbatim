@@ -24,6 +24,7 @@ use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
+use verbatim_speech::CoreCommand;
 use verbatim_windows_calls::api::{
     Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
 };
@@ -158,7 +159,7 @@ impl Replaying {
         let world = self.world.borrow();
         let process = world.process();
         let place = process.place(number)?;
-        let Kind::Send(verbatim_recording::line::Sent::Hand(json)) =
+        let Kind::Send(verbatim_recording::line::Sent::Hand { item: json, .. }) =
             &process.lines.get(place)?.kind
         else {
             return None;
@@ -180,18 +181,34 @@ impl Replaying {
         self.world.borrow().differs(what);
     }
 
-    /// Core's hand-off `content` of the kind `kind` to speech, made now, held
-    /// against the turn's first `send` of that kind: content that differs is
-    /// a departure, and one the turn holds no `send` of is lacking.
-    fn handed(&self, kind: &'static str, content: &serde_json::Value) {
+    /// Core's command to speech, made now, held against the turn's first
+    /// `send` of its kind: content that differs is a departure, and one the
+    /// turn holds no `send` of is lacking. Its content is written by the
+    /// type the live shell posts.
+    fn handed(&self, command: &CoreCommand) {
         let mut world = self.world.borrow_mut();
-        // One whose content no line holds is written as its kind alone.
-        match world.claim_send(|sent| sent == kind || sent.get(kind).is_some()) {
-            Some(recorded) if recorded != *content => world.differs(format_args!(
+        let content = match command.content() {
+            Ok(content) => content,
+            Err(error) => return world.wrong(format_args!("a speech command: {error}")),
+        };
+        // A command is its variant's name, alone where it holds nothing.
+        let kind = match &content {
+            serde_json::Value::String(kind) => Some(kind.clone()),
+            serde_json::Value::Object(map) => map.keys().next().cloned(),
+            serde_json::Value::Null
+            | serde_json::Value::Bool(_)
+            | serde_json::Value::Number(_)
+            | serde_json::Value::Array(_) => None,
+        };
+        let Some(kind) = kind else {
+            return world.wrong(format_args!("a speech command of no kind: {content}"));
+        };
+        match world.claim_send(|sent| *sent == *kind || sent.get(&kind).is_some()) {
+            Some(recorded) if recorded != content => world.differs(format_args!(
                 "Core's hand-off to speech differs: replayed {content}, recorded {recorded}"
             )),
             Some(_) => {}
-            None => world.lacks(Lack::ToSpeech(kind)),
+            None => world.lacks(Lack::ToSpeech(content)),
         }
     }
 
@@ -351,20 +368,20 @@ impl Outside for Replaying {
     }
 
     fn stop_speech(&mut self, _: &impl Hands) {
-        self.handed("Cancel", &serde_json::json!({ "Cancel": null }));
+        self.handed(&CoreCommand::cancel());
         self.spoken.push((self.at, Spoken::StopAll));
     }
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
         let dropped: Vec<u64> = ids.iter().map(|each| each.0).collect();
-        self.handed("Drop", &serde_json::json!({ "Drop": dropped }));
+        self.handed(&CoreCommand::drop_utterances(ids));
         self.spoken.push((self.at, Spoken::DropStale(dropped)));
     }
 
     /// Given at once: speech is no thread of the replay's, and no step reads
     /// when an answer was given.
     fn after_speech(&mut self, answer: IdleAnswer, _: &impl Hands) {
-        self.handed("AfterQueued", &serde_json::json!("AfterQueued"));
+        self.handed(&CoreCommand::after_queued(|| {}));
         answer.give();
     }
 
