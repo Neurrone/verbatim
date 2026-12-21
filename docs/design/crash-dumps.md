@@ -163,7 +163,7 @@ Each new one is shown failing once:
 - **Order:** a child crashes and exits while the test's Core thread is held on a channel; a child sets `asked` before its watch is armed, the launch held the same way.
 - **Hostile page:** bad words, and a valid record with an unreadable address; both leave a `.dmp`. Broken by: no second try.
 - **A host's limits:** a child in a job of one process, with child processes refused, is snapshotted and cannot start one. **Pruning:** a unit test of `stale`, that a name's `.dmp`, folder and inputs go together and count as one.
-- **A recorded run:** a listener's crash leaves its `.dmp` beside the database and none in the dumps folder, whose 2 older dumps are still there. Core's own has its test (`a_crash_in_a_recorded_run_lies_beside_its_recording_which_lists_it`).
+- **A recorded run:** a listener's crash leaves its `.dmp` beside the database and none in the dumps folder, whose 2 older dumps are still there. Core's own has its test (`a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole`).
 - **End to end:** the existing `fault crash-listener` and `fault crash-outposts` scenarios find the `.dmp`.
 
 ## 11. Steps

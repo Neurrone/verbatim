@@ -216,7 +216,7 @@ It needs none of the steps below and changes no line kind.
   - Nothing carries over from one Core to the next: each log has its own settings and start values, and the guardian waits, up to a bound, for a dead Core's readers before it starts the next.
   - Speech, its words included, and every check are judged for each part (`whole::check`). The replay compares speech with the recording's own; whatever compares it with a scenario's snapshot joins the parts' speech in order.
   - `recording open` prints a heading for each part and fails if any part fails. Readers with no Core's log are a miss that names the generation.
-- **Limits until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end, a message a reader wrote that the crashed Core had not read is a departure, and so is each reader's exit Core takes as it quits.
+- **Limits until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end, a message a reader wrote that the crashed Core had not read is a departure, and so is each item Core takes after its last step as it quits, a reader's exit or speech's progress.
 
 ### The readers' roots on the turn
 

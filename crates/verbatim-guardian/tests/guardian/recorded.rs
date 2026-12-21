@@ -46,8 +46,8 @@ fn loaded(folder: &std::path::Path) -> Folder {
 /// design's removes it, and [`EXITING`] too.
 const UNREAD: &str = "that Core never read";
 
-/// What a Core that quit departs by: each reader's exit it took once its
-/// reducer had ended.
+/// What a Core that quit departs by: each item it took once its reducer had
+/// ended, a reader's exit or speech's progress.
 const EXITING: &str = "Core's thread woke after Core's run ended";
 
 /// Every generation `whole` holds passes every check, and they are those of
