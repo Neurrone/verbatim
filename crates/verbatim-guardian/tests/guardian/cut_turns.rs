@@ -463,8 +463,8 @@ fn item_cuts(reader: &Process) -> Vec<Cut> {
 
 /// A reader, cut as it woke for a callback's event or a worker's outcome
 /// and before the turn's next line, replays with no miss and no departure:
-/// the root is stepped with the item, at its line's time, and what that step
-/// does past the cut is not held against it.
+/// the root is stepped with the item, at its line's time, and the calls the
+/// registration thread makes past the cut are not held against it.
 #[test]
 fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     let names = Names::new("cut-items");

@@ -289,6 +289,58 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
     assert_eq!(error.error().kind(), std::io::ErrorKind::BrokenPipe);
 }
 
+/// A completion for no pipe of the reader's ends nothing: the message Core
+/// writes after it is read, and the reader ends only at its pipe's end.
+#[test]
+fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
+    let (ending, stepped) = std::thread::spawn(|| {
+        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: unrecorded(),
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        let mut turns =
+            LiveTurns::of_thread(crate::System, shell.recorder).expect("the thread's turns");
+        // The read is under way before Core writes, so that what Core writes
+        // and the pipe's end come behind the stray completion.
+        let woke = shell.wait(None).expect("a wake");
+        let mut root = Overdue {
+            stepped: vec!["due"],
+        };
+        turn(
+            &mut root,
+            &mut shell,
+            &mut turns,
+            woke,
+            &mut Left::default(),
+        )
+        .expect("the read goes on");
+        shell.port.port().post(usize::MAX).expect("posted");
+        let mut frame = Vec::new();
+        put_frame(&mut frame, |body| {
+            body.extend_from_slice(b"ok");
+            Ok(())
+        })
+        .expect("framed");
+        let mut core = BlockingWriter::new(core_writes).expect("a writer");
+        core.write_all(&frame).expect("written");
+        drop(core);
+        let ending = serve(&mut root, &mut shell, &mut turns, &mut Left::default());
+        (ending, root.stepped)
+    })
+    .join()
+    .expect("the shell's thread");
+    assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
+    assert_eq!(stepped, ["due", "message"]);
+}
+
 /// A focus tell whose cached name is 200,000 characters: a frame the pipe,
 /// which holds none, cannot take until Core reads, so its write waits in
 /// flight, as `verbatim-process`'s writer tests make one.
