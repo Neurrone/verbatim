@@ -327,7 +327,7 @@ fn usage() {
         "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt, as ci does; --update-baseline rewrites it from the code"
     );
     eprintln!(
-        "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>)"
+        "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines, a scenario's markers among them by time, as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>)"
     );
     eprintln!(
         "  recording open  say which extra files a sealed recording has, as recording print does, then replay it with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>)"

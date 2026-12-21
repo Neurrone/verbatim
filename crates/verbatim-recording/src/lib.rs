@@ -6,8 +6,8 @@
 //! names, record and pruning ([`dump`]), the files that stay beside a
 //! recording's database ([`extra`]), the loader
 //! ([`load`]), finalizing a log once its process ended ([`finalize`]),
-//! sealing a recording's logs into one file ([`seal`]), and the video's own
-//! file ([`video`]).
+//! sealing a recording's logs into one file ([`seal`]), the scenario
+//! runner's markers ([`markers`]), and the video's own file ([`video`]).
 //!
 //! It is a vocabulary crate of original code: the memory-mapped
 //! segments a process's log is written into are a [`recorder::Sink`] of
@@ -23,7 +23,7 @@
 //! - The loader owns the rules for what a log, a store file and a folder may hold: a store file is good when it exists and its bytes hash to its name; a torn line is accepted only as the last line before the trailing segments that hold no content. It refuses once, so a replay sees only loaded types.
 //! - A recorder hands its sink each line with its number and whether it is an input line, and keeps the place of the thread's last input line in the thread's entry, so a `panic` line names it and a ring copies it into a panic slot. A ring's frames carry the recorder's numbers, so `load::load_dump` checks its own numbering against them. `ring::words` is the crate's one module of hand-written concurrency, the ring's seqlock and panic slots (Dickson, 2026-12-20); nothing else touches a ring's words.
 //! - `finalize::finalize` is idempotent. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
-//! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; sealing does not yet merge the runner's `markers.jsonl`, which comes with the runner's rewrite; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
+//! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -55,6 +55,7 @@ pub use verbatim_recording_line::ids;
 pub use verbatim_recording_line::line;
 pub use verbatim_recording_line::threads;
 pub mod load;
+pub mod markers;
 pub mod memory;
 pub use verbatim_windows_calls::raw;
 pub use verbatim_windows_calls::start;

@@ -57,7 +57,7 @@ A local-only scenario, one needing what GitHub's Windows Server runner lacks suc
 
 ## The recording of a run
 
-Every run is recorded by Verbatim itself unless turned off: the guardian starts its recording process, which at the `video` level copies the screen into ffmpeg, before it starts Core. The recording's audio is Verbatim's own rendering, not a capture of an audio device, so a run can be heard live over Remote Desktop while it is recorded. After the run the harness checks the recording: it loads, nothing failed to seal, and the video's frames reach the end of the body. [Recording and replay](recording.md) gives the recording process's rules.
+Every run is recorded by Verbatim itself unless turned off: the guardian starts its recording process, which at the `video` level copies the screen into ffmpeg, before it starts Core. The recording's audio is Verbatim's own rendering, not a capture of an audio device, so a run can be heard live over Remote Desktop while it is recorded. The runner marks each step in the recording before it sends the step's input, so the recording says which step what followed belongs to. After the run the harness checks the recording: it loads, nothing failed to seal, and the video's frames reach the end of the body. [Recording and replay](recording.md) gives the recording process's rules.
 
 ## The real-API matrix
 
@@ -70,4 +70,3 @@ Each supported cell has one test per outcome its row's kind requires, against mo
 - Speech NVDA says after its own report and the multi-press timeout is counted in the next step; only a difference between NVDA's two runs or in `nvda.txt`'s diff shows it. None came in the 10 seconds measured runs waited (2026-12-17).
 - NVDA's speech in `switching_windows` varies from run to run, saying a window's title again or "not selected" where the committed runs do not; the cause is not established, so `nvda.txt`'s diff is read before it is committed.
 - A step whose effect the agent cannot read, such as a value changing in place, ends on the reader's report and settling alone.
-- The runner does not yet write its markers into the recording; the [skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md) adds them.

@@ -124,6 +124,11 @@ pub enum ReplyPayload {
         /// The date, in the locale's long format.
         date: String,
     },
+    /// Answer to [`Request::ReadCounter`](super::request::Request::ReadCounter).
+    Counter {
+        /// The performance counter, raw.
+        count: i64,
+    },
     /// Answer to [`Request::WaitForJobProcess`]: the process that joined.
     Joined {
         /// Its OS pid.
@@ -260,7 +265,8 @@ pub enum ReplyPayload {
         /// Those still shown when the wait ended.
         remaining: Vec<WindowInfo>,
     },
-    /// Answer to [`Request::WriteFile`](super::request::Request::WriteFile).
+    /// Answer to [`Request::WriteFile`](super::request::Request::WriteFile)
+    /// and [`Request::AppendFile`](super::request::Request::AppendFile).
     FileWritten,
     /// Answer to [`Request::DeleteFile`](super::request::Request::DeleteFile).
     FileDeleted,

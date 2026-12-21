@@ -54,6 +54,7 @@ use crate::blob::Hash;
 use crate::extra::Extra;
 use crate::ids::LogId;
 use crate::line::{Exit, Header, HeaderLine, Line, VERSION};
+use crate::markers::MARKERS;
 
 pub use blobs::{BLOBS, BlobSource};
 use check::check;
@@ -220,7 +221,7 @@ pub enum Named {
 
 /// Each named file, with its name.
 const NAMED_ENTRIES: [(&str, Named); 6] = [
-    ("markers.jsonl", Named::Markers),
+    (MARKERS, Named::Markers),
     ("recorder.jsonl", Named::Account),
     ("recorder.jsonl.part", Named::Token),
     ("recording.sqlite", Named::Database),
@@ -263,15 +264,11 @@ impl Entry {
     #[must_use]
     pub const fn is_sealed(&self) -> bool {
         match self {
-            Self::Segment(_) | Self::Store | Self::Named(Named::Video) => true,
+            Self::Segment(_) | Self::Store | Self::Named(Named::Markers | Named::Video) => true,
             Self::Extra(_)
-            | Self::Named(
-                Named::Markers
-                | Named::Account
-                | Named::Token
-                | Named::Database
-                | Named::DatabasePart,
-            ) => false,
+            | Self::Named(Named::Account | Named::Token | Named::Database | Named::DatabasePart) => {
+                false
+            }
         }
     }
 }

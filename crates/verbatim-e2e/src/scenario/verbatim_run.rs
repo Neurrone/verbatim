@@ -120,15 +120,13 @@ impl ScenarioRun {
         let folder = if self.run_folders.is_empty() {
             None
         } else {
-            RunFolder::new(
+            RunFolder::before_launch(
+                &mut self.agent,
                 &self.run_dir,
                 &format!("recording-{}", self.run_folders.len() + 1),
                 run.level,
-            )
+            )?
         };
-        if let Some(folder) = &folder {
-            folder.empty(&mut self.agent)?;
-        }
         let waited = ready_timeout(folder.as_ref());
         let (launched, ignored) = self.agent.launch_verbatim(
             &run.exe,

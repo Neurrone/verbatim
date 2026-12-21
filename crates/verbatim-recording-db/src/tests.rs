@@ -11,6 +11,7 @@ use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Json, Pass};
 use verbatim_recording::load::{BLOBS, LoadError, SegmentName, load_folder};
+use verbatim_recording::markers::{MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
 use verbatim_recording::seal::SealError;
@@ -156,18 +157,137 @@ fn a_sealed_folder_reads_back_as_its_logs() {
     assert!(!folder.path().join("core-1-1-1.jsonl").exists());
 }
 
-/// A folder with an unfinalized log, or with markers the database has no
-/// table for, is not sealed, and keeps its files.
+/// A marker of step `n`, made at `counter`.
+fn marker(n: u32, counter: i64) -> Marker {
+    Marker {
+        counter,
+        step: format!("step {n}"),
+        act: format!("press f{n}"),
+    }
+}
+
+/// Writes `markers` as the runner does.
+fn mark(folder: &Path, markers: &[Marker]) {
+    let text: String = markers.iter().map(|m| m.text().unwrap()).collect();
+    std::fs::write(folder.join(MARKERS), text).unwrap();
+}
+
+/// The lines of the recording at `path`, as printed.
+fn printed(path: &Path) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    crate::read::print_lines(path, &mut out).unwrap();
+    String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// The runner's markers are sealed on the run's clock, by the counter's
+/// frequency and offset in the header, and printed among the lines by
+/// time; their file is deleted, the logs load as they do without them, and
+/// a recording with no such file has none.
+#[test]
+fn the_runners_markers_are_sealed_and_printed_at_their_times() {
+    let folder = TempFolder::new("recording-db-markers");
+    recorded_folder(folder.path(), 12);
+    // A counter of a million a second, on a clock 3 microseconds ahead.
+    let segment = folder.path().join("core-12-1-1.jsonl");
+    let text = std::fs::read_to_string(&segment).unwrap();
+    let clock = "\"frequency\":1,\"offset\":0";
+    assert_eq!(text.matches(clock).count(), 1, "{text}");
+    let text = text.replace(clock, "\"frequency\":1000000,\"offset\":3");
+    std::fs::write(&segment, text).unwrap();
+    let last = 1_765_300_000_000_100;
+    let markers = [marker(1, 0), marker(2, 2), marker(3, last)];
+    mark(folder.path(), &markers);
+    let before = load_folder(folder.path()).unwrap();
+
+    let path = seal_folder(folder.path()).unwrap();
+    assert!(!folder.path().join(MARKERS).exists());
+    assert_eq!(load(&path).unwrap().logs[0].lines, before.logs[0].lines);
+    let db = Connection::open(&path).unwrap();
+    let rows: Vec<(i64, i64, String)> = db
+        .prepare("SELECT place, t, json FROM marker ORDER BY place")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let json = |marker: &Marker| marker.text().unwrap().trim_end().to_owned();
+    assert_eq!(
+        rows,
+        [
+            (1, 3, json(&markers[0])),
+            (2, 5, json(&markers[1])),
+            (3, last + 3, json(&markers[2])),
+        ]
+    );
+
+    let printed = printed(&path);
+    let shown: Vec<serde_json::Value> = printed
+        .iter()
+        .filter(|line| line["kind"] == "marker")
+        .map(|line| line["content"].clone())
+        .collect();
+    assert_eq!(
+        shown,
+        markers
+            .iter()
+            .map(|marker| serde_json::to_value(marker).unwrap())
+            .collect::<Vec<_>>()
+    );
+    // Each marker comes before the first line that is no earlier than it.
+    // The lines' own order is not wholly by time, as finalizing's last line
+    // shows, so only the lines beside each marker are compared.
+    let at = |index: usize| printed[index]["t"].as_i64().unwrap();
+    let place = |n: usize| {
+        printed
+            .iter()
+            .position(|line| line["content"]["step"] == format!("step {n}"))
+            .unwrap()
+    };
+    for n in [1, 2] {
+        let place = place(n);
+        assert!(at(place - 1) < at(place), "{printed:?}");
+        assert!(at(place + 1) >= at(place), "{printed:?}");
+    }
+    assert_eq!(place(3), printed.len() - 1);
+
+    let unmarked = TempFolder::new("recording-db-unmarked");
+    recorded_folder(unmarked.path(), 13);
+    let path = seal_folder(unmarked.path()).unwrap();
+    assert!(
+        self::printed(&path)
+            .iter()
+            .all(|line| line["kind"] != "marker")
+    );
+}
+
+/// A folder with an unfinalized log, or with a marker that does not parse
+/// or has no place on the run's clock, is not sealed, and keeps its files.
 #[test]
 fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     let folder = TempFolder::new("recording-db-unsealed");
     recorded_folder(folder.path(), 2);
-    std::fs::write(folder.path().join("markers.jsonl"), b"").unwrap();
+    mark(folder.path(), &[marker(1, 4), marker(2, -7)]);
     assert!(matches!(
         seal_folder(folder.path()),
-        Err(SealFolderError::Markers)
+        Err(SealFolderError::Markers(MarkersError {
+            place: 2,
+            fault: MarkerFault::Unplaced(-7)
+        }))
     ));
-    std::fs::remove_file(folder.path().join("markers.jsonl")).unwrap();
+    std::fs::write(folder.path().join(MARKERS), b"{\"counter\":4}\n").unwrap();
+    assert!(matches!(
+        seal_folder(folder.path()),
+        Err(SealFolderError::Markers(MarkersError {
+            place: 1,
+            fault: MarkerFault::Unread(_)
+        }))
+    ));
+    assert!(folder.path().join(MARKERS).exists());
+    std::fs::remove_file(folder.path().join(MARKERS)).unwrap();
     let id = core(3);
     let open = Memory::start(id).unwrap();
     let segment = SegmentName {
@@ -329,13 +449,7 @@ fn the_lines_view_prints_a_json_object_a_line() {
     let folder = TempFolder::new("recording-db-print");
     recorded_folder(folder.path(), 8);
     let path = seal_folder(folder.path()).unwrap();
-    let mut out = Vec::new();
-    crate::read::print_lines(&path, &mut out).unwrap();
-    let printed: Vec<serde_json::Value> = String::from_utf8(out)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+    let printed = printed(&path);
     let db = Connection::open(&path).unwrap();
     let rows: i64 = db
         .query_row("SELECT COUNT(*) FROM lines", [], |row| row.get(0))
@@ -373,8 +487,12 @@ fn the_lines_view_prints_a_json_object_a_line() {
 #[test]
 fn a_refused_seal_says_why() {
     assert_eq!(
-        SealFolderError::Markers.to_string(),
-        "markers.jsonl has no table yet, so it is not sealed"
+        SealFolderError::Markers(MarkersError {
+            place: 2,
+            fault: MarkerFault::Cut
+        })
+        .to_string(),
+        "markers.jsonl, line 2: it is cut, with no newline"
     );
     assert_eq!(
         SealFolderError::Unfinalized(vec![core(3), core(4)]).to_string(),

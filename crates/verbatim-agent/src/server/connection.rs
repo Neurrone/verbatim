@@ -173,6 +173,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::NvdaRunning
                 | Request::LaunchVerbatim { .. }
                 | Request::LocalClock { .. }
+                | Request::ReadCounter
                 | Request::WaitForJobProcess { .. }
                 | Request::EditCharacterPosition { .. }
                 | Request::UiaCharacterPosition { .. }
@@ -199,6 +200,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::WaitForNewWindowsGone { .. }
                 | Request::CloseAbandonedWindows { .. }
                 | Request::WriteFile { .. }
+                | Request::AppendFile { .. }
                 | Request::DeleteFile { .. }
                 | Request::DeleteFolder { .. }
                 | Request::SessionInfo

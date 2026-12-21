@@ -14,6 +14,7 @@ use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ThreadNo};
 use verbatim_recording::line::{Line, Origin, assemble, key_of};
 use verbatim_recording::load::{Folder, LoadError, load_sealed_log, sealed_header};
+use verbatim_recording::markers::{Marker, PlacedMarker};
 use verbatim_recording::video::{Video, VideoLine};
 
 /// Why a sealed database could not be read.
@@ -298,8 +299,47 @@ pub(crate) fn video(path: &Path) -> Result<Option<Video>, LoadDbError> {
     Ok(Some(Video { lines, torn }))
 }
 
+/// The runner's markers `db` holds, by time.
+fn markers(db: &Connection) -> Result<Vec<PlacedMarker>, LoadDbError> {
+    let rows: Vec<(i64, i64, String)> = db
+        .prepare("SELECT place, t, json FROM marker ORDER BY t, place")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    rows.into_iter()
+        .map(|(place, t, text)| {
+            let refuse = |why: String| LoadDbError::Row {
+                table: "marker",
+                row: place.to_string(),
+                why,
+            };
+            Ok(PlacedMarker {
+                t: u64::try_from(t).map_err(|error| refuse(format!("{t} is no time: {error}")))?,
+                marker: serde_json::from_str::<Marker>(&text)
+                    .map_err(|error| refuse(error.to_string()))?,
+            })
+        })
+        .collect()
+}
+
+/// Writes `placed` into `out` as [`print_lines`] shows a marker: an object
+/// of a line's columns, of which it has a time, a kind and a content.
+fn print_marker(placed: &PlacedMarker, out: &mut dyn Write) -> Result<(), LoadDbError> {
+    let content = serde_json::to_string(&placed.marker).map_err(|error| LoadDbError::Row {
+        table: "marker",
+        row: placed.marker.step.clone(),
+        why: error.to_string(),
+    })?;
+    let line = format!(
+        "{{\"place\":null,\"process\":null,\"n\":null,\"thread\":null,\"t\":{},\"kind\":\"marker\",\"call\":null,\"content\":{content},\"inputs\":null,\"answer\":null,\"answers\":null}}\n",
+        placed.t
+    );
+    out.write_all(line.as_bytes()).map_err(LoadDbError::Out)
+}
+
 /// Writes the view `lines` of the sealed recording at `path` into `out`,
-/// one JSON object a line, in the merged order, for jq.
+/// one JSON object a line, in the merged order, for jq, with the runner's
+/// markers among them by time: each before the first line that is no
+/// earlier than it, with a line's columns and the kind `marker`.
 ///
 /// # Errors
 ///
@@ -311,6 +351,7 @@ pub fn print_lines(path: &Path, out: &mut dyn Write) -> Result<(), LoadDbError> 
          FROM lines",
     )?;
     let mut rows = query.query([])?;
+    let mut markers = markers(&db)?.into_iter().peekable();
     let text = |value: Option<String>| -> Result<String, LoadDbError> {
         match value {
             Some(value) => serde_json::to_string(&value).map_err(|error| LoadDbError::Row {
@@ -324,13 +365,19 @@ pub fn print_lines(path: &Path, out: &mut dyn Write) -> Result<(), LoadDbError> 
     let json = |value: Option<String>| value.unwrap_or_else(|| "null".to_owned());
     let number = |value: Option<i64>| value.map_or_else(|| "null".to_owned(), |n| n.to_string());
     while let Some(row) = rows.next()? {
+        let t: i64 = row.get(4)?;
+        while let Some(marker) =
+            markers.next_if(|marker| i64::try_from(marker.t).is_ok_and(|at| at <= t))
+        {
+            print_marker(&marker, out)?;
+        }
         let line = format!(
             "{{\"place\":{},\"process\":{},\"n\":{},\"thread\":{},\"t\":{},\"kind\":{},\"call\":{},\"content\":{},\"inputs\":{},\"answer\":{},\"answers\":{}}}\n",
             row.get::<_, i64>(0)?,
             text(row.get(1)?)?,
             row.get::<_, i64>(2)?,
             number(row.get(3)?),
-            row.get::<_, i64>(4)?,
+            t,
             text(row.get(5)?)?,
             text(row.get(6)?)?,
             json(row.get(7)?),
@@ -339,6 +386,9 @@ pub fn print_lines(path: &Path, out: &mut dyn Write) -> Result<(), LoadDbError> 
             number(row.get(10)?),
         );
         out.write_all(line.as_bytes()).map_err(LoadDbError::Out)?;
+    }
+    for marker in markers {
+        print_marker(&marker, out)?;
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! A run on the rewrite, recorded by Verbatim itself: the harness
-//! asks for a level and a folder on the launch's command line, waits for
+//! asks for a level and a folder on the launch's command line, marks each
+//! step in the folder before it does it, waits for
 //! the recording process's `recorder.jsonl` before it judges the launch's
 //! job, copies the folder into the scenario's artifacts, and checks it: the
 //! recording process's account, the sealed `recording.sqlite` loaded, and
@@ -12,8 +13,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_recording::account::Account;
+use verbatim_recording::markers::{MARKERS, Marker};
 use verbatim_recording::video::VideoEnd;
 use verbatim_recording_db::{DATABASE, files, load, video_of};
+use verbatim_scenario::scenario::{Action, Step};
 
 use crate::agent_client::AgentClient;
 
@@ -120,18 +123,56 @@ pub struct RunFolder {
     level: Recorded,
     /// When the launch that records into it was made: the run's start.
     launched: Instant,
+    /// The performance counter of the agent's machine before that launch.
+    counter: i64,
 }
 
 impl RunFolder {
-    /// The folder `name` in the run directory `run_dir` at `level`, none
-    /// at `off`.
-    #[must_use]
-    pub fn new(run_dir: &str, name: &str, level: Level) -> Option<Self> {
-        level.recorded().map(|level| Self {
-            path: format!(r"{run_dir}\{name}"),
+    /// The folder `name` in the run directory `run_dir`, for a launch about
+    /// to be made at `level`. An earlier run's is deleted, so the guardian's
+    /// check finds none. At `off` there is none, and the agent is asked
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// The folder could not be deleted, or the counter not read.
+    pub fn before_launch(
+        agent: &mut AgentClient,
+        run_dir: &str,
+        name: &str,
+        level: Level,
+    ) -> io::Result<Option<Self>> {
+        let Some(level) = level.recorded() else {
+            return Ok(None);
+        };
+        let path = format!(r"{run_dir}\{name}");
+        agent.delete_folder(&path)?;
+        Ok(Some(Self {
+            path,
             level,
             launched: Instant::now(),
-        })
+            counter: agent.read_counter()?,
+        }))
+    }
+
+    /// Adds `step`'s marker to the folder's `markers.jsonl`: called before
+    /// the step's input is sent. The step that starts the reader is marked
+    /// once it has started, with the counter read before the launch, since
+    /// the guardian refuses a folder that is not empty (Claude,
+    /// 2026-12-22).
+    pub(crate) fn mark(&self, agent: &mut AgentClient, step: &Step) -> io::Result<()> {
+        let counter = if step.action == Action::StartReader {
+            self.counter
+        } else {
+            agent.read_counter()?
+        };
+        let marker = Marker {
+            counter,
+            step: step.name(),
+            act: step.words(),
+        };
+        let path = format!(r"{}\{MARKERS}", self.path);
+        agent.append_file(&path, marker.text()?.as_bytes())
     }
 
     /// Its part of Verbatim's launch arguments: `--record <level>
@@ -145,16 +186,6 @@ impl RunFolder {
             "--record-folder".to_owned(),
             self.path.clone(),
         ]
-    }
-
-    /// Empties the folder before the launch: an earlier run's is deleted,
-    /// so the guardian's check finds none.
-    ///
-    /// # Errors
-    ///
-    /// The folder could not be deleted.
-    pub fn empty(&self, agent: &mut AgentClient) -> io::Result<()> {
-        agent.delete_folder(&self.path)
     }
 
     /// Waits for `recorder.jsonl`, the recording process's last act, within
@@ -315,8 +346,93 @@ fn guardian_last(logs: &[verbatim_recording::load::Log]) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::net::TcpListener;
+
+    use verbatim_scenario::scenario::Scenario;
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
+
+    /// A client of a real agent serving in this process on a loopback port,
+    /// on a thread that ends with the process; it names no control pipe,
+    /// since nothing here opens a tunnel.
+    pub(crate) fn agent() -> AgentClient {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds a loopback port");
+        let address = listener.local_addr().expect("has an address");
+        std::thread::spawn(move || {
+            verbatim_agent::server::serve(&listener, r"\\.\pipe\verbatim-e2e-no-such-pipe");
+        });
+        AgentClient::connect(address).expect("connects")
+    }
+
+    /// Each step of a scenario is one line of `markers.jsonl`, at the
+    /// counter as it is marked; the reader's own start is at the counter
+    /// before its launch, so that its speech comes after its marker.
+    #[test]
+    fn each_step_is_marked_at_the_agents_counter() {
+        let steps = Scenario::parse(
+            "marked",
+            "reference none a test\nstart body\nfixture text-box text=\"a\"\n\nbody\nstart-reader\n  until handled\npress verbatim+v\n  until handled\npress enter\n  then press enter\n  until handled\n",
+        )
+        .expect("parses")
+        .steps;
+        let run = TempFolder::new("e2e-markers");
+        let run_dir = run.path().to_str().unwrap();
+        let mut agent = agent();
+        let folder = RunFolder::before_launch(&mut agent, run_dir, "recording", Level::Detailed)
+            .unwrap()
+            .unwrap();
+        assert!(
+            !run.path().join("recording").exists(),
+            "the guardian's to make"
+        );
+        let launched = verbatim_process::clock::counter();
+        std::fs::create_dir(run.path().join("recording")).unwrap();
+        for step in &steps {
+            folder.mark(&mut agent, step).unwrap();
+        }
+        let ended = verbatim_process::clock::counter();
+
+        let text = std::fs::read_to_string(run.path().join("recording").join(MARKERS)).unwrap();
+        let markers: Vec<Marker> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let named: Vec<(&str, &str)> = markers
+            .iter()
+            .map(|marker| (marker.step.as_str(), marker.act.as_str()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("step 1", "start-reader"),
+                ("step 2", "press verbatim+v"),
+                ("step 3", "press enter, then press enter"),
+            ]
+        );
+        assert!(markers[0].counter <= launched, "{markers:?}");
+        assert!(launched <= markers[1].counter, "{markers:?}");
+        assert!(markers[1].counter <= markers[2].counter, "{markers:?}");
+        assert!(markers[2].counter <= ended, "{markers:?}");
+    }
+
+    /// A launch that is not recorded has no folder, and the one an earlier
+    /// run left is not touched; a recorded one's is deleted.
+    #[test]
+    fn only_a_recorded_launch_has_a_folder() {
+        let run = TempFolder::new("e2e-run-folder");
+        let run_dir = run.path().to_str().unwrap();
+        let earlier = run.path().join("recording");
+        std::fs::create_dir(&earlier).unwrap();
+        let mut agent = agent();
+        let mut folder =
+            |level| RunFolder::before_launch(&mut agent, run_dir, "recording", level).unwrap();
+        assert_eq!(folder(Level::Off), None);
+        assert!(earlier.exists());
+        assert!(folder(Level::Video).is_some());
+        assert!(!earlier.exists());
+    }
 
     #[test]
     fn the_wait_for_the_recorder_grows_with_the_run() {
@@ -338,6 +454,5 @@ mod tests {
         assert_eq!(Level::parse(Some("detailed")), Ok(Level::Detailed));
         assert_eq!(Level::parse(Some("off")), Ok(Level::Off));
         assert!(Level::parse(Some("0")).is_err());
-        assert_eq!(RunFolder::new(r"C:\run", "recording", Level::Off), None);
     }
 }

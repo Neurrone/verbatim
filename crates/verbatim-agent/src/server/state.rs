@@ -62,6 +62,12 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
                 Err(error) => error_frame(id, &error),
             }
         }
+        Request::ReadCounter => Frame::Reply {
+            to: id,
+            payload: ReplyPayload::Counter {
+                count: verbatim_process::clock::counter(),
+            },
+        },
         Request::ScreenReaderFlag => match keys::screen_reader_flag() {
             Ok(on) => Frame::Reply {
                 to: id,
@@ -147,6 +153,7 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
         | Request::WaitForNewWindowsGone { .. }
         | Request::CloseAbandonedWindows { .. }
         | Request::WriteFile { .. }
+        | Request::AppendFile { .. }
         | Request::DeleteFile { .. }
         | Request::DeleteFolder { .. }
         | Request::SessionInfo

@@ -340,10 +340,7 @@ impl ScenarioRun {
             agent.create_event(&ready_event)?;
             // A run is recorded by Verbatim, in a folder the launch names.
             let level = crate::run_recording::level();
-            let folder = RunFolder::new(&run_dir, "recording", level);
-            if let Some(folder) = &folder {
-                folder.empty(&mut agent)?;
-            }
+            let folder = RunFolder::before_launch(&mut agent, &run_dir, "recording", level)?;
             let mut env: Vec<(String, String)> =
                 vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
             if !is_audible() {

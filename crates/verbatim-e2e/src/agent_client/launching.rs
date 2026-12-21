@@ -538,20 +538,26 @@ impl AgentClient {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_test_temp::TempFolder;
+
     use super::verbatim_arguments;
+    use crate::run_recording::tests::agent;
     use crate::run_recording::{Level, RunFolder};
 
     #[test]
     fn verbatim_is_launched_recorded_or_not() {
         assert_eq!(verbatim_arguments(None), Vec::<String>::new());
-        let folder = RunFolder::new(r"C:\run", "recording", Level::Detailed);
+        let run = TempFolder::new("e2e-launch-arguments");
+        let run_dir = run.path().to_str().unwrap();
+        let folder =
+            RunFolder::before_launch(&mut agent(), run_dir, "recording", Level::Detailed).unwrap();
         assert_eq!(
             verbatim_arguments(folder.as_ref()),
             vec![
                 "--record".to_owned(),
                 "detailed".to_owned(),
                 "--record-folder".to_owned(),
-                r"C:\run\recording".to_owned(),
+                format!(r"{run_dir}\recording"),
             ]
         );
     }

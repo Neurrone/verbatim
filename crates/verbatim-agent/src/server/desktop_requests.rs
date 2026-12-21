@@ -77,6 +77,15 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
                 Err(error) => error_frame(id, &error),
             }
         }
+        Request::AppendFile { path, data_base64 } => {
+            match files::append_base64(&path, &data_base64) {
+                Ok(()) => Frame::Reply {
+                    to: id,
+                    payload: ReplyPayload::FileWritten,
+                },
+                Err(error) => error_frame(id, &error),
+            }
+        }
         Request::DeleteFile { path } => match files::delete(&path) {
             Ok(()) => Frame::Reply {
                 to: id,
@@ -109,6 +118,7 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         | Request::NvdaRunning
         | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
+        | Request::ReadCounter
         | Request::WaitForJobProcess { .. }
         | Request::EditCharacterPosition { .. }
         | Request::UiaCharacterPosition { .. }
@@ -204,6 +214,7 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::NvdaRunning
         | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
+        | Request::ReadCounter
         | Request::WaitForJobProcess { .. }
         | Request::EditCharacterPosition { .. }
         | Request::UiaCharacterPosition { .. }
@@ -226,6 +237,7 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::ProcessDiagnostics { .. }
         | Request::RunnerLoad { .. }
         | Request::WriteFile { .. }
+        | Request::AppendFile { .. }
         | Request::DeleteFile { .. }
         | Request::DeleteFolder { .. }
         | Request::SessionInfo

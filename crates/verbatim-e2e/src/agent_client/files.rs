@@ -1,4 +1,5 @@
-//! Files and folders on the agent's machine, and its events.
+//! Files and folders on the agent's machine, its events and its
+//! performance counter.
 
 use std::io;
 use std::time::Duration;
@@ -99,6 +100,45 @@ impl AgentClient {
             } => Ok(()),
             other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
                 Err(unexpected("WriteFile", &other))
+            }
+        }
+    }
+
+    /// Adds `contents` to the end of a small file on the agent's machine,
+    /// creating the file but no folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails, as when the folder does not
+    /// exist.
+    pub fn append_file(&mut self, path: &str, contents: &[u8]) -> io::Result<()> {
+        match self.request(Request::AppendFile {
+            path: path.to_owned(),
+            data_base64: STANDARD.encode(contents),
+        })? {
+            Frame::Reply {
+                payload: ReplyPayload::FileWritten,
+                ..
+            } => Ok(()),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("AppendFile", &other))
+            }
+        }
+    }
+
+    /// The performance counter of the agent's machine, raw.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn read_counter(&mut self) -> io::Result<i64> {
+        match self.request(Request::ReadCounter)? {
+            Frame::Reply {
+                payload: ReplyPayload::Counter { count },
+                ..
+            } => Ok(count),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ReadCounter", &other))
             }
         }
     }

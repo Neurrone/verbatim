@@ -5,7 +5,9 @@
 //! an index. A `line` row's `thread` is null for a line the finalizing
 //! wrote, which no thread did; its `body` is null for a call, whose
 //! content is its `call` row's shape, and for an answer, which its call's
-//! row holds. A `file` row is a file that lies beside the database: its
+//! row holds. A `marker` row is a line of the runner's `markers.jsonl`, its
+//! `t` the line's counter placed on the lines' own scale. A `file` row is a
+//! file that lies beside the database: its
 //! `process` names the log of the process it is of and is null for the
 //! video's files, and its `t` is on the lines' own scale.
 
@@ -40,6 +42,11 @@ CREATE TABLE call (
 );
 CREATE TABLE video (place INTEGER PRIMARY KEY, json TEXT NOT NULL);
 CREATE TABLE video_cut (bytes INTEGER NOT NULL);
+CREATE TABLE marker (
+    place INTEGER PRIMARY KEY,
+    t INTEGER NOT NULL,
+    json TEXT NOT NULL
+);
 CREATE TABLE file (
     name TEXT PRIMARY KEY,
     kind TEXT NOT NULL,

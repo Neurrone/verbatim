@@ -108,6 +108,7 @@ fn launch_process_without_stderr_to_deserializes_as_none() {
         | Request::NvdaRunning
         | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
+        | Request::ReadCounter
         | Request::WaitForJobProcess { .. }
         | Request::EditCharacterPosition { .. }
         | Request::UiaCharacterPosition { .. }
@@ -134,6 +135,7 @@ fn launch_process_without_stderr_to_deserializes_as_none() {
         | Request::WaitForNewWindowsGone { .. }
         | Request::CloseAbandonedWindows { .. }
         | Request::WriteFile { .. }
+        | Request::AppendFile { .. }
         | Request::DeleteFile { .. }
         | Request::DeleteFolder { .. }
         | Request::SessionInfo

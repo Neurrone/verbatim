@@ -251,7 +251,8 @@ impl Windows {
         }
     }
 
-    /// Does `step`, and waits for its evidence. `speaking` waits for the
+    /// Marks `step` in the run's recording, does it, and waits for its
+    /// evidence. `speaking` waits for the
     /// reader to speak of what the step did last.
     pub(crate) fn step(
         &self,
@@ -259,6 +260,7 @@ impl Windows {
         scenario: &mut ScenarioRun,
         speaking: &mut dyn FnMut(&mut ScenarioRun) -> io::Result<()>,
     ) -> io::Result<()> {
+        scenario.mark_step(step)?;
         self.act(&step.action, scenario)?;
         for action in &step.then {
             speaking(scenario)?;

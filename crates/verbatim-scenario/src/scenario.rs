@@ -479,8 +479,15 @@ impl Step {
         std::iter::once(&self.action).chain(&self.then)
     }
 
+    /// Which step it is, as its heading begins.
+    #[must_use]
+    pub fn name(&self) -> String {
+        format!("step {}", self.n)
+    }
+
     /// All it does, as the speech files hold it.
-    fn words(&self) -> String {
+    #[must_use]
+    pub fn words(&self) -> String {
         let actions: Vec<_> = self.actions().map(ToString::to_string).collect();
         actions.join(", then ")
     }
@@ -488,7 +495,7 @@ impl Step {
     /// Its heading in a speech file.
     #[must_use]
     pub fn heading(&self) -> String {
-        format!("step {}: {}", self.n, self.words())
+        format!("{}: {}", self.name(), self.words())
     }
 }
 

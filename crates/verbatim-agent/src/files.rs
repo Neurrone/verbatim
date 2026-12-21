@@ -113,19 +113,43 @@ pub fn read_chunk_base64(path: &str, offset: u64) -> io::Result<String> {
 /// Returns an error if the data is not valid base64, is larger than
 /// [`MAX_READ_FILE_BYTES`], or the file cannot be written.
 pub fn write_base64(path: &str, data_base64: &str) -> io::Result<()> {
+    let bytes = decoded(data_base64)?;
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, bytes)
+}
+
+/// Adds `data_base64`, decoded, to the end of `path` in one write, creating
+/// the file but no folder.
+///
+/// # Errors
+///
+/// Returns an error if the data is not valid base64, is larger than
+/// [`MAX_READ_FILE_BYTES`], or the file cannot be written, as when its
+/// folder does not exist.
+pub fn append_base64(path: &str, data_base64: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    let bytes = decoded(data_base64)?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?
+        .write_all(&bytes)
+}
+
+/// What a request writes, decoded and within the limit of one request.
+fn decoded(data_base64: &str) -> io::Result<Vec<u8>> {
     let bytes = STANDARD
         .decode(data_base64)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_READ_FILE_BYTES {
         return Err(io::Error::other(format!(
-            "{} bytes is over the {MAX_READ_FILE_BYTES}-byte WriteFile limit",
+            "{} bytes is over the {MAX_READ_FILE_BYTES}-byte limit of one write",
             bytes.len()
         )));
     }
-    if let Some(parent) = std::path::Path::new(path).parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, bytes)
+    Ok(bytes)
 }
 
 /// Deletes the file at `path`; a file that is already gone is not an
@@ -238,6 +262,26 @@ mod tests {
         let error = read_base64(path).expect_err("refuses a file over the limit");
         let expected = format!("{path} is 8388609 bytes, over the 8388608-byte ReadFile limit");
         assert_eq!(error.to_string(), expected);
+    }
+
+    #[test]
+    fn appends_to_a_file_it_makes_but_makes_no_folder() {
+        let dir = TempFolder::new("agent-append");
+        let path = dir.join("markers.jsonl");
+        let path = path.to_str().expect("utf8 path");
+        for line in ["one\n", "two\n"] {
+            append_base64(path, &STANDARD.encode(line)).expect("appends");
+        }
+        assert_eq!(std::fs::read(path).expect("reads"), b"one\ntwo\n");
+
+        let gone = dir.join("gone");
+        let within = gone.join("markers.jsonl");
+        append_base64(
+            within.to_str().expect("utf8 path"),
+            &STANDARD.encode("one\n"),
+        )
+        .expect_err("its folder does not exist");
+        assert!(!gone.exists());
     }
 
     #[test]

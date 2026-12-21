@@ -684,7 +684,7 @@ mod tests {
                     let folder = folder.path();
                     std::fs::write(folder.join("video.mp4"), "joined").unwrap();
                     if unsealable {
-                        std::fs::write(folder.join("markers.jsonl"), "").unwrap();
+                        std::fs::write(folder.join("markers.jsonl"), "cut").unwrap();
                     }
                     super::Join::Joined {
                         joined: 1,
@@ -698,11 +698,11 @@ mod tests {
         assert!(
             failed
                 .as_ref()
-                .is_err_and(|why| why.contains("markers.jsonl has no table")),
+                .is_err_and(|why| why.contains("markers.jsonl, line 1: ")),
             "{failed:?}"
         );
         let account = std::fs::read_to_string(folder.path().join("recorder.jsonl")).unwrap();
-        assert!(account.contains("markers.jsonl has no table"), "{account}");
+        assert!(account.contains("markers.jsonl, line 1: "), "{account}");
         let kept = extra(&folder);
         for name in before.iter().map(String::as_str).chain(["video.mp4"]) {
             assert!(kept.iter().any(|left| left == name), "{name}: {kept:?}");

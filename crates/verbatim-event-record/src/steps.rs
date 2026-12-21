@@ -156,6 +156,7 @@ impl Agent {
             | ReplyPayload::ScreenReaderFlag { .. }
             | ReplyPayload::NvdaRunning { .. }
             | ReplyPayload::LocalClock { .. }
+            | ReplyPayload::Counter { .. }
             | ReplyPayload::Joined { .. }
             | ReplyPayload::Position { .. }
             | ReplyPayload::SwitcherItems { .. }

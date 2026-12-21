@@ -1,6 +1,6 @@
 //! Sealing: a folder's
-//! finalized logs, its video's lines and its blobs written into one
-//! database, `recording.sqlite`.
+//! finalized logs, its runner's markers, its video's lines and its blobs
+//! written into one database, `recording.sqlite`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Kind, Origin, Pass, VideoStart, header_text};
+use verbatim_recording::line::{Header, Kind, Origin, Pass, VideoStart, header_text};
 use verbatim_recording::load::{Folder, LoadError, load_folder};
+use verbatim_recording::markers::{MARKERS, MarkersError, PlacedMarker, load_markers};
 use verbatim_recording::seal::{SealError, Sealed, seal};
 use verbatim_recording::video::{Video, line_text};
 
@@ -32,10 +33,9 @@ pub enum SealFolderError {
     Seal(SealError),
     /// The folder's `video.jsonl` could not be read.
     Video(VideoReadError),
-    /// The folder holds the runner's `markers.jsonl`, which no runner
-    /// writes yet, so sealing has no table to keep it in, and keeps the
-    /// folder as it is rather than lose it.
-    Markers,
+    /// A line of the runner's `markers.jsonl` does not parse, or has no
+    /// place on the run's clock.
+    Markers(MarkersError),
     /// The database could not be written.
     Database(rusqlite::Error),
     /// A line's content could not be written as JSON.
@@ -77,7 +77,7 @@ impl fmt::Display for SealFolderError {
             }
             Self::Seal(error) => error.fmt(f),
             Self::Video(error) => error.fmt(f),
-            Self::Markers => f.write_str("markers.jsonl has no table yet, so it is not sealed"),
+            Self::Markers(error) => error.fmt(f),
             Self::Database(error) => write!(f, "the database: {error}"),
             Self::Encode(error) => write!(f, "a line cannot be written as JSON: {error}"),
             Self::Shape { log, n } => {
@@ -129,17 +129,15 @@ impl Unsealed {
     /// # Errors
     ///
     /// The folder cannot be loaded, a log is not finalized, the logs cannot
-    /// be merged, or the database cannot be written or renamed. Every file
-    /// is then kept as it was.
+    /// be merged, the runner's markers cannot be read or placed, or the
+    /// database cannot be written or renamed. Every file is then kept as it
+    /// was.
     pub fn seal(self) -> Result<SealedFolder, SealFolderError> {
         let folder = self.path();
         let io = |path: &Path, error| SealFolderError::Io {
             path: path.to_owned(),
             error,
         };
-        if fs::exists(folder.join("markers.jsonl")).map_err(|error| io(folder, error))? {
-            return Err(SealFolderError::Markers);
-        }
         let loaded = load_folder(folder).map_err(SealFolderError::Load)?;
         let video = self.video().map_err(SealFolderError::Video)?;
         let start = match video.as_ref().and_then(Video::start) {
@@ -150,6 +148,7 @@ impl Unsealed {
         if !sealed.unfinalized.is_empty() {
             return Err(SealFolderError::Unfinalized(sealed.unfinalized));
         }
+        let markers = markers_of(folder, &sealed.header)?;
         let part = folder.join(DATABASE_PART);
         // A seal that crashed leaves only this file.
         match fs::remove_file(&part) {
@@ -160,10 +159,21 @@ impl Unsealed {
         // A write that fails leaves the part file, which the next seal
         // deletes, as it does a crashed seal's.
         let extra = files::found(folder)?;
-        write(&part, &loaded, &sealed, video.as_ref(), &extra)?;
+        write(&part, &loaded, &sealed, &markers, video.as_ref(), &extra)?;
         let path = folder.join(DATABASE);
         fs::rename(&part, &path).map_err(|error| io(&path, error))?;
         Ok(SealedFolder::new(folder.to_owned()))
+    }
+}
+
+/// The runner's markers in `folder`, placed on the clock of `header`; none
+/// for a recording no scenario made, which holds no `markers.jsonl`.
+fn markers_of(folder: &Path, header: &Header) -> Result<Vec<PlacedMarker>, SealFolderError> {
+    let path = folder.join(MARKERS);
+    match fs::read(&path) {
+        Ok(bytes) => load_markers(&bytes, header).map_err(SealFolderError::Markers),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(SealFolderError::Io { path, error }),
     }
 }
 
@@ -173,6 +183,7 @@ fn write(
     part: &Path,
     folder: &Folder,
     sealed: &Sealed,
+    markers: &[PlacedMarker],
     video: Option<&Video>,
     extra: &[ListedFile],
 ) -> Result<(), SealFolderError> {
@@ -205,6 +216,16 @@ fn write(
         tx.execute(
             "INSERT INTO blob (hash, bytes) VALUES (?1, ?2)",
             params![hash, bytes],
+        )?;
+    }
+    for (place, placed) in (1_i64..).zip(markers) {
+        tx.execute(
+            "INSERT INTO marker (place, t, json) VALUES (?1, ?2, ?3)",
+            params![
+                place,
+                int(placed.t, "a marker's time")?,
+                placed.marker.text()?.trim_end()
+            ],
         )?;
     }
     if let Some(video) = video {

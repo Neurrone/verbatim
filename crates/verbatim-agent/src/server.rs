@@ -144,6 +144,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         | Request::MinimizeAll { .. }
         | Request::TakeForeignTerminalWindows
         | Request::WriteFile { .. }
+        | Request::AppendFile { .. }
         | Request::DeleteFile { .. }
         | Request::DeleteFolder { .. }) => desktop_request(id, request),
         request @ (Request::RecordWindows
@@ -165,7 +166,8 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         | Request::WaitForLastShownLine { .. }
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
-        | Request::LocalClock { .. }) => state_request(id, request),
+        | Request::LocalClock { .. }
+        | Request::ReadCounter) => state_request(id, request),
         Request::CloseEmptyUntitledTabs {
             window,
             pid,
@@ -460,6 +462,7 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::NvdaRunning
         | Request::LaunchVerbatim { .. }
         | Request::LocalClock { .. }
+        | Request::ReadCounter
         | Request::EditCharacterPosition { .. }
         | Request::UiaCharacterPosition { .. }
         | Request::SwitcherItems { .. }
@@ -479,6 +482,7 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::WaitForNewWindowsGone { .. }
         | Request::CloseAbandonedWindows { .. }
         | Request::WriteFile { .. }
+        | Request::AppendFile { .. }
         | Request::DeleteFile { .. }
         | Request::DeleteFolder { .. }
         | Request::SessionInfo

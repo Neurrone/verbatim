@@ -39,7 +39,7 @@ pub use text::{assemble, header_text, key_of};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +62,19 @@ pub struct Header {
     /// the shared clock's reading at its first frame, so that a line at
     /// time t is at t minus it in the video.
     pub video: VideoStart,
+}
+
+/// A performance counter reading, `count` at `frequency`, on a clock whose
+/// offset is `offset`: microseconds since the Unix epoch. The one rule by
+/// which the run's clock (`verbatim_process::clock`), a frame's present time
+/// and a recording's header place a counter reading; none for a negative
+/// reading, which no counter gives, or one past the clock's range.
+#[must_use]
+pub fn placed(count: i64, frequency: NonZeroU64, offset: u64) -> Option<u64> {
+    let count = u128::try_from(count).ok()?;
+    let frequency = std::num::NonZeroU128::from(frequency);
+    let us = u64::try_from(count.saturating_mul(1_000_000) / frequency).ok()?;
+    offset.checked_add(us)
 }
 
 /// Where a recording's video starts, as its header says.

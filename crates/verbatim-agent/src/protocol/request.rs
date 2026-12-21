@@ -291,6 +291,11 @@ pub enum Request {
         /// microseconds.
         turn_within_us: u64,
     },
+    /// Reads the performance counter of the agent's machine, which every
+    /// process there reads alike, so that the harness can say when it
+    /// acted on that machine. Answered by
+    /// [`ReplyPayload::Counter`](super::reply::ReplyPayload::Counter).
+    ReadCounter,
     /// Waits up to `timeout_us`, on the job's own messages, for a process
     /// whose image is `image` (such as `verbatim-listener.exe`) and that
     /// joined more times than `known` names its id, so a known id Windows
@@ -589,6 +594,16 @@ pub enum Request {
         /// Path to the file, agent-local.
         path: String,
         /// The contents, base64 encoded.
+        data_base64: String,
+    },
+    /// Adds to the end of a small file, creating the file but no folder: a
+    /// line of a file the harness keeps in another program's folder, such
+    /// as a recording's markers. Answered by
+    /// [`ReplyPayload::FileWritten`](super::reply::ReplyPayload::FileWritten).
+    AppendFile {
+        /// Path to the file, agent-local.
+        path: String,
+        /// What is added, base64 encoded.
         data_base64: String,
     },
     /// Deletes a file a test wrote with [`Request::WriteFile`], such as a

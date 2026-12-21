@@ -62,6 +62,7 @@ use std::time::Duration;
 use verbatim_agent::protocol::{ListPosition, WindowInfo};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request, StatusInfo};
+use verbatim_scenario::scenario::Step;
 
 use crate::agent_client::AgentClient;
 use crate::run_recording::RunFolder;
@@ -413,6 +414,16 @@ impl ScenarioRun {
                 "Verbatim has no command connection, as it quit, exited or did not finish its start, to {what}"
             ))),
             Reader::Nvda => Err(no_verbatim(what)),
+        }
+    }
+
+    /// Marks `step`, about to be done, in the current launch's recording. A
+    /// run that records nothing, as NVDA's are, has no folder, and nothing
+    /// is done.
+    pub(crate) fn mark_step(&mut self, step: &Step) -> io::Result<()> {
+        match self.run_folders.last() {
+            Some((_, folder)) => folder.mark(&mut self.agent, step),
+            None => Ok(()),
         }
     }
 
