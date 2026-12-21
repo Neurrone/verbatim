@@ -170,7 +170,7 @@ Each new one is shown failing once:
 - **The link** (`crash/link_tests.rs`): its argument on each reader's line taken back handle for handle; one malformed or not open refused, whose reader warns and runs (`verbatim-reader-windows`, `tests/shell.rs`); a reader inherits its own link's handles and no other's, and its handle to Core allows waiting alone.
 - **A host's limits** (`crash/host_tests.rs`): a child in a job of one process, with child processes refused, is snapshotted and cannot start one. **Pruning:** a unit test of `stale`, that a name's `.dmp`, folder and inputs go together and count as one.
 - **A recorded run:** a listener's crash leaves its `.dmp` beside the database and none in the dumps folder, whose 2 older dumps are still there. Core's own has its test (`a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole`).
-- **End to end:** the scenario `readers_crash_in_notepad`, which has the steps `fault crash-listener` and `fault crash-outposts`, needs a minidump of each crashed reader in Core's log, and the files of the newest to be there.
+- **End to end:** the scenario `readers_crash_in_notepad`, which has the steps `fault crash-listener` and `fault crash-outposts`, needs a minidump of each crashed reader in Core's log, and the files of the newest to be there. A snapshot's clone breaks away from the reader's job but not from the job the harness starts Verbatim in, so it ends there as an unexpected process; Core logs each clone's pid, and the harness excuses only the clones of the readers the scenario crashed (Claude, 2026-12-21).
 
 ## 11. Steps
 

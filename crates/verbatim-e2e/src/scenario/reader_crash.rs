@@ -17,13 +17,13 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use verbatim_agent::protocol::{KillOutcome, ProcessState};
-use verbatim_log::Line;
+use verbatim_agent::protocol::{KillOutcome, ProcessExit, ProcessState};
+use verbatim_log::{Line, VERBATIM_LOG};
 use verbatim_recording::dump::KEPT;
 use verbatim_scenario::scenario::ReaderCrash;
 
 use super::ScenarioRun;
-use super::images::{REWRITE_LISTENER, REWRITE_OUTPOST};
+use super::images::{REWRITE_LISTENER, REWRITE_OUTPOST, launch_logs_dir};
 use super::starting::ready_timeout;
 
 /// How long a crashed reader is given to exit: its filter ends it at once.
@@ -136,6 +136,31 @@ impl ScenarioRun {
             .collect()
     }
 
+    /// `exits`, unexpected ones of Verbatim's job, but the clones of the
+    /// snapshots Core took of the readers a step crashed: each is a process
+    /// in the job the harness launched Verbatim in, which Core ends with its
+    /// snapshot, and which Core's log names by its pid.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if Verbatim's log cannot be read.
+    pub fn but_crashed_readers_clones(
+        &mut self,
+        mut exits: Vec<ProcessExit>,
+    ) -> io::Result<Vec<ProcessExit>> {
+        if self.reader_crashes.is_empty() || exits.is_empty() {
+            return Ok(exits);
+        }
+        let pid = self.pid("read the log of")?;
+        let logs = launch_logs_dir(&self.run_dir, pid);
+        let log = self
+            .agent
+            .read_whole_file(&format!(r"{logs}\{VERBATIM_LOG}"))?;
+        let clones = clones_of(&self.reader_crashes, &String::from_utf8_lossy(&log));
+        exits.retain(|exit| !clones.contains(&exit.pid));
+        Ok(exits)
+    }
+
     /// A problem for each Core that wrote fewer crashed readers' minidumps
     /// in `log`, the text of Verbatim's log, than readers of its crashed, and
     /// for each minidump among the newest dumps, which are kept, whose file
@@ -161,6 +186,29 @@ impl ScenarioRun {
         }
         problems
     }
+}
+
+/// The pids of the clones of the snapshots `log` says were taken of the
+/// readers of `crashes`, each by its own Core, since it crashed.
+fn clones_of(crashes: &[ReaderCrashed], log: &str) -> Vec<u32> {
+    log.lines()
+        .filter_map(|line| {
+            let read = Line::parse(line)?;
+            let fields = read.said.strip_prefix("a child is snapshotted ")?;
+            let pid = crate::artifacts::field(fields, "pid")?.parse().ok()?;
+            let at = crate::artifacts::parse_utc_us(read.head.time)?;
+            crashes
+                .iter()
+                .any(|crash| {
+                    read.head.process == crash.core
+                        && crash.pids.contains(&pid)
+                        && at >= crash.requested_us
+                })
+                .then_some(())?;
+            let clone = crate::artifacts::field(fields, "clone")?;
+            clone.strip_prefix("Some(")?.strip_suffix(')')?.parse().ok()
+        })
+        .collect()
 }
 
 /// A file of a dump Core said it wrote.
@@ -289,7 +337,7 @@ impl ReaderCrashed {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dumped, ReaderCrashed, kept_minidumps, too_few_minidumps};
+    use super::{Dumped, ReaderCrashed, clones_of, kept_minidumps, too_few_minidumps};
 
     /// Readers 7 and 8 of `core-1` crashed at 10:00.
     fn crash() -> ReaderCrashed {
@@ -334,6 +382,26 @@ mod tests {
                 "core-1 wrote no \"a child ended at a defect\" with end=Crashed(3221225477) for the crashed reader pid 8: the crash took another path"
             ]
         );
+    }
+
+    /// Only the clone of a reader the step crashed is one: not another
+    /// reader's, another Core's or an earlier one's, nor a snapshot that
+    /// failed.
+    #[test]
+    fn only_a_crashed_readers_clone_is_excused() {
+        let line = |time: &str, core: &str, pid: u32, clone: &str| {
+            format!(
+                "2026-12-20T{time}Z {core} info processes [-] a child is snapshotted pid={pid} record=Ok(CrashRecord {{ thread: ThreadId(9), reason: Panicked }}) taken=true clone={clone}"
+            )
+        };
+        let log = [
+            line("10:00:00.100000", "core-1", 7, "Some(70)"),
+            line("10:00:00.100000", "core-1", 9, "Some(90)"),
+            line("10:00:00.100000", "core-2", 7, "Some(71)"),
+            line("09:59:59.999999", "core-1", 8, "Some(80)"),
+            line("10:00:00.100000", "core-1", 8, "None"),
+        ];
+        assert_eq!(clones_of(&[crash()], &log.join("\n")), [70]);
     }
 
     /// Fewer minidumps of crashed readers than readers crashed, those of

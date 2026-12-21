@@ -451,7 +451,10 @@ fn run(def: &ScenarioDef) {
 /// what has arrived. Returns the problems it met.
 fn check_and_quit(scenario: &mut ScenarioRun) -> Vec<String> {
     let mut problems = Vec::new();
-    match scenario.unexpected_exits() {
+    let exits = scenario.unexpected_exits();
+    // Judged against Verbatim's log once the quit has it whole.
+    let quit = scenario.quit_verbatim();
+    match exits.and_then(|exits| scenario.but_crashed_readers_clones(exits)) {
         Ok(exits) => problems.extend(exits.into_iter().map(|exit| {
             format!(
                 "Verbatim's process {} (pid {}) exited unexpectedly: exit code {:?}{}",
@@ -467,7 +470,7 @@ fn check_and_quit(scenario: &mut ScenarioRun) -> Vec<String> {
         })),
         Err(error) => problems.push(format!("could not read Verbatim's process exits: {error}")),
     }
-    match scenario.quit_verbatim() {
+    match quit {
         Ok(()) => {
             match scenario.outposts_shut_down_cleanly() {
                 Ok(found) => problems.extend(found),

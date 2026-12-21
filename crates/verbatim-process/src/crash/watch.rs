@@ -119,12 +119,16 @@ impl CrashWatch {
             let ((), told) = watched.link.answer(
                 || capture(&watched.process, watched.pid.get()),
                 |answered| {
+                    // The clone is a process of its own, in any job a launcher
+                    // put Core in, which only its pid tells from a child.
+                    let snapshot = answered.snapshot.as_ref().ok();
+                    let clone = snapshot.and_then(|snapshot| snapshot.clone_pid().ok());
                     // The child's end logs the defect.
                     log::info!(
                         Category::Processes,
                         pid = watched.pid.get(),
                         record = ?answered.record,
-                        taken = answered.snapshot.is_ok(),
+                        taken = answered.snapshot.is_ok(), ?clone,
                         "a child is snapshotted"
                     );
                     if let Err(SendError(unwanted)) = answers.send(OnItsWay::of(answered)) {
