@@ -28,7 +28,7 @@ use crate::world::{Turns, World};
 use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
-pub(crate) use read_back::awaits_idle;
+pub(crate) use read_back::{awaits_idle, posted_from_outside};
 use replaying::Replaying;
 pub use started::{Started, core_start, started};
 
@@ -80,12 +80,14 @@ fn contained(
     if end == TurnEnd::Finished {
         return run();
     }
-    match (catching(run), end) {
+    let ran = catching(run);
+    world.borrow_mut().unwound();
+    match (ran, end) {
         (Ok(ran), TurnEnd::Finished | TurnEnd::Open { .. }) => ran,
         // The live panic was in code only the live Core runs.
         (Ok(_), TurnEnd::Panicked { .. }) => Err(Stopped::Ends),
         (Err(caught), _) => {
-            judged(&mut world.borrow_mut(), &caught);
+            judged(&world.borrow(), &caught);
             Err(Stopped::Ends)
         }
     }

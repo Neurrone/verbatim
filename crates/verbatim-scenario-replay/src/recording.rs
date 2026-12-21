@@ -6,13 +6,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
+use verbatim_reader_rules_rewrite::job::ToWorkerKind;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
-    Checkpoint, Kind, Line, Origin, PanicCatch, Part, Sent, Take, Typed, Unwritten,
+    Checkpoint, End, Exit, Kind, Line, Origin, PanicCatch, Part, Sent, StopWhy, Stopped, Take,
+    Typed, Unwritten,
 };
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::Call;
+use verbatim_windows_calls::api::{Call, UiaCall};
 
 use crate::parts;
 
@@ -184,8 +186,20 @@ impl Process {
     ///   which is the last thing it does, or took its end.
     /// - The listener's hooks were set, in the first turn of their thread:
     ///   its main thread, which waits for them, sent or took something after.
-    ///   It waits for none of their callbacks, so a last turn that is one's is
-    ///   open.
+    /// - Its process ended cleanly after it:
+    ///   - Core's thread or a reader's main thread wrote its log's `stopped`
+    ///     line at a quit ([`Process::quits_in`]), whatever it quit for.
+    ///   - The reader's registrations were ended
+    ///     ([`Process::registrations_ended`]), by the registration thread after
+    ///     its last turn, and only once every worker was waited for. The quit
+    ///     alone proves neither, since a reader that found a defect in itself
+    ///     quits at once.
+    ///   - The reader quit after its registrations' end, so its hook thread was
+    ///     waited for, a last callback of a hook's too.
+    ///
+    /// The last turn of a UI Automation callback's thread, one of Windows',
+    /// stays open: nothing in the log proves that a registration's end waited
+    /// for it.
     #[must_use]
     pub fn turn_end(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> TurnEnd {
         let Some(of) = self.threads.get(&thread) else {
@@ -206,22 +220,27 @@ impl Process {
             return TurnEnd::Finished;
         }
         let proven = match of.role {
+            Role::Core | Role::Reader(ReaderThread::Root) => self.quits_in(thread, (at, limit)),
             Role::Reader(ReaderThread::Worker(_) | ReaderThread::Registration) => {
                 let took_end = of.lines.get(at).is_some_and(|place| {
                     let Some(Kind::Take(Take::Line(sent))) = kind(*place) else {
                         return false;
                     };
                     let sent = self.place(sent.get()).and_then(kind).and_then(hand_of);
-                    sent.is_some_and(|text| text.starts_with("{\"End\""))
+                    let sent = sent.map(serde_json::from_str::<ToWorkerKind>);
+                    matches!(sent, Some(Ok(ToWorkerKind::End(_))))
                 });
-                took_end || own.iter().any(|at| kind(*at).and_then(hand_of).is_some())
+                took_end
+                    || own.iter().any(|at| kind(*at).and_then(hand_of).is_some())
+                    || self.registrations_ended().is_some()
             }
             _ if of.name.as_deref() == Some(threads::EVENTS) => {
                 // A callback of a hook's comes after them.
                 let callback = of.lines.get(at).copied().and_then(kind);
                 !matches!(callback, Some(Kind::Delivered(_))) && self.root_went_on()
+                    || self.registrations_ended().is_some() && self.quit()
             }
-            Role::Core | Role::Reader(_) | Role::World => false,
+            Role::Reader(ReaderThread::Callbacks) | Role::World => false,
         };
         if proven {
             return TurnEnd::Finished;
@@ -230,6 +249,68 @@ impl Process {
             matches!(kind(*place), Some(Kind::Typed(_))) && self.answer_of(*place).is_none()
         });
         TurnEnd::Open { in_call }
+    }
+
+    /// Whether `thread` wrote its log's `stopped` line at a quit in the turn
+    /// its line at index `at` of its lines begins, the next one's first line at
+    /// index `limit`: at a deliberate end, Core's at its exit or once its GUI's
+    /// loop ended, a reader's clean end or its end at a defect, each on the
+    /// thread that serves the process and after its last turn.
+    #[must_use]
+    pub fn quits_in(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> bool {
+        let lines = self.threads.get(&thread).map(|thread| &thread.lines);
+        let turn = lines.and_then(|lines| lines.get(at..limit));
+        let mut turn = turn.unwrap_or_default().iter();
+        turn.any(|place| self.quits(*place))
+    }
+
+    /// Whether the line at `place` is the `stopped` line of a quit.
+    fn quits(&self, place: usize) -> bool {
+        matches!(
+            self.lines.get(place).map(|line| &line.kind),
+            Some(Kind::Stopped(Stopped { why: StopWhy::Quit }))
+        )
+    }
+
+    /// Whether the process quit, on whichever thread.
+    fn quit(&self) -> bool {
+        (0..self.lines.len()).any(|place| self.quits(place))
+    }
+
+    /// The place of the last call of a reader's registrations' end, which its
+    /// registration thread makes at a clean end alone, whatever it had
+    /// registered: `RemoveAllEventHandlers`. The main thread asks for that end
+    /// once it has waited for every worker, and never after a panic of the
+    /// registration thread's or at a defect of the reader's.
+    #[must_use]
+    pub fn registrations_ended(&self) -> Option<usize> {
+        let mut threads = self.threads.values();
+        let registration = Role::Reader(ReaderThread::Registration);
+        let thread = threads.find(|thread| thread.role == registration)?;
+        let ends = |place: &usize| {
+            matches!(
+                self.lines.get(*place).map(|line| &line.kind),
+                Some(Kind::Typed(Typed(Call::Uia(
+                    UiaCall::RemoveAllEventHandlers { .. }
+                ))))
+            )
+        };
+        thread.lines.iter().copied().rfind(ends)
+    }
+
+    /// The process's exit code, where finalizing its recording learnt it.
+    #[must_use]
+    pub fn exit(&self) -> Option<u32> {
+        self.lines.iter().find_map(|line| {
+            if let Kind::End(End {
+                exit: Exit::Code(code),
+            }) = &line.kind
+            {
+                Some(*code)
+            } else {
+                None
+            }
+        })
     }
 
     /// Whether a reader's main thread sent or took anything, which it does

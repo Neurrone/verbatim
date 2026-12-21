@@ -8,10 +8,10 @@
 //!
 //! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks; it is judged only on what the turn finished, never on what the stop drops (`core/finished.rs`).
 //! - Each recorded line of a turn run again that the replay never used is listed at the end (`World::every_line_used`): a call that acts (`Call::acts`), a failed write, a take or a callback as a miss, a hand-off, a clock read or a call that only reads as a departure.
-//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code does past the live panic is excused once it has used every line before it. A panic in a thread's last turn, which may have stopped anywhere past its last line, is judged as any other lack is; any other stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
+//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code does past the live panic is excused once it has used every line before it, and what Core's end sends past Core's own panic is held against what the live one sent there. A panic in a thread's last turn, which may have stopped anywhere past its last line, is judged as any other lack is; any other stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
 //! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
-//! - Everything the replay makes that the recording lacks is judged by one function, `Judge::lacks`, by how the turn ended (`recording::TurnEnd`): a thread's last turn may have stopped anywhere past its last line, however its process ended, so what comes past every line of it is excused, in a list of its own; with a recorded line still ahead, or in any other turn, it is a miss or a departure. Every hand-off a replayed turn makes is held against that turn's own `send` lines.
+//! - Everything the replay makes that the recording lacks is judged by one function, `Judge::lacks`, by how the turn ended (`recording::TurnEnd`): a thread's last turn whose end the log does not prove may have stopped anywhere past its last line, so what comes past every line of it is excused, in a list of its own; with a recorded line still ahead, or in any other turn, it is a miss or a departure. Every hand-off a replayed turn makes is held against that turn's own `send` lines.
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
@@ -323,7 +323,6 @@ impl Replay {
                 continue;
             }
             self.turn(turn);
-            self.shared(turn.process).borrow_mut().settle();
             let number = self
                 .processes
                 .get(turn.process)
@@ -347,9 +346,7 @@ impl Replay {
             if self.unrun(at) {
                 continue;
             }
-            let mut world = world.borrow_mut();
-            world.settle();
-            world.every_line_used();
+            world.borrow().every_line_used();
         }
         let mut unread = std::mem::take(&mut self.unread);
         let core = self.processes.get(self.core_at.0).map(Rc::clone);

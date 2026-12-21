@@ -10,7 +10,7 @@ use std::rc::Rc;
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Integrity, Reducer};
 use verbatim_core_shell_logic::outside::Outside as _;
-use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::ids::{LogId, ReaderRole};
@@ -18,6 +18,7 @@ use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::recorder::testing::{TestLines as _, by};
+use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Injected, Signalled, TestFault};
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -42,19 +43,29 @@ pub(super) const CHILD: LogId = LogId::Reader {
 
 /// A running Core over the lines `write` wrote on its thread, which went on
 /// to another turn, with one launched child, and its judge.
-pub(super) fn running(write: impl FnOnce(&'static Recorder)) -> (Core, Rc<RefCell<Judge>>) {
+pub(super) fn running(write: impl FnOnce(&'static Recorder) + Send) -> (Core, Rc<RefCell<Judge>>) {
     running_to(true, write)
 }
 
 /// [`running`], its thread going on to another turn only where it `went_on`.
-fn running_to(went_on: bool, write: impl FnOnce(&'static Recorder)) -> (Core, Rc<RefCell<Judge>>) {
+pub(super) fn running_to(
+    went_on: bool,
+    write: impl FnOnce(&'static Recorder) + Send,
+) -> (Core, Rc<RefCell<Judge>>) {
     let memory = Memory::start(CORE).unwrap();
-    write(memory.recorder);
-    if went_on {
-        taken(memory.recorder, serde_json::json!("Hooked"));
-    }
+    let recorder = memory.recorder;
+    std::thread::scope(|scope| {
+        let core = std::thread::Builder::new().name(threads::CORE.to_owned());
+        let writes = core.spawn_scoped(scope, move || {
+            write(recorder);
+            if went_on {
+                taken(recorder, serde_json::json!("Hooked"));
+            }
+        });
+        writes.unwrap().join().unwrap();
+    });
     let process = Process::of(memory.log().unwrap());
-    let thread = *process.threads.keys().next().unwrap();
+    let thread = process.named(threads::CORE).unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = Rc::new(RefCell::new(World::new(
         Rc::new(process),
@@ -109,7 +120,6 @@ fn a_read_past_cores_last_line_is_excused() {
         });
         core.shell.close(GENERATION, &by()).unwrap();
         wake(&mut core);
-        core.world().borrow_mut().settle();
         let judge = judge.borrow();
         let listed = usize::from(went_on || ahead);
         assert_eq!(
@@ -148,6 +158,103 @@ fn a_lost_threads_word_ends_core() {
         let judge = judge.borrow();
         assert_eq!(judge.misses, Vec::<String>::new());
         assert_eq!(judge.departures.len(), usize::from(works), "{judge:?}");
+    }
+}
+
+/// Core's end sends its unsent keys after its own panic too, each held against
+/// what the live one sent there: other keys are listed, and so are those it
+/// never sent, and what it sends where the live one sent nothing is excused.
+#[test]
+fn the_keys_cores_end_sends_after_a_panic_are_checked() {
+    use verbatim_recording::line::{Backtrace, PanicCatch};
+    use verbatim_recording::recorder::Waits;
+    use verbatim_windows_calls::api::{Recorded, ShellApi as _};
+    let control = |pressed| {
+        let stroke = Stroke {
+            vk: 0x11,
+            scan_code: 0,
+            extended: false,
+            sequence: 2,
+        };
+        SentTransition::Deferred { stroke, pressed }
+    };
+    let down = SentTransition::Held(held_down());
+    for (sent, found) in [
+        (
+            Some(vec![down.clone(), control(true), control(false)]),
+            (0, 0),
+        ),
+        (Some(vec![down.clone()]), (2, 0)),
+        (None, (0, 1)),
+    ] {
+        let (mut core, judge) = running_to(false, |recorder| {
+            taken(recorder, serde_json::json!({ "Exited": 1 }));
+            recorder.panic(
+                ("a defect", "a.rs:1:1"),
+                PanicCatch::Uncaught,
+                || Backtrace::NotCaptured,
+                Waits::ForTheLock,
+            );
+            if let Some(sent) = &sent {
+                let mut acts = Recorded::new(crate::world::tests::Fake::default(), recorder);
+                acts.send_keys(sent).unwrap();
+            }
+        });
+        if let State::Running(reducer) = &mut core.state {
+            hold_keys(reducer, [control(true), control(false)]);
+        }
+        core.shell.close(GENERATION, &by()).unwrap();
+        wake(&mut core);
+        core.world().borrow().every_line_used();
+        let mut judge = judge.borrow_mut();
+        // The turn's own work, which read what its live one never got to.
+        judge.excused.retain(|each| each.contains("SendKeys"));
+        let listed = (judge.misses.len(), judge.excused.len());
+        assert_eq!(listed, found, "{sent:?}: {judge:?}, {:?}", core.state);
+    }
+}
+
+/// A held Down's press.
+fn held_down() -> HeldStroke {
+    HeldStroke {
+        stroke: Stroke {
+            vk: 0x28,
+            scan_code: 0,
+            extended: false,
+            sequence: 1,
+        },
+        modifiers: Vec::new(),
+    }
+}
+
+/// Has `reducer` hold Down's press behind a job that ends only long after the
+/// test, with `behind` deferred after it.
+fn hold_keys(reducer: &mut Reducer, behind: [SentTransition; 2]) {
+    use verbatim_core_rewrite::commands::Resolved;
+    use verbatim_core_rewrite::{Input, KeySpeech, Press, probe};
+    let behind = behind.map(|key| match key {
+        SentTransition::Deferred { stroke, pressed } => Input::Deferred { stroke, pressed },
+        other => panic!("a deferred key: {other:?}"),
+    });
+    let waits = probe::Job::new("waits", |mut cx| async move {
+        cx.sleep(std::time::Duration::from_secs(60)).await;
+        Ok(())
+    });
+    let press = Press::new(
+        verbatim_model::KeySeq::new(1),
+        Some(held_down()),
+        Time(0),
+        KeySpeech::Untouched,
+        false,
+    );
+    for input in [
+        Input::Time,
+        Input::Pressed(press, Resolved::Runs(waits.into())),
+    ]
+    .into_iter()
+    .chain(behind)
+    {
+        drop(reducer.step(input, Time(0)));
     }
 }
 
@@ -251,7 +358,6 @@ fn a_fault_ends_core_where_its_call_has_no_answer() {
         });
         wake(&mut core);
         assert_eq!(core.reducer().is_some(), returns, "{:?}", core.state);
-        core.world().borrow_mut().settle();
         let judge = judge.borrow();
         assert_eq!(judge.excused.len(), usize::from(!returns), "{judge:?}");
         assert_eq!(judge.misses, Vec::<String>::new());

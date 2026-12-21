@@ -69,6 +69,38 @@ fn a_registration_item_never_asked_is_a_miss_though_it_panicked() {
     }
 }
 
+/// The registration thread's panic ends the reader as it did the live one,
+/// with nothing listed, though the main thread quit after it, which proves
+/// that the turn ran to its end.
+#[test]
+fn a_registration_threads_panic_ends_the_reader_unlisted() {
+    let told = || -> Item<Element, FromListener> { Item::RegistrationPanicked };
+    let (mut reader, logged) = started(|memory| {
+        let recorder = memory.recorder;
+        recorder.input();
+        let told = recorder.send(told());
+        recorder.take(told);
+        recorder.quits();
+    });
+    let world = &logged.world;
+    let place = |is: fn(&Kind) -> bool| {
+        let world = world.borrow();
+        let lines = &world.process().lines;
+        lines.iter().rposition(|line| is(&line.kind)).unwrap()
+    };
+    let take = place(|kind| matches!(kind, Kind::Take(_)));
+    let sent = place(|kind| matches!(kind, Kind::Send(_)));
+    let Reader::Listener(reading, _) = &mut reader else {
+        unreachable!("a listener");
+    };
+    reading.given.insert(sent, told());
+    *logged.judge.borrow_mut() = Judge::default();
+    let kind = world.borrow().process().lines[take].kind.clone();
+    let written = reader.main((logged.thread, take), &kind);
+    assert!(written.is_empty() && reader.ended(), "{written:?}");
+    assert_eq!(*logged.judge.borrow(), Judge::default());
+}
+
 /// A hook Windows refused, as the recording holds, ends the replayed
 /// listener before its root's start, as it did the live one, with nothing
 /// listed.

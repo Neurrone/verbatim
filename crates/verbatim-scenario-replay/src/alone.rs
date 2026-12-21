@@ -87,8 +87,7 @@ pub fn replay_reader(log: Log, read: &[serde_json::Value]) -> Result<ReaderRepla
         reader.end_registrations();
     }
     {
-        let mut world = world.borrow_mut();
-        world.settle();
+        let world = world.borrow();
         world.every_line_used();
         for (place, (replayed, recorded)) in written.iter().zip(read).enumerate() {
             if replayed != recorded {

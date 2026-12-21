@@ -47,18 +47,19 @@ use std::rc::Rc;
 use verbatim_core_rewrite::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
-use verbatim_model::Origin;
+use verbatim_model::{Origin, TraceId};
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair, Uncaught};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::EventTraces;
+use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
+use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
-use verbatim_reader_rules_rewrite::role::Role;
+use verbatim_reader_rules_rewrite::role::{Hears, Role};
 use verbatim_reader_rules_rewrite::shell::{
-    self, Ending, Item, Left, PanickedOn, Reading as PipeReading, Root, Stopped, Woke,
+    self, Ending, Item, Left, Reading as PipeReading, Root, Stopped, Woke,
 };
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind, Take, Unwritten};
@@ -66,7 +67,6 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
 
 use crate::caught::{Caught, catching, judged};
-use crate::judge::As;
 use crate::recording::{ReaderThread, TurnEnd};
 use crate::world::{Turns, World};
 
@@ -91,6 +91,9 @@ pub trait ToCore: Pair + serde::Serialize + Into<FromChild> {
     /// The body of Core's message to this reader, as its pipe carries it;
     /// none for a message to another kind of reader.
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>>;
+
+    /// The trace of the event `heard` tells.
+    fn began(heard: &<Self as Hears<Element>>::Delivered) -> TraceId;
 }
 
 impl ToCore for FromListener {
@@ -100,6 +103,13 @@ impl ToCore for FromListener {
         match message {
             ToChild::Listener(_) => Some(serde_json::to_vec(&Carried(message))),
             ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
+        }
+    }
+
+    fn began(heard: &Listened<Element>) -> TraceId {
+        match heard {
+            Listened::Uia(heard) => heard.about.trace,
+            Listened::WinEvent(heard) => heard.trace,
         }
     }
 }
@@ -114,6 +124,10 @@ impl ToCore for FromOutpost {
             }
             ToChild::Listener(_) => None,
         }
+    }
+
+    fn began(followed: &FollowHeard<Element>) -> TraceId {
+        followed.heard.about.trace
     }
 }
 
@@ -243,7 +257,7 @@ where
                 ran
             }
             Err(caught) => {
-                judged(&mut self.world.borrow_mut(), &caught);
+                judged(&self.world.borrow(), &caught);
                 Err(Ending::from(Unwound).into())
             }
         };
@@ -264,7 +278,7 @@ where
     fn ran(&mut self, ran: Result<(), Stopped>) {
         if let Err(stopped) = ran {
             self.ended = true;
-            let mut world = self.world.borrow_mut();
+            let world = self.world.borrow();
             match stopped {
                 // The bench fails a write only where the recording holds the
                 // live write failing, so the replayed reader stopped where the
@@ -273,19 +287,16 @@ where
                 // is judged where it is made. A panic the turn holds is the
                 // recording's. Any other end is the replayed root's own, for
                 // which the log holds no line.
-                // A worker that could not start is the recording's word alone
-                // (`given_at`), and ends the reader as it did live.
+                // A worker that could not start, or a panic of the registration
+                // thread's, ends the reader as it did live, where it took the
+                // word of it that the recording holds.
                 Stopped::PipeClosed
                 | Stopped::Ends(
-                    Ending::Unread(_)
-                    | Ending::WorkerUnstarted(..)
-                    | Ending::Panicked(PanickedOn::MainThread),
+                    Ending::Unread(_) | Ending::WorkerUnstarted(..) | Ending::Panicked(_),
                 ) => {}
                 Stopped::Ends(ending) => {
-                    world.lacks(
-                        As::Departure,
-                        format_args!("{} ended: {ending:?}", R::Sent::NAME),
-                    );
+                    let code = shell::exit_code(&ending).code();
+                    world.reader_ended(code, format_args!("{} ended: {ending:?}", R::Sent::NAME));
                 }
             }
         }
@@ -452,8 +463,9 @@ where
             TurnEnd::Open { .. } => Catching::Open(&mut caught),
         };
         let ran = run(&mut self.bench, catch);
+        self.world.borrow_mut().unwound();
         if let Some(caught) = caught {
-            judged(&mut self.world.borrow_mut(), &caught);
+            judged(&self.world.borrow(), &caught);
         }
         ran
     }
@@ -490,7 +502,8 @@ where
     /// the callbacks delivered inside the calls of the thread's turn.
     fn hand_heard(&mut self) {
         for heard in self.bench.heard() {
-            self.hand(Item::Delivered(heard));
+            let event = R::Sent::began(&heard).number();
+            self.handed(Item::Delivered(heard), Some(event));
         }
     }
 
@@ -589,6 +602,12 @@ where
     /// Hands what the thread of the current turn made to the root, matched to
     /// its recorded `send` of the same content.
     fn hand(&mut self, item: Item<Element, R::Sent>) {
+        self.handed(item, None);
+    }
+
+    /// [`Self::hand`], for what the callback of the event `heard` handed on,
+    /// where one did.
+    fn handed(&mut self, item: Item<Element, R::Sent>, heard: Option<NonZeroU64>) {
         let content = match serde_json::to_value(&item) {
             Ok(content) => content,
             Err(error) => {
@@ -598,7 +617,12 @@ where
                 return;
             }
         };
-        let matched = self.world.borrow_mut().match_send(&content);
+        let mut world = self.world.borrow_mut();
+        let matched = match heard {
+            Some(event) => world.match_heard(event, &content),
+            None => world.match_send(&content),
+        };
+        drop(world);
         if let Some(place) = matched {
             self.given.insert(place, item);
         }
@@ -827,10 +851,7 @@ impl Reader {
             Self::Listener(reading, _) => &reading.world,
             Self::Outpost(reading) => &reading.world,
         };
-        if !world
-            .borrow_mut()
-            .enter_end(verbatim_recording::threads::REGISTRATIONS)
-        {
+        if !world.borrow_mut().enter_end() {
             return;
         }
         match self {

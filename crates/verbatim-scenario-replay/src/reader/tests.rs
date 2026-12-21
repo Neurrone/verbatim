@@ -366,7 +366,6 @@ fn a_roots_own_end_is_excused_only_past_its_threads_last_line() {
         .unwrap();
         let received = received_at(&world);
         let written = reader.read((thread, received), b"\"no message\"");
-        world.borrow_mut().settle();
         assert!(written.is_empty(), "{written:?}");
         let judge = judge.borrow();
         assert_eq!(judge.misses, Vec::<String>::new());
@@ -426,7 +425,6 @@ fn given_the_first_message(
     let (mut reader, _) =
         Reader::start(start, TRACE.origin(), (&world, false), (thread, lines[0])).unwrap();
     let written = reader.message((thread, received_at(&world)), message);
-    world.borrow_mut().settle();
     let judge = judge.borrow().clone();
     (written.len(), reader.ended(), judge)
 }

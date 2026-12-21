@@ -39,6 +39,15 @@ pub(crate) fn awaits_idle(text: &str) -> bool {
     )
 }
 
+/// Whether the hand-off holding `text` is one that Core's own thread may post
+/// from outside its turns.
+pub(crate) fn posted_from_outside(text: &str) -> bool {
+    matches!(
+        serde_json::from_str(text),
+        Ok(Item::ErrorLogged { .. } | Item::ReleaseHeldKeys(_) | Item::Strayed(_))
+    )
+}
+
 /// What a `take` of Core's thread names, read back.
 pub(super) type Waking = inbox::Waking<Line>;
 

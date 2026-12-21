@@ -37,6 +37,9 @@ pub trait TestLines {
 
     /// Writes the `receive` line of the message `item`, read at `at`.
     fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T>;
+
+    /// Ends the log as a quit does, with its `stopped` line.
+    fn quits(&self);
 }
 
 impl TestLines for Recorder {
@@ -72,5 +75,9 @@ impl TestLines for Recorder {
     fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
         let stamp = self.write_receive(at, &mut || Json::of(&item));
         Stamped::made(stamp, item)
+    }
+
+    fn quits(&self) {
+        self.quit();
     }
 }

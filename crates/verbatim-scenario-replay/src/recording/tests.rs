@@ -4,12 +4,14 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::ids::{ObjectId, ThreadNo};
-use verbatim_recording::line::{Delivered, Kind, PanicCatch};
+use verbatim_recording::line::{Delivered, Kind, PanicCatch, StopWhy};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Recorder, Waits};
-use verbatim_recording::threads::{EVENTS, MAIN, REGISTRATIONS, worker};
-use verbatim_windows_calls::api::{Callback, MsaaCallback};
+use verbatim_recording::threads::{CORE, EVENTS, MAIN, REGISTRATIONS, worker};
+use verbatim_windows_calls::api::{
+    Call, Callback, MsaaCallback, ProcessApi as _, Recorded, UiaCall,
+};
 
 use super::{Process, TurnEnd};
 
@@ -113,6 +115,135 @@ fn a_last_turn_is_open_unless_its_log_proves_its_end() {
     ] {
         let end = ended(name, job(), does, false);
         assert!(matches!(end, TurnEnd::Panicked { .. }), "{name}: {end:?}");
+    }
+}
+
+/// How the last turn of a listener's thread `name` ended that took a job and
+/// did nothing more, where its registration thread then made the last call of
+/// its registrations' end if they were `ended`, and its main thread quit if it
+/// did.
+fn ended_before_the_process(name: &str, ended: bool, quit: bool) -> TurnEnd {
+    let id = LogId::Reader {
+        role: ReaderRole::Listener,
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+        peer: NonZeroU64::MIN,
+    };
+    let memory = Memory::start(id).unwrap();
+    let recorder = memory.recorder;
+    let sent = recorder.send(serde_json::json!({ "Job": null }));
+    let (registration, main) = (name == REGISTRATIONS, name == MAIN);
+    let mut sent = Some(sent);
+    let mut on = |name: &str, takes: bool, ends: bool, quits: bool| {
+        let taken = if takes { sent.take() } else { None };
+        std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().name(name.to_owned());
+            let runs = thread.spawn_scoped(scope, move || {
+                if let Some(sent) = taken {
+                    recorder.take(sent);
+                }
+                if ends {
+                    ends_registrations(recorder);
+                }
+                if quits {
+                    recorder.quits();
+                }
+            });
+            runs.unwrap().join().unwrap();
+        });
+    };
+    on(name, true, registration && ended, main && quit);
+    if ended && !registration {
+        on(REGISTRATIONS, false, true, false);
+    }
+    if quit && !main {
+        on(MAIN, false, false, true);
+    }
+    let mut log = memory.log().unwrap();
+    // The one call of the log's stands in for the registrations' end.
+    for line in &mut log.lines {
+        if let Kind::Typed(typed) = &mut line.line.kind {
+            typed.0 = Call::Uia(UiaCall::RemoveAllEventHandlers {});
+        }
+    }
+    let process = Process::of(log);
+    let thread = process.named(name).unwrap();
+    let lines = &process.threads[&thread].lines;
+    let take = |place: &usize| matches!(process.lines[*place].kind, Kind::Take(_));
+    let at = lines.iter().position(take).unwrap();
+    process.turn_end(thread, (at, lines.len()))
+}
+
+/// Writes the call that stands in for the last of the registrations' end.
+fn ends_registrations(recorder: &'static Recorder) {
+    let mut api = Recorded::new(crate::world::tests::Fake::default(), recorder);
+    api.open(&verbatim_model::Pid::of::<7>()).unwrap().unwrap();
+}
+
+/// A quit proves the end of the last turn of the thread that wrote it alone,
+/// since a reader that found a defect in itself quits at once, its other
+/// threads still running. That the registrations were ended proves a worker's
+/// and the registration thread's, which that end follows, and the two together
+/// the hook thread's, waited for between them.
+#[test]
+fn a_clean_end_proves_the_last_turns_it_waited_for() {
+    let open = TurnEnd::Open { in_call: None };
+    let finished = TurnEnd::Finished;
+    for (name, [quit_alone, ended_alone, both]) in [
+        (MAIN, [finished, open, finished]),
+        (&*worker(1), [open, finished, finished]),
+        (REGISTRATIONS, [open, finished, finished]),
+        (EVENTS, [open, open, finished]),
+        ("", [open, open, open]),
+    ] {
+        for (ended, quit, end) in [
+            (false, false, open),
+            (false, true, quit_alone),
+            (true, false, ended_alone),
+            (true, true, both),
+        ] {
+            assert_eq!(
+                ended_before_the_process(name, ended, quit),
+                end,
+                "{name:?}, registrations ended {ended}, quit {quit}"
+            );
+        }
+    }
+}
+
+/// Core's quit proves the end of its thread's last turn; a log that stopped
+/// for a failure of its own does not.
+#[test]
+fn cores_quit_proves_its_threads_last_turn() {
+    let failed = StopWhy::Failed("the disk is full".to_owned());
+    for (why, end) in [
+        (StopWhy::Quit, TurnEnd::Finished),
+        (failed, TurnEnd::Open { in_call: None }),
+    ] {
+        let id = LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        };
+        let memory = Memory::start(id).unwrap();
+        let recorder = memory.recorder;
+        let core = std::thread::Builder::new().name(CORE.to_owned());
+        let run = move || {
+            recorder.input();
+            recorder.quits();
+        };
+        core.spawn(run).unwrap().join().unwrap();
+        let mut log = memory.log().unwrap();
+        for line in &mut log.lines {
+            if let Kind::Stopped(stopped) = &mut line.line.kind {
+                stopped.why = why.clone();
+            }
+        }
+        let process = Process::of(log);
+        let thread = process.named(CORE).unwrap();
+        let lines = &process.threads[&thread].lines;
+        let take = |place: &usize| matches!(process.lines[*place].kind, Kind::Take(_));
+        let at = lines.iter().position(take).unwrap();
+        assert_eq!(process.turn_end(thread, (at, lines.len())), end);
     }
 }
 

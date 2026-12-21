@@ -28,6 +28,12 @@ impl TraceId {
     pub const fn origin(self) -> Origin {
         self.origin
     }
+
+    /// Its number there.
+    #[must_use]
+    pub const fn number(self) -> NonZeroU64 {
+        self.number
+    }
 }
 
 /// Who began a trace: a process of this launch, or NVDA.

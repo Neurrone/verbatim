@@ -136,12 +136,28 @@ pub enum TurnEnd {
 }
 ```
 
-`Process::turn_end` computes it from the loaded log for any turn. A turn followed by another on its thread is `Finished`, or `Panicked` if it holds a `panic` line. **A thread's last turn is `Open` unless its log proves the end**: a worker or the registration thread sent the turn's result, the thread took its end, or the listener's main thread, which waits for its hooks, went on after they were set (Claude, 2026-12-22). The last proves only the turn that sets them, never a hook's callback after it. So a dump's cut, a killed reader, a crashed Core, a power loss and a worker inside a call at its reader's end are one case, and no reader asks how the process ended. The takes Core makes at its exit follow its last turn, so that turn is `Finished`.
+`Process::turn_end` computes it from the loaded log for any turn. A turn followed by another on its thread is `Finished`, or `Panicked` if it holds a `panic` line. **A thread's last turn is `Open` unless its log proves the end** (Claude, 2026-12-22). So a dump's cut, a killed reader, a crashed Core, a power loss and a worker inside a call at its reader's end are one case, and no reader asks how the process ended. The takes Core makes at its exit follow its last turn, so that turn is `Finished`.
 
+Which line proves which thread's last turn:
 
-**One function judges everything missing,** `Judge::lacks`. It takes the turn's `TurnEnd` and the first of the turn's lines still unused, so nothing is judged without them. `Judge`'s `miss` and `departure` are private to `judge.rs`; its other two entries are for what no end of a turn's explains: `differs`, what the recording holds otherwise, and `wrong`, what no sound recording holds. In an `Open` or `Panicked` turn a lack is judged as the turn ends, when what the replay used of it is known (Claude, 2026-12-22): what a callback heard is matched to its `send` only after the call it ran inside. `lacks` answers:
+- **The turn's own result,** sent by a worker or the registration thread as its last act, or the end it took: that thread's.
+- **Anything the listener's main thread sent or took,** since it waits for its hooks first: the turn that sets them on the hook thread, never a hook's callback after it.
+- **`stopped` with `Quit`:** only the thread that wrote it, which is Core's thread, after its last step, and a reader's main thread. It is written after every other thread's end too, except where a reader finds a defect in itself and quits at once, so alone it proves none of theirs.
+- **The `RemoveAllEventHandlers` call,** the last of a reader's clean end and made in no other: every worker's, all waited for before it, and the registration thread's.
+- **Both of these:** the hook thread's, a hook's last callback included, since the reader waits for that thread between them.
+- **Nothing proves the last callback on a UI Automation thread,** one of Windows': no line shows that a removal waited for it, so it stays `Open`. So does a worker's last turn after the registration thread's panic, when the clean end makes no call.
 
-- **Excused**, listed with its reason in a third list, only if the turn is `Open` or `Panicked` and every line of it that `must_use` names is used. A recorded `send`, `refused` or failed write still ahead proves that the live thread went on.
+The end of a reader's registrations is run again after its last turn, and is `Finished` where that last call returned.
+
+**One function judges everything missing,** `Judge::lacks`. It takes the turn's `TurnEnd` and the first line that proves that the live thread went on, so nothing is judged without them. `Judge`'s `miss` and `departure` are private to `judge.rs`; its other two entries are for what no end of a turn's explains: `differs`, what the recording holds otherwise, and `wrong`, what no sound recording holds. A lack is judged as it is made (Claude, 2026-12-22): a line of the turn that the replay has yet to use is proof, though it uses that line later. Three kinds of line are none:
+
+- What a callback handed on inside an earlier call, which the replay matches only after that call, and the lines of a callback about to be delivered inside the call under way.
+- A line on the other side of the turn's panic: a thread's catch, or Core's end, says nothing of how far the work that panicked went.
+- What Core's thread posts itself from outside its turns, such as `ErrorLogged`, which the replay never posts, so its line may as well come before the lack as after it.
+
+What a callback heard is itself matched late, so for it any line past the callback's own is proof, used by then or not. `lacks` answers:
+
+- **Excused**, listed with its reason in a third list, only if the turn is `Open` or `Panicked` and no line proves that the live thread went on.
 - Otherwise a miss or a departure, by what is lacking.
 
 What follows from it:
@@ -151,8 +167,9 @@ What follows from it:
 - **An excused miss leaves that thread stopped,** and its log holds no later turn of it, since only a last turn is `Open`.
 - A hook the recording lacks is judged once, where it is set, and ends the replayed listener before its root's start.
 - **Every hand-off a replayed turn makes is held against that turn's own `send` lines** (Claude, 2026-12-22), so that a `send` still ahead is evidence: a root's to its workers and registration thread by `Source::handed`, a message to a pipe by its place, and Core's to speech by its kind. A hand-off whose `send` the turn lacks is lacking: a departure, or excused.
+- **A reader that ends for a reason of its own** in the replay, such as a defect it finds, is held against the exit code in its log: the same code where the live main thread quit in that turn is no difference, no code there, as in a dump, is excused, and anything else is lacking (Claude, 2026-12-22). An end the recording holds the word of, a worker that did not start, an unread pipe or the registration thread's panic, is not judged.
 - **Core's takes at its exit** are replayed by the body the live one runs (`items::at_exit`), which reads a closing child's exit and steps nothing. A line of theirs that this leaves unused is a departure: the live Core had not ended.
-- **Speech past an `Open` end** is excused, and left out of the comparison; ahead of a recorded line it is a miss.
+- **Speech past an `Open` end** is excused, and left out of the comparison; ahead of a recorded line it is a miss. In a `Finished` turn it is compared with the recording's, so extra speech fails the replay.
 
 Limits: in an `Open` turn whose lines are all used, extra work by the replay is excused, not failed, and the list shows it. Scenario recordings assert that excuses come only from threads' last turns.
 
@@ -168,7 +185,7 @@ Limits: in an `Open` turn whose lines are all used, extra work by the replay is 
 
 An unused `send` is only a departure because a later build may rightly make fewer or regrouped steps (`recording.md`, "Matching a call to its answer").
 
-The exceptions, all in that function: turns that are not run again, a last turn that stopped at what `lacks` excused, and the takes a worker made after its panic. Core's takes at its exit are run again by their own body, so they are checked. Of a thread the replay runs nothing on, such as one of Core's shell's, only a call that acts is checked (Claude, 2026-12-22), since nothing in the replay makes the rest.
+The exceptions, all in that function: turns that are not run again, a last turn that stopped at what `lacks` excused, and what a thread did past its panic, but for what it handed on and, on Core's thread, the acts of Core's end, which sends its unsent keys (Claude, 2026-12-22). Core's takes at its exit are run again by their own body, so they are checked. Of a thread the replay runs nothing on, such as one of Core's shell's, only a call that acts is checked (Claude, 2026-12-22), since nothing in the replay makes the rest.
 
 **Acting is declared.** Each method in an `api!` list says `reads`, `acts`, or `acts if` a named function of its arguments, which `Uia::Run` needs for a program that selects. The macro has no form without one, so leaving it out does not compile. `Registration`, written by hand, answers the same method, `acts`, by an exhaustive match.
 

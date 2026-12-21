@@ -387,12 +387,10 @@ fn past_its_last_line_a_thread_does_what_no_line_says() {
         let (turns, judge) = replaying_to(went_on, |mut api| {
             api.open(&seven).unwrap().unwrap();
         });
-        let world = Rc::clone(&turns.0);
         let mut replayed = Replayed::new(turns);
         for call in calls {
             let _ = replayed.open(call);
         }
-        world.borrow_mut().settle();
         let judge = judge.borrow();
         (judge.misses.len(), judge.excused.len())
     };
@@ -408,7 +406,6 @@ fn past_its_last_line_a_thread_does_what_no_line_says() {
     let (turns, judge) = replaying_to(false, |_| {});
     let world = Rc::clone(&turns.0);
     assert_eq!(world.borrow_mut().now(), None);
-    world.borrow_mut().settle();
     assert_eq!(judge.borrow().excused.len(), 1);
 }
 
@@ -650,8 +647,9 @@ fn a_deed_the_replay_never_made_is_a_miss() {
 
 /// Each recorded line of a turn that was run again and that the replay never
 /// used is listed at its end, by what it is: a hand-off, a clock read or a call
-/// that only reads departs, and a callback never delivered, as an act, is a
-/// miss.
+/// that only reads departs, and an act is a miss. The rest of them, a callback
+/// never delivered among them, are
+/// `lacks::an_unused_take_callback_or_refusal_is_listed`'s.
 #[test]
 fn each_line_the_replay_never_used_is_listed() {
     let judged = |write: fn(&'static Recorder)| {
@@ -700,7 +698,6 @@ fn an_extra_call_before_a_recorded_send_is_listed() {
         let world = Rc::clone(&turns.0);
         assert!(world.borrow_mut().now().is_some());
         assert!(Replayed::new(turns).open(&Pid::of::<7>()).is_err());
-        world.borrow_mut().settle();
         let judge = judge.borrow();
         assert_eq!(
             (judge.misses.len(), judge.excused.len()),
@@ -874,12 +871,10 @@ fn past_a_panic() -> (Turns, Rc<RefCell<Judge>>) {
 #[test]
 fn a_call_past_the_live_panic_is_excused() {
     let (turns, judge) = past_a_panic();
-    let world = Rc::clone(&turns.0);
     let mut replayed = Replayed::new(turns);
     assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
     assert!(replayed.open(&Pid::of::<8>()).unwrap().is_ok());
     assert!(replayed.open(&Pid::of::<9>()).is_err());
-    world.borrow_mut().settle();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert_eq!(judge.excused.len(), 1, "{:?}", judge.excused);
@@ -891,12 +886,12 @@ fn a_call_past_the_live_panic_is_excused() {
 #[test]
 fn a_call_before_the_live_panic_is_listed() {
     let (turns, judge) = past_a_panic();
-    let world = Rc::clone(&turns.0);
     let mut replayed = Replayed::new(turns);
     assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
     assert!(replayed.open(&Pid::of::<9>()).is_err());
-    world.borrow_mut().settle();
     let judge = judge.borrow();
     assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
     assert_eq!(judge.excused.len(), 0, "{:?}", judge.excused);
 }
+
+mod lacks;

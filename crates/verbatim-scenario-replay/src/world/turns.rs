@@ -157,6 +157,7 @@ impl World {
         let Some(end) = self.process.callback_end(delivered) else {
             return;
         };
+        self.ran.push(delivered);
         let last = self
             .turn
             .and_then(|turn| self.process.threads.get(&turn.thread))
@@ -224,24 +225,32 @@ impl Source for Turns {
     }
 
     /// Keeps the sink of a registration the recording holds no answer of
-    /// under the id the callbacks delivered inside it name, and delivers
-    /// them: Windows held it as it ran them, and the process ended before
-    /// the call returned.
+    /// under the id its own callbacks delivered inside it name, and delivers
+    /// every one delivered there: Windows held it as it ran them, and the
+    /// process ended before the call returned. Its own are those of an id the
+    /// replay keeps no sink for, since Windows may run a handler added before
+    /// inside the call too.
     fn unanswered(&mut self, sink: Unanswered) {
         let mut world = self.0.borrow_mut();
-        let first = world.inside.first().copied();
-        let to = first.and_then(|first| {
-            let Kind::Delivered(delivered) = &world.process.lines.get(first)?.kind else {
+        let uia = matches!(sink, Unanswered::Uia(_));
+        let own = world.inside.iter().find_map(|place| {
+            let Kind::Delivered(delivered) = &world.process.lines.get(*place)?.kind else {
                 return None;
             };
-            Some(delivered.to)
+            let to = delivered.to;
+            let own = match delivered.callback {
+                Callback::Uia(_) => uia && !world.handlers.contains_key(&to),
+                Callback::Msaa(_) => !uia && !world.hooks.contains_key(&to),
+            };
+            own.then_some(to)
         });
-        let Some(to) = to else {
-            return;
-        };
-        match sink {
-            Unanswered::Uia(sink) => drop(world.handlers.insert(to, Rc::new(sink))),
-            Unanswered::Hook(sink) => drop(world.hooks.insert(to, Rc::new(sink))),
+        match (own, sink) {
+            (Some(to), Unanswered::Uia(sink)) => {
+                drop(world.handlers.insert(to, Rc::new(sink)));
+            }
+            (Some(to), Unanswered::Hook(sink)) => drop(world.hooks.insert(to, Rc::new(sink))),
+            // None of its own ran before the process ended.
+            (None, _) => {}
         }
         drop(world);
         self.called_back();
