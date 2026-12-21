@@ -1,6 +1,7 @@
-//! The code that runs on the hook thread: the hook procedure, which gathers
-//! each key's inputs, has the decision machine decide it, and carries out
-//! its verdict, and the thread's one message loop.
+//! The code that runs on the hook thread: the hook procedure, which has
+//! each key decided by the body the replay runs too
+//! (`verbatim_input::deciding`), over Windows' reads, and carries out its
+//! verdict, and the thread's one message loop.
 //!
 //! Nothing here blocks or takes a lock: `cargo xtask ci` checks that this
 //! module names nothing that does (`xtask/src/ownership.rs`, the hook
@@ -13,31 +14,39 @@
 //! (the crate's docs, "A panic on the hook thread").
 
 use std::cell::RefCell;
+use std::convert::Infallible;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, VK_LMENU, VK_NUMLOCK, VK_RMENU,
+    GetAsyncKeyState, GetKeyState, VIRTUAL_KEY, VK_LMENU, VK_NUMLOCK, VK_RMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT,
-    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, PostThreadMessageW, TranslateMessage, WM_KEYDOWN,
-    WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PostThreadMessageW, TranslateMessage,
+    WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
-use verbatim_input::extra::{FAULT_TAG, passed_on_sequence, source_of};
-use verbatim_input::state::{
-    Act, DecisionMachine, HoldPermit, KeyInput, PressReport, VK_MASK, Verdict,
+use verbatim_input::deciding::{
+    AltsDown, Decided, FLAG_EXTENDED, FLAG_INJECTED, FLAG_UP, KeyDecider, KeyReads,
 };
+use verbatim_input::extra::FAULT_TAG;
+use verbatim_input::state::{Act, PressReport, VK_MASK, Verdict};
 use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
-use verbatim_model::{CoreReading, HookForeground, KeySeq};
+use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::{Panicked, catching};
 
 use crate::typed::Typed;
 use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, typed};
+
+// `verbatim-input` names Windows' flags without Windows' crate.
+const _: () = assert!(
+    FLAG_EXTENDED == LLKHF_EXTENDED.0 && FLAG_INJECTED == LLKHF_INJECTED.0 && FLAG_UP == LLKHF_UP.0
+);
 
 /// Per-hook-thread state reached by the hook procedure.
 ///
@@ -46,17 +55,19 @@ use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, typed};
 /// only ever runs on the thread that installed the hook, so a thread-local is
 /// exactly the right scope and needs no synchronization.
 pub(crate) struct HookState {
-    machine: DecisionMachine,
+    keys: KeyDecider,
     ports: KeyPorts,
     typing: typed::Typing,
-    /// The last key number given out, to a key press: this thread is the
-    /// one minter of key numbers.
-    last_key: KeySeq,
     /// Core's view of the foreground window ([`ForegroundView`]).
     foreground: Arc<ForegroundView>,
     /// Reads the window in front: `GetForegroundWindow`, a local read, or
     /// a fixed window in tests.
     front: fn() -> HWND,
+    /// Reads the Alt keys physically down, or fixed ones in tests.
+    alts: fn() -> AltsDown,
+    /// Whether an input method composes in a window
+    /// ([`typed::Typing::composes`]), or a fixed answer in tests.
+    composes: fn(&typed::Typing, HWND, Option<HookForeground>) -> bool,
     /// Core's busy stamp, read once for each key the machine decides.
     stamp: StampReader,
     /// Reads the performance counter the stamp is compared with, or a
@@ -69,24 +80,25 @@ pub(crate) struct HookState {
 }
 
 impl HookState {
-    /// A hook state with nothing held, deciding with `machine`, posting
+    /// A hook state deciding with `keys`, posting
     /// `core_restart` after a panic.
     pub(crate) fn new(
-        machine: DecisionMachine,
+        keys: KeyDecider,
         (ports, foreground, stamp): Effects,
         typing: typed::Typing,
         core_restart: CoreRestart,
     ) -> Self {
         Self {
-            machine,
+            keys,
             ports,
             typing,
-            last_key: KeySeq::NONE_YET,
             foreground,
             front: || {
                 // SAFETY: a local read with no preconditions.
                 unsafe { GetForegroundWindow() }
             },
+            alts: alts_down,
+            composes: typed::Typing::composes,
             stamp,
             // The counter counts from the system's start, so it is never
             // negative.
@@ -94,12 +106,6 @@ impl HookState {
             records: None,
             core_restart,
         }
-    }
-
-    /// Gives out the next key number.
-    fn next_key(&mut self) -> KeySeq {
-        self.last_key = KeySeq::after(self.last_key);
-        self.last_key
     }
 }
 
@@ -273,24 +279,14 @@ fn decide_transition(
             _undocumented => None,
         });
     let event = pressed
-        .zip(u16::try_from(kbd.vkCode).ok())
-        .map(|(pressed, vk)| KeyEvent {
-            vk,
-            scan_code: kbd.scanCode,
-            extended: kbd.flags.contains(LLKHF_EXTENDED),
-            injected: kbd.flags.contains(LLKHF_INJECTED),
-            pressed,
-        });
+        .and_then(|pressed| KeyEvent::hooked(kbd.vkCode, kbd.scanCode, kbd.flags.0, pressed));
 
-    // Read only while the run is recorded: the clock read is the
-    // record's alone.
     let raw = || crate::records::Raw {
         vk: kbd.vkCode,
         scan: kbd.scanCode,
         flags: kbd.flags.0,
         time: kbd.time,
         extra: kbd.dwExtraInfo,
-        arrived: verbatim_process::clock::now_us(),
     };
     HOOK_STATE.with(|state| {
         // A key delivered while another is still being handled, should a
@@ -310,60 +306,72 @@ fn decide_transition(
         // that any program could send.
         let fault = cfg!(debug_assertions) && kbd.dwExtraInfo == FAULT_TAG;
         if fault {
-            record(state, raw, crate::records::Decided::Undecided);
+            record(state, raw, || crate::records::Decided::Undecided(unix_us()));
         }
         assert!(!fault, "the keyboard hook's fault: a panic on purpose");
         if let Some(event) = event {
-            decide_reading(state, event, (kbd.scanCode, kbd.dwExtraInfo), raw, handed)
+            decide_reading(state, event, kbd.dwExtraInfo, raw, handed)
         } else {
-            record(state, raw, crate::records::Decided::Undecided);
+            record(state, raw, || crate::records::Decided::Undecided(unix_us()));
             KeyDecision::Pass
         }
     })
 }
 
-/// What Core's `view` lets the machine do with a key of virtual-key code
-/// `vk`, and the window in front when it was read for that, by
-/// [`HoldPermit::gate`] and [`HoldPermit::for_window`]. A window whose process has higher integrity
-/// than Verbatim's is one where keys may not be held, since Windows would
-/// drop a key sent again to it ([`ForegroundView`]). Enter is held only in
-/// a text field other than a terminal, as NVDA binds its new-line script
-/// only where a new line is announced, never in a terminal (NVDA's
-/// `script_caret_newLine`, `editableText.py` 208 to 238), and not while an
-/// input method or a keyboard text service composes typing in the window
-/// in front (`composes`), where NVDA's focus is the composition, which has
-/// no new-line script (`NVDAHelper/__init__.py` 419 to 427): there it may
-/// only be deferred.
-fn permit(
-    view: Option<HookForeground>,
-    (outstanding, vk): (bool, u16),
+/// What the decision of a key reads on the hook thread: each a local read,
+/// taking no lock.
+struct LiveReads<'a> {
+    foreground: &'a ForegroundView,
     front: fn() -> HWND,
-    composes: impl Fn(HWND) -> bool,
-) -> (HoldPermit, Option<HWND>) {
-    let Some(view) = HoldPermit::gate(view, outstanding) else {
-        return (HoldPermit::None, None);
-    };
-    let window = front();
-    let permit = typed::window_handle(window).map_or(HoldPermit::None, |front| {
-        HoldPermit::for_window(view, front, vk, || composes(window))
-    });
-    (permit, Some(window))
+    alts: fn() -> AltsDown,
+    composes: fn(&typed::Typing, HWND, Option<HookForeground>) -> bool,
+    typing: &'a typed::Typing,
+    stamp: &'a StampReader,
+    counter: fn() -> u64,
 }
 
-/// [`permit`] for the key of virtual-key code `vk`, from Core's `view`,
-/// the machine's unsent keys and the hook's translator, which knows whether an
-/// input method composes in the window in front.
-fn key_permit(
-    state: &HookState,
-    view: Option<HookForeground>,
-    vk: u16,
-) -> (HoldPermit, Option<HWND>) {
-    permit(
-        view,
-        (state.machine.has_outstanding(), vk),
-        state.front,
-        |window| state.typing.composes(window, view),
-    )
+impl KeyReads for LiveReads<'_> {
+    type Missed = Infallible;
+
+    fn now(&self) -> Result<u64, Self::Missed> {
+        Ok(unix_us())
+    }
+
+    fn view(&self) -> Result<Option<HookForeground>, Self::Missed> {
+        Ok(self.foreground.get())
+    }
+
+    fn alts_down(&self) -> Result<AltsDown, Self::Missed> {
+        Ok((self.alts)())
+    }
+
+    fn front(&self) -> Result<isize, Self::Missed> {
+        Ok((self.front)().0.addr().cast_signed())
+    }
+
+    fn composes(&self, front: WindowHandle, view: HookForeground) -> Result<bool, Self::Missed> {
+        let composes = (self.composes)(self.typing, as_windows(front.into()), Some(view));
+        Ok(composes)
+    }
+
+    fn num_lock(&self) -> Result<bool, Self::Missed> {
+        Ok(num_lock_on())
+    }
+
+    /// One relaxed load, and the counter only while Core's thread is busy
+    /// (`docs/design/containment.md`, section 3.1).
+    fn core(&self) -> Result<CoreReading, Self::Missed> {
+        Ok(CoreReading::of(self.stamp.read(), self.counter))
+    }
+
+    fn frequency(&self) -> NonZeroU64 {
+        verbatim_process::clock::frequency()
+    }
+}
+
+/// The window [`KeyReads::front`] named, as Windows takes it.
+fn as_windows(window: isize) -> HWND {
+    HWND(std::ptr::without_provenance_mut(window.cast_unsigned()))
 }
 
 /// Reports what a key press that reaches the application, now or once
@@ -383,7 +391,7 @@ fn report_passed(
     if !state.ports.takes_typing() {
         return;
     }
-    let deferred: Vec<(u16, bool)> = state.machine.deferred_transitions().collect();
+    let deferred: Vec<(u16, bool)> = state.keys.machine().deferred_transitions().collect();
     let front = state.front;
     let typed = state.typing.translate(
         (vk, scan_code),
@@ -433,30 +441,16 @@ fn report_mask(state: &mut HookState, mask: Option<(u32, u32)>) {
     }
 }
 
-/// Reads Core's view for a key. No release reaches the hook for a key
-/// down before a switch away from the user's input desktop: on the first
-/// key after Core handled one, as the view's desktop part counts them,
-/// the machine forgets its modifiers and its unsent keys, as Core dropped its
-/// held keys (NVDA: `winAPI/secureDesktop.py` 43 to 45), all but an Alt
-/// still physically down, which NVDA reads from the keyboard's state to
-/// judge the task switcher (NVDA: `appModules/explorer.py` 40 to 45).
-fn read_view(state: &mut HookState) -> Option<HookForeground> {
-    let view = state.foreground.get();
-    if let Some(view) = view {
-        state.machine.desktop(view.desktop_switches, alts_down);
+/// The Alt keys physically down, read from the asynchronous key state,
+/// which a low-level hook sees updated for every key before the one it is
+/// deciding.
+fn alts_down() -> AltsDown {
+    // SAFETY: GetAsyncKeyState takes any virtual-key code.
+    let down = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0;
+    AltsDown {
+        left: down(VK_LMENU),
+        right: down(VK_RMENU),
     }
-    view
-}
-
-/// The Alt keys physically down, each as the hook names it (Right Alt
-/// extended), read from the asynchronous key state, which a low-level hook
-/// sees updated for every key before the one it is deciding.
-fn alts_down() -> Vec<(u16, bool)> {
-    [(VK_LMENU.0, false), (VK_RMENU.0, true)]
-        .into_iter()
-        // SAFETY: GetAsyncKeyState takes any virtual-key code.
-        .filter(|&(vk, _)| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
-        .collect()
 }
 
 /// Whether Num Lock is on, which decides what the numpad's operator keys
@@ -488,37 +482,25 @@ fn report_toggle(state: &mut HookState, toggle: verbatim_input::ToggleKey, key_s
     });
 }
 
-/// Gathers one key transition's inputs, has the machine decide it, carries
-/// out its effect on speech, and reports what it caused, each report
-/// carrying the key's number; `scan_code` and `extra_info` are the key
-/// event's own.
+/// Has one key transition decided ([`KeyDecider::decide`]), carries out its
+/// effect on speech, and reports what it caused, each report carrying the
+/// key's number; `extra_info` is the key event's own.
 #[cfg(test)]
-pub(crate) fn decide(
-    state: &mut HookState,
-    event: KeyEvent,
-    scan_code: u32,
-    extra_info: usize,
-) -> KeyDecision {
-    decide_reading(
-        state,
-        event,
-        (scan_code, extra_info),
-        None,
-        &mut HandedToCore::No,
-    )
+pub(crate) fn decide(state: &mut HookState, event: KeyEvent, extra_info: usize) -> KeyDecision {
+    decide_reading(state, event, extra_info, None, &mut HandedToCore::No)
 }
 
-/// Pushes the record of a key received as `raw`, decided as `decided`,
-/// while the run is recorded: before anything the key posts, so that its
-/// `key` line, which Core's shell writes as it drains the records before
-/// it takes its ring, comes before the `take` of any of its posts.
+/// Pushes the record of a key received as `raw`, decided as `decided` says,
+/// asked only while the run is recorded: before anything the key posts, so
+/// that its `key` line, which Core's shell writes as it drains the records
+/// before it takes its ring, comes before the `take` of any of its posts.
 fn record(
     state: &mut HookState,
     raw: Option<crate::records::Raw>,
-    decided: crate::records::Decided,
+    decided: impl FnOnce() -> crate::records::Decided,
 ) {
     if let (Some(raw), Some(records)) = (raw, state.records.as_mut()) {
-        records.push(raw, decided);
+        records.push(raw, decided());
     }
 }
 
@@ -553,98 +535,70 @@ fn panic_point(stage: PanicStage) {
 }
 
 /// [`decide`], recording the key as received, `raw`, with what the
-/// decision read ([`record`]), while the run is recorded; `scan_code` and
-/// `extra_info` are the key event's own. A key held or deferred is noted
-/// in `handed` once it is handed to Core.
+/// decision read ([`record`]), while the run is recorded; `extra_info` is
+/// the key event's own. A key held or deferred is noted in `handed` once it
+/// is handed to Core.
 fn decide_reading(
     state: &mut HookState,
     event: KeyEvent,
-    (scan_code, extra_info): (u32, usize),
+    extra_info: usize,
     raw: Option<crate::records::Raw>,
     handed: &mut HandedToCore,
 ) -> KeyDecision {
-    // A key Verbatim passes on, with the modifiers sent around it, goes
-    // straight to the application, reading nothing: it was decided and
-    // reported when it was pressed. The machine forgets its
-    // unsent keys up to that place.
-    if let Some(place) = passed_on_sequence(extra_info) {
-        state.machine.passed_on(place);
-        record(state, raw, crate::records::Decided::PassedOn);
-        return KeyDecision::Pass;
-    }
     // Whether either Alt key is down is the machine's to keep; its
     // change is reported ahead of what the key did.
-    let alt_was = state.machine.alt_down();
-    let source = source_of(extra_info);
-    // The key's time, which the machine decides by. Only a passed key's
-    // report reuses it; the other reports read the time again.
-    let now_us = unix_us();
-    let view = read_view(state);
-    let (permit, window) = key_permit(state, view, event.vk);
-    let num_lock = num_lock_on();
-    // One relaxed load, and the counter only while Core's thread is busy
-    // (`docs/design/containment.md`, section 3.1).
-    let core = CoreReading::of(state.stamp.read(), state.counter);
-    let decision = state.machine.on_key(KeyInput {
-        event,
-        now: now_us,
-        num_lock,
-        source,
-        permit,
-        // From the view alone, reading no window: a mask decided for a
-        // window no longer in front is dropped by Windows or sent to the
-        // new one, and every transition behind it reads the window in
-        // front for its own permit, since a key is then unsent.
-        may_mask: view.is_some_and(|view| view.holds_keys),
-        core: core.responsiveness(verbatim_process::clock::frequency()),
+    let alt_was = state.keys.machine().alt_down();
+    let reads = LiveReads {
+        foreground: &state.foreground,
+        front: state.front,
+        alts: state.alts,
+        composes: state.composes,
+        typing: &state.typing,
+        stamp: &state.stamp,
+        counter: state.counter,
+    };
+    let Ok(decided) = state.keys.decide((event, extra_info), &reads);
+    let decided = match decided {
+        Decided::PassedOn => {
+            record(state, raw, || crate::records::Decided::PassedOn(unix_us()));
+            return KeyDecision::Pass;
+        }
+        Decided::Key(decided) => decided,
+    };
+    record(state, raw, || crate::records::Decided::Machine {
+        seq: decided.key,
+        at: decided.at_us,
+        named: decided.named(),
+        read: decided.read,
     });
+    let key_seq = decided.key;
     let stroke = |sequence| Stroke {
         vk: event.vk,
-        scan_code,
+        scan_code: event.scan_code,
         extended: event.extended,
         sequence,
     };
-    let key_seq = if event.pressed {
-        state.next_key()
-    } else {
-        state.last_key
-    };
-    let verdict = decision.verdict();
-    let act = match &decision.act {
-        Act::Swallowed => "swallowed",
-        Act::Gesture { .. } => "gesture",
-        Act::Held { .. } => "held",
-        Act::Reaches { .. } => "reaches",
-        Act::Shared { .. } => "shared",
-    };
-    let decided = crate::records::Decided::Machine {
-        seq: key_seq,
-        passed: verdict == Verdict::Pass,
-        act,
-        view,
-        window: window.map(|window| window.0.addr().cast_signed()),
-        num_lock,
-        core,
-    };
-    record(state, raw, decided);
-    let alt_down = state.machine.alt_down();
+    let alt_down = state.keys.machine().alt_down();
     if alt_down != alt_was {
         state.ports.report(KeyReport::Alt { down: alt_down });
     }
-    if let Some(effect) = decision.speech {
+    if let Some(effect) = decided.decision.speech {
         state.ports.speech(effect, key_seq);
     }
     #[cfg(test)]
     panic_point(PanicStage::BeforePost);
-    state
-        .ports
-        .decided(key_seq, now_us, (event, source), &decision);
-    if matches!(verdict, Verdict::Hold(_) | Verdict::Defer(_)) {
+    state.ports.decided(&decided);
+    if matches!(
+        decided.decision.verdict(),
+        Verdict::Hold(_) | Verdict::Defer(_)
+    ) {
         *handed = HandedToCore::Yes;
     }
     #[cfg(test)]
     panic_point(PanicStage::AfterPost);
-    match decision.act {
+    let told = decided.told();
+    let (at_us, read) = (decided.at_us, decided.read);
+    match decided.decision.act {
         Act::Swallowed => {}
         Act::Gesture { gesture, mask } => {
             state.ports.report(KeyReport::Gesture {
@@ -681,11 +635,11 @@ fn decide_reading(
             if typing != PressReport::Nothing {
                 report_passed(
                     state,
-                    (event.vk, scan_code),
+                    (event.vk, event.scan_code),
                     key_seq,
                     typing,
-                    now_us,
-                    (view, window),
+                    at_us,
+                    (read.view, read.window.map(as_windows)),
                 );
             }
             report_deferred(state, place.map(stroke), event.pressed);
@@ -704,14 +658,12 @@ fn decide_reading(
     {
         state.ports.report(KeyReport::Handled(numbered.number));
     }
-    if verdict == Verdict::Pass {
-        KeyDecision::Pass
-    } else {
-        KeyDecision::Swallow
-    }
+    told
 }
 
 #[cfg(test)]
 mod panic_tests;
+#[cfg(test)]
+mod replay_tests;
 #[cfg(test)]
 mod tests;

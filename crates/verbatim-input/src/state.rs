@@ -20,13 +20,14 @@ use std::time::Duration;
 
 use verbatim_model::{CaretKey, CoreResponsiveness, GestureId, KeyPart};
 
+use crate::deciding::AltsDown;
 use crate::keys;
 use crate::map::GestureMap;
 use crate::{KeyEvent, ToggleKey};
 
 pub use decision::{
-    Act, DEFAULT_MULTI_PRESS_TIMEOUT, Decision, DecisionConfig, HoldPermit, KeyInput, KeySource,
-    KeySpeechEffect, PressReport, RaisedGesture, Verdict,
+    Act, ActName, DEFAULT_MULTI_PRESS_TIMEOUT, Decision, DecisionConfig, HoldPermit, KeyInput,
+    KeySource, KeySpeechEffect, PressReport, RaisedGesture, Verdict,
 };
 
 /// Virtual-key code of caps lock.
@@ -69,6 +70,9 @@ const VK_SCROLL: u16 = 0x91;
 const VK_SHIFT: u16 = 0x10;
 const VK_LSHIFT: u16 = 0xA0;
 const VK_RSHIFT: u16 = 0xA1;
+/// The left Alt, and the right one, an extended key.
+const VK_LMENU: u16 = 0xA4;
+const VK_RMENU: u16 = 0xA5;
 const VK_VOLUME_MUTE: u16 = 0xAD;
 const VK_VOLUME_UP: u16 = 0xAF;
 /// A key Windows does not know, which some devices report for events such
@@ -240,7 +244,8 @@ impl LoneModifier {
 /// The pure keyboard decision state machine.
 ///
 /// Construct one with [`DecisionMachine::new`], then call
-/// [`on_key`](DecisionMachine::on_key) for every raw key transition. The
+/// `on_key` for every raw key transition, which
+/// [`KeyDecider`](crate::KeyDecider) does. The
 /// machine owns its [`GestureMap`], given at construction, and reads no
 /// clock, trace id or shared state: the time, Num Lock, the key's source
 /// and Core's permit come with each key ([`KeyInput`]).
@@ -351,7 +356,7 @@ impl DecisionMachine {
 
     /// Decides one key transition whole, and returns its verdict with what
     /// it reports.
-    pub fn on_key(&mut self, input: KeyInput) -> Decision {
+    pub(crate) fn on_key(&mut self, input: KeyInput) -> Decision {
         let KeyInput {
             event,
             now,
@@ -500,6 +505,19 @@ impl DecisionMachine {
         reached(ALT) || reached(WINDOWS) || (reached(CONTROL) && reached(SHIFT))
     }
 
+    /// [`Self::on_key`], for the tests of the crates that take its decisions,
+    /// which only a dev-dependency's `fixtures` gives.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn on_test_key(&mut self, input: KeyInput) -> Decision {
+        self.on_key(input)
+    }
+
+    /// [`Self::passed_on`], for a test, as [`Self::on_test_key`] is.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn test_passed_on(&mut self, place: u32) {
+        self.passed_on(place);
+    }
+
     /// Whether either Alt key is down, as the transitions the machine
     /// decided left it: the hook reports its changes to Core.
     #[must_use]
@@ -521,7 +539,7 @@ impl DecisionMachine {
     /// it, since keys are passed on in order: one Windows dropped is not
     /// waited for once a later one arrives. A place that is no unsent
     /// key's changes nothing; nothing else changes either.
-    pub fn passed_on(&mut self, place: u32) {
+    pub(crate) fn passed_on(&mut self, place: u32) {
         if !self.unsent.iter().any(|waiting| waiting.place == place) {
             return;
         }
@@ -540,31 +558,42 @@ impl DecisionMachine {
     /// modifiers among them, and its unsent keys, as NVDA clears its recorded
     /// modifiers (`nvda/source/winAPI/secureDesktop.py` 43 to 45,
     /// `_handleSecureDesktopChange`). The Alt keys `alts_down` gives,
-    /// each a virtual-key code and extended flag, read only then, are the
-    /// ones the keyboard's own state has physically down now; they stay
+    /// read only then, are the ones the keyboard's own state has physically down now; they stay
     /// down, their presses having reached the application, since NVDA
     /// judges a held Alt, the task switcher's, from the keyboard's
     /// physical state (`nvda/source/appModules/explorer.py` 39 to 45,
     /// `MultitaskingViewFrameListItem._get_container`). The count and the
     /// forgetting are one step, so that
     /// neither is held without the other.
-    pub fn desktop(&mut self, switches: u32, alts_down: impl FnOnce() -> Vec<(u16, bool)>) {
+    ///
+    /// # Errors
+    ///
+    /// The error of `alts_down`, nothing taken or forgotten.
+    pub(crate) fn desktop<E>(
+        &mut self,
+        switches: u32,
+        alts_down: impl FnOnce() -> Result<AltsDown, E>,
+    ) -> Result<(), E> {
         if switches == self.desktop_switches {
-            return;
+            return Ok(());
         }
+        let AltsDown { left, right } = alts_down()?;
         self.desktop_switches = switches;
         self.keys_down.clear();
         self.lone_modifier = LoneModifier::Idle;
         self.unsent.clear();
-        for key in alts_down() {
-            self.keys_down.insert(
-                key,
-                KeyDown {
-                    reached: true,
-                    modifier: true,
-                },
-            );
+        for (key, down) in [((VK_LMENU, false), left), ((VK_RMENU, true), right)] {
+            if down {
+                self.keys_down.insert(
+                    key,
+                    KeyDown {
+                        reached: true,
+                        modifier: true,
+                    },
+                );
+            }
         }
+        Ok(())
     }
 
     /// Whether a key transition waits to be sent.

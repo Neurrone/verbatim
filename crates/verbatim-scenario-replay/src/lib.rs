@@ -19,7 +19,7 @@
 //! - Hand-offs and messages are compared whole, trace ids among them: each callback's event takes the number its `delivered` line holds, the one the live sink took before writing it (`World::number_of`); a number given twice is a departure, and a recorded callback never delivered a miss (`World::undelivered`).
 //! - A scenario with no recording is listed in `awaiting-recording.txt`; one with no recording off it, one on it with a recording, and a name on it that is no scenario each fail.
 //! - Core may start at a root part (`Options::core_from`, `docs/design/trace.md`, "Start points and the one rule"): restored from it with its shell's facts (`core/restored.rs`), its thread's turns before it not run, each key taken from its `take` (`keys::Hook`), a reader's message Core took before it never delivered, and Core's message written before it delivered to a reader from the reader's recorded `receive`; a message Core takes from a reader the replay does not run, as one whose ring a dump lost, is delivered from its recorded content with no departure. From Core's start, the hook's stand-in must give Core the `HookedKey` its `take` recorded, whole. A reader whose log wrapped starts at its newest usable root part, or where `Options::readers_from` says (`starts.rs`): its root, its shell's pipe places, each worker with its call caches and its registrations restored from their parts before any turn (`reader/restored.rs`), each saved registration's handler and the listener's desktop hooks given their sinks through `Source::handled` and `Source::hooked`; each thread's turns before its start point, its part's line or the process's, are not run (`restoring.rs`). A reader's message sent before its root part is delivered to Core from its recorded content with no departure. The replay names every object by its recorded id, so a thread with no part mints none and needs no next id. `checks` holds the checkpoint check and the start-at-each-checkpoint check, over Core and the readers.
-//! - Not replayed: an input method's composition, the Alt keys down at a desktop switch, remote programs, and the speech side, whose progress comes from the recorded `Spoke` items.
+//! - Not replayed: remote programs, and the speech side, whose progress comes from the recorded `Spoke` items.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -45,7 +45,7 @@ mod caught;
 pub mod checks;
 pub mod core;
 pub mod judge;
-mod keys;
+pub mod keys;
 pub mod parts;
 pub mod reader;
 pub mod recording;

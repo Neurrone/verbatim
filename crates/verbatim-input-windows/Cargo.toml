@@ -25,6 +25,8 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-faults.workspace = true
 verbatim-input = { workspace = true, features = ["fixtures"] }
+# The replay's stand-in of the hook, which the hook's tests hold it to.
+verbatim-scenario-replay.workspace = true
 
 [lints]
 workspace = true

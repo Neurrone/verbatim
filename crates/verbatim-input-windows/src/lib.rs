@@ -1,9 +1,8 @@
 //! The low-level keyboard hook thread.
 //!
 //! A dedicated thread installs a `WH_KEYBOARD_LL` hook and runs a message
-//! loop; the hook procedure runs on that same thread, gathers each
-//! transition's inputs, feeds it to the pure [`DecisionMachine`], which
-//! decides it whole, carries out the verdict, returning `1` to swallow or
+//! loop; the hook procedure runs on that same thread, has each transition
+//! decided whole by the body the replay runs too ([`KeyDecider`]), carries out the verdict, returning `1` to swallow or
 //! calling `CallNextHookEx` to pass, and hands what each key caused to
 //! [`KeyPorts`], which puts each key Core takes something from in Core's
 //! ring.
@@ -137,8 +136,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+use verbatim_input::KeyDecider;
 use verbatim_input::map::GestureMap;
-use verbatim_input::state::{DecisionConfig, DecisionMachine, RaisedGesture};
+use verbatim_input::state::{DecisionConfig, RaisedGesture};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
@@ -524,12 +524,8 @@ fn hook_thread(
     // Install this thread's decision state before announcing readiness, so the
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
-        let mut hook_state = hook::HookState::new(
-            DecisionMachine::new(config, map),
-            effects,
-            typing,
-            core_restart,
-        );
+        let mut hook_state =
+            hook::HookState::new(KeyDecider::new(config, map), effects, typing, core_restart);
         hook_state.records = records;
         *state.borrow_mut() = Some(hook_state);
     });

@@ -1,5 +1,7 @@
 //! The Verbatim modifier, the chords it makes, and its double tap.
 
+use std::convert::Infallible;
+
 use verbatim_model::VerbatimKeys;
 
 use super::{
@@ -7,7 +9,14 @@ use super::{
 };
 use crate::state::DecisionMachine;
 use crate::state::decision::{Act, DecisionConfig, KeySpeechEffect, PressReport};
-use crate::{KeyEvent, ToggleKey};
+use crate::{AltsDown, KeyEvent, ToggleKey};
+
+/// The machine told of a desktop switch, with the left Alt physically down
+/// or not.
+fn switched(m: &mut DecisionMachine, switches: u32, left: bool) {
+    let alts = || Ok::<_, Infallible>(AltsDown { left, right: false });
+    m.desktop(switches, alts).unwrap();
+}
 
 /// A Verbatim modifier down when the input desktop switched away gets
 /// no release; once the machine is told, V alone types, forming no
@@ -20,7 +29,7 @@ fn a_switch_away_forgets_the_modifier_held_before_it() {
         m.on_key(key(down(CAPS, false), t)),
         decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
     );
-    m.desktop(1, Vec::new);
+    switched(&mut m, 1, false);
     let v_down = m.on_key(key(down(V, false), t));
     assert_eq!(
         v_down,
@@ -48,14 +57,14 @@ fn a_switch_keeps_the_alt_physically_down() {
             true
         )
     );
-    m.desktop(1, || vec![(ALT, false)]);
+    switched(&mut m, 1, true);
     assert!(m.alt_down());
     assert_eq!(
         m.on_key(key(up(ALT, false), t)),
         decided(None, passes(PressReport::Nothing), false)
     );
     assert!(!m.alt_down());
-    m.desktop(2, Vec::new);
+    switched(&mut m, 2, false);
     assert!(!m.alt_down());
 }
 

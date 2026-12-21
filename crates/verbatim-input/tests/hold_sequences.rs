@@ -304,7 +304,7 @@ impl World {
                 self.now += STEP_US;
                 let (vk, extended) = key.code();
                 let event = KeyEvent::new(vk, extended, pressed);
-                let decision = self.machine.on_key(KeyInput {
+                let decision = self.machine.on_test_key(KeyInput {
                     may_mask: self.permit != HoldPermit::None,
                     ..KeyInput::user(event, self.now).permitted(self.permit)
                 });
@@ -325,7 +325,7 @@ impl World {
             Step::PassOn => {
                 self.now += STEP_US;
                 let (place, sent) = self.unsent.pop_front().expect("an unsent key");
-                self.machine.passed_on(place);
+                self.machine.test_passed_on(place);
                 match sent {
                     Sent::Held(key) => {
                         self.app(key, true)?;

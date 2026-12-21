@@ -104,7 +104,7 @@ impl Wiring {
     /// What the hook tells Core of the key.
     fn hooked(&mut self, vk: u16, extended: bool, pressed: bool) -> Option<HookedKey> {
         let event = KeyEvent::new(vk, extended, pressed);
-        let decision = self.machine.on_key(KeyInput::user(event, KEY_AT_US));
+        let decision = self.machine.on_test_key(KeyInput::user(event, KEY_AT_US));
         if pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
@@ -597,7 +597,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
     wake(&mut reducer, &mut world, app, FromChild::Outpost(found));
     let published = reader.get().expect("Core published a view");
     let permit = HoldPermit::gate(Some(published), false).map_or(HoldPermit::None, |view| {
-        HoldPermit::for_window(view, published.window, 0x28, || false)
+        HoldPermit::for_window(view, published.window, 0x28, || Ok::<_, Infallible>(false)).unwrap()
     });
     let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
     let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
@@ -607,7 +607,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         may_mask: published.holds_keys,
         ..KeyInput::user(KeyEvent::new(0x28, true, true), KEY_AT_US)
     };
-    let decision = machine.on_key(down);
+    let decision = machine.on_test_key(down);
     assert!(
         matches!(decision.act, Act::Held { .. }),
         "{published:?}: {decision:?}"

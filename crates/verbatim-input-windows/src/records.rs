@@ -12,8 +12,8 @@
 use std::num::NonZeroU64;
 
 use rtrb::{Consumer, Producer, RingBuffer};
-use serde_json::json;
-use verbatim_model::{CoreReading, HookForeground, KeySeq};
+use verbatim_input::deciding::{DecidedAs, KeyRead};
+use verbatim_model::KeySeq;
 use verbatim_recording::line::{Json, KeyRecord};
 use verbatim_recording::recorder::{Carrier, KeyLines as _, Recorder, carrier};
 
@@ -34,36 +34,27 @@ pub(crate) struct Raw {
     pub(crate) time: u32,
     /// Its extra information.
     pub(crate) extra: usize,
-    /// When it arrived, on the run's clock.
-    pub(crate) arrived: u64,
 }
 
-/// What the hook decided of a key and what the decision read.
+/// What the hook decided of a key, when, and what the decision read.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Decided {
-    /// A transition the hook passes on without deciding: a message or key
-    /// code Windows does not document, a key while another is being
-    /// decided, or a debug build's fault key, at whose tag the hook panics.
-    Undecided,
-    /// A key Verbatim passes on itself, read nothing.
-    PassedOn,
+    /// A transition the hook passes on without deciding, as received at
+    /// this time: a message or key code Windows does not document, or a
+    /// debug build's fault key, at whose tag the hook panics.
+    Undecided(u64),
+    /// A key Verbatim passes on itself, as received at this time.
+    PassedOn(u64),
     /// A key the machine decided.
     Machine {
         /// Its key number.
         seq: KeySeq,
-        /// Whether it passed.
-        passed: bool,
+        /// The time it was decided by.
+        at: u64,
         /// What it did.
-        act: &'static str,
-        /// Core's view of the window in front, as read.
-        view: Option<HookForeground>,
-        /// The window in front, when the permit read it.
-        window: Option<isize>,
-        /// Num Lock's state, as read.
-        num_lock: bool,
-        /// Core's busy stamp and the counter it was compared with, as
-        /// read, from which the replay judges Core's responsiveness again.
-        core: CoreReading,
+        named: DecidedAs,
+        /// What the decision read.
+        read: KeyRead,
     },
 }
 
@@ -134,33 +125,27 @@ pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)>
 /// The `key` line of a record.
 fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
     // A transition decided by no machine has no number of its own.
-    let (seq, decision, read) = match decided {
-        Decided::Undecided => (None, json!({"decision": "undecided"}), json!({})),
-        Decided::PassedOn => (None, json!({"decision": "passed on"}), json!({})),
+    let nothing = || Json::of(&serde_json::Map::new());
+    let (seq, arrived, named, read) = match decided {
+        Decided::Undecided(at) => (None, at, DecidedAs::Undecided, nothing()?),
+        Decided::PassedOn(at) => (None, at, DecidedAs::PassedOn, nothing()?),
         Decided::Machine {
             seq,
-            passed,
-            act,
-            view,
-            window,
-            num_lock,
-            core,
-        } => (
-            Some(seq.get()),
-            json!({"decision": if passed { "pass" } else { "swallow" }, "act": act}),
-            json!({"view": view, "window": window, "num_lock": num_lock, "core": core}),
-        ),
+            at,
+            named,
+            read,
+        } => (Some(seq.get()), at, named, Json::of(&read)?),
     };
     Ok(KeyRecord {
         seq,
-        arrived: raw.arrived,
+        arrived,
         vk: raw.vk,
         scan: raw.scan,
         flags: raw.flags,
         time: raw.time,
         extra: raw.extra,
-        decision: Json::of(&decision)?,
-        read: Json::of(&read)?,
+        decision: Json::of(&named)?,
+        read,
     })
 }
 
@@ -168,6 +153,8 @@ fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
 mod tests {
     use std::num::NonZeroU32;
 
+    use verbatim_input::ActName;
+    use verbatim_model::CoreReading;
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
 
@@ -180,7 +167,6 @@ mod tests {
             flags: 1,
             time: 500,
             extra: 0,
-            arrived: 9,
         }
     }
 
@@ -197,28 +183,34 @@ mod tests {
         })
         .unwrap();
         let (mut ring, mut records) = ends(memory.recorder).unwrap();
-        ring.push(raw(0x26), Decided::PassedOn);
+        ring.push(raw(0x26), Decided::PassedOn(9));
         ring.push(
             raw(0x28),
             Decided::Machine {
                 seq: KeySeq::new(1),
-                passed: false,
-                act: "gesture",
-                view: None,
-                window: Some(7),
-                num_lock: true,
-                core: CoreReading::Busy {
-                    since: NonZeroU64::new(40).unwrap(),
-                    counter: 52,
+                at: 9,
+                named: DecidedAs::Swallow {
+                    act: ActName::Gesture,
+                },
+                read: KeyRead {
+                    alts_down: None,
+                    composes: None,
+                    core: CoreReading::Busy {
+                        since: NonZeroU64::new(40).unwrap(),
+                        counter: 52,
+                    },
+                    num_lock: true,
+                    view: None,
+                    window: Some(7),
                 },
             },
         );
         ring.dropped = 2;
-        ring.push(raw(0x41), Decided::Undecided);
+        ring.push(raw(0x41), Decided::Undecided(9));
         records.drain();
         ring.dropped = 3;
         records.end(&ring);
-        Carrier::of(memory.recorder).key(|| record(raw(0x42), Decided::PassedOn));
+        Carrier::of(memory.recorder).key(|| record(raw(0x42), Decided::PassedOn(9)));
         assert_eq!(
             memory.written().unwrap(),
             [
@@ -228,7 +220,7 @@ mod tests {
                 ),
                 (
                     "key",
-                    r#"{"seq":1,"arrived":9,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"act":"gesture","decision":"swallow"},"read":{"core":{"busy":{"counter":52,"since":40}},"num_lock":true,"view":null,"window":7}}"#.to_owned()
+                    r#"{"seq":1,"arrived":9,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"view":null,"window":7}}"#.to_owned()
                 ),
                 ("gap", r#"{"lost":2}"#.to_owned()),
                 (

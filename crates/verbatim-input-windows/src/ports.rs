@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use verbatim_input::{Decision, FromHook, HookedKey, KeyEvent, KeySource, KeySpeechEffect};
+use verbatim_input::{DecidedKey, FromHook, KeySpeechEffect};
 use verbatim_model::KeySeq;
 use verbatim_process::link::{RingPoster, RingRefused, RingSent};
 use verbatim_process::port_queue::Poster;
@@ -92,16 +92,9 @@ pub enum SeenKey {
 pub(crate) trait Outlet: Send {
     /// Carries out a key press's effect on speech, for key `key_seq`.
     fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq);
-    /// Takes the key `event`, numbered `key_seq` (a release its press's),
-    /// sent by `source` and decided at `at_us` as `decision` says, after
-    /// its effect on speech and before its reports.
-    fn decided(
-        &mut self,
-        key_seq: KeySeq,
-        at_us: u64,
-        event: (KeyEvent, KeySource),
-        decision: &Decision,
-    );
+    /// Takes a key the machine decided, after its effect on speech and
+    /// before its reports.
+    fn decided(&mut self, decided: &DecidedKey);
     /// Takes what a key caused, after its effect on speech.
     fn report(&mut self, report: KeyReport);
     /// Whether it takes the text a key types and the keys passed that
@@ -118,7 +111,7 @@ pub struct KeyPorts(Box<dyn Outlet>);
 impl KeyPorts {
     /// Ports for the rewrite's Core: each key's effect on speech posted to
     /// the speech queue's port `speech`, then each key Core takes something
-    /// from ([`HookedKey::for_core`]) put in Core's ring `core`, which Core
+    /// from ([`DecidedKey::for_core`]) put in Core's ring `core`, which Core
     /// resolves as it takes it, and a harness's numbered stroke's end
     /// behind it. Core is told nothing else: it makes its own commands
     /// from each key.
@@ -162,14 +155,8 @@ impl KeyPorts {
     }
 
     /// Takes a key's decision ([`Outlet::decided`]).
-    pub(crate) fn decided(
-        &mut self,
-        key_seq: KeySeq,
-        at_us: u64,
-        event: (KeyEvent, KeySource),
-        decision: &Decision,
-    ) {
-        self.0.decided(key_seq, at_us, event, decision);
+    pub(crate) fn decided(&mut self, decided: &DecidedKey) {
+        self.0.decided(decided);
     }
 
     /// Takes what a key caused.
@@ -433,15 +420,9 @@ impl Outlet for ToCore {
 
     /// Puts the key in Core's ring when Core takes something from it,
     /// behind its effect on speech.
-    fn decided(
-        &mut self,
-        key_seq: KeySeq,
-        at_us: u64,
-        (event, source): (KeyEvent, KeySource),
-        decision: &Decision,
-    ) {
-        if let Some(hooked) = HookedKey::for_core(key_seq, at_us, event, source, decision.clone()) {
-            self.posts.core(FromHook::Key(hooked), Some(key_seq));
+    fn decided(&mut self, decided: &DecidedKey) {
+        if let Some(hooked) = decided.for_core() {
+            self.posts.core(FromHook::Key(hooked), Some(decided.key));
         }
     }
 
@@ -473,9 +454,9 @@ impl Outlet for ToCore {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_input::{KeyboardLayout, RaisedGesture, Tables};
+    use verbatim_input::{KeyEvent, KeyRead, KeySource, KeyboardLayout, RaisedGesture, Tables};
     use verbatim_model::stroke::Stroke;
-    use verbatim_model::{CaretKey, GestureId};
+    use verbatim_model::{CaretKey, CoreReading, GestureId};
     use verbatim_process::link::{RingTaker, RootPort};
     use verbatim_process::port_queue::{PortQueue, port_queue};
     use verbatim_recording::recorder::Stamp;
@@ -640,10 +621,24 @@ mod tests {
             tables(KeyboardLayout::Desktop).gesture_map(),
         );
         let event = KeyEvent::new(0x28, true, true).scanned(0x50);
-        let decision = machine.on_key(verbatim_input::KeyInput::user(event, PRESSED_AT_US));
+        let decision = machine.on_test_key(verbatim_input::KeyInput::user(event, PRESSED_AT_US));
         let effect = decision.speech.expect("Down Arrow cuts speech");
         ports.speech(effect, key);
-        ports.decided(key, PRESSED_AT_US, (event, KeySource::User), &decision);
+        ports.decided(&DecidedKey {
+            key,
+            at_us: PRESSED_AT_US,
+            event,
+            source: KeySource::User,
+            decision,
+            read: KeyRead {
+                alts_down: None,
+                composes: None,
+                core: CoreReading::Waiting,
+                num_lock: false,
+                view: None,
+                window: None,
+            },
+        });
     }
 
     /// What Core's ring holds: each key's number, or a stroke's end.

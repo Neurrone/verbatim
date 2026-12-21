@@ -39,7 +39,7 @@ pub use text::{assemble, header_text, key_of};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -725,7 +725,8 @@ pub struct KeyRecord {
     /// The key number the hook minted, none for a transition no machine
     /// decided.
     pub seq: Option<u64>,
-    /// When it arrived at the hook, on the run's clock.
+    /// When it arrived at the hook, on the run's clock: for a key the
+    /// machine decided, the time it was decided by.
     pub arrived: u64,
     /// The virtual key.
     pub vk: u32,

@@ -30,14 +30,7 @@ impl Recorded {
 impl Outlet for Recorded {
     fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {}
 
-    fn decided(
-        &mut self,
-        _: KeySeq,
-        _: u64,
-        _: (KeyEvent, verbatim_input::KeySource),
-        _: &verbatim_input::Decision,
-    ) {
-    }
+    fn decided(&mut self, _: &verbatim_input::DecidedKey) {}
 
     fn report(&mut self, report: KeyReport) {
         self.0.lock().unwrap().push(report);
@@ -68,7 +61,7 @@ fn counted_front() -> HWND {
 fn a_key_is_translated_only_for_ports_that_take_typing() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let mut state = HookState::new(
-        DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
+        KeyDecider::new(DecisionConfig::default(), GestureMap::new([])),
         (
             Recorded::untyped(&reports),
             ForegroundView::new().1,
@@ -78,15 +71,12 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
         core_restart(),
     );
     state.front = counted_front;
-    assert_eq!(
-        decide(&mut state, letter_x(true), 0x2D, 0),
-        KeyDecision::Pass
-    );
+    assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
     assert_eq!(described(&reports.lock().unwrap()), Vec::<String>::new());
     assert_eq!(FRONT_READS.with(std::cell::Cell::get), 0, "not translated");
 
     let mut state = HookState::new(
-        DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
+        KeyDecider::new(DecisionConfig::default(), GestureMap::new([])),
         (
             Recorded::ports(&reports),
             ForegroundView::new().1,
@@ -96,41 +86,8 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
         core_restart(),
     );
     state.front = counted_front;
-    assert_eq!(
-        decide(&mut state, letter_x(true), 0x2D, 0),
-        KeyDecision::Pass
-    );
+    assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
     assert_eq!(FRONT_READS.with(std::cell::Cell::get), 1, "translated");
-}
-
-/// Enter's virtual-key code, the main keyboard's and the numpad's.
-const VK_ENTER: u16 = 0x0D;
-
-/// The Verbatim modifier down when Core handles a switch away from
-/// the user's input desktop gets no release: the first key after the
-/// view counts the switch forms no gesture with it.
-#[test]
-fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
-    const CAPS: u16 = 0x14;
-    const V: u16 = 0x56;
-    let key = |vk| KeyEvent::new(vk, false, true);
-    let map = GestureMap::new([GestureId::parse("kb:v+verbatim").expect("valid id")]);
-    let (publisher, view) = ForegroundView::new();
-    let mut state = HookState::new(
-        DecisionMachine::new(DecisionConfig::default(), map),
-        (Recorded::ports(&Arc::default()), view, waiting()),
-        typed::Typing::default(),
-        core_restart(),
-    );
-    assert_eq!(decide(&mut state, key(CAPS), 0, 0), KeyDecision::Swallow);
-    publisher.set(Some(HookForeground {
-        window: WindowHandle::of::<1>(),
-        holds_keys: false,
-        focus_text: FocusTextKind::None,
-        keyboard_thread: None,
-        desktop_switches: 1,
-    }));
-    assert_eq!(decide(&mut state, key(V), 0, 0), KeyDecision::Pass);
 }
 
 /// A hook state observing Escape, holding Right Arrow, whose reports
@@ -150,7 +107,7 @@ pub(super) fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState,
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
     let mut state = HookState::new(
-        DecisionMachine::new(DecisionConfig::default(), map),
+        KeyDecider::new(DecisionConfig::default(), map),
         (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
         core_restart(),
@@ -208,13 +165,7 @@ impl Outlet for Draining {
         self.post();
     }
 
-    fn decided(
-        &mut self,
-        _: KeySeq,
-        _: u64,
-        _: (KeyEvent, verbatim_input::KeySource),
-        _: &verbatim_input::Decision,
-    ) {
+    fn decided(&mut self, _: &verbatim_input::DecidedKey) {
         self.post();
     }
 
@@ -250,7 +201,7 @@ fn a_keys_record_is_pushed_before_its_posts() {
     let escape_id = GestureId::parse("kb:escape").expect("valid id");
     let map = GestureMap::new([]).with_observed([escape_id]);
     let mut state = HookState::new(
-        DecisionMachine::new(DecisionConfig::default(), map),
+        KeyDecider::new(DecisionConfig::default(), map),
         (ports, foreground, waiting()),
         typed::Typing::default(),
         core_restart(),
@@ -264,15 +215,8 @@ fn a_keys_record_is_pushed_before_its_posts() {
         flags: 0,
         time: 0,
         extra: 0,
-        arrived: 0,
     };
-    decide_reading(
-        &mut state,
-        escape,
-        (0x01, 0),
-        Some(raw),
-        &mut HandedToCore::No,
-    );
+    decide_reading(&mut state, escape, 0, Some(raw), &mut HandedToCore::No);
     let seen = seen.lock().unwrap().clone();
     assert!(!seen.is_empty(), "the key posted");
     assert!(
@@ -309,7 +253,7 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
     let (stamp, reader) = verbatim_process::guardian::page::StampWriter::private();
     let map = GestureMap::new([GestureId::parse("kb:escape").expect("valid id")]);
     let mut state = HookState::new(
-        DecisionMachine::new(DecisionConfig::default(), map),
+        KeyDecider::new(DecisionConfig::default(), map),
         (
             Recorded::ports(&Arc::default()),
             ForegroundView::new().1,
@@ -326,10 +270,9 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
             flags: if pressed { 0 } else { 0x80 },
             time: 0,
             extra: 0,
-            arrived: 0,
         };
         let event = KeyEvent::new(0x1B, false, pressed).scanned(0x01);
-        decide_reading(state, event, (0x01, 0), Some(raw), &mut HandedToCore::No)
+        decide_reading(state, event, 0, Some(raw), &mut HandedToCore::No)
     };
     assert_eq!(escape(&mut state, true), KeyDecision::Swallow);
     assert_eq!(escape(&mut state, false), KeyDecision::Swallow);
@@ -427,7 +370,7 @@ fn alt_is_reported_as_it_goes_down_and_up_and_only_then() {
         (VK_LMENU, false, false),
         (VK_RMENU, true, false),
     ] {
-        decide(&mut state, key(vk, extended, pressed), 0, 0);
+        decide(&mut state, key(vk, extended, pressed), 0);
     }
     assert_eq!(
         described(&reports.lock().unwrap()),
@@ -443,7 +386,7 @@ fn an_editing_chord_is_reported_with_its_gesture() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let (mut state, _publisher) = holding_state(&reports);
     let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
-    assert_eq!(decide(&mut state, escape, 0x01, 0), KeyDecision::Pass);
+    assert_eq!(decide(&mut state, escape, 0), KeyDecision::Pass);
     // Escape's U+001B ends no word.
     assert_eq!(described(&reports.lock().unwrap()), ["observed kb:escape"]);
 }
@@ -459,7 +402,7 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
     let mut state = HookState::new(
-        DecisionMachine::new(
+        KeyDecider::new(
             DecisionConfig::default(),
             GestureMap::new([]).with_held_only([id("kb:enter"), id("kb:numpadenter")].map(
                 |gesture| {
@@ -478,18 +421,19 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     state.front = window_in_front;
     let key = |vk, extended, pressed| KeyEvent::new(vk, extended, pressed).scanned(0x1C);
     let press = |state: &mut HookState, vk, extended| {
-        [true, false].map(|pressed| decide(state, key(vk, extended, pressed), 0x1C, 0))
+        [true, false].map(|pressed| decide(state, key(vk, extended, pressed), 0))
     };
     let (swallow, pass) = (KeyDecision::Swallow, KeyDecision::Pass);
     // Enter and the numpad's Enter, each held in the field.
     assert_eq!(press(&mut state, 0x0D, false), [swallow, swallow]);
-    state.machine.passed_on(1);
+    let up = key(0x0D, false, false);
+    assert_eq!(decide(&mut state, up, passed_on_info(1)), pass);
     assert_eq!(press(&mut state, 0x0D, true), [swallow, swallow]);
-    state.machine.passed_on(2);
+    assert_eq!(decide(&mut state, up, passed_on_info(2)), pass);
     // Shift+Enter, no caret key, passes as the carriage return it types.
-    assert_eq!(decide(&mut state, key(0xA0, false, true), 0, 0), pass);
+    assert_eq!(decide(&mut state, key(0xA0, false, true), 0), pass);
     assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
-    assert_eq!(decide(&mut state, key(0xA0, false, false), 0, 0), pass);
+    assert_eq!(decide(&mut state, key(0xA0, false, false), 0), pass);
     // In a terminal, or with no text, Enter passes as typed text.
     for focus_text in [FocusTextKind::Terminal, FocusTextKind::None] {
         publisher.set(Some(HookForeground {
@@ -513,42 +457,15 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     // press (`typed`'s tests state its line feed ends the word).
     publisher.set(Some(in_front()));
     let before = reports.lock().unwrap().len();
-    assert_eq!(decide(&mut state, key(0xA2, false, true), 0, 0), pass);
+    assert_eq!(decide(&mut state, key(0xA2, false, true), 0), pass);
     assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
-    assert_eq!(decide(&mut state, key(0xA2, false, false), 0, 0), pass);
+    assert_eq!(decide(&mut state, key(0xA2, false, false), 0), pass);
     assert!(
         !reports.lock().unwrap()[before..]
             .iter()
             .any(|report| matches!(report, KeyReport::Held { .. })),
         "Control+Enter is not held"
     );
-}
-
-/// Enter in a field is held unless an input method or text service
-/// composes in the window in front, where it may only be deferred; a
-/// caret key is held there all the same; in a terminal Enter is never
-/// held.
-#[test]
-fn enter_is_not_held_while_an_input_method_composes() {
-    const RIGHT: u16 = 0x27;
-    let composing = |_| true;
-    let not = |_| false;
-    let field = Some(in_front());
-    let terminal = Some(HookForeground {
-        focus_text: FocusTextKind::Terminal,
-        ..in_front()
-    });
-    let permit_of = |view, vk, composes: &dyn Fn(HWND) -> bool| {
-        permit(view, (false, vk), window_in_front, composes).0
-    };
-    assert_eq!(permit_of(field, VK_ENTER, &not), HoldPermit::HoldAndDefer);
-    assert_eq!(permit_of(field, VK_ENTER, &composing), HoldPermit::Defer);
-    assert_eq!(
-        permit_of(field, RIGHT, &composing),
-        HoldPermit::HoldAndDefer
-    );
-    assert_eq!(permit_of(terminal, VK_ENTER, &not), HoldPermit::Defer);
-    assert_eq!(permit_of(terminal, RIGHT, &not), HoldPermit::HoldAndDefer);
 }
 
 /// While Core's view of the window in front says keys may not be held
@@ -561,7 +478,7 @@ fn no_key_is_held_where_core_says_none_may_be() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let (mut state, publisher) = holding_state(&reports);
     assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, 0),
+        decide(&mut state, right_arrow(true), 0),
         KeyDecision::Swallow
     );
     publisher.set(Some(HookForeground {
@@ -569,17 +486,11 @@ fn no_key_is_held_where_core_says_none_may_be() {
         ..in_front()
     }));
     assert_eq!(
-        decide(&mut state, right_arrow(false), 0x4D, 0),
+        decide(&mut state, right_arrow(false), 0),
         KeyDecision::Swallow
     );
-    assert_eq!(
-        decide(&mut state, letter_x(true), 0x2D, 0),
-        KeyDecision::Pass
-    );
-    assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, 0),
-        KeyDecision::Pass
-    );
+    assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
+    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
     assert_eq!(
         described(&reports.lock().unwrap()),
         ["held kb:rightarrow #1", "typed x", "observed kb:rightarrow"]
@@ -587,7 +498,7 @@ fn no_key_is_held_where_core_says_none_may_be() {
     // Back at a window where keys may be held, they are held again.
     publisher.set(Some(in_front()));
     assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, 0),
+        decide(&mut state, right_arrow(true), 0),
         KeyDecision::Swallow
     );
 }
@@ -604,23 +515,14 @@ fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
         window: WindowHandle::of::<8>(),
         ..in_front()
     }));
-    assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, 0),
-        KeyDecision::Pass
-    );
+    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
     publisher.set(None);
-    assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, 0),
-        KeyDecision::Pass
-    );
+    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
     publisher.set(Some(HookForeground {
         focus_text: FocusTextKind::None,
         ..in_front()
     }));
-    assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, 0),
-        KeyDecision::Pass
-    );
+    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
     assert_eq!(
         described(&reports.lock().unwrap()),
         [
@@ -631,7 +533,7 @@ fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
     );
     publisher.set(Some(in_front()));
     assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, 0),
+        decide(&mut state, right_arrow(true), 0),
         KeyDecision::Swallow
     );
 }
@@ -655,22 +557,19 @@ fn a_key_passed_on_passes_untouched_and_a_harness_key_is_held() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let (mut state, _publisher) = holding_state(&reports);
     assert_eq!(
-        decide(&mut state, right_arrow(true), 0x4D, PASSED_ON_TAG),
+        decide(&mut state, right_arrow(true), PASSED_ON_TAG),
         KeyDecision::Pass
     );
     assert_eq!(
-        decide(&mut state, right_arrow(false), 0x4D, PASSED_ON_TAG),
+        decide(&mut state, right_arrow(false), PASSED_ON_TAG),
         KeyDecision::Pass
     );
     assert!(reports.lock().unwrap().is_empty());
     let numbered = usize::try_from(verbatim_input::harness::encode(7, true)).unwrap();
     let injected = |pressed| right_arrow(pressed).injected();
+    assert_eq!(decide(&mut state, injected(true), 0), KeyDecision::Swallow);
     assert_eq!(
-        decide(&mut state, injected(true), 0x4D, 0),
-        KeyDecision::Swallow
-    );
-    assert_eq!(
-        decide(&mut state, injected(false), 0x4D, numbered),
+        decide(&mut state, injected(false), numbered),
         KeyDecision::Swallow
     );
     assert_eq!(
@@ -698,7 +597,7 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
     }));
     let map = GestureMap::new([GestureId::parse("kb:verbatim+alt+home").expect("valid id")]);
     let mut state = HookState::new(
-        DecisionMachine::new(DecisionConfig::default(), map),
+        KeyDecider::new(DecisionConfig::default(), map),
         (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
         core_restart(),
@@ -726,7 +625,7 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
             (key(0xFF, 0, false, false), passed_on_info(first + 1)),
             (alt(false), passed_on_info(first + 2)),
         ] {
-            decided.push(decide(&mut state, event, event.scan_code, extra_info));
+            decided.push(decide(&mut state, event, extra_info));
         }
         assert_eq!(
             decided,
@@ -792,7 +691,7 @@ fn each_verdict_is_carried_out() {
         (key(0x72, 0x3D, false), 0),
         (key(0x91, 0x46, false), 0),
     ] {
-        decided.push(decide(&mut state, event, event.scan_code, extra_info));
+        decided.push(decide(&mut state, event, extra_info));
     }
     let (swallow, pass) = (KeyDecision::Swallow, KeyDecision::Pass);
     assert_eq!(

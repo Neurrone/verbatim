@@ -30,7 +30,7 @@ What lets the faults be written today:
 | Core: what is handed on before its first turn | live only | live only, by `Carrier<Start>` | its start values and `Hooked`, which the replay reads from their lines |
 | Core: the hook's records | live only | live only, by `Carrier<Keys>` | the replay checks each key's decision against its line |
 | Core: exit (`await_exits`, `drop_items`) | live only | live only, by `Carrier<AtExit>` | no reducer is left; its takes are a listed exception |
-| Hook thread | decisions shared, procedure live | the same, its posts stamped by a `HookStamp` | Windows calls it; decisions are checked from Core's start only |
+| Hook thread | decisions shared (`KeyDecider::decide`), procedure live | the same, its posts stamped by a `HookStamp` | Windows calls it; decisions are checked from Core's start only |
 | Speech and audio threads | live only | live only, by `Carrier<Speech>` and, for what they post, `Carrier<Inbox>`, with routes | until the speech reducer makes them a replayed thread |
 | Core's pipe read, control and exit-wait threads | live only | live only, by `Carrier<Pipe>` and `Carrier<Inbox>` | they only carry outside input |
 | Reader main: messages, items, effects | shared | shared, through the turn | |
@@ -120,6 +120,7 @@ impl<T: Serialize> Untaken<T> {
 - **A registration item** (built). `registration::Serving::take` is what the registration thread does with an `Asked`: it makes, removes or releases, makes only releases after a panic, and gives the item to hand the root. Each side makes the handlers' sinks and says by `Catch` how a panic is caught. What a reader registers is `Registers`, sealed, with one implementation for each reader.
 - **The event sinks** (built). `callbacks::uia` and `callbacks::win_event` are what a callback does; each side says, by `Callbacks`, where it reads and where it hands what it heard. An event dropped because its reads are already in use is a logged defect. What builds an event is private to the reader rules.
 - **The listener's hooks** (built). `win_event::set_hooks` sets them and says what the root's part holds of them. A hook Windows refused ends the replayed listener before its root's start, with nothing listed.
+- **A key's decision** (built). `KeyDecider::decide` in `crates/verbatim-input/src/deciding.rs` is what the keyboard hook does to decide a key: the order of its reads, the gate that lets a key be held, the presses' numbers and the names its line gives. Each side says, by `KeyReads`, where the reads come from, and only it steps the decision machine, held by `compile_fail` tests (Claude, 2026-12-22). A key's line holds every read, the Alt keys down at a desktop switch and whether an input method composes among them, and the time it was decided by; the replay holds each against its own. Carrying the decision out, by the procedure, is live only.
 - **A reader's start** (built). `shell::begin` makes its root's start's effects.
 - **What a thread is sent is opaque** (Claude, 2026-12-22): only `Serving::take` opens a `ToWorker` or an `Asked`, held by `compile_fail` tests.
 - **Saving takes `&self`,** as it does now. A save that empties a cache does not compile, except through a `RefCell`.

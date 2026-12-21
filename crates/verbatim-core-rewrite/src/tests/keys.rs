@@ -64,10 +64,11 @@ const VK_DOWN: u16 = 0x28;
 pub(super) fn held_by_the_hook(rig: &Rig, key: u16) -> Press {
     let view = HoldPermit::gate(rig.reducer.hook_view(), false);
     let view = view.unwrap_or_else(|| panic!("Core's view holds no key: {view:?}"));
-    let permit = HoldPermit::for_window(view, view.window, VK_DOWN, || false);
+    let composes = || Ok::<_, std::convert::Infallible>(false);
+    let permit = HoldPermit::for_window(view, view.window, VK_DOWN, composes);
     assert_eq!(
         permit,
-        HoldPermit::HoldAndDefer,
+        Ok(HoldPermit::HoldAndDefer),
         "Core's view holds no caret key: {view:?}"
     );
     held(key, rig.now)

@@ -8,7 +8,8 @@
 //!
 //! This crate holds the vocabulary ([`KeyEvent`], [`KeyDecision`], and the
 //! [`keys`] name table shared with the control plane's key injection), the
-//! pure decision [`state`] machine, the [`map`] of the gestures the hook
+//! pure decision [`state`] machine, the one body that steps it for a key
+//! live and replayed ([`deciding`]), the [`map`] of the gestures the hook
 //! consults, each with its one use, the
 //! [`scripts`] tables, and the one gesture table built from them
 //! ([`tables`]). It depends on nothing from the operating system, so
@@ -16,9 +17,10 @@
 //! streams. The thin, never-blocking hook thread that installs the real
 //! `WH_KEYBOARD_LL` hook and drives the machine is `verbatim-input-windows`.
 //!
-//! Tier: logic. It has no thread: the decision machine is driven by the hook thread of `verbatim-input-windows`, and the gesture router and the reducer read its tables. Start reading at `state`, then `tables`.
+//! Tier: logic. It has no thread: the decision machine is driven by the hook thread of `verbatim-input-windows`, and the gesture router and the reducer read its tables. Start reading at `deciding`, then `state` and `tables`.
 //!
 //! - The machine decides each key transition whole, from the key's own inputs and the gesture map it owns, with no I/O, so scripted key streams test all of Verbatim's keyboard behaviour.
+//! - Only `deciding` steps the machine, over reads its caller gives, so the hook and the replay cannot decide a key differently.
 //! - One gesture table is built from the script and command tables, so a gesture has one binding in one place.
 
 #![forbid(unsafe_code)]
@@ -41,6 +43,7 @@
     )
 )]
 
+pub mod deciding;
 pub mod extra;
 pub mod harness;
 pub mod hooked;
@@ -51,6 +54,7 @@ pub mod state;
 pub mod tables;
 pub mod toggle;
 
+pub use deciding::{AltsDown, Decided, DecidedAs, DecidedKey, KeyDecider, KeyRead, KeyReads};
 pub use hooked::{FromHook, HookedKey};
 pub use map::GestureMap;
 pub use scripts::{
@@ -58,7 +62,7 @@ pub use scripts::{
     selection_bindings,
 };
 pub use state::{
-    Act, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource,
+    Act, ActName, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource,
     KeySpeechEffect, PressReport, RaisedGesture, Verdict,
 };
 pub use tables::Tables;

@@ -1,46 +1,81 @@
 //! The keyboard hook's stand-in:
-//! each recorded key decided again by the product's `DecisionMachine` from
-//! what its decision read, its decision held against the recorded one,
-//! and what reaches Core kept for Core's `take` of it. Core's
-//! responsiveness is judged again from the busy stamp and counter the hook
-//! recorded, by the one Core activity limit, never read live.
+//! each recorded key decided again by the body the live hook runs
+//! (`verbatim_input::deciding`) from what its decision read, its decision
+//! and its reads held against the recorded ones, and what reaches Core kept
+//! for Core's `take` of it.
 
 use std::collections::BTreeMap;
-
 use std::num::NonZeroU64;
+
 use verbatim_config::Settings;
 use verbatim_core_shell_logic::start::KeysStart;
-use verbatim_input::extra::{passed_on_sequence, source_of};
-use verbatim_input::state::Act;
-use verbatim_input::{DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, Verdict};
-
-use verbatim_model::{CoreReading, GestureParseError, HookForeground, KeySeq, WindowHandle};
+use verbatim_input::deciding::{
+    AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads,
+};
+use verbatim_input::{HookedKey, KeyEvent};
+use verbatim_model::{CoreReading, GestureParseError, HookForeground, WindowHandle};
 use verbatim_recording::line::KeyRecord;
 
-/// The `LLKHF_EXTENDED` flag of a key's record.
-const EXTENDED: u32 = 0x01;
-/// The `LLKHF_INJECTED` flag.
-const INJECTED: u32 = 0x10;
-/// The `LLKHF_UP` flag.
-const UP: u32 = 0x80;
+/// What the hook's decision read, from its record.
+struct RecordedReads {
+    arrived: u64,
+    /// Its reads, or why they do not read back.
+    read: Result<KeyRead, String>,
+    frequency: NonZeroU64,
+}
 
-/// What the hook's decision read, as its record writes it.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Read {
-    num_lock: bool,
-    view: Option<HookForeground>,
-    window: Option<isize>,
-    core: CoreReading,
+impl RecordedReads {
+    /// The read `field` gives, or that the hook made no such read of
+    /// `what`.
+    fn made<T>(&self, what: &str, field: impl FnOnce(KeyRead) -> Option<T>) -> Result<T, String> {
+        let read = self.read.clone()?;
+        field(read).ok_or_else(|| format!("the hook read no {what} where the replay asks it"))
+    }
+}
+
+impl KeyReads for RecordedReads {
+    /// Why the record does not give it.
+    type Missed = String;
+
+    fn now(&self) -> Result<u64, String> {
+        Ok(self.arrived)
+    }
+
+    fn view(&self) -> Result<Option<HookForeground>, String> {
+        self.read.clone().map(|read| read.view)
+    }
+
+    fn alts_down(&self) -> Result<AltsDown, String> {
+        self.made("Alt keys physically down", |read| read.alts_down)
+    }
+
+    fn front(&self) -> Result<isize, String> {
+        self.made("window in front", |read| read.window)
+    }
+
+    fn composes(&self, _: WindowHandle, _: HookForeground) -> Result<bool, String> {
+        self.made("input method's composition", |read| read.composes)
+    }
+
+    fn num_lock(&self) -> Result<bool, String> {
+        self.read.clone().map(|read| read.num_lock)
+    }
+
+    fn core(&self) -> Result<CoreReading, String> {
+        self.read.clone().map(|read| read.core)
+    }
+
+    fn frequency(&self) -> NonZeroU64 {
+        self.frequency
+    }
 }
 
 /// The hook's stand-in.
 #[derive(Debug)]
 pub struct Keys {
-    machine: DecisionMachine,
+    decider: KeyDecider,
     /// The performance counter's frequency, from Core's log's header.
     frequency: NonZeroU64,
-    last_key: KeySeq,
     /// What each key gives Core, by its number, until Core takes it.
     hooked: BTreeMap<u64, HookedKey>,
 }
@@ -54,12 +89,19 @@ impl Keys {
     /// When the menu's gesture does not parse.
     pub fn new(settings: &Settings, frequency: NonZeroU64) -> Result<Self, GestureParseError> {
         let (config, tables) = KeysStart::new(settings)?.into_parts();
-        Ok(Self {
-            machine: DecisionMachine::new(config, tables.gesture_map()),
+        let decider = KeyDecider::new(config, tables.gesture_map());
+        Ok(Self::over(decider, frequency))
+    }
+
+    /// The hook deciding with `decider`, its counter reads at `frequency`
+    /// counts a second.
+    #[must_use]
+    pub const fn over(decider: KeyDecider, frequency: NonZeroU64) -> Self {
+        Self {
+            decider,
             frequency,
-            last_key: KeySeq::NONE_YET,
             hooked: BTreeMap::new(),
-        })
+        }
     }
 
     /// Decides the key `record` holds, as the hook did; `Err` with what
@@ -69,87 +111,32 @@ impl Keys {
     ///
     /// The decision, or its key's number, is not the recorded one.
     pub fn decide(&mut self, record: &KeyRecord) -> Result<(), String> {
-        let recorded: serde_json::Value =
+        let recorded: DecidedAs =
             serde_json::from_str(record.decision.text()).map_err(|error| error.to_string())?;
-        if let Some(place) = passed_on_sequence(record.extra) {
-            self.machine.passed_on(place);
-            return same(&recorded, &serde_json::json!({"decision": "passed on"}));
-        }
-        if recorded == serde_json::json!({"decision": "undecided"}) {
+        // Only the message Windows gave it says so, which no line holds.
+        if recorded == DecidedAs::Undecided {
             return Ok(());
         }
-        let read: Read = serde_json::from_str(record.read.text())
-            .map_err(|error| format!("its read: {error}"))?;
-        let vk = u16::try_from(record.vk)
-            .map_err(|error| format!("virtual key {}: {error}", record.vk))?;
-        let event = KeyEvent {
-            vk,
-            scan_code: record.scan,
-            extended: record.flags & EXTENDED != 0,
-            injected: record.flags & INJECTED != 0,
-            pressed: record.flags & UP == 0,
+        let pressed = record.flags & FLAG_UP == 0;
+        let event = KeyEvent::hooked(record.vk, record.scan, record.flags, pressed)
+            .ok_or_else(|| format!("virtual key {}, which no hook decides", record.vk))?;
+        let reads = RecordedReads {
+            arrived: record.arrived,
+            read: serde_json::from_str(record.read.text())
+                .map_err(|error| format!("its read: {error}")),
+            frequency: self.frequency,
         };
-        // Which Alt keys were down at a desktop switch is not recorded: the
-        // view's switch count is taken with none.
-        if let Some(view) = read.view {
-            self.machine.desktop(view.desktop_switches, Vec::new);
-        }
-        // The window in front was read where the gate lets the hook read
-        // it; a read the gate does not match is a departure.
-        let gated = HoldPermit::gate(read.view, self.machine.has_outstanding());
-        let permit = match (gated, read.window) {
-            (None, None) => HoldPermit::None,
-            (Some(view), Some(window)) => {
-                WindowHandle::new(window).map_or(HoldPermit::None, |front| {
-                    // An input method's composition is not recorded.
-                    HoldPermit::for_window(view, front, vk, || false)
-                })
-            }
-            (Some(_), None) => {
-                return Err("the hook read no window in front where the gate reads it".to_owned());
-            }
-            (None, Some(_)) => {
-                return Err("the hook read the window in front where the gate does not".to_owned());
-            }
+        let decided = match self.decider.decide((event, record.extra), &reads)? {
+            Decided::PassedOn => return same("decided", &recorded, &DecidedAs::PassedOn),
+            Decided::Key(decided) => decided,
         };
-        let source = source_of(record.extra);
-        let decision = self.machine.on_key(KeyInput {
-            event,
-            now: record.arrived,
-            num_lock: read.num_lock,
-            source,
-            permit,
-            may_mask: read.view.is_some_and(|view| view.holds_keys),
-            core: read.core.responsiveness(self.frequency),
-        });
-        if event.pressed {
-            self.last_key = KeySeq::after(self.last_key);
+        let key = decided.key.get();
+        if let Some(hooked) = decided.for_core() {
+            self.hooked.insert(key, hooked);
         }
-        if record.seq != Some(self.last_key.get()) {
-            return Err(format!(
-                "key {:?} was numbered {}",
-                record.seq,
-                self.last_key.get()
-            ));
-        }
-        let act = match &decision.act {
-            Act::Swallowed => "swallowed",
-            Act::Gesture { .. } => "gesture",
-            Act::Held { .. } => "held",
-            Act::Reaches { .. } => "reaches",
-            Act::Shared { .. } => "shared",
-        };
-        let passed = decision.verdict() == Verdict::Pass;
-        let decided = serde_json::json!({
-            "decision": if passed { "pass" } else { "swallow" },
-            "act": act,
-        });
-        if let Some(hooked) =
-            HookedKey::for_core(self.last_key, record.arrived, event, source, decision)
-        {
-            self.hooked.insert(self.last_key.get(), hooked);
-        }
-        same(&recorded, &decided)
+        same("numbered", &record.seq, &Some(key))?;
+        same("decided", &recorded, &decided.named())?;
+        same("read for the decision", &reads.read?, &decided.read)
     }
 
     /// What key `seq` gave Core, taken once.
@@ -195,12 +182,16 @@ impl Hook {
     }
 }
 
-/// Whether the replayed decision is the recorded one.
-fn same(recorded: &serde_json::Value, replayed: &serde_json::Value) -> Result<(), String> {
+/// Whether what the replay made, `what` of a key, is the recorded one.
+fn same<T: PartialEq + std::fmt::Debug>(
+    what: &str,
+    recorded: &T,
+    replayed: &T,
+) -> Result<(), String> {
     if recorded == replayed {
         Ok(())
     } else {
-        Err(format!("decided {replayed}, recorded {recorded}"))
+        Err(format!("{what} {replayed:?}, recorded {recorded:?}"))
     }
 }
 

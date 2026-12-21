@@ -81,7 +81,9 @@ const fn ms(n: u64) -> u64 {
 fn a_field_holds_caret_keys_and_enter_and_a_terminal_all_but_enter() {
     const RIGHT: u16 = 0x27;
     let permits = |text, composes: bool| {
-        [RIGHT, VK_RETURN].map(|vk| HoldPermit::in_front(text, vk, || composes))
+        [RIGHT, VK_RETURN].map(|vk| {
+            HoldPermit::in_front(text, vk, || Ok::<_, std::convert::Infallible>(composes)).unwrap()
+        })
     };
     let (defer, hold) = (HoldPermit::Defer, HoldPermit::HoldAndDefer);
     assert_eq!(permits(FocusTextKind::None, false), [defer, defer]);

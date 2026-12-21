@@ -222,8 +222,9 @@ fn a_key_queued_as_the_focuss_outpost_ends_goes_by_its_release_with_the_keys_beh
     assert_eq!(view(&rig), Some(field(true)), "its outpost is ending");
     let gated = verbatim_input::HoldPermit::gate(view(&rig), true);
     let gated = gated.expect("the view lets keys be deferred behind the held one");
-    let permit = verbatim_input::HoldPermit::for_window(gated, gated.window, 0x41, || false);
-    assert_eq!(permit, verbatim_input::HoldPermit::HoldAndDefer);
+    let composes = || Ok::<_, std::convert::Infallible>(false);
+    let permit = verbatim_input::HoldPermit::for_window(gated, gated.window, 0x41, composes);
+    assert_eq!(permit, Ok(verbatim_input::HoldPermit::HoldAndDefer));
     rig.step(super::keys::deferred(0x41, true)).nothing();
     rig.step(super::keys::deferred(0x41, false)).nothing();
     rig.pass(std::time::Duration::from_millis(149)).nothing();

@@ -104,9 +104,7 @@ impl HoldPermit {
     /// The view the hook reads the window in front for: Core's `view`
     /// when it lets keys be held and either the focus has text or a key
     /// waits among the machine's unsent keys (`outstanding`); otherwise none,
-    /// and the permit is [`HoldPermit::None`] with no read. The hook and the
-    /// replay of recordings both decide by this and [`Self::for_window`], so
-    /// the two cannot differ.
+    /// and the permit is [`HoldPermit::None`] with no read.
     #[must_use]
     pub fn gate(view: Option<HookForeground>, outstanding: bool) -> Option<HookForeground> {
         view.filter(|view| view.holds_keys && (view.focus_text.has_text() || outstanding))
@@ -117,17 +115,20 @@ impl HoldPermit {
     /// unless it is the window the view names, since until Core catches
     /// up with a change no key is held or deferred; then
     /// [`Self::in_front`]'s rule.
-    #[must_use]
-    pub fn for_window(
+    ///
+    /// # Errors
+    ///
+    /// The error of `composes`.
+    pub fn for_window<E>(
         view: HookForeground,
         front: WindowHandle,
         vk: u16,
-        composes: impl FnOnce() -> bool,
-    ) -> Self {
+        composes: impl FnOnce() -> Result<bool, E>,
+    ) -> Result<Self, E> {
         if front == view.window {
             Self::in_front(view.focus_text, vk, composes)
         } else {
-            Self::None
+            Ok(Self::None)
         }
     }
 
@@ -137,16 +138,26 @@ impl HoldPermit {
     /// field or a terminal, and Enter only in a text field, and there not
     /// while an input method or a keyboard text service composes in that
     /// window (`composes`, asked only then), where it may only be deferred. A
-    /// focus with no text holds nothing. The hook applies this
-    /// and the replay of recordings applies it too, so the two cannot
-    /// differ.
-    #[must_use]
-    pub fn in_front(text: FocusTextKind, vk: u16, composes: impl FnOnce() -> bool) -> Self {
-        match text {
-            FocusTextKind::Field if vk != VK_RETURN || !composes() => Self::HoldAndDefer,
-            FocusTextKind::Terminal if vk != VK_RETURN => Self::HoldAndDefer,
-            FocusTextKind::Field | FocusTextKind::Terminal | FocusTextKind::None => Self::Defer,
-        }
+    /// focus with no text holds nothing.
+    ///
+    /// # Errors
+    ///
+    /// The error of `composes`.
+    pub fn in_front<E>(
+        text: FocusTextKind,
+        vk: u16,
+        composes: impl FnOnce() -> Result<bool, E>,
+    ) -> Result<Self, E> {
+        let holds = match text {
+            FocusTextKind::Field => vk != VK_RETURN || !composes()?,
+            FocusTextKind::Terminal => vk != VK_RETURN,
+            FocusTextKind::None => false,
+        };
+        Ok(if holds {
+            Self::HoldAndDefer
+        } else {
+            Self::Defer
+        })
     }
 }
 
@@ -344,6 +355,36 @@ pub enum Act {
         /// passes now.
         place: Option<u32>,
     },
+}
+
+/// An [`Act`]'s name, as a key's `key` line gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActName {
+    /// [`Act::Swallowed`]'s.
+    Swallowed,
+    /// [`Act::Gesture`]'s.
+    Gesture,
+    /// [`Act::Held`]'s.
+    Held,
+    /// [`Act::Reaches`]'s.
+    Reaches,
+    /// [`Act::Shared`]'s.
+    Shared,
+}
+
+impl Act {
+    /// Its name.
+    #[must_use]
+    pub const fn name(&self) -> ActName {
+        match self {
+            Self::Swallowed => ActName::Swallowed,
+            Self::Gesture { .. } => ActName::Gesture,
+            Self::Held { .. } => ActName::Held,
+            Self::Reaches { .. } => ActName::Reaches,
+            Self::Shared { .. } => ActName::Shared,
+        }
+    }
 }
 
 impl Decision {

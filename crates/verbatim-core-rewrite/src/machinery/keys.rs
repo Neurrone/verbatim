@@ -805,7 +805,7 @@ mod tests {
         /// What Core is given of `input`, and the place the hook gave
         /// it, if any, or its mask's.
         fn key(&mut self, input: KeyInput) -> (String, Option<u32>) {
-            let decision = self.machine.on_key(input);
+            let decision = self.machine.on_test_key(input);
             let place = match decision.verdict() {
                 Verdict::Hold(place) | Verdict::Defer(place) => Some(place),
                 Verdict::Pass | Verdict::Swallow => decision.mask().map(|(press, _)| press),

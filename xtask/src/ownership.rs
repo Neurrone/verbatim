@@ -161,9 +161,14 @@ const AUDIO_FORBIDDEN: [&str; 20] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 22] = [
+const HOOK_ALLOWED: [&str; 24] = [
     "std::cell",
     "std::collections",
+    // Types of a value alone, which the reads of a key's decision give
+    // (Claude, 2026-12-22): the counter's frequency, and that no live read
+    // is missed.
+    "std::convert::Infallible",
+    "std::num::NonZeroU64",
     "std::sync::Arc",
     "std::sync::atomic",
     "std::time::Instant",
