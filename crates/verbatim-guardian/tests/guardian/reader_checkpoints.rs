@@ -143,8 +143,8 @@ fn lacks(loaded: &Loaded) -> Option<String> {
     }
     match items_read_back(&loaded.folder) {
         Ok(0) => Some("an item a thread of a reader's handed its root".to_owned()),
-        // One that does not read back fails the test, at its own assertion.
-        Ok(_) | Err(_) => None,
+        Ok(_) => None,
+        Err(why) => panic!("an item handed a root does not read back: {why}"),
     }
 }
 

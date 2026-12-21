@@ -162,7 +162,10 @@ crates/verbatim-scenario-replay/src/reader.rs 2
 # answers that `Replayed` reads while the scheduler places its turns: the
 # one process's answers, held once, reached from both, in place of the
 # deleted reader replay's `Shared`.
-crates/verbatim-scenario-replay/src/world.rs 2
+crates/verbatim-scenario-replay/src/world.rs 1
+# `Turns`, moved out of world.rs with its count: the handle each platform
+# of a process shares to the one world that answers its calls.
+crates/verbatim-scenario-replay/src/world/turns.rs 1
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2
 crates/verbatim-speech/src/manager.rs 2
