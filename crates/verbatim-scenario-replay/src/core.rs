@@ -85,7 +85,7 @@ fn contained(
         // The live panic was in code only the live Core runs.
         (Ok(_), TurnEnd::Panicked { .. }) => Err(Stopped::Ends),
         (Err(caught), _) => {
-            judged(&world.borrow(), &caught);
+            judged(&mut world.borrow_mut(), &caught);
             Err(Stopped::Ends)
         }
     }

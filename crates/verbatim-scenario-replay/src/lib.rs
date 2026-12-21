@@ -323,7 +323,7 @@ impl Replay {
                 continue;
             }
             self.turn(turn);
-            self.world(turn.process).settle();
+            self.shared(turn.process).borrow_mut().settle();
             let number = self
                 .processes
                 .get(turn.process)
@@ -347,7 +347,7 @@ impl Replay {
             if self.unrun(at) {
                 continue;
             }
-            let world = world.borrow();
+            let mut world = world.borrow_mut();
             world.settle();
             world.every_line_used();
         }
@@ -598,10 +598,13 @@ impl Replay {
     }
 
     fn world(&self, process: usize) -> std::cell::Ref<'_, World> {
+        self.shared(process).borrow()
+    }
+
+    fn shared(&self, process: usize) -> &std::cell::RefCell<World> {
         self.worlds
             .get(process)
             .unwrap_or_else(|| self.core.world())
-            .borrow()
     }
 }
 

@@ -59,7 +59,7 @@ impl std::fmt::Debug for Caught {
 /// Judges `caught`, a panic of the replay's own in `world`'s current turn: held
 /// against the turn's `panic` line, by message and file, since a line and a
 /// column differ with every edit above them; and lacking where it holds none.
-pub fn judged(world: &World, caught: &Caught) {
+pub fn judged(world: &mut World, caught: &Caught) {
     let TurnEnd::Panicked { at } = world.turn_end() else {
         return world.lacks(As::Miss, format_args!("a panic, {caught:?}"));
     };

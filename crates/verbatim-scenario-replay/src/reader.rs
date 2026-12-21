@@ -243,7 +243,7 @@ where
                 ran
             }
             Err(caught) => {
-                judged(&self.world.borrow(), &caught);
+                judged(&mut self.world.borrow_mut(), &caught);
                 Err(Ending::from(Unwound).into())
             }
         };
@@ -264,7 +264,7 @@ where
     fn ran(&mut self, ran: Result<(), Stopped>) {
         if let Err(stopped) = ran {
             self.ended = true;
-            let world = self.world.borrow();
+            let mut world = self.world.borrow_mut();
             match stopped {
                 // The bench fails a write only where the recording holds the
                 // live write failing, so the replayed reader stopped where the
@@ -453,7 +453,7 @@ where
         };
         let ran = run(&mut self.bench, catch);
         if let Some(caught) = caught {
-            judged(&self.world.borrow(), &caught);
+            judged(&mut self.world.borrow_mut(), &caught);
         }
         ran
     }

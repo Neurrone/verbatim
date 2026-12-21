@@ -53,7 +53,7 @@ pub struct World {
     /// What the replay did in the current turn that the recording lacks, in
     /// order, where the turn may have stopped before it: judged as the turn
     /// ends, when what the replay used of it is known.
-    lacking: RefCell<Vec<(As, String)>>,
+    lacking: Vec<(As, String)>,
     /// The `delivered` lines of the callbacks delivered inside the call
     /// answered last, until they are delivered at its return.
     inside: Vec<usize>,
@@ -82,7 +82,7 @@ impl World {
             hooks: BTreeMap::new(),
             handlers: BTreeMap::new(),
             judge,
-            lacking: RefCell::new(Vec::new()),
+            lacking: Vec::new(),
             inside: Vec::new(),
             numbered: BTreeSet::new(),
             wrote: Vec::new(),
@@ -188,8 +188,8 @@ impl World {
 
     /// Judges what the current turn did that the recording lacks, at the
     /// turn's end.
-    pub fn settle(&self) {
-        let lacking = self.lacking.take();
+    pub fn settle(&mut self) {
+        let lacking = std::mem::take(&mut self.lacking);
         if lacking.is_empty() {
             return;
         }
@@ -608,12 +608,12 @@ impl World {
     /// Something the replay made now that the recording lacks, `what`, which
     /// is `as_` unless the live thread may have stopped before it
     /// ([`Judge::lacks`]).
-    pub fn lacks(&self, as_: As, what: impl std::fmt::Display) {
+    pub fn lacks(&mut self, as_: As, what: impl std::fmt::Display) {
         if self.turn_end() == TurnEnd::Finished {
             let mut judge = self.judge.borrow_mut();
             judge.lacks(&self.process.id, (TurnEnd::Finished, None), as_, what);
         } else {
-            self.lacking.borrow_mut().push((as_, what.to_string()));
+            self.lacking.push((as_, what.to_string()));
         }
     }
 

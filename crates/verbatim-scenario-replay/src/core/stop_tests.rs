@@ -109,7 +109,7 @@ fn a_read_past_cores_last_line_is_excused() {
         });
         core.shell.close(GENERATION, &by()).unwrap();
         wake(&mut core);
-        core.world().borrow().settle();
+        core.world().borrow_mut().settle();
         let judge = judge.borrow();
         let listed = usize::from(went_on || ahead);
         assert_eq!(
@@ -251,7 +251,7 @@ fn a_fault_ends_core_where_its_call_has_no_answer() {
         });
         wake(&mut core);
         assert_eq!(core.reducer().is_some(), returns, "{:?}", core.state);
-        core.world().borrow().settle();
+        core.world().borrow_mut().settle();
         let judge = judge.borrow();
         assert_eq!(judge.excused.len(), usize::from(!returns), "{judge:?}");
         assert_eq!(judge.misses, Vec::<String>::new());
