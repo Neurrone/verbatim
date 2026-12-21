@@ -10,7 +10,7 @@ use verbatim_recording::ids::{LogId, ObjectId, ReaderRole};
 use verbatim_recording::line::{Kind, Returned, Typed};
 use verbatim_recording::memory::Memory;
 use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure};
-use verbatim_windows_calls::api::{Call, Copies, UiaCall};
+use verbatim_windows_calls::api::{Call, UiaCall};
 
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
 use verbatim_protocol::peer::TextNodeRef;
@@ -117,16 +117,8 @@ fn recorded_program(memory: &Memory) {
             }
         })
         .collect();
-    // Each reference by the one it was cloned from.
-    let mut copies = Copies::default();
-    for line in lines {
-        if let Kind::Copy(copied) = &line.line.kind {
-            copies.add(copied.object, copied.of);
-        }
-    }
-    // An object an answer gave, itself or the reference it was cloned from.
+    // An object an answer gave.
     let given_before = |object: ObjectId, before: usize| {
-        let object = copies.origin(object);
         lines[..before].iter().any(|line| {
             let Kind::Typed(Typed(call)) = &line.line.kind else {
                 return false;

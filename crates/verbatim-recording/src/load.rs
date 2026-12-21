@@ -18,7 +18,9 @@
 //! of another process; a thread's line before its `thread` line; a thread
 //! numbered out of order or twice; an `answer` to no call of its thread, or
 //! a second answer to one; a `take` of a stamp no `send` or `receive` line
-//! holds; a reference to an object no answer or callback gave; any line
+//! holds; a reference to an object no answer or callback gave; a `copy`
+//! numbered as another reference; a `release` of a reference no line gave;
+//! any line
 //! after the `stopped` line but finalizing's; and any line after
 //! finalizing's `end`. Every line, written or lost, took a number, so after
 //! a `gap` it accepts what refers to a line lost in it: a `take` of a lost
@@ -36,6 +38,7 @@
 mod blobs;
 mod check;
 mod dump;
+mod given;
 mod parts;
 mod start;
 

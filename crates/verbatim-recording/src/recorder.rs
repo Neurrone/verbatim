@@ -41,13 +41,13 @@
 mod log;
 mod sink;
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 
-use crate::ids::{LogId, PipePlace};
+use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 use crate::line::{
     Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, GenerationLine, Header, Json,
     KeyRecord, Kind, Panic, PanicCatch, PartName, Pass, ProcessStart, Receive, Recorded, Refused,
@@ -224,8 +224,8 @@ impl Writes for Recorder {
         Self::copy(self, of)
     }
 
-    fn release(&self, object: ObjectRef, _: Only) {
-        Self::release(self, object);
+    fn release(&self, held: ObjectRef, _: Only) {
+        Self::release(self, held);
     }
 
     fn clock(&self, us: u64, _: Only) {
@@ -239,7 +239,7 @@ impl Writes for Recorder {
         trace: NonZeroU64,
         _: Only,
     ) {
-        let (Self::On(log), ObjectRef::Id(to)) = (self, to) else {
+        let (Self::On(log), ObjectRef::Id { object: to, .. }) = (self, to) else {
             return;
         };
         log.write(&Kind::Delivered(Delivered {
@@ -432,58 +432,70 @@ impl Recorder {
     /// The next recording id of an object the calling thread received.
     #[must_use]
     pub(crate) fn mint(&self) -> ObjectRef {
+        match self.count() {
+            Some((thread, n)) => ObjectRef::first(ObjectId { thread, n }),
+            None => ObjectRef::Off,
+        }
+    }
+
+    /// The calling thread, numbered first if it is new, and the next of its
+    /// count of the ids and reference numbers it gives; none when nothing
+    /// more is recorded for it.
+    fn count(&self) -> Option<(ThreadNo, NonZeroU32)> {
         let Self::On(log) = self else {
-            return ObjectRef::Off;
+            return None;
         };
         match log.own() {
             Own::Numbered { .. } => {}
-            Own::Ending => return ObjectRef::Off,
+            Own::Ending => return None,
             Own::New => {
                 let mut state = log.lock();
                 let State::Recording(writing) = &mut *state else {
-                    return ObjectRef::Off;
+                    return None;
                 };
                 match log.number_thread(writing, &Naming::Unnamed) {
                     Ok(Some(_)) => {}
-                    Ok(None) => return ObjectRef::Off,
+                    Ok(None) => return None,
                     Err(why) => {
                         log.halt(&mut state, why);
-                        return ObjectRef::Off;
+                        return None;
                     }
                 }
             }
         }
         match log.next_object() {
-            Minted::Id(id) => ObjectRef::Id(id),
-            Minted::Unnumbered => ObjectRef::Off,
+            Minted::Next(thread, n) => Some((thread, n)),
+            Minted::Unnumbered => None,
             Minted::Full => {
                 log.stop(StopWhy::Failed(
                     "a thread received more objects than its ids can count".to_owned(),
                 ));
-                ObjectRef::Off
+                None
             }
         }
     }
 
-    /// A new id for a new reference to the object `of` names, written as a
-    /// `copy` line.
+    /// A new reference to the object `of` names, on whatever thread clones
+    /// it, its number the next of that thread's count, written as a `copy`
+    /// line.
     #[must_use]
     fn copy(&self, of: ObjectRef) -> ObjectRef {
-        let ObjectRef::Id(of) = of else {
+        let (Self::On(log), ObjectRef::Id { object, .. }) = (self, of) else {
             return ObjectRef::Off;
         };
-        let minted = self.mint();
-        if let (Self::On(log), ObjectRef::Id(object)) = (self, minted) {
-            log.write(&Kind::Copy(Copied { object, of }));
-        }
-        minted
+        let Some((thread, n)) = self.count() else {
+            return ObjectRef::Off;
+        };
+        let reference = RefId::copied(thread, n);
+        log.write(&Kind::Copy(Copied { reference, object }));
+        ObjectRef::Id { object, reference }
     }
 
-    /// Writes the release of a reference to `object`, on whatever thread
+    /// Writes the release of the reference `held`, on whatever thread
     /// releases it.
-    pub(crate) fn release(&self, object: ObjectRef) {
-        if let (Self::On(log), ObjectRef::Id(object)) = (self, object) {
-            log.write(&Kind::Release(Release { object }));
+    pub(crate) fn release(&self, held: ObjectRef) {
+        if let (Self::On(log), ObjectRef::Id { object, reference }) = (self, held) {
+            log.write(&Kind::Release(Release { reference, object }));
         }
     }
 

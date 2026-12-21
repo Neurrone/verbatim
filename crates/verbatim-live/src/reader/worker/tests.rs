@@ -267,7 +267,7 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
 /// the cache request the replayed one reuses (`docs/design/trace.md`, "The
 /// readers' call caches are saved"). A worker restored from the part makes
 /// the read alike: the live cache holds a clone of the request, which the
-/// part names by its own id and the restore by the request it is a clone of.
+/// part names, as the live read after it does, by the request's own id.
 #[test]
 fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     use std::cell::RefCell;
@@ -345,16 +345,24 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
         })
         .expect("the worker's part");
     let world = world();
-    let named = world.part_by_origin(&part).expect("a part");
-    assert_ne!(named, part, "the part names a clone");
-    let mut restored = Worker::restore(
-        WorkerId::mint(1),
-        turns(world),
-        runs,
-        ReplayMayBlock,
-        &named,
-    )
-    .expect("a worker's part");
+    let cloned = process
+        .lines
+        .iter()
+        .find_map(|line| {
+            if let Kind::Copy(copied) = &line.kind {
+                Some(copied.object)
+            } else {
+                None
+            }
+        })
+        .expect("the request's clone, which the cache keeps");
+    assert!(
+        part.as_str().contains(&format!("\"{cloned}\"")),
+        "the part names the request: {part:?}"
+    );
+    let mut restored =
+        Worker::restore(WorkerId::mint(1), turns(world), runs, ReplayMayBlock, &part)
+            .expect("a worker's part");
     let _read = restored.platform.window_element(desktop, &NAME);
     assert_eq!(judge.borrow().misses, Vec::<String>::new());
 }

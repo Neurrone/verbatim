@@ -270,13 +270,12 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
     }
 }
 
-/// A job naming a cloned reference's id, as a live root hands on a
-/// clone, is read by the reference it was first received as, the id the
-/// replay's references keep: the take's recorded `send` is compared by
-/// origin, as every hand-off is. Read raw, a worker's job and a
-/// registration naming a clone departed from their replayed ones.
+/// A job holding a clone, as a live root hands one on, names the object by
+/// the id it was first received as, the id the replay's references keep, so
+/// the take's recorded `send` reads as the replayed job does. A text of the
+/// job that looks like another object's id is read as it was written.
 #[test]
-fn a_taken_job_naming_a_clone_reads_by_its_origin() {
+fn a_taken_job_naming_a_clone_reads_as_its_object() {
     let mut ids = None;
     let Logged {
         world,
@@ -287,13 +286,14 @@ fn a_taken_job_naming_a_clone_reads_by_its_origin() {
         let mut api = Recorded::new(crate::world::tests::Fake::default(), memory.recorder);
         let opened = api.open(&Pid::of::<7>()).unwrap().unwrap();
         let cloned = opened.clone();
-        let (origin, copy) = (opened.id().unwrap(), cloned.id().unwrap());
-        let sent = memory.recorder.send(serde_json::json!({ "Job": [copy] }));
+        let sent = memory
+            .recorder
+            .send(serde_json::json!({ "Job": [&cloned, "o1.2"] }));
         let _ = memory.recorder.take(sent);
-        ids = Some((origin, copy));
+        ids = Some((opened.id().unwrap(), cloned.id().unwrap()));
     });
-    let (origin, copy) = ids.unwrap();
-    assert_ne!(origin, copy, "the clone has its own id");
+    let (object, cloned) = ids.unwrap();
+    assert_eq!(cloned, object, "the clone keeps its object's id");
     let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     let (reader, _) = Reader::start(
         &Start::Listener {
@@ -316,7 +316,7 @@ fn a_taken_job_naming_a_clone_reads_by_its_origin() {
         .unwrap();
     assert_eq!(
         reading.recorded_send(take),
-        Some(serde_json::json!({ "Job": [origin] }))
+        Some(serde_json::json!({ "Job": [object, "o1.2"] }))
     );
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);

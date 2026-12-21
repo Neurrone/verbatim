@@ -8,10 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_reader_rules_rewrite::saved::Saved;
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::{Json, Kind, Sent, Unwritten};
-use verbatim_windows_calls::api::{Call as Typed, Copies, ReplayedSink, WinEventSink};
+use verbatim_recording::line::{Json, Kind, Sent, Typed, Unwritten};
+use verbatim_windows_calls::api::{Call, ReplayedSink, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::judge::Judge;
@@ -39,12 +38,6 @@ pub struct World {
     turn: Option<Turn>,
     /// The call lines answered, and the hand-offs matched, by place.
     used: BTreeSet<usize>,
-    /// Each typed call, with its objects named by the reference each was
-    /// first received as, by place in log order.
-    typed: Vec<(usize, Typed)>,
-    /// The log's `copy` lines, by which a hand-off's objects are named by
-    /// the reference each was first received as too.
-    copies: Copies,
     /// The sinks of the hooks the replay set, by each hook's recorded id.
     hooks: BTreeMap<ObjectId, Rc<WinEventSink>>,
     /// The sinks of the UI Automation handlers the replay added, by each
@@ -101,22 +94,10 @@ impl World {
     /// The world of `process`, whose misses and departures `judge` lists.
     #[must_use]
     pub fn new(process: Rc<Process>, judge: Rc<RefCell<Judge>>) -> Self {
-        let mut typed = Vec::new();
-        let mut copies = Copies::default();
-        for (place, line) in process.lines.iter().enumerate() {
-            if let Kind::Copy(copied) = &line.kind {
-                copies.add(copied.object, copied.of);
-            }
-            if let Kind::Typed(verbatim_recording::line::Typed(call)) = &line.kind {
-                typed.push((place, call.by_origin(&copies)));
-            }
-        }
         Self {
             process,
             turn: None,
             used: BTreeSet::new(),
-            typed,
-            copies,
             hooks: BTreeMap::new(),
             handlers: BTreeMap::new(),
             judge,
@@ -416,7 +397,6 @@ impl World {
             .filter(|place| !self.used.contains(place) && !self.turn_before_start(**place))
             .filter_map(|place| Some((*place, self.sent(*place)?)))
             .collect();
-        let content = &self.by_origin(content.clone());
         if let Some((place, _)) = sends.iter().find(|(_, sent)| sent == content) {
             self.used.insert(*place);
             return Some(*place);
@@ -442,67 +422,16 @@ impl World {
         (thread, place): (ThreadNo, usize),
         content: &serde_json::Value,
     ) -> bool {
-        let content = self.by_origin(content.clone());
         self.turn_of(thread, place).into_iter().any(|place| {
-            !self.used.contains(&place) && self.sent(place).is_some_and(|sent| sent == content)
+            !self.used.contains(&place) && self.sent(place).is_some_and(|sent| sent == *content)
         })
     }
 
-    /// The content of the hand-off the `send` line at `place` gave, its
-    /// objects named by origin ([`Self::by_origin`]); none for another line.
+    /// The content of the hand-off the `send` line at `place` gave;
+    /// none for another line.
     pub(crate) fn sent(&self, place: usize) -> Option<serde_json::Value> {
         let text = crate::recording::hand_of(&self.process.lines.get(place)?.kind)?;
-        Some(self.by_origin(serde_json::from_str(text).ok()?))
-    }
-
-    /// The saved form `saved` of a part of the process's checkpoint, with
-    /// its objects named by origin ([`Self::by_origin`]): a live thread keeps
-    /// and saves clones, whose ids its calls after the part are not compared
-    /// by.
-    ///
-    /// # Errors
-    ///
-    /// It is no JSON.
-    pub fn part_by_origin(&self, saved: &Saved) -> Result<Saved, serde_json::Error> {
-        let content = self.by_origin(serde_json::from_str(saved.as_str())?);
-        Ok(Saved::from_text(content.to_string()))
-    }
-
-    /// A hand-off's content `content` with each object named by the
-    /// reference it was first received as, as typed calls are compared: a
-    /// live thread that cloned a reference handed on the clone's id, which
-    /// the replay's references, ids that clone as themselves, never mint.
-    /// Any text equal to a cloned reference's id is read as that id.
-    fn by_origin(&self, mut content: serde_json::Value) -> serde_json::Value {
-        fn walk(value: &mut serde_json::Value, copies: &Copies) {
-            match value {
-                serde_json::Value::String(text) => {
-                    if let Ok(id) =
-                        serde_json::from_value::<ObjectId>(serde_json::Value::String(text.clone()))
-                    {
-                        let origin = copies.origin(id);
-                        if origin != id {
-                            *text = origin.to_string();
-                        }
-                    }
-                }
-                serde_json::Value::Array(values) => {
-                    for value in values {
-                        walk(value, copies);
-                    }
-                }
-                serde_json::Value::Object(values) => {
-                    for value in values.values_mut() {
-                        walk(value, copies);
-                    }
-                }
-                serde_json::Value::Null
-                | serde_json::Value::Bool(_)
-                | serde_json::Value::Number(_) => {}
-            }
-        }
-        walk(&mut content, &self.copies);
-        content
+        serde_json::from_str(text).ok()
     }
 
     /// How many writes to Core `thread`'s turn that its line at `place`
@@ -758,15 +687,12 @@ impl World {
     /// The recorded answer to the typed `call` made now: the turn's next
     /// unused recorded call equal to it; failing that, none, listed as a
     /// miss, since a call is never answered across a world input's arrival.
-    pub fn typed(&mut self, call: &Typed) -> Option<Json> {
+    pub fn typed(&mut self, call: &Call) -> Option<Json> {
         let found = self.ahead().into_iter().find(|(_, place)| {
             !self.used.contains(place)
-                && self
-                    .typed
-                    .binary_search_by_key(place, |(each, _)| *each)
-                    .ok()
-                    .and_then(|at| self.typed.get(at))
-                    .is_some_and(|(_, recorded)| recorded == call)
+                && self.process.lines.get(*place).is_some_and(
+                    |line| matches!(&line.kind, Kind::Typed(Typed(recorded)) if recorded == call),
+                )
         });
         let Some((at, place)) = found else {
             if !self.unlisted() {

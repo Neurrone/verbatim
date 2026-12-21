@@ -111,7 +111,12 @@ fn every_kind_reads_back_as_written() {
             call: NonZeroU64::new(4).unwrap(),
             result: Raw::Hresult(-2_147_220_991),
         }),
+        Kind::Copy(Copied {
+            reference: "r2.1".parse().unwrap(),
+            object: "o1.1".parse().unwrap(),
+        }),
         Kind::Release(Release {
+            reference: "r2.1".parse().unwrap(),
             object: "o1.1".parse().unwrap(),
         }),
         Kind::Send(Sent::Hand(json(&serde_json::json!({"focus": [1, "a"]})))),

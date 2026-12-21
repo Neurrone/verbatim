@@ -27,16 +27,17 @@ use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 
 pub use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::object::{as_text, from_text};
 use verbatim_windows_calls::raw::Raw;
 use verbatim_windows_calls::utf16::Utf16;
 
-use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
+use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 
 pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it; a recording of another version is not read.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,7 +203,8 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Checkpoint {
-    /// The object ids the writing thread gave before this line, which the
+    /// The object ids and reference numbers, one count, the writing thread
+    /// gave before this line, which the
     /// recorder adds from the thread's own entry: its next id is one more.
     pub minted: u32,
     /// The part.
@@ -401,14 +403,16 @@ pub struct Delivered {
     pub trace: NonZeroU64,
 }
 
-/// A new reference to an object, with its own id.
+/// A new reference to an object, a clone, with its own number. Every other
+/// line names the object by its id, whichever reference it was held by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Copied {
-    /// The new reference's id.
+    /// The new reference's number.
+    #[serde(serialize_with = "as_text", deserialize_with = "from_text")]
+    pub reference: RefId,
+    /// The object.
     pub object: ObjectId,
-    /// The id of the reference it was cloned from.
-    pub of: ObjectId,
 }
 
 /// A process's start, its files' bytes as `C`: their hash in its line.
@@ -484,10 +488,14 @@ pub struct Answer {
     pub result: Raw,
 }
 
-/// A reference released.
+/// A reference released: which of its object's, and the object, so that
+/// the line is read alone, its `copy` line overwritten or not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Release {
+    /// The reference's number: the object's own, or its `copy` line's.
+    #[serde(serialize_with = "as_text", deserialize_with = "from_text")]
+    pub reference: RefId,
     /// The object.
     pub object: ObjectId,
 }

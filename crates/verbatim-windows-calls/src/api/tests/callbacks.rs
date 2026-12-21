@@ -79,7 +79,7 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
             r#"["registration win_event",32773,{"one":7}]"#,
             r"[3,null]",
             r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":12,"object":-4,"child":0,"thread":3,"time":99}}},"trace":1}"#,
-            r#"{"object":"o1.1"}"#,
+            r#"{"reference":"r1.1","object":"o1.1"}"#,
         ]
     );
 }
@@ -287,11 +287,11 @@ fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
             r#"["registration uia_focus","o1.1"]"#,
             r#"[3,{"Ok":"o1.2"}]"#,
             r#"{"to":"o1.2","callback":{"uia":{"focus":{"sender":"o1.3"}}},"trace":1}"#,
-            r#"{"object":"o1.3"}"#,
+            r#"{"reference":"r1.3","object":"o1.3"}"#,
             r#"["registration uia_remove_focus","o1.2"]"#,
             r#"[7,{"Ok":null}]"#,
-            r#"{"object":"o1.2"}"#,
-            r#"{"object":"o1.1"}"#,
+            r#"{"reference":"r1.2","object":"o1.2"}"#,
+            r#"{"reference":"r1.1","object":"o1.1"}"#,
         ]
     );
     let mut replayed = Replayed::new(Lines::of(written));
@@ -393,13 +393,13 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
             r#"["registration uia_add_group","o1.1","o1.3"]"#,
             r#"[11,{"Ok":null}]"#,
             r#"{"to":"o1.4","callback":{"uia":{"property":{"sender":"o1.6","property":30005,"value":{"bool":true}}}},"trace":1}"#,
-            r#"{"object":"o1.6"}"#,
+            r#"{"reference":"r1.6","object":"o1.6"}"#,
             r#"["registration uia_remove_group","o1.1","o1.3"]"#,
             r#"[15,{"Err":-2}]"#,
-            r#"{"object":"o1.4"}"#,
-            r#"{"object":"o1.3"}"#,
-            r#"{"object":"o1.2"}"#,
-            r#"{"object":"o1.1"}"#,
+            r#"{"reference":"r1.4","object":"o1.4"}"#,
+            r#"{"reference":"r1.3","object":"o1.3"}"#,
+            r#"{"reference":"r1.2","object":"o1.2"}"#,
+            r#"{"reference":"r1.1","object":"o1.1"}"#,
         ]
     );
 }

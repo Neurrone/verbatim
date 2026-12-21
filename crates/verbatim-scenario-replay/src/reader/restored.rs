@@ -1,9 +1,7 @@
 //! A reader restored in the replay (`docs/design/trace.md`, "Start points
 //! and the one rule"): from a whole checkpoint, its root from the root
 //! part with its shell's pipe places, each worker from its part with its
-//! call caches, and its registrations from the registration part, each
-//! part's objects named by the reference each was first received as
-//! (`World::part_by_origin`), as every call and hand-off is compared. Each
+//! call caches, and its registrations from the registration part. Each
 //! saved registration's handler, and the listener's desktop hooks its root
 //! part holds, are given their sinks through `Source::handled` and
 //! `Source::hooked`, the entry points the replayed registration calls use.
@@ -134,18 +132,11 @@ where
         (world, start): (&Rc<RefCell<World>>, &ReaderStart),
         how: (Runs, RecordedEnd, bool),
     ) -> Result<Self, String> {
-        // The world's borrow ends before a part is restored, which gives the
-        // world its handlers' sinks.
-        let by_origin = |saved: &Saved| {
-            let named = world.borrow().part_by_origin(saved);
-            named.map_err(|error| format!("a part that does not read: {error}"))
-        };
-        let root = by_origin(&start.saved)?;
-        let root = R::restore(&root, world).map_err(|error| format!("its root part: {error}"))?;
+        let root =
+            R::restore(&start.saved, world).map_err(|error| format!("its root part: {error}"))?;
         let sent = start.shell.sent.get().saturating_sub(1);
         let mut reading = Self::new(root, ids, (world, sent), how);
         for (name, _, saved) in &start.parts {
-            let saved = &by_origin(saved)?;
             match name {
                 PartName::Worker { worker } => reading
                     .bench

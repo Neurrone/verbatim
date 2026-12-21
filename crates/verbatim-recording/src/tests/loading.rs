@@ -76,6 +76,7 @@ fn an_answer_to_no_call_and_an_object_never_given_are_refused() {
             1,
             1,
             Kind::Release(Release {
+                reference: "r1.1".parse().unwrap(),
                 object: "o1.1".parse().unwrap(),
             }),
         )],

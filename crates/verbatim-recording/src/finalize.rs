@@ -213,7 +213,7 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
                     | ProcessCall::Integrity { .. } => {}
                 }
             }
-            Kind::Release(Release { object }) => {
+            Kind::Release(Release { object, .. }) => {
                 opened.remove(object);
             }
             Kind::Typed(_)

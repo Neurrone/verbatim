@@ -1,12 +1,13 @@
 //! A checkpoint's parts held to the log around them
 //! (`docs/design/trace.md`, "3. Checkpoints"): a root part's thread table
 //! against the `thread` lines the log holds, and each part's `minted`
-//! against the ids its thread gave before and after its line.
+//! against the ids and reference numbers its thread gave before and after its line.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
-use crate::ids::{ObjectId, ThreadNo};
+use super::given::Given;
+use crate::ids::ThreadNo;
 use crate::line::{Checkpoint, Part, ThreadStart};
 
 /// What the checks of a log's parts have seen so far.
@@ -19,12 +20,9 @@ pub(super) struct Parts {
     parts: Vec<(NonZeroU64, ThreadNo, u32, usize)>,
 }
 
-/// How many ids of `thread` at or below `minted` are in `given`.
-fn at_or_below(given: &BTreeSet<ObjectId>, thread: ThreadNo, minted: u32) -> usize {
-    given
-        .iter()
-        .filter(|id| id.thread == thread && id.n.get() <= minted)
-        .count()
+/// How many of the numbers `thread` gave at or below `minted` are in `given`.
+fn at_or_below(given: &Given, thread: ThreadNo, minted: u32) -> usize {
+    given.by(thread).filter(|(_, n)| n.get() <= minted).count()
 }
 
 impl Parts {
@@ -45,17 +43,14 @@ impl Parts {
         &mut self,
         (n, thread): (NonZeroU64, ThreadNo),
         checkpoint: &Checkpoint,
-        given: &BTreeSet<ObjectId>,
+        given: &Given,
         highest: Option<ThreadNo>,
     ) -> Result<(), String> {
         if let Part::Root { threads, .. } = &checkpoint.part {
             self.table(threads, highest)?;
         }
         let minted = checkpoint.minted;
-        if let Some(past) = given
-            .iter()
-            .find(|id| id.thread == thread && id.n.get() > minted)
-        {
+        if let Some((past, _)) = given.by(thread).find(|(_, n)| n.get() > minted) {
             return Err(format!(
                 "{past} was given before the part, which says its thread minted {minted}"
             ));
@@ -90,13 +85,13 @@ impl Parts {
     }
 
     /// Holds each part to the ids its thread gave after it, `given` being
-    /// every id the log gave.
+    /// every reference the log gave.
     ///
     /// # Errors
     ///
     /// The part's line and why: an id its thread gave after it is at or
     /// below its `minted`.
-    pub(super) fn finish(&self, given: &BTreeSet<ObjectId>) -> Result<(), (NonZeroU64, String)> {
+    pub(super) fn finish(&self, given: &Given) -> Result<(), (NonZeroU64, String)> {
         for &(n, thread, minted, before) in &self.parts {
             if at_or_below(given, thread, minted) != before {
                 return Err((

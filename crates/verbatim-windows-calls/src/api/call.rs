@@ -10,7 +10,6 @@ use super::WindowsCall;
 use super::callback::Registration;
 use super::msaa::MsaaCall;
 use super::others::{FilesCall, MenuCall, ProcessCall, ShellCall};
-use super::replay::Copies;
 #[cfg(test)]
 use super::tests;
 use super::uia::{UiaCacheCall, UiaCall};
@@ -118,16 +117,6 @@ impl Call {
             #[cfg(test)]
             Self::Test(call) => call.objects(),
         }
-    }
-
-    /// The call with each object named by the reference it was first
-    /// received as, following `copies`, so that a call on a clone matches
-    /// the replay's call on the object it was cloned from.
-    #[must_use]
-    pub fn by_origin(&self, copies: &Copies) -> Self {
-        let mut call = self.clone();
-        call.objects_mut(&mut |id: &mut ObjectId| *id = copies.origin(*id));
-        call
     }
 
     /// Changes each object its arguments name by `change`.

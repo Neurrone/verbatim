@@ -255,6 +255,47 @@ fn a_wrapped_ring_loads_its_window_after_the_overwritten_numbers() {
     assert!(counted.iter().any(|&count| count > 1), "more: {counted:?}");
 }
 
+/// A window that lost a clone's `copy` line still says which object each
+/// later line of the clone is about, and which reference was released: a
+/// `release` names both.
+#[test]
+fn a_window_without_a_clones_copy_names_its_object() {
+    use crate::line::{Release, Typed};
+    use verbatim_model::Pid;
+    use verbatim_windows_calls::api::{ProcessApi, Recorded};
+
+    let (recorder, section) = traced(640, 64);
+    let recorder: &'static Recorder = Box::leak(Box::new(recorder));
+    let mut api = Recorded::new(crate::api_tests::Fake, recorder);
+    let process = api.open(&Pid::of::<1>()).unwrap().unwrap();
+    let clone = process.clone();
+    for us in 0..70 {
+        recorder.clock(us);
+    }
+    api.created(&clone).unwrap().unwrap();
+    drop(clone);
+    let (Dumped::NoWholeCheckpoint { log, .. } | Dumped::FromCheckpoint { log, .. }) =
+        dumped(&section).unwrap()
+    else {
+        panic!("a wrapped ring");
+    };
+    let object = process.id().unwrap();
+    let mut named = Vec::new();
+    for (_, kind) in after_start(&log) {
+        assert!(!matches!(kind, Kind::Copy(_)), "the copy is overwritten");
+        if let Kind::Typed(Typed(call)) = kind {
+            named.push(format!("{:?}", call.objects()));
+        } else if let Kind::Release(release) = kind {
+            named.push(format!("{release:?}"));
+        }
+    }
+    let released = Release {
+        reference: "r1.2".parse().unwrap(),
+        object,
+    };
+    assert_eq!(named, [format!("{:?}", [object]), format!("{released:?}")]);
+}
+
 #[test]
 fn a_wrapped_window_may_begin_at_the_recorders_own_gap() {
     let mut began_at_a_gap = 0;

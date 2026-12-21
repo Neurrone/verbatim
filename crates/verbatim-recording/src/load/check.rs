@@ -7,10 +7,11 @@ use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_windows_calls::api::Call;
 
 use super::blobs::{BlobSource, Blobs, cut_at};
+use super::given::Given;
 use super::parts::Parts;
 use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten, Span};
 use crate::ids::{LogId, ObjectId, ThreadNo};
-use crate::line::{Exit, Header, Kind, Line, Origin, Returned, Sent, Take, Typed};
+use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Sent, Take, Typed};
 use crate::raw::Raw;
 
 /// What one thread has said so far, for the checks.
@@ -146,7 +147,7 @@ pub(super) fn check(
     let mut threads = Threads::default();
     let mut handed: BTreeSet<NonZeroU64> = BTreeSet::new();
     let mut lost: Vec<(NonZeroU64, NonZeroU64)> = Vec::new();
-    let mut given: BTreeSet<ObjectId> = BTreeSet::new();
+    let mut given = Given::default();
     let mut early = BTreeMap::new();
     let mut typed: BTreeMap<NonZeroU64, Call> = BTreeMap::new();
     let mut ended: Option<Exit> = None;
@@ -228,7 +229,7 @@ pub(super) fn check(
                         answer.call
                     )));
                 }
-                give_objects(&answer.result, &mut given);
+                given.receive(objects_in(&answer.result));
             }
             Kind::Typed(Typed(call)) => {
                 refuse_unknown_ids(&call.objects(), &given, gapped).map_err(rule)?;
@@ -238,7 +239,7 @@ pub(super) fn check(
             Kind::Returned(returned) => {
                 let open = &mut threads.writer(thread, gapped).map_err(rule)?.open;
                 let answered = typed_answer(returned, &mut typed, open, lost_there(returned.call));
-                given.extend(answered.map_err(rule)?);
+                given.receive(answered.map_err(rule)?);
             }
             Kind::Copy(_) | Kind::Delivered(_) | Kind::Release(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
@@ -408,45 +409,47 @@ pub(super) fn unread_answer(call: NonZeroU64, error: &serde_json::Error) -> Stri
 
 /// Refuses an object in `args` that no earlier answer or callback gave,
 /// unless lines were lost before.
-fn refuse_unknown(args: &[Raw], given: &BTreeSet<ObjectId>, gapped: bool) -> Result<(), String> {
-    let mut used = Vec::new();
-    for arg in args {
-        let mut each = BTreeSet::new();
-        give_objects(arg, &mut each);
-        used.extend(each);
-    }
+fn refuse_unknown(args: &[Raw], given: &Given, gapped: bool) -> Result<(), String> {
+    let used: Vec<ObjectId> = args.iter().flat_map(objects_in).collect();
     refuse_unknown_ids(&used, given, gapped)
 }
 
-/// A `release` line, refused when it releases an id no line gave; a `copy`
-/// line, refused when it copies an id no line gave, and giving its own; or
+/// A `release` line, refused when it releases a reference no line gave to
+/// its object; a `copy` line, refused when it copies an object no line gave
+/// or is numbered as another reference, and giving its own; or
 /// a `delivered` line at `n`, giving the objects its callback
 /// mints, such as a UI Automation sender, whose registration's id, when no
 /// line gave it yet, is kept in `early` for the log's end to check.
 fn object_line(
     kind: &Kind,
     n: NonZeroU64,
-    given: &mut BTreeSet<ObjectId>,
+    given: &mut Given,
     early: &mut BTreeMap<ObjectId, NonZeroU64>,
     gapped: bool,
 ) -> Result<(), String> {
     if let Kind::Copy(copied) = kind {
-        refuse_unknown_ids(&[copied.of], given, gapped)?;
-        given.insert(copied.object);
-        Ok(())
-    } else if let Kind::Delivered(delivered) = kind {
-        if !gapped && !given.contains(&delivered.to) {
-            early.entry(delivered.to).or_insert(n);
-        }
-        given.extend(delivered.callback.objects());
-        Ok(())
-    } else if let Kind::Release(release) = kind {
-        if gapped || given.contains(&release.object) {
+        refuse_unknown_ids(&[copied.object], given, gapped)?;
+        if given.copy(*copied) {
             Ok(())
         } else {
-            let object = release.object;
+            let reference = copied.reference;
             Err(format!(
-                "a release of {object}, which no answer or callback gave"
+                "a copy numbered {reference}, as another reference is"
+            ))
+        }
+    } else if let Kind::Delivered(delivered) = kind {
+        if !gapped && !given.holds(delivered.to) {
+            early.entry(delivered.to).or_insert(n);
+        }
+        given.receive(delivered.callback.objects());
+        Ok(())
+    } else if let Kind::Release(release) = kind {
+        if gapped || given.gave(*release) {
+            Ok(())
+        } else {
+            let Release { reference, object } = release;
+            Err(format!(
+                "a release of {object} by its reference {reference}, which no line gave"
             ))
         }
     } else {
@@ -463,12 +466,12 @@ fn object_line(
 fn refuse_early(
     log: LogId,
     (early, span): (BTreeMap<ObjectId, NonZeroU64>, Span),
-    given: &BTreeSet<ObjectId>,
+    given: &Given,
 ) -> Result<(), LoadError> {
     if span != Span::Whole {
         return Ok(());
     }
-    match early.into_iter().find(|(to, _)| !given.contains(to)) {
+    match early.into_iter().find(|(to, _)| !given.holds(*to)) {
         Some((to, n)) => Err(LoadError::Rule {
             log,
             n,
@@ -478,18 +481,13 @@ fn refuse_early(
     }
 }
 
-/// Refuses an object of `used` that no earlier answer, callback or copy
-/// gave, unless lines were lost before.
-fn refuse_unknown_ids(
-    used: &[ObjectId],
-    given: &BTreeSet<ObjectId>,
-    gapped: bool,
-) -> Result<(), String> {
+/// Refuses an object of `used` that no earlier answer or callback gave, unless lines were lost before.
+fn refuse_unknown_ids(used: &[ObjectId], given: &Given, gapped: bool) -> Result<(), String> {
     if gapped {
         return Ok(());
     }
     used.iter()
-        .find(|object| !given.contains(object))
+        .find(|object| !given.holds(**object))
         .map_or(Ok(()), |object| {
             Err(format!(
                 "a call on {object}, which no answer or callback gave"
@@ -497,19 +495,13 @@ fn refuse_unknown_ids(
         })
 }
 
-/// Adds every object `raw` names to `given`.
-fn give_objects(raw: &Raw, given: &mut BTreeSet<ObjectId>) {
+/// Every object `raw` names.
+fn objects_in(raw: &Raw) -> Vec<ObjectId> {
     match raw {
-        Raw::Object(object) => {
-            given.insert(*object);
-        }
-        Raw::Variant(answer) => give_objects(&answer.v, given),
-        Raw::Operand(operand) => give_objects(&operand.v, given),
-        Raw::List(items) => {
-            for item in items {
-                give_objects(item, given);
-            }
-        }
+        Raw::Object(object) => vec![*object],
+        Raw::Variant(answer) => objects_in(&answer.v),
+        Raw::Operand(operand) => objects_in(&operand.v),
+        Raw::List(items) => items.iter().flat_map(objects_in).collect(),
         Raw::Int(_)
         | Raw::Uint(_)
         | Raw::Float(_)
@@ -519,6 +511,6 @@ fn give_objects(raw: &Raw, given: &mut BTreeSet<ObjectId>) {
         | Raw::Null
         | Raw::NotSupported
         | Raw::Mixed
-        | Raw::Unrecognized => {}
+        | Raw::Unrecognized => Vec::new(),
     }
 }

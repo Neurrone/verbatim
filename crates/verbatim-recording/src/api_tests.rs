@@ -97,6 +97,99 @@ fn the_recorder_writes_a_recorded_apis_lines() {
     assert_eq!(written[8].1, r#"[10,{"Err":-1}]"#);
 }
 
+/// What the log holds of a process one thread opens, which another clones,
+/// asks and hands back, and the first asks through that clone and drops
+/// after its own.
+fn cloned_on_another_thread() -> Memory {
+    let memory = memory();
+    let recorder = memory.recorder;
+    let mut api = Recorded::new(Fake, recorder);
+    let process = api.open(&Pid::of::<1>()).unwrap().unwrap();
+    let sent = std::thread::scope(|scope| {
+        let cloning = scope.spawn(|| {
+            let clone = process.clone();
+            let mut api = Recorded::new(Fake, recorder);
+            api.created(&clone).unwrap().unwrap();
+            recorder.send(clone)
+        });
+        cloning.join().unwrap()
+    });
+    let clone = recorder.take(sent);
+    assert_eq!(clone.id(), process.id());
+    api.image(&clone).unwrap().unwrap();
+    drop(process);
+    drop(clone);
+    memory
+}
+
+/// A clone made, asked and handed on by another thread is named by its
+/// object's id in every line, and its `copy` and `release` lines name its
+/// own number, of the thread that cloned; the same sequence writes the same
+/// numbers on every run.
+#[test]
+fn a_clone_made_on_another_thread_is_named_by_its_object() {
+    let named = |memory: &Memory| {
+        let mut lines = memory.written().unwrap();
+        lines.retain(|(kind, _)| ["typed", "copy", "send", "release"].contains(kind));
+        lines
+    };
+    let memory = cloned_on_another_thread();
+    let lines = named(&memory);
+    let lines: Vec<(&str, &str)> = lines.iter().map(|(k, c)| (*k, c.as_str())).collect();
+    assert_eq!(
+        lines,
+        [
+            ("typed", r#"["process open",1]"#),
+            ("copy", r#"{"reference":"r2.1","object":"o1.1"}"#),
+            ("typed", r#"["process created","o1.1"]"#),
+            ("send", r#"{"hand":"o1.1"}"#),
+            ("typed", r#"["process image","o1.1"]"#),
+            ("release", r#"{"reference":"r1.1","object":"o1.1"}"#),
+            ("release", r#"{"reference":"r2.1","object":"o1.1"}"#),
+        ]
+    );
+    memory.log().unwrap();
+    assert_eq!(named(&cloned_on_another_thread()), named(&memory));
+}
+
+/// The loader refuses a release of a reference no line gave, one naming
+/// another object than its reference's, and a copy numbered as another
+/// reference.
+#[test]
+fn the_loader_holds_each_reference_to_its_object() {
+    let memory = cloned_on_another_thread();
+    let good = String::from_utf8(memory.bytes()).unwrap();
+    memory.load_text(&good).unwrap();
+    let copy = r#"{"reference":"r2.1","object":"o1.1"}"#;
+    // The first is the clone's copy, the last its release.
+    let first = |to: &str| good.replacen(copy, to, 1);
+    let last = |to: &str| {
+        let (before, after) = good.rsplit_once(copy).unwrap();
+        format!("{before}{to}{after}")
+    };
+    for (text, why) in [
+        (
+            last(r#"{"reference":"r2.9","object":"o1.1"}"#),
+            "a release of o1.1 by its reference r2.9, which no line gave",
+        ),
+        (
+            last(r#"{"reference":"r2.1","object":"o2.1"}"#),
+            "a release of o2.1 by its reference r2.1, which no line gave",
+        ),
+        (
+            first(r#"{"reference":"r1.1","object":"o1.1"}"#),
+            "a copy numbered r1.1, as another reference is",
+        ),
+        (
+            first(r#"{"reference":"r2.1","object":"o1.9"}"#),
+            "o1.9, which no answer or callback gave",
+        ),
+    ] {
+        let error = format!("{:?}", memory.load_text(&text).unwrap_err());
+        assert!(error.contains(why), "{error}");
+    }
+}
+
 /// A recorded answer its call's type does not read is refused by the
 /// loader, and a call on an object no line gave.
 #[test]
@@ -246,13 +339,16 @@ fn a_delivered_line_gives_its_callbacks_sender() {
             r#"{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}}"#,
             r#"{"uia":{"focus":{"sender":"o1.5"}}}"#,
         )
-        .replace(r#""object":"o1.1""#, r#""object":"o1.5""#);
+        .replace(
+            r#"{"reference":"r1.1","object":"o1.1"}"#,
+            r#"{"reference":"r1.5","object":"o1.5"}"#,
+        );
     assert_eq!(delivered.matches("o1.5").count(), 2, "{delivered}");
     let loaded = memory.load_text(&delivered);
     assert!(loaded.is_ok(), "{loaded:?}");
     let unknown = delivered.replace(r#""object":"o1.5""#, r#""object":"o1.6""#);
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
-    assert!(error.contains("no answer or callback gave"), "{error}");
+    assert!(error.contains("which no line gave"), "{error}");
 }
 
 /// A handler's id is minted before its call, so Windows may invoke it

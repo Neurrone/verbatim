@@ -580,8 +580,8 @@ where
         Some((number, panicked))
     }
 
-    /// The content of the `send` the take at `place` names, its objects
-    /// named by origin, as every hand-off is compared ([`World::sent`]).
+    /// The content of the `send` the take at `place` names
+    /// ([`World::sent`]).
     fn recorded_send(&self, place: usize) -> Option<serde_json::Value> {
         let sent = self.sent_by(place)?;
         self.world.borrow().sent(sent)

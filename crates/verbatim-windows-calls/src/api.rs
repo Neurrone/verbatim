@@ -40,7 +40,7 @@ use verbatim_model::{Pid, ThreadId, WindowHandle};
 
 use crate::blob::{BlobRef, Hash, Kept};
 use crate::json::Json;
-use crate::object::ObjectId;
+use crate::object::{ObjectId, RefId};
 use crate::utf16::Utf16;
 
 pub use callback::{
@@ -59,7 +59,7 @@ pub use call::Call;
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
-pub use replay::{Copies, Missed, Replayed, Source};
+pub use replay::{Missed, Replayed, Source};
 pub use shape::{Arg, Bl, Cd, El, En, I2, Lent, Named, Ob, P, Pr, Pt, Reach, Rn, Rq, Shape, Wk};
 
 /// What writes a recorded API's input lines: the recording crate's
@@ -78,12 +78,12 @@ pub trait Writes: Debug + Sync {
     /// A new id for an object just received.
     fn mint(&self, only: Only) -> ObjectRef;
 
-    /// A new id for a new reference to the object `of` names, written as a
-    /// `copy` line.
+    /// A new reference to the object `of` names, its own number written as
+    /// a `copy` line.
     fn copy(&self, of: ObjectRef, only: Only) -> ObjectRef;
 
     /// Writes a reference's `release` line.
-    fn release(&self, object: ObjectRef, only: Only);
+    fn release(&self, held: ObjectRef, only: Only);
 
     /// Writes a read of the clock, `us`, as a `clock` line.
     fn clock(&self, us: u64, only: Only);
@@ -116,14 +116,31 @@ pub trait Writes: Debug + Sync {
 #[derive(Debug)]
 pub struct Only(());
 
-/// An object's recording id, or none when its process does not record.
+/// A reference to an object as the recording names it, or none when its
+/// process does not record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectRef {
     /// Its process does not record, its recording stopped, or the calling
     /// thread has no number for it.
     Off,
-    /// Its id.
-    Id(ObjectId),
+    /// The object it holds, and which of the object's references it is.
+    Id {
+        /// The object's id, which every line names it by.
+        object: ObjectId,
+        /// Its own number, which only its `copy` and `release` lines hold.
+        reference: RefId,
+    },
+}
+
+impl ObjectRef {
+    /// The first reference to `object`, just received.
+    #[must_use]
+    pub const fn first(object: ObjectId) -> Self {
+        Self::Id {
+            object,
+            reference: RefId::first(object),
+        }
+    }
 }
 
 /// The kinds of object an API hands out, one type each.
@@ -184,11 +201,19 @@ pub trait Live: Objects<Blob = Vec<u8>> {}
 
 impl<T: Objects<Blob = Vec<u8>>> Live for T {}
 
-/// A live object with its own recording id: each reference its own, so
-/// that a clone's release never ends another reference's id.
+/// A live object with its recording id, which each clone keeps, and the
+/// reference's own number, so that a clone's release is told from another
+/// reference's. The number has no reader:
+///
+/// ```compile_fail,E0616
+/// use verbatim_windows_calls::api::{Held, ObjectRef};
+/// fn number(held: &Held<String>) -> ObjectRef {
+///     held.named
+/// }
+/// ```
 pub struct Held<T> {
     inner: T,
-    id: ObjectRef,
+    named: ObjectRef,
     recorder: &'static dyn Writes,
 }
 
@@ -197,29 +222,29 @@ impl<T> Held<T> {
     fn minted(inner: T, recorder: &'static dyn Writes) -> Self {
         Self {
             inner,
-            id: recorder.mint(Only(())),
+            named: recorder.mint(Only(())),
             recorder,
         }
     }
 
-    /// Its recording id; none once its thread's recording stopped, or in a
+    /// Its object's recording id; none once its thread's recording stopped, or in a
     /// process that does not record.
     #[must_use]
     pub const fn id(&self) -> Option<ObjectId> {
-        match self.id {
-            ObjectRef::Id(id) => Some(id),
+        match self.named {
+            ObjectRef::Id { object, .. } => Some(object),
             ObjectRef::Off => None,
         }
     }
 }
 
 impl<T: Clone> Clone for Held<T> {
-    /// A new reference to the same object, with a new id, written as a
-    /// `copy` of the id it was cloned from.
+    /// A new reference to the same object, under the same id, its own
+    /// number written as a `copy` line.
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
-            id: self.recorder.copy(self.id, Only(())),
+            named: self.recorder.copy(self.named, Only(())),
             recorder: self.recorder,
         }
     }
@@ -227,11 +252,12 @@ impl<T: Clone> Clone for Held<T> {
 
 impl<T> Drop for Held<T> {
     fn drop(&mut self) {
-        self.recorder.release(self.id, Only(()));
+        self.recorder.release(self.named, Only(()));
     }
 }
 
-/// A held object is written in a hand-off's content as its recording id.
+/// A held object is written in a hand-off's or a saved part's content as
+/// its object's recording id, whichever clone it is.
 impl<T> Serialize for Held<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.id().serialize(serializer)
@@ -243,7 +269,7 @@ impl<T: Debug> Debug for Held<T> {
         formatter
             .debug_struct("Held")
             .field("inner", &self.inner)
-            .field("id", &self.id)
+            .field("named", &self.named)
             .field("recorder", self.recorder)
             .finish()
     }

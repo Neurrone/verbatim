@@ -1,6 +1,6 @@
-//! An object's recording id and the thread number in it,
-//! and the parse of a
-//! recording's names they share with the recording's other ids.
+//! An object's recording id, a reference's own number and the thread
+//! number in both, and the parse of a recording's names they share with the
+//! recording's other ids.
 
 use std::fmt;
 use std::num::NonZeroU32;
@@ -18,7 +18,8 @@ pub struct ThreadNo(pub NonZeroU32);
 
 /// An object's recording id, `o<thread>.<n>`: given by the thread that
 /// received the object from a call, from its own counter, so no id is
-/// shared between threads.
+/// shared between threads. Every clone of the object keeps it, on whatever
+/// thread, so every line names the object by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectId {
     /// The thread that received it.
@@ -37,16 +38,98 @@ impl FromStr for ObjectId {
     type Err = BadName;
 
     fn from_str(text: &str) -> Result<Self, BadName> {
-        let bad = || BadName(text.to_owned());
-        let (thread, n) = text
-            .strip_prefix('o')
-            .and_then(|rest| rest.split_once('.'))
-            .ok_or_else(bad)?;
-        Ok(Self {
-            thread: ThreadNo(number(text, thread)?),
-            n: number(text, n)?,
-        })
+        let (thread, n) = counted(text, 'o')?;
+        Ok(Self { thread, n })
     }
+}
+
+/// The number of one reference to an object, `r<thread>.<n>`, which only
+/// its `copy` and `release` lines hold: from the same counter as
+/// [`ObjectId`]'s, that of the thread that made the reference, so it is
+/// unique in its log. An object's first reference takes the object's own
+/// number, and each clone the next of the thread that clones.
+///
+/// It is no [`ObjectId`], so no call can name one:
+///
+/// ```compile_fail,E0308
+/// use verbatim_windows_calls::api::ProcessCall;
+/// use verbatim_windows_calls::object::{ObjectId, RefId};
+/// fn named(object: ObjectId) -> ProcessCall {
+///     ProcessCall::Created { process: RefId::first(object) }
+/// }
+/// ```
+///
+/// nor can it be compared with one:
+///
+/// ```compile_fail,E0308
+/// use verbatim_windows_calls::object::{ObjectId, RefId};
+/// fn same(object: ObjectId, reference: RefId) -> bool {
+///     object == reference
+/// }
+/// ```
+///
+/// and it does not serialize, so no hand-off's or saved part's content can
+/// hold one; its two lines write it as its text:
+///
+/// ```compile_fail,E0277
+/// use verbatim_windows_calls::json::Json;
+/// use verbatim_windows_calls::object::RefId;
+/// fn content(reference: RefId) -> Json {
+///     Json::of(&reference).unwrap()
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RefId {
+    thread: ThreadNo,
+    n: NonZeroU32,
+}
+
+impl RefId {
+    /// The number of `object`'s first reference, the object's own.
+    #[must_use]
+    pub const fn first(object: ObjectId) -> Self {
+        Self {
+            thread: object.thread,
+            n: object.n,
+        }
+    }
+
+    /// The number of a clone made by `thread`, the `n`-th of its count.
+    #[must_use]
+    pub const fn copied(thread: ThreadNo, n: NonZeroU32) -> Self {
+        Self { thread, n }
+    }
+
+    /// Its place in `thread`'s count; none when another thread gave it.
+    #[must_use]
+    pub fn given_by(self, thread: ThreadNo) -> Option<NonZeroU32> {
+        (self.thread == thread).then_some(self.n)
+    }
+}
+
+impl fmt::Display for RefId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "r{}.{}", self.thread.0, self.n)
+    }
+}
+
+impl FromStr for RefId {
+    type Err = BadName;
+
+    fn from_str(text: &str) -> Result<Self, BadName> {
+        let (thread, n) = counted(text, 'r')?;
+        Ok(Self { thread, n })
+    }
+}
+
+/// The thread and the place in its count that the name `text`,
+/// `<prefix><thread>.<n>`, holds.
+fn counted(text: &str, prefix: char) -> Result<(ThreadNo, NonZeroU32), BadName> {
+    let (thread, n) = text
+        .strip_prefix(prefix)
+        .and_then(|rest| rest.split_once('.'))
+        .ok_or_else(|| BadName(text.to_owned()))?;
+    Ok((ThreadNo(number(text, thread)?), number(text, n)?))
 }
 
 /// Why a name could not be read.
@@ -130,5 +213,18 @@ mod tests {
         for text in ["3.17", "o0.1", "o1.0", "o1", "o+1.1", "o1.+1"] {
             assert!(text.parse::<ObjectId>().is_err(), "{text}");
         }
+    }
+
+    /// A reference's number reads back from its own text, never from an
+    /// object's, nor an object's id from it.
+    #[test]
+    fn a_references_number_is_told_from_an_objects_id() {
+        let object: ObjectId = "o3.17".parse().unwrap();
+        let first = RefId::first(object);
+        assert_eq!(first.to_string(), "r3.17");
+        assert_eq!("r3.17".parse(), Ok(first));
+        assert_eq!(first, RefId::copied(object.thread, object.n));
+        assert!("o3.17".parse::<RefId>().is_err());
+        assert!("r3.17".parse::<ObjectId>().is_err());
     }
 }

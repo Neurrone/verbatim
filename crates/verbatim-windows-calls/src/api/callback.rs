@@ -520,7 +520,7 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
         let made = api.set_win_event_hook(event, process, wrapped)?;
         let held = made.map(|hook| Held {
             inner: hook,
-            id,
+            named: id,
             recorder,
         });
         // A hook with no id, its thread's recording stopped, has no answer
@@ -705,7 +705,7 @@ where
             .add_handler(&group.inner, handled, &request.inner, route, wrapped)?
             .map(|handler| Held {
                 inner: handler,
-                id,
+                named: id,
                 recorder,
             });
         write_made(recorder, typed, &made);
@@ -777,7 +777,7 @@ where
             .add_focus_handler(&request.inner, wrapped)?
             .map(|focus| Held {
                 inner: focus,
-                id,
+                named: id,
                 recorder,
             });
         write_made(recorder, typed, &made);

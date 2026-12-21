@@ -12,7 +12,7 @@ use verbatim_windows_calls::blob::BlobRef;
 use super::{
     Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Store, WHY_LIMIT, Window, put,
 };
-use crate::ids::{LogId, ObjectId, ThreadNo};
+use crate::ids::{LogId, ThreadNo};
 use crate::line::{
     Apartment, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, assemble,
 };
@@ -154,11 +154,12 @@ pub(super) enum Naming {
 
 /// The calling thread's standing in one log.
 pub(super) enum Own {
-    /// It has this number, and minted this many object ids.
+    /// It has this number, and minted this many object ids and
+    /// reference numbers.
     Numbered {
         /// Its number.
         number: ThreadNo,
-        /// The object ids it gave in this log.
+        /// The object ids and reference numbers it gave in this log.
         minted: u32,
     },
     /// It has recorded nothing yet.
@@ -231,10 +232,10 @@ fn role_of(kind: &Kind) -> Role {
     }
 }
 
-/// The calling thread's next object id for a log.
+/// The calling thread's next object id or reference number for a log.
 pub(super) enum Minted {
-    /// The id.
-    Id(ObjectId),
+    /// The thread, and the next of its count.
+    Next(ThreadNo, NonZeroU32),
     /// The thread has no number for the log.
     Unnumbered,
     /// The thread has given every id there is.
@@ -359,7 +360,8 @@ impl Log {
         });
     }
 
-    /// The calling thread's next object id for this log.
+    /// The next of the calling thread's count of the object ids and
+    /// reference numbers it gives in this log.
     pub(super) fn next_object(&self) -> Minted {
         let minted = THREADS.try_with(|threads| {
             let mut threads = threads.borrow_mut();
@@ -370,10 +372,7 @@ impl Log {
                 return Minted::Full;
             };
             entry.objects = n.get();
-            Minted::Id(ObjectId {
-                thread: entry.number,
-                n,
-            })
+            Minted::Next(entry.number, n)
         });
         match minted {
             Ok(minted) => minted,

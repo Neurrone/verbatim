@@ -126,7 +126,7 @@ mod tests {
                 r#"returned [5,"o1.1"]"#,
                 r#"typed ["menu ended","o1.1"]"#,
                 r#"returned [7,"gone"]"#,
-                r#"release {"object":"o1.1"}"#,
+                r#"release {"reference":"r1.1","object":"o1.1"}"#,
             ]
         );
     }

@@ -45,7 +45,7 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
                 Vec::new,
                 || 7_u32,
                 |_| match element {
-                    ObjectRef::Id(object) => Raw::Object(object),
+                    ObjectRef::Id { object, .. } => Raw::Object(object),
                     ObjectRef::Off => Raw::Null,
                 },
             );
@@ -549,7 +549,7 @@ fn a_thread_that_records_unnamed_gets_its_line_first() {
         Vec::new,
         || (),
         |()| match object {
-            ObjectRef::Id(object) => Raw::Object(object),
+            ObjectRef::Id { object, .. } => Raw::Object(object),
             ObjectRef::Off => Raw::Null,
         },
     );

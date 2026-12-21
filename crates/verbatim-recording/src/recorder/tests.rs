@@ -102,7 +102,7 @@ fn an_object_past_the_last_id_is_refused() {
             .unwrap();
         entry.objects = u32::MAX - 1;
     });
-    assert!(matches!(log.next_object(), Minted::Id(id) if id.thread == number));
+    assert!(matches!(log.next_object(), Minted::Next(thread, _) if thread == number));
     assert!(matches!(log.next_object(), Minted::Full));
 }
 
@@ -313,7 +313,7 @@ fn a_root_part_holds_the_thread_table_and_its_threads_minted_ids() {
             .unwrap();
     });
     for _ in 0..3 {
-        assert!(matches!(recorder.mint(), ObjectRef::Id(_)));
+        assert!(matches!(recorder.mint(), ObjectRef::Id { .. }));
     }
     let state = Json::of(&serde_json::json!({"core": [1, 2]})).unwrap();
     fill(recorder);

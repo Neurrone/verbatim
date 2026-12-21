@@ -127,28 +127,6 @@ impl<S> Objects for Replayed<S> {
     type Miss = Missed;
 }
 
-/// The `copy` lines of a log: each reference's id, with the id it was
-/// cloned from.
-#[derive(Clone, Debug, Default)]
-pub struct Copies(std::collections::BTreeMap<ObjectId, ObjectId>);
-
-impl Copies {
-    /// Adds a `copy` line's reference.
-    pub fn add(&mut self, object: ObjectId, of: ObjectId) {
-        self.0.insert(object, of);
-    }
-
-    /// The id the object `id` names was first received as.
-    #[must_use]
-    pub fn origin(&self, id: ObjectId) -> ObjectId {
-        let mut at = id;
-        while let Some(of) = self.0.get(&at) {
-            at = *of;
-        }
-        at
-    }
-}
-
 /// A replayed call that the recording does not answer, which its source
 /// lists, so that the replay fails. Its field is private, so only
 /// [`Replayed`] makes one, and a live API's miss is

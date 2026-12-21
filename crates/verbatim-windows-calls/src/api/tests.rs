@@ -13,12 +13,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::callback::{ReplayedSink, WinEventSink};
 use super::others::LinkApi;
 use super::{
-    Call, Callback, Copies, Count, Counted, El, Gate, Gated, ObjectRef, Objects, Only, P, Recorded,
+    Call, Callback, Count, Counted, El, Gate, Gated, ObjectRef, Objects, Only, P, Recorded,
     Replayed, Source, Unmade, Writes,
 };
 use crate::blob::{BlobRef, Hash};
 use crate::json::Json;
-use crate::object::{ObjectId, ThreadNo};
+use crate::object::{ObjectId, RefId, ThreadNo, as_text};
 use crate::start::FileRead;
 
 api! {
@@ -91,13 +91,16 @@ struct Returned {
 /// A new reference to an object.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 struct Copied {
+    #[serde(serialize_with = "as_text")]
+    reference: RefId,
     object: ObjectId,
-    of: ObjectId,
 }
 
 /// A reference dropped.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 struct Release {
+    #[serde(serialize_with = "as_text")]
+    reference: RefId,
     object: ObjectId,
 }
 
@@ -158,6 +161,13 @@ impl Written {
             .clone()
     }
 
+    /// The next number of thread 1's count.
+    fn count(&self) -> NonZeroU32 {
+        let mut minted = self.minted.lock().unwrap_or_else(PoisonError::into_inner);
+        *minted += 1;
+        NonZeroU32::new(*minted).unwrap()
+    }
+
     fn push(&self, kind: Kind) -> NonZeroU64 {
         let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
         lines.push(kind);
@@ -178,28 +188,24 @@ impl Writes for Written {
     }
 
     fn mint(&self, _: Only) -> ObjectRef {
-        let mut minted = self.minted.lock().unwrap_or_else(PoisonError::into_inner);
-        *minted += 1;
-        ObjectRef::Id(ObjectId {
+        ObjectRef::first(ObjectId {
             thread: ThreadNo(NonZeroU32::MIN),
-            n: NonZeroU32::new(*minted).unwrap(),
+            n: self.count(),
         })
     }
 
-    fn copy(&self, of: ObjectRef, only: Only) -> ObjectRef {
-        let ObjectRef::Id(of) = of else {
+    fn copy(&self, of: ObjectRef, _: Only) -> ObjectRef {
+        let ObjectRef::Id { object, .. } = of else {
             return ObjectRef::Off;
         };
-        let minted = self.mint(only);
-        if let ObjectRef::Id(object) = minted {
-            self.push(Kind::Copy(Copied { object, of }));
-        }
-        minted
+        let reference = RefId::copied(ThreadNo(NonZeroU32::MIN), self.count());
+        self.push(Kind::Copy(Copied { reference, object }));
+        ObjectRef::Id { object, reference }
     }
 
-    fn release(&self, object: ObjectRef, _: Only) {
-        if let ObjectRef::Id(object) = object {
-            self.push(Kind::Release(Release { object }));
+    fn release(&self, held: ObjectRef, _: Only) {
+        if let ObjectRef::Id { object, reference } = held {
+            self.push(Kind::Release(Release { reference, object }));
         }
     }
 
@@ -214,7 +220,7 @@ impl Writes for Written {
         trace: std::num::NonZeroU64,
         _: Only,
     ) {
-        if let ObjectRef::Id(to) = to {
+        if let ObjectRef::Id { object: to, .. } = to {
             self.push(Kind::Delivered(Delivered {
                 to,
                 trace,
@@ -335,16 +341,13 @@ impl Lines {
     fn of(written: &Written) -> Self {
         let mut calls = Vec::new();
         let mut answers = Vec::new();
-        let mut copies = Copies::default();
         let mut refusals = Vec::new();
         for (n, kind) in (1..).zip(written.lines()) {
             let n = NonZeroU64::new(n).unwrap();
             if let Kind::Refused(Refused {}) = &kind {
                 refusals.push(n);
             } else if let Kind::Typed(Typed(call)) = &kind {
-                calls.push((n, call.by_origin(&copies)));
-            } else if let Kind::Copy(copied) = &kind {
-                copies.add(copied.object, copied.of);
+                calls.push((n, call.clone()));
             } else if let Kind::Returned(Returned { call: of, answer }) = &kind {
                 answers.push((*of, answer.clone()));
             }
@@ -602,7 +605,13 @@ fn a_recorded_api_writes_each_call_and_answer() {
     let content = |at: usize| lines[at].content().unwrap();
     assert_eq!(content(0), r#"["test element_of",1]"#);
     assert_eq!(content(1), r#"[1,{"Ok":"o1.1"}]"#);
+    // The first child's clone, read and released after the child itself, by
+    // the child's id, its own number in its copy and its release alone.
+    assert_eq!(content(6), r#"{"reference":"r1.4","object":"o1.2"}"#);
+    assert_eq!(content(7), r#"{"reference":"r1.2","object":"o1.2"}"#);
+    assert_eq!(content(9), r#"["test name_of","o1.2"]"#);
     assert_eq!(content(12), r#"[12,{"Err":-1}]"#);
+    assert_eq!(content(13), r#"{"reference":"r1.4","object":"o1.2"}"#);
 }
 
 /// The replay answers every call of the same session as it was recorded,

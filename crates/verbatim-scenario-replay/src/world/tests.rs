@@ -280,6 +280,46 @@ fn a_call_past_the_recorded_ones_is_a_miss() {
     );
 }
 
+/// A clone's calls and hand-offs replay in a window that lost its `copy`
+/// line, in a turn begun after it, by the object's id, which a restored part
+/// holds, with no miss and no departure.
+#[test]
+fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    let mut recorded = Recorded::new(Fake::default(), memory.recorder);
+    let process = recorded.open(&Pid::of::<7>()).unwrap().unwrap();
+    let object = process.id().unwrap();
+    let clone = process.clone();
+    drop(process);
+    let job = memory.recorder.send(serde_json::json!("job"));
+    let _ = memory.recorder.take(job);
+    let created = recorded.created(&clone).unwrap();
+    drop(memory.recorder.send(serde_json::json!([&clone])));
+    let mut log = memory.log().unwrap();
+    let copy = |kind: &Kind| matches!(kind, Kind::Copy(_));
+    let at = log.lines.iter().position(|line| copy(&line.line.kind));
+    log.lines.drain(..=at.unwrap());
+    let process = Process::of(log);
+    let thread = *process.threads.keys().next().unwrap();
+    let taken = |line: &verbatim_recording::line::Line| matches!(line.kind, Kind::Take(_));
+    let taken = process.lines.iter().position(taken).unwrap();
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    world.enter(thread, taken);
+    let world = Rc::new(RefCell::new(world));
+    let mut replayed = Replayed::new(Turns(Rc::clone(&world)));
+    assert_eq!(replayed.created(&object).unwrap(), created);
+    let handed = serde_json::json!([object]);
+    assert!(world.borrow_mut().match_send(thread, &handed).is_some());
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+}
+
 /// In a log cut at a dump's common window, what a thread's last turn does
 /// past its last recorded call is unknown and not listed; a call before
 /// that point that the turn lacks is, as is any in a log that was not cut.
