@@ -71,6 +71,7 @@ fn replays(names: &Names, whole: Folder, generations: &[u32]) {
 /// itself with its own readers, and each fails with the other's.
 #[test]
 fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
+    on_own_desktop!();
     let names = Names::new("recorded-crash");
     let mut core = 0;
     let folder = recorded(&names, None, |guardian| {
@@ -119,6 +120,7 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
 /// and exit in it, replays as a whole.
 #[test]
 fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
+    on_own_desktop!();
     let names = Names::new("recorded-reader-crash");
     let older = [
         "trace-20200101T000000.000Z-1-0-crashed",

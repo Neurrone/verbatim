@@ -36,6 +36,11 @@ use verbatim_recording::dump::KEPT;
 use verbatim_test_temp::TempFolder;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 
+/// A test run again on a desktop of its own; first, for its macro.
+#[macro_use]
+#[path = "guardian/desktop.rs"]
+mod desktop;
+
 /// The launch's logs, and the ends that write them.
 #[path = "guardian/logs.rs"]
 mod logs;

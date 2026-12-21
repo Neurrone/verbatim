@@ -313,6 +313,7 @@ fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
 /// replays ([`replay_cut`]).
 #[test]
 fn a_dump_cut_in_a_turn_of_cores_replays() {
+    on_own_desktop!();
     let names = Names::new("cut-turns");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -349,6 +350,7 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
 /// taken after each, until a dump holds a turn it did not come first in.
 #[test]
 fn a_dump_cut_as_core_takes_an_exit_replays() {
+    on_own_desktop!();
     let names = Names::new("cut-exits");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -473,6 +475,7 @@ fn job_cuts(reader: &Process) -> Vec<Cut> {
 /// against it.
 #[test]
 fn a_dump_cut_as_a_reader_takes_an_item_replays() {
+    on_own_desktop!();
     let names = Names::new("cut-items");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();

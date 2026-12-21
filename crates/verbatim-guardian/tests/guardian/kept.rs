@@ -44,8 +44,9 @@ press a
 
 /// Each frame of Verbatim's, once it is idle and its first utterance, the
 /// recording's announcement, has ended: what it says until its control pipe
-/// closes, as a live run hears it. What it goes on to say of the desktop is cut
-/// off by its quit, so the test waits for none of it.
+/// closes, as a live run hears it. The test runs on a desktop of its own, so
+/// what Verbatim says of it after the announcement, and how long the wait for
+/// idle takes, is the same on every machine.
 fn heard(names: &Names) -> impl Iterator<Item = Frame> + use<> {
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
     client.send(Request::SubscribeSpeech).expect("subscribed");
@@ -250,6 +251,7 @@ type Condition = (&'static str, fn(&Refusal) -> bool);
 /// copy, since each copy is replayed.
 #[test]
 fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
+    on_own_desktop!();
     let names = Names::new("kept");
     let made = Made::new(&names);
     eprintln!("{:?}", made.snapshot);

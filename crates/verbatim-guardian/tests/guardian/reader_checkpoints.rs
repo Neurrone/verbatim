@@ -202,6 +202,7 @@ fn an_unrun_reader_is_one_miss(part: &parts::Part, core_from: Option<NonZeroU64>
 /// at each role's shown failing.
 #[test]
 fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
+    on_own_desktop!();
     let mut names = Names::new("reader-checkpoints");
     names.ring = RING;
     let mut guardian = Guardian::start(&names, &[], None);

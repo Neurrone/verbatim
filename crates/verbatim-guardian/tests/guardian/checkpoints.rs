@@ -66,6 +66,7 @@ fn oldest(loaded: &Loaded) -> Option<NonZeroU64> {
 /// took before its start point again fails the last.
 #[test]
 fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
+    on_own_desktop!();
     let mut names = Names::new("checkpoints");
     names.ring = RING;
     let mut guardian = Guardian::start(&names, &[], None);
@@ -137,6 +138,7 @@ const DUES: usize = 3;
 /// thread once, in order.
 #[test]
 fn the_steps_of_cores_timer_replay() {
+    on_own_desktop!();
     let names = Names::new("silences");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -193,6 +195,7 @@ fn messages(loaded: &Loaded) -> (BTreeSet<PipePlace>, BTreeSet<PipePlace>) {
 /// lack.
 #[test]
 fn a_dump_with_messages_across_its_cut_replays() {
+    on_own_desktop!();
     let names = Names::new("crossed-dumps");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
