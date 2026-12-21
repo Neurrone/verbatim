@@ -435,6 +435,6 @@ mod tests {
 
     #[test]
     fn a_readers_words_have_no_white_space_around_them() {
-        assert_eq!(spoken("text editor alpha\r\n", "x"), "text editor alpha");
+        assert_eq!(spoken("text editor alpha\r\n", "mwp1l"), "text editor alpha");
     }
 }

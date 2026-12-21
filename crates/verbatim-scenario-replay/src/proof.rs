@@ -103,10 +103,10 @@ impl Process {
         let kind = |place: usize| self.lines.get(place).map(|line| &line.kind);
         let took = turn.first().is_some_and(|place| {
             let Some(Kind::Take(Take::Line(sent))) = kind(*place) else {
-                return true;
+                return false;
             };
             let Some(sent) = self.place(sent.get()) else {
-                return false;
+                return true;
             };
             kind(sent).and_then(hand_of).is_some_and(may_drain_keys)
         });
