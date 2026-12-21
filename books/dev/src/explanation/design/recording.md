@@ -86,7 +86,7 @@ One replay crate, `verbatim-scenario-replay`, over one loader, with two schedule
 
 It reports each step's speech beside the recorded speech and the scenario's snapshot, every miss, and departures from the recorded order. CI fails a scenario on any miss and any speech difference, with the command that records it again; departures alone fail nothing.
 
-**The whole-run checks.** The run-twice check runs the test replay twice over one recording, and its trace and speech must be equal. The completeness check runs, after each live run, the test replay over the run's own recording with the same build, which must say exactly what the live run said, and the exact replay, which must find no departure; a failure means the recording lacks an input or a reducer depends on something it does not take.
+**The whole-run checks.** The run-twice check runs the test replay twice over one recording, and its trace and speech must be equal. The completeness check, which is not built yet, runs, before a live run's recording is kept, the test replay over the run's own recording with the same build, which must say exactly what the live run said, and the exact replay, which must find no departure; a failure means the recording lacks an input or a reducer depends on something it does not take.
 
 ## Matching a call to its answer
 
