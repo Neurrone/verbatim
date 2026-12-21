@@ -15,23 +15,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
+use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::load::start_points;
-use verbatim_scenario_replay::checks::{
-    Side, breaks, broken, from_each_checkpoint, restored_at_quiet_turns,
-};
+use verbatim_scenario_replay::checks::{Base, Side, breaks};
 use verbatim_scenario_replay::{Options, replay_with};
 
-use super::dumps::{Loaded, RING, ask, now, until_whole};
-use super::{Guardian, Names, quit};
+use super::dumps::{Loaded, RING, ask, dump, load, now, until_whole};
+use super::{Guardian, Names};
 
 /// How many times Core is asked whether it is idle before the first dump,
 /// which wraps its ring.
-const ASKS: usize = 600;
+const ASKS: usize = 150;
 
 /// How many times Core is asked again between two dumps: a third of its
 /// window's worth, at about 3,600 bytes each.
-const MORE: usize = 100;
+const MORE: usize = 25;
 
 /// What `loaded` lacks of what the test asserts over: Core's window wrapped,
 /// two root parts in it that a replay may start at, since the last check
@@ -76,8 +75,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     // quiet turn, so how many a window holds depends on where the dump
     // falls.
     let loaded = until_whole(&mut client, (ASKS, MORE), lacks);
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
+    guardian.end();
     let loaded = loaded.expect("a dump that holds what the checks need");
     let points = start_points(loaded.core());
     let (start, base) = (loaded.core_from, oldest(&loaded));
@@ -102,45 +100,40 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
     // The checks start from the oldest root part the window holds, and
     // replay from each later one.
-    let from_base = replay_with(
-        part.clone(),
-        Options {
-            core_from: base,
-            ..Options::default()
-        },
-    )
-    .expect("the dump replays from the oldest root part");
-    assert_eq!(from_base.judge.misses, Vec::<String>::new());
-    let restored = restored_at_quiet_turns(&part, base).expect("the checkpoint check");
+    let from_base = Base::of(&part, base).expect("the dump replays from the oldest root part");
+    assert_eq!(from_base.replayed().judge.misses, Vec::<String>::new());
+    let restored = from_base
+        .restored_at_quiet_turns()
+        .expect("the checkpoint check");
     eprintln!("the checkpoint check restored {restored:?}");
     assert!(restored.core > 0, "the checkpoint check restored Core");
-    let points = from_each_checkpoint(&part, base).expect("the start-at-each-checkpoint check");
+    let points = from_base
+        .from_each_checkpoint()
+        .expect("the start-at-each-checkpoint check");
     eprintln!("replayed from root parts {points:?} after {base:?}");
     assert!(!points.core.is_empty(), "a root part after the oldest");
     let breaks = breaks(&part, base, Side::Core);
-    let seen = broken(&part, base, &breaks).expect("each broken rule is seen");
+    let seen = from_base.broken(&breaks).expect("each broken rule is seen");
     assert!(!seen.is_empty(), "the rule was broken nowhere");
     eprintln!("the broken rule: {seen:?}");
 }
 
-/// How many times Core is asked before each dump, one ask on another: well
-/// under its window's worth, so that a silence's end falls in some window.
-const BUSY: usize = 200;
+/// How long Core is left silent, on its own clock, before it is dumped:
+/// somewhat longer than the 3 seconds after which it pings a silent reader.
+const SILENCE: Duration = Duration::from_millis(3_300);
 
-/// How many steps of Core's own timer a dump must hold after its start
-/// point: a silence's end steps one for each reader it pings.
-const DUES: usize = 2;
+/// The number of a harness's key that is never sent.
+const NEVER: u64 = 1;
 
-/// The root part Core is replayed from over its silences: the oldest one,
-/// where the window lost Core's start, or none for its start.
-fn over_silences_from(loaded: &Loaded) -> Option<NonZeroU64> {
-    let points = start_points(loaded.core());
-    loaded.core_from.and_then(|_| points.first().copied())
-}
+/// How many steps of Core's own timer the dump must hold: one for each of
+/// two readers it pings, silent since they started, and the one that ends
+/// the wait for the key that never comes.
+const DUES: usize = 3;
 
-/// Core, whose silences end as it is asked whether it is idle, replays with
-/// no miss and no departure over its own timer's steps: the replay makes
-/// each clock read of Core's thread once, in order.
+/// Core, asked to answer once a key never sent was handled, and so left
+/// silent until that wait times out, replays with no miss and no departure
+/// over its own timer's steps: the replay makes each clock read of Core's
+/// thread once, in order.
 #[test]
 fn core_replays_over_its_silences() {
     let names = Names::new("silences");
@@ -148,30 +141,31 @@ fn core_replays_over_its_silences() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    let loaded = until_whole(&mut client, (BUSY, BUSY), |loaded| {
-        let from = over_silences_from(loaded);
-        let mut dues = 0;
-        for line in &loaded.core().lines {
-            dues += usize::from(
-                Some(line.n) >= from && matches!(line.line.kind, Kind::Take(Take::Timer)),
-            );
-        }
-        (dues < DUES).then(|| {
-            format!("{DUES} steps of Core's timer after where it is replayed from, holding {dues}")
-        })
+    let answer = client.request(Request::AwaitIdle {
+        after_input: Some(NEVER),
+        timeout_us: u64::try_from(SILENCE.as_micros()).expect("the silence"),
     });
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
-    let loaded = loaded.expect("a dump holding the timer's steps");
-    let core_from = over_silences_from(&loaded);
-    let replayed = replay_with(
-        loaded.part,
-        Options {
-            core_from,
-            ..Options::default()
-        },
-    )
-    .expect("the dump replays");
+    assert!(
+        matches!(
+            answer,
+            Ok(Frame::Reply {
+                payload: ReplyPayload::NotIdle(_),
+                ..
+            })
+        ),
+        "{answer:?}"
+    );
+    let loaded = load(&dump(&mut client));
+    guardian.end();
+    let lines = &loaded.core().lines;
+    let dues = lines
+        .iter()
+        .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer)))
+        .count();
+    eprintln!("{dues} steps of Core's timer");
+    assert!(dues >= DUES, "{dues} steps of Core's timer");
+    assert_eq!(loaded.core_from, None, "the ring holds Core's start");
+    let replayed = replay_with(loaded.part, Options::default()).expect("the dump replays");
     assert_eq!(replayed.judge.misses, Vec::<String>::new());
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
 }
@@ -179,8 +173,8 @@ fn core_replays_over_its_silences() {
 /// How many dumps with a message across the cut are looked for, dumps taken
 /// one on another, and how long for: Core pings a silent reader every few
 /// seconds, and a dump copies its sections over a tenth of one.
-const CROSSED: usize = 2;
-const DUMPS_FOR: Duration = Duration::from_secs(60);
+const CROSSED: usize = 1;
+const DUMPS_FOR: Duration = Duration::from_secs(10);
 
 /// Every dump taken while another client keeps Core asking its readers and
 /// taking their answers replays with no miss and no departure, those that
@@ -210,8 +204,7 @@ fn a_dump_taken_as_core_works_replays() {
         asking.store(false, Ordering::Relaxed);
         dumps
     });
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
+    guardian.end();
     let crossed = dumps.iter().filter(|(_, crossed)| *crossed).count();
     let taken = dumps.len();
     eprintln!("{crossed} of {taken} dumps were taken with a message across the cut");

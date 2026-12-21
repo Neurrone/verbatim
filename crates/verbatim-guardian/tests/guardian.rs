@@ -84,7 +84,7 @@ mod reader_checkpoints;
 
 /// The longest any one awaited line or exit may take: a Core's start or a
 /// generation's end, with every test's Core starting at once.
-const BOUND: Duration = Duration::from_secs(60);
+const BOUND: Duration = Duration::from_secs(10);
 
 /// The guardian's executable, which cargo builds for this test.
 const GUARDIAN: &str = env!("CARGO_BIN_EXE_verbatim-guardian");
@@ -380,6 +380,15 @@ impl Guardian {
             ExitRead::Exited(code) => code,
             other => panic!("the guardian's exit: {other:?}"),
         }
+    }
+}
+
+impl Guardian {
+    /// Ends Verbatim at once, its dumps taken, for a test that is about
+    /// what they hold: a quit plays the exit sound, over a second, and has
+    /// tests of its own ([`a_quit_ends_core_and_its_gui`]).
+    fn end(self) {
+        drop(self);
     }
 }
 
@@ -741,17 +750,31 @@ fn a_fast_fail_is_restarted() {
 
 /// A Core stuck in the turn that takes the fault is judged after four
 /// reads, a Core activity limit apart, snapshotted, ended with the
-/// guardian's code and restarted.
+/// guardian's code and restarted. One hang, since judging each takes those
+/// reads: that the breaker counts an end by the guardian as it does any
+/// other is `logic`'s `an_exit_is_judged_by_what_was_asked_and_its_code`,
+/// and that its third ends Verbatim, the other faults' tests.
 #[test]
 fn a_hung_core_is_judged_ended_and_dumped() {
-    let names = breaker_trips("hang", InjectedFault::Hang, "EndedByGuardian");
-    traces::assert_newest_core_traces(&names, "hang", true);
+    let names = Names::new("hang");
+    let mut guardian = Guardian::start(&names, &[], None);
+    let core = error_mode::unreported_core(&mut guardian, 1);
+    inject(&names, InjectedFault::Hang);
+    let line = guardian.expect("Core exited abnormally");
+    error_mode::assert_ended_unreported(&core);
+    assert!(line.contains("EndedByGuardian"), "{line}");
+    assert!(line.contains("then=Restart"), "{line}");
+    guardian.core_started();
+    // The trace's line, which follows the minidump's, in no fixed order with
+    // the new Core's.
+    guardian.expect_once("a dump was written");
+    guardian.end();
+    traces::assert_core_traces(&names, 1, "hang", true);
     let dumps = names.dmps();
-    assert_eq!(dumps.len(), KEPT, "{dumps:?}");
-    assert!(
-        dumps.iter().all(|dump| dump.ends_with("-hang.dmp")),
-        "{dumps:?}"
-    );
+    let [dump] = dumps.as_slice() else {
+        panic!("one minidump: {dumps:?}");
+    };
+    assert!(dump.ends_with("-hang.dmp"), "{dump}");
 }
 
 /// A launch while Verbatim runs replaces it: the old guardian stops its

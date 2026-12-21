@@ -27,7 +27,7 @@ use super::{Guardian, Names, quit};
 const ASKS: usize = 20;
 
 /// How long dumps are taken for, until one holds what a test cuts.
-const DUMPS_FOR: Duration = Duration::from_secs(60);
+const DUMPS_FOR: Duration = Duration::from_secs(10);
 
 /// The number of a harness's key that is never sent.
 const NEVER: u64 = 1;
@@ -483,7 +483,6 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    ask(&mut client, 1, Instant::now() + DUMPS_FOR);
     let folder = dump(&mut client);
     quit(&names);
     assert_eq!(guardian.exited(), 0);
@@ -561,7 +560,6 @@ fn a_dump_cut_as_an_outpost_takes_its_program_replays() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    ask(&mut client, 1, Instant::now() + DUMPS_FOR);
     let folder = dump(&mut client);
     quit(&names);
     assert_eq!(guardian.exited(), 0);

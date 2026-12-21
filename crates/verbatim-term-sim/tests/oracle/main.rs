@@ -448,25 +448,32 @@ fn the_ground_truth_reader_passes_every_stream_of_four_tiny_operations() {
     assert_eq!(failures, []);
 }
 
-#[test]
-fn the_ground_truth_reader_passes_the_corpus() {
+/// The ground truth reader has no violation over the corpus in `flavor`.
+/// Each flavor is a test of its own, so that neither is long.
+fn truth_passes_the_corpus(flavor: Flavor) {
     let corpus = streams();
     assert!(!corpus.is_empty(), "the corpus has no streams");
-    let failures: Vec<(String, Flavor, Vec<Violation>)> = corpus
+    let size = Size {
+        width: 120,
+        height: 30,
+        history: history(flavor),
+    };
+    let failures: Vec<(String, Vec<Violation>)> = corpus
         .iter()
-        .flat_map(|(name, stream)| {
-            [Flavor::ConsoleHost, Flavor::WindowsTerminal].map(|flavor| {
-                let size = Size {
-                    width: 120,
-                    height: 30,
-                    history: history(flavor),
-                };
-                (name.clone(), flavor, truth_violations(stream, flavor, size))
-            })
-        })
-        .filter(|(_, _, violations)| !violations.is_empty())
+        .map(|(name, stream)| (name.clone(), truth_violations(stream, flavor, size)))
+        .filter(|(_, violations)| !violations.is_empty())
         .collect();
     assert_eq!(failures, []);
+}
+
+#[test]
+fn the_ground_truth_reader_passes_the_corpus_in_the_console_host() {
+    truth_passes_the_corpus(Flavor::ConsoleHost);
+}
+
+#[test]
+fn the_ground_truth_reader_passes_the_corpus_in_windows_terminal() {
+    truth_passes_the_corpus(Flavor::WindowsTerminal);
 }
 
 /// Random streams, from the oracle's fixed configuration: run by a

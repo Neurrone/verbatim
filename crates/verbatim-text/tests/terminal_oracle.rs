@@ -316,7 +316,7 @@ fn violations_without(stream: &Stream, flavor: Flavor, size: Size, limit: Limit)
 }
 
 /// A corpus stream's violations in one terminal, counted by kind.
-type StreamTally = (String, Flavor, Vec<(String, usize)>);
+type StreamTally = (String, Vec<(String, usize)>);
 
 /// A violation's kind, with the reason for a false one.
 fn kind(violation: &Violation) -> String {
@@ -349,48 +349,53 @@ fn tally<'a>(violations: impl IntoIterator<Item = &'a Violation>) -> Vec<(String
     counts.into_iter().collect()
 }
 
-#[test]
-fn the_cores_violations_over_the_corpus() {
+/// The core has no violation over the corpus in `flavor`. Each flavor is a
+/// test of its own, so that neither is long.
+fn corpus_violations(flavor: Flavor) {
     let corpus = streams();
     assert!(!corpus.is_empty(), "the corpus has no streams");
+    let size = Size {
+        width: 120,
+        height: 30,
+        history: history(flavor),
+    };
     let found: Vec<StreamTally> = corpus
         .iter()
-        .flat_map(|(name, stream)| {
-            [Flavor::ConsoleHost, Flavor::WindowsTerminal].map(|flavor| {
-                let size = Size {
-                    width: 120,
-                    height: 30,
-                    history: history(flavor),
-                };
-                (
-                    name.clone(),
-                    flavor,
-                    tally(&violations(stream, flavor, size)),
-                )
-            })
-        })
-        .filter(|(_, _, tally)| !tally.is_empty())
+        .map(|(name, stream)| (name.clone(), tally(&violations(stream, flavor, size))))
+        .filter(|(_, tally)| !tally.is_empty())
         .collect();
     assert_eq!(found, []);
 }
 
 #[test]
-fn the_cores_violations_over_every_stream_of_four_tiny_operations() {
-    let streams = every_stream(&TINY_ALPHABET, 4);
-    let found: Vec<(String, Flavor, Vec<Violation>)> = streams
+fn the_cores_violations_over_the_corpus_in_the_console_host() {
+    corpus_violations(Flavor::ConsoleHost);
+}
+
+#[test]
+fn the_cores_violations_over_the_corpus_in_windows_terminal() {
+    corpus_violations(Flavor::WindowsTerminal);
+}
+
+/// The core has no violation over any stream of four tiny operations in
+/// `flavor`, each flavor a test of its own as over the corpus.
+fn tiny_violations(flavor: Flavor) {
+    let found: Vec<(String, Vec<Violation>)> = every_stream(&TINY_ALPHABET, 4)
         .iter()
-        .flat_map(|stream| {
-            [Flavor::ConsoleHost, Flavor::WindowsTerminal].map(|flavor| {
-                (
-                    stream.about.clone(),
-                    flavor,
-                    violations(stream, flavor, Size::TINY),
-                )
-            })
-        })
-        .filter(|(_, _, violations)| !violations.is_empty())
+        .map(|stream| (stream.about.clone(), violations(stream, flavor, Size::TINY)))
+        .filter(|(_, violations)| !violations.is_empty())
         .collect();
     assert_eq!(found, []);
+}
+
+#[test]
+fn the_cores_violations_over_every_stream_of_four_tiny_operations_in_the_console_host() {
+    tiny_violations(Flavor::ConsoleHost);
+}
+
+#[test]
+fn the_cores_violations_over_every_stream_of_four_tiny_operations_in_windows_terminal() {
+    tiny_violations(Flavor::WindowsTerminal);
 }
 
 #[test]

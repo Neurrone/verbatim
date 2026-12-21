@@ -277,7 +277,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-scenario-replay`, `verbatim-core-shell` (`unwaited`), `verbatim-guardian` (tests), and the crates that record a scenario. No format change.
 - **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
 - **Tests:**
-  - **A message across the cut, on purpose.** Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut. It replaces `a_dump_taken_as_core_works_replays` and its 60 seconds.
+  - **A message across the cut, on purpose.** Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut. It replaces `a_dump_taken_as_core_works_replays`, whose message across the cut comes by chance.
   - **A stop at a chosen point.** Take a real dump and set the bound in its `dump.json` to just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a dump at that moment holds.
   - **A killed reader and a crashed Core,** by the harness's existing faults. Each fails with its value forced to `Finished`.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
@@ -291,7 +291,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - A dump cut inside an open registration call that had callbacks delivered in it, which gives misses today.
   - A program closed before a dump is taken, and the dump replayed.
   - A child whose pipe Core had closed before a root part: the part does not say whether its exit was taken, so Core restored from it takes one as awaited. A second exit of that child, a defect live with no read of its code, is then listed as a missing read, not as the defect.
-- **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; an extra clock read after a cut log's last line is not visible; and whether `core_replays_over_its_silences`, which waits for real pings, and the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.
+- **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; an extra clock read after a cut log's last line is not visible; and whether the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.
 
 ### Routes and delivery
 

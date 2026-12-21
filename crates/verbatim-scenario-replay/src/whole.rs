@@ -1,7 +1,7 @@
 //! A whole recording's checks, each run on each of its Cores' parts
 //! ([`split`]): the speech and the misses ([`verdict`]), the run-twice
 //! check, the checkpoint check and the start-at-each-checkpoint check
-//! ([`checks`]).
+//! ([`crate::checks`]).
 
 use std::num::NonZeroU32;
 
@@ -9,7 +9,8 @@ use verbatim_recording::load::Folder;
 
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
-use crate::{Replayed, checks, replay};
+use crate::checks::Base;
+use crate::{Replayed, replay};
 
 /// One generation of a recording, checked.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,16 +52,16 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
 
 /// Replays `part` twice: each must say what the recording said with no
 /// miss, and the two must do the same; then the two checks over its
-/// checkpoints. Gives its departures.
+/// checkpoints, against the second, their base. Gives its departures.
 fn check_part(part: &Part) -> Result<Vec<String>, String> {
-    let run = || replay(part.clone()).map_err(|error| error.to_string());
-    let (first, second) = (run()?, run()?);
+    let first = replay(part.clone()).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
     }
-    twice(&first, &second)?;
-    checks::restored_at_quiet_turns(part, None)?;
-    checks::from_each_checkpoint(part, None)?;
+    let second = Base::of(part, None)?;
+    twice(&first, second.replayed())?;
+    second.restored_at_quiet_turns()?;
+    second.from_each_checkpoint()?;
     Ok(first.judge.departures)
 }
 

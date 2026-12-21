@@ -16,11 +16,13 @@ use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::load::{Dumped, Folder, Log, load_dump, load_dump_folder};
 use verbatim_scenario_replay::parts::{Part, split};
 
-/// The ring's size: a checkpoint falls due each half of it.
-pub const RING: &str = "1048576";
+/// The section's size, 512 KiB of it the panic slots', which leaves a ring
+/// of 256 KiB. A checkpoint falls due each half of the ring, so the smaller
+/// it is, the fewer asks reach one and the less there is to replay.
+pub const RING: &str = "786432";
 
 /// How long the rounds go on before the test fails.
-const ROUNDS_FOR: Duration = Duration::from_secs(90);
+const ROUNDS_FOR: Duration = Duration::from_secs(10);
 
 /// A dump, loaded.
 pub struct Loaded {

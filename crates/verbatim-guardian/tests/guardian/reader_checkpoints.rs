@@ -25,22 +25,19 @@ use verbatim_control::client::Client;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
 use verbatim_recording::load::{Log, usable};
-use verbatim_scenario_replay::checks::{
-    Side, breaks, broken, from_each_checkpoint, items_read_back, reader_points,
-    restored_at_quiet_turns,
-};
+use verbatim_scenario_replay::checks::{Base, Side, breaks, items_read_back, reader_points};
 use verbatim_scenario_replay::parts;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 use super::dumps::{Loaded, RING, until_whole};
-use super::{Guardian, Names, quit};
+use super::{Guardian, Names};
 
 /// How many times Core is asked whether it is idle before the first dump:
 /// somewhat fewer than a reader's first checkpoint takes to fall due.
-const ASKS: usize = 300;
+const ASKS: usize = 150;
 
 /// How many times Core is asked again between two dumps.
-const ROUND: usize = 10;
+const ROUND: usize = 25;
 
 /// Each role a reader has.
 const ROLES: [ReaderRole; 2] = [ReaderRole::Listener, ReaderRole::Outpost];
@@ -223,8 +220,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
         let none = || "a reader's whole checkpoint in a ring that holds its start".to_owned();
         lacks(loaded).or_else(|| unwrapped.borrow().is_none().then(none))
     });
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
+    guardian.end();
     let loaded = loaded.expect("a dump that holds what the checks need");
     for log in loaded.part.logs() {
         if !matches!(log.id, LogId::Reader { .. }) {
@@ -267,14 +263,18 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let read = items_read_back(&part).expect("each item handed a root reads back");
     eprintln!("{read} items read back");
     assert!(read > 0, "a thread handed its root an item");
-    let restored = restored_at_quiet_turns(&part, core_from).expect("the checkpoint check");
+    let base = Base::of(&part, core_from).expect("the dump replays from its base");
+    let restored = base
+        .restored_at_quiet_turns()
+        .expect("the checkpoint check");
     eprintln!("the checkpoint check restored {restored:?}");
     assert!(
         restored.readers > 0,
         "the checkpoint check restored a reader"
     );
-    let started =
-        from_each_checkpoint(&part, core_from).expect("the start-at-each-checkpoint check");
+    let started = base
+        .from_each_checkpoint()
+        .expect("the start-at-each-checkpoint check");
     eprintln!(
         "replayed from the readers' root parts {:?}",
         started.readers
@@ -282,7 +282,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     assert_eq!(started.readers, reader_points(&part));
     for role in ROLES {
         let breaks = breaks(&part, core_from, Side::Readers(role));
-        let seen = broken(&part, core_from, &breaks).expect("each broken rule is seen");
+        let seen = base.broken(&breaks).expect("each broken rule is seen");
         assert!(!seen.is_empty(), "no {}'s rule was broken", role.name());
         for seen in seen {
             assert!(seen.contains(role.name()), "{seen}");

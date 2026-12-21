@@ -183,17 +183,29 @@ fn corpus_speech((name, stream): (&str, &Stream), flavor: Flavor, twice: bool) -
     speech
 }
 
-#[test]
-fn every_corpus_stream_with_each_read_given_twice_says_what_it_says_with_each_read_once() {
+/// Every corpus stream in `flavor`, each read given twice, says what it
+/// says with each read given once. Each flavor is a test of its own, so
+/// that neither is long.
+fn reads_given_twice(flavor: Flavor) {
     let corpus = streams();
     assert!(!corpus.is_empty(), "the corpus has no streams");
     for (name, stream) in &corpus {
-        for flavor in [Flavor::ConsoleHost, Flavor::WindowsTerminal] {
-            assert_eq!(
-                corpus_speech((name, stream), flavor, true),
-                corpus_speech((name, stream), flavor, false),
-                "{name} in {flavor:?}"
-            );
-        }
+        assert_eq!(
+            corpus_speech((name, stream), flavor, true),
+            corpus_speech((name, stream), flavor, false),
+            "{name} in {flavor:?}"
+        );
     }
+}
+
+#[test]
+fn every_corpus_stream_in_the_console_host_with_each_read_given_twice_says_what_it_says_with_each_read_once()
+ {
+    reads_given_twice(Flavor::ConsoleHost);
+}
+
+#[test]
+fn every_corpus_stream_in_windows_terminal_with_each_read_given_twice_says_what_it_says_with_each_read_once()
+ {
+    reads_given_twice(Flavor::WindowsTerminal);
 }
