@@ -141,6 +141,28 @@ fn outside_deliveries(mut cuts: Vec<Cut>, processes: &[Process]) -> Vec<Cut> {
     cuts
 }
 
+/// Whether a reader of `processes` ended inside a registration call that had
+/// a callback delivered in it: the log [`outside_deliveries`] leaves out as a
+/// cut's, made by the reader's end. The same step covers it, and removes this.
+fn ended_in_a_delivery(processes: &[Process]) -> bool {
+    let mut readers = processes.iter().filter(|log| reader_role(log.id).is_some());
+    readers.any(|reader| {
+        reader.threads.values().any(|thread| {
+            // Nothing the thread did follows a call that never returned but
+            // the callbacks delivered in it.
+            let open = thread.lines.iter().position(|place| {
+                matches!(&reader.lines[*place].kind, Kind::Typed(typed)
+                    if matches!(typed.0, Call::Registration(_)))
+                    && reader.answer_of(*place).is_none()
+            });
+            open.is_some_and(|open| {
+                let mut later = thread.lines[open..].iter();
+                later.any(|place| matches!(reader.lines[*place].kind, Kind::Delivered(_)))
+            })
+        })
+    })
+}
+
 /// Each cut of a turn of Core's ([`Turn::cut`]) that began with a child
 /// launched whose pipe's end and exit Core had not taken, so that Core holds
 /// an open pipe to drop. A pipe that ended is an item Core takes, in a turn
@@ -381,7 +403,9 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
 /// A step of Core's timer comes first in an exit's turn only where another
 /// reader's ping fell due as Core took it, which nothing here decides. So
 /// listeners are ended, each once Core has replaced the one before, and a dump
-/// taken after each, until a dump holds a turn it did not come first in.
+/// taken after each, until a dump holds a turn it did not come first in. A
+/// dump of a listener that ended as [`ended_in_a_delivery`] says is passed
+/// over.
 #[test]
 fn a_dump_cut_as_core_takes_an_exit_replays() {
     let names = Names::new("cut-exits");
@@ -403,6 +427,9 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
         dumps += 1;
         let whole = load(&folder);
         let processes = processes(&whole);
+        if ended_in_a_delivery(&processes) && Instant::now() < until {
+            continue;
+        }
         let whole = replayed(whole, Options::default());
         assert_eq!(whole.judge.misses, Vec::<String>::new());
         let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
