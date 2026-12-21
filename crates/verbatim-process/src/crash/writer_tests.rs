@@ -13,16 +13,14 @@ use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
-use windows::Win32::System::Threading::{
-    GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_HIGHEST,
-};
+use windows::Win32::System::Threading::{THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_HIGHEST};
 
 use super::*;
 use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
 use crate::guardian::job::{Access, GenerationJob, ProcessHandle};
 use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
-use crate::scheduling::{ThreadPriority, prioritize_current_thread};
+use crate::scheduling::{ThreadPriority, own_priority, prioritize_current_thread};
 
 /// How long a test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);
@@ -120,14 +118,6 @@ fn trace_name(written: &Written) -> String {
 fn assert_minidump(path: &Path) {
     let bytes = std::fs::read(path).expect("the minidump");
     assert!(bytes.starts_with(b"MDMP"), "{} is none", path.display());
-}
-
-/// The calling thread's priority.
-fn own_priority() -> i32 {
-    // SAFETY: gives this thread's pseudo-handle; no precondition.
-    let thread = unsafe { GetCurrentThread() };
-    // SAFETY: the pseudo-handle of the calling thread.
-    unsafe { GetThreadPriority(thread) }
 }
 
 /// Two dumps sent at once are written one after the other, in their order,

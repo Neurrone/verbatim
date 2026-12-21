@@ -20,6 +20,7 @@ use verbatim_recording::load::{Dumped, Log, load_dump};
 use verbatim_recording::ring::unbegun;
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
+use windows::Win32::System::Threading::THREAD_PRIORITY_HIGHEST;
 
 use super::{Guardian, Names, quit};
 
@@ -393,7 +394,9 @@ fn two_dumps_asked_at_once_are_each_written_and_answered() {
 /// answer, then `Quit` on another, whose exit lets the dump go: the dump is
 /// answered before the connection closes, its folder is whole, and no part is
 /// left. A connection's own requests are answered one at a time, so a `Quit`
-/// on the dump's connection would wait for its answer.
+/// on the dump's connection would wait for its answer. The dump thread is let
+/// go at Core's thread's priority, lent as the exit begins, since its bound
+/// runs from there.
 #[test]
 fn a_dump_unanswered_as_core_quits_is_answered() {
     let names = Names::new("dump-quit");
@@ -415,8 +418,15 @@ fn a_dump_unanswered_as_core_quits_is_answered() {
     let name = path.file_name().unwrap().to_str().unwrap();
     assert_eq!(names.dumps(), [name], "the whole dump, and no part");
     let log = guardian.whole_log();
-    let held = |line: &String| line.contains("a dump held for a test is answered");
-    assert!(log.iter().any(held), "it was not held:\n{log:#?}");
+    let held = log
+        .iter()
+        .find(|line| line.contains("a dump held for a test is answered"))
+        .unwrap_or_else(|| panic!("it was not held:\n{log:#?}"));
+    let at_cores = format!("priority={}", THREAD_PRIORITY_HIGHEST.0);
+    assert!(
+        held.contains(&at_cores),
+        "not at Core's thread's priority: {held}"
+    );
     let left = |line: &String| line.contains(LEFT_AT_THE_BOUND);
     assert!(!log.iter().any(left), "{log:#?}");
 }

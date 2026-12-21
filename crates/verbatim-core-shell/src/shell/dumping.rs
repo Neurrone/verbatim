@@ -27,6 +27,7 @@ use verbatim_live::core_shell::door::dump::{
     ToCopy, Traced, WriterEnd,
 };
 use verbatim_live::core_shell::door::launch::Kept;
+use verbatim_live::core_shell::door::run::own_priority;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_CORE};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
@@ -156,6 +157,7 @@ impl Held {
                 let Err(RecvError) = exited.recv();
                 log::info!(
                     Category::Recording,
+                    priority = own_priority(),
                     "a dump held for a test is answered as Core exits"
                 );
             }

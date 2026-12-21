@@ -123,12 +123,17 @@ pub fn put_in_background<T>(role: &str, thread: &JoinHandle<T>) {
 /// waits for seconds while every processor has other work (measured
 /// 2026-12-22). A refusal is logged as [`prioritize_role`]'s is.
 pub fn lend_priority<T>(role: &str, thread: &JoinHandle<T>) {
+    set(role, thread, THREAD_PRIORITY(own_priority()));
+}
+
+/// The calling thread's priority level, as `GetThreadPriority` gives it.
+#[must_use]
+pub fn own_priority() -> i32 {
     // SAFETY: returns a pseudo-handle and has no preconditions.
     let own = unsafe { GetCurrentThread() };
     // SAFETY: the pseudo-handle of the calling thread, whose priority it may
     // always read.
-    let own = unsafe { GetThreadPriority(own) };
-    set(role, thread, THREAD_PRIORITY(own));
+    unsafe { GetThreadPriority(own) }
 }
 
 /// Runs `thread` at `priority`, logging a refusal as a warning.
@@ -151,11 +156,7 @@ mod tests {
     fn a_prioritized_thread_runs_at_its_priority() {
         std::thread::spawn(|| {
             prioritize_current_thread(ThreadPriority::Highest).expect("prioritized");
-            // SAFETY: returns a pseudo-handle and has no preconditions.
-            let thread = unsafe { GetCurrentThread() };
-            // SAFETY: the pseudo-handle of the calling thread.
-            let priority = unsafe { GetThreadPriority(thread) };
-            assert_eq!(priority, THREAD_PRIORITY_HIGHEST.0);
+            assert_eq!(own_priority(), THREAD_PRIORITY_HIGHEST.0);
         })
         .join()
         .expect("the thread ran");

@@ -115,7 +115,8 @@ fn a_copy_torn_at_any_load_keeps_only_whole_frames() {
                 }
             });
             let (copied, _) = torn(&section, at, writer);
-            let window = parse(&copied.image)
+            // What a dump writes and loads: the image up to what it used.
+            let window = parse(copied.used())
                 .unwrap_or_else(|why| panic!("{before} and {during} torn at load {at}: {why}"));
             let lines: Vec<u64> = window
                 .ring
