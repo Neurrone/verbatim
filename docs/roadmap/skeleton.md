@@ -31,7 +31,7 @@ Each step comes before what is built on it, and everything that changes what a r
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the rest of containment, with `InjectFault` before its tests; containment's two parts that wait for the crash trace's dumps are built with it in step 8. The hook's changes are done: Core's hook view, published after every step (7994c040f).
 8. Recording and replay: the crash trace, which changes what a recording holds, with containment's two parts that wait for its dumps; then the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
 
-Next action (Claude, 2026-12-21): the crash trace's "The end-to-end harness collecting the dumps, and a dump replayed end to end", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded. The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
+Next action (Claude, 2026-12-21): "Core's turn", then the rest of [one route for every input](../design/replay-by-types.md)'s steps; then the crash trace's "The end-to-end harness collecting the dumps, and a dump replayed end to end", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded. The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
@@ -93,7 +93,7 @@ Next action (Claude, 2026-12-21): the crash trace's "The end-to-end harness coll
 
 ### Recording and replay
 
-Next action (Claude, 2026-12-21): the crash trace's "The end-to-end harness collecting the dumps, and a dump replayed end to end", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded.
+Next action (Claude, 2026-12-21): "Core's turn", then the rest of [one route for every input](../design/replay-by-types.md)'s steps; then the crash trace's "The end-to-end harness collecting the dumps, and a dump replayed end to end", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -131,6 +131,14 @@ Next action (Claude, 2026-12-21): the crash trace's "The end-to-end harness coll
  - [x] The readers' checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 403ee3c3c through e2a761de5.
    - [ ] How often a reader checkpoints in `fast_keys_in_notepad`, measured in a desktop run.
  - [x] The readers replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule"). Built: 423b9f3df through 51b664853.
+ - [ ] One route for every input, live and replayed ([its design](../design/replay-by-types.md); Dickson, 2026-12-21), its steps in this order:
+  - [x] Lines name objects. Built: 82321596b through 43a379dda.
+  - [ ] Core's turn.
+  - [ ] The readers' roots on the turn.
+  - [ ] Core's items and effects, one body each.
+  - [ ] How each last turn ended, and every line used.
+  - [ ] Routes and delivery.
+  - [ ] A worker's job and a registration item, one body each.
  - [ ] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay").
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
 

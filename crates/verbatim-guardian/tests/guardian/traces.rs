@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::arguments::GENERATION;
-use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, ring_file};
+use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, KEPT, ring_file};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{Dumped, Log, load_dump};
@@ -166,6 +166,21 @@ pub(super) fn assert_core_traces(
             "{record:?}"
         );
         assert_starts(folder, section.log);
+    }
+    folders
+}
+
+/// [`assert_core_traces`] of the dumps kept of three Cores that each left
+/// one: the newest, by the guardian's own count of its dumps.
+pub(super) fn assert_newest_core_traces(
+    names: &Names,
+    reason: &str,
+    minidump: bool,
+) -> Vec<PathBuf> {
+    let folders = assert_core_traces(names, KEPT, reason, minidump);
+    for (folder, n) in folders.iter().rev().zip([2, 1, 0]) {
+        let name = folder.file_name().unwrap().to_str().unwrap();
+        assert!(name.ends_with(&format!("-{n}-{reason}")), "{name}");
     }
     folders
 }

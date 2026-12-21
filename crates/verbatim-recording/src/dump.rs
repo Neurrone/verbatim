@@ -26,7 +26,7 @@ pub const PART: &str = ".part";
 pub const INPUT_INFIX: &str = "-panicking-input-";
 
 /// How many dumps of one kind each writer keeps.
-pub const KEPT: usize = 10;
+pub const KEPT: usize = 2;
 
 /// The raw image of `log`'s section, in a dump's folder.
 #[must_use]
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(pid_of(dump, "trace-"), Some(40));
     }
 
-    /// Ten dumps and one being written by another process: the oldest
+    /// As many dumps as are kept and one being written by another process: the oldest
     /// dump goes, with its input, and the other's part; a part of the
     /// writer's own process stays.
     #[test]

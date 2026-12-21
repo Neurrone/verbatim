@@ -34,6 +34,7 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened, instance_name};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
+use verbatim_recording::dump::KEPT;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 
 /// The launch's logs, and the ends that write them.
@@ -673,12 +674,12 @@ fn breaker_trips(test: &str, fault: InjectedFault, exit: &str) -> Names {
 fn a_panic_on_cores_thread_is_restarted_and_dumped() {
     let names = breaker_trips("panic-core", InjectedFault::PanicCore, "Ended(Panicked)");
     let dumps = names.dmps();
-    assert_eq!(dumps.len(), 3, "{dumps:?}");
+    assert_eq!(dumps.len(), KEPT, "{dumps:?}");
     assert!(
         dumps.iter().all(|dump| dump.ends_with("-crash.dmp")),
         "{dumps:?}"
     );
-    let folders = traces::assert_core_traces(&names, 3, "crash", true);
+    let folders = traces::assert_newest_core_traces(&names, "crash", true);
     traces::assert_the_panicking_request(&names, &folders);
 }
 
@@ -691,16 +692,16 @@ fn a_panic_on_another_thread_is_restarted_and_dumped() {
         InjectedFault::PanicThread,
         "Ended(Panicked)",
     );
-    assert_eq!(names.dmps().len(), 3, "{:?}", names.dumps());
-    traces::assert_core_traces(&names, 3, "crash", true);
+    assert_eq!(names.dmps().len(), KEPT, "{:?}", names.dumps());
+    traces::assert_newest_core_traces(&names, "crash", true);
 }
 
 /// A native exception ends Core with its own code, after the snapshot.
 #[test]
 fn a_crash_is_restarted_and_dumped() {
     let names = breaker_trips("crash", InjectedFault::Crash, "Crashed(3221225477)");
-    assert_eq!(names.dmps().len(), 3, "{:?}", names.dumps());
-    traces::assert_core_traces(&names, 3, "crash", true);
+    assert_eq!(names.dmps().len(), KEPT, "{:?}", names.dumps());
+    traces::assert_newest_core_traces(&names, "crash", true);
 }
 
 /// A fast-fail runs no handler: no snapshot and no minidump, its trace
@@ -709,7 +710,7 @@ fn a_crash_is_restarted_and_dumped() {
 fn a_fast_fail_is_restarted() {
     let names = breaker_trips("fast-fail", InjectedFault::FastFail, "Crashed(3221226505)");
     assert_eq!(names.dmps(), Vec::<String>::new());
-    traces::assert_core_traces(&names, 3, "fast-fail", false);
+    traces::assert_newest_core_traces(&names, "fast-fail", false);
 }
 
 /// A Core stuck in the turn that takes the fault is judged after four
@@ -718,9 +719,9 @@ fn a_fast_fail_is_restarted() {
 #[test]
 fn a_hung_core_is_judged_ended_and_dumped() {
     let names = breaker_trips("hang", InjectedFault::Hang, "EndedByGuardian");
-    traces::assert_core_traces(&names, 3, "hang", true);
+    traces::assert_newest_core_traces(&names, "hang", true);
     let dumps = names.dmps();
-    assert_eq!(dumps.len(), 3, "{dumps:?}");
+    assert_eq!(dumps.len(), KEPT, "{dumps:?}");
     assert!(
         dumps.iter().all(|dump| dump.ends_with("-hang.dmp")),
         "{dumps:?}"

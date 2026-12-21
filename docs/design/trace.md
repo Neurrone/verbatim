@@ -230,7 +230,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 - Core's shell writes `trace-<UTC time>-<pid>-<n>-<reason>\`; the guardian writes `core-<UTC time>-<pid>-<n>-<reason>\` beside its `.dmp`. `n` is the writer's own count of its dumps, so two of one writer never share a name, however close in time (two of Core's shell's in one millisecond collided; Claude, 2026-12-21). The guardian's reason is its minidump's, or with none how Core exited, `fast-fail` among them. Each holds `dump.json` and one `<log id>.ring` per section.
 - Each folder is written as `.part` and renamed whole with `segment::rename_new` (`crates/verbatim-win32/src/segment.rs`).
-- Each writer keeps its own 10 newest, one filter per kind: the guardian its `core-*.dmp` files and `core-*` folders, Core's shell its `trace-*` folders. A dump's panicking-input files share its folder's name as a prefix and are pruned with it. Each writer deletes its stale `.part` entries.
+- Each writer keeps its own 2 newest, with no limit on their size (Dickson, 2026-12-21), one filter per kind: the guardian its `core-*.dmp` files and `core-*` folders, Core's shell its `trace-*` folders. A dump's panicking-input files share its folder's name as a prefix and are pruned with it. Each writer deletes its stale `.part` entries.
 
 **The panicking input.** Saved beside the dump, written at dump time (Decisions). This is containment's last open item.
 
@@ -479,7 +479,7 @@ Claude's (2026-12-20), recorded in their homes when built:
 - the `Quiet` token's closure-owner check kept at run time, by one exhaustive match, rather than splitting `Out`;
 - the ring, tracing and dumps landed before the state refactor;
 - a debug-only `VERBATIM_TEST_RING_BYTES`;
-- each dump writer prunes its own kinds to 10.
+- each dump writer prunes its own kinds to `KEPT`.
 
 ## Limits
 

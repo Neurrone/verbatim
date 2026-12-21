@@ -152,6 +152,8 @@ captures and troubleshooting.
     each process's ring in a section its parent creates, the dumps written
     after a death or on request, Core's state as one saved root, and the
     checkpoints a dump replays from.
+  - [replay-by-types.md](design/replay-by-types.md) — the skeleton phase: one
+    route for every input, live and replayed, and the steps that build it.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.

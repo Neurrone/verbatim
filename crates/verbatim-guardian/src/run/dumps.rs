@@ -167,7 +167,7 @@ fn send_dump(sender: &Sender<Dump>, dump: Dump) {
 
 impl Guardian<'_> {
     /// Sends a dump to the one low-priority dump thread, which writes it,
-    /// the 10 newest kept.
+    /// the newest kept, [`DUMPS_KEPT`].
     pub(super) fn write_dump(&mut self, dump: Dump) {
         self.dumps.write(&self.options.dumps, dump);
     }

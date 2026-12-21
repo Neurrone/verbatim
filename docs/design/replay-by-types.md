@@ -1,0 +1,372 @@
+# One route for every input, live and replayed
+
+The design for making the recurring record-and-replay faults impossible to write, and the brief for each step that builds it. It changes no speech, no process's or thread's work, and no message of Core's protocol. References are to 53adf6d90. Dickson asked for this work on 2026-12-21; each step below says whether it is built.
+
+## The rule
+
+Every recorded thread is three shared functions, `begin`, `turn` and `end`, in a logic crate. The live loop is "wait, then `turn`"; the replay's scheduler calls the same functions in the recording's order. **The source of wake-ups is the only difference.**
+
+One blocking loop cannot be shared: the replay interleaves every thread of every process on one thread, so a loop would have to be suspended at its wait, which needs coroutines or hand-written thread hand-overs.
+
+What lets the faults be written today:
+
+- Taking an input, reading the clock and stepping a timer are separate public functions (`crates/verbatim-recording/src/recorder.rs:526-574`), so lines can come in any order and number, and the replay infers what happened.
+- One id type names both a reference and its object.
+- Core's items, Core's effects, a worker's job and a registration item each have a live and a replayed body.
+- Each site decides for itself whether a missing line matters where a log stops, and drops what it forgives.
+- About eight functions each answer part of one question: how a hand-off is delivered.
+
+## Every thread, live and replayed
+
+| Thread and work | Now | After | Reason for what stays live-only |
+| --- | --- | --- | --- |
+| Core: wait | live only, writes `take` lines | live only, writes nothing | it is the source of wake-ups |
+| Core: a write's completion | live only, a failure unrecorded | settled in the wait | success or failure, it changes nothing Core reads: each message's `send` line is written either way |
+| Core: item to inputs | two bodies | shared | |
+| Core: key to inputs | shared (`Steps::key`) | shared | |
+| Core: effects | two bodies | shared | |
+| Core: checkpoint between turns | live only | live only | reads `&reducer`; the checkpoint check exercises the saved form |
+| Core: publishing the hook's view | live only | live only | each key's record holds the view it was decided by |
+| Core: exit (`await_exits`, `drop_items`) | live only | live only | no reducer is left; its takes are a listed exception |
+| Hook thread | decisions shared, procedure live | the same | Windows calls it; decisions are checked from Core's start only |
+| Speech and audio threads | live only | live only, with routes | until the speech reducer makes them a replayed thread |
+| Core's pipe read, control and exit-wait threads | live only | live only | they only carry outside input |
+| Reader main: messages, items, effects | shared | shared, through the turn | |
+| Reader main: wait, cancels of abandoned calls | live only | live only | the source of wake-ups; a cancelled call's answer is recorded |
+| Reader main: `read_to_end` | live only | live only | the root steps no more; its thread's last turn says so |
+| Worker: job | two bodies | shared | |
+| Worker: failed start, end, after a panic | live only | live only | releases and Windows' own failures; its takes are a listed exception |
+| Registration: item | two bodies | shared | |
+| Event thread: filter and sink | rules shared, two closures | one sink body | |
+| Callback threads | rules shared | shared | the delivery is the source |
+
+### What stops a new live-only write
+
+`Recorder`'s writing methods stop being public. Code gets one of these instead:
+
+- **`Turns`**, one per thread, made once when the thread registers and handed by value to its loop. It opens inputs.
+- **`Turn`**, lent by the loop. Sends and pipe writes made inside a turn need it.
+- **`Carrier<K>`**, for threads that only carry outside input. `K` is one of a closed list declared beside the table above: `Pipe` writes `receive`, `Hook` writes `key`, `Inbox` writes the `send` of an outside item, `Speech` its lines, `Part` writes a `checkpoint`, `AtExit` a take after the last step.
+
+A new write from the wait, the settling of a completion or any other live-only code has none of these, so it does not compile. Giving it one means adding to the closed list, in one file, and the end check then asks how the replay treats it.
+
+## The mechanisms
+
+### Lines name objects
+
+`Held<T>` keeps the object's id, which a clone copies, and its own `RefId`, which a clone mints. Content holds only the object's id. `RefId` appears only in `copy` and `release` lines, with no public reader. An object's first reference takes the object's own number, so its `release` names something known.
+
+### The turn
+
+In `verbatim-windows-calls`, sealed by `Only` as the calls are:
+
+```rust
+/// One per thread. Not Clone; no public constructor; never a shell's field.
+pub trait Turns {                     // recorded and replayed
+    type Miss;
+    fn take<T: Serialize>(&mut self, given: Stamped<T>) -> Result<(T, Turn<'_, Self>), Self::Miss>;
+    fn frame(&mut self, given: Framed) -> Result<Turn<'_, Self>, Self::Miss>;   // a reader's message
+    fn timer(&mut self, due: Time) -> Result<Option<Turn<'_, Self>>, Self::Miss>;
+    fn failed(&mut self, write: Unwritten) -> Result<Turn<'_, Self>, Self::Miss>; // a reader's write that failed as it completed, which ends its root
+}
+impl<S: Turns + ?Sized> Turn<'_, S> {
+    pub fn next(&mut self) -> Result<Time, S::Miss>;  // the line's own time first, then a `clock` line each
+}
+```
+
+- **The turn's time is its line's own `t`**, which the recorder reads under its lock (`recorder/log.rs:519`). The write returns it. With recording off, or the line lost, the clock is read. So the time has one owner and no take gains a field.
+- **`Take` gains one variant, `Timer`**, written only when the due has come. `timer` replaces the unrecorded check at `crates/verbatim-core-shell/src/shell.rs:517` and the `due` line.
+- **`Steps::step` and the reader root's `step` and `message` take `&mut Turn`**, not a `Time`, since `Time(pub u64)` can be made anywhere (`crates/verbatim-protocol/src/peer/message.rs:24`). Each step calls `next` once, so each later step of a turn reads afresh and no sleep ends early.
+- **The wait returns `Untaken`**, whose content only the shared `turn` can open. It holds one item, one passed due, or a batch of keys that the loop takes one at a time.
+- **`Shell::apply` gets the step's time.** `Effect::Say`'s stamp (`shell.rs:603`) uses it and reads no clock. The next latency figure includes the step's few microseconds; the total is unchanged.
+- **`begin` opens from the start's take; `end` takes `Turns` by value,** so no input is opened after it. Core's takes at exit go through `Carrier<AtExit>`.
+- **Jobs and callbacks keep `ClockApi`,** and no `Turn` passes through the readers' rules. Their reads are calls inside an input: `may_act` needs the time in the middle of a job, and UI Automation runs a callback inside a registration call on the same thread. `ClockApi::now` answers `Result<u64, Miss>` like any call; live the miss is `Infallible`.
+- **A missing `clock` line is a miss.** `World::now`'s fallback time goes. A build that adds a recorded clock read needs a new recording, as one that adds a call does.
+
+`Stamped`, `Stamp` and `crates/verbatim-recording-line/src/ids.rs` move down to `verbatim-windows-calls`; otherwise `frame` would make a dependency cycle. All three crates are in the vocabulary tier.
+
+**The loop.** `serve::turn` takes one `Untaken`. It steps `Input::Time` if the reducer's due is at or before the turn's time, turns the content into inputs, and steps them. The check is computed from the line, so nothing infers whether it was made. The readers' `shell::turn` does the same.
+
+**What the types do and do not give.** Outside the two loop functions, code can neither open an input nor read the loop's clock. Inside them, a wrong order still compiles, so each has one unit test of its order. Two takes collected before either is stepped also compile there, because the borrow alone does not stop it.
+
+**Core's failed writes.** Core's shell writes the `send` line of every message it means to send, whether or not the child's pipe is broken, and drops the frame when it is. Live and replay then do the same and neither needs to know: no reducer reads whether a write failed, and Core learns of a reader's end only from its pipe's end. So a failed write has no line, no saved fact and no part in the replay, and a `send` its reader never read is excused by that reader's end.
+
+**The raw clock.** The shell's door stops exporting `now_us` (`verbatim-live`, `core_shell/door.rs:90`). It exports instead the time left until a due, as a `Duration`, and a stamp for the control plane and the audio recorder, a type no reducer takes. In `verbatim-core-shell` and `verbatim-live`, a `clippy.toml` bans `Instant::now` and `SystemTime::now`, with an `#[expect]` and its reason at each allowed site.
+
+### One body per kind of turn
+
+- **Core's items.** `inbox::Item<P: Parts>` is already generic over live and recorded parts. One function in `verbatim-core-shell-logic` turns an item into inputs, over a trait for what differs: a launch's resources, an exit's code, a reply.
+- **Core's effects.** One `match` in the same crate, over a trait for pipes, speech, sound, the control plane and the window calls. The rules both copies repeat move into it: the hung-window check, opening a program, `Ready`, sending keys. This is the roadmap's item at `docs/roadmap/skeleton.md:229`.
+- **A worker's job.** From the first clock read to the figures, `Worker::turn` in `verbatim-reader-rules-rewrite`. The live loop keeps the channel and the catch.
+- **A registration item.** The rules in `take` (`crates/verbatim-live/src/reader/events.rs:530`) and `Bench::register` (`crates/verbatim-reader-rules-rewrite/src/bench.rs:606`) become one function, with the rule that only releases are made after a panic.
+- **The event sink.** One closure body. An event it drops because its reads are already in use is a logged defect.
+- **Saving takes `&self`,** as it does now. A save that empties a cache does not compile, except through a `RefCell`.
+
+### How a thread's last turn ended
+
+```rust
+pub enum TurnEnd {
+    Finished,                          // the log proves it
+    Open { in_call: Option<usize> },   // it may have stopped at any point after its last line
+    Panicked { at: usize },            // its `panic` line
+}
+```
+
+One function computes it at load for any turn. A turn followed by another on its thread is `Finished`, or `Panicked` if it holds a `panic` line. **A thread's last turn is `Open` unless its log proves the end**: Core took its exit, a worker or the registration thread sent the turn's result, or the thread took its end. So a dump's cut, a killed reader, a crashed Core, a power loss and a worker inside a call at its reader's end are one case, and no reader asks how the process ended.
+
+It replaces `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic` and `RecordedEnd`.
+
+**One function judges everything missing.** `Judge`'s `miss` and `departure` become private to `judge.rs`. Every site calls `lacks(turn, what)`, which needs the turn and so its `TurnEnd`. It answers:
+
+- **Excused**, listed with its reason in a third list, only if the turn is `Open` or `Panicked` and every line of it that `must_use` names is used. A recorded `send`, `refused` or failed write still ahead proves that the live thread went on.
+- Otherwise a miss or a departure, by what is lacking.
+
+What follows from it:
+
+- **Every last turn runs under the existing catch.** A panic past an `Open` turn's last line is excused and ends that thread; on a main thread it ends the reader. A main thread's recorded panic belongs to its turn only where its line says a catch contained it (`PanicCatch::Caught`). A panic anywhere else with no `panic` line is a miss. So a cut just before, or just after, a panic's line stops no replay.
+- **A call with no answer ends the thread's turn there.** If it is a registration, the callbacks recorded inside it are delivered inside it, to its sink, kept under the id in their `delivered` line's `to`. `delivered_inside` therefore includes unanswered calls.
+- **An excused miss leaves that thread stopped.** If the log holds a later turn of it, that is a miss, never a silent return as `State::Missed` is now.
+- The listener's "hooks were not set" goes through `lacks` like every other.
+
+Limits: in an `Open` turn whose lines are all used, extra work by the replay is excused, not failed, and the list shows it. Scenario recordings assert that excuses come only from threads' last turns.
+
+### Every line used or listed
+
+`must_use(kind)` is one `match` with no wildcard. At the replay's end, one function lists each unused line of each turn that was re-run.
+
+| Line unused | Listed as |
+| --- | --- |
+| a deed, a failed write, a `take`, a `delivered` | a miss |
+| a `send`, a `clock`, a `refused`, any other call | a departure |
+| what no replayed code makes: `process`, `thread`, `gap`, `cut`, `end`, `checkpoint`, `copy`, `release` | nothing |
+
+An unused `send` is only a departure because a later build may rightly make fewer or regrouped steps (`recording.md`, "Matching a call to its answer").
+
+The exceptions, all in that function: turns that are not re-run, what `lacks` excuses, and takes made through `Carrier<AtExit>` or by a worker after its panic. It replaces `world/ends.rs`.
+
+**Acting is declared.** Each method in an `api!` list says `reads`, `acts`, or `acts if` a named function of its arguments, which `Uia::Run` needs for a program that selects. The macro has no form without one, so leaving it out does not compile. `Registration`, written by hand, implements the same method. `Call::deed` (`api/call.rs:78`) and its group-wide `false` go.
+
+**A new recording is refused unless its own build replays it exactly:** no miss, no departure, the same speech. The runner that records a scenario does this before it keeps the recording. `recording.md:76` describes this check as running after each live run, but no caller was found in `xtask`, the workflows or the end-to-end crate.
+
+### Routes and delivery
+
+```rust
+pub trait HandOff: Serialize { fn route(&self) -> Route; }   // an exhaustive match over the variants
+
+pub enum Delivery { Held, Remade, Recorded, InFlight, NeverTaken(Why), Unknowable, Broken(Why) }
+
+pub fn deliver(route: Route, sent: Seen, taken: Seen, ends: &Ends, starts: &Starts) -> Delivery;
+```
+
+- **The route is a method, not a constant,** because one type travels several: a reader's `Item` comes from a worker, the registration thread or a callback. A new variant asks for its route. A new `Route` does not compile until `deliver`, its sender and where its content lies are answered.
+- **Routes:** Core's start values; Core to a reader; a reader to Core; the hook to Core; Core's inbox; speech to Core; Core, the hook and the audio pass to speech; the root to a worker; a worker to the root; the root to the registration thread, and its answers; a callback to the root.
+- **`sent` comes from the sender's own log and `taken` from the receiver's.** `ends` gives how both threads ended and whether the receiver closed the pipe.
+- **`NeverTaken`** covers a pipe Core closed first and a receiver that ended with the item queued. **`InFlight`** needs a recorded `send`. **`Broken`** is a miss.
+- **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or excused past an `Open` turn's end. At the run's end every message still held is judged so, Core's to a reader among them, which nothing reads today.
+- `deliver` runs once for each recorded hand-off when the recording loads. The scheduler removes each answer as it uses it.
+
+It replaces `before_core_start`, `read_before_window`, `sent_before_core_start`, `never_read`, `unreplayed` with `senders`, `given_at`'s conditions and `match_send`'s. `unnamed_worker` stays: it decides a start.
+
+### Loading a dump
+
+`load_dump_folder` gives one outcome for each section, and fails only if `dump.json` does not read:
+
+`Loaded(Dumped)`, `Rejected(LoadError)`, `NotCopied(why)`, `NotBegun`, `NothingBeforeCut`.
+
+- A reader's bad ring no longer loses Core's log. Tests assert that no section is `Rejected` or `NotCopied`.
+- `NothingBeforeCut` includes a wrapped log cut back to its start lines, which `window_start` would take for whole.
+- Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A crash's dump of Core is counted apart from requested ones.
+- `ended` in `dump.json` only decides the bound. `unwaited` (`shell/children.rs:533`) passes `false`, since that child was never seen to exit.
+
+## The steps
+
+Each lands alone, with its tests, each shown failing once.
+
+### Lines name objects (built: 82321596b through 43a379dda)
+
+- **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-api-matrix`.
+- **Deletes:** `Copies` and the translations in `call.rs:127`, `world.rs:466` and `world.rs:476`.
+
+The turn is more than one builder can finish in about 200,000 tokens, so it is three steps.
+
+### Core's turn (changes the format)
+
+- **Builds:** `Turns`, `Turn` and `Untaken`; `ClockApi`'s `Miss`; `Take::Timer`; keys taken one at a time; `Say`'s time; Core's `send` line of every message, its pipe broken or not; the wait as its own value with no recorder.
+- **Crates:** `verbatim-windows-calls`, `verbatim-recording-line`, `verbatim-recording`, `verbatim-recording-db`, `verbatim-core-rewrite`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-reader-rules-rewrite` (the clock's `Miss` only), `verbatim-scenario-replay`.
+- **Deletes:** the replay's `broken` children, `Pipe::Broken` in the saved shell facts and places that stop at a break; `core/timer.rs`; `on_from_last`, `consumed`, `clock_before`, `resume` and `batch`; `CoreShell::one`; `World::now`'s fallback.
+- **Tests:**
+  - One unit test of the order in `serve::turn`, over a real reducer: a message as the timer falls due is checked once, and the second of two drained keys has no `take` if the first panics.
+  - The stale sleep: an item ends a 5 ms sleep's wait, the abandoned timer has since gone off, and the next 200 ms sleep still ends at its time. The setup waits until the timer is signalled, not for a guessed time.
+  - `timer` with a clock that has not reached the due writes no line. This is scripted and replaces the 59 real waits.
+  - A message to a child whose pipe is broken has its `send` line, at the next place.
+  - A write that fails while its reader is alive: whether the silence pings end and replace that reader, and how long that takes.
+  - `drop_items` keeps an exit that was held before the quit.
+- **`compile_fail`:** opening an `Untaken` outside the loop; making a `Turns`; stepping with a `Time`.
+
+### The readers' roots on the turn
+
+- **Builds:** the same for both roots, with a successful write settled in the wait and a failed one opened by `failed`; the closed list of `Carrier`s; the recorder's raw writes made private. Workers' and the registration thread's loops hold their own `Turns`.
+- **Crates:** `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-input-windows`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-core-shell` (its callers).
+- **Deletes:** `Kind::Due`, which nothing writes by then; `due_if_passed`, `Link::due`, `Link::received`.
+- **Tests:** the readers' loop over a test root that has a due, for the two faults hidden today: a completed write reads no clock, and a due is stepped only once its time has come. `compile_fail`: a `send` with neither a `Turn` nor a `Carrier`.
+
+### Core's items and effects, one body each
+
+- **Crates:** `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-live` (the door), `verbatim-speech`, `verbatim-scenario-replay`. No format change.
+- **Deletes:** `Replaying::taken`, `item` and `apply`; `CoreShell::take` and `make`; `now_us` from the door.
+- **Tests:** existing shell tests move to the shared bodies. Before deleting, list what each copy does that the other does not. `compile_fail`: `now_us` from Core's shell.
+- If one builder cannot finish it, items land before effects.
+
+### How each last turn ended, and every line used
+
+- **Builds:** `TurnEnd`, `lacks`, the excused list, `must_use`, `reads` and `acts`, the outcome for each section, and the exact replay of a new recording.
+- **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-scenario-replay`, `verbatim-core-shell` (`unwaited`), `verbatim-guardian` (tests), and the crates that record a scenario. No format change.
+- **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
+- **Tests:**
+  - **A message across the cut, on purpose.** Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut. It replaces `a_dump_taken_as_core_works_replays` and its 60 seconds.
+  - **A stop at a chosen point.** Take a real dump and set the bound in its `dump.json` to just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a dump at that moment holds.
+  - **A killed reader and a crashed Core,** by the harness's existing faults. Each fails with its value forced to `Finished`.
+  - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
+  - `core_replays_over_its_silences` is renamed for what it shows, that Core's timer steps replay.
+
+### Routes and delivery
+
+- **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-scenario-replay`. No format change.
+- **Tests:** one table test of `deliver`, cell by cell; the start-at-each-checkpoint check, failing with one cell reversed; an extra last message each way is a departure; a pipe Core closed first lists nothing. `compile_fail`: a `send` of a type with no route.
+
+### A worker's job and a registration item, one body each
+
+- **Crates:** `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-scenario-replay`. No format change.
+- **Deletes:** the bodies in `Reading::work`, `Bench::run_on`, `Bench::register`, and in `worker.rs` and `events.rs`; the second sink closure.
+- **Tests:** existing worker and registration tests move to the shared bodies; only releases are made after a panic, in one place.
+
+### What must come before what
+
+- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, and how each last turn ended. The first three change what a log holds; the last decides whether a new recording is accepted. Core's items and effects should also come first: a difference between its two copies would make a good recording be refused.
+- **Before the harness collects dumps and replays one end to end:** all of those, and routes and delivery. Hung readers and crashed Cores are the dumps it will collect.
+- **The worker's and the registration bodies** can follow both.
+
+## The findings
+
+"Core's turn", "roots", "bodies", "endings", "routes" and "worker" name the steps above.
+
+| Finding | Fixed by |
+| --- | --- |
+| **Design review** | |
+| A take out of step order compiles | Core's turn, roots: one source, `Untaken`; one test inside each loop |
+| The turn's source inside the shell | Core's turn: `Turns` is a separate value |
+| Callbacks nest | Core's turn: they keep `ClockApi` |
+| The turn's time stored twice | Core's turn: the line's own `t` |
+| One route per type | routes: a method |
+| `deliver` lacks closed pipes and ended receivers | routes, over the endings |
+| An unused `send` as a miss | endings: a departure |
+| Departures enforced nowhere | endings: the exact replay of a new recording |
+| Core's effects, two bodies | bodies |
+| Core's items, two bodies | bodies |
+| Core's failed write unrecorded | Core's turn: its `send` line does not depend on the write |
+| The timer fault in the readers' loop | roots |
+| The registration item, two bodies | worker |
+| Gap: `RefId` breaks releases | lines name objects |
+| Gap: turn openers missing | Core's turn (start, keys), roots (failed write) |
+| Gap: the dependency cycle and omitted crates | Core's turn; the crates are listed under each step |
+| A deed left undeclared | endings: `reads` or `acts` |
+| An unrecorded clock read | Core's turn (loop), bodies (door, lint) |
+| **Common window** | |
+| A killed process treated as whole | endings: `Open` by default |
+| A reader's extra last message hidden | endings: it is lacking where it is made; routes: at the run's end |
+| `past_cut` ignores proof and drops silently | endings: `lacks` and the excused list |
+| A contained panic at the cut stops the replay | endings: the catch around every last turn |
+| The clock's fallback weakens uncut recordings | Core's turn: a miss |
+| One bad ring fails the dump; others silent | endings: an outcome for each section |
+| A callback inside an open registration call | endings |
+| The listener cut while setting its hooks | endings |
+| A wrapped log cut to its start lines | endings: `NothingBeforeCut` |
+| `crossed` skips wrapped rings; one direction only | endings: the two mixed folders; it skips only unbegun rings |
+| Cases with no test | endings |
+| Core's extra last message to a reader | routes |
+| **Core's wait** | |
+| A: a timer check skipped by inference | Core's turn: `check_of` goes |
+| B: unread `clock` lines never listed | endings |
+| C: the message-as-due test proves no wiring | Core's turn: a test through `serve::turn` |
+| C: the early-wait test depends on the machine | Core's turn: a scripted clock and the stale sleep |
+| C: the silences test claims too much | endings: renamed |
+| D: "each wake steps the reducer" is untrue | Core's turn: the text says each wake opens a line |
+| E: stale comments on batches | Core's turn: the code they describe goes |
+| F: the exit change has no test | Core's turn |
+| G: the readers' shells | roots |
+| `RootPort`'s comment on a stale sleep wake | Core's turn: corrected with its test |
+
+None is left unfixed.
+
+## What a developer writes
+
+- **A new Windows call:** one line in its `api!` list, with `reads` or `acts`. Leaving either out does not compile.
+- **A new message between processes:** its variant and its arms. No replay code.
+- **A new item between threads:** its variant, its route, and its arm in the one shared body.
+- **A new effect:** its variant and its arm in the one shared body. If it reaches something new outside, a method on the trait, which both sides must implement.
+- **A new thread:** either a loop over `begin`, `turn` and `end` with its own `Turns`, or a `Carrier` from the closed list. It needs a route for what it sends and a row in the table above.
+- **A new field of saved state:** nothing more, if derived. Skipped with a default, the compiler says nothing.
+- **A new line kind:** `must_use` and the loader's matches do not compile until it is classed.
+
+## Tables
+
+### Facts
+
+| Fact | Owner and writer | Readers |
+| --- | --- | --- |
+| A turn's time | its first line's `t`, by the recorder | `turn`, live and replayed |
+| That a timer step was made | nobody: computed from that time and the due | |
+| An object's name | its first reference | every line, the replay |
+| Whether a child's pipe is broken | Core's shell, by one function | the shell's writes alone |
+| How a turn ended | `TurnEnd`, computed at load | `lacks`, `deliver`, the catch |
+| Whether a call acts | its `api!` line | `must_use` |
+| A hand-off's delivery | `deliver`, once | the scheduler |
+
+### Decisions outside Core's running job
+
+| Decision | Decider | Facts | Seen in order |
+| --- | --- | --- | --- |
+| Whether a timer's wake is a turn | `Turns::timer`, between steps | the due, one clock read | yes |
+| Whether something missing matters | `lacks`, offline | the turn's end and its unused lines | yes: the log is loaded |
+| How a hand-off is delivered | `deliver`, offline | both logs, start points, endings | yes |
+
+### States and mechanisms
+
+- **Speed mechanisms:** none.
+- **Added:** `Turns` with `Turn` and `Untaken`; `Carrier`; `RefId`; `TurnEnd` with `lacks`; `must_use`; `Route` with `deliver`. None is a waiting state.
+- **Removed:** the inferred check; turns that run on across bounds; the `due` line; `Copies` and the translations; four second bodies; `cut`, `past_cut`, `PastPanic` and `RecordedEnd`; three end checks; the scattered delivery conditions.
+- **Live cost:** a turn with a due set writes two lines fewer and reads the clock less often. No lock, wake or cross-process call is added.
+
+### Order, threads and lifetimes
+
+| Rule or resource | Kept by, or ends |
+| --- | --- |
+| An input's line before its step | opening it writes the line |
+| Lines in step order | one opener per thread, in one tested function |
+| No input after the end | `end` takes `Turns` by value |
+| Each hand-off delivered once | the scheduler removes its answer: a run-time rule |
+| A `Turns` value | its own thread only; ends with the thread's loop; blocks on the recorder's lock, as a line does now |
+| Core's wait value | Core's thread only; blocks on the port; ends with Core |
+
+### Failures
+
+| Failure | Becomes |
+| --- | --- |
+| A write to a child fails | a dropped frame, its `send` line written; the child's end comes by its pipe |
+| A replayed read has no line | a miss, or excused past an `Open` end; the thread stops |
+| A dump's section does not load | that section's outcome |
+| Recording is off, or the log stopped | a turn whose time is a clock read; nothing is written |
+
+### Test tools
+
+The mixed dump folders give only orders that a slow dump thread gives. The moved bound gives only a cut that a dump at that moment gives. Neither can give a line torn by a real copy; the ring's tear test covers that.
+
+## What stays unprotected
+
+- A wrong order written inside one of the two loop functions, or a wrong cell in `deliver`, past its unit test.
+- A field skipped with a default. A check that every hand-off reads back waits until recordings exist.
+- `Instant::now` in the two shell crates, and the raw clock inside `verbatim-live`: a lint, not a type.
+- Raw Windows calls in the six crates that `xtask/src/tiers.rs` leaves outside the door, audio, GUI and the hook among them.
+- A live-only step that changes a shell's fact with no line. The table is reviewed by hand; the exact replay finds it if it changes an output.
+- What a replay does past an `Open` turn's last line: listed, not failed.
+- A call marked `reads` that acts.
