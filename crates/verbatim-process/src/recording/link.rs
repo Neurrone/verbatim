@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use super::args::Level;
 use crate::arguments::quote;
 use crate::guardian::job::{ProcessHandle, start_outside_jobs};
-use crate::guardian::page::Signal;
+use crate::signal::Signal;
 
 /// The recording process's flag of its folder.
 const FOLDER: &str = "--folder";

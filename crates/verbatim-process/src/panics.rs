@@ -43,8 +43,7 @@ use verbatim_recording::line::{Backtrace, PanicCatch};
 use verbatim_recording::recorder::Waits;
 
 use crate::child::end_without_detach;
-use crate::guardian::page::CrashReason;
-use crate::guardian::page::crash::handshake;
+use crate::crash::{CrashReason, handshake};
 
 /// Whether a thread is inside [`catching`], one thread-local value that
 /// only `catching` writes.

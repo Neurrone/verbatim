@@ -1,0 +1,86 @@
+//! An event one process makes and another it starts inherits: the events of
+//! a Core's run, of a recording's and of a crash.
+
+use std::io;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
+
+use windows::Win32::Foundation::WAIT_OBJECT_0;
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForSingleObject};
+
+use crate::overlapped::win32_error;
+use crate::raw;
+
+/// A manual-reset event, unnamed, handed from its maker to a process it
+/// starts.
+#[derive(Debug)]
+pub struct Signal(OwnedHandle);
+
+impl Signal {
+    /// A new event, not set, that no other process can open by name.
+    ///
+    /// # Errors
+    ///
+    /// The error of an event that cannot be made.
+    pub fn new() -> io::Result<Self> {
+        // SAFETY: a manual-reset event, unnamed, not set, with default
+        // security; owned below.
+        let event = unsafe { CreateEventW(None, true, false, None) }.map_err(win32_error)?;
+        // SAFETY: a valid handle just made, owned by nothing else.
+        Ok(Self(unsafe { OwnedHandle::from_raw_handle(event.0) }))
+    }
+
+    /// `event`, an event already taken.
+    pub(crate) const fn owned(event: OwnedHandle) -> Self {
+        Self(event)
+    }
+
+    /// Takes an event this process inherited, as its value.
+    ///
+    /// # Safety
+    ///
+    /// `value` must be an event this process inherited and that nothing
+    /// else owns, taken once.
+    ///
+    /// # Errors
+    ///
+    /// The value names no open handle.
+    pub unsafe fn inherited(value: usize) -> io::Result<Self> {
+        // SAFETY: the caller's promise.
+        Ok(Self(unsafe {
+            crate::guardian::job::take_inherited(value)
+        }?))
+    }
+
+    /// Sets it.
+    ///
+    /// # Errors
+    ///
+    /// The error of a set that failed.
+    pub fn set(&self) -> io::Result<()> {
+        // SAFETY: the event this value owns.
+        unsafe { SetEvent(raw(&self.0)) }.map_err(win32_error)
+    }
+
+    /// Resets it.
+    ///
+    /// # Errors
+    ///
+    /// The error of a reset that failed.
+    pub fn reset(&self) -> io::Result<()> {
+        // SAFETY: the event this value owns.
+        unsafe { ResetEvent(raw(&self.0)) }.map_err(win32_error)
+    }
+
+    /// Whether it is set, read with a zero wait.
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        // SAFETY: the event this value owns; a zero wait only reads it.
+        unsafe { WaitForSingleObject(raw(&self.0), 0) == WAIT_OBJECT_0 }
+    }
+
+    /// Its handle, for a wait.
+    #[must_use]
+    pub const fn handle(&self) -> &OwnedHandle {
+        &self.0
+    }
+}

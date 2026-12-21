@@ -163,7 +163,7 @@ Each new one is shown failing once:
 ## 11. Steps
 
 1. **Why a child is ended,** for today's trace dumps, alone: `EndWhy`, the second code, the dump rule. Built.
-2. **The move.** The crash parts to `verbatim_process::crash`, `CrashLink` with `--crash` for Core, the wait on the parent. No other change in behaviour. About 900 lines move, 180 change.
+2. **The move.** The crash parts to `verbatim_process::crash`, `CrashLink` with `--crash` for Core, the wait on the parent. No other change in behaviour. Built.
 3. **One writer.** `DumpWriter` for both parents, one name and count, the second try, the recorded run's folder. About 280 lines change, and Core's per-dump threads go.
 4. **The children.** The link in the readers' lines and `launch_kept`, the watch, the ender, the bound, the job's flag, `unwaited`, the hook's call. About 400 lines and 450 of tests.
 

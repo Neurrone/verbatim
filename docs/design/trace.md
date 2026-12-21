@@ -186,7 +186,7 @@ Sequences:
 | A child's exit, a guardian's stop, a control request, a launch | posted into Core's inbox | `send` lines of their `Item`s, taken by `take` | nothing |
 | A key, the hook's decision and what it read, its posts | the hook thread into Core | `key` lines holding the raw key, decision and reads, Core's busy stamp and counter among them (`records.rs`); Core's take of a post holds the whole `HookedKey` | the whole key in the take; lost at some deaths (Limits) |
 | Clock reads and a reducer's own timers | within a process | `clock` lines and the first line of each turn, whose time is its first step's; a step of Core's own timer is a `take` of its timer; Core's `Timers` are in its root part | nothing |
-| The busy stamp and the crash record, read by the guardian | the Core page | not recorded: the guardian is not replayed, and acts on Core only by a stop or by ending it | nothing |
+| The busy stamp and the crash record, read by the guardian | the Core page and the crash link's | not recorded: the guardian is not replayed, and acts on Core only by a stop or by ending it | nothing |
 | A worker's completion, a callback's event | threads within a reader | `Stamped` `send` and `take`; `delivered` | nothing |
 | A callback's trace number | `EventTraces`' count (`crates/verbatim-reader-rules-rewrite/src/event.rs`) | its `delivered` line | nothing |
 | The worker's gate, whether it was abandoned | a charge shared by the root and the worker | `refused` lines | nothing |

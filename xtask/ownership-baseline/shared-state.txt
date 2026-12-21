@@ -65,10 +65,14 @@ crates/verbatim-input-windows/src/ports.rs 1
 # that cannot carry it from one to the next; it copies no fact.
 crates/verbatim-live/src/reader/events.rs 1
 crates/verbatim-process/src/clock.rs 1
+# reason: the panic hook and the exception filter are called with nothing of
+# their caller's, so the crash link and the one claim are set once.
+crates/verbatim-process/src/crash/child.rs 2
+# reason: the crash record is memory a crashing child shares with its parent.
+crates/verbatim-process/src/crash/record.rs 3
 # reason: the Core page is memory shared between Core and its guardian, the
-# busy stamp and crash record its design names (books/dev/src/reference/adr/0010-the-guardian.md); the panic hook and the exception filter are called with
-# nothing of their caller's, so the link and the one claim are set once.
-crates/verbatim-process/src/guardian/page.rs 8
+# busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
+crates/verbatim-process/src/guardian/page.rs 3
 # reason: the window procedure and the console-close handler are called by
 # Windows with nothing of the guardian's, so the session messages they turn
 # into values, and the handlers, are handed over through thread-local and

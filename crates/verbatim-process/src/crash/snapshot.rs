@@ -1,6 +1,6 @@
-//! A snapshot of Core's process, taken in milliseconds, and the minidump
+//! A snapshot of a child's process, taken in milliseconds, and the minidump
 //! written from it later on a dump thread (ADR 0010, "The guardian"), so a dump's hundreds of milliseconds come after the next
-//! Core has started.
+//! child has started.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -33,16 +33,16 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{BOOL, HSTRING};
 
-use super::job::ProcessHandle;
-use super::page::{CrashReason, CrashRecord};
+use super::record::{CrashReason, CrashRecord};
+use crate::guardian::job::ProcessHandle;
 use crate::overlapped::win32_error;
 use verbatim_log::{self as log, Category};
 
 /// What a snapshot captures: Microsoft's set for a minidump, the address
 /// space cloned, threads with their contexts, and handles. The clone
-/// breaks away from Core's job, which the generation job allows, so the
-/// generation's wait and end never meet it and it lives until the dump is
-/// written; without the breakaway it would be a process of the generation.
+/// breaks away from the child's job, which that job must allow, so the
+/// job's wait and end never meet it and it lives until the dump is
+/// written; without the breakaway it would be a process of the job.
 const CAPTURE: PSS_CAPTURE_FLAGS = PSS_CAPTURE_FLAGS(
     PSS_CAPTURE_VA_CLONE.0
         | PSS_CAPTURE_HANDLES.0
@@ -89,7 +89,7 @@ impl Snapshot {
     /// The capture's error code.
     pub fn capture(process: &ProcessHandle, pid: u32) -> Result<Self, u32> {
         let mut snapshot = HPSS::default();
-        // SAFETY: a process handle the guardian holds with every right its
+        // SAFETY: a process handle the parent holds with every right its
         // creation gave; `snapshot` is a local, owned below on success.
         let code = unsafe {
             PssCaptureSnapshot(
@@ -421,7 +421,7 @@ mod tests {
     const OWNER: &str = "VERBATIM_SNAPSHOT_OWNER";
 
     /// A snapshot's clone ends with the process that took the snapshot,
-    /// which dies without freeing it, as the guardian may.
+    /// which dies without freeing it, as a parent may.
     #[test]
     fn a_snapshots_clone_ends_with_its_owners_death() {
         if std::env::var_os(OWNER).is_some() {
@@ -441,7 +441,7 @@ mod tests {
         let mut owner = std::process::Command::new(std::env::current_exe().expect("this test"))
             .args([
                 "--exact",
-                "guardian::snapshot::tests::a_snapshots_clone_ends_with_its_owners_death",
+                "crash::snapshot::tests::a_snapshots_clone_ends_with_its_owners_death",
                 "--nocapture",
             ])
             .env(OWNER, "1")
@@ -460,15 +460,17 @@ mod tests {
         // Its death, not its output's end, which a process it started may
         // hold open.
         owner.wait().expect("the owner ended");
-        let ended =
-            match super::super::job::ProcessHandle::open(clone, super::super::job::Access::Watch) {
-                Ok(process) => process
-                    .wait_exit(std::time::Duration::from_secs(5))
-                    .expect("the wait"),
-                // No process has the id: it has ended and been reaped.
-                Err(error) if error.raw_os_error() == Some(87) => true,
-                Err(error) => panic!("the clone {clone} could not be opened: {error}"),
-            };
+        let ended = match crate::guardian::job::ProcessHandle::open(
+            clone,
+            crate::guardian::job::Access::Watch,
+        ) {
+            Ok(process) => process
+                .wait_exit(std::time::Duration::from_secs(5))
+                .expect("the wait"),
+            // No process has the id: it has ended and been reaped.
+            Err(error) if error.raw_os_error() == Some(87) => true,
+            Err(error) => panic!("the clone {clone} could not be opened: {error}"),
+        };
         assert!(ended, "the clone {clone} outlived its owner");
     }
 }

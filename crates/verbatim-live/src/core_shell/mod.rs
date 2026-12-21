@@ -75,9 +75,9 @@ impl ShellApi for Shell {
                 }
                 Ok(())
             }
-            TestFault::Crash => verbatim_process::guardian::page::crash::raise_access_violation(),
+            TestFault::Crash => verbatim_process::crash::raise_access_violation(),
             TestFault::FastFail => std::process::abort(),
-            TestFault::Hang => verbatim_process::guardian::page::crash::park_forever(),
+            TestFault::Hang => verbatim_process::crash::park_forever(),
         }
     }
 
@@ -111,7 +111,7 @@ pub fn end(code: u32) -> ! {
 /// Parks the calling thread for good, as the main thread does once Core's
 /// thread is ending the process.
 pub fn park_forever() -> ! {
-    verbatim_process::guardian::page::crash::park_forever()
+    verbatim_process::crash::park_forever()
 }
 
 /// Reports `text`, then ends the process with `code`.

@@ -76,7 +76,7 @@ impl StartFault {
     pub(crate) fn raise(self) {
         match self {
             Self::None => {}
-            Self::Crash => verbatim_process::guardian::page::crash::raise_access_violation(),
+            Self::Crash => verbatim_process::crash::raise_access_violation(),
             Self::FastFail => std::process::abort(),
         }
     }
@@ -198,9 +198,9 @@ where
     // The process's unhandled-exception filter: a native crash on any
     // thread ends the reader with the exception's code, which Core parses
     // as `ChildEnd::Crashed`, before Windows Error Reporting would report
-    // it. A reader has no crash link to the guardian, so the filter ends
+    // it. A reader has no crash link yet, so the filter ends
     // the process at once.
-    verbatim_process::guardian::page::crash::install_exception_filter();
+    verbatim_process::crash::install_exception_filter();
     let line = match Live::arguments::<L>() {
         Ok(line) => line,
         Err(refused) => {

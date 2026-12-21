@@ -10,9 +10,7 @@ use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::guardian::job::ProcessHandle;
-use verbatim_process::guardian::page::CrashRecord;
-use verbatim_process::guardian::snapshot::Snapshot;
+use verbatim_process::crash::{CrashRecord, Snapshot};
 use verbatim_process::recording::dump::{self, DumpName, Kind, ToCopy, Writers};
 use verbatim_process::recording::trace::Traced;
 use verbatim_process::scheduling::ThreadPriority;
@@ -173,14 +171,14 @@ impl Guardian<'_> {
     }
 }
 
-/// Snapshots Core, giving the minidump to write, or none at a failure,
-/// logged.
-pub(super) fn snapshot(
-    (process, pid): (&ProcessHandle, u32),
+/// The minidump to write from what a snapshot of Core came to, or none at a
+/// failure, logged.
+pub(super) fn minidump(
+    snapshot: Result<Snapshot, u32>,
     record: Option<CrashRecord>,
     reason: &'static str,
 ) -> Option<Minidump> {
-    match Snapshot::capture(process, pid) {
+    match snapshot {
         Ok(snapshot) => Some(Minidump {
             snapshot,
             record,

@@ -1,4 +1,5 @@
-//! The ends of the pipes a child inherits, taken from its command line.
+//! The handles a child inherits, taken from its command line: the ends of a
+//! reader's pipes, and the handles of a link.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -139,6 +140,116 @@ pub unsafe fn inherited_pipe_handles(
     Ok((reader, writer))
 }
 
+/// Why a link's argument could not be taken: a list of the values of handles
+/// this process inherited, in decimal, separated by commas.
+#[derive(Debug)]
+pub enum LinkMiss {
+    /// The process was started without this argument.
+    Missing(&'static str),
+    /// This argument's value is not its count of distinct decimal handle
+    /// values.
+    Malformed(&'static str, String),
+    /// A value names no open handle of this process that it inherited and
+    /// has not taken.
+    NotOpen(usize),
+    /// The link's page could not be mapped.
+    Unmapped(io::Error),
+}
+
+impl std::fmt::Display for LinkMiss {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing(flag) => write!(formatter, "no {flag} argument"),
+            Self::Malformed(flag, value) => {
+                write!(formatter, "a malformed {flag} argument {value:?}")
+            }
+            Self::NotOpen(value) => write!(
+                formatter,
+                "the handle {value} is not open, or is taken already"
+            ),
+            Self::Unmapped(error) => {
+                write!(formatter, "the link's page could not be mapped: {error}")
+            }
+        }
+    }
+}
+
+/// The value of a link's argument naming `handles`, which [`take_listed`]
+/// reads.
+pub(crate) fn listed(handles: &[&OwnedHandle]) -> String {
+    handles
+        .iter()
+        .map(|handle| handle.as_raw_handle().expose_provenance().to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Takes the `N` handles `argument`, the value of `flag`, names, and makes
+/// them non-inheritable. An inherited handle arrives inheritable, so one that
+/// is not was taken already, by this argument's take or another's.
+///
+/// # Errors
+///
+/// Why the argument could not be taken.
+///
+/// # Safety
+///
+/// Each value must be a handle this process inherited for the link and that
+/// nothing else owns.
+pub(crate) unsafe fn take_listed<const N: usize>(
+    flag: &'static str,
+    argument: Option<&str>,
+) -> Result<[OwnedHandle; N], LinkMiss> {
+    let argument = argument.ok_or(LinkMiss::Missing(flag))?;
+    let malformed = || LinkMiss::Malformed(flag, argument.to_owned());
+    let values: Vec<usize> = argument
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .map_err(|_unparsed| malformed())?;
+    let values: [usize; N] = values.try_into().map_err(|_count| malformed())?;
+    let distinct: std::collections::BTreeSet<usize> = values.into_iter().collect();
+    if distinct.len() != N {
+        return Err(malformed());
+    }
+    for value in values {
+        let mut flags = 0u32;
+        let handle = HANDLE(std::ptr::with_exposed_provenance_mut(value));
+        // SAFETY: only reads the handle table, failing for a value that
+        // names no open handle.
+        let open = unsafe { GetHandleInformation(handle, &raw mut flags) };
+        if open.is_err() || flags & HANDLE_FLAG_INHERIT.0 == 0 {
+            return Err(LinkMiss::NotOpen(value));
+        }
+    }
+    // SAFETY: each value names an open handle, not taken yet and distinct
+    // from the others (checked above), and the caller guarantees each is the
+    // link's alone.
+    let handles = values.map(|value| unsafe {
+        OwnedHandle::from_raw_handle(std::ptr::with_exposed_provenance_mut(value))
+    });
+    let raw: Vec<HANDLE> = handles.iter().map(crate::raw).collect();
+    set_inheritable(&raw, false).map_err(LinkMiss::Unmapped)?;
+    Ok(handles)
+}
+
 pub(super) fn to_io(error: windows::core::Error) -> io::Error {
     io::Error::other(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LinkMiss, listed, take_listed};
+    use crate::signal::Signal;
+
+    /// A handle a take has owned is no longer inheritable, so a second
+    /// argument that names it is refused rather than owning it twice.
+    #[test]
+    fn a_handle_not_inheritable_is_not_taken() {
+        let owned = Signal::new().expect("an event");
+        let value = listed(&[owned.handle()]);
+        // SAFETY: refused before a handle is owned.
+        let taken = unsafe { take_listed::<1>("--a-link", Some(&value)) };
+        assert!(matches!(taken, Err(LinkMiss::NotOpen(_))), "{taken:?}");
+    }
 }

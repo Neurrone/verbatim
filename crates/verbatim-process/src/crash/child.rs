@@ -1,0 +1,362 @@
+//! The child's side of the crash link (ADR 0010, "The guardian"): the thread
+//! that claims the record writes it, sets `asked` and waits for `taken`, its
+//! parent's end or 2 seconds, whichever is first.
+
+use std::io;
+use std::os::windows::io::OwnedHandle;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::System::Threading::WaitForMultipleObjects;
+
+use verbatim_win32::section::{Section, Typed};
+
+use super::link::CRASH;
+use super::record::{CrashPage, CrashReason};
+use crate::inherited::{LinkMiss, take_listed};
+use crate::raw;
+use crate::signal::Signal;
+
+/// How long a crashing thread waits for the parent's snapshot.
+const SNAPSHOT_WAIT: Duration = Duration::from_secs(2);
+
+/// What the wait gives when the parent, its second handle, ended first.
+const PARENT_ENDED: WAIT_EVENT = WAIT_EVENT(WAIT_OBJECT_0.0 + 1);
+
+/// This process's side of the link, installed once and kept for its life.
+#[derive(Debug)]
+struct Linked {
+    page: &'static CrashPage,
+    asked: Signal,
+    taken: Signal,
+    /// The parent, which can only be waited on.
+    parent: OwnedHandle,
+}
+
+static LINK: OnceLock<Linked> = OnceLock::new();
+
+/// The claim: taken by the first crashing thread alone.
+static CLAIMED: OnceLock<()> = OnceLock::new();
+
+/// Takes the crash link `argument`, the value of [`CRASH`], maps its page
+/// for the process's life and installs it for the panic hook and the
+/// exception filter. Each handle is made non-inheritable, so no process this
+/// one creates holds one.
+///
+/// # Errors
+///
+/// Why the argument could not be taken.
+///
+/// # Safety
+///
+/// Each value must be a handle this process inherited for the link and that
+/// nothing else owns. Called at most once.
+pub unsafe fn take(argument: Option<&str>) -> Result<(), LinkMiss> {
+    // SAFETY: the caller's promise.
+    let [section, asked, taken, parent] = unsafe { take_listed(CRASH, argument) }?;
+    let page = Typed::<CrashPage>::map(&Section::of(section)).map_err(LinkMiss::Unmapped)?;
+    let linked = Linked {
+        // The page lives as long as the process.
+        page: Box::leak(Box::new(page)),
+        asked: Signal::owned(asked),
+        taken: Signal::owned(taken),
+        parent,
+    };
+    if LINK.set(linked).is_err() {
+        crate::report_error!("the crash link was taken twice; the first is kept");
+    }
+    Ok(())
+}
+
+/// Installs the process's unhandled-exception filter: a native
+/// exception runs the handshake, then ends the process with the
+/// exception's code, so its parent reads it as a crash; a second
+/// crashing thread parks (ADR 0010, "The guardian"). An end that runs
+/// no filter, a fast fail, is kept from Windows Error Reporting by the
+/// process's error mode, set here too ([`crate::error_reporting`]).
+pub fn install_exception_filter() {
+    use windows::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
+    crate::error_reporting::keep_away();
+    // SAFETY: a filter of the right signature that lives for the
+    // process; the previous filter is not chained, since this one ends
+    // the process.
+    let _ = unsafe { SetUnhandledExceptionFilter(Some(on_exception)) };
+}
+
+/// The unhandled-exception filter.
+unsafe extern "system" fn on_exception(
+    info: *const windows::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS,
+) -> i32 {
+    // SAFETY: the system passes the exception's valid pointers to the
+    // filter, read by value here.
+    let code = unsafe { info.as_ref() }
+        .and_then(|pointers| {
+            // SAFETY: as above: its record is valid during the call.
+            unsafe { pointers.ExceptionRecord.as_ref() }
+        })
+        .map_or(0xC000_0001, |record| record.ExceptionCode.0.cast_unsigned());
+    match claim() {
+        Claim::Claimed(claimed) => {
+            // A 64-bit address: Verbatim builds only for 64-bit Windows,
+            // and the conversion compiles only there.
+            let address = u64::from_ne_bytes(info.expose_provenance().to_ne_bytes());
+            let reason = CrashReason::Exception {
+                pointers: std::num::NonZeroU64::new(address),
+            };
+            if let Ok(asked) = claimed.ask(reason) {
+                let _ = asked.wait();
+            }
+            crate::child::end_without_detach(code)
+        }
+        Claim::Second => park_forever(),
+        Claim::Unlinked => crate::child::end_without_detach(code),
+    }
+}
+
+/// Raises an access violation on the calling thread, for the
+/// guardian's tests of a crash: the exception a stray write gives,
+/// which no handler of Rust's catches.
+pub fn raise_access_violation() -> ! {
+    use windows::Win32::System::Diagnostics::Debug::RaiseException;
+    // SAFETY: raises a non-continuable exception with no arguments;
+    // the unhandled-exception filter ends the process.
+    unsafe { RaiseException(0xC000_0005, 1, None) };
+    park_forever()
+}
+
+/// What a crashing thread's claim gives.
+#[derive(Debug)]
+enum Claim {
+    /// This thread claimed the record.
+    Claimed(Claimed),
+    /// Another thread claimed it first: this one parks.
+    Second,
+    /// No link is installed.
+    Unlinked,
+}
+
+/// The claim of the crash record, written once by [`Claimed::ask`].
+#[derive(Debug)]
+struct Claimed {
+    link: &'static Linked,
+}
+
+/// Claims the crash record for this thread.
+#[must_use]
+fn claim() -> Claim {
+    let Some(link) = LINK.get() else {
+        return Claim::Unlinked;
+    };
+    if CLAIMED.set(()).is_err() {
+        return Claim::Second;
+    }
+    Claim::Claimed(Claimed { link })
+}
+
+/// The record written and `asked` set.
+#[derive(Debug)]
+struct Asked {
+    link: &'static Linked,
+}
+
+/// Why the snapshot's answer did not come.
+#[derive(Debug)]
+enum WaitMiss {
+    /// Not within [`SNAPSHOT_WAIT`].
+    TimedOut,
+    /// The parent ended first, so none will come.
+    ParentEnded,
+    /// The wait or the set failed.
+    Failed(io::Error),
+}
+
+impl std::fmt::Display for WaitMiss {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TimedOut => write!(formatter, "not within {SNAPSHOT_WAIT:?}"),
+            Self::ParentEnded => formatter.write_str("the parent ended"),
+            Self::Failed(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+/// What the wait for the snapshot came to.
+#[derive(Debug)]
+enum Answer {
+    /// The parent answered.
+    Taken,
+    /// It did not.
+    NotTaken(WaitMiss),
+}
+
+/// The thread id of the calling thread.
+fn thread_id() -> u32 {
+    // SAFETY: no arguments; reads the calling thread's id.
+    unsafe { windows::Win32::System::Threading::GetCurrentThreadId() }
+}
+
+impl Claimed {
+    /// Writes the record and sets `asked`.
+    ///
+    /// # Errors
+    ///
+    /// The set's error.
+    fn ask(self, reason: CrashReason) -> Result<Asked, WaitMiss> {
+        self.link.page.write(thread_id(), reason);
+        self.link.asked.set().map_err(WaitMiss::Failed)?;
+        Ok(Asked { link: self.link })
+    }
+}
+
+impl Asked {
+    /// Waits up to [`SNAPSHOT_WAIT`] for the parent's snapshot, or until
+    /// the parent ends, which leaves nothing to wait for.
+    #[must_use]
+    fn wait(self) -> Answer {
+        let handles = [raw(self.link.taken.handle()), raw(&self.link.parent)];
+        let limit = u32::try_from(SNAPSHOT_WAIT.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: the handles the link owns, open for the process's life.
+        let waited = unsafe { WaitForMultipleObjects(&handles, false, limit) };
+        if waited == WAIT_OBJECT_0 {
+            Answer::Taken
+        } else if waited == PARENT_ENDED {
+            Answer::NotTaken(WaitMiss::ParentEnded)
+        } else if waited == WAIT_TIMEOUT {
+            Answer::NotTaken(WaitMiss::TimedOut)
+        } else {
+            Answer::NotTaken(WaitMiss::Failed(io::Error::last_os_error()))
+        }
+    }
+}
+
+/// Runs the crash handshake at a panic (`crate::panics`): the
+/// first crashing thread writes the record and waits up to
+/// [`SNAPSHOT_WAIT`] for the parent's snapshot, a second parks for
+/// good, and a process with no link goes on.
+pub fn handshake(reason: CrashReason) {
+    match claim() {
+        Claim::Claimed(claimed) => match claimed.ask(reason) {
+            Ok(asked) => match asked.wait() {
+                Answer::Taken => {}
+                Answer::NotTaken(miss) => {
+                    crate::report_error!("the parent's snapshot did not come: {miss}");
+                }
+            },
+            Err(miss) => {
+                crate::report_error!("the parent could not be asked for a snapshot: {miss}");
+            }
+        },
+        Claim::Second => park_forever(),
+        Claim::Unlinked => {}
+    }
+}
+
+/// Parks the calling thread for good: a second crashing thread, which
+/// leaves the first's handshake to end the process.
+pub fn park_forever() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::process::{Command, Stdio};
+
+    use super::super::CrashLink;
+    use super::{Answer, Claim, CrashReason, LINK, WaitMiss, claim, take};
+    use crate::ExitRead;
+    use crate::guardian::job::{Access, ProcessHandle, start_outside_jobs};
+
+    /// Which process of the test this one is.
+    const ROLE: &str = "VERBATIM_TEST_CRASH_ROLE";
+    /// The child's link, its `--crash` value.
+    const LINK_VALUE: &str = "VERBATIM_TEST_CRASH_LINK";
+
+    /// The code of a child whose wait its parent's end ended.
+    const BY_PARENTS_END: u32 = 40;
+    /// The code of one whose wait ended otherwise.
+    const OTHERWISE: u32 = 41;
+
+    /// This test, run again by itself.
+    const THIS: &str = "crash::child::tests::a_child_whose_parent_is_gone_waits_for_no_snapshot";
+
+    /// The parent: starts the child with its link and ends without answering
+    /// it, once the test holds the child.
+    fn parent() -> ! {
+        let link = CrashLink::new().expect("a link");
+        let argument = link.argument();
+        let value = argument.split(' ').nth(1).expect("a value");
+        // SAFETY: the test harness's one other thread, which waits for this
+        // one, reads no variable.
+        unsafe { std::env::set_var(ROLE, "child") };
+        // SAFETY: as above.
+        unsafe { std::env::set_var(LINK_VALUE, value) };
+        let exe = std::env::current_exe().expect("this test");
+        let arguments = format!("--exact {THIS} --nocapture");
+        let (_child, pid) =
+            start_outside_jobs(&exe, arguments.as_ref(), &link.inherited()).expect("started");
+        println!("child={pid}");
+        let mut held = String::new();
+        std::io::stdin().read_line(&mut held).expect("a line");
+        crate::child::end_without_detach(0)
+    }
+
+    /// The child: once its parent has ended, asks for its snapshot, as its
+    /// filter does, and ends with the code of what ended the wait.
+    fn child() -> ! {
+        let value = std::env::var(LINK_VALUE).expect("the link");
+        // SAFETY: the values its parent made inheritable for it, taken once.
+        unsafe { take(Some(&value)) }.expect("the link is taken");
+        let parent = &LINK.get().expect("the link").parent;
+        // SAFETY: the parent's handle, which the link keeps open.
+        unsafe {
+            windows::Win32::System::Threading::WaitForSingleObject(crate::raw(parent), 20_000)
+        };
+        let Claim::Claimed(claimed) = claim() else {
+            panic!("the first claim");
+        };
+        let asked = claimed.ask(CrashReason::Panicked).expect("asked");
+        crate::child::end_without_detach(match asked.wait() {
+            Answer::NotTaken(WaitMiss::ParentEnded) => BY_PARENTS_END,
+            Answer::Taken | Answer::NotTaken(_) => OTHERWISE,
+        })
+    }
+
+    /// A child that crashes once its parent is gone ends at once: its wait is
+    /// ended by its parent's end, not by its bound.
+    #[test]
+    fn a_child_whose_parent_is_gone_waits_for_no_snapshot() {
+        match std::env::var(ROLE).as_deref() {
+            Ok("parent") => parent(),
+            Ok("child") => child(),
+            _ => {}
+        }
+        let mut parent = Command::new(std::env::current_exe().expect("this test"))
+            .args(["--exact", THIS, "--nocapture"])
+            .env(ROLE, "parent")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the parent runs");
+        // Held to the end, since the child writes there too.
+        let mut output = BufReader::new(parent.stdout.take().expect("its output")).lines();
+        let pid = output
+            .by_ref()
+            .map_while(Result::ok)
+            .find_map(|line| line.split_once("child=").map(|(_, pid)| pid.to_owned()))
+            .expect("the child's pid")
+            .parse()
+            .expect("a pid");
+        let child = ProcessHandle::open(pid, Access::Watch).expect("the child runs");
+        let mut input = parent.stdin.take().expect("its input");
+        writeln!(input, "held").expect("the parent is told");
+        parent.wait().expect("the parent ends");
+        let bound = std::time::Duration::from_secs(30);
+        assert!(child.wait_exit(bound).expect("the wait"), "the child ends");
+        let exit = child.exit();
+        assert!(matches!(exit, ExitRead::Exited(BY_PARENTS_END)), "{exit:?}");
+    }
+}

@@ -212,7 +212,7 @@ impl GuardianRecording {
 
     /// The recording process's handle and `ready`, for the wait before
     /// Core's first generation.
-    pub fn awaited(&self) -> Option<(&ProcessHandle, &verbatim_process::guardian::page::Signal)> {
+    pub fn awaited(&self) -> Option<(&ProcessHandle, &verbatim_process::signal::Signal)> {
         match self {
             Self::On {
                 recorder: RecorderProcess::Started { process, link, .. },

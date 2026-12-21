@@ -91,27 +91,7 @@ impl ProcessHandle {
     ///
     /// The duplication's error.
     pub fn own() -> io::Result<Self> {
-        // SAFETY: this process's pseudo-handle; no precondition.
-        let current = unsafe { GetCurrentProcess() };
-        let mut copy = HANDLE::default();
-        // SAFETY: duplicates this process's pseudo-handle for this process
-        // with the watching rights alone; the copy is owned below.
-        unsafe {
-            DuplicateHandle(
-                current,
-                current,
-                current,
-                &raw mut copy,
-                Access::Watch.rights().0,
-                false,
-                DUPLICATE_HANDLE_OPTIONS(0),
-            )
-        }
-        .map_err(win32_error)?;
-        // SAFETY: a valid handle just made, owned by nothing else.
-        Ok(Self(QueryHandle::from(unsafe {
-            OwnedHandle::from_raw_handle(copy.0)
-        })))
+        Ok(Self(QueryHandle::from(own_with(Access::Watch.rights())?)))
     }
 
     /// Takes a process handle this process inherited, as its value.
@@ -568,6 +548,39 @@ fn copy_standard(which: STD_HANDLE) -> Option<OwnedHandle> {
 #[must_use]
 pub fn handle_value(handle: &OwnedHandle) -> usize {
     handle.as_raw_handle().expose_provenance()
+}
+
+/// This process, for a process it starts to wait for its end, and nothing
+/// else.
+///
+/// # Errors
+///
+/// The duplication's error.
+pub(crate) fn own_to_wait_on() -> io::Result<OwnedHandle> {
+    own_with(PROCESS_SYNCHRONIZE)
+}
+
+/// This process, by a handle with `rights` alone.
+fn own_with(rights: PROCESS_ACCESS_RIGHTS) -> io::Result<OwnedHandle> {
+    // SAFETY: this process's pseudo-handle; no precondition.
+    let current = unsafe { GetCurrentProcess() };
+    let mut copy = HANDLE::default();
+    // SAFETY: duplicates this process's pseudo-handle for this process with
+    // `rights` alone; the copy is owned below.
+    unsafe {
+        DuplicateHandle(
+            current,
+            current,
+            current,
+            &raw mut copy,
+            rights.0,
+            false,
+            DUPLICATE_HANDLE_OPTIONS(0),
+        )
+    }
+    .map_err(win32_error)?;
+    // SAFETY: a valid handle just made, owned by nothing else.
+    Ok(unsafe { OwnedHandle::from_raw_handle(copy.0) })
 }
 
 /// Takes a handle this process inherited, as its value, making it no

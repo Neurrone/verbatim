@@ -675,7 +675,7 @@ fn crash_wakes<'a>(
     match core.crash {
         Crash::Clear => waited.push((
             Wake::SnapshotWanted,
-            Waitable::signal(&core.link.snapshot_wanted),
+            Waitable::signal(core.link.crash.asked()),
         )),
         Crash::Snapshotted { end_by, .. } => at(end_by),
     }

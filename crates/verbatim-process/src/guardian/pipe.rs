@@ -45,9 +45,9 @@ use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{HSTRING, PWSTR};
 
-use super::page::Signal;
 use super::raw;
 use crate::overlapped::win32_error;
+use crate::signal::Signal;
 
 /// The session's instance pipe's name, `\\.\pipe\Verbatim-<session id>-<user
 /// SID>`, one per user and session (ADR 0010, "The guardian").

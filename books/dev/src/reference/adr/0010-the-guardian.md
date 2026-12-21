@@ -43,4 +43,4 @@ Core decides everything that is spoken. If it panics, crashes or hangs, the user
 - A loop inside a turn of Core's shell I/O thread or the speech reducer is not judged a hang; an audio thread stuck in a driver is not judged.
 - A launch that dies after the old guardian has exited leaves no Verbatim running.
 - The guardian will need UIAccess when Core does (the installation phase).
-- Accepted risks (Dickson): the guardian's dumps of Core contain user text, as trace dumps do; the Core page is shared, unnamed, between Core and its guardian only.
+- Accepted risks (Dickson): the guardian's dumps of Core contain user text, as trace dumps do; the Core page and Core's crash link are shared, unnamed, between Core and its guardian only.

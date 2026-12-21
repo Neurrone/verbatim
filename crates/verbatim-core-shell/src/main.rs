@@ -83,21 +83,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    #[expect(
-        unsafe_code,
-        reason = "the link's handles are taken once, before any thread starts"
-    )]
-    // SAFETY: the values are the handles the guardian made inheritable for
-    // this process alone; nothing else in it owns them, and this is the
-    // one take.
-    let link = unsafe { GuardianLink::take(Some(&arguments.guardian)) };
-    let link = match link {
-        Ok(link) => link,
-        Err(miss) => {
-            report_error!("Verbatim's Core cannot take its guardian's link: {miss}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
-    };
+    let link = links(&arguments);
     crash::install_exception_filter();
     #[expect(
         unsafe_code,
@@ -341,6 +327,32 @@ fn core_unstarted(
     }
 }
 
+/// Takes the links Core's guardian hands it, its own and its crash link,
+/// before any thread starts; Core cannot start without either.
+fn links(arguments: &Arguments) -> GuardianLink {
+    #[expect(
+        unsafe_code,
+        reason = "the link's handles are taken once, before any thread starts"
+    )]
+    // SAFETY: the values are the handles the guardian made inheritable for
+    // this process alone; nothing else in it owns them, and this is the
+    // one take.
+    let link = unsafe { GuardianLink::take(Some(&arguments.guardian)) };
+    #[expect(
+        unsafe_code,
+        reason = "the crash link's handles are taken once, before any thread starts"
+    )]
+    // SAFETY: as above, for the crash link's handles.
+    let crash = unsafe { crash::take_crash(arguments.crash.as_deref()) };
+    match link.and_then(|link| crash.map(|()| link)) {
+        Ok(link) => link,
+        Err(miss) => {
+            report_error!("Verbatim's Core cannot take its guardian's link: {miss}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    }
+}
+
 /// Core's command line.
 #[derive(Debug)]
 struct Arguments {
@@ -348,6 +360,9 @@ struct Arguments {
     line: Vec<OsString>,
     /// `--guardian`'s value, the link its guardian made.
     guardian: String,
+    /// `--crash`'s value, its crash link, whose take refuses a line without
+    /// it.
+    crash: Option<String>,
     /// `--generation`, which Core this is of its guardian's: its name in
     /// the log, the origin of its traces and its recorded log's id.
     generation: NonZeroU32,
@@ -398,7 +413,7 @@ impl Arguments {
         let (recording, rest) = CoreRecording::take(arguments)?;
         let (recording, own) = recording.split();
         let (mut guardian, mut generation, mut extensions_off) = (None, None, false);
-        let mut dumps = None;
+        let (mut dumps, mut crash) = (None, None);
         let mut arguments = rest.into_iter();
         while let Some(argument) = arguments.next() {
             match argument.to_str() {
@@ -406,6 +421,11 @@ impl Arguments {
                 // parse refuses it, naming it.
                 Some("--guardian") => {
                     guardian = arguments
+                        .next()
+                        .map(|value| value.to_string_lossy().into_owned());
+                }
+                Some(crash::CRASH) => {
+                    crash = arguments
                         .next()
                         .map(|value| value.to_string_lossy().into_owned());
                 }
@@ -440,6 +460,7 @@ impl Arguments {
         Ok(Self {
             line,
             guardian,
+            crash,
             generation,
             extensions_off,
             dumps,

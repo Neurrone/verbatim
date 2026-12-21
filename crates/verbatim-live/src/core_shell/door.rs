@@ -72,13 +72,12 @@ pub mod process {
 /// Core's side of its guardian's page, its crash handshake, and whether
 /// Windows Error Reporting handles its crashes.
 pub mod guardian {
-    pub use verbatim_process::error_reporting;
-    pub use verbatim_process::guardian::page::crash::{
-        handshake, install_exception_filter, park_forever,
+    pub use verbatim_process::crash::{
+        CRASH, CrashReason, handshake, install_exception_filter, park_forever, take as take_crash,
     };
+    pub use verbatim_process::error_reporting;
     pub use verbatim_process::guardian::page::{
-        CrashReason, ExitingSignal, GuardianLink, LinkMiss, StampReader, StampWriter, Started,
-        Stops,
+        ExitingSignal, GuardianLink, LinkMiss, StampReader, StampWriter, Started, Stops,
     };
 }
 

@@ -7,6 +7,7 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::arguments::GENERATION;
+use verbatim_process::crash::{Answered, Snapshot};
 use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
 use verbatim_process::guardian::page::CoreLink;
 use verbatim_process::log::ProcessName;
@@ -18,7 +19,7 @@ use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Observed, Recorder};
 use verbatim_win32::section::Section;
 
-use super::dumps::{Dump, exit_reason, snapshot};
+use super::dumps::{Dump, exit_reason, minidump};
 use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
 use crate::logic::{
     After, Asked, CRASH_EXIT_BOUND, Extensions, Generation, GenerationEvent, GenerationGone,
@@ -264,7 +265,11 @@ impl Guardian<'_> {
                 return Ok(phase);
             }
         };
-        let record = core.link.crash();
+        let Answered {
+            record,
+            snapshot,
+            told,
+        } = core.link.crash.answer(&core.process, core.pid);
         log::defect!(
             Category::Processes,
             pid = core.pid,
@@ -273,8 +278,8 @@ impl Guardian<'_> {
         );
         // A record Core did not write whole is logged above; the dump is
         // written without its exception.
-        let dump = snapshot((&core.process, core.pid), record.ok(), "crash");
-        core.link.snapshot_taken.set()?;
+        let dump = minidump(snapshot, record.ok(), "crash");
+        told?;
         core.crash = Crash::Snapshotted {
             dump,
             end_by: now.saturating_add(CRASH_EXIT_BOUND),
@@ -303,7 +308,9 @@ impl Guardian<'_> {
         } = core;
         let minidump = match (crash, why) {
             (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
-            (Crash::Clear, End::Hung(reason)) => snapshot((&process, pid), None, reason),
+            (Crash::Clear, End::Hung(reason)) => {
+                minidump(Snapshot::capture(&process, pid), None, reason)
+            }
             (Crash::Clear, End::Replaced) => None,
         };
         let ring = link.take_ring();
@@ -466,7 +473,7 @@ impl Guardian<'_> {
         let started = (|| {
             let link = CoreLink::new(ring)?;
             let job = GenerationJob::create()?;
-            let mut arguments = std::ffi::OsString::from(format!("--guardian {}", link.argument()));
+            let mut arguments = std::ffi::OsString::from(link.argument());
             arguments.push(format!(" {GENERATION} {generation}"));
             if extensions == Extensions::Off {
                 arguments.push(" --extensions-off");

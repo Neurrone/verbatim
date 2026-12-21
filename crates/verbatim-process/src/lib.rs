@@ -33,6 +33,8 @@
 //!
 //! The [`panics`] module holds each process's one panic hook and its one
 //! catch, `catching`, which marks the thread while an edge's body runs.
+//! The [`crash`] module saves a crashed process's call stacks from its
+//! parent: the link between the two, the exception filter and the snapshot.
 //! The [`error_reporting`] module sets whether Windows Error Reporting
 //! handles a process's crashes.
 //! The [`start_fault`] module reads a test's start fault, which each
@@ -72,6 +74,7 @@ pub mod alarm;
 pub mod arguments;
 pub mod child;
 pub mod clock;
+pub mod crash;
 pub mod error_reporting;
 pub mod event;
 pub mod guardian;
@@ -89,6 +92,7 @@ pub mod recording;
 pub mod run;
 pub mod scheduling;
 pub mod session;
+pub mod signal;
 pub mod start_fault;
 pub mod transport;
 
@@ -113,6 +117,11 @@ pub use launch_logs::{launch_log_dir, make_launch_logs, write_errors_to};
 // Every target Verbatim builds for has a `usize` at least as wide as a
 // `u32`, which `usize_from` relies on.
 const _: () = assert!(usize::BITS >= u32::BITS);
+
+/// A handle's raw value for a Windows call.
+pub(crate) fn raw(handle: &OwnedHandle) -> HANDLE {
+    HANDLE(handle.as_raw_handle())
+}
 
 /// A `u32` from Windows (a byte count, a size or an attribute number) as a
 /// `usize`, which holds every `u32` on the targets Verbatim builds for (a

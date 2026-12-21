@@ -104,7 +104,7 @@ Next action (Claude, 2026-12-21): "The readers' roots on the turn", then the res
 - [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), but no scenario replays yet and replay is not in CI: all 12 scenarios are in `crates/verbatim-scenario-replay/awaiting-recording.txt`, 4 recorded in the old format and 8 never.
  - [ ] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([its design](../design/crash-dumps.md); 2026-12-21), before any recording is made, its steps in this order:
   - [x] Why a child is ended: one Core has no use for leaves no dump.
-  - [ ] The crash record, link, filter and snapshot moved to `verbatim_process::crash`, for the guardian and Core alike.
+  - [x] The crash record, link, filter and snapshot moved to `verbatim_process::crash`, for the guardian and Core alike.
   - [ ] One dump writer, one name and one count of 2 for every dump.
   - [ ] The readers' crash link, and Core's snapshot of a crashed or hung one.
  - [ ] The skeleton's six scenarios recorded in the current format, and scenario replay run by `cargo xtask ci`: `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`. The other six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md).

@@ -36,8 +36,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING, w};
 
 use super::job::ProcessHandle;
-use super::page::Signal;
 use crate::overlapped::win32_error;
+use crate::signal::Signal;
 
 /// A handle the guardian's wait waits on, borrowed for one wait.
 #[derive(Clone, Copy, Debug)]

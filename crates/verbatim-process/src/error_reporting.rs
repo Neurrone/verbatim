@@ -7,7 +7,7 @@
 //! A process inherits its parent's mode and may replace it, as wxWidgets'
 //! start does Core's, so the guardian sets its own, Core and each reader set
 //! theirs where they install their exception filter
-//! ([`install_exception_filter`](crate::guardian::page::crash::install_exception_filter)),
+//! ([`install_exception_filter`](crate::crash::install_exception_filter)),
 //! and the GUI's start puts Core's back. The synthesizer host sets none and
 //! keeps the mode Core had as it launched it. Core, once it has read the settings,
 //! and each reader, told by its command line, which Core writes, then
