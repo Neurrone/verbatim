@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 use std::io;
 use std::os::windows::io::OwnedHandle;
 
-use verbatim_recording::recorder::HandOff;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{PeerGeneration, UndecodedFrame};
 use verbatim_recording::ids::Places;
+use verbatim_recording::recorder::HandOff;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
 
 use super::root_port::{Inbox, RootPort, Unposted, Woke};
