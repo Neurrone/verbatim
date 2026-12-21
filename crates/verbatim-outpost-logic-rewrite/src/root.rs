@@ -13,13 +13,28 @@ use verbatim_protocol::peer::{
 use verbatim_reader_rules_rewrite::answers::{Unheld, held_exe, hold_run};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
+use verbatim_reader_rules_rewrite::saved::{
+    self, Element, NotQuiet, Quiet, Saved, Unrestorable, Unsaved,
+};
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Undecoded, decode};
 use verbatim_windows_calls::api::ProcessApi;
 
 use crate::{Input, Outpost, Refused, Stage, Untaken};
 
 /// The outpost's root, as the shell steps it, its program's run held
-/// through `A`'s process calls.
+/// through `A`'s process calls. Its part holds the outpost, its run as its
+/// recording id; it is saved only by [`OutpostRoot::save`], with the
+/// crew's quiet token, and its API is supplied by the restore. Neither it
+/// nor its outpost has a `Serialize` of its own:
+///
+/// ```compile_fail,E0277
+/// use verbatim_outpost_logic_rewrite::root::OutpostRoot;
+/// use verbatim_windows_calls::api::ProcessApi;
+///
+/// fn saved<A: ProcessApi>(root: &OutpostRoot<u64, A>) -> String {
+///     serde_json::to_string(root.outpost()).unwrap()
+/// }
+/// ```
 #[derive(Debug)]
 pub struct OutpostRoot<E: Debug, A: ProcessApi> {
     outpost: Outpost<E, A::Process>,
@@ -40,6 +55,48 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
     #[must_use]
     pub const fn outpost(&self) -> &Outpost<E, A::Process> {
         &self.outpost
+    }
+
+    /// The token it is saved with, given only when no post holds a job.
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`]: a job is under way, or effects wait.
+    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        self.outpost.quiet()
+    }
+
+    /// Its part: the outpost's state with its outbox's data, each element
+    /// and its program's run as its recording id.
+    ///
+    /// # Errors
+    ///
+    /// [`Unsaved`] when a record has no saved form.
+    pub fn save(&self, quiet: Quiet<'_>) -> Result<Saved, Unsaved>
+    where
+        E: serde::Serialize,
+        A::Process: serde::Serialize,
+    {
+        saved::save(quiet, |serializer| {
+            Outpost::serialize(&self.outpost, serializer)
+        })
+    }
+
+    /// The root its part `saved` holds, over `api`, its elements on their
+    /// way straying to `stray`, the replay's platform's.
+    ///
+    /// # Errors
+    ///
+    /// [`Unrestorable`] when `saved` is not an outpost's part.
+    pub fn restore(saved: &Saved, api: A, stray: fn(E)) -> Result<Self, Unrestorable>
+    where
+        E: Element,
+        A::Process: serde::de::DeserializeOwned,
+    {
+        let outpost = saved::restore(saved, stray, |deserializer| {
+            Outpost::deserialize(deserializer)
+        })?;
+        Ok(Self { outpost, api })
     }
 }
 

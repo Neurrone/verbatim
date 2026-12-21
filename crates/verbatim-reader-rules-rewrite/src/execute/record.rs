@@ -16,7 +16,7 @@ use crate::values::{self, Source, cache_for};
 
 /// What a walk reads of each node, with the UI Automation cache that a hop
 /// asks for it.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct WalkReads {
     reads: NodeReads<NodeRef>,
     /// Every property that may be read of an element, since one not cached

@@ -37,7 +37,9 @@ use verbatim_reader_rules_rewrite::registration::{
     self, Desktop, FollowHeard, Following, Of, Registrar,
 };
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
-use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
+use verbatim_reader_rules_rewrite::win_event::{
+    DesktopHook, LISTENER_EVENTS, hooked_tell, set_hooks,
+};
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -523,13 +525,15 @@ impl std::fmt::Debug for Hooks {
 
 impl Hooks {
     /// Starts the hook thread and sets the listener's hooks, over the
-    /// desktop.
+    /// desktop, giving each hook's event and recording id, which the root's
+    /// part holds.
     ///
     /// # Errors
     ///
     /// Why the thread could not start or the hooks could not be set.
-    pub fn start(hearing: &Hearing<Listened<Element>>) -> Result<Self, String> {
+    pub fn start(hearing: &Hearing<Listened<Element>>) -> Result<(Self, Vec<DesktopHook>), String> {
         let hearing = hearing.clone();
+        let (set_tx, set) = mpsc::channel();
         let thread = verbatim_ia2::sink_hook::HookThread::spawn("verbatim-event", move || {
             // Windows' and the processes' reads alone: no API here can make
             // a call into an application.
@@ -537,10 +541,24 @@ impl Hooks {
             forbid_com();
             let hooks = set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing))
                 .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
+            // `set_hooks` sets one per event, in order.
+            let events = LISTENER_EVENTS.iter().map(|(event, _)| *event);
+            let desktop = events.zip(&hooks).map(|(event, hook)| DesktopHook {
+                event,
+                hook: hook.id(),
+            });
+            set_tx
+                .send(desktop.collect::<Vec<_>>())
+                .map_err(|error| format!("the listener's start had ended: {error}"))?;
             // The hooks first, then the reads their sinks share.
             Ok((hooks, api))
         })?;
-        Ok(Self { _thread: thread })
+        // The thread sent them before it reported its start, which `spawn`
+        // waited for.
+        let set = set
+            .try_recv()
+            .map_err(|error| format!("the hook thread reported no hooks: {error}"))?;
+        Ok((Self { _thread: thread }, set))
     }
 }
 

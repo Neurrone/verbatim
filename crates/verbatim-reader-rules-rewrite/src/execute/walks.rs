@@ -433,7 +433,7 @@ impl PartEnd {
 }
 
 /// The tree a walk down goes by.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 enum Tree {
     /// NVDA's `children`.
     Children,
@@ -443,7 +443,11 @@ enum Tree {
 
 /// A walk down a tree, which holds everything it goes on by, so that it may
 /// wait in its worker between two requests.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects",
+    deserialize = "P: crate::saved::RestoresObjects"
+))]
 pub(crate) struct SubtreeWalk<P: Apis> {
     tree: Tree,
     enter: Option<Matcher>,
@@ -459,7 +463,11 @@ pub(crate) struct SubtreeWalk<P: Apis> {
 }
 
 /// A node whose children are being walked.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects",
+    deserialize = "P: crate::saved::RestoresObjects"
+))]
 struct Level<P: Apis> {
     node: Node<P>,
     /// Its place among the nodes answered, `None` for the start.
@@ -479,16 +487,40 @@ impl<P: Apis> Level<P> {
 }
 
 /// How far a node's children have been walked.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects",
+    deserialize = "P: crate::saved::RestoresObjects"
+))]
 enum Children<P: Apis> {
     /// None asked for.
     Unasked,
     /// An element's, to this one, whose next sibling is asked for next.
     After(P::Element),
     /// An MSAA object's, fetched as one list, these still to walk.
-    Listed(vec::IntoIter<Object<P>>),
+    Listed(#[serde(with = "listed")] vec::IntoIter<Object<P>>),
     /// All of them.
     Walked,
+}
+
+/// An MSAA object's children still to walk, saved as a list.
+mod listed {
+    use std::vec;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<T: Serialize, S: Serializer>(
+        left: &vec::IntoIter<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        left.as_slice().serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<vec::IntoIter<T>, D::Error> {
+        Vec::deserialize(deserializer).map(IntoIterator::into_iter)
+    }
 }
 
 impl<P: Apis> SubtreeWalk<P> {
@@ -639,7 +671,7 @@ impl<P: Apis> SubtreeWalk<P> {
 /// What identifies a node a walk down has reached, with no call into its
 /// application: a UI Automation element's runtime id, or the event ids an
 /// MSAA object was made by. An object reached from another has no ids.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 enum Visited {
     Uia(Vec<i32>),
     Msaa(MsaaIds),
@@ -653,5 +685,65 @@ fn visited<P: Apis>(finder: &mut Finder<'_, P>, node: &Node<P>) -> Option<Visite
             Some(Visited::Uia(RuntimeId::from(key).0))
         }
         Object::Msaa(object) => object.event_ids().map(Visited::Msaa),
+    }
+}
+
+#[cfg(test)]
+mod saved_tests {
+    use std::collections::BTreeSet;
+
+    use verbatim_model::objects::MsaaIds;
+    use verbatim_protocol::peer::batch::ReadSet;
+    use verbatim_protocol::peer::fixtures::{text, window};
+    use verbatim_protocol::peer::walk::{DepthAndPause, NodeReads, UiaWalker};
+
+    use super::{Children, Level, SubtreeWalk, Tree, Visited, WalkReads};
+    use crate::arena::Node;
+    use crate::saved::{restore_part, saving};
+    use crate::scripted::{Apis, el};
+    use crate::values::Object;
+
+    /// A paused walk, kept in its worker's arena between two requests,
+    /// with a level of each kind of children, restores to a walk that saves
+    /// to the same bytes, its MSAA children still to walk in order.
+    #[test]
+    fn a_paused_walk_restores_to_the_same_bytes() {
+        let level = |name, place, children| Level {
+            node: Node::lent(el(name), window(3)),
+            place,
+            children,
+        };
+        let listed = vec![Object::Uia(el("first")), Object::Uia(el("second"))];
+        let walk = SubtreeWalk::<Apis> {
+            tree: Tree::Walker(UiaWalker::Raw),
+            enter: None,
+            levels: DepthAndPause::default(),
+            reads: WalkReads::new(NodeReads::always(ReadSet::new()), []),
+            open: vec![
+                level("start", None, Children::After(el("after"))),
+                level("listed", Some(1), Children::Listed(listed.into_iter())),
+                level("unasked", Some(2), Children::Unasked),
+                level("walked", Some(3), Children::Walked),
+            ],
+            seen: BTreeSet::from([
+                Visited::Uia(vec![42, 1]),
+                Visited::Msaa(MsaaIds {
+                    window: window(3).handle,
+                    object: -4,
+                    child: 0,
+                }),
+            ]),
+            answered: 4,
+        };
+        let saved =
+            saving(|serializer| serde::Serialize::serialize(&walk, serializer)).expect("saved");
+        let restored: SubtreeWalk<Apis> = restore_part(&saved, |deserializer| {
+            serde::Deserialize::deserialize(deserializer)
+        })
+        .expect("restored");
+        let again = saving(|serializer| serde::Serialize::serialize(&restored, serializer))
+            .expect("saved again");
+        assert_eq!(again, saved);
+        assert_eq!(text(&restored), text(&walk));
     }
 }

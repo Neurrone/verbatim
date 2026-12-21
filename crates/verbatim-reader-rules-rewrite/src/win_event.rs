@@ -644,6 +644,19 @@ pub enum HooksFailed {
     Missed(Missed),
 }
 
+/// One of the listener's desktop hooks, as its root's part holds it: the
+/// raw event it is set for, over every process, and its recording id,
+/// none in a process that records nothing, which writes no part. They are
+/// set once at the listener's start and never change, so the root holds
+/// them, and a replay's restore seeds its hooks from them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DesktopHook {
+    /// The raw event.
+    pub event: u32,
+    /// The hook's recording id.
+    pub hook: Option<verbatim_windows_calls::object::ObjectId>,
+}
+
 /// Sets the listener's hooks through `api`, one per raw event of
 /// [`LISTENER_EVENTS`] over every process, as NVDA sets one per event
 /// (`IAccessibleHandler/internalWinEventHandler.py` 214 to 224), each with

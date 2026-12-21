@@ -41,6 +41,7 @@ use crate::answers::{self, Api};
 use crate::execute::Segment;
 
 pub use edit::{LineCount, LineStart};
+pub(crate) use msaa::saved_object;
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
 pub use uia::cached;
 
@@ -223,7 +224,7 @@ impl Count for Tally {
 }
 
 /// How an MSAA object was acquired, which gives its event ids.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum Acquired {
     /// By an event's ids, which are its own.
     ByEvent(MsaaIds),
@@ -288,6 +289,29 @@ impl<A: Apis> Platform<A> {
     /// How it runs its steps.
     pub const fn runs(&self) -> Runs {
         self.runs
+    }
+
+    /// Empties its call caches: its cache requests, its walkers and the
+    /// windows kept as classic, as a worker writes its part, so that the
+    /// worker and one restored from the part, which starts with them
+    /// empty, make the same calls after it (`docs/design/trace.md`, "The
+    /// readers' call caches are emptied"). Rebuilding a request or a
+    /// walker is a local call; a classic window costs one failed remote
+    /// program again.
+    pub fn empty_caches(&mut self) {
+        self.requests.clear();
+        self.raw = None;
+        self.control = None;
+        self.classic.clear();
+    }
+
+    /// Whether its call caches are empty.
+    #[must_use]
+    pub fn caches_empty(&self) -> bool {
+        self.requests.is_empty()
+            && self.raw.is_none()
+            && self.control.is_none()
+            && self.classic.is_empty()
     }
 
     /// Ends the platform, giving back its APIs.
@@ -440,5 +464,43 @@ impl<A: Apis> Windows for Platform<A> {
 
     fn plain(&mut self, window: WindowHandle) -> Read<PlainRead> {
         self.reads().plain(window).map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use verbatim_model::{ThreadId, WindowHandle};
+    use verbatim_windows_calls::api::uia::UiaPropertyId;
+
+    use super::ReplayMayBlock;
+    use crate::crew::WorkerId;
+    use crate::scripted::{el, scripted};
+    use crate::worker::Worker;
+
+    /// A worker empties its call caches as it writes its part, so that it
+    /// and a worker restored from the part, which starts with them empty,
+    /// make the same calls after it; the restored worker saves the same
+    /// part.
+    #[test]
+    fn a_workers_caches_are_empty_after_its_part_is_taken() {
+        let mut platform = scripted();
+        platform
+            .requests
+            .insert(vec![UiaPropertyId(30005)], el("request"));
+        platform.raw = Some(el("raw"));
+        platform.control = Some(el("control"));
+        platform.classic.insert(
+            WindowHandle::of::<0x40>(),
+            ThreadId::new(7).expect("a thread"),
+        );
+        assert!(!platform.caches_empty());
+        let worker_id = WorkerId::mint(2);
+        let mut worker = Worker::new(worker_id, platform, ReplayMayBlock);
+        let part = worker.checkpoint().expect("its part");
+        assert!(worker.caches_empty());
+        let mut restored =
+            Worker::restore(worker_id, scripted(), ReplayMayBlock, &part).expect("restored");
+        assert!(restored.caches_empty());
+        assert_eq!(restored.checkpoint().expect("its part again"), part);
     }
 }

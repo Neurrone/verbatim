@@ -18,7 +18,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 
-use super::{Following, Registrar, desktop_parts, follow_parts};
+use super::{Following, Handler, Registrar, desktop_parts, follow_parts};
 use crate::platform::{CallError, ReplayMayBlock, UnopenedElement};
 use crate::run::FollowedElement;
 
@@ -364,4 +364,48 @@ fn a_failed_removal_is_kept_live_until_the_end() {
             "remove all".to_owned(),
         ]
     );
+}
+
+/// The registration part holds each live registration, its kind, its route,
+/// and its element's and handler's recording ids, and restores to a
+/// registrar that saves to the same bytes, names the same registrations and
+/// removes them with the same calls.
+#[test]
+fn the_registration_part_restores_to_the_same_bytes_and_registrations() {
+    let mut api = Replayed::new(Plan::default());
+    let mut registrar = Registrar::default();
+    let group = desktop_and_follow(&mut api, &mut registrar, id(101));
+    let part = registrar.save().expect("saved");
+    let restored = Registrar::<Replayed<Plan>>::restore(&part).expect("restored");
+    assert_eq!(restored.save().expect("saved again"), part);
+    let listed = |registrar: &Registrar<Replayed<Plan>>| {
+        let registrations = registrar.registrations();
+        let each = registrations.iter().map(|each| {
+            let handler = match each.handler {
+                Handler::Group { on, handler } => format!("{handler} on {on}"),
+                Handler::Focus(focus) => format!("focus {focus}"),
+            };
+            format!("{:?} {} {handler}", each.kind, route(each.route))
+        });
+        each.collect::<Vec<_>>()
+    };
+    let names = listed(&registrar);
+    assert_eq!(listed(&restored), names);
+    assert!(
+        names.iter().any(|name| name.starts_with("UiaFocus")),
+        "{names:?}"
+    );
+    let follow = names.iter().filter(|name| name.contains("o1.101"));
+    assert_eq!(follow.count(), 2, "{names:?}");
+    let ended = |registrar: Registrar<Replayed<Plan>>| {
+        let mut api = Replayed::new(Plan::default());
+        registrar.end(&mut api);
+        api.source().calls.borrow().clone()
+    };
+    let calls = ended(registrar);
+    assert!(
+        calls.contains(&format!("remove {group} from o1.101")),
+        "{calls:?}"
+    );
+    assert_eq!(ended(restored), calls);
 }

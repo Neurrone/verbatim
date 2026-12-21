@@ -18,6 +18,8 @@ use crate::platform::{Call, CallError, CallErrorExt as _, Field, Read, Step, Ste
 /// An MSAA object, plain or `IAccessible2`, with how it was acquired. Only
 /// [`Platform::msaa_object`] makes one from a call's answer, which asks for
 /// `IAccessible2` once, of an object at its own child id.
+/// Made by no saved form of its own: its holder restores it through
+/// [`saved_object`], in a restore's scope alone.
 pub struct MsaaObject<A: Objects> {
     kind: MsaaKind<A>,
     acquired: Acquired,
@@ -52,6 +54,11 @@ pub struct MsaaObject<A: Objects> {
 ///     MsaaKind::Ia2 { object, ia2, child: ChildId::Child(child) }
 /// }
 /// ```
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "A::Object: serde::Serialize, A::Ia2: serde::Serialize",
+    deserialize = "A::Object: serde::de::DeserializeOwned, A::Ia2: serde::de::DeserializeOwned"
+))]
 pub enum MsaaKind<A: Objects> {
     /// A plain MSAA object, at a child id.
     Plain {
@@ -77,7 +84,7 @@ pub enum MsaaKind<A: Objects> {
 ///
 /// let _ = ChildId::Child(0);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChildId {
     /// `CHILDID_SELF`: the object itself.
     Own,
@@ -99,6 +106,52 @@ impl ChildId {
 impl From<i32> for ChildId {
     fn from(child: i32) -> Self {
         NonZeroI32::new(child).map_or(Self::Own, Self::Child)
+    }
+}
+
+/// An MSAA object's saved form, its kind and how it was acquired:
+/// `#[serde(with = "...::saved_object")]` on its holder.
+pub(crate) mod saved_object {
+    use serde::de::DeserializeOwned;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use verbatim_windows_calls::api::Objects;
+
+    use super::{Acquired, MsaaKind, MsaaObject};
+
+    #[derive(Serialize)]
+    #[serde(bound(serialize = "A::Object: Serialize, A::Ia2: Serialize"))]
+    struct Form<'a, A: Objects> {
+        kind: &'a MsaaKind<A>,
+        acquired: &'a Acquired,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(bound(deserialize = "A::Object: DeserializeOwned, A::Ia2: DeserializeOwned"))]
+    struct Read<A: Objects> {
+        kind: MsaaKind<A>,
+        acquired: Acquired,
+    }
+
+    pub(crate) fn serialize<A, S>(object: &MsaaObject<A>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        A: Objects<Object: Serialize, Ia2: Serialize>,
+        S: Serializer,
+    {
+        let form = Form {
+            kind: &object.kind,
+            acquired: &object.acquired,
+        };
+        form.serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, A, D>(deserializer: D) -> Result<MsaaObject<A>, D::Error>
+    where
+        A: Objects<Object: DeserializeOwned, Ia2: DeserializeOwned>,
+        D: Deserializer<'de>,
+    {
+        let Read { kind, acquired } = Read::deserialize(deserializer)?;
+        crate::saved::in_restore::<D::Error>()?;
+        Ok(MsaaObject { kind, acquired })
     }
 }
 

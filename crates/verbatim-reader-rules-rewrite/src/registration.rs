@@ -33,6 +33,7 @@ use crate::event::{FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, u
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, Value, WindowReads};
 use crate::role::FollowRegistered;
 use crate::run::FollowedElement;
+use crate::saved::{Saved, Unrestorable, Unsaved};
 
 /// An outpost's follow to register: the events of each element, judged by
 /// its nearest window, for a group, under the follow's number.
@@ -352,24 +353,72 @@ pub fn follow_parts(group: FollowGroup) -> Vec<Part> {
 }
 
 /// What a registration's elements were given, kept until it is removed.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "A::Element: serde::Serialize, A::Group: serde::Serialize, \
+                 A::Handler: serde::Serialize, A::Focus: serde::Serialize",
+    deserialize = "A::Element: serde::de::DeserializeOwned, A::Group: serde::de::DeserializeOwned, \
+                   A::Handler: serde::de::DeserializeOwned, A::Focus: serde::de::DeserializeOwned"
+))]
 struct Made<A: UiaEventApi> {
     /// The element its group is registered on.
     on: A::Element,
     group: A::Group,
-    /// The group's handlers, held for their lives' end with the group.
-    _handlers: Vec<A::Handler>,
+    /// Where its handlers' invocations go.
+    route: Route,
+    /// The group's handlers, each with the kind it hears, held for their
+    /// lives' end with the group.
+    handlers: Handlers<A>,
+}
+
+/// A group's handlers, each with the kind it hears.
+type Handlers<A> = Vec<(EventKind, <A as UiaEventApi>::Handler)>;
+
+/// A live handler of a registration, as the registration part holds it:
+/// its kind, its route, and its element's and handler's recording ids,
+/// from which a replay's restore seeds the handlers it hears by.
+#[derive(Debug)]
+pub struct Registration<'a, A: UiaEventApi> {
+    /// The kind it hears.
+    pub kind: EventKind,
+    /// Where its invocations go.
+    pub route: Route,
+    /// The handler.
+    pub handler: Handler<'a, A>,
+}
+
+/// A live handler: one of a group, on its element, or the desktop's focus
+/// handler, on the client.
+#[derive(Debug)]
+pub enum Handler<'a, A: UiaEventApi> {
+    /// A group's handler, registered on `on`.
+    Group {
+        /// The element its group is registered on.
+        on: &'a A::Element,
+        /// The handler.
+        handler: &'a A::Handler,
+    },
+    /// The focus handler.
+    Focus(&'a A::Focus),
 }
 
 /// The registration thread's registrations, made through the API `A`: the
 /// desktop's, with its focus handler; each follow's, by its number; and
 /// what a failed removal left live, until the thread ends. Every call is
 /// made on the one thread that holds it, as UI Automation asks
-/// (`verbatim_uia`'s registering thread says why).
-#[derive(Debug)]
+/// (`verbatim_uia`'s registering thread says why). Its saved form, the
+/// registration part, holds every live registration ([`Registrar::save`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "A::Element: serde::Serialize, A::Group: serde::Serialize, \
+                 A::Handler: serde::Serialize, A::Focus: serde::Serialize",
+    deserialize = "A::Element: serde::de::DeserializeOwned, A::Group: serde::de::DeserializeOwned, \
+                   A::Handler: serde::de::DeserializeOwned, A::Focus: serde::de::DeserializeOwned"
+))]
 pub struct Registrar<A: UiaEventApi> {
     /// The desktop's, the listener's, which its root asks for once.
     desktop: Vec<(Made<A>, A::Focus)>,
+    #[serde(with = "crate::saved::pairs")]
     follows: BTreeMap<RequestNumber, Vec<Made<A>>>,
     /// Registrations whose removal failed, still live on the client.
     unremoved: Vec<Made<A>>,
@@ -385,6 +434,79 @@ impl<A: UiaEventApi> Default for Registrar<A> {
             unremoved: Vec::new(),
             unremoved_focus: Vec::new(),
         }
+    }
+}
+
+impl<A: UiaEventApi> Registrar<A> {
+    /// Every live handler: the desktop's and each follow's, and those whose
+    /// removal failed, still live on the client.
+    #[must_use]
+    pub fn registrations(&self) -> Vec<Registration<'_, A>> {
+        let desktop = self.desktop.iter().map(|(made, _)| made);
+        let follows = self.follows.values().flatten();
+        let made = desktop.chain(follows).chain(&self.unremoved);
+        let grouped = made.flat_map(|made| {
+            made.handlers
+                .iter()
+                .map(move |(kind, handler)| Registration {
+                    kind: *kind,
+                    route: made.route,
+                    handler: Handler::Group {
+                        on: &made.on,
+                        handler,
+                    },
+                })
+        });
+        let desktop_focus = self.desktop.iter().map(|(_, focus)| focus);
+        let focus = desktop_focus.chain(&self.unremoved_focus);
+        let focus = focus.map(|focus| Registration {
+            kind: EventKind::UiaFocus,
+            route: Route::Desktop,
+            handler: Handler::Focus(focus),
+        });
+        grouped.chain(focus).collect()
+    }
+}
+
+impl<A> Registrar<A>
+where
+    A: UiaEventApi<
+            Element: serde::Serialize,
+            Group: serde::Serialize,
+            Handler: serde::Serialize,
+            Focus: serde::Serialize,
+        >,
+{
+    /// The registration part, which the registration thread writes at its
+    /// `Checkpoint` item: every live registration, each element, group and
+    /// handler as its recording id.
+    ///
+    /// # Errors
+    ///
+    /// [`Unsaved`] when a record has no saved form.
+    pub fn save(&self) -> Result<Saved, Unsaved> {
+        crate::saved::saving(|serializer| serde::Serialize::serialize(self, serializer))
+    }
+}
+
+impl<A> Registrar<A>
+where
+    A: UiaEventApi<
+            Element: serde::de::DeserializeOwned,
+            Group: serde::de::DeserializeOwned,
+            Handler: serde::de::DeserializeOwned,
+            Focus: serde::de::DeserializeOwned,
+        >,
+{
+    /// The registrations a registration part holds, restored.
+    ///
+    /// # Errors
+    ///
+    /// [`Unrestorable`] when `part` is not a registration part.
+    pub fn restore(part: &Saved) -> Result<Self, Unrestorable> {
+        crate::saved::restore_part(part, |deserializer| {
+            serde::Deserialize::deserialize(deserializer)
+        })
     }
 }
 
@@ -438,7 +560,8 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
                 let desktop = Made {
                     on: root,
                     group,
-                    _handlers: handlers,
+                    route: Desktop.route(),
+                    handlers,
                 };
                 self.desktop.push((desktop, focus));
                 Ok(())
@@ -489,7 +612,8 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
                     let follow = Made {
                         on: element,
                         group,
-                        _handlers: handlers,
+                        route: of.route(),
+                        handlers,
                     };
                     self.follows.entry(number).or_default().push(follow);
                 }
@@ -551,7 +675,7 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
         of: O,
         parts: &[Part],
         sink: &mut impl FnMut(EventKind) -> A::Sink,
-    ) -> Call<(A::Group, Vec<A::Handler>)> {
+    ) -> Call<(A::Group, Handlers<A>)> {
         let mut requests: BTreeMap<&[UiaPropertyId], A::Request> = BTreeMap::new();
         let group = made(api.create_event_handler_group())?;
         let mut handlers = Vec::new();
@@ -562,7 +686,7 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
             };
             let handler =
                 made(api.add_handler(&group, &part.handled, request, of.route(), sink(part.kind)))?;
-            handlers.push(handler);
+            handlers.push((part.kind, handler));
         }
         Ok((group, handlers))
     }

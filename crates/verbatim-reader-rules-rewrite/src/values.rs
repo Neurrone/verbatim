@@ -87,12 +87,16 @@ pub mod uia {
 }
 
 /// An object, in the interface it is read through.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects",
+    deserialize = "P: crate::saved::RestoresObjects"
+))]
 pub enum Object<P: Apis> {
     /// A UI Automation element.
     Uia(P::Element),
     /// An MSAA object.
-    Msaa(MsaaObject<P>),
+    Msaa(#[serde(with = "crate::platform::saved_object")] MsaaObject<P>),
 }
 
 impl<P: Apis> Clone for Object<P> {

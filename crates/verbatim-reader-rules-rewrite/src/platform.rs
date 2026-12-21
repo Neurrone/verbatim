@@ -386,6 +386,7 @@ pub use verbatim_windows_calls::api::{Ancestor, ThreadWindows};
 mod composed;
 mod reads;
 
+pub(crate) use composed::saved_object;
 pub use composed::{
     Apis, CallbackApis, ChildId, LineCount, LineStart, MsaaKind, MsaaObject, Platform, ReadsBy,
     ReplayMayBlock, Runs, Tally, cached,
@@ -423,6 +424,15 @@ impl<E> UnopenedElement<E> {
         Self {
             element: Some(element),
             stray: P::stray,
+        }
+    }
+
+    /// An element on its way restored from a saved form, straying to the
+    /// restore's `stray` ([`crate::saved`]).
+    pub(crate) const fn restored(element: E, stray: fn(E)) -> Self {
+        Self {
+            element: Some(element),
+            stray,
         }
     }
 

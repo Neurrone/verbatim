@@ -42,24 +42,36 @@ impl KeptNode {
 }
 
 /// An object let go, which its slot's worker releases.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
 pub(crate) enum Released<E> {
     /// One the worker keeps, by its id.
     Kept(Id),
     /// An element the root lent.
-    Lent(UnopenedElement<E>),
+    Lent(#[serde(with = "crate::saved::unopened")] UnopenedElement<E>),
 }
 
 /// Where an id's object is, with its nearest window: one that a root lends
 /// always has one.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
 enum Backing<E> {
     /// With the slot's worker.
     Kept(Slot, Option<NodeWindow>),
     /// With the root, which lends it, and the slot releases it. The runtime
     /// id is its event's, by which a later focus event's repeat test asks
     /// it; `None` for one no repeat test asks ([`Ids::keep`]).
-    Lent(Slot, Lent<E>, Option<ElementKey>),
+    Lent(
+        Slot,
+        #[serde(with = "crate::saved::lent")] Lent<E>,
+        Option<ElementKey>,
+    ),
     /// Gone, with its window or with the worker that had it.
     Lost(Option<NodeWindow>),
 }
@@ -82,7 +94,11 @@ impl<E> Backing<E> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
 struct Object<E> {
     backing: Backing<E>,
     /// The last message that brought it.
@@ -122,8 +138,13 @@ impl<E: Clone> Object<E> {
 }
 
 /// The objects Core holds references to.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
 pub struct Ids<E> {
+    #[serde(with = "crate::saved::pairs")]
     objects: BTreeMap<Id, Object<E>>,
     /// How many elements the root has kept.
     kept: u64,

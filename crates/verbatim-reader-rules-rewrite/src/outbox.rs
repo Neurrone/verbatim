@@ -86,7 +86,7 @@ impl Outgoing for FromOutpost {
 }
 
 /// The messages to Core.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Outbox<M> {
     counted: Counted,
     handled: Handled,

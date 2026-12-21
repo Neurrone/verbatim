@@ -13,10 +13,13 @@ use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::Role;
 use crate::run::Run;
+use crate::saved::{NotQuiet, Quiet};
 use crate::worker::{Completed, Job, Outcome};
 
 /// A place for a worker, which keeps its jobs when its worker is replaced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct Slot(u64);
 
 pub use verbatim_protocol::peer::WorkerId;
@@ -63,7 +66,7 @@ pub(crate) enum Retirement {
     AtNoPost,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Stage {
     Idle,
     /// Its job is no request's.
@@ -86,17 +89,22 @@ enum Stage {
 /// closing slot through each stage, and
 /// `a_closing_slots_new_worker_after_an_abandon_ends_when_idle` through an
 /// abandon.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Post<E: Debug, M: Role<E>> {
     worker: WorkerId,
     stage: Stage,
+    /// Saved as nothing: a quiet crew's posts hold no job.
+    #[serde(with = "crate::saved::untaken")]
     jobs: VecDeque<Job<E, M>>,
     /// Whether its worker ends once its jobs are done.
     closing: bool,
 }
 
-/// A reader's workers, of a reader whose role is `M`.
-#[derive(Debug)]
+/// A reader's workers, of a reader whose role is `M`. Its saved form, made
+/// only at a quiet turn ([`Crew::quiet`]), holds its posts, each idle with
+/// no job, and its abandoned workers by id with the slots they were at,
+/// whose count [`Vitals`](verbatim_protocol::peer::batch::Vitals) reports.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Crew<E: Debug, M: Role<E>> {
     /// How many workers of a slot may be abandoned, for a reader of many
     /// applications, which one of them must not end. `None` for a reader
@@ -104,9 +112,15 @@ pub struct Crew<E: Debug, M: Role<E>> {
     pub most_abandoned: Option<usize>,
     next: u64,
     /// The slots that have a worker.
+    #[serde(with = "crate::saved::pairs")]
     posts: BTreeMap<Slot, Post<E, M>>,
-    /// Those whose calls have not returned, with the slots they were at.
+    /// Those whose calls have not returned, with the slots they were at:
+    /// they hold no post, so they neither keep the crew from being quiet
+    /// nor have a part of their own.
+    #[serde(with = "crate::saved::pairs")]
     abandoned: BTreeMap<WorkerId, Slot>,
+    /// Saved as nothing: a quiet crew's effects are taken.
+    #[serde(with = "crate::saved::untaken")]
     pub(crate) effects: Vec<Effect<E, M>>,
 }
 
@@ -326,6 +340,25 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
             let mut jobs = post.jobs.iter();
             begun || jobs.any(|job| !matches!(job, Job::Release(..)))
         })
+    }
+
+    /// The token a root is saved with: given only when no post holds a
+    /// job, running or waiting, and no effect waits to be taken. An
+    /// abandoned worker holds no post, so it does not keep the crew from
+    /// being quiet.
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`]: a post holds a job, or effects wait.
+    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        let mut posts = self.posts.values();
+        if posts.any(|post| post.stage != Stage::Idle || !post.jobs.is_empty()) {
+            return Err(NotQuiet::Job);
+        }
+        if !self.effects.is_empty() {
+            return Err(NotQuiet::Effects);
+        }
+        Ok(Quiet::minted())
     }
 
     /// How many workers are abandoned.

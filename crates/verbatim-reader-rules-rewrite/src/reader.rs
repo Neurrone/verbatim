@@ -57,7 +57,14 @@ pub struct Dump {
 }
 
 /// The parts of a reader's root, which writes Core messages `M`, its role.
-#[derive(Debug)]
+/// Its saved form holds the outbox's data, the messages waiting with how
+/// far Core has stepped, and nothing of their delivery
+/// ([`crate::saved`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "E: serde::Serialize, M: serde::Serialize",
+    deserialize = "E: crate::saved::Element, M: serde::de::DeserializeOwned"
+))]
 pub struct Reader<E: Debug, M: Role<E>> {
     /// The objects Core holds ids of.
     pub ids: Ids<E>,

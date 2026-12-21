@@ -90,7 +90,11 @@ pub fn names_as_pairs<E: serde::Serialize, S: serde::Serializer>(
 /// A node, with its nearest window as it was when the node was read. Its
 /// object and what tells its window from a later one are written only
 /// together, so that each kind of object has its own kind of check.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects",
+    deserialize = "P: crate::saved::RestoresObjects"
+))]
 pub(crate) struct Node<P: Apis> {
     object: Object<P>,
     pub(crate) window: NodeWindow,
@@ -100,7 +104,7 @@ pub(crate) struct Node<P: Apis> {
 
 /// What tells a node's window from a later one at its handle, which
 /// Windows gives a destroyed window's handle to.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Still {
     /// An MSAA object's: its window's class, with the window's process and
     /// thread.
@@ -166,7 +170,7 @@ impl<P: Apis> Node<P> {
 /// a window subject read through MSAA is until a step needs the object, so
 /// that a read of the window's facts fetches no object, as NVDA's
 /// `isUIAWindow` probes the handle alone.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct WindowNode {
     pub(crate) window: NodeWindow,
     /// Its class, part of what tells its window from a later one at its
@@ -175,7 +179,11 @@ pub(crate) struct WindowNode {
 }
 
 /// What a worker keeps.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects",
+    deserialize = "P: crate::saved::RestoresObjects"
+))]
 pub(crate) enum Held<P: Apis> {
     /// An object a step may stand on.
     Object(HeldObject<P>),
@@ -196,7 +204,11 @@ pub(crate) enum Held<P: Apis> {
 }
 
 /// An object a worker keeps.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects",
+    deserialize = "P: crate::saved::RestoresObjects"
+))]
 pub(crate) enum HeldObject<P: Apis> {
     Node(Node<P>),
     /// A window's own MSAA object, not fetched.
@@ -247,6 +259,63 @@ pub struct Arena<P: Apis> {
     may_block: P::MayBlock,
     held: BTreeMap<Id, Held<P>>,
     next: u64,
+}
+
+/// An arena's saved form: its worker, what it keeps by id, each object as
+/// its recording id, and the next id it gives.
+#[derive(serde::Serialize)]
+#[serde(bound(serialize = "P: crate::saved::SavesObjects"))]
+struct Form<'a, P: Apis> {
+    worker: WorkerId,
+    held: Vec<(&'a Id, &'a Held<P>)>,
+    next: u64,
+}
+
+/// The same, read back.
+#[derive(serde::Deserialize)]
+#[serde(bound(deserialize = "P: crate::saved::RestoresObjects"))]
+struct Read<P: Apis> {
+    worker: WorkerId,
+    #[serde(with = "crate::saved::pairs")]
+    held: BTreeMap<Id, Held<P>>,
+    next: u64,
+}
+
+impl<P: crate::saved::SavesObjects> Arena<P> {
+    /// Writes its saved form.
+    pub(crate) fn save<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let form = Form::<P> {
+            worker: self.worker,
+            held: self.held.iter().collect(),
+            next: self.next,
+        };
+        serde::Serialize::serialize(&form, serializer)
+    }
+}
+
+impl<P: crate::saved::RestoresObjects> Arena<P> {
+    /// The arena of worker `worker` read back, on a thread whose proof that
+    /// it may block is `may_block`.
+    pub(crate) fn restore<'de, D: serde::Deserializer<'de>>(
+        worker: WorkerId,
+        may_block: P::MayBlock,
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        let read = <Read<P> as serde::Deserialize>::deserialize(deserializer)?;
+        if read.worker != worker {
+            return Err(serde::de::Error::custom(format!(
+                "the part of worker {} restored as worker {}",
+                read.worker.get(),
+                worker.get()
+            )));
+        }
+        Ok(Self {
+            worker,
+            may_block,
+            held: read.held,
+            next: read.next,
+        })
+    }
 }
 
 impl<P: Apis> Arena<P> {

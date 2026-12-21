@@ -99,6 +99,10 @@ crates/verbatim-reader-rules-rewrite/src/faults.rs 1
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
 crates/verbatim-reader-rules-rewrite/src/rig.rs 2
+# reason: serde's derives pass no context to a field, so whether a save or
+# a restore is under way, and the stray a restore supplies, are a scope of
+# the saving thread's, set for the one call and cleared as it ends.
+crates/verbatim-reader-rules-rewrite/src/saved.rs 1
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
 # written and its sink (the recording's design, section 8.1); each

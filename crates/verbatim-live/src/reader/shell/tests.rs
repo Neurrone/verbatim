@@ -561,7 +561,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
         )
         .expect("a shell");
         eprintln!("the shell serves");
-        shell.serve(Panicking(Some(in_flight)), |_| Ok(None));
+        shell.serve(Panicking(Some(in_flight)), None);
     }
     let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
         .args([

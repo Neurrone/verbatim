@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
+use std::num::NonZeroU64;
 
 use serde::Serialize;
 
@@ -23,10 +24,11 @@ use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{RUN, request, text};
 use verbatim_protocol::peer::{
     Answer, Ask, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk, OutpostResult,
-    Spent, Time, ToAssignedOutpost, ToUnassignedOutpost,
+    Position, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, WINDOW,
 };
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::rig::Element;
+use verbatim_reader_rules_rewrite::saved::NotQuiet;
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop};
 use verbatim_windows_calls::api::{Objects, ProcessApi};
 use verbatim_windows_calls::utf16::Utf16;
@@ -207,4 +209,32 @@ fn a_due_is_the_shells_defect() {
     outpost.start();
     let due = outpost.step(ShellInput::Due, NOW);
     assert_eq!(due.map(|effects| text(&effects)), Err(ReaderEnd::Defect));
+}
+
+/// A quiet outpost's part, its program's run held and more answers than
+/// the window over what Core has stepped waiting in its outbox, restores
+/// to a root that saves to the same bytes and goes on alike: Core's step of
+/// the answers before them lets the rest go.
+#[test]
+fn a_quiet_outposts_part_restores_and_goes_on_alike() {
+    type Saving = OutpostRoot<String, Program>;
+    let mut outpost = Saving::new(RUNNING);
+    // Its worker's start waits to be taken.
+    assert_eq!(outpost.quiet().err(), Some(NotQuiet::Effects));
+    outpost.start();
+    outpost.message(&assign(), NOW).unwrap();
+    for number in 1..=WINDOW + 3 {
+        outpost.message(&asked(number), NOW).unwrap();
+    }
+    let saved = outpost.save(outpost.quiet().unwrap()).unwrap();
+    let mut restored = Saving::restore(&saved, RUNNING, |_| {}).unwrap();
+    assert_eq!(restored.save(restored.quiet().unwrap()).unwrap(), saved);
+    assert_eq!(text(restored.outpost()), text(outpost.outpost()));
+    let handled = frame(&ToAssignedOutpost::HeldView(HeldView {
+        handled: Handled::Through(Position(NonZeroU64::new(WINDOW).unwrap())),
+        ids: BTreeSet::new(),
+    }));
+    let went = text(&outpost.message(&handled, NOW).unwrap());
+    assert_eq!(went.matches("Pong").count(), 3, "{went}");
+    assert_eq!(text(&restored.message(&handled, NOW).unwrap()), went);
 }

@@ -44,6 +44,7 @@ use verbatim_reader_rules_rewrite::role::{ListenerAsks, OutpostAsks};
 use verbatim_reader_rules_rewrite::shell::{
     self as neutral, Defect, Ending, Io, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
 };
+use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{ClockApi, Recorded};
@@ -211,19 +212,30 @@ pub fn run<R: Root<Element, Sent: Served>>(
 ) -> ! {
     let shell = start(started, runs);
     let root = make(shell.recorder);
-    shell.serve(root, |_| Ok(None))
+    shell.serve(root, None)
 }
 
 /// Runs the root `make` makes as [`run`] does, with the listener's hooks
-/// over the desktop installed on a hook thread before its start.
+/// over the desktop installed on a hook thread before its start; `make` is
+/// given each hook's event and recording id, which the root's part holds.
 pub fn run_listener<R: Root<Element, Sent = FromListener>>(
-    make: impl FnOnce(&'static Recorder) -> R,
+    make: impl FnOnce(&'static Recorder, Vec<DesktopHook>) -> R,
     started: Started,
     runs: Runs,
 ) -> ! {
     let shell = start(started, runs);
-    let root = make(shell.recorder);
-    shell.serve(root, |hearing| Hooks::start(hearing).map(Some))
+    let (hooks, set) = match Hooks::start(&shell.process.hearing) {
+        Ok(started) => started,
+        Err(error) => {
+            verbatim_log::error!(
+                Category::Processes,
+                %error, "the reader's hooks could not be installed"
+            );
+            end_without_detach(ReaderEnd::StartFailed.code());
+        }
+    };
+    let root = make(shell.recorder, set);
+    shell.serve(root, Some(hooks))
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
@@ -342,21 +354,7 @@ impl<S: Served> Shell<S> {
     }
 
     /// Serves until the clean end.
-    fn serve<R: Root<Element, Sent = S>>(
-        mut self,
-        mut root: R,
-        install: impl FnOnce(&Hearing<S::Delivered>) -> Result<Option<Hooks>, String>,
-    ) -> ! {
-        let hooks = match install(&self.process.hearing) {
-            Ok(hooks) => hooks,
-            Err(error) => {
-                verbatim_log::error!(
-                    Category::Processes,
-                    %error, "the reader's hooks could not be installed"
-                );
-                end_without_detach(ReaderEnd::StartFailed.code());
-            }
-        };
+    fn serve<R: Root<Element, Sent = S>>(mut self, mut root: R, hooks: Option<Hooks>) -> ! {
         // A debug build's `listener:crash` or `outpost:crash`, raised at
         // the first turn, once the reader serves its pipes.
         if self.fault == StartFault::Crash {

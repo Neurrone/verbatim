@@ -16,6 +16,10 @@ fn main() {
     let (ignored, started) = reader::listener(env!("VERBATIM_COMMIT"));
     // The processes Core ignores, from the command line, which the
     // listener's `Start` holds.
-    let make = move |_recorder| ListenerRoot::<Element>::new(ignored);
+    let make = move |_recorder, hooks| {
+        let mut root = ListenerRoot::<Element>::new(ignored);
+        root.hooked(hooks);
+        root
+    };
     shell::run_listener(make, started, Runs::Listener)
 }

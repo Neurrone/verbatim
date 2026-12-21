@@ -9,6 +9,7 @@
 //! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
+//! - Its root's part, `ListenerRoot::save`, given the crew's quiet token, holds the listener with its probes and its desktop's `WinEvent` hooks, which the event thread set once at its start; neither the root nor the listener has a `Serialize` of its own.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -53,6 +54,7 @@ use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::role::ListenerAsks;
 use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_rules_rewrite::worker::{Completed, Job, Outcome};
 
 /// How many of an application's reading workers may be abandoned to calls
@@ -80,7 +82,7 @@ pub enum Input<E: Debug> {
 }
 
 /// The listener's desktop registration, made at its start.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Desktop {
     /// The registration thread makes it: a `Barrier` waits for it as for
     /// any work left, so Core's readiness, which waits on its first
@@ -97,13 +99,15 @@ enum Desktop {
 pub struct StartFailed;
 
 /// The workers of an application whose elements are heard of.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Workers {
     /// Where the calls are made as its events are delivered.
     check: Slot,
     /// Where its elements are read for Core, and released.
     reading: Slot,
-    /// The probes of the last half second, by window.
+    /// The probes of the last half second, by window, saved with the root
+    /// as plain data.
+    #[serde(with = "verbatim_reader_rules_rewrite::saved::pairs")]
     probes: BTreeMap<WindowHandle, Probe>,
 }
 
@@ -113,7 +117,7 @@ struct Workers {
 /// `Exited` of its run, which Core's shell watches, or the listener's end;
 /// an unopenable run's exit is never told, so its record ends only at a
 /// read of an opened run of its id.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct ListenedApp {
     /// The run, as every message names it.
     key: ProcessKey,
@@ -130,9 +134,22 @@ fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
     }
 }
 
-/// The listener's root: always listening, from its start to its end.
-#[derive(Debug)]
+/// The listener's root: always listening, from its start to its end. It
+/// has no `Serialize` of its own: its root saves it, given the crew's
+/// quiet token ([`root::ListenerRoot::save`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(
+    remote = "Self",
+    bound(
+        serialize = "E: serde::Serialize",
+        deserialize = "E: verbatim_reader_rules_rewrite::saved::Element"
+    )
+)]
 pub struct Listener<E: Debug> {
+    /// First, so a save or a restore outside its scope is refused before
+    /// any other record is written or read.
+    #[serde(with = "verbatim_reader_rules_rewrite::saved::scope")]
+    scoped: Scoped,
     reader: Reader<E, FromListener>,
     /// The processes whose events and programs are never told, from the
     /// launch line, the same for the whole run.
@@ -141,6 +158,7 @@ pub struct Listener<E: Debug> {
     /// The `Barrier`s, each answered once no work is left.
     barriers: BTreeSet<RequestNumber>,
     /// By the id Windows names in an event.
+    #[serde(with = "verbatim_reader_rules_rewrite::saved::pairs")]
     apps: BTreeMap<Pid, ListenedApp>,
     /// The worker that reads windows as NVDA's plain `Window`, tied to no
     /// application and never closed, so a hung application cannot hold it.
@@ -159,6 +177,7 @@ impl<E: Clone + Debug> Listener<E> {
         reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
         let plain = reader.crew.open();
         let mut listener = Self {
+            scoped: Scoped::default(),
             reader,
             ignored,
             desktop: Desktop::Registering,
@@ -168,6 +187,16 @@ impl<E: Clone + Debug> Listener<E> {
         };
         let started = listener.reader.finish();
         (listener, started)
+    }
+
+    /// The token it is saved with, given only when no post holds a job
+    /// ([`Crew::quiet`](verbatim_reader_rules_rewrite::crew::Crew::quiet)).
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`]: a job is under way, or effects wait.
+    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        self.reader.crew.quiet()
     }
 
     /// Takes an input, and says what to do.

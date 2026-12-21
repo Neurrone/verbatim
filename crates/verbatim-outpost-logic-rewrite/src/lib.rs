@@ -9,6 +9,7 @@
 //! - A follow has its record from when it arrives until it is withdrawn, its node is not found, or its registration fails. Only a follow being registered or registered owes an `Unregister` at its end. A worker's result, or a registration's answer, for a follow with no record is released or dropped.
 //! - The outpost hears nothing of a window's end: the listener alone watches it, and Core withdraws the follow. The elements of the events it tells are released on the reading worker, which also keeps the caret's element.
 //! - An event is told under its program's key, read as it is heard; one whose program had ended by then is dropped and logged.
+//! - Its root's part, `OutpostRoot::save`, given the crew's quiet token, holds the outpost with its program's run as its recording id; the restore supplies its API. Neither the root nor the outpost has a `Serialize` of its own.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -48,6 +49,7 @@ use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, OutpostAsks};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
+use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_rules_rewrite::worker::{
     Completed, Job, OpenedFollow, Opening, Outcome, OutpostJob,
 };
@@ -69,7 +71,7 @@ pub enum Input<E: Debug> {
 }
 
 /// A request Core awaits that is more than a job.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Request {
     /// A `Barrier`, answered once no work is left.
     Barrier,
@@ -78,7 +80,7 @@ enum Request {
 }
 
 /// Where a follow stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Follow {
     /// The job that finds what it registers on runs: nothing is
     /// registered.
@@ -117,13 +119,14 @@ pub enum Refused<X> {
 
 /// Its program, held as `R`, from its `Assign`: what its process holds of
 /// the program's run, so that the run's id names no other process.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Program<R> {
     /// It has none.
     Unassigned,
     /// It has its program.
     Assigned {
-        #[expect(dead_code, reason = "held for the outpost's life, for its drop")]
+        /// Held for the outpost's life, for its drop; read only by its
+        /// saved form, as its recording id.
         run: R,
     },
 }
@@ -139,14 +142,29 @@ pub const fn hold_nothing(_: &Assignment) -> Result<(), std::convert::Infallible
     Ok(())
 }
 
-/// An outpost's root, which holds its program's run as `R`.
-#[derive(Debug)]
+/// An outpost's root, which holds its program's run as `R`, saved as its
+/// recording id. It has no `Serialize` of its own: its root saves it,
+/// given the crew's quiet token ([`root::OutpostRoot::save`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(
+    remote = "Self",
+    bound(
+        serialize = "E: serde::Serialize, R: serde::Serialize",
+        deserialize = "E: verbatim_reader_rules_rewrite::saved::Element, \
+                       R: serde::de::DeserializeOwned"
+    )
+)]
 pub struct Outpost<E: Debug, R = ()> {
+    /// First, so a save or a restore outside its scope is refused before
+    /// any other record is written or read.
+    #[serde(with = "verbatim_reader_rules_rewrite::saved::scope")]
+    scoped: Scoped,
     reader: Reader<E, FromOutpost>,
     reading: Slot,
     program: Program<R>,
     /// The requests Core awaits that are more than a job, none while it is
     /// unassigned, which is asked none.
+    #[serde(with = "verbatim_reader_rules_rewrite::saved::pairs")]
     requests: BTreeMap<RequestNumber, Request>,
 }
 
@@ -154,6 +172,7 @@ impl<E: Clone + Debug, R> Default for Outpost<E, R> {
     fn default() -> Self {
         let mut reader = Reader::default();
         Self {
+            scoped: Scoped::default(),
             reading: reader.crew.open(),
             reader,
             program: Program::Unassigned,
@@ -187,6 +206,16 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             Input::Heard(follow, window, heard) => self.heard(follow, window, heard),
         }
         self.finish()
+    }
+
+    /// The token it is saved with, given only when no post holds a job
+    /// ([`Crew::quiet`](verbatim_reader_rules_rewrite::crew::Crew::quiet)).
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`]: a job is under way, or effects wait.
+    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        self.reader.crew.quiet()
     }
 
     /// Which messages it takes now.

@@ -10,16 +10,40 @@ use verbatim_protocol::peer::{FromListener, Time, ToListener};
 use verbatim_reader_rules_rewrite::event::Listened;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
+use verbatim_reader_rules_rewrite::saved::{
+    self, Element, NotQuiet, Quiet, Saved, Unrestorable, Unsaved,
+};
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, decode};
+use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 
 use crate::{Input, Listener, StartFailed};
 
-/// The listener's root, as the shell steps it.
-#[derive(Debug)]
+/// The listener's root, as the shell steps it. Its saved form, its part,
+/// holds the listener and its desktop hooks; it has no `Serialize` of its
+/// own, so it is saved only by [`ListenerRoot::save`], with the crew's
+/// quiet token:
+///
+/// ```compile_fail,E0277
+/// use verbatim_listener_logic_rewrite::root::ListenerRoot;
+///
+/// fn saved(root: &ListenerRoot<u64>) -> String {
+///     serde_json::to_string(root).unwrap()
+/// }
+/// ```
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(
+    remote = "Self",
+    bound(serialize = "E: serde::Serialize", deserialize = "E: Element")
+)]
 pub struct ListenerRoot<E: Debug> {
+    #[serde(with = "Listener")]
     listener: Listener<E>,
     /// What the listener does at its start, until the shell takes it.
+    #[serde(with = "saved::untaken")]
     start: Vec<Effect<E, FromListener>>,
+    /// Its desktop's `WinEvent` hooks, set once at its start on the event
+    /// thread and never changed.
+    hooks: Vec<DesktopHook>,
 }
 
 impl<E: Clone + Debug> ListenerRoot<E> {
@@ -28,7 +52,63 @@ impl<E: Clone + Debug> ListenerRoot<E> {
     #[must_use]
     pub fn new(ignored: BTreeSet<Pid>) -> Self {
         let (listener, start) = Listener::new(ignored);
-        Self { listener, start }
+        Self {
+            listener,
+            start,
+            hooks: Vec::new(),
+        }
+    }
+
+    /// Takes the desktop's hooks, which the event thread set
+    /// (`verbatim-live`'s `Hooks::start`).
+    pub fn hooked(&mut self, hooks: Vec<DesktopHook>) {
+        self.hooks = hooks;
+    }
+
+    /// Its desktop's hooks.
+    #[must_use]
+    pub fn hooks(&self) -> &[DesktopHook] {
+        &self.hooks
+    }
+
+    /// The token it is saved with: given only once its start is taken and
+    /// no post holds a job.
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`]: its start's effects are not taken, a job is under way,
+    /// or effects wait.
+    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        if !self.start.is_empty() {
+            return Err(NotQuiet::Effects);
+        }
+        self.listener.quiet()
+    }
+
+    /// Its part: the listener's state with its outbox's data, its probes
+    /// and its hooks, each element as its recording id.
+    ///
+    /// # Errors
+    ///
+    /// [`Unsaved`] when a record has no saved form.
+    pub fn save(&self, quiet: Quiet<'_>) -> Result<Saved, Unsaved>
+    where
+        E: serde::Serialize,
+    {
+        saved::save(quiet, |serializer| Self::serialize(self, serializer))
+    }
+
+    /// The root its part `saved` holds, its elements on their way straying
+    /// to `stray`, the replay's platform's.
+    ///
+    /// # Errors
+    ///
+    /// [`Unrestorable`] when `saved` is not a listener's part.
+    pub fn restore(saved: &Saved, stray: fn(E)) -> Result<Self, Unrestorable>
+    where
+        E: Element,
+    {
+        saved::restore(saved, stray, |deserializer| Self::deserialize(deserializer))
     }
 
     /// The listener.
@@ -76,5 +156,120 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
 
     fn next_due(&self) -> Option<Time> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use verbatim_model::objects::{Probe, ProviderAnswer};
+    use verbatim_model::{Pid, ThreadId, WindowHandle};
+    use verbatim_protocol::peer::fixtures::{RUN, TRACE, request, text};
+    use verbatim_protocol::peer::{
+        Ask, Handled, HeldView, ListenerAsk, ProcessKey, Time, ToListener,
+    };
+    use verbatim_reader_rules_rewrite::role::ListenerAnswer;
+    use verbatim_reader_rules_rewrite::saved::NotQuiet;
+    use verbatim_reader_rules_rewrite::shell::{Root, ShellInput};
+    use verbatim_reader_rules_rewrite::win_event::DesktopHook;
+
+    use super::ListenerRoot;
+    use crate::{ListenedApp, Workers};
+
+    type Listening = ListenerRoot<String>;
+
+    /// Where a test's elements stray: nowhere, as none holds anything.
+    fn forget(_: String) {}
+
+    const NOW: Time = Time(1_000);
+
+    fn ask(number: u64, ask: ListenerAsk) -> Vec<u8> {
+        let message = ToListener::Ask(Ask {
+            trace: TRACE,
+            number: request(number),
+            deadline: None,
+            held: HeldView {
+                handled: Handled::NoneYet,
+                ids: BTreeSet::new(),
+            },
+            ask,
+        });
+        serde_json::to_vec(&message).expect("a frame")
+    }
+
+    /// A quiet listener with what its part holds: its hooks, its desktop
+    /// registering with a barrier waiting for it, and an application heard
+    /// from with its workers and a probe of the last half second.
+    fn filled() -> Listening {
+        let mut root = Listening::new(BTreeSet::from([Pid::of::<77>()]));
+        root.start();
+        let hook = serde_json::from_str("\"o3.1\"").expect("an object id");
+        root.hooked(vec![DesktopHook {
+            event: 0x8005,
+            hook: Some(hook),
+        }]);
+        root.message(&ask(9, ListenerAsk::Barrier), NOW)
+            .expect("a barrier");
+        let listener = &mut root.listener;
+        let check = listener.reader.crew.open();
+        let reading = listener.reader.crew.open();
+        let window = WindowHandle::of::<0x40>();
+        let probe = Probe {
+            window,
+            thread: ThreadId::new(7).expect("a thread"),
+            answer: ProviderAnswer::NoProvider,
+            began_us: 900,
+        };
+        let workers = Workers {
+            check,
+            reading,
+            probes: BTreeMap::from([(window, probe)]),
+        };
+        let app = ListenedApp {
+            key: ProcessKey::Run(RUN),
+            workers: Some(workers),
+        };
+        listener.apps.insert(RUN.pid, app);
+        listener.reader.finish();
+        root
+    }
+
+    /// A quiet listener's part restores to a root that saves to the same
+    /// bytes, holds the same hooks and records, and goes on alike: a ping,
+    /// its desktop's registration, which answers the barrier, and its
+    /// application's exit, which ends its workers.
+    #[test]
+    fn a_quiet_listeners_part_restores_and_goes_on_alike() {
+        let mut root = filled();
+        let saved = root.save(root.quiet().expect("quiet")).expect("saved");
+        let mut restored = Listening::restore(&saved, forget).expect("restored");
+        let again = restored.save(restored.quiet().expect("quiet"));
+        assert_eq!(again.expect("saved again"), saved);
+        assert_eq!(restored.hooks(), root.hooks());
+        assert_eq!(text(&restored.listener), text(&root.listener));
+        let exited = serde_json::to_vec(&ToListener::Exited(RUN)).expect("a frame");
+        for frame in [ask(3, ListenerAsk::Ping), exited] {
+            let went = text(&root.message(&frame, NOW));
+            assert_eq!(text(&restored.message(&frame, NOW)), went);
+        }
+        let registered = || ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
+        let went = text(&root.step(registered(), NOW));
+        assert!(went.contains("Send(Answer"), "{went}");
+        assert_eq!(text(&restored.step(registered(), NOW)), went);
+    }
+
+    /// A root whose start is not taken is not quiet, and its own
+    /// `serialize`, which `remote` makes an inherent function, refuses
+    /// outside its save.
+    #[test]
+    fn a_root_is_saved_only_quiet_and_by_its_save() {
+        let mut root = Listening::new(BTreeSet::new());
+        assert_eq!(root.quiet().err(), Some(NotQuiet::Effects));
+        root.start();
+        assert!(root.quiet().is_ok());
+        let mut text = Vec::new();
+        let outside = Listening::serialize(&root, &mut serde_json::Serializer::new(&mut text));
+        assert!(outside.is_err(), "saved outside its save");
     }
 }

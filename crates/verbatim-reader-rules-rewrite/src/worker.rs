@@ -14,6 +14,7 @@ use crate::platform::Apis;
 use crate::platform::{Abandoned, Opens, Platform, UnopenedElement};
 use crate::role::Role;
 use crate::run::{Opened, Run};
+use crate::saved::{Saved, Unrestorable, Unsaved};
 
 /// A job of a reader whose role is `M`.
 #[derive(serde::Serialize, Debug)]
@@ -150,6 +151,43 @@ pub struct Worker<P: Apis> {
     arena: Arena<P>,
 }
 
+impl<P: crate::saved::SavesObjects> Worker<P> {
+    /// Its part, which it writes at its `Checkpoint` item, between jobs:
+    /// its arena, each object as its recording id. It empties its call
+    /// caches as it writes, so that it and a worker restored from the part,
+    /// which starts with them empty, make the same calls after it
+    /// ([`Platform::empty_caches`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Unsaved`] when an object has no saved form.
+    pub fn checkpoint(&mut self) -> Result<Saved, Unsaved> {
+        self.platform.empty_caches();
+        crate::saved::saving(|serializer| self.arena.save(serializer))
+    }
+}
+
+impl<P: crate::saved::RestoresObjects> Worker<P> {
+    /// Worker `id` restored from its part, over `platform`, whose caches
+    /// are empty, on a thread that may block.
+    ///
+    /// # Errors
+    ///
+    /// [`Unrestorable`] when `part` is not a worker's part, or another
+    /// worker's.
+    pub fn restore(
+        id: WorkerId,
+        platform: Platform<P>,
+        may_block: P::MayBlock,
+        part: &Saved,
+    ) -> Result<Self, Unrestorable> {
+        let arena = crate::saved::restore_part(part, |deserializer| {
+            Arena::restore(id, may_block, deserializer)
+        })?;
+        Ok(Self { platform, arena })
+    }
+}
+
 impl<P: Apis> Worker<P> {
     /// A worker that keeps nothing yet, on a thread that may block.
     #[must_use]
@@ -171,6 +209,12 @@ impl<P: Apis> Worker<P> {
         let Self { platform, arena } = self;
         drop(arena);
         platform
+    }
+
+    /// Whether its platform's call caches are empty.
+    #[must_use]
+    pub fn caches_empty(&self) -> bool {
+        self.platform.caches_empty()
     }
 
     /// How many objects it keeps.
