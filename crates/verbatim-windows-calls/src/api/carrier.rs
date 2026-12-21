@@ -195,12 +195,6 @@ impl HookStamp {
     pub const fn stamp<T>(self, seq: u64, place: u32, item: T) -> Stamped<T> {
         Stamped::new(Stamp::Key { seq, place }, item)
     }
-
-    /// The item a ring refused, given back to the hook.
-    #[must_use]
-    pub fn refused<T>(self, refused: Stamped<T>) -> T {
-        refused.into_item()
-    }
 }
 
 /// What hands items to other threads: a [`Turn`](super::Turn), an [`Inbox`],

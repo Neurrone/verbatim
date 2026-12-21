@@ -216,12 +216,12 @@ impl CorePort for RingPoster<Stamped<FromHook>> {
     /// The item crosses stamped by its key's number and its place.
     fn send(&mut self, item: FromHook, place: Place) -> Result<Option<FromHook>, FromHook> {
         let reports = !matches!(item, FromHook::WakeRefused { .. });
-        match RingPoster::send(self, place.stamp(item)) {
+        match RingPoster::send(self, item, |item| place.stamp(item)) {
             Ok(RingSent::Woken) => Ok(None),
             Ok(RingSent::Unwoken(error)) => Ok(reports.then(|| FromHook::WakeRefused {
                 os_error: error.raw_os_error(),
             })),
-            Err(RingRefused::Full(item) | RingRefused::Gone(item)) => Err(HookStamp.refused(item)),
+            Err(RingRefused::Full(item) | RingRefused::Gone(item)) => Err(item),
         }
     }
 

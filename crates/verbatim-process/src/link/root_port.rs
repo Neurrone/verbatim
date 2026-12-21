@@ -454,21 +454,29 @@ impl<T> RingPoster<T> {
         !self.ring.is_abandoned()
     }
 
-    /// Puts `item` in the ring, behind every item put before it, then posts
+    /// Puts `item`, in the form `made` gives it, in the ring, behind every
+    /// item put before it, then posts
     /// the wake that has the port's thread drain the ring. Never waits,
     /// and never logs, since the keyboard hook's thread sends: a wake the
     /// port refuses is given to the sender to report ([`RingSent`]).
     ///
     /// # Errors
     ///
-    /// The item, given back, when the ring is full or its taker has gone.
-    pub fn send(&mut self, item: T) -> Result<RingSent, RingRefused<T>> {
+    /// The item, given back as it came, when the ring is full or its taker
+    /// has gone.
+    pub fn send<U>(
+        &mut self,
+        item: U,
+        made: impl FnOnce(U) -> T,
+    ) -> Result<RingSent, RingRefused<U>> {
         if self.ring.is_abandoned() {
             return Err(RingRefused::Gone(item));
         }
-        self.ring
-            .push(item)
-            .map_err(|rtrb::PushError::Full(item)| RingRefused::Full(item))?;
+        // One place, or none when the ring is full.
+        let Ok(place) = self.ring.write_chunk_uninit(1) else {
+            return Err(RingRefused::Full(item));
+        };
+        place.fill_from_iter(std::iter::once(made(item)));
         Ok(match self.port.post(self.key) {
             Ok(()) => RingSent::Woken,
             Err(error) => RingSent::Unwoken(error),
