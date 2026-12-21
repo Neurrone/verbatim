@@ -139,7 +139,7 @@ impl ScenarioRun {
     /// `exits`, unexpected ones of Verbatim's job, but the clones of the
     /// snapshots Core took of the readers a step crashed: each is a process
     /// in the job the harness launched Verbatim in, which Core ends with its
-    /// snapshot, and which Core's log names by its pid.
+    /// snapshot, and which Core's log names by its pid ([`is_clones_exit`]).
     ///
     /// # Errors
     ///
@@ -157,7 +157,7 @@ impl ScenarioRun {
             .agent
             .read_whole_file(&format!(r"{logs}\{VERBATIM_LOG}"))?;
         let clones = clones_of(&self.reader_crashes, &String::from_utf8_lossy(&log));
-        exits.retain(|exit| !clones.contains(&exit.pid));
+        exits.retain(|exit| !is_clones_exit(&clones, exit));
         Ok(exits)
     }
 
@@ -209,6 +209,14 @@ fn clones_of(crashes: &[ReaderCrashed], log: &str) -> Vec<u32> {
             clone.strip_prefix("Some(")?.strip_suffix(')')?.parse().ok()
         })
         .collect()
+}
+
+/// Whether `exit`, an unexpected one, is that of one of `clones`, by their
+/// pids. Core ends a clone with code 0, which is no unexpected exit, so one is
+/// unexpected only where it was gone before the agent could open it, and has
+/// no code; a later process given its pid is not taken for it.
+fn is_clones_exit(clones: &[u32], exit: &ProcessExit) -> bool {
+    clones.contains(&exit.pid) && !exit.abnormal && exit.exit_code.is_none()
 }
 
 /// A file of a dump Core said it wrote.
@@ -337,7 +345,11 @@ impl ReaderCrashed {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dumped, ReaderCrashed, clones_of, kept_minidumps, too_few_minidumps};
+    use verbatim_agent::protocol::ProcessExit;
+
+    use super::{
+        Dumped, ReaderCrashed, clones_of, is_clones_exit, kept_minidumps, too_few_minidumps,
+    };
 
     /// Readers 7 and 8 of `core-1` crashed at 10:00.
     fn crash() -> ReaderCrashed {
@@ -402,6 +414,26 @@ mod tests {
             line("10:00:00.100000", "core-1", 8, "None"),
         ];
         assert_eq!(clones_of(&[crash()], &log.join("\n")), [70]);
+    }
+
+    /// An exit with a clone's pid is the clone's only with no code and not
+    /// abnormal: another process given that pid is still reported.
+    #[test]
+    fn a_later_process_with_a_clones_pid_is_not_excused() {
+        let excused = |pid: u32, exit_code: Option<i32>, abnormal: bool| {
+            let image = "(exited before it could be opened)".to_owned();
+            let exit = ProcessExit {
+                pid,
+                image,
+                exit_code,
+                abnormal,
+            };
+            is_clones_exit(&[70], &exit)
+        };
+        assert!(excused(70, None, false));
+        assert!(!excused(70, Some(1), false));
+        assert!(!excused(70, None, true));
+        assert!(!excused(71, None, false));
     }
 
     /// Fewer minidumps of crashed readers than readers crashed, those of

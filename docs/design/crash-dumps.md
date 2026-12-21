@@ -20,7 +20,7 @@ When a process Core started crashes natively, Core saves a minidump of it beside
 2. The child's exception filter, as now in Core, claims the record, writes it and sets `asked`. It then waits for `taken`, its parent's end or 2 seconds, whichever is first, and ends itself with the exception's code.
 3. Core holds a **crash watch** for each child: one armed wait on `asked` on Windows' thread pool, the mechanism that already waits for the readers' exits (`ExitWait`, `Exiting::event`, `crates/verbatim-win32/src/process.rs`). **Its callback is the only place a snapshot is taken.** It sends the snapshot, or that there is none, to the watch's channel, then sets `taken`.
 4. The child exits. Its exit reaches Core exactly as today, and Core's shell moves the watch to the dump thread with the trace's sections. That thread writes the `.dmp` and the trace under one name.
-5. **To end a hung child,** Core's shell starts a short-lived thread, the **ender**: `asked` is set on Core's thread just before it starts, so that the child's exit always finds it set (Claude, 2026-12-21); the ender waits for `taken` for at most `SNAPSHOT_LIMIT`, 500 ms, then ends the child's job whatever came. The callback starts the same ender after the snapshot of a child that asked by itself, waiting up to 2 seconds for the child's exit instead; a hung child has its ender already.
+5. **To end a hung child,** Core's shell starts a short-lived thread, the **ender**: `asked` is set on Core's thread just before it starts, so that the child's exit always finds it set (Claude, 2026-12-21); the ender waits for `taken` for at most `SNAPSHOT_LIMIT`, 500 ms, then ends the child's job whatever came. The callback starts the same ender after the snapshot of a child that asked by itself, waiting up to 2 seconds for the child's exit instead. It does so for a hung child too, which may briefly have two enders: the second only sees the exit, since the first ends the child.
 
 The I/O thread waits only on the pipes, and the exits are already waited for on the pool (`close_pipe`, `shell/children.rs`), so the pool is "the same means".
 
@@ -170,7 +170,7 @@ Each new one is shown failing once:
 - **The link** (`crash/link_tests.rs`): its argument on each reader's line taken back handle for handle; one malformed or not open refused, whose reader warns and runs (`verbatim-reader-windows`, `tests/shell.rs`); a reader inherits its own link's handles and no other's, and its handle to Core allows waiting alone.
 - **A host's limits** (`crash/host_tests.rs`): a child in a job of one process, with child processes refused, is snapshotted and cannot start one. **Pruning:** a unit test of `stale`, that a name's `.dmp`, folder and inputs go together and count as one.
 - **A recorded run:** a listener's crash leaves its `.dmp` beside the database and none in the dumps folder, whose 2 older dumps are still there. Core's own has its test (`a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole`).
-- **End to end:** the scenario `readers_crash_in_notepad`, which has the steps `fault crash-listener` and `fault crash-outposts`, needs a minidump of each crashed reader in Core's log, and the files of the newest to be there. A snapshot's clone breaks away from the reader's job but not from the job the harness starts Verbatim in, so it ends there as an unexpected process; Core logs each clone's pid, and the harness excuses only the clones of the readers the scenario crashed (Claude, 2026-12-21).
+- **End to end:** the scenario `readers_crash_in_notepad`, which has the steps `fault crash-listener` and `fault crash-outposts`, needs a minidump of each crashed reader in Core's log, and the files of the newest to be there. A snapshot's clone breaks away from the reader's job but not from the job the harness starts Verbatim in, so its exit there is reported as unexpected where it was gone before the agent opened it to read its code, 0; Core logs each clone's pid, and the harness excuses only a normal exit with no code of a clone of a reader the scenario crashed (Claude, 2026-12-21).
 
 ## 11. Steps
 
@@ -190,7 +190,6 @@ Why a child is ended and the children's step touch `children.rs`, `launch.rs` an
 | --- | --- | --- |
 | Why and where a child crashed | the claiming thread, once, in the page | `CrashLink::answer`, once; the dump rule at a clean exit, for the dump's reason |
 | That it asked | the pool's wait on `asked`, met once | the callback; `CrashWatch::close`, at its exit, for the dump rule |
-| That Core ends it as hung | Core's thread, once, in `Child` | the callback, which then starts no ender |
 | Its snapshot | the callback, sent once | the dump thread |
 | How it ended, and whether it was unwanted | its exit code | Core's shell, once; the reducer, as `ChildEnd` |
 

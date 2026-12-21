@@ -14,8 +14,8 @@
 use std::io;
 use std::mem::ManuallyDrop;
 use std::os::windows::io::OwnedHandle;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, channel};
-use std::sync::{Arc, OnceLock};
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
@@ -36,9 +36,6 @@ struct Child {
     process: ProcessHandle,
     job: OwnedHandle,
     pid: Pid,
-    /// That Core ends it as hung, and so has an ender for it: said by Core's
-    /// thread, before its ask, for the callback.
-    hung: OnceLock<()>,
 }
 
 /// The watch over one child, armed until its end ([`Self::close`]) or drop.
@@ -111,7 +108,6 @@ impl CrashWatch {
             process,
             job,
             pid,
-            hung: OnceLock::new(),
         });
         let (answers, coming) = channel();
         let watched = Arc::clone(&child);
@@ -144,9 +140,7 @@ impl CrashWatch {
                     "a snapshotted child could not be told to end"
                 );
             }
-            if watched.hung.get().is_none()
-                && let Err(error) = ender(&watched, Child::end_lingering)
-            {
+            if let Err(error) = ender(&watched, Child::end_lingering) {
                 log::warning!(
                     Category::Processes,
                     pid = watched.pid.get(), %error,
@@ -181,15 +175,14 @@ impl CrashWatch {
     /// Ends the child, which is hung, once it is snapshotted or
     /// [`SNAPSHOT_LIMIT`] has passed, on a thread of its own. The ask is made
     /// here, before that thread starts, so that the child's exit, taken by the
-    /// caller, always finds it made (Claude, 2026-12-21).
+    /// caller, always finds it made (Claude, 2026-12-21). The callback, which
+    /// the ask reaches, starts an ender too, which only sees the exit.
     ///
     /// # Errors
     ///
     /// The ask could not be made or the thread could not start; the child is
     /// then its caller's to end.
     pub(crate) fn end_hung(&self) -> io::Result<()> {
-        // Set already where Core ended it before; its first ender ends it.
-        let _again = self.child.hung.set(());
         self.child.link.asked().set()?;
         ender(&self.child, Child::end_answered)
     }
@@ -214,7 +207,11 @@ impl Coming {
     /// The capture failed, or did not end in time: its callback then frees the
     /// snapshot itself if it still comes.
     pub(super) fn resolve(self) -> io::Result<(Snapshot, Option<CrashRecord>)> {
-        match self.answers.recv_timeout(SNAPSHOT_LIMIT) {
+        let answered = self.answers.recv_timeout(SNAPSHOT_LIMIT);
+        // One sent as the wait ended is taken, since the receiver's drop
+        // would not free it.
+        let answered = answered.or_else(|missed| self.answers.try_recv().or(Err(missed)));
+        match answered {
             Ok(answered) => {
                 let Answered { record, snapshot } = answered.taken();
                 snapshot

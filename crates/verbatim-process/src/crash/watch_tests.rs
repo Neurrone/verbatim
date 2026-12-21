@@ -123,7 +123,6 @@ fn a_hung_child_that_ends_during_its_snapshot_leaves_it() {
     let watch = CrashWatch::start(CrashLink::new().expect("a link"), child, capture);
     let watch = watch.expect("a watch");
     let child = Arc::clone(&watch.child);
-    child.hung.set(()).expect("said once");
     child.link.asked().set().expect("asked");
     reached.recv_timeout(BOUND).expect("the snapshot is taken");
     process.terminate(0).expect("it ends");

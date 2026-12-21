@@ -199,7 +199,7 @@ fn a_hung_child_leaves_its_stacks_as_core_ends_it() {
     let mut shell = shell(&folder);
     let (open, process) = launched(&mut shell, generation(1));
     apply(&mut shell, Effect::EndChild(generation(1), EndWhy::Hung));
-    // Its pipe still open, so that only its ender ends it.
+    // Its pipe still open, so that only Core ends it.
     assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
     exited(&mut shell, open);
     assert_eq!(dumped(shell, &folder), [("ended-by-core".to_owned(), true)]);
