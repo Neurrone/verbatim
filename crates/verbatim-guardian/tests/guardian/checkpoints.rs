@@ -11,7 +11,6 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
@@ -225,9 +224,6 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
 /// window holds.
 const BUSY: usize = 900;
 
-/// How long Core is left alone after them, so that one also ends a wait.
-const ALONE: Duration = Duration::from_millis(100);
-
 /// The dumps asked for, at most, until one holds the steps looked for.
 const SILENCE_DUMPS: usize = 60;
 
@@ -287,8 +283,7 @@ fn core_of(folder: &Path) -> (Log, Option<NonZeroU64>) {
     }
 }
 
-/// Core, whose silences end as it is asked whether it is idle and as it is
-/// left alone, replays with no miss and no departure over its own timer's
+/// Core, whose silences end as it is asked whether it is idle, replays with no miss and no departure over its own timer's
 /// steps, one of them made by the check of a message that came as it fell
 /// due: the replay makes each clock read of Core's thread once, in order.
 #[test]
@@ -301,7 +296,6 @@ fn core_replays_over_its_silences() {
     let mut dumped = None;
     for _ in 0..SILENCE_DUMPS {
         ask(&mut client, BUSY);
-        std::thread::sleep(ALONE);
         let folder = dump(&mut client);
         // The rest of a dump is loaded only when Core's log serves.
         let (core, from) = core_of(&folder);

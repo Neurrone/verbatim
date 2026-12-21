@@ -476,9 +476,12 @@ fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
     let lines = memory.log().expect("the log loads").lines;
     let takes: Vec<_> = lines
         .iter()
-        .filter_map(|line| match &line.line.kind {
-            Kind::Take(Take::Line(sent)) => Some(*sent),
-            _ => None,
+        .filter_map(|line| {
+            if let Kind::Take(Take::Line(sent)) = &line.line.kind {
+                Some(*sent)
+            } else {
+                None
+            }
         })
         .collect();
     assert_eq!(takes.len(), 2);
