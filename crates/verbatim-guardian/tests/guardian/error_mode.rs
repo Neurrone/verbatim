@@ -12,6 +12,7 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX;
 
+use super::low::launched;
 use super::{GUARDIAN, Guardian, Names, core, pid_of, quit};
 
 #[link(name = "ntdll")]
@@ -87,7 +88,8 @@ pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
 /// Whether each process of a Verbatim whose settings file holds `settings`
 /// ended keeping its crashes from Windows Error Reporting, at a quit once
 /// Core's GUI, whose start replaces the error mode, was up: the guardian,
-/// Core, and a listener and an outpost launched after that.
+/// Core, and the first listener and outpost, which Core launches in no fixed
+/// order with its GUI's start.
 fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
     let names = Names::new(test);
     let copies = names.dumps.with_extension("copies");
@@ -110,8 +112,8 @@ fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
     let own = watched(guardian.child.id());
     let core = watched(guardian.core_started());
     guardian.gui_up(1);
-    let listener = next_reader(&mut guardian, listener);
-    let outpost = next_reader(&mut guardian, outpost);
+    let listener = watched(launched(&mut guardian, listener));
+    let outpost = watched(launched(&mut guardian, outpost));
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     [own, core, listener, outpost].map(|process| {

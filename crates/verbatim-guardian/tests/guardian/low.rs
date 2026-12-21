@@ -190,7 +190,7 @@ fn a_low_integrity_process_is_refused_verbatims_pipes_and_processes() {
 
 /// The pid of the child Core launched from `exe`, in no fixed order with
 /// its other children, waited for in the guardian's log.
-fn launched(guardian: &mut Guardian, exe: &str) -> u32 {
+pub fn launched(guardian: &mut Guardian, exe: &str) -> u32 {
     let of = |line: &&String| line.contains("a child was launched") && line.contains(exe);
     loop {
         if let Some(line) = guardian.log.iter().find(of) {
