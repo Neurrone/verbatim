@@ -288,10 +288,10 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
                 matches!(refusal, Refusal::Lost(_, _, 1))
             }),
             ("passes were lost", |refusal| {
-                matches!(refusal, Refusal::SoundLost(_, _, Some(3)))
+                matches!(refusal, Refusal::SoundLost(_, _, 3))
             }),
             ("a device's records may be lost", |refusal| {
-                matches!(refusal, Refusal::SoundLost(_, _, None))
+                matches!(refusal, Refusal::SoundUnsaid(..))
             }),
         ],
         &|made| {

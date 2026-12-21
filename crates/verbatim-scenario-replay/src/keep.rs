@@ -64,9 +64,11 @@ pub enum Refusal {
     Stopped(LogId, String),
     /// Lines are missing from this log, before the line of this number.
     Lost(LogId, u64, u64),
-    /// Records of sound are missing before the line of this number, so many,
-    /// or none where the line does not say.
-    SoundLost(LogId, u64, Option<u64>),
+    /// Records of sound are missing before the line of this number, so many.
+    SoundLost(LogId, u64, u64),
+    /// The line of this number does not say how many records of sound were
+    /// lost before it, with why.
+    SoundUnsaid(LogId, u64, String),
     /// It holds no log of the guardian's.
     NoGuardian,
     /// This Core, by its generation and process id, has no log.
@@ -100,12 +102,12 @@ impl Display for Refusal {
             Self::Cut(log) => write!(f, "{log} is cut before its process's end"),
             Self::Stopped(log, why) => write!(f, "{log} could not be written further: {why}"),
             Self::Lost(log, n, lost) => write!(f, "{log}, line {n}: {lost} lines lost before it"),
-            Self::SoundLost(log, n, Some(lost)) => {
+            Self::SoundLost(log, n, lost) => {
                 write!(f, "{log}, line {n}: {lost} records of sound lost before it")
             }
-            Self::SoundLost(log, n, None) => write!(
+            Self::SoundUnsaid(log, n, why) => write!(
                 f,
-                "{log}, line {n}: it does not say how many records of sound were lost before it"
+                "{log}, line {n}: it does not say how many records of sound were lost before it: {why}"
             ),
             Self::NoGuardian => f.write_str("it holds no log of the guardian's"),
             Self::CoreUnlogged(generation, pid) => {
@@ -223,9 +225,9 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
             match serde_json::from_str::<Dropped>(sound.text()) {
                 Ok(Dropped { dropped_before: 0 }) => {}
                 Ok(Dropped { dropped_before }) => {
-                    refused.push(Refusal::SoundLost(log.id, n, Some(dropped_before)));
+                    refused.push(Refusal::SoundLost(log.id, n, dropped_before));
                 }
-                Err(_unsaid) => refused.push(Refusal::SoundLost(log.id, n, None)),
+                Err(error) => refused.push(Refusal::SoundUnsaid(log.id, n, error.to_string())),
             }
         }
     }
