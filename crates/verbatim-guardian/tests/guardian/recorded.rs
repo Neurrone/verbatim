@@ -12,7 +12,7 @@ use verbatim_recording::load::Folder;
 use verbatim_recording_db::{DATABASE, files, load};
 use verbatim_scenario_replay::whole::{Checked, check};
 
-use super::{BOUND, Guardian, InjectedFault, Names, inject, pid_of, quit};
+use super::{Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
 /// The folder of a run recorded as Verbatim runs, its harness given `fault`,
 /// from Core's start through `during` to Verbatim's quit, and sealed.
@@ -29,7 +29,7 @@ pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Gua
     quit(names);
     assert_eq!(guardian.exited(), 0);
     // It seals the folder once the guardian has ended.
-    assert!(recorder.wait_exit(BOUND).expect("the wait"), "it stays");
+    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
     folder
 }
 

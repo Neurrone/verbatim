@@ -97,6 +97,16 @@ mod reader_checkpoints;
 /// generation's end, with every test's Core starting at once.
 const BOUND: Duration = Duration::from_secs(10);
 
+/// The bound of a wait that begins now: [`BOUND`], or what is left of it
+/// before the deadline of a test run on a desktop of its own
+/// ([`desktop::deadline`]), so that its waits add up to less than the limit
+/// of the whole test.
+fn bound() -> Duration {
+    let left =
+        desktop::deadline().map(|deadline| deadline.saturating_duration_since(Instant::now()));
+    left.map_or(BOUND, |left| left.min(BOUND))
+}
+
 /// The guardian's executable, which cargo builds for this test.
 const GUARDIAN: &str = env!("CARGO_BIN_EXE_verbatim-guardian");
 
@@ -314,7 +324,7 @@ impl Guardian {
 
     /// Waits for a line holding `needle`, giving it.
     fn expect(&mut self, needle: &str) -> String {
-        let until = Instant::now() + BOUND;
+        let until = Instant::now() + bound();
         loop {
             let left = until.saturating_duration_since(Instant::now());
             match self.lines.recv_timeout(left) {
@@ -351,7 +361,7 @@ impl Guardian {
 
     /// Every line of its launch's log, read after its exit.
     fn whole_log(&mut self) -> &[String] {
-        let until = Instant::now() + BOUND;
+        let until = Instant::now() + bound();
         loop {
             let left = until.saturating_duration_since(Instant::now());
             match self.lines.recv_timeout(left) {
@@ -385,7 +395,7 @@ impl Guardian {
     fn exited(&mut self) -> u32 {
         let process =
             ProcessHandle::open(self.child.id(), Access::Watch).expect("the guardian opens");
-        if !process.wait_exit(BOUND).expect("the wait") {
+        if !process.wait_exit(bound()).expect("the wait") {
             self.log.extend(self.lines.try_iter());
             panic!(
                 "the guardian did not exit within the bound; the log:\n{}",
@@ -493,14 +503,14 @@ fn sounds_of(frames: Receiver<String>) -> Receiver<String> {
 /// The next sound played, which must come within the bound.
 fn next_sound(sounds: &Receiver<String>) -> String {
     sounds
-        .recv_timeout(BOUND)
+        .recv_timeout(bound())
         .expect("a sound within the bound")
 }
 
 /// Every sound played until Core's pipe closes, which must be within the
 /// bound.
 fn sounds_to_the_end(sounds: &Receiver<String>) -> Vec<String> {
-    let until = Instant::now() + BOUND;
+    let until = Instant::now() + bound();
     let mut played = Vec::new();
     loop {
         let left = until.saturating_duration_since(Instant::now());

@@ -7,7 +7,7 @@ use verbatim_process::guardian::pipe::{self, Opened};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
-use super::{BOUND, GUARDIAN, Guardian, Names, core, given_to, held, never_ends, quit, traces};
+use super::{GUARDIAN, Guardian, Names, bound, core, given_to, held, never_ends, quit, traces};
 
 /// A launch while Verbatim runs replaces it: the old guardian stops its
 /// Core and exits, and the launch starts a new Core.
@@ -64,7 +64,7 @@ fn of_two_launches_at_once_one_is_left() {
         Waitable::process(&two_process),
     ];
     let left = loop {
-        match window.wait(&waited, Some(BOUND)).expect("the wait") {
+        match window.wait(&waited, Some(bound())).expect("the wait") {
             Woken::Handle(0) => break &mut two,
             Woken::Handle(1) => break &mut one,
             // A message to this thread's window is dispatched and passed

@@ -68,7 +68,7 @@ pub fn unreported_core(guardian: &mut Guardian, cores: usize) -> ProcessHandle {
 /// Asserts that `process` has ended, and kept its end from Windows Error
 /// Reporting.
 pub fn assert_ended_unreported(process: &ProcessHandle) {
-    assert!(process.wait_exit(super::BOUND).expect("the wait"));
+    assert!(process.wait_exit(super::bound()).expect("the wait"));
     assert!(
         keeps_reports_away(process),
         "the process ended with Windows Error Reporting on"
@@ -117,7 +117,7 @@ fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     [own, core, listener, outpost].map(|process| {
-        assert!(process.wait_exit(super::BOUND).expect("the wait"));
+        assert!(process.wait_exit(super::bound()).expect("the wait"));
         keeps_reports_away(&process)
     })
 }

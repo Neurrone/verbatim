@@ -13,7 +13,7 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 
 use super::held::Held;
 use super::{
-    BOUND, GUARDIAN, Guardian, Names, core, find_window, given_to, pid_of, quit, window_of,
+    GUARDIAN, Guardian, Names, bound, core, find_window, given_to, pid_of, quit, window_of,
 };
 
 /// The launch's folder holds the guardian's and Core's lines in one file,
@@ -106,7 +106,7 @@ impl Boxed {
         /// The id a message box gives its text.
         const TEXT: i32 = 0xFFFF;
         let process = &self.1;
-        let until = Instant::now() + BOUND;
+        let until = Instant::now() + bound();
         let (shown, label) = loop {
             // SAFETY: a window just found.
             let label = find_window(self.0.id(), "Error")
@@ -126,7 +126,7 @@ impl Boxed {
         let text = String::from_utf16_lossy(&text[..length.0.cast_unsigned()]);
         // SAFETY: a message with no pointer to the box.
         unsafe { PostMessageW(Some(shown), WM_CLOSE, WPARAM(0), LPARAM(0)) }.expect("it is closed");
-        assert!(process.wait_exit(BOUND).expect("the wait"), "it stays");
+        assert!(process.wait_exit(bound()).expect("the wait"), "it stays");
         (text, given_to(&mut self.0))
     }
 }
@@ -352,7 +352,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     assert!(took < Duration::from_secs(5), "{took:?}");
     // The guardian's job ends Core after the guardian's own exit, and its
     // copy cannot be removed while it runs.
-    assert!(core.wait_exit(BOUND).expect("the wait"), "Core stays");
+    assert!(core.wait_exit(bound()).expect("the wait"), "Core stays");
     let log = guardian.whole_log();
     // Core may write on until the guardian's job ends it.
     let guardians = |line: &&String| line.contains(" guardian ");

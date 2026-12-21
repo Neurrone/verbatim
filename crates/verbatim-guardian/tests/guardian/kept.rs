@@ -24,7 +24,7 @@ use verbatim_scenario_replay::keep::{Build, Candidate, Refusal, refusals};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::recorded::recorded;
-use super::{BOUND, Names};
+use super::{Names, bound};
 
 /// The token the test's markers say its run had.
 const TOKEN: &str = "mwp1l";
@@ -66,7 +66,7 @@ fn heard(names: &Names) -> impl Iterator<Item = Frame> + use<> {
     });
     let (mut said, mut ended, mut idle) = (Vec::new(), false, false);
     while !idle || !ended {
-        let frame = frames.recv_timeout(BOUND).expect("the next frame");
+        let frame = frames.recv_timeout(bound()).expect("the next frame");
         match &frame {
             Frame::SpeechEnded { .. } => ended = true,
             Frame::Reply { to, payload } if *to == asked => {
@@ -77,8 +77,9 @@ fn heard(names: &Names) -> impl Iterator<Item = Frame> + use<> {
         }
         said.push(frame);
     }
-    said.into_iter()
-        .chain(std::iter::from_fn(move || frames.recv_timeout(BOUND).ok()))
+    said.into_iter().chain(std::iter::from_fn(move || {
+        frames.recv_timeout(bound()).ok()
+    }))
 }
 
 /// What `frames` say was said, with when it was queued or played.

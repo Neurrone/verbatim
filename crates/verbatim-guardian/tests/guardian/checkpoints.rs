@@ -23,7 +23,7 @@ use verbatim_scenario_replay::checks::{Base, Side, breaks};
 use verbatim_scenario_replay::{Options, replay_with};
 
 use super::dumps::{Loaded, RING, ask, dump, load, mixed, until_whole};
-use super::{BOUND, Guardian, Names};
+use super::{Guardian, Names, bound};
 
 /// How many times Core is asked whether it is idle before the first dump,
 /// which wraps its ring.
@@ -201,7 +201,7 @@ fn a_dump_with_messages_across_its_cut_replays() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    let until = Instant::now() + BOUND;
+    let until = Instant::now() + bound();
     ask(&mut client, 1, until);
     let first = dump(&mut client);
     ask(&mut client, 1, until);

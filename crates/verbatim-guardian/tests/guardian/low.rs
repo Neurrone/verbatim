@@ -37,7 +37,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HSTRING, PWSTR};
 
-use super::{BOUND, Guardian, Names, pid_of, quit};
+use super::{Guardian, Names, bound, pid_of, quit};
 
 /// The helper's environment variable: the targets, one per line: the
 /// instance pipe, the control pipe, then the pids of the guardian, Core,
@@ -335,7 +335,7 @@ fn run_low(targets: &str) -> u32 {
         )
     }
     .expect("the helper starts at Low integrity");
-    let bound = u32::try_from(BOUND.as_millis()).expect("the bound in milliseconds");
+    let bound = u32::try_from(bound().as_millis()).expect("the bound in milliseconds");
     // SAFETY: the helper's process handle, which the start returned.
     let waited = unsafe { WaitForSingleObject(process.hProcess, bound) };
     if waited != WAIT_OBJECT_0 {

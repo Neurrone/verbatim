@@ -26,8 +26,10 @@ use super::{Guardian, Names, quit};
 /// How many times Core is asked whether it is idle before each dump.
 const ASKS: usize = 20;
 
-/// How long dumps are taken for, until one holds what a test cuts.
-const DUMPS_FOR: Duration = Duration::from_secs(10);
+/// How long dumps are taken for, until one holds what a test cuts: about
+/// five times the second or two it takes, and short enough that the test's
+/// replays after it end within its limit (`desktop.rs`).
+const DUMPS_FOR: Duration = Duration::from_secs(5);
 
 /// The number of a harness's key that is never sent.
 const NEVER: u64 = 1;
@@ -328,7 +330,7 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
     eprintln!("{} cuts, {owing} with an answer owed", cuts.len());
     assert!(
         owing > 0,
-        "in {DUMPS_FOR:?} of dumps, no turn of Core's read its clock or called Windows with an answer owed: was a window in front as Core started?"
+        "in {DUMPS_FOR:?} of dumps, no turn of Core's read its clock or called Windows with an answer owed"
     );
     let broken = replay_cut(&folder, &whole, cuts);
     assert!(
@@ -496,7 +498,7 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     assert!(!jobs.is_empty(), "no worker made a call");
     assert!(
         !cuts.is_empty(),
-        "no reader wrote a line in a turn that took a callback's event or a worker's outcome: was a window in front as Core started?"
+        "no reader wrote a line in a turn that took a callback's event or a worker's outcome"
     );
     cuts.extend(jobs);
     assert_cuts_list_nothing(&folder, cuts);
@@ -583,6 +585,13 @@ fn start_cuts(outpost: &Process) -> Vec<Cut> {
 /// Each cut replays with no miss and no departure: the replayed thread stops
 /// where the cut took a line, no end of its reader's is made up, and a
 /// callback inside a call that never returned is delivered inside it.
+///
+/// It runs on the desktop the run was started from, the one test here that
+/// does: a callback inside a registration, such as UI Automation's focus
+/// inside `AddFocusChangedEventHandler`, comes only where a window is in
+/// front, and a desktop of the test's own has none, even with a window of
+/// the test's shown and focused there, where its readers delivered nothing
+/// inside a registration (Claude, 2026-12-22).
 #[test]
 fn a_dump_cut_as_its_readers_start_replays() {
     let names = Names::new("cut-starts");

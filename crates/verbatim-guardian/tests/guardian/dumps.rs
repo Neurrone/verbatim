@@ -19,8 +19,10 @@ use verbatim_scenario_replay::parts::{Part, split};
 /// it is, the fewer asks reach one and the less there is to replay.
 pub const RING: &str = "786432";
 
-/// How long the rounds go on before the test fails.
-const ROUNDS_FOR: Duration = Duration::from_secs(10);
+/// How long the rounds go on before the test fails: about five times the
+/// second or two they take, and short enough that the test's checks after
+/// them end within its limit (`desktop.rs`).
+const ROUNDS_FOR: Duration = Duration::from_secs(5);
 
 /// A dump, loaded.
 pub struct Loaded {

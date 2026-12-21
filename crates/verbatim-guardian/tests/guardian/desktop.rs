@@ -6,14 +6,21 @@
 //! waits or assertions depend on Verbatim's speech or the focus it reads
 //! calls [`on_own_desktop`] first, unless it needs a window in front, which
 //! a desktop that takes no input never has: `SetForegroundWindow` refuses a
-//! window there (Claude, 2026-12-22). The child's standard output and error go to a
-//! file, which the parent prints; the child, and every process it starts,
-//! is in a job that ends them as the parent's wait ends.
+//! window there (Claude, 2026-12-22).
+//!
+//! The child's standard output and error go to a file, which the parent
+//! gives once the child has ended, with why it failed if it did. The
+//! child's waits all end by its [`deadline`], and the child, with every
+//! process it starts, is in a job the parent ends at its own limit,
+//! [`CHILD_BOUND`], or once the child has ended, and which ends them too
+//! if the parent itself is ended.
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use verbatim_test_temp::TempFolder;
 use windows::Win32::Foundation::{GENERIC_ALL, HANDLE, WAIT_OBJECT_0};
@@ -24,7 +31,7 @@ use windows::Win32::System::Console::{STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetSt
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
 };
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, GetProcessWindowStation,
@@ -32,7 +39,7 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::System::Threading::{
     CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, WaitForSingleObject,
+    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -51,9 +58,18 @@ macro_rules! on_own_desktop {
 /// Numbers this process's desktops, so that each is new.
 static DESKTOPS: AtomicUsize = AtomicUsize::new(0);
 
-/// How long the child may run: past the longest bounds of its own, which
-/// end it first.
-const CHILD_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long the child may run before it is ended and the test fails: a
+/// test's own limit, which is at most 10 seconds (Dickson, 2026-12-22).
+const CHILD_BOUND: Duration = Duration::from_secs(10);
+
+/// How long after its start the child's own waits all end ([`deadline`]),
+/// short of [`CHILD_BOUND`] by the time a failing child takes to end its
+/// guardian and say why, so that a wait that runs out fails the child with
+/// what it waited for rather than the backstop with no reason.
+const CHILD_WAITS: Duration = Duration::from_secs(9);
+
+/// In the child, when its waits end: [`CHILD_WAITS`] after its start.
+static DEADLINE: OnceLock<Instant> = OnceLock::new();
 
 /// Set in the child: the file its standard output and error go to.
 const OUTPUT: &str = "VERBATIM_GUARDIAN_TEST_OWN_DESKTOP";
@@ -64,6 +80,7 @@ pub fn in_child() -> bool {
     let Some(output) = std::env::var_os(OUTPUT) else {
         return false;
     };
+    DEADLINE.get_or_init(|| Instant::now() + CHILD_WAITS);
     // SAFETY: a nul-terminated path; the handle is kept for the process's
     // life as its standard output and error.
     let file = unsafe {
@@ -83,6 +100,12 @@ pub fn in_child() -> bool {
         unsafe { SetStdHandle(which, file) }.expect("the child's output");
     }
     true
+}
+
+/// In the child, when every wait of its test ends, however long the wait's
+/// own bound; elsewhere none.
+pub fn deadline() -> Option<Instant> {
+    DEADLINE.get().copied()
 }
 
 /// Runs the test whose function `here`, as [`on_own_desktop`] names it,
@@ -147,27 +170,45 @@ pub fn run(here: &str) {
     let thread = unsafe { OwnedHandle::from_raw_handle(info.hThread.0) };
     let process = HANDLE(process.as_raw_handle());
     // SAFETY: both handles are open.
-    unsafe { AssignProcessToJobObject(HANDLE(job.as_raw_handle()), process) }
-        .expect("the child joins the job");
+    if let Err(error) = unsafe { AssignProcessToJobObject(HANDLE(job.as_raw_handle()), process) } {
+        // SAFETY: the suspended child, which nothing else ends.
+        let _ = unsafe { TerminateProcess(process, 1) };
+        panic!("{test}'s child could not join its job: {error}");
+    }
     // SAFETY: the child's suspended first thread.
     unsafe { ResumeThread(HANDLE(thread.as_raw_handle())) };
-    let bound = u32::try_from(CHILD_BOUND.as_millis()).expect("the bound in milliseconds");
-    // SAFETY: the child's process handle.
-    let waited = unsafe { WaitForSingleObject(process, bound) };
-    // Ends the child, and what it started, if it has not ended.
+    let waited = wait(process, CHILD_BOUND);
+    // Ends the child, and what it started, if it has not ended, and waits
+    // for its end, after which its output is whole.
+    // SAFETY: the job's open handle.
+    let _ = unsafe { TerminateJobObject(HANDLE(job.as_raw_handle()), 1) };
     drop(job);
+    // Termination is at once; the bound only keeps a failure from hanging.
+    let _ = wait(process, Duration::from_secs(1));
     let mut code = 0;
     // SAFETY: the same handle and a local out value.
     unsafe { GetExitCodeProcess(process, &raw mut code) }.expect("the child's exit");
     let said = std::fs::read_to_string(&output).expect("the child's output");
-    eprintln!("{said}");
-    assert_eq!(
-        waited, WAIT_OBJECT_0,
-        "the child did not end within the bound"
-    );
-    assert_eq!(code, 0, "the child failed");
-    assert!(said.contains("1 passed"), "the child ran no test {test}");
-    drop(desktop);
+    let failed = if !waited {
+        format!("did not end within {CHILD_BOUND:?} and was ended")
+    } else if code != 0 {
+        format!("failed with exit code {code:#x}")
+    } else if !said.contains("1 passed") {
+        "ran no test of that name".to_owned()
+    } else {
+        eprintln!("{said}");
+        drop(desktop);
+        return;
+    };
+    panic!("{test}, run on a desktop of its own, {failed}; its output:\n{said}");
+}
+
+/// Whether `process` ended within `bound`.
+fn wait(process: HANDLE, bound: Duration) -> bool {
+    let bound = u32::try_from(bound.as_millis()).expect("the bound in milliseconds");
+    // SAFETY: an open process handle.
+    let waited = unsafe { WaitForSingleObject(process, bound) };
+    waited == WAIT_OBJECT_0
 }
 
 /// A job that ends its processes once it is closed.
