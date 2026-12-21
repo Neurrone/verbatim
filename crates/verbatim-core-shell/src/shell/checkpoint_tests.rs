@@ -6,13 +6,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_core_rewrite::{Input, Reducer, Restoring, Saved, Unsaved};
-use verbatim_core_shell_logic::checkpoint::Pipe;
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Checkpoints, Window};
+use verbatim_windows_calls::api::{Turn, Turns};
 
 use crate::Steps;
 
@@ -60,7 +60,11 @@ fn fill(memory: &Memory) {
 struct Quietly(Option<Saved>);
 
 impl Steps for Quietly {
-    fn step(&mut self, input: Input, _: Time) -> Vec<verbatim_core_rewrite::Effect> {
+    fn step<T: Turns>(
+        &mut self,
+        input: Input,
+        _: &mut Turn<'_, T>,
+    ) -> Result<(Vec<verbatim_core_rewrite::Effect>, Time), T::Miss> {
         panic!("this test steps no reducer: {input:?}")
     }
 
@@ -196,8 +200,12 @@ struct Failing {
 }
 
 impl Steps for Failing {
-    fn step(&mut self, input: Input, now: Time) -> Vec<verbatim_core_rewrite::Effect> {
-        let effects = self.reducer.step(input, now);
+    fn step<T: Turns>(
+        &mut self,
+        input: Input,
+        turn: &mut Turn<'_, T>,
+    ) -> Result<(Vec<verbatim_core_rewrite::Effect>, Time), T::Miss> {
+        let (effects, now) = Steps::step(&mut self.reducer, input, turn)?;
         let error = |effect: &&verbatim_core_rewrite::Effect| {
             matches!(
                 effect,
@@ -205,7 +213,7 @@ impl Steps for Failing {
             )
         };
         self.errors += effects.iter().filter(error).count();
-        effects
+        Ok((effects, now))
     }
 
     fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {
@@ -273,18 +281,22 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
         .inbox
         .send(super::super::Item::ErrorLogged { line: None })
         .expect("Core's inbox takes it");
-    let due = Time(shell.now().0 + 5_000_000);
+    let due = Time(crate::tests::now().0 + 5_000_000);
     let woken = shell
         .wait(Some(verbatim_core_rewrite::Wake::Timer(due)))
         .expect("the wait");
-    for woken in woken {
-        let Taken::Inputs(inputs) = shell.take(woken, &failing) else {
+    for brought in crate::tests::opened(memory.recorder, woken) {
+        let crate::tests::Brought::Item(item) = brought else {
+            panic!("the wait's bound passed");
+        };
+        let Taken::Inputs(inputs) = shell.take(item, &failing) else {
             panic!("no thread is lost");
         };
-        for input in inputs {
-            let now = shell.now();
-            let _effects = failing.step(input, now);
-        }
+        crate::tests::started(memory.recorder, |mut turn| {
+            for input in inputs {
+                let Ok(_effects) = failing.step(input, &mut turn);
+            }
+        });
     }
     assert_eq!(failing.errors, 1, "the defect's error sound");
     let defects = crate::tests::defect_lines(|| shell.between(&failing));
@@ -297,9 +309,9 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     );
 }
 
-/// A held child's facts in Core's root part: a writing pipe's log and next
-/// place, a broken pipe's log, and whether Core closed it; a writer with no
-/// log, as while Core does not record, has none.
+/// A held child's facts in Core's root part: its log, its pipe's next place,
+/// broken or not, and whether Core closed it; a writer with no places, as
+/// while Core does not record, has none.
 #[test]
 fn a_root_part_names_each_childs_log_writing_or_broken() {
     use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
@@ -307,7 +319,7 @@ fn a_root_part_names_each_childs_log_writing_or_broken() {
     use verbatim_protocol::peer::PeerGeneration;
     use verbatim_recording::ids::{Dir, PipeId, Places, ReaderRole};
 
-    use super::super::to_core::Writer;
+    use super::super::to_core::{Writer, WritingEnd};
     use super::child_facts;
 
     let memory = memory();
@@ -322,25 +334,29 @@ fn a_root_part_names_each_childs_log_writing_or_broken() {
     let generation = |n: u64| PeerGeneration(verbatim_protocol::peer::fixtures::request(n));
     let mut port = RootPort::<()>::new().expect("a port");
     let (ours, _theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut places = Places::new(PipeId {
-        child: reader(1),
-        dir: Dir::ToChild,
-    });
-    let _first = places.next_place();
-    let _second = places.next_place();
-    let writing = Writer::Pipe(
-        PipeWriter::new(port.associate(ours).expect("joined")),
-        Some(places),
-    );
-    let broken = Writer::Broken(Some(reader(2)));
+    let places = |peer: u64, sent: u32| {
+        let mut places = Places::new(PipeId {
+            child: reader(peer),
+            dir: Dir::ToChild,
+        });
+        for _ in 0..sent {
+            let _sent = places.next_place();
+        }
+        Some(places)
+    };
+    let writing = Writer {
+        places: places(1, 2),
+        end: WritingEnd::Pipe(PipeWriter::new(port.associate(ours).expect("joined"))),
+    };
+    let broken = |places| Writer {
+        places,
+        end: WritingEnd::Broken,
+    };
     let children = vec![
         child_facts(generation(1), &writing, false).expect("a log"),
-        child_facts(generation(2), &broken, true).expect("a log"),
+        child_facts(generation(2), &broken(places(2, 4)), true).expect("a log"),
     ];
-    assert_eq!(
-        child_facts(generation(3), &Writer::Broken(None), false),
-        None
-    );
+    assert_eq!(child_facts(generation(3), &broken(None), false), None);
     let saved = Saved::from_text(r#"{"core":1}"#.to_owned());
     let state = verbatim_core_shell_logic::checkpoint::root_state(
         &saved,
@@ -351,23 +367,11 @@ fn a_root_part_names_each_childs_log_writing_or_broken() {
     )
     .expect("written");
     let read: Read<'_> = serde_json::from_str(state.text()).expect("the state reads back");
-    let pipes: Vec<(LogId, Pipe, bool)> = read
+    let pipes: Vec<(LogId, u32, bool)> = read
         .shell
         .children
         .into_iter()
-        .map(|child| (child.log, child.pipe, child.closed))
+        .map(|child| (child.log, child.next.get(), child.closed))
         .collect();
-    assert_eq!(
-        pipes,
-        [
-            (
-                reader(1),
-                Pipe::Writing {
-                    next: NonZeroU32::new(3).expect("not zero")
-                },
-                false
-            ),
-            (reader(2), Pipe::Broken, true),
-        ]
-    );
+    assert_eq!(pipes, [(reader(1), 3, false), (reader(2), 5, true)]);
 }

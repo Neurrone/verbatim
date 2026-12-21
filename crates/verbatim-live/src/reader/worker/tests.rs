@@ -319,7 +319,7 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = || {
         let mut world = World::new(Rc::clone(&process), Rc::clone(&judge));
-        world.resume(thread, 0);
+        world.from_start(thread);
         world
     };
     let turns = |world| Replayed::new(Turns(Rc::new(RefCell::new(world))));

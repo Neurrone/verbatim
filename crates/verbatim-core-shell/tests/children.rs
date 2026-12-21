@@ -47,6 +47,7 @@ use verbatim_protocol::peer::message::{
 use verbatim_protocol::peer::{
     Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
+use verbatim_windows_calls::api::{LiveTurns, Opened, Turn, Turns};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND_US: u64 = 20_000_000;
@@ -181,10 +182,15 @@ fn launcher(folder: &Path) -> Launcher {
     )
 }
 
+/// The time now, on the run's clock.
+fn now() -> Time {
+    Time(verbatim_live::core_shell::door::run::now_us())
+}
+
 /// Applies `effect`, and returns what it gave at once.
 fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
-    let Ok(()) = shell.apply(effect, &mut inline);
+    let Ok(()) = shell.apply(effect, now(), &mut inline);
     inline
 }
 
@@ -193,7 +199,11 @@ fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
 struct NoKeys;
 
 impl verbatim_core_shell::Steps for NoKeys {
-    fn step(&mut self, input: Input, _: Time) -> Vec<Effect> {
+    fn step<T: Turns>(
+        &mut self,
+        input: Input,
+        _: &mut Turn<'_, T>,
+    ) -> Result<(Vec<Effect>, Time), T::Miss> {
         panic!("these tests step no reducer: {input:?}")
     }
 
@@ -234,14 +244,21 @@ fn until<T>(
     shell: &mut CoreShell<Hung, Detached>,
     mut wanted: impl FnMut(Input) -> Option<T>,
 ) -> T {
-    let bound = Time(shell.now().0 + BOUND_US);
+    let bound = Time(now().0 + BOUND_US);
     let mut passed = Vec::new();
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder).expect("the one");
     loop {
-        for woken in shell.wait(Some(Wake::Timer(bound))).expect("the wait") {
+        let mut brought = shell.wait(Some(Wake::Timer(bound))).expect("the wait");
+        loop {
+            let Ok(opened) = brought.open(&mut turns);
             assert!(
-                shell.now() < bound,
+                now() < bound,
                 "the bound passed; inputs taken meanwhile: {passed:?}"
             );
+            let Some(Opened::Item(woken, _)) = opened else {
+                break;
+            };
             let Taken::Inputs(inputs) = shell.take(woken, &NoKeys) else {
                 panic!("no thread of the test panicked");
             };

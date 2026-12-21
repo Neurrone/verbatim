@@ -156,8 +156,10 @@ impl ProcessApi for System {
 
 /// The run's clock (`verbatim_process::clock`).
 impl ClockApi for System {
-    fn now(&mut self) -> u64 {
-        verbatim_process::clock::now_us()
+    type Unread = Infallible;
+
+    fn now(&mut self) -> Result<u64, Infallible> {
+        Ok(verbatim_process::clock::now_us())
     }
 }
 

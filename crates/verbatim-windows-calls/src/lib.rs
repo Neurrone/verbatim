@@ -13,7 +13,8 @@
 //! - `api!` writes each trait, its call enum and its `Recorded` and `Replayed` implementations from one list, so no method can exist unrecorded or unreplayed.
 //! - The `api` module lives apart from the recorder because the readers' deciding layer, on a reducer's path, names it, and so it may reach no file, thread or clock.
 //! - Each `Writes` method takes an `Only`, which only the `api` module makes, so no other code writes a call's lines.
-//! - `Missed`'s field is private, so only `Replayed` makes one; a caller passes it on into a miss variant of its own result, never a default that looks valid. A handler that takes every error alike can still drop one, so the scenario replay's source lists each miss as it is made.
+//! - A thread's loop takes its inputs through its one `Turns` (`api/turn.rs`): a wait gives an `Untaken`, and opening it writes an input's line and lends the `Turn` whose times the steps are made at.
+//! - `Missed`'s field is private, so only `Replayed` and `ReplayedTurns` make one; a caller passes it on into a miss variant of its own result, never a default that looks valid. A handler that takes every error alike can still drop one, so the scenario replay's source lists each miss as it is made.
 //! - Only the readers' gate, in their `Platform`, makes a `CallError::Refused`; no wrapper does, so no code is compared to learn that a gate refused. The error type lives here because a logic crate reaches no Windows binding.
 //! - `UiaCacheApi` is apart from `UiaApi`, so code bound by it alone can make no call into an application. `Ia2Api` takes an `I2` only, which only `MsaaApi::ia2_of` gives, as NVDA's `QueryService` does (`nvda/source/IAccessibleHandler/__init__.py`).
 //! - Every API's arguments are typed, so no call takes a value Windows would read otherwise; the live implementation alone holds Windows' numbers for these types.

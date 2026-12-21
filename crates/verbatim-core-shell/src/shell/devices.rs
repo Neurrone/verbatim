@@ -44,7 +44,7 @@ pub trait Devices {
 
     /// What the hook told, when `completion` is its ring's wake; `None`
     /// for any other completion.
-    fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>>;
+    fn keys(&mut self, completion: &Completion) -> Option<Vec<Stamped<FromHook>>>;
 
     /// Writes the key records the keyboard hook has pushed, before a dump,
     /// so that Core's ring holds every key decided so far.
@@ -137,8 +137,6 @@ pub struct Attached {
     speech: Speech,
     /// The GUI, which the main thread runs.
     menu: Menu,
-    /// The process's recorder, which writes each key's `take`.
-    recorder: &'static Recorder,
 }
 
 /// The keyboard hook, installed until a quit stops it, or never installed
@@ -254,7 +252,6 @@ impl Attached {
             view,
             speech,
             menu: Menu::new(menu, core.recorder()),
-            recorder: core.recorder(),
         })
     }
 }
@@ -266,7 +263,7 @@ impl Devices for Attached {
         self.speech.apply(effect);
     }
 
-    fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>> {
+    fn keys(&mut self, completion: &Completion) -> Option<Vec<Stamped<FromHook>>> {
         if !self.keys.woke(completion) {
             return None;
         }
@@ -276,12 +273,7 @@ impl Devices for Attached {
         // line comes before the post's `take`.
         let taken = self.keys.take();
         self.hook.drain();
-        Some(
-            taken
-                .into_iter()
-                .map(|told| self.recorder.take(told))
-                .collect(),
-        )
+        Some(taken)
     }
 
     fn drain_keys(&mut self) {
@@ -359,7 +351,7 @@ impl Devices for Detached {
         );
     }
 
-    fn keys(&mut self, _: &Completion) -> Option<Vec<FromHook>> {
+    fn keys(&mut self, _: &Completion) -> Option<Vec<Stamped<FromHook>>> {
         None
     }
 

@@ -352,9 +352,21 @@ forward!(ProcessApi {
     fn integrity(&mut self, process: &Process) -> Result<Option<u32>, Infallible>;
 });
 
-forward!(ClockApi {
-    fn now(&mut self) -> u64;
-});
+impl ClockApi for Live {
+    type Unread = Infallible;
+
+    fn now(&mut self) -> Result<u64, Infallible> {
+        System.now()
+    }
+}
+
+impl ClockApi for CallbackCalls {
+    type Unread = Infallible;
+
+    fn now(&mut self) -> Result<u64, Infallible> {
+        System.now()
+    }
+}
 
 /// What a thread's counted calls are charged to, which its gate asks
 /// before each.

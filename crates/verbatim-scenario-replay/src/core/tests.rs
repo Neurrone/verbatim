@@ -1,17 +1,19 @@
-//! A replayed Core's stop at a miss, and which of its turns check its timer.
+//! A replayed Core's stop at a miss.
 
 use std::cell::RefCell;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_config::Settings;
+use verbatim_core_rewrite::ToChild;
 use verbatim_model::Pid;
-use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
-use verbatim_recording::line::{Apartment, Kind};
+use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ReaderRole};
+use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Registered;
 
-use super::timer::Check;
 use super::{Core, Started, State};
 use crate::judge::Judge;
 use crate::recording::Process;
@@ -71,7 +73,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         matches!(misses.as_slice(), [open] if open.contains("Open")),
         "{misses:?}"
     );
-    core.woken(&[take], &mut std::collections::BTreeMap::new());
+    core.woken(take, &mut std::collections::BTreeMap::new());
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     assert!(core.reducer().is_none());
     let judge = judge.borrow();
@@ -79,60 +81,44 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
-/// A message that came as Core's timer fell due is taken by the wake whose
-/// check its `due` line made, so its turn makes no other; a later message's
-/// turn makes its own. The lines are in the order a dump of a real Core
-/// held them: a check's clock read, the `due` line, its step's clock read,
-/// the `take`, its step's clock read.
+/// Two messages Core meant to send to a child whose pipe had broken, each
+/// with its `send` line as Core's shell writes them, replay with no miss:
+/// the replayed Core writes both, at the recording's places, and nothing
+/// says the pipe took neither.
 #[test]
-fn a_message_that_came_as_the_timer_fell_due_is_checked_once() {
+fn messages_to_a_broken_pipe_replay_with_no_miss() {
+    let one = NonZeroU32::MIN;
     let id = LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
+        pid: one,
+        generation: one,
+    };
+    let child = LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: one,
+        generation: one,
+        peer: std::num::NonZeroU64::MIN,
     };
     let memory = Memory::start(id).unwrap();
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            let recorder = memory.recorder;
-            let registered = recorder.thread("main", "main", Apartment::None);
-            assert!(matches!(registered, Registered::Now), "{registered:?}");
-            let mut places = Places::new(PipeId {
-                child: LogId::Reader {
-                    role: ReaderRole::Outpost,
-                    pid: NonZeroU32::MIN,
-                    generation: NonZeroU32::MIN,
-                    peer: std::num::NonZeroU64::MIN,
-                },
-                dir: Dir::ToCore,
-            });
-            let first = recorder.receive(places.next_place(), "a message");
-            recorder.clock(10);
-            recorder.due();
-            recorder.clock(11);
-            recorder.take(first);
-            recorder.clock(12);
-            let second = recorder.receive(places.next_place(), "a message");
-            recorder.clock(13);
-            recorder.take(second);
-            recorder.clock(14);
-        });
+    let mut places = Places::new(PipeId {
+        child,
+        dir: Dir::ToChild,
     });
+    for _ in 0..2 {
+        memory.recorder.pipe_send(places.next_place());
+    }
     let process = Process::of(memory.log().unwrap());
-    let thread = *process
-        .threads
+    let thread = *process.threads.keys().next().unwrap();
+    let recorded: Vec<PipePlace> = process
+        .lines
         .iter()
-        .find(|(_, thread)| thread.name.as_deref() == Some("main"))
-        .unwrap()
-        .0;
-    let place = |of: fn(&Kind) -> bool| -> Vec<usize> {
-        let lines = process.lines.iter().enumerate();
-        lines
-            .filter(|(_, line)| of(&line.kind))
-            .map(|(place, _)| place)
-            .collect()
-    };
-    let due = place(|kind| matches!(kind, Kind::Due(_)));
-    let takes = place(|kind| matches!(kind, Kind::Take(_)));
+        .filter_map(|line| {
+            if let Kind::Send(Sent::Pipe(at)) = &line.kind {
+                Some(*at)
+            } else {
+                None
+            }
+        })
+        .collect();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = Rc::new(RefCell::new(World::new(
         Rc::new(process),
@@ -145,20 +131,24 @@ fn a_message_that_came_as_the_timer_fell_due_is_checked_once() {
         frequency: std::num::NonZeroU64::MIN,
     };
     let from = (super::From::Start, false, std::collections::BTreeMap::new());
-    let core = Core::new((id, thread), Rc::clone(&world), started, from).unwrap();
-    let check_at = |place: usize| {
-        let Some(Kind::Take(take)) = core.shell.line(place) else {
-            panic!("a take at {place}");
-        };
-        core.check_of(&take, place)
+    let mut core = Core::new((id, thread), world, started, from).unwrap();
+    let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
+    core.shell.children.insert(generation, child);
+    let asked = |number| {
+        ToChild::Unassigned(ToUnassignedOutpost::Ping {
+            number: RequestNumber(number),
+            deadline: None,
+            handled: Handled::NoneYet,
+            trace: "core-1:1".parse().unwrap(),
+        })
     };
-    world.borrow_mut().enter(thread, due[0]);
-    assert_eq!(world.borrow_mut().now(), 10, "the timer's check");
-    assert_eq!(world.borrow_mut().now(), 11, "the timer's step");
-    assert!(matches!(check_at(takes[0]), Check::Made));
-    world.borrow_mut().enter(thread, takes[0]);
-    assert_eq!(world.borrow_mut().now(), 12, "the first message's step");
-    world.borrow_mut().enter(thread, takes[1]);
-    assert!(matches!(check_at(takes[1]), Check::Own));
-    assert_eq!(judge.borrow().departures, Vec::<String>::new());
+    core.shell
+        .write(generation, asked(std::num::NonZeroU64::MIN));
+    core.shell
+        .write(generation, asked(std::num::NonZeroU64::MAX));
+    let written: Vec<PipePlace> = core.written().map(|(at, _)| at).collect();
+    assert_eq!(written, recorded);
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }

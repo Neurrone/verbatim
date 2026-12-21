@@ -7,9 +7,11 @@ use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
+use verbatim_core_rewrite::ToChild;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{self, TRACE};
+use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{
     FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, WinEvent, WinEventTell,
 };
@@ -64,14 +66,21 @@ struct Logged {
 /// The world over the listener's log, its main thread's lines written by
 /// `record`.
 fn world_of(record: impl FnOnce(&Memory)) -> Logged {
+    world_cut(false, record)
+}
+
+/// [`world_of`], its log cut after its last line, at a dump's common
+/// window, or not.
+fn world_cut(cut: bool, record: impl FnOnce(&Memory)) -> Logged {
     let memory = Memory::start(LISTENER).unwrap();
     record(&memory);
-    let process = Process::of(memory.log().unwrap());
+    let mut process = Process::of(memory.log().unwrap());
+    process.cut = cut;
     let (thread, lines) = process.threads.iter().next().unwrap();
     let (thread, lines) = (*thread, lines.lines.clone());
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.resume(thread, 0);
+    world.from_start(thread);
     Logged {
         world: Rc::new(RefCell::new(world)),
         judge,
@@ -323,3 +332,59 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
 }
 
 mod starts;
+
+/// A reader whose log a dump cut between Core's message and the clock read
+/// of its step stops there with nothing listed, since its live thread went
+/// on past the cut; in a log not cut, the read is the one miss, and no end
+/// is made up beside it.
+#[test]
+fn a_message_whose_clock_read_the_log_lacks_is_judged_once() {
+    let listed = |cut: bool| {
+        let Logged {
+            world,
+            judge,
+            thread,
+            lines,
+        } = world_cut(cut, |memory| {
+            let places = PipePlace {
+                pipe: PipeId {
+                    child: LISTENER,
+                    dir: Dir::ToChild,
+                },
+                place: NonZeroU32::MIN,
+            };
+            let _received = memory.recorder.receive(places, "Core's message");
+        });
+        let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+        let (mut reader, _) = Reader::start(
+            &Start::Listener {
+                ignored: Vec::new(),
+            },
+            (generation, TRACE.origin()),
+            (&world, super::RecordedEnd::Otherwise, false),
+            (thread, lines[0]),
+        )
+        .unwrap();
+        let ping = ToChild::Listener(ToListener::Ask(Ask {
+            number: generation.0,
+            deadline: None,
+            held: HeldView {
+                handled: Handled::NoneYet,
+                ids: std::collections::BTreeSet::new(),
+            },
+            trace: TRACE,
+            ask: ListenerAsk::Ping,
+        }));
+        let written = reader.message((thread, *lines.last().unwrap()), &ping);
+        assert!(written.is_empty(), "{written:?}");
+        let judge = judge.borrow();
+        assert_eq!(judge.departures, Vec::<String>::new());
+        judge.misses.clone()
+    };
+    assert_eq!(listed(true), Vec::<String>::new());
+    let misses = listed(false);
+    assert!(
+        matches!(misses.as_slice(), [read] if read.contains("a clock read")),
+        "{misses:?}"
+    );
+}

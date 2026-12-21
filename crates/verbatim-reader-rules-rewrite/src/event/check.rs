@@ -241,7 +241,7 @@ fn standing_probe<P: Apis>(
     if backend_by_class(platform, window)?.is_some() {
         return Ok(None);
     }
-    let began_us = platform.now().0;
+    let began_us = platform.now().map_err(Into::into)?.0;
     let standing = probes.get(&window);
     let standing = standing.filter(|probe| probe_stands(probe.began_us, began_us));
     if let Some(standing) = standing {

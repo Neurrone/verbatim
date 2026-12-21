@@ -14,7 +14,7 @@ use super::callback::{ReplayedSink, WinEventSink};
 use super::others::LinkApi;
 use super::{
     Call, Callback, Count, Counted, El, Gate, Gated, ObjectRef, Objects, Only, P, Recorded,
-    Replayed, Source, Unmade, Writes,
+    Replayed, Source, Stamp, Unmade, Writes,
 };
 use crate::blob::{BlobRef, Hash};
 use crate::json::Json;
@@ -209,6 +209,19 @@ impl Writes for Written {
         }
     }
 
+    fn take(
+        &self,
+        stamp: Stamp,
+        _: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        _: Only,
+    ) -> Option<u64> {
+        panic!("the API's tests take no hand-off: {stamp:?}")
+    }
+
+    fn timer(&self, _: Only) -> Option<u64> {
+        panic!("the API's tests step no timer")
+    }
+
     fn clock(&self, us: u64, _: Only) {
         self.push(Kind::Clock(Clock { us }));
     }
@@ -393,8 +406,16 @@ impl Source for Lines {
         self.misses.push(format!("{call:?}: {error}"));
     }
 
-    fn now(&mut self) -> u64 {
-        0
+    fn now(&mut self) -> Option<u64> {
+        Some(0)
+    }
+
+    fn began(&mut self) -> Option<u64> {
+        panic!("the API's tests replay no thread's turns");
+    }
+
+    fn undue(&mut self, due: u64) {
+        panic!("the API's tests replay no timer, due at {due}");
     }
 
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {

@@ -2,6 +2,8 @@
 //! first step's effects applied before the first wait, inline results
 //! stepped after their list, and `Time` stepped first when due.
 
+mod turns;
+
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::num::NonZeroU32;
@@ -19,6 +21,9 @@ use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::{ClockApi, LiveTurns, Stamp, Stamped, Turn, Turns, Untaken};
+
 use super::{Ended, Lost, Shell, Steps, Taken, ThreadName, Waits, serve, serve_to_end, steps};
 
 /// What the stand-in shell saw, in order.
@@ -30,6 +35,39 @@ enum Seen {
     Waited,
 }
 
+/// An input a wait brought, written by its shape.
+#[derive(Debug)]
+struct Woke(Input);
+
+impl serde::Serialize for Woke {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&format_args!("{:?}", self.0))
+    }
+}
+
+/// `input`, as a wait brings it from a sender that does not record.
+fn came(input: Input) -> Untaken<Woke> {
+    Untaken::items([Stamped::new(Stamp::Off, Woke(input))])
+}
+
+/// A clock that stands still.
+struct Still;
+
+impl ClockApi for Still {
+    type Unread = Infallible;
+
+    fn now(&mut self) -> Result<u64, Infallible> {
+        Ok(1_000)
+    }
+}
+
+/// Runs `body` in the turn of this thread's start, with nothing recorded.
+fn started<R>(body: impl FnOnce(Turn<'_, LiveTurns<Still>>) -> R) -> R {
+    let mut turns = LiveTurns::of_thread(Still, &Recorder::Off).expect("the thread's one");
+    let Ok(((), turn)) = Turn::start(&mut turns, Stamped::new(Stamp::Off, ()));
+    body(turn)
+}
+
 /// A shell that refuses every request with a window as hung, applies
 /// everything else by noting it, and ends the loop at its first wait,
 /// unless it has a wake to hand out.
@@ -37,20 +75,14 @@ enum Seen {
 struct Recording {
     seen: Vec<Seen>,
     /// What each wait brings, the last first.
-    wakes: Vec<Vec<Input>>,
+    wakes: Vec<Input>,
     /// Whether what it saw includes each view published.
     publishes: bool,
 }
 
 impl Shell for Recording {
-    type Woken = Input;
+    type Woken = Woke;
     type Exited = Infallible;
-
-    fn now(&mut self) -> Time {
-        Time(1_000)
-    }
-
-    fn due(&mut self) {}
 
     fn publish(&mut self, view: Option<HookForeground>) {
         let published = Seen::Published(view.map(|view| view.desktop_switches));
@@ -59,7 +91,12 @@ impl Shell for Recording {
         }
     }
 
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
+    fn apply(
+        &mut self,
+        effect: Effect,
+        _: Time,
+        inline: &mut Vec<Input>,
+    ) -> Result<(), Infallible> {
         let name = match &effect {
             Effect::Send(sending)
                 if sending.window().is_some() && sending.message().asks().is_some() =>
@@ -103,7 +140,7 @@ impl Shell for Recording {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
         Taken::Inputs(vec![woken])
     }
 }
@@ -111,10 +148,11 @@ impl Shell for Recording {
 impl Waits for Recording {
     fn between<D: Steps>(&mut self, _: &D) {}
 
-    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Untaken<Woke>> {
         self.seen.push(Seen::Waited);
         self.wakes
             .pop()
+            .map(came)
             .ok_or_else(|| std::io::Error::other("the test's end"))
     }
 }
@@ -129,10 +167,15 @@ struct Scripted<F> {
 }
 
 impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
-    fn step(&mut self, input: Input, _now: Time) -> Vec<Effect> {
+    fn step<T: Turns>(
+        &mut self,
+        input: Input,
+        turn: &mut Turn<'_, T>,
+    ) -> Result<(Vec<Effect>, Time), T::Miss> {
+        let now = Time(turn.next_time()?);
         let effects = (self.script)(&input);
         self.taken.push(format!("{input:?}"));
-        effects
+        Ok((effects, now))
     }
 
     fn next_due(&self) -> Option<Wake> {
@@ -205,7 +248,7 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
     );
     let mut shell = Recording::default();
     assert!(matches!(
-        serve(&mut reducer, &mut shell),
+        started(|turn| serve(&mut reducer, &mut shell, turn)),
         Ended::WaitFailed(_)
     ));
     let launch = Seen::Applied("Launch(Listener)".to_owned());
@@ -272,7 +315,7 @@ fn an_inline_result_is_stepped_after_its_list() {
         due: None,
     };
     let mut shell = Recording::default();
-    let Ok(()) = steps(&mut reducer, &mut shell, vec![Input::Time]);
+    let Ok(()) = started(|mut turn| steps(&mut reducer, &mut shell, &mut turn, vec![Input::Time]));
     let applied = ["Send", "StopAllSpeech", "Log(Late(RequestNumber(5)))"];
     let applied: Vec<Seen> = applied.map(|name| Seen::Applied(name.to_owned())).into();
     assert_eq!(shell.seen, applied);
@@ -293,7 +336,7 @@ fn each_steps_view_is_published_before_its_effects() {
         publishes: true,
         ..Recording::default()
     };
-    let Ok(()) = steps(&mut reducer, &mut shell, vec![Input::Time]);
+    let Ok(()) = started(|mut turn| steps(&mut reducer, &mut shell, &mut turn, vec![Input::Time]));
     let applied = |name: &str| Seen::Applied(name.to_owned());
     let seen = [
         Seen::Published(Some(1)),
@@ -316,11 +359,11 @@ fn time_is_stepped_first_when_due() {
         due: Some(Wake::Timer(Time(1_000))),
     };
     let mut shell = Recording {
-        wakes: vec![vec![Input::PipeEnded(generation)]],
+        wakes: vec![Input::PipeEnded(generation)],
         ..Recording::default()
     };
     assert!(matches!(
-        serve(&mut reducer, &mut shell),
+        started(|turn| serve(&mut reducer, &mut shell, turn)),
         Ended::WaitFailed(_)
     ));
     let ended = format!("{:?}", Input::PipeEnded(generation));
@@ -334,18 +377,17 @@ struct Launching {
 }
 
 impl Shell for Launching {
-    type Woken = Input;
+    type Woken = Woke;
     type Exited = Infallible;
-
-    fn now(&mut self) -> Time {
-        Time(1_000)
-    }
-
-    fn due(&mut self) {}
 
     fn publish(&mut self, _: Option<HookForeground>) {}
 
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
+    fn apply(
+        &mut self,
+        effect: Effect,
+        _: Time,
+        inline: &mut Vec<Input>,
+    ) -> Result<(), Infallible> {
         if let Effect::Launch(ticket, _) = effect {
             let strays = Arc::clone(&self.strays);
             let open = ticket.launched(move |_| {
@@ -356,7 +398,7 @@ impl Shell for Launching {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
         Taken::Inputs(vec![woken])
     }
 }
@@ -364,7 +406,7 @@ impl Shell for Launching {
 impl Waits for Launching {
     fn between<D: Steps>(&mut self, _: &D) {}
 
-    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Untaken<Woke>> {
         Err(std::io::Error::other("Core's wait failed"))
     }
 }
@@ -388,10 +430,22 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
     );
-    let ended = serve_to_end(reducer, &mut shell, |_, reducer| {
-        (strays.load(Ordering::Relaxed), reducer)
+    let ended = started(|turn| {
+        serve_to_end(reducer, &mut shell, turn, |_, reducer| {
+            (strays.load(Ordering::Relaxed), reducer)
+        })
     });
     assert_eq!(ended.0, 0);
+}
+
+/// Core's exit, in a shell whose exit returns.
+#[derive(Debug, PartialEq, Eq)]
+struct Exits;
+
+impl From<Infallible> for Exits {
+    fn from(never: Infallible) -> Self {
+        match never {}
+    }
 }
 
 /// A shell whose one wake hands back another thread's `ReleaseHeldKeys`,
@@ -401,25 +455,19 @@ struct Releasing {
 }
 
 impl Shell for Releasing {
-    type Woken = Input;
-    type Exited = &'static str;
-
-    fn now(&mut self) -> Time {
-        Time(1_000)
-    }
-
-    fn due(&mut self) {}
+    type Woken = Woke;
+    type Exited = Exits;
 
     fn publish(&mut self, _: Option<HookForeground>) {}
 
-    fn apply(&mut self, effect: Effect, _: &mut Vec<Input>) -> Result<(), &'static str> {
+    fn apply(&mut self, effect: Effect, _: Time, _: &mut Vec<Input>) -> Result<(), Exits> {
         if let Effect::Exit(..) = effect {
-            return Err("exited");
+            return Err(Exits);
         }
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
         match self.lost.take() {
             Some(lost) => Taken::Release(lost),
             None => Taken::Inputs(vec![woken]),
@@ -430,8 +478,8 @@ impl Shell for Releasing {
 impl Waits for Releasing {
     fn between<D: Steps>(&mut self, _: &D) {}
 
-    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
-        Ok(vec![Input::Hooked])
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Untaken<Woke>> {
+        Ok(came(Input::Hooked))
     }
 }
 
@@ -450,7 +498,7 @@ fn a_lost_threads_release_stops_the_loop() {
     let mut shell = Releasing {
         lost: Some(lost.clone()),
     };
-    let ended = serve(&mut reducer, &mut shell);
+    let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
     assert!(
         matches!(&ended, Ended::Released(released) if *released == lost),
         "{ended:?}"
@@ -473,8 +521,8 @@ fn cores_exit_stops_the_loop() {
         due: None,
     };
     let mut shell = Releasing { lost: None };
-    let ended = serve(&mut reducer, &mut shell);
-    assert!(matches!(ended, Ended::Exited("exited")), "{ended:?}");
+    let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
+    assert!(matches!(ended, Ended::Exited(Exits)), "{ended:?}");
     assert_eq!(reducer.taken, ["Time", "Hooked"]);
 }
 
@@ -494,18 +542,12 @@ fn a_thread_is_shown_by_its_name() {
 /// A shell whose waits bring `wakes`, the first first, and that panics as
 /// it applies the error sound, as a defect in an effect's apply would.
 struct PanicsAtTheErrorSound {
-    wakes: std::collections::VecDeque<Input>,
+    wakes: std::collections::VecDeque<Untaken<Woke>>,
 }
 
 impl Shell for PanicsAtTheErrorSound {
-    type Woken = Input;
+    type Woken = Woke;
     type Exited = Infallible;
-
-    fn now(&mut self) -> Time {
-        Time(1_000)
-    }
-
-    fn due(&mut self) {}
 
     fn publish(&mut self, _: Option<HookForeground>) {}
 
@@ -513,14 +555,14 @@ impl Shell for PanicsAtTheErrorSound {
         clippy::panic_in_result_fn,
         reason = "the panic in an effect's apply is what the test makes"
     )]
-    fn apply(&mut self, effect: Effect, _: &mut Vec<Input>) -> Result<(), Infallible> {
+    fn apply(&mut self, effect: Effect, _: Time, _: &mut Vec<Input>) -> Result<(), Infallible> {
         if let Effect::Play(verbatim_model::Earcon::Error, _) = effect {
             panic!("the test's panic in an effect's apply");
         }
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
         Taken::Inputs(vec![woken])
     }
 }
@@ -528,10 +570,9 @@ impl Shell for PanicsAtTheErrorSound {
 impl Waits for PanicsAtTheErrorSound {
     fn between<D: Steps>(&mut self, _: &D) {}
 
-    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
-        let woken = self.wakes.pop_front();
-        woken
-            .map(|woken| vec![woken])
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Untaken<Woke>> {
+        self.wakes
+            .pop_front()
             .ok_or_else(|| std::io::Error::other("the test's end"))
     }
 }
@@ -578,6 +619,7 @@ fn a_panic_with_controls_release_deferred_sends_it() {
             control(false, 3),
             Input::ErrorLogged(None),
         ]
+        .map(came)
         .into(),
     };
     let reducer = Reducer::new(
@@ -590,11 +632,13 @@ fn a_panic_with_controls_release_deferred_sends_it() {
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
     );
-    let (panicked, unsent) = serve_to_end(reducer, &mut shell, |ended, reducer| {
-        (
-            matches!(ended, Ended::Panicked(_)),
-            reducer.into_unsent_keys().0,
-        )
+    let (panicked, unsent) = started(|turn| {
+        serve_to_end(reducer, &mut shell, turn, |ended, reducer| {
+            (
+                matches!(ended, Ended::Panicked(_)),
+                reducer.into_unsent_keys().0,
+            )
+        })
     });
     assert!(panicked, "the loop ended by the panic");
     let control = |pressed, sequence| SentTransition::Deferred {

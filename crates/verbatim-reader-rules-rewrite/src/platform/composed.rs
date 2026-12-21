@@ -56,7 +56,11 @@ const CHILDID_SELF: i32 = 0;
 /// and the clock. A rule written over it runs on a worker too, whose
 /// [`Apis`] hold it.
 pub trait CallbackApis:
-    UiaCacheApi + WindowsApi + ProcessApi + ClockApi + Objects<Element: Send + 'static>
+    UiaCacheApi
+    + WindowsApi
+    + ProcessApi
+    + ClockApi<Unread = <Self as Objects>::Miss>
+    + Objects<Element: Send + 'static>
 {
     /// Runs `release` on a thread that may block, after everything asked of
     /// that thread before.
@@ -365,7 +369,11 @@ impl<A: Apis> Platform<A> {
     }
 
     /// The time now.
-    pub fn now(&mut self) -> Time {
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed read, when its turn holds no `clock` line for it.
+    pub fn now(&mut self) -> Result<Time, A::Miss> {
         self.reads().now()
     }
 

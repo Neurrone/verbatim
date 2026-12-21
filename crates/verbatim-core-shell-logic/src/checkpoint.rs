@@ -79,26 +79,12 @@ pub struct ChildFacts {
     pub generation: PeerGeneration,
     /// Its log, which names its pipe, whatever its writing end's state.
     pub log: LogId,
-    /// Its pipe's writing end.
-    pub pipe: Pipe,
+    /// The place of the next message Core sends it, on the pipe its log
+    /// names, whether or not the pipe still takes one.
+    pub next: NonZeroU32,
     /// Whether Core closed its pipe, after which Core reads none of its
     /// messages.
     pub closed: bool,
-}
-
-/// A child's pipe's writing end, as the shell holds it.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Pipe {
-    /// Written: the place of the next message Core writes on the pipe to
-    /// the child, which the child's log names.
-    Writing {
-        /// That place.
-        next: NonZeroU32,
-    },
-    /// No pipe to write: its end could not join Core's port, or a write to
-    /// it failed.
-    Broken,
 }
 
 /// Why a root part's state was not written.

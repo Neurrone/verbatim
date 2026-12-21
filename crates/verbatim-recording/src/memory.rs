@@ -167,6 +167,12 @@ impl Store for TeeStore {
     }
 }
 
+/// A clock that counts one microsecond a read.
+fn counting() -> crate::recorder::ClockFn {
+    let clock = AtomicU64::new(1);
+    Box::new(move || clock.fetch_add(1, Ordering::Relaxed))
+}
+
 impl Memory {
     /// A recorder of `id`'s log, started on the calling thread.
     ///
@@ -242,8 +248,30 @@ impl Memory {
             id,
             Box::new(Buffer(Arc::clone(&bytes), window)),
             Box::new(store.clone()),
+            counting(),
         )?;
         Ok((recorder, bytes, store))
+    }
+
+    /// A recorder of `id`'s log, started on the calling thread, whose lines
+    /// take their times from `clock`: a test of a thread's turns shares it
+    /// with their reads.
+    ///
+    /// # Errors
+    ///
+    /// The recorder could not start ([`Recorder::start`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn clocked(id: LogId, clock: crate::recorder::ClockFn) -> Result<Self, String> {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let store = MemoryStore::default();
+        let sink = Buffer(Arc::clone(&bytes), Window::Whole);
+        let recorder = Self::started(id, Box::new(sink), Box::new(store.clone()), clock)?;
+        Ok(Self {
+            recorder: Box::leak(Box::new(recorder)),
+            id,
+            bytes,
+            store,
+        })
     }
 
     /// A recorder of `id`'s log whose lines and blobs go to `ring` and
@@ -269,7 +297,7 @@ impl Memory {
             memory: store.clone(),
             ring: ring_store,
         };
-        let recorder = Self::started(id, Box::new(sink), Box::new(tee_store))?;
+        let recorder = Self::started(id, Box::new(sink), Box::new(tee_store), counting())?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
             id,
@@ -280,8 +308,12 @@ impl Memory {
 
     /// A recorder of `id`'s log through `sink` and `store`, started on the
     /// calling thread.
-    fn started(id: LogId, sink: Box<dyn Sink>, store: Box<dyn Store>) -> Result<Recorder, String> {
-        let clock = AtomicU64::new(1);
+    fn started(
+        id: LogId,
+        sink: Box<dyn Sink>,
+        store: Box<dyn Store>,
+        clock: crate::recorder::ClockFn,
+    ) -> Result<Recorder, String> {
         let header = Header {
             version: VERSION,
             commit: "memory".to_owned(),
@@ -312,7 +344,7 @@ impl Memory {
                 role: ThreadRole::Named("test".to_owned()),
                 apartment: Apartment::None,
             },
-            Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
+            clock,
         )
     }
 

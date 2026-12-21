@@ -15,7 +15,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_core_shell_logic::checkpoint::{ChildFacts, Pipe, ShellFacts, root_state};
+use verbatim_core_shell_logic::checkpoint::{ChildFacts, ShellFacts, root_state};
 use verbatim_log::Category;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::recorder::Checkpoints;
@@ -75,20 +75,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 /// The facts of the child of `generation` with `writer`, closed or not;
 /// none when its writer holds no log, as while Core does not record.
 fn child_facts(generation: PeerGeneration, writer: &Writer, closed: bool) -> Option<ChildFacts> {
-    let (log, pipe) = match writer {
-        Writer::Pipe(_, Some(places)) => (
-            places.pipe().child,
-            Pipe::Writing {
-                next: places.next(),
-            },
-        ),
-        Writer::Broken(Some(log)) => (*log, Pipe::Broken),
-        Writer::Pipe(_, None) | Writer::Broken(None) => return None,
-    };
+    let places = writer.places.as_ref()?;
     Some(ChildFacts {
         generation,
-        log,
-        pipe,
+        log: places.pipe().child,
+        next: places.next(),
         closed,
     })
 }

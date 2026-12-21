@@ -344,7 +344,7 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
 ///
 /// When the window has gone, or the call is refused.
 pub fn probe<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<Probe> {
-    let began_us = platform.now().0;
+    let began_us = platform.now().map_err(Into::into)?.0;
     let answer = match platform.provider(window)? {
         ProviderAnswer::Provider if !usable(platform, window)? => ProviderAnswer::NoProvider,
         answer @ (ProviderAnswer::Provider

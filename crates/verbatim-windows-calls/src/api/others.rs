@@ -39,25 +39,38 @@ api! {
 }
 
 /// The clock: a read written as the `clock` line every read of the time
-/// writes, which the replay answers from the turn it replays
-/// and so never misses.
+/// writes, which the replay answers from the turn it replays.
+/// A loop's own reads go through its [`Turn`](super::Turn); these are the
+/// reads inside a job or a callback.
 pub trait ClockApi {
+    /// What a read that cannot be answered gives: nothing live
+    /// ([`std::convert::Infallible`]), and the replay's [`Missed`].
+    type Unread: Into<Missed> + std::fmt::Debug;
+
     /// The time, in microseconds on the run's clock.
-    fn now(&mut self) -> u64;
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed read, when its turn holds no `clock` line for it.
+    fn now(&mut self) -> Result<u64, Self::Unread>;
 }
 
 impl<A: ClockApi> ClockApi for Recorded<A> {
-    fn now(&mut self) -> u64 {
+    type Unread = A::Unread;
+
+    fn now(&mut self) -> Result<u64, A::Unread> {
         let (api, recorder) = self.parts();
-        let us = api.now();
+        let us = api.now()?;
         recorder.clock(us, Only(()));
-        us
+        Ok(us)
     }
 }
 
 impl<S: Source> ClockApi for Replayed<S> {
-    fn now(&mut self) -> u64 {
-        self.source_mut().now()
+    type Unread = Missed;
+
+    fn now(&mut self) -> Result<u64, Missed> {
+        Self::clock(self)
     }
 }
 
@@ -93,7 +106,9 @@ impl<S: Source> LinkApi for Replayed<S> {
 }
 
 impl<A: ClockApi, C> ClockApi for super::Gated<A, C> {
-    fn now(&mut self) -> u64 {
+    type Unread = A::Unread;
+
+    fn now(&mut self) -> Result<u64, A::Unread> {
         self.api.now()
     }
 }

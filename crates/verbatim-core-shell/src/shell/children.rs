@@ -21,7 +21,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
 
 use super::devices::{Devices, Heard};
-use super::to_core::{Exit, FromChild, Item, ToCore, Writer, pipe_places, write};
+use super::to_core::{Exit, FromChild, Item, ToCore, Writer, WritingEnd, pipe_places, write};
 use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
 use crate::table::Closed;
@@ -184,9 +184,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Anything else Core's inbox brings now is too late to step, and is
     /// taken and dropped; a reader still running at the deadline is left to its
     /// guardian, as before (ADR 0010, "The guardian").
-    fn await_exits(&mut self, deadline: Instant) {
+    pub(super) fn await_exits(&mut self, deadline: Instant) {
         // What the inbox gave before the quit's turn is held here.
-        let held = std::mem::take(&mut self.waiting);
+        let held = self.port.take_waiting();
         self.drop_items(held);
         while self.table.awaiting() {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -197,7 +197,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 );
                 return;
             }
-            let woke = match self.port.wait(Some(left)) {
+            let woke = match self.port.port().wait(Some(left)) {
                 Ok(woke) => woke,
                 Err(error) => {
                     log::warning!(
@@ -400,17 +400,21 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let (commands, messages, child, kind) = resources.into_parts();
         let pid = child.pid;
         let (to_child, to_core) = pipe_places(self.recorder, kind, pid, generation).unzip();
-        let writer = match self.port.associate(commands) {
-            Ok(file) => Writer::Pipe(PipeWriter::new(file), to_child),
+        let end = match self.port.port().associate(commands) {
+            Ok(file) => WritingEnd::Pipe(PipeWriter::new(file)),
             Err(error) => {
                 log::warning!(
                     Category::Processes,
                     ?generation, %error, "a child's pipe could not join Core's port"
                 );
-                Writer::Broken(to_child.map(|places| places.pipe().child))
+                WritingEnd::Broken
             }
         };
-        let joined = matches!(writer, Writer::Pipe(..));
+        let joined = matches!(end, WritingEnd::Pipe(_));
+        let writer = Writer {
+            places: to_child,
+            end,
+        };
         self.table.insert(generation, writer, child);
         if !joined {
             drop::<OwnedHandle>(messages);

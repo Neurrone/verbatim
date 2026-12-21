@@ -149,7 +149,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
     };
     // As the calls do: an act once its request's due has passed fails it
     // and every step after it.
-    if matches!(step, Op::Select(_)) && !segment.may_act(platform) {
+    if matches!(step, Op::Select(_)) && !matches!(segment.may_act(platform), Ok(true)) {
         return Some(Next::Calls(first));
     }
     Some(Next::Program(Box::new(
@@ -490,7 +490,6 @@ impl<A: Apis> Plan<A> {
             ranges,
             cost,
         } = self;
-        let began = platform.now();
         let mut ran = Ran {
             of,
             first,
@@ -498,6 +497,13 @@ impl<A: Apis> Plan<A> {
             worst: cost,
             reads: Vec::new(),
             stopped: None,
+        };
+        let began = match platform.now() {
+            Ok(began) => began,
+            Err(miss) => {
+                ran.stopped = Some(Stopped::Missed(miss.into()));
+                return ran;
+            }
         };
         let answer = match platform.api().run(element, &ranges, &shapes) {
             Ok(Ok(answer)) => answer,

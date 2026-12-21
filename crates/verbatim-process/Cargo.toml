@@ -6,6 +6,10 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# What a test of a port's owner reads of its sleep timer.
+test-support = []
+
 [dependencies]
 rtrb.workspace = true
 serde.workspace = true

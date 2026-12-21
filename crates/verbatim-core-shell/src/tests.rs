@@ -24,7 +24,9 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
+use verbatim_recording::recorder::{Recorder, unrecorded};
 use verbatim_test_log::{Line, logged};
+use verbatim_windows_calls::api::{LiveTurns, Opened, Stamp, Stamped, Turn, Untaken};
 
 use crate::Steps;
 
@@ -199,6 +201,57 @@ fn a_call_another_thread_made_first_is_logged() {
     assert_eq!(logged, ["a line"]);
 }
 
+/// The time now, on the run's clock.
+pub(crate) fn now() -> Time {
+    Time(verbatim_live::core_shell::door::run::now_us())
+}
+
+/// Runs `body` with a turn of this thread's start, on the run's clock and
+/// `recorder`, as Core's thread begins its loop.
+pub(crate) fn started<R>(
+    recorder: &'static Recorder,
+    body: impl FnOnce(Turn<'_, LiveTurns<verbatim_live::System>>) -> R,
+) -> R {
+    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder).expect("the one");
+    let Ok(((), turn)) = Turn::start(&mut turns, Stamped::new(Stamp::Off, ()));
+    body(turn)
+}
+
+/// A thing a wait brought, opened.
+#[derive(Debug)]
+pub(crate) enum Brought<T> {
+    Item(T),
+    /// The timer, its due come.
+    Timer,
+}
+
+/// Opens all of what a wait brought, as Core's turn opens it.
+pub(crate) fn opened<T: serde::Serialize>(
+    recorder: &'static Recorder,
+    mut woken: Untaken<T>,
+) -> Vec<Brought<T>> {
+    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder).expect("the one");
+    let mut brought = Vec::new();
+    loop {
+        let Ok(opened) = woken.open(&mut turns);
+        match opened {
+            Some(Opened::Item(item, _)) => brought.push(Brought::Item(item)),
+            Some(Opened::Timer(_)) => brought.push(Brought::Timer),
+            None => return brought,
+        }
+    }
+}
+
+/// An input, as the gap test's shell is woken with it.
+#[derive(Debug)]
+struct Woke(Input);
+
+impl serde::Serialize for Woke {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&format_args!("{:?}", self.0))
+    }
+}
+
 /// Core's children and Windows as the gap test meets them: each launch and
 /// open answered at once, Core's own program found gone as the Core rig's
 /// shell finds it, a ping or a `Barrier` answered by itself, each other
@@ -214,14 +267,8 @@ struct Commits {
 }
 
 impl crate::Shell for Commits {
-    type Woken = Input;
+    type Woken = Woke;
     type Exited = std::convert::Infallible;
-
-    fn now(&mut self) -> Time {
-        Time(1_000)
-    }
-
-    fn due(&mut self) {}
 
     fn publish(&mut self, view: Option<HookForeground>) {
         self.publisher.set(view);
@@ -230,6 +277,7 @@ impl crate::Shell for Commits {
     fn apply(
         &mut self,
         effect: Effect,
+        _: Time,
         inline: &mut Vec<Input>,
     ) -> Result<(), std::convert::Infallible> {
         match effect {
@@ -282,7 +330,7 @@ impl crate::Shell for Commits {
         Ok(())
     }
 
-    fn take<D: crate::Steps>(&mut self, woken: Input, _: &D) -> crate::Taken {
+    fn take<D: crate::Steps>(&mut self, Woke(woken): Woke, _: &D) -> crate::Taken {
         crate::Taken::Inputs(vec![woken])
     }
 }
@@ -350,10 +398,14 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         std::num::NonZeroU32::MIN,
         CORES_LEVEL,
     );
-    let Ok(()) = verbatim_core_shell_logic::serve::begin(&mut reducer, &mut world);
+    let Ok(()) = started(unrecorded(), |mut turn| {
+        verbatim_core_shell_logic::serve::begin(&mut reducer, &mut world, &mut turn)
+    });
     let listener = reducer.serving(Peer::Listener).expect("the listener runs");
     let steps = |reducer: &mut Reducer, world: &mut Commits, input| {
-        let Ok(()) = crate::steps(reducer, world, vec![input]);
+        let Ok(()) = started(unrecorded(), |mut turn| {
+            crate::steps(reducer, world, &mut turn, vec![input])
+        });
     };
     // The listener tells of the focus, then answers its read: an edit
     // field, with nothing above it.

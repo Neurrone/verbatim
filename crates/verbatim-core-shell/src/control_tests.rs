@@ -135,13 +135,13 @@ fn shell() -> (CoreShell<NoWindows, Detached>, String) {
 }
 
 /// A reducer as Core's thread makes it.
-fn reducer<D: Devices>(shell: &mut CoreShell<NoWindows, D>) -> Reducer {
+fn reducer() -> Reducer {
     let own = ProcessRun {
         pid: Pid::known(std::process::id()).expect("this process"),
         created: 1,
     };
     Reducer::new(
-        shell.now(),
+        crate::tests::now(),
         &ReaderSettings::default(),
         own,
         std::num::NonZeroU32::MIN,
@@ -149,13 +149,21 @@ fn reducer<D: Devices>(shell: &mut CoreShell<NoWindows, D>) -> Reducer {
     )
 }
 
+/// The one item a wait brought.
+fn the_item(woken: verbatim_windows_calls::api::Untaken<super::Woken>) -> super::Woken {
+    let opened = crate::tests::opened(verbatim_recording::recorder::unrecorded(), woken);
+    match <[_; 1]>::try_from(opened) {
+        Ok([crate::tests::Brought::Item(item)]) => item,
+        other => panic!("one item: {other:?}"),
+    }
+}
+
 /// What Core's thread takes from its next wake, which must come by the
 /// bound.
 fn taken<D: Devices>(shell: &mut CoreShell<NoWindows, D>, reducer: &Reducer) -> Vec<Input> {
-    let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
+    let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
-    assert_eq!(woken.len(), 1, "one item: {woken:?}");
-    let woken = woken.into_iter().next().expect("one");
+    let woken = the_item(woken);
     match shell.take(woken, reducer) {
         Taken::Inputs(inputs) => inputs,
         Taken::Release(lost) => panic!("no thread is lost: {lost:?}"),
@@ -205,7 +213,7 @@ fn the_hooks_fault_of_a_core_with_no_hook_is_answered_an_error() {
 #[test]
 fn a_status_is_answered_from_the_reducers_records() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     let client = ask(&pipe, Request::Status);
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {
@@ -235,7 +243,7 @@ fn a_status_is_answered_from_the_reducers_records() {
 #[test]
 fn an_idle_wait_is_stepped_and_its_token_answers_the_client() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     for answered in [true, false] {
         let client = ask(
             &pipe,
@@ -276,7 +284,7 @@ fn an_idle_wait_is_stepped_and_its_token_answers_the_client() {
 #[test]
 fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     let client = ask(&pipe, Request::DumpTree { locations: true });
     let mut inputs = taken(&mut shell, &reducer);
     let Some(Input::Control(ControlInput::DumpTree { locations, reply })) = inputs.pop() else {
@@ -301,7 +309,7 @@ fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
 #[test]
 fn each_quit_source_stops_the_hook_and_steps_how_core_leaves() {
     let (mut shell, pipe, noted) = noted_shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
     client.send(Request::Quit).expect("sent");
     let mut taken_by = vec![taken(&mut shell, &reducer)];
@@ -355,7 +363,11 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     };
     let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
     let mut inline = Vec::new();
-    let Ok(()) = shell.apply(Effect::OutpostEnded(program, end), &mut inline);
+    let Ok(()) = shell.apply(
+        Effect::OutpostEnded(program, end),
+        crate::tests::now(),
+        &mut inline,
+    );
     assert!(inline.is_empty());
     assert_eq!(
         client.next_frame().expect("a frame"),
@@ -412,7 +424,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
         let effect = Effect::Started(started);
         assert_eq!(super::trace_of(&effect), Some(trace));
         let mut inline = Vec::new();
-        let Ok(()) = shell.apply(effect, &mut inline);
+        let Ok(()) = shell.apply(effect, crate::tests::now(), &mut inline);
         assert!(inline.is_empty());
         assert_eq!(
             client.next_frame().expect("a frame"),
@@ -458,7 +470,7 @@ impl Devices for Noting {
     fn keys(
         &mut self,
         _: &verbatim_live::core_shell::door::link::Completion,
-    ) -> Option<Vec<verbatim_input::FromHook>> {
+    ) -> Option<Vec<verbatim_recording::recorder::Stamped<verbatim_input::FromHook>>> {
         None
     }
 
@@ -527,7 +539,7 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     let pipe = test_pipe();
     let dumps = Dumps::traced(folder.to_path_buf(), Some(own));
     let mut shell = start_with(&pipe, dumps, |_, _| Ok(devices)).expect("the shell starts");
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     let client = std::thread::spawn(move || {
         let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
         let frame = client.request(Request::DumpRecorder).expect("an answer");
@@ -561,19 +573,19 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
 #[test]
 fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     let (mut shell, _pipe, noted) = noted_shell();
-    let mut reducer = reducer(&mut shell);
+    let mut reducer = reducer();
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
     shell
         .inbox
         .send(Item::ErrorLogged { line })
         .expect("Core's inbox takes it");
     let mut inputs = taken(&mut shell, &reducer);
-    let now = shell.now();
+    let now = crate::tests::now();
     let effects = reducer.step(inputs.remove(0), now);
     assert!(inputs.is_empty(), "{inputs:?}");
     let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
     for effect in effects.into_iter().filter(plays) {
-        let Ok(()) = shell.apply(effect, &mut Vec::new());
+        let Ok(()) = shell.apply(effect, crate::tests::now(), &mut Vec::new());
     }
     assert_eq!(*noted.lock().expect("noted"), ["play Error listener-1.1:7"]);
 }
@@ -586,14 +598,16 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
 #[test]
 fn each_steps_view_is_published_to_the_devices_before_its_effects() {
     let (mut shell, _pipe, noted) = noted_shell();
-    let mut reducer = reducer(&mut shell);
+    let mut reducer = reducer();
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
     shell
         .inbox
         .send(Item::ErrorLogged { line })
         .expect("Core's inbox takes it");
     let inputs = taken(&mut shell, &reducer);
-    let Ok(()) = crate::steps(&mut reducer, &mut shell, inputs);
+    let Ok(()) = crate::tests::started(verbatim_recording::recorder::unrecorded(), |mut turn| {
+        crate::steps(&mut reducer, &mut shell, &mut turn, inputs)
+    });
     assert_eq!(reducer.hook_view(), None);
     let noted = noted.lock().expect("noted");
     let noted_steps = [
@@ -636,7 +650,7 @@ fn a_line_written_making_an_effect_shows_its_trace() {
     open.send(&mut effects, ask, None);
     for effect in effects {
         let ((), lines) = logged(|| {
-            let Ok(()) = shell.apply(effect, &mut Vec::new());
+            let Ok(()) = shell.apply(effect, crate::tests::now(), &mut Vec::new());
         });
         let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
         assert_eq!(traces, [Some(trace)], "{lines:?}");
@@ -650,7 +664,7 @@ fn a_line_written_making_an_effect_shows_its_trace() {
 #[test]
 fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
     let (mut shell, pipe, noted) = noted_shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     let client = ask(&pipe, Request::OpenMenu);
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {
@@ -665,7 +679,7 @@ fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
 #[test]
 fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     let client = ask(&pipe, Request::OpenMenu);
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Error { message, .. } = client.join().expect("the client") else {
@@ -674,39 +688,20 @@ fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
     assert_eq!(message, MENU_ENDED);
 }
 
-/// A job's 10 ms sleep ends Core's wait on the shell's sleep timer, not
-/// the port's millisecond timeout, and no earlier than its time.
-#[test]
-fn a_sleep_ends_cores_wait_at_its_time() {
-    const SLEEP: u64 = 10_000;
-    let (mut shell, _pipe) = shell();
-    let began = shell.now();
-    let woken = shell
-        .wait(Some(Wake::Sleep(Time(began.0 + SLEEP))))
-        .expect("the wait");
-    let ended = shell.now();
-    assert_eq!(
-        format!("{woken:?}"),
-        "[Woken(Slept)]",
-        "the sleep's timer, not the port's timeout, woke Core"
-    );
-    assert!(ended.0 - began.0 >= SLEEP, "it ended early, at {ended:?}");
-}
-
 /// A lost GUI loop's `ReleaseHeldKeys`, posted as the main thread posts it,
 /// ends Core's loop with the GUI's own reason, logged as the GUI's and not
 /// as a panic's, on Core's restart path.
 #[test]
 fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     let (mut shell, _pipe) = shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     shell
         .inbox
         .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded))
         .expect("Core's inbox takes it");
-    let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
+    let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
-    let [woken] = <[_; 1]>::try_from(woken).expect("one item");
+    let woken = the_item(woken);
     let Taken::Release(lost) = shell.take(woken, &reducer) else {
         panic!("the loop's loss is taken between turns");
     };
@@ -731,7 +726,7 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
 #[test]
 fn a_self_posted_failure_is_stepped_as_it_is_taken() {
     let (mut shell, _pipe) = shell();
-    let reducer = reducer(&mut shell);
+    let reducer = reducer();
     let generation =
         verbatim_protocol::peer::PeerGeneration(verbatim_protocol::peer::fixtures::request(3));
     let mut inputs = Vec::new();

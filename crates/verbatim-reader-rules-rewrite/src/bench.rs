@@ -37,7 +37,7 @@ use crate::rig::Shown;
 use crate::saved::Saved;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{ClockApi, Replayed, Source};
+use verbatim_windows_calls::api::{ClockApi, Missed, Replayed, Source};
 use verbatim_windows_calls::api::{ReplayedSink, Route};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -800,8 +800,10 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
 }
 
 impl<M: Pair, S: Source + Clone + 'static> ClockApi for Bench<M, S> {
-    fn now(&mut self) -> u64 {
-        self.answers.now()
+    type Unread = Missed;
+
+    fn now(&mut self) -> Result<u64, Missed> {
+        Replayed::new(self.answers.clone()).now()
     }
 }
 

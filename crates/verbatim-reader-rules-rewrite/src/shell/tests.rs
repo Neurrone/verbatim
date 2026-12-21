@@ -42,8 +42,10 @@ impl super::Waits<E, FromListener> for Scripted {
 }
 
 impl ClockApi for Scripted {
-    fn now(&mut self) -> u64 {
-        self.now
+    type Unread = std::convert::Infallible;
+
+    fn now(&mut self) -> Result<u64, Self::Unread> {
+        Ok(self.now)
     }
 }
 

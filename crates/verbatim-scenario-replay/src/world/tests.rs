@@ -236,7 +236,7 @@ fn replaying(record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>)
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.resume(thread, 0);
+    world.from_start(thread);
     (Turns(Rc::new(RefCell::new(world))), judge)
 }
 
@@ -340,7 +340,8 @@ fn past_the_cut_a_thread_does_what_no_line_says() {
     assert_eq!(differs(true, &[seven, eight]), 0, "past the last call");
     assert_eq!(differs(true, &[eight, seven]), 1, "before the last call");
     assert_eq!(differs(false, &[seven, eight]), 1, "a log not cut");
-    // A job cut between its two clock reads ends no earlier than it began.
+    // A job cut between its two clock reads has no second time, and none is
+    // made up for it.
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
@@ -352,8 +353,9 @@ fn past_the_cut_a_thread_does_what_no_line_says() {
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.resume(thread, 0);
-    assert_eq!((world.now(), world.now()), (9, 9));
+    world.from_start(thread);
+    assert_eq!((world.now(), world.now()), (Some(9), None));
+    assert_eq!(judge.borrow().misses, Vec::<String>::new());
     assert_eq!(judge.borrow().departures, Vec::<String>::new());
 }
 
@@ -715,7 +717,7 @@ fn past_a_panic() -> (Turns, super::PastPanic, Rc<RefCell<Judge>>) {
         .unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.resume(thread, 0);
+    world.from_start(thread);
     let past = super::PastPanic::At {
         thread,
         from,

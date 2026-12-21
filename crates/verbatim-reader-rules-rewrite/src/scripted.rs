@@ -647,12 +647,21 @@ impl Source for Script {
     }
 
     #[track_caller]
-    fn now(&mut self) -> u64 {
+    fn now(&mut self) -> Option<u64> {
         let Some((now, fact)) = self.now else {
             panic!("the test scripted no time");
         };
         self.facts[fact].read = true;
-        now
+        Some(now)
+    }
+
+    /// A script answers a reader's calls, never its loop's.
+    fn began(&mut self) -> Option<u64> {
+        panic!("no turn");
+    }
+
+    fn undue(&mut self, due: u64) {
+        panic!("no timer, due at {due}");
     }
 
     /// A script sets no hook: its facts are a reader's calls, and the

@@ -5,7 +5,7 @@
 
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{Program, Time};
-use verbatim_windows_calls::api::{ClockApi, ProcessApi, WindowsApi};
+use verbatim_windows_calls::api::{ClockApi, Objects, ProcessApi, WindowsApi};
 
 use super::{Ancestor, PlainRead, ThreadWindows, WindowFacts, Windows};
 use crate::answers::windows as facts;
@@ -15,10 +15,14 @@ use crate::answers::windows as facts;
 #[derive(Debug)]
 pub struct WindowReads<'a, A>(pub &'a mut A);
 
-impl<A: WindowsApi + ProcessApi + ClockApi> WindowReads<'_, A> {
+impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss>> WindowReads<'_, A> {
     /// The time now.
-    pub fn now(&mut self) -> Time {
-        Time(self.0.now())
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed read, when its turn holds no `clock` line for it.
+    pub fn now(&mut self) -> Result<Time, A::Miss> {
+        self.0.now().map(Time)
     }
 
     /// The program process `process` runs, `None` for one that has ended.

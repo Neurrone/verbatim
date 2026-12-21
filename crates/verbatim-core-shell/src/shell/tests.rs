@@ -6,10 +6,11 @@ use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 
-use super::to_core::Writer;
+use super::to_core::{Writer, WritingEnd};
 use super::{CoreShell, Detached, ToCore};
 use crate::launch::Launcher;
 use crate::table::Settles;
+use crate::tests::Brought;
 use crate::windows::{IgnoredProcesses, Windows};
 
 /// An exit whose code cannot be read is stepped at once as an end that
@@ -37,7 +38,10 @@ fn a_broken_pipe_takes_later_writes_with_no_defect() {
     use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
     let mut port = RootPort::<()>::new().expect("a port");
     let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")), None);
+    let mut writer = Writer {
+        places: None,
+        end: WritingEnd::Pipe(PipeWriter::new(port.associate(ours).expect("joined"))),
+    };
     drop(theirs);
     let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
     let defects = crate::tests::defects_logged(|| {
@@ -176,6 +180,7 @@ fn readiness_sets_the_named_event() {
     let Ok(()) = crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::Ready,
+        crate::tests::now(),
         &mut inline,
     );
     assert!(inline.is_empty(), "{inline:?}");
@@ -238,20 +243,14 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
     };
     // The post is made before `launched` returns, so the wait's bound
     // passes only when none was made.
-    let bound = verbatim_protocol::peer::Time(crate::Shell::now(&mut shell).0 + 20_000_000);
+    let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
     let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
         .expect("Core's wait");
-    let inputs: Vec<Input> = woken
-        .into_iter()
-        .flat_map(
-            |woken| match crate::Shell::take(&mut shell, woken, &NoSteps) {
-                verbatim_core_shell_logic::serve::Taken::Inputs(inputs) => inputs,
-                taken @ verbatim_core_shell_logic::serve::Taken::Release(_) => {
-                    panic!("{taken:?}")
-                }
-            },
-        )
-        .collect();
+    let inputs = inputs_of(
+        &mut shell,
+        verbatim_recording::recorder::unrecorded(),
+        woken,
+    );
     assert!(
         matches!(inputs.as_slice(), [Input::PipeEnded(generation)] if *generation == GENERATION),
         "{inputs:?}"
@@ -260,24 +259,51 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
     let Ok(()) = crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::EndChild(GENERATION),
+        crate::tests::now(),
         &mut inline,
     );
     let Ok(()) = crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::ClosePipe(open),
+        crate::tests::now(),
         &mut inline,
     );
+}
+
+/// The inputs the shell takes from the items of what a wait brought.
+fn inputs_of(
+    shell: &mut CoreShell<NoWindows, Detached>,
+    recorder: &'static verbatim_recording::recorder::Recorder,
+    woken: verbatim_windows_calls::api::Untaken<super::Woken>,
+) -> Vec<Input> {
+    let mut inputs = Vec::new();
+    for brought in crate::tests::opened(recorder, woken) {
+        let Brought::Item(item) = brought else {
+            panic!("no timer is due");
+        };
+        match crate::Shell::take(shell, item, &NoSteps) {
+            crate::Taken::Inputs(taken) => inputs.extend(taken),
+            crate::Taken::Release(lost) => panic!("no thread is lost: {lost:?}"),
+        }
+    }
+    inputs
 }
 
 /// The reducer the shell's takes are given in a test that steps none.
 struct NoSteps;
 
 impl crate::Steps for NoSteps {
-    fn step(
+    fn step<T: verbatim_windows_calls::api::Turns>(
         &mut self,
         input: Input,
-        _: verbatim_protocol::peer::Time,
-    ) -> Vec<verbatim_core_rewrite::Effect> {
+        _: &mut verbatim_windows_calls::api::Turn<'_, T>,
+    ) -> Result<
+        (
+            Vec<verbatim_core_rewrite::Effect>,
+            verbatim_protocol::peer::Time,
+        ),
+        T::Miss,
+    > {
         panic!("this test steps no reducer: {input:?}")
     }
 
@@ -380,22 +406,8 @@ fn an_ignored_programs_open_is_unopened() {
     );
 }
 
-/// Core's wait, with what it brought and whether the time given had come.
-fn waited(
-    shell: &mut CoreShell<NoWindows, Detached>,
-    after: u64,
-) -> (Vec<super::to_core::Waking>, bool) {
-    let due = verbatim_live::core_shell::door::run::now_us() + after;
-    let wake = verbatim_core_rewrite::Wake::Timer(verbatim_protocol::peer::Time(due));
-    let woken = crate::Waits::wait(shell, Some(wake)).expect("Core's wait");
-    let come = verbatim_live::core_shell::door::run::now_us() >= due;
-    (woken.into_iter().map(|woken| woken.0).collect(), come)
-}
-
 /// A write's completion ends no wait: it is settled inside it, and the
-/// wait goes on to its time. A wake that steps nothing would read the
-/// clock for its check, a line no replayed turn makes
-/// (`docs/design/trace.md`, "Start points and the one rule").
+/// wait goes on to its time.
 #[test]
 fn a_writes_completion_ends_no_wait() {
     use std::io::Read as _;
@@ -407,8 +419,11 @@ fn a_writes_completion_ends_no_wait() {
     let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
     let (_commands, _messages, child) = pinging();
     let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let file = shell.port.associate(ours).expect("the pipe joins");
-    let writer = Writer::Pipe(PipeWriter::new(file), None);
+    let file = shell.port.port().associate(ours).expect("the pipe joins");
+    let writer = Writer {
+        places: None,
+        end: WritingEnd::Pipe(PipeWriter::new(file)),
+    };
     shell.table.insert(GENERATION, writer, child);
     super::to_core::write(
         verbatim_recording::recorder::unrecorded(),
@@ -420,24 +435,24 @@ fn a_writes_completion_ends_no_wait() {
         let mut frame = vec![0; FRAME];
         std::fs::File::from(theirs).read_exact(&mut frame)
     });
-    let (woken, come) = waited(&mut shell, 300_000);
+    let due = verbatim_protocol::peer::Time(crate::tests::now().0 + 300_000);
+    // Windows may end a wait a tick before its time, which opens nothing.
+    let brought = loop {
+        let wake = verbatim_core_rewrite::Wake::Timer(due);
+        let woken = crate::Waits::wait(&mut shell, Some(wake)).expect("Core's wait");
+        let by_the_timer = format!("Untaken {{ items: [], due: Some({}) }}", due.0);
+        assert_eq!(format!("{woken:?}"), by_the_timer);
+        let brought = crate::tests::opened(verbatim_recording::recorder::unrecorded(), woken);
+        if !brought.is_empty() {
+            break brought;
+        }
+    };
     assert!(
-        matches!(woken.as_slice(), [super::to_core::Waking::Due]),
-        "{woken:?}"
+        matches!(brought.as_slice(), [Brought::Timer]),
+        "{brought:?}"
     );
-    assert!(come, "the wait ended before its time");
+    assert!(crate::tests::now() >= due, "the wait ended before its time");
     read.join().expect("the reader").expect("the frame");
-}
-
-/// A wait for a time ends only once the time has come, though Windows may
-/// end one a tick early.
-#[test]
-fn a_wait_for_a_time_ends_no_earlier() {
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
-    let early = (1..60)
-        .filter(|after| !waited(&mut shell, after * 700).1)
-        .count();
-    assert_eq!(early, 0, "waits that ended before their time");
 }
 
 /// Two things in the inbox at once, a pipe's end and then an item, are
@@ -454,20 +469,17 @@ fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
     .expect("a memory recorder");
     let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
     let ended = Arrived::Ended(memory.recorder.send(GENERATION));
-    let inbox = shell.inbox.clone();
-    for item in [super::Item::Arrived(ended), super::Item::Hooked] {
+    let inbox = shell.inbox.inbox().clone();
+    for item in [
+        ToCore::from(ended),
+        ToCore::Item(memory.recorder.send(super::Item::Hooked)),
+    ] {
         inbox.send(item).expect("Core's inbox takes it");
     }
     let mut inputs = Vec::new();
     while inputs.len() < 2 {
-        for woken in crate::Waits::wait(&mut shell, None).expect("Core's wait") {
-            let verbatim_core_shell_logic::serve::Taken::Inputs(taken) =
-                crate::Shell::take(&mut shell, woken, &NoSteps)
-            else {
-                panic!("no thread is lost");
-            };
-            inputs.extend(taken);
-        }
+        let woken = crate::Waits::wait(&mut shell, None).expect("Core's wait");
+        inputs.extend(inputs_of(&mut shell, memory.recorder, woken));
     }
     assert!(
         matches!(inputs.as_slice(), [Input::PipeEnded(_), Input::Hooked]),
@@ -486,4 +498,100 @@ fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
         .collect();
     assert_eq!(takes.len(), 2);
     assert!(takes.is_sorted(), "{takes:?}");
+}
+
+/// A message for a child whose pipe is broken has its `send` line, at the
+/// pipe's next place, as one the pipe takes does, so that no line and no
+/// saved fact tells the two apart.
+#[test]
+fn a_message_to_a_broken_pipe_has_its_send_line() {
+    use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
+    use verbatim_recording::ids::{Dir, LogId, PipeId, Places};
+    use verbatim_recording::line::{Kind, Sent};
+    let one = std::num::NonZeroU32::MIN;
+    let memory = verbatim_recording::memory::Memory::start(LogId::Core {
+        pid: one,
+        generation: one,
+    })
+    .expect("a memory recorder");
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let child = LogId::Reader {
+        role: verbatim_recording::ids::ReaderRole::Outpost,
+        pid: one,
+        generation: one,
+        peer: std::num::NonZeroU64::MIN,
+    };
+    let mut writer = Writer {
+        places: Some(Places::new(PipeId {
+            child,
+            dir: Dir::ToChild,
+        })),
+        end: WritingEnd::Pipe(PipeWriter::new(port.associate(ours).expect("joined"))),
+    };
+    drop(theirs);
+    for _ in 0..3 {
+        super::to_core::write(memory.recorder, &mut writer, GENERATION, vec![0; 8]);
+    }
+    assert!(matches!(writer.end, WritingEnd::Broken));
+    let lines = memory.log().expect("the log loads").lines;
+    let sent: Vec<u32> = lines
+        .iter()
+        .filter_map(|line| {
+            if let Kind::Send(Sent::Pipe(at)) = &line.line.kind {
+                Some(at.place.get())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(sent, [1, 2, 3]);
+}
+
+/// An exit the inbox gave before the quit's turn, held as Core leaves, is
+/// taken and settles its child, whose exit Core's end awaits; the items
+/// beside it are taken and dropped.
+#[test]
+fn an_exit_held_before_the_quit_is_kept() {
+    use verbatim_recording::line::{Kind, Take};
+    let one = std::num::NonZeroU32::MIN;
+    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+        pid: one,
+        generation: one,
+    })
+    .expect("a memory recorder");
+    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let (_commands, _messages, child) = pinging();
+    child.terminate(1).expect("the child ends");
+    let writer = Writer {
+        places: None,
+        end: WritingEnd::Broken,
+    };
+    shell.table.insert(GENERATION, writer, child);
+    // Closed as its pipe's close is, its exit awaited by this test's post.
+    let _closed = shell.table.close(GENERATION, |child| {
+        let process = child.process.try_clone().expect("a second handle");
+        Some(
+            verbatim_live::core_shell::door::process::ExitWait::start(process.into(), || {})
+                .expect("a wait"),
+        )
+    });
+    assert!(shell.table.awaiting());
+    for item in [
+        super::Item::Hooked,
+        super::Item::Exited(super::Exit(GENERATION)),
+        super::Item::Quit,
+    ] {
+        shell.inbox.send(item).expect("Core's inbox takes it");
+    }
+    // The first is the last turn's; the rest are held.
+    let woken = crate::Waits::wait(&mut shell, None).expect("Core's wait");
+    assert_eq!(inputs_of(&mut shell, memory.recorder, woken).len(), 1);
+    shell.await_exits(std::time::Instant::now());
+    assert!(!shell.table.awaiting(), "the held exit settled its child");
+    let lines = memory.log().expect("the log loads").lines;
+    let takes = lines
+        .iter()
+        .filter(|line| matches!(line.line.kind, Kind::Take(Take::Line(_))));
+    assert_eq!(takes.count(), 3, "every item is taken");
 }

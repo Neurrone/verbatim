@@ -509,7 +509,9 @@ impl<S: Served> Shell<S> {
 }
 
 impl<S: Served> ClockApi for Shell<S> {
-    fn now(&mut self) -> u64 {
+    type Unread = std::convert::Infallible;
+
+    fn now(&mut self) -> Result<u64, std::convert::Infallible> {
         self.clock.now()
     }
 }

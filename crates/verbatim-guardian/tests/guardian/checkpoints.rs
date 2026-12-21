@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::load::start_points;
 use verbatim_scenario_replay::checks::{Broken, from_each_checkpoint, restored_at_quiet_turns};
 use verbatim_scenario_replay::{Options, replay_with};
@@ -137,7 +137,9 @@ fn core_replays_over_its_silences() {
         let from = over_silences_from(loaded);
         let mut dues = 0;
         for line in &loaded.core().lines {
-            dues += usize::from(Some(line.n) >= from && matches!(line.line.kind, Kind::Due(_)));
+            dues += usize::from(
+                Some(line.n) >= from && matches!(line.line.kind, Kind::Take(Take::Timer)),
+            );
         }
         (dues < DUES).then(|| {
             format!("{DUES} steps of Core's timer after where it is replayed from, holding {dues}")

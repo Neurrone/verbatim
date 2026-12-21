@@ -465,13 +465,7 @@ impl Replay {
             return;
         };
         match thread.role {
-            Role::Core if matches!(line.kind, Kind::Due(_)) => self.core.due_line(turn.place),
-            Role::Core => {
-                let batch = batch(&process, &thread.lines, turn.place);
-                if !batch.is_empty() {
-                    self.core.woken(&batch, &mut self.to_core);
-                }
-            }
+            Role::Core => self.core.woken(turn.place, &mut self.to_core),
             Role::Root if matches!(line.kind, Kind::Thread(_)) => self.start(turn),
             Role::Root | Role::Worker(_) | Role::Registration | Role::Callbacks => {
                 if let Kind::Receive(receive) = &line.kind {
@@ -700,10 +694,7 @@ pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
                     continue;
                 };
                 let start = thread.role == Role::Root && matches!(line.kind, Kind::Thread(_));
-                // A step of Core's own timer, which its loop took between or
-                // before the inputs it was woken with.
-                let due = thread.role == Role::Core && matches!(line.kind, Kind::Due(_));
-                if start || due || process.begins_turn_at(*place) {
+                if start || process.begins_turn_at(*place) {
                     turns.push(Turn {
                         time: line.t,
                         process: at,
@@ -716,32 +707,6 @@ pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
     }
     turns.sort_unstable();
     turns
-}
-
-/// The run of `take` and `key` lines of Core's thread from `place`, when
-/// it begins one: what one wake brought.
-fn batch(process: &Process, lines: &[usize], place: usize) -> Vec<usize> {
-    let batched = |at: usize| {
-        lines
-            .get(at)
-            .and_then(|place| process.lines.get(*place))
-            .is_some_and(|line| matches!(line.kind, Kind::Take(_) | Kind::Key(_)))
-    };
-    let Some(at) = lines.iter().position(|each| *each == place) else {
-        return Vec::new();
-    };
-    if at > 0 && batched(at.saturating_sub(1)) {
-        return Vec::new();
-    }
-    let mut run = Vec::new();
-    let mut each = at;
-    while batched(each) {
-        if let Some(place) = lines.get(each) {
-            run.push(*place);
-        }
-        each = each.saturating_add(1);
-    }
-    run
 }
 
 /// Core's `receive` of the message at `at`: Core's process, the line's

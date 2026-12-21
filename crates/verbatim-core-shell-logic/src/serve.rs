@@ -1,8 +1,8 @@
 //! Core's loop, the shell's neutral half that the live shell and the replay
-//! both run: the wait, the check of the reducer's due
-//! before each thing a wait brought, its take, and the steps, each step's
-//! effects applied in order. What a shell waits on, takes and applies is
-//! its own ([`Shell`]); the order is this module's alone.
+//! both run: the wait, each input's take, which gives its [`Turn`], the
+//! check of the reducer's due by the turn's time, and the steps, each step's
+//! effects applied in order. What a shell waits on, takes and applies is its
+//! own ([`Shell`]); the order is this module's alone.
 
 use std::any::Any;
 use std::collections::VecDeque;
@@ -15,11 +15,30 @@ use verbatim_core_rewrite::{
 use verbatim_input::HookedKey;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
+use verbatim_windows_calls::api::{Opened, Turn, Turns, Untaken};
 
 /// What steps Core: its reducer.
 pub trait Steps {
-    /// Takes `input` at `now`, and says what to do, in order.
-    fn step(&mut self, input: Input, now: Time) -> Vec<Effect>;
+    /// Takes `input` at the turn's next time, and says what to do, in
+    /// order, with that time. It takes the turn and no time, since a
+    /// [`Time`] can be made anywhere:
+    ///
+    /// ```compile_fail,E0308
+    /// use verbatim_core_shell_logic::serve::Steps;
+    /// fn at_a_time(reducer: &mut verbatim_core_rewrite::Reducer) {
+    ///     let now = verbatim_protocol::peer::Time(1);
+    ///     let _ = Steps::step(reducer, verbatim_core_rewrite::Input::Time, now);
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed step, when its turn holds no clock read for it.
+    fn step<T: Turns>(
+        &mut self,
+        input: Input,
+        turn: &mut Turn<'_, T>,
+    ) -> Result<(Vec<Effect>, Time), T::Miss>;
 
     /// When it is next to step `Input::Time`, and whether that ends a
     /// job's sleep: the one record of its wake, read after each step, never
@@ -54,8 +73,13 @@ pub trait Steps {
 }
 
 impl Steps for Reducer {
-    fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
-        Self::step(self, input, now)
+    fn step<T: Turns>(
+        &mut self,
+        input: Input,
+        turn: &mut Turn<'_, T>,
+    ) -> Result<(Vec<Effect>, Time), T::Miss> {
+        let now = Time(turn.next_time()?);
+        Ok((Self::step(self, input, now), now))
     }
 
     fn next_due(&self) -> Option<Wake> {
@@ -91,20 +115,13 @@ impl Steps for Reducer {
 /// What Core's loop waits on and applies effects through: Core's shell,
 /// live or replayed.
 pub trait Shell {
-    /// One thing a wait brought, taken in turn.
-    type Woken;
+    /// One item a wait brought, as its `take` line writes it.
+    type Woken: serde::Serialize;
 
     /// What an exit ends the loop with: nothing a live shell gives, since
     /// its exit ends the process ([`std::convert::Infallible`]), and the
     /// replay's end of Core's run.
     type Exited;
-
-    /// The run's time now, through the shell's clock (`ClockApi`).
-    fn now(&mut self) -> Time;
-
-    /// Tells that the reducer's own timer is stepped, from a check that
-    /// found it due: the recording's `due` line.
-    fn due(&mut self);
 
     /// Publishes the keyboard hook's view after a step, before that
     /// step's effects are applied: the live shell stores it for the hook,
@@ -112,15 +129,21 @@ pub trait Shell {
     /// decided by, does nothing.
     fn publish(&mut self, view: Option<HookForeground>);
 
-    /// Applies one effect. An effect whose result is known at once puts its
-    /// input on `inline`, to be stepped after the rest of its list.
+    /// Applies one effect of the step made at `now`. An effect whose result
+    /// is known at once puts its input on `inline`, to be stepped after the
+    /// rest of its list.
     ///
     /// # Errors
     ///
     /// The effect is Core's exit, which ends the loop.
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Self::Exited>;
+    fn apply(
+        &mut self,
+        effect: Effect,
+        now: Time,
+        inline: &mut Vec<Input>,
+    ) -> Result<(), Self::Exited>;
 
-    /// What a thing a wait brought comes to for the reducer, taken just
+    /// What an item a wait brought comes to for the reducer, just
     /// before it is stepped, so that the shell's records move with the
     /// reducer's, and a key is resolved against `reducer`'s records as
     /// they are then ([`Steps::key`]).
@@ -135,13 +158,14 @@ pub trait Waits: Shell {
     /// one is due (`docs/design/trace.md`, "3. Checkpoints").
     fn between<D: Steps>(&mut self, reducer: &D);
 
-    /// Waits until something comes, or `due`, the reducer's next wake, has
-    /// come: a sleep's on a high-resolution timer.
+    /// Waits until something comes, or `due`, the reducer's next wake,
+    /// comes: a sleep's on a high-resolution timer. What it gives is not
+    /// taken yet, so a wait writes no line of it.
     ///
     /// # Errors
     ///
     /// The error of a wait that failed, which ends Core.
-    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Self::Woken>>;
+    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Untaken<Self::Woken>>;
 }
 
 /// What a thing a wait brought comes to: inputs to step, or a thread of
@@ -229,21 +253,29 @@ impl<X> From<Stop<X>> for Ended<X> {
     }
 }
 
-/// Runs Core's loop on this thread: first [`begin`], then, for each wait,
-/// a [`turn`] with what it brought. Returns only when a wait fails, a lost
-/// thread's `ReleaseHeldKeys` is taken or Core exits in a shell whose exit
-/// returns.
-pub fn serve<D: Steps, S: Waits>(reducer: &mut D, shell: &mut S) -> Ended<S::Exited> {
-    if let Err(exited) = begin(reducer, shell) {
+/// Runs Core's loop on this thread: first [`begin`] in `start`, the turn of
+/// Core's start, then, for each wait, a [`turn`] with what it brought.
+/// Returns only when a wait fails, a lost thread's `ReleaseHeldKeys` is
+/// taken or Core exits in a shell whose exit returns.
+pub fn serve<D: Steps, S: Waits, T: Turns>(
+    reducer: &mut D,
+    shell: &mut S,
+    mut start: Turn<'_, T>,
+) -> Ended<S::Exited>
+where
+    S::Exited: From<T::Miss>,
+{
+    if let Err(exited) = begin(reducer, shell, &mut start) {
         return Ended::Exited(exited);
     }
+    let turns = start.end();
     loop {
         shell.between(reducer);
         let woken = match shell.wait(reducer.next_due()) {
             Ok(woken) => woken,
             Err(error) => return Ended::WaitFailed(error),
         };
-        if let Err(stop) = turn(reducer, shell, woken) {
+        if let Err(stop) = turn(reducer, shell, turns, woken) {
             return stop.into();
         }
     }
@@ -254,62 +286,57 @@ pub fn serve<D: Steps, S: Waits>(reducer: &mut D, shell: &mut S) -> Ended<S::Exi
 ///
 /// # Errors
 ///
-/// Core exited.
-pub fn begin<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Result<(), S::Exited> {
-    steps(reducer, shell, vec![Input::Time])
-}
-
-/// One turn: for each thing a wait brought, `Input::Time` first when the
-/// reducer's next wake is due, then what it brought.
-///
-/// # Errors
-///
-/// A lost thread's `ReleaseHeldKeys` was taken, or Core exited.
-pub fn turn<D: Steps, S: Shell>(
+/// Core exited, or a replayed read missed.
+pub fn begin<D: Steps, S: Shell, T: Turns>(
     reducer: &mut D,
     shell: &mut S,
-    woken: Vec<S::Woken>,
-) -> Result<(), Stop<S::Exited>> {
-    for woken in woken {
-        check(reducer, shell)?;
-        take(reducer, shell, woken)?;
-    }
-    Ok(())
+    start: &mut Turn<'_, T>,
+) -> Result<(), S::Exited>
+where
+    S::Exited: From<T::Miss>,
+{
+    steps(reducer, shell, start, vec![Input::Time])
 }
 
-/// A turn's check of the reducer's own timer: `Input::Time` when its next
-/// wake is due. Apart from [`take`] for the replay, whose recorded `due`
-/// line makes the check of the message taken next.
+/// Takes and steps what a wait brought, one item at a time: each is opened
+/// only once the one before it was stepped, and `Input::Time` comes first
+/// when the reducer's next wake had come by the time it was taken. A wake
+/// of the reducer's own timer is `Input::Time` alone, and nothing when it
+/// came early.
 ///
 /// # Errors
 ///
-/// Core exited.
-pub fn check<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Result<(), Stop<S::Exited>> {
-    if reducer
-        .next_due()
-        .is_some_and(|due| due.at() <= shell.now())
-    {
-        shell.due();
-        steps(reducer, shell, vec![Input::Time]).map_err(Stop::Exited)?;
-    }
-    Ok(())
-}
-
-/// Takes one thing a wait brought, its check made, and steps what it comes
-/// to.
-///
-/// # Errors
-///
-/// A lost thread's `ReleaseHeldKeys` was taken, or Core exited.
-pub fn take<D: Steps, S: Shell>(
+/// A lost thread's `ReleaseHeldKeys` was taken, Core exited, or a replayed
+/// read missed.
+pub fn turn<D: Steps, S: Shell, T: Turns>(
     reducer: &mut D,
     shell: &mut S,
-    woken: S::Woken,
-) -> Result<(), Stop<S::Exited>> {
-    match shell.take(woken, reducer) {
-        Taken::Inputs(inputs) => steps(reducer, shell, inputs).map_err(Stop::Exited),
-        Taken::Release(lost) => Err(Stop::Released(lost)),
+    turns: &mut T,
+    mut woken: Untaken<S::Woken>,
+) -> Result<(), Stop<S::Exited>>
+where
+    S::Exited: From<T::Miss>,
+{
+    let missed = |miss: T::Miss| Stop::Exited(S::Exited::from(miss));
+    while let Some(opened) = woken.open(turns).map_err(missed)? {
+        match opened {
+            Opened::Timer(mut turn) => {
+                steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
+            }
+            Opened::Item(item, mut turn) => {
+                if reducer.next_due().is_some_and(|due| turn.came(due.at().0)) {
+                    steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
+                }
+                match shell.take(item, reducer) {
+                    Taken::Inputs(inputs) => {
+                        steps(reducer, shell, &mut turn, inputs).map_err(Stop::Exited)?;
+                    }
+                    Taken::Release(lost) => return Err(Stop::Released(lost)),
+                }
+            }
+        }
     }
+    Ok(())
 }
 
 /// Serves `reducer` until a wait fails, another thread's panic is taken or
@@ -317,14 +344,18 @@ pub fn take<D: Steps, S: Shell>(
 /// reducer to `end`, which takes it by value, so no step can follow it:
 /// Core's end ends the process there, so no live child's open pipe is
 /// dropped and taken for a stray (`verbatim_core_rewrite::Open`).
-pub fn serve_to_end<D: Steps, S: Waits, R>(
+pub fn serve_to_end<D: Steps, S: Waits, T: Turns, R>(
     mut reducer: D,
     shell: &mut S,
+    start: Turn<'_, T>,
     end: impl FnOnce(Ended<S::Exited>, D) -> R,
-) -> R {
+) -> R
+where
+    S::Exited: From<T::Miss>,
+{
     // The reducer and the shell are not used again after a panic but to be
     // handed to the end, which trusts nothing of their state.
-    let served = std::panic::catch_unwind(AssertUnwindSafe(|| serve(&mut reducer, shell)));
+    let served = std::panic::catch_unwind(AssertUnwindSafe(|| serve(&mut reducer, shell, start)));
     let ended = served.unwrap_or_else(Ended::Panicked);
     end(ended, reducer)
 }
@@ -341,19 +372,22 @@ pub fn serve_to_end<D: Steps, S: Waits, R>(
 /// # Errors
 ///
 /// Core exited.
-pub fn steps<D: Steps, S: Shell>(
+pub fn steps<D: Steps, S: Shell, T: Turns>(
     reducer: &mut D,
     shell: &mut S,
+    turn: &mut Turn<'_, T>,
     inputs: Vec<Input>,
-) -> Result<(), S::Exited> {
+) -> Result<(), S::Exited>
+where
+    S::Exited: From<T::Miss>,
+{
     let mut queue = VecDeque::from(inputs);
     while let Some(input) = queue.pop_front() {
-        let now = shell.now();
-        let effects = reducer.step(input, now);
+        let (effects, now) = reducer.step(input, turn)?;
         shell.publish(reducer.hook_view());
         let mut inline = Vec::new();
         for effect in effects {
-            shell.apply(effect, &mut inline)?;
+            shell.apply(effect, now, &mut inline)?;
         }
         queue.extend(inline);
     }

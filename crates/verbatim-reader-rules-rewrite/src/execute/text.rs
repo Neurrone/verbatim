@@ -280,7 +280,7 @@ impl<P: Apis> Segment<'_, P> {
             Op::Select(step) => {
                 let ends = (&step.start, &step.end, step.through.as_ref());
                 let range = self.range(platform, node, ends)?;
-                let began = platform.now();
+                let began = platform.now().map_err(Into::into)?;
                 // A refused select is the call's failure, as NVDA's
                 // `updateSelection` lets UI Automation's error rise
                 // (`NVDAObjects/UIA/__init__.py` 1133 to 1134).

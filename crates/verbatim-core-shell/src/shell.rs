@@ -30,13 +30,14 @@ mod overrun;
 mod sending;
 mod start;
 mod to_core;
+mod waiting;
 
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 use verbatim_core_shell_logic::{inbox, live};
 use verbatim_log::{Category, SpanKind};
-use verbatim_windows_calls::api::{ClockApi, Recorded};
+use verbatim_windows_calls::api::{LiveTurns, Stamped, Turn, Untaken};
 
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
@@ -51,12 +52,10 @@ use crate::windows::IgnoredProcesses;
 use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_live::core_shell::door::link::Completion;
-use verbatim_live::core_shell::door::link::{
-    Arrived, Inbox, ReadControl, ReadSet, RootPort, SleepTimer, Slept, Woke,
-};
+use verbatim_live::core_shell::door::link::{Arrived, Inbox, ReadControl, ReadSet, RootPort};
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
-use verbatim_live::core_shell::door::run::{ThreadPriority, now_us, prioritize_role};
+use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
@@ -80,8 +79,9 @@ pub use dumping::{Dumps, NOTHING_TRACED};
 pub(crate) use start::test_pipe;
 pub use start::{Reducing, Start, Unstarted};
 pub use to_core::{CoreInbox, Exit, FromChild, Item, Live, ToCore, Woken};
-use to_core::{Waking, Writer};
+use to_core::{Waking, Writer, WritingEnd};
 use verbatim_recording::recorder::Recorder;
+use waiting::{Came, Waiting};
 
 /// The priority of the threads that move messages: Core's thread and the
 /// shell I/O thread (`verbatim_process::scheduling`).
@@ -101,12 +101,7 @@ pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
 
 /// Core's shell, on Core's thread.
 pub struct CoreShell<W, D> {
-    port: RootPort<ToCore>,
-    /// What the inbox gave and no turn has taken, in the order it came.
-    waiting: std::collections::VecDeque<ToCore>,
-    /// The high-resolution timer a job's sleep is timed on, used for that wait
-    /// only.
-    sleep: SleepTimer,
+    port: Waiting,
     inbox: CoreInbox,
     /// The I/O thread's inbox.
     io: Inbox<ReadControl<FromChild>>,
@@ -134,8 +129,6 @@ pub struct CoreShell<W, D> {
     fault: Fault,
     /// The shell's recorded acts on its process and its harness.
     acts: Acts,
-    /// The run's clock, each read recorded.
-    clock: Recorded<verbatim_live::System>,
     /// The process's recorder.
     recorder: &'static Recorder,
     /// Its dumps, and the threads writing them.
@@ -204,14 +197,17 @@ pub fn run_core(
         let _ = errors.send(Item::ErrorLogged { line });
     });
     let _stops = watch_stops(stops, &shell.inbox)?;
+    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder)
+        .ok_or_else(|| std::io::Error::other("this thread's turns are open already"))?;
+    let Ok((started_with, mut turn)) = Turn::start(&mut turns, reducing);
     let Reducing {
         settings,
         own,
         own_integrity,
         announcement,
-    } = recorder.take(reducing);
+    } = started_with;
     let generation = shell.launcher.generation();
-    let now = crate::Shell::now(&mut shell);
+    let Ok(now) = turn.next_time().map(Time);
     let mut reducer = Reducer::new(now, &settings, own, generation, own_integrity);
     if let Some(said) = announcement {
         reducer.announce_recording(said);
@@ -223,7 +219,7 @@ pub fn run_core(
         );
         end_without_detach(CoreEnd::Defect.code());
     }
-    match crate::serve_to_end(reducer, &mut shell, |ended, reducer| {
+    match crate::serve_to_end(reducer, &mut shell, turn, |ended, reducer| {
         end_core(
             ended,
             reducer,
@@ -322,11 +318,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let devices = attach(&mut port, (&inbox, &frames))?;
-        let sleep = port.sleep_timer()?;
         Ok(Self {
-            port,
-            waiting: std::collections::VecDeque::new(),
-            sleep,
+            port: Waiting::new(port)?,
             inbox,
             io,
             table: Table::default(),
@@ -342,7 +335,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             watched,
             fault,
             acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
-            clock: Recorded::new(verbatim_live::System, recorder),
             recorder,
             dumps: dumping::Dumping::new(dumps),
         })
@@ -366,9 +358,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 
     /// Takes a write's completion.
     fn complete(&mut self, completion: &Completion) {
-        let owner = self.table.owner(|writer| match writer {
-            Writer::Pipe(writer, _) => writer.owns(completion),
-            Writer::Broken(_) => false,
+        let owner = self.table.owner(|writer: &Writer| match &writer.end {
+            WritingEnd::Pipe(pipe) => pipe.owns(completion),
+            WritingEnd::Broken => false,
         });
         let Some((generation, slot)) = owner else {
             verbatim_log::defect!(
@@ -378,14 +370,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             );
             return;
         };
-        if let Writer::Pipe(writer, _) = slot
-            && let Err(error) = writer.complete(completion)
+        if let WritingEnd::Pipe(pipe) = &mut slot.end
+            && let Err(error) = pipe.complete(completion)
         {
             verbatim_log::handled!(
                 Category::Processes,
                 ?generation, %error, "a write to a child failed"
             );
-            slot.broke();
+            slot.end = WritingEnd::Broken;
         }
         self.table.settle(generation);
     }
@@ -395,24 +387,21 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
     type Woken = Woken;
     type Exited = Infallible;
 
-    fn now(&mut self) -> Time {
-        Time(self.clock.now())
-    }
-
-    fn due(&mut self) {
-        self.recorder.due();
-    }
-
     fn publish(&mut self, view: Option<HookForeground>) {
         self.devices.publish(view);
     }
 
     /// Each effect of a trace's is made under it, so that every line its
     /// making writes shows it.
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
+    fn apply(
+        &mut self,
+        effect: Effect,
+        now: Time,
+        inline: &mut Vec<Input>,
+    ) -> Result<(), Infallible> {
         self.watched.traced(trace_of(&effect));
         verbatim_log::under(SpanKind::Effect, trace_of(&effect), || {
-            self.make(effect, inline);
+            self.make(effect, now, inline);
         });
         Ok(())
     }
@@ -421,22 +410,18 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
         // The exits taken before were stepped, so their processes close.
         self.stepped_exits.clear();
         Taken::Inputs(match woken.0 {
-            Waking::Item(Item::Arrived(Arrived::Message(generation, message))) => {
-                vec![self.recorder.take(message).input(generation)]
-            }
-            Waking::Item(Item::Arrived(Arrived::Undecoded(frame))) => {
-                let frame = self.recorder.take(frame);
-                vec![Input::Undecoded(frame.generation)]
-            }
-            Waking::Item(Item::Arrived(Arrived::Ended(generation))) => {
-                vec![Input::PipeEnded(self.recorder.take(generation))]
-            }
+            Waking::Message(generation, message) => vec![message.input(generation)],
+            Waking::Undecoded(frame) => vec![Input::Undecoded(frame.generation)],
+            // An arrival is its own kind above ([`given`]).
+            Waking::Item(Item::Arrived(never)) => match never {},
             Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
             Waking::Item(Item::ProgramExited(run)) => self.program_exited(run),
             Waking::Item(Item::Unwaited(generation)) => self.unwaited(generation),
-            Waking::Item(Item::Unjoined(generation)) => vec![Input::PipeEnded(generation)],
+            Waking::Ended(generation) | Waking::Item(Item::Unjoined(generation)) => {
+                vec![Input::PipeEnded(generation)]
+            }
             Waking::Item(Item::Strayed(generation)) => self.strayed(generation),
             Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
             Waking::Item(Item::Hooked) => vec![Input::Hooked],
@@ -476,8 +461,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
                 );
                 Vec::new()
             }
-            // Stepped as `Time`, before it is taken.
-            Waking::Due | Waking::Slept => Vec::new(),
         })
     }
 }
@@ -487,68 +470,62 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
         self.checkpoint(reducer);
     }
 
-    /// Each wake it returns steps the reducer: a write's completion is
-    /// settled here, and a timer Windows ended early is waited for again,
-    /// since the check of a wake that steps nothing would write a `clock`
-    /// line no replayed turn reads, and each later turn would read the
-    /// clock line before its own.
-    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
+    /// A write's completion is settled here, since it changes nothing the
+    /// reducer reads.
+    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Untaken<Woken>> {
         loop {
-            if let Some(next) = self.waiting.pop_front() {
-                return self.one(next).map(|woken| vec![woken]);
+            // Of what one wake brought, the stamp stays busy throughout.
+            if let Some(next) = self.port.next_waiting() {
+                return Ok(Untaken::items([given(next)?]));
             }
-            let left = |at: Time| Duration::from_micros(at.0.saturating_sub(now_us()));
             // The stamp covers the whole turn: 0 just before the wait, busy
             // as it returns (ADR 0010, "The guardian"). This is the one
             // place Core's thread waits.
-            self.watched.idle();
-            // A sleep's end is timed on its own high-resolution timer;
-            // every other wake keeps the port's whole milliseconds.
-            let woke = match due {
-                Some(Wake::Sleep(at)) => match self.port.wait_for_sleep(&self.sleep, left(at)) {
-                    Ok(Slept::Ended) => Ok(None),
-                    Ok(Slept::Woke(woke)) => Ok(Some(woke)),
-                    Err(error) => Err(error),
-                },
-                Some(Wake::Timer(at)) => self.port.wait(Some(left(at))).map(Some),
-                None => self.port.wait(None).map(Some),
-            };
+            let watched = &mut self.watched;
+            let came = self.port.wait(due, || watched.idle());
             self.watched.stamp.busy();
-            let come = || due.is_some_and(|due| due.at().0 <= now_us());
-            match woke? {
-                Some(Woke::Inbox(items)) => self.waiting.extend(items),
-                Some(Woke::Io(completion)) => match self.devices.keys(&completion) {
+            match came? {
+                Came::Item(item) => return Ok(Untaken::items([given(item)?])),
+                Came::Due(due) | Came::Slept(due) => return Ok(Untaken::due(due.0)),
+                Came::Io(completion) => match self.devices.keys(&completion) {
                     Some(told) => {
-                        return Ok(told
+                        let told = told
                             .into_iter()
-                            .map(|told| Woken(Waking::Hooked(told)))
-                            .collect());
+                            .map(|told| told.map(|told| Woken(Waking::Hooked(told))));
+                        return Ok(Untaken::items(told));
                     }
                     None => self.complete(&completion),
                 },
-                Some(Woke::Due) if come() => return Ok(vec![Woken(Waking::Due)]),
-                None if come() => return Ok(vec![Woken(Waking::Slept)]),
-                Some(Woke::Due) | None => {}
             }
         }
     }
 }
 
-impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
-    /// The turn of `next`, from the inbox. One is given at a time, since an
-    /// item's `take` line is written here and an arrival's as it is stepped
-    /// ([`crate::Shell::take`]): of several given at once, an arrival's
-    /// would come after that of an item stepped after it.
-    fn one(&self, next: ToCore) -> std::io::Result<Woken> {
-        match next {
-            ToCore::Item(item) => Ok(Woken(Waking::Item(self.recorder.take(item)))),
-            ToCore::Arrived(arrived) => Ok(Woken(Waking::Item(Item::Arrived(arrived)))),
-            ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
+/// The turn's item of what the inbox gave.
+///
+/// # Errors
+///
+/// The failed wait another thread of Core's posted.
+fn given(next: ToCore) -> std::io::Result<Stamped<Woken>> {
+    match next {
+        ToCore::Item(item) => Ok(item.map(|item| Woken(Waking::Item(item)))),
+        ToCore::Arrived(Arrived::Message(generation, message)) => {
+            Ok(message.map(|message| Woken(Waking::Message(generation, message))))
         }
+        ToCore::Arrived(Arrived::Undecoded(frame)) => {
+            Ok(frame.map(|frame| Woken(Waking::Undecoded(frame))))
+        }
+        ToCore::Arrived(Arrived::Ended(generation)) => {
+            Ok(generation.map(|generation| Woken(Waking::Ended(generation))))
+        }
+        ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
     }
+}
 
-    /// Makes `effect`, pushing the inputs its making gives at once.
-    fn make(&mut self, effect: Effect, inline: &mut Vec<Input>) {
+impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
+    /// Makes `effect` of the step made at `now`, pushing the inputs its
+    /// making gives at once.
+    fn make(&mut self, effect: Effect, now: Time, inline: &mut Vec<Input>) {
         match effect {
             Effect::Send(sending) => {
                 let (generation, message, window) = sending.into_parts();
@@ -599,8 +576,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
             Effect::Exit(leaving, trace) => self.exit(leaving, trace),
             Effect::Say(id, key, speech, unsaid) => {
-                // Stamped as the shell applies it, after the step.
-                let path = unsaid.said(Time(self.clock.now()));
+                let path = unsaid.said(now);
                 self.devices.speak(SpeechEffect::say(id, key, speech, path));
             }
             Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),

@@ -8,13 +8,13 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use verbatim_core_rewrite::{Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
-use verbatim_core_shell_logic::checkpoint::{Pipe, RootRead};
+use verbatim_core_shell_logic::checkpoint::RootRead;
 use verbatim_core_shell_logic::serve::Steps as _;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::{Check, Core, Replaying, State, Woke, stray};
+use super::{Core, Replaying, State, stray};
 
 impl Core {
     /// Restores Core from its root part, its thread's line at `place`, as
@@ -47,16 +47,9 @@ impl Core {
             if child.closed {
                 shell.closed.insert(child.log);
             }
-            match child.pipe {
-                // The place written last, the one before the next.
-                Pipe::Writing { next } => {
-                    if let Some(last) = NonZeroU32::new(next.get().saturating_sub(1)) {
-                        shell.places.insert(child.generation, last);
-                    }
-                }
-                Pipe::Broken => {
-                    shell.broken.insert(child.generation);
-                }
+            // The place written last, the one before the next.
+            if let Some(last) = NonZeroU32::new(child.next.get().saturating_sub(1)) {
+                shell.places.insert(child.generation, last);
             }
         }
         shell.ignored = read.shell.ignored;
@@ -118,7 +111,7 @@ impl Core {
     /// to the restored Core, from its recorded content.
     pub(crate) fn take_again(&mut self, place: usize) {
         if let Some(Kind::Take(take)) = self.shell.line(place) {
-            self.turn(Check::Own, Woke::Take(take, None));
+            self.turn(Self::item(take, None));
         }
     }
 }

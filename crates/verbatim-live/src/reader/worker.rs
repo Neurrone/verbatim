@@ -183,9 +183,9 @@ fn serve<R: Served>(
                             ),
                             "a reader's worker job panics at its fault point"
                         );
-                        let began = worker.platform.now();
+                        let Ok(began) = worker.platform.now();
                         let outcome = worker.run(job, names);
-                        let ended = worker.platform.now();
+                        let Ok(ended) = worker.platform.now();
                         let counts = worker.platform.take_counts();
                         log::debug!(Category::Processes, worker = id.get(), ?counts, "a job ran");
                         (outcome, [began, ended], counts)

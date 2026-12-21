@@ -39,6 +39,7 @@ fn writing() -> Writing {
         sink: Box::new(Taking),
         next: NonZeroU64::MIN,
         lost: 0,
+        written_at: None,
         threads: Vec::new(),
         stores: 1,
         checkpoints: None,
@@ -349,4 +350,69 @@ fn a_root_part_holds_the_thread_table_and_its_threads_minted_ids() {
             },
         })
     );
+}
+
+/// A clock that reads the time a test set.
+struct At(u64);
+
+impl verbatim_windows_calls::api::ClockApi for At {
+    type Unread = std::convert::Infallible;
+
+    fn now(&mut self) -> Result<u64, Self::Unread> {
+        Ok(self.0)
+    }
+}
+
+/// A thread's turns are opened by one value at a time, which a second ask
+/// leaves in place, and are free again once it goes.
+#[test]
+fn a_thread_has_one_turns_at_a_time() {
+    use verbatim_windows_calls::api::LiveTurns;
+    let turns = || LiveTurns::of_thread(At(0), unrecorded());
+    let first = turns().expect("the thread's first");
+    assert!(turns().is_none(), "a second beside it");
+    assert!(turns().is_none(), "a third, the second's ask over");
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| turns().is_some());
+        assert!(other.join().unwrap(), "another thread's own");
+    });
+    drop(first);
+    assert!(turns().is_some(), "free again");
+}
+
+/// A thread's timer is taken by one `take` line, whose time is the turn's,
+/// and only once its due has come: a wake that came early reads the clock
+/// and writes nothing.
+#[test]
+fn a_timers_wake_before_its_due_writes_no_line() {
+    use crate::line::Take;
+    use verbatim_windows_calls::api::{LiveTurns, Opened, Untaken};
+    let memory = crate::memory::Memory::clocked(
+        LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        },
+        Box::new(|| 77),
+    )
+    .unwrap();
+    let opened = |clock: u64| {
+        let mut turns = LiveTurns::of_thread(At(clock), memory.recorder).unwrap();
+        let mut woken = Untaken::<()>::due(50);
+        let Ok(opened) = woken.open(&mut turns);
+        opened.map(|opened| match opened {
+            Opened::Timer(mut turn) => turn.next_time().unwrap(),
+            Opened::Item((), _) => panic!("nothing was brought"),
+        })
+    };
+    let timers = || {
+        let lines = memory.log().unwrap().lines.into_iter();
+        lines
+            .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer)))
+            .count()
+    };
+    let before = memory.log().unwrap().lines.len();
+    assert_eq!(opened(49), None);
+    assert_eq!(memory.log().unwrap().lines.len(), before, "no line at all");
+    assert_eq!(opened(50), Some(77), "the line's own time");
+    assert_eq!(timers(), 1);
 }

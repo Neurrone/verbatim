@@ -185,7 +185,7 @@ Sequences:
 | Messages between Core and the readers | pipes | `send`; `receive` in a reader's root, or in Core's read thread then Core's `take` | nothing: the rule keys on the take |
 | A child's exit, a guardian's stop, a control request, a launch | posted into Core's inbox | `send` lines of their `Item`s, taken by `take` | nothing |
 | A key, the hook's decision and what it read, its posts | the hook thread into Core | `key` lines holding the raw key, decision and reads, Core's busy stamp and counter among them (`records.rs`); Core's take of a post holds the whole `HookedKey` | the whole key in the take; lost at some deaths (Limits) |
-| Clock reads and a reducer's own timers | within a process | `clock` and `due` lines; Core's `Timers` are in its root part | nothing |
+| Clock reads and a reducer's own timers | within a process | `clock` lines and the first line of each turn, whose time is its first step's; a step of Core's own timer is a `take` of its timer; Core's `Timers` are in its root part | nothing |
 | The busy stamp and the crash record, read by the guardian | the Core page | not recorded: the guardian is not replayed, and acts on Core only by a stop or by ending it | nothing |
 | A worker's completion, a callback's event | threads within a reader | `Stamped` `send` and `take`; `delivered` | nothing |
 | A callback's trace number | `EventTraces`' count (`crates/verbatim-reader-rules-rewrite/src/event.rs`) | its `delivered` line | nothing |
@@ -488,7 +488,7 @@ Claude's (2026-12-20), recorded in their homes when built:
 - The hook's records after Core's last take are lost on a native crash, a fast fail, a hang or a panic on another of Core's threads, in traced and recorded runs alike ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 11). Core's replay up to its death is whole, since every key it took was drained before the take.
 - At Core's death the guardian copies Core's section only, so the readers' windows are lost; Core's replay takes each reader's messages from their recorded content.
 - A reader whose ring wrapped and whose window holds no whole checkpoint is not run, which the replay lists as a miss; Core takes its messages from their recorded content, with no departure.
-- Core's failed writes to a child are not modelled: the replay knows a broken pipe only from a root part's shell facts, so a write that failed live after the start point is made in the replay.
+- Core's failed writes to a child are not in the log, and the replay does not need them: Core writes the `send` line of every message it means to send, its pipe broken or not, and learns of a child's end only from its pipe's.
 - An ended child whose dump is being written when Core dies, or still at Core's exit bound, loses its window.
 - A panic while another thread holds the recorder's lock writes no `panic` line and fills no panic slot ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
 - A dump cut while a registration call was running with a callback delivered inside it may list a miss: the log lacks the call's answer, which gives the callback's handler its id.

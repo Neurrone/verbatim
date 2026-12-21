@@ -305,13 +305,15 @@ where
             self.ended = true;
             let world = self.world.borrow();
             match stopped {
+                // The bench fails a write only where the recording holds the
+                // live write failing, so the replayed reader stopped where the
+                // live one did, which then stepped nothing more. A clock read
+                // the recording lacks is judged where it is made: a miss, or
+                // nothing past a dump's cut.
+                Stopped::PipeClosed | Stopped::Ends(Ending::Unread(_)) => {}
                 Stopped::Ends(ending) => {
                     world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
                 }
-                // The bench fails a write only where the recording holds the
-                // live write failing, so the replayed reader stopped where the
-                // live one did, which then stepped nothing more.
-                Stopped::PipeClosed => {}
             }
         }
     }
@@ -522,7 +524,10 @@ where
             return self.hand(thread, item);
         }
         let (world, bench) = (&self.world, &mut self.bench);
-        let began = world.borrow_mut().now();
+        // A read the recording lacks is listed: the job stops at it.
+        let Some(began) = world.borrow_mut().now() else {
+            return;
+        };
         let Ok(ran) = bench.run_on(id, |run| Ok::<_, std::convert::Infallible>(run()));
         self.hand_heard(thread);
         let Some((_, outcome, counts)) = ran else {
@@ -533,7 +538,9 @@ where
                 .miss(format_args!("worker {number} was never started"));
             return;
         };
-        let ended = self.world.borrow_mut().now();
+        let Some(ended) = self.world.borrow_mut().now() else {
+            return;
+        };
         // Its calls are those its platform's gate let through, counted as
         // the live worker counts them.
         let Ok(worked) = Worked::between(

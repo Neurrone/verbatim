@@ -8,6 +8,7 @@ use serde::Deserialize;
 use super::call::Call;
 use super::shape::Shape;
 use super::{Ids, Objects, callback};
+use super::{Only, Stamped, Turns};
 use crate::blob::Hash;
 use crate::json::Json;
 use crate::object::ObjectId;
@@ -24,8 +25,16 @@ pub trait Source {
     fn unparsed(&mut self, call: &Call, error: &serde_json::Error);
 
     /// The time a read of the clock now answers: the recording's `clock`
-    /// line at this place, or the turn's own time.
-    fn now(&mut self) -> u64;
+    /// line at this place; none for a miss, which the source lists.
+    fn now(&mut self) -> Option<u64>;
+
+    /// The time of the line that begins the turn being replayed; none for a
+    /// miss, which the source lists.
+    fn began(&mut self) -> Option<u64>;
+
+    /// Lists a recorded step of the thread's own timer that came before
+    /// `due`, the replayed one's.
+    fn undue(&mut self, due: u64);
 
     /// Keeps `sink`, the sink of the hook the recording names `hook`, so
     /// that the replay delivers the hook's recorded callbacks into it.
@@ -66,9 +75,15 @@ impl Source for Unrecorded {
 
     fn unparsed(&mut self, _: &Call, _: &serde_json::Error) {}
 
-    fn now(&mut self) -> u64 {
-        0
+    fn now(&mut self) -> Option<u64> {
+        Some(0)
     }
+
+    fn began(&mut self) -> Option<u64> {
+        Some(0)
+    }
+
+    fn undue(&mut self, _: u64) {}
 
     fn hooked(&mut self, _: ObjectId, _: callback::WinEventSink) {}
 
@@ -173,7 +188,43 @@ impl From<std::convert::Infallible> for Missed {
     }
 }
 
+/// A replayed thread's [`Turns`], over the recording's turn its scheduler
+/// entered.
+#[derive(Clone, Debug)]
+pub struct ReplayedTurns<S>(pub S);
+
+impl<S: Source> Turns for ReplayedTurns<S> {
+    type Miss = Missed;
+
+    fn take<T: serde::Serialize>(
+        &mut self,
+        given: Stamped<T>,
+        _: Only,
+    ) -> Result<(T, u64), Missed> {
+        let began = self.0.began().ok_or(Missed(()))?;
+        Ok((given.refused(), began))
+    }
+
+    fn timer(&mut self, due: u64, _: Only) -> Result<Option<u64>, Missed> {
+        let began = self.0.began().ok_or(Missed(()))?;
+        if began < due {
+            self.0.undue(due);
+            return Ok(None);
+        }
+        Ok(Some(began))
+    }
+
+    fn clock(&mut self, _: Only) -> Result<u64, Missed> {
+        self.0.now().ok_or(Missed(()))
+    }
+}
+
 impl<S: Source> Replayed<S> {
+    /// The recorded clock read made now.
+    pub(super) fn clock(&mut self) -> Result<u64, Missed> {
+        self.source.now().ok_or(Missed(()))
+    }
+
     /// The answer to `call`, read as `T`.
     ///
     /// # Errors

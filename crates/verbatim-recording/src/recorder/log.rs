@@ -61,6 +61,8 @@ pub(super) struct Writing {
     pub(super) next: NonZeroU64,
     /// Lines lost since the last line written.
     pub(super) lost: u64,
+    /// The time of the line written last, none when it was lost.
+    pub(super) written_at: Option<u64>,
     /// Each numbered thread's `thread` line, the thread numbered `n` at
     /// `n - 1`, which a root part holds.
     pub(super) threads: Vec<ThreadStart>,
@@ -444,11 +446,24 @@ impl Log {
     /// Writes `kind`, numbering its line; none when recording stopped,
     /// which a failure of the sink or of the line's encoding does now.
     pub(super) fn write(&self, kind: &Kind) -> Option<NonZeroU64> {
+        self.timed(kind).map(|(number, _)| number)
+    }
+
+    /// [`Self::write`], with the time the line was written at, for a
+    /// thread's turn that takes it; no line when it was lost.
+    pub(super) fn write_at(&self, kind: &Kind) -> Option<(NonZeroU64, u64)> {
+        self.timed(kind)
+            .and_then(|(number, at)| Some((number, at?)))
+    }
+
+    /// Writes `kind`: its number, and its time unless it was lost.
+    fn timed(&self, kind: &Kind) -> Option<(NonZeroU64, Option<u64>)> {
         let content = kind.content();
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
             return None;
         };
+        writing.written_at = None;
         let outcome = content.map_err(unwritable).and_then(|content| {
             self.append(
                 writing,
@@ -458,7 +473,7 @@ impl Log {
             )
         });
         match outcome {
-            Ok(number) => Some(number),
+            Ok(number) => Some((number, writing.written_at)),
             Err(why) => {
                 self.halt(&mut state, why);
                 None
@@ -528,6 +543,10 @@ impl Log {
         }
         let text = assemble(self.id, Origin::Thread(thread), t, name, content);
         let given = give(writing, &text, role)?;
+        writing.written_at = match given {
+            Given::Written(..) => Some(t),
+            Given::Lost(_) => None,
+        };
         Ok(self.counted(given))
     }
 

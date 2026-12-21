@@ -23,7 +23,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{Time, Worked};
-use verbatim_windows_calls::api::ClockApi;
+use verbatim_windows_calls::api::{ClockApi, Missed};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -296,6 +296,10 @@ pub enum Ending {
     Panicked(PanickedOn),
     /// A defect of the shell's: the reader ends at once, with no clean end.
     Defect(&'static str),
+    /// Only in the replay: a clock read the recording does not hold, which
+    /// its source judged, so the root steps no more. It says nothing of how
+    /// the recorded reader ended.
+    Unread(Missed),
 }
 
 /// The thread whose panic ends a reader (containment's design, section
@@ -547,8 +551,8 @@ fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 /// Steps `Due` when the root's due has passed, so that no stream of other
 /// input holds it back. The time it decides by is read through the link's
 /// clock, so the replay decides by the same. No reader's root asks for a
-/// due today, and the replay begins a turn at Core's `due` lines alone, not
-/// a reader's: a root that asks for one needs those turns.
+/// due today, and the replay begins no turn at a `due` line: a root that
+/// asks for one needs those turns.
 ///
 /// # Errors
 ///
@@ -561,7 +565,7 @@ pub fn due_if_passed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     let Some(due) = root.next_due() else {
         return Ok(());
     };
-    if due.0 <= link.now() {
+    if due <= read_clock(link)? {
         step(root, link, ShellInput::Due, left)?;
     }
     Ok(())
@@ -581,7 +585,7 @@ pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 ) -> Result<(), Stopped> {
     link.received(body);
     due_if_passed(root, link, left)?;
-    let now = Time(link.now());
+    let now = read_clock(link)?;
     let effects = root.message(body, now).map_err(|stop| match stop {
         Stop::Undecoded(Undecoded(error)) => Ending::Undecoded(error),
         Stop::Ends(end) => Ending::Root(end),
@@ -606,9 +610,20 @@ pub fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     } else {
         due_if_passed(root, link, left)?;
     }
-    let now = Time(link.now());
+    let now = read_clock(link)?;
     let effects = root.step(input, now).map_err(Ending::Root)?;
     make(link, effects, left)
+}
+
+/// The root's next time.
+///
+/// # Errors
+///
+/// Only a replayed read the recording does not hold, which its source
+/// lists: the root steps no more.
+fn read_clock(link: &mut impl ClockApi) -> Result<Time, Ending> {
+    let us = link.now();
+    us.map(Time).map_err(|unread| Ending::Unread(unread.into()))
 }
 
 /// Makes `effects` in order; at one that ends the reader, the rest are kept
@@ -712,6 +727,7 @@ pub fn exit_code(ending: &Ending) -> ReaderEnd {
             log::defect!(Category::Processes, what, "the reader ends at a defect");
             ReaderEnd::Defect
         }
+        Ending::Unread(_) => ReaderEnd::Defect,
     }
 }
 

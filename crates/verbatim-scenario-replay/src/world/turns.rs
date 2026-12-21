@@ -193,8 +193,18 @@ impl Source for Turns {
         ));
     }
 
-    fn now(&mut self) -> u64 {
+    fn now(&mut self) -> Option<u64> {
         self.0.borrow_mut().now()
+    }
+
+    fn began(&mut self) -> Option<u64> {
+        self.0.borrow().began()
+    }
+
+    fn undue(&mut self, due: u64) {
+        self.0.borrow().departure(format_args!(
+            "a step of the thread's timer before the replayed one's due, {due}"
+        ));
     }
 
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {

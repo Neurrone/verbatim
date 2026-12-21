@@ -125,8 +125,16 @@ impl Source for Plan {
         panic!("{call:?}: {error}");
     }
 
-    fn now(&mut self) -> u64 {
+    fn now(&mut self) -> Option<u64> {
         panic!("the plan reads no clock");
+    }
+
+    fn began(&mut self) -> Option<u64> {
+        panic!("no turn");
+    }
+
+    fn undue(&mut self, due: u64) {
+        panic!("no timer, due at {due}");
     }
 
     fn hooked(&mut self, _: ObjectId, _: WinEventSink) {

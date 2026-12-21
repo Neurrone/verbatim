@@ -88,75 +88,7 @@ fn put(store: &dyn Store, log: LogId, n: u64, bytes: &[u8]) -> Result<(Hash, u64
 /// The run's shared clock, read under the recorder's lock.
 pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 
-/// A hand-off's stamp.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stamp {
-    /// Its process does not record.
-    Off,
-    /// The line number of the `send` or `receive` line that holds its
-    /// content.
-    Line(NonZeroU64),
-    /// Posted by the keyboard hook, which writes no line: the key's number
-    /// and the item's place among that key's posts.
-    Key {
-        /// The key's number.
-        seq: u64,
-        /// The item's place among the key's posts.
-        place: u32,
-    },
-    /// Given by the audio thread, which writes no line: its pass's number.
-    Pass(u64),
-}
-
-/// An item crossing between threads with its stamp. Only this crate makes
-/// one, by writing the line that holds its content or by the numbering of
-/// the one thread that mints it, so no item crosses unrecorded.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Stamped<T> {
-    /// Its stamp.
-    stamp: Stamp,
-    /// The item.
-    item: T,
-}
-
-impl<T> Stamped<T> {
-    /// An item the keyboard hook posts, numbered by its key.
-    #[must_use]
-    pub fn key(seq: u64, place: u32, item: T) -> Self {
-        Self {
-            stamp: Stamp::Key { seq, place },
-            item,
-        }
-    }
-
-    /// An item the audio thread gives, numbered by its pass.
-    #[must_use]
-    pub fn pass(n: u64, item: T) -> Self {
-        Self {
-            stamp: Stamp::Pass(n),
-            item,
-        }
-    }
-
-    /// Its stamp.
-    #[must_use]
-    pub fn stamp(&self) -> Stamp {
-        self.stamp
-    }
-
-    /// The item, for reading before it is taken.
-    #[must_use]
-    pub fn item(&self) -> &T {
-        &self.item
-    }
-
-    /// The item a channel refused, given back to its sender: its `send`
-    /// line stays, and no `take` ever names it.
-    #[must_use]
-    pub fn refused(self) -> T {
-        self.item
-    }
-}
+pub use verbatim_windows_calls::api::{Stamp, Stamped};
 
 /// Whether [`Recorder::thread`] numbered the thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,6 +158,39 @@ impl Writes for Recorder {
 
     fn release(&self, held: ObjectRef, _: Only) {
         Self::release(self, held);
+    }
+
+    fn take(
+        &self,
+        stamp: Stamp,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        _: Only,
+    ) -> Option<u64> {
+        let Self::On(log) = self else {
+            return None;
+        };
+        let take = match stamp {
+            Stamp::Line(n) => Ok(Take::Line(n)),
+            Stamp::Key { seq, place } => item().map(|item| Take::Key { seq, place, item }),
+            Stamp::Pass(n) => item().map(|item| Take::Pass { n, item }),
+            Stamp::Off => item().map(|item| Take::Off { item }),
+        };
+        match take {
+            Ok(take) => log.write_at(&Kind::Take(take)).map(|(_, t)| t),
+            Err(error) => {
+                log.stop(StopWhy::Failed(format!(
+                    "a taken item cannot be written as JSON: {error}"
+                )));
+                None
+            }
+        }
+    }
+
+    fn timer(&self, _: Only) -> Option<u64> {
+        let Self::On(log) = self else {
+            return None;
+        };
+        log.write_at(&Kind::Take(Take::Timer)).map(|(_, t)| t)
     }
 
     fn clock(&self, us: u64, _: Only) {
@@ -353,6 +318,7 @@ impl Recorder {
                 sink,
                 next: NonZeroU64::MIN,
                 lost: 0,
+                written_at: None,
                 threads: Vec::new(),
                 stores: 1,
                 checkpoints: None,
@@ -562,10 +528,7 @@ impl Recorder {
     /// stamps it.
     pub fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
         let Self::On(log) = self else {
-            return Stamped {
-                stamp: Stamp::Off,
-                item,
-            };
+            return Stamped::new(Stamp::Off, item);
         };
         let stamp = match Json::of(&item) {
             Ok(content) => log
@@ -578,31 +541,13 @@ impl Recorder {
                 Stamp::Off
             }
         };
-        Stamped { stamp, item }
+        Stamped::new(stamp, item)
     }
 
     /// Takes `stamped` into its receiver's reducer, writing a `take` line:
     /// by its stamp, or with its content when no line holds it.
     pub fn take<T: Serialize>(&self, stamped: Stamped<T>) -> T {
-        let Stamped { stamp, item } = stamped;
-        let Self::On(log) = self else {
-            return item;
-        };
-        let take = match stamp {
-            Stamp::Line(n) => Ok(Take::Line(n)),
-            Stamp::Key { seq, place } => Json::of(&item).map(|item| Take::Key { seq, place, item }),
-            Stamp::Pass(n) => Json::of(&item).map(|item| Take::Pass { n, item }),
-            Stamp::Off => Json::of(&item).map(|item| Take::Off { item }),
-        };
-        match take {
-            Ok(take) => {
-                log.write(&Kind::Take(take));
-            }
-            Err(error) => log.stop(StopWhy::Failed(format!(
-                "a taken item cannot be written as JSON: {error}"
-            ))),
-        }
-        item
+        stamped.taken(self).0
     }
 
     /// Writes that the message at `at` is about to be written to its pipe.
@@ -623,10 +568,7 @@ impl Recorder {
     /// stamps it for its reducer by that line.
     pub fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
         let Self::On(log) = self else {
-            return Stamped {
-                stamp: Stamp::Off,
-                item,
-            };
+            return Stamped::new(Stamp::Off, item);
         };
         let stamp = match Json::of(&item) {
             Ok(content) => log
@@ -639,7 +581,7 @@ impl Recorder {
                 Stamp::Off
             }
         };
-        Stamped { stamp, item }
+        Stamped::new(stamp, item)
     }
 
     /// Writes a panic from the panic hook, waiting for the lock as `waits`

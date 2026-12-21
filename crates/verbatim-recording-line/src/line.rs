@@ -37,7 +37,7 @@ pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it; a recording of another version is not read.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,6 +518,9 @@ pub enum Sent {
 pub enum Take {
     /// An item stamped by the line number of its `send` or `receive`.
     Line(NonZeroU64),
+    /// The thread's own timer, its due come: Core's step of `Input::Time`
+    /// that no item brought.
+    Timer,
     /// An item the keyboard hook posted, which writes no line, with its
     /// content.
     Key {
@@ -564,9 +567,7 @@ pub struct Clock {
     pub us: u64,
 }
 
-/// A step of a reducer's own timer: Core's `Input::Time` stepped because
-/// its due has passed, or a reader's due step, so that a due step with no
-/// effects is told from a wake that stepped nothing.
+/// A step of a reader's own timer. Core's is a `take` of [`Take::Timer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Due {}

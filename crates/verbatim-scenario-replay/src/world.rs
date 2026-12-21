@@ -26,9 +26,9 @@ struct Turn {
     at: usize,
     /// The place in its lines of its next turn's first line, or its end.
     limit: usize,
-    /// The turn's time, or that of the last clock read it made, given to a
-    /// clock read it has no `clock` line for: the clock never goes back.
-    time: u64,
+    /// The time of the line that begins it, which is its first step's; none
+    /// when the log holds no such line.
+    began: Option<u64>,
 }
 
 /// One process's world.
@@ -44,11 +44,6 @@ pub struct World {
     /// handler's recorded id.
     handlers: BTreeMap<ObjectId, Rc<ReplayedSink>>,
     judge: Rc<RefCell<Judge>>,
-    /// The thread whose turns run on from where its last one stopped: Core's,
-    /// which reads its clock for its timer's check before the `take` of a
-    /// message it was woken with (`serve` in `verbatim-core-shell`), so its
-    /// lines are used in order across the turns' bounds.
-    on_from_last: Option<ThreadNo>,
     /// Whether the code running now may go past a panic the recording
     /// holds as contained, whose live thread stopped there.
     past_panic: PastPanic,
@@ -101,7 +96,6 @@ impl World {
             hooks: BTreeMap::new(),
             handlers: BTreeMap::new(),
             judge,
-            on_from_last: None,
             past_panic: PastPanic::No,
             inside: Vec::new(),
             numbered: BTreeSet::new(),
@@ -116,9 +110,7 @@ impl World {
         &self.process
     }
 
-    /// Enters the turn of `thread` that its line at `place` begins, or,
-    /// with a run of lines that begin turns there, the last of them, since
-    /// a thread takes all it was woken with before it steps any.
+    /// Enters the turn of `thread` that its line at `place` begins.
     pub fn enter(&mut self, thread: ThreadNo, place: usize) {
         let Some(lines) = self
             .process
@@ -131,33 +123,19 @@ impl World {
             ));
             return;
         };
-        let Some(mut at) = lines.iter().position(|each| *each == place) else {
+        let Some(at) = lines.iter().position(|each| *each == place) else {
             self.lost(format_args!(
                 "thread {thread:?} has no line at {place} to enter"
             ));
             return;
         };
-        let batched = |world: &Self, at: usize| {
-            world
-                .line(lines, at)
-                .is_some_and(|line| matches!(line.kind, Kind::Take(_) | Kind::Key(_)))
-        };
-        while batched(self, at) && batched(self, at.saturating_add(1)) {
-            at = at.saturating_add(1);
-        }
-        let limit = self.limit(lines, at);
-        let time = self.line(lines, at).map_or(0, |line| line.t);
-        let at = match self.turn {
-            Some(last) if self.on_from_last == Some(thread) && last.thread == thread => {
-                last.at.min(at)
-            }
-            Some(_) | None => at,
-        };
+        let limit = self.limit(thread, lines, at);
+        let began = self.line(lines, at).map(|line| line.t);
         self.turn = Some(Turn {
             thread,
             at,
             limit,
-            time,
+            began,
         });
     }
 
@@ -167,47 +145,6 @@ impl World {
     fn lost(&mut self, what: impl std::fmt::Display) {
         self.turn = None;
         self.judge.borrow_mut().miss(&self.process.id, what);
-    }
-
-    /// Whether `thread`'s current turn has gone past its line at `place`.
-    #[must_use]
-    pub fn consumed(&self, thread: ThreadNo, place: usize) -> bool {
-        let Some(turn) = self.turn.filter(|turn| turn.thread == thread) else {
-            return false;
-        };
-        let at = self
-            .process
-            .threads
-            .get(&thread)
-            .and_then(|thread| thread.lines.iter().position(|each| *each == place));
-        at.is_some_and(|at| at <= turn.at)
-    }
-
-    /// Whether the line before `place` on the current turn's thread is a
-    /// clock read not yet used.
-    #[must_use]
-    pub fn clock_before(&self, place: usize) -> bool {
-        let Some(turn) = self.turn else {
-            return false;
-        };
-        let Some(lines) = self
-            .process
-            .threads
-            .get(&turn.thread)
-            .map(|thread| &thread.lines)
-        else {
-            return false;
-        };
-        let Some(at) = lines.iter().position(|each| *each == place) else {
-            return false;
-        };
-        let Some(before) = at.checked_sub(1) else {
-            return false;
-        };
-        before > turn.at
-            && self
-                .line(lines, before)
-                .is_some_and(|line| matches!(line.kind, Kind::Clock(_)))
     }
 
     /// Begins a turn of `thread` at its first line, for the calls it made
@@ -221,13 +158,13 @@ impl World {
         else {
             return;
         };
-        let limit = self.limit(lines, 0);
-        let time = self.line(lines, 0).map_or(0, |line| line.t);
+        let limit = self.limit(thread, lines, 0);
+        let began = self.line(lines, 0).map(|line| line.t);
         self.turn = Some(Turn {
             thread,
             at: 0,
             limit,
-            time,
+            began,
         });
     }
 
@@ -256,18 +193,11 @@ impl World {
     /// recorded content, and nothing it did is awaited. A turn whose first
     /// line a dump's window lost began before the window, so before any
     /// start point in it.
-    ///
-    /// Core's thread reads a line by its own place: its root part is the last
-    /// line of its quiet turn, and its timer's steps, whose `due` lines begin
-    /// no turn here, go on after it ([`Self::on_from_last`]).
     #[must_use]
     pub fn turn_before_start(&self, place: usize) -> bool {
         let thread = self.process.thread_of(place);
         let own = thread.and_then(|thread| self.starts.get(&thread)).copied();
         let start = own.unwrap_or(ThreadStart::At(self.start));
-        if self.on_from_last.is_some() {
-            return !start.runs(place);
-        }
         self.turn_began(place)
             .is_none_or(|began| !start.runs(began))
     }
@@ -292,37 +222,6 @@ impl World {
         })
     }
 
-    /// Makes `thread`'s turns run on from where its last one stopped.
-    pub fn on_from_last(&mut self, thread: ThreadNo) {
-        self.on_from_last = Some(thread);
-    }
-
-    /// Goes on with `thread`'s current turn, as a wake of Core's own timer
-    /// does, between two turns of its recorded inputs.
-    pub fn resume(&mut self, thread: ThreadNo, time: u64) {
-        if let Some(turn) = self.turn
-            && turn.thread == thread
-        {
-            self.turn = Some(Turn { time, ..turn });
-            return;
-        }
-        let Some(lines) = self
-            .process
-            .threads
-            .get(&thread)
-            .map(|thread| &thread.lines)
-        else {
-            return;
-        };
-        let limit = self.limit(lines, 0);
-        self.turn = Some(Turn {
-            thread,
-            at: 0,
-            limit,
-            time,
-        });
-    }
-
     fn line<'a>(
         &'a self,
         lines: &[usize],
@@ -334,9 +233,10 @@ impl World {
     /// The place of the first line after `at` that begins a turn. On
     /// Core's thread only a `take` does: the hook's `key` records are
     /// written as Core takes them, and at its exit after its last step.
-    fn limit(&self, lines: &[usize], at: usize) -> usize {
+    fn limit(&self, thread: ThreadNo, lines: &[usize], at: usize) -> usize {
         let after = at.saturating_add(1);
-        let core = self.on_from_last.is_some();
+        let role = self.process.threads.get(&thread).map(|thread| thread.role);
+        let core = role == Some(crate::recording::Role::Core);
         lines
             .iter()
             .enumerate()
@@ -656,8 +556,9 @@ impl World {
         Some(error)
     }
 
-    /// A clock read made now: the turn's next `clock` line.
-    pub fn now(&mut self) -> u64 {
+    /// A clock read made now: the turn's next `clock` line; none, listed as
+    /// a miss, for a read it holds none for.
+    pub fn now(&mut self) -> Option<u64> {
         let ahead = self.ahead();
         let clock = ahead.into_iter().find_map(|(at, place)| {
             if let Some(Kind::Clock(clock)) = self.process.lines.get(place).map(|line| &line.kind) {
@@ -666,22 +567,26 @@ impl World {
                 None
             }
         });
-        if let Some((at, place, us)) = clock {
-            self.reach(at);
-            self.used.insert(place);
-            if let Some(turn) = &mut self.turn {
-                turn.time = us;
+        let Some((at, place, us)) = clock else {
+            if !self.unlisted() {
+                self.miss("a clock read its turn has no clock line for");
             }
-            return us;
+            return None;
+        };
+        self.reach(at);
+        self.used.insert(place);
+        Some(us)
+    }
+
+    /// The time of the line that begins the current turn; none, listed as a
+    /// miss, with no turn entered.
+    #[must_use]
+    pub fn began(&self) -> Option<u64> {
+        let began = self.turn.and_then(|turn| turn.began);
+        if began.is_none() {
+            self.miss("an input taken in no turn");
         }
-        let time = self.turn.map_or(0, |turn| turn.time);
-        if !self.unlisted() {
-            self.judge.borrow_mut().departure(
-                &self.process.id,
-                format_args!("a clock read its turn has no clock line for, at {time}"),
-            );
-        }
-        time
+        began
     }
 
     /// The recorded answer to the typed `call` made now: the turn's next

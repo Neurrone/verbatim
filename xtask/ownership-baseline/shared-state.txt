@@ -74,6 +74,10 @@ crates/verbatim-process/src/guardian/page.rs 8
 # into values, and the handlers, are handed over through thread-local and
 # once-set values.
 crates/verbatim-process/src/guardian/window.rs 3
+# reason: only under `test-support`, the count of wakes the system pool's
+# thread posted, which nothing else tells a test: Windows resets the timer as
+# the pool takes its signal, and reading the port would take the wake.
+crates/verbatim-process/src/link/root_port.rs 1
 # reason: the log's hand-offs, set once at the process's start: the
 # writer's sender, which every thread that logs posts to; the bytes queued
 # and lines dropped, counted by those threads against the bound; the
@@ -207,3 +211,6 @@ crates/verbatim-win32/src/window.rs 2
 # take the next of as the platform enters their sink, before its `delivered`
 # line is written, with no thread between them to number for them.
 crates/verbatim-windows-calls/src/api/callback/sinks.rs 1
+# reason: that a thread has one `LiveTurns` is a fact of the thread, which no
+# value handed to it can hold: two callers on it know nothing of each other.
+crates/verbatim-windows-calls/src/api/turn.rs 1

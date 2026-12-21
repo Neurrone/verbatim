@@ -295,8 +295,15 @@ impl<P: Apis> Segment<'_, P> {
 
     /// Whether an act may still run: its request's due has not passed.
     /// The calls fail an act once it has, and every step after it.
-    pub fn may_act(&self, platform: &mut Platform<P>) -> bool {
-        !matches!(self.run.deadline, Some(due) if platform.now() > due)
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed clock read the recording does not hold.
+    pub fn may_act(&self, platform: &mut Platform<P>) -> Result<bool, P::Miss> {
+        Ok(match self.run.deadline {
+            Some(due) => platform.now()? <= due,
+            None => true,
+        })
     }
 
     /// Answers them by ordinary calls.
@@ -333,7 +340,19 @@ impl<P: Apis> Segment<'_, P> {
         let batch = Arc::clone(&self.run.batch);
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(count) {
-            if acts(step) && !self.may_act(platform) {
+            // Only a step that acts reads the clock.
+            let may = match acts(step).then(|| self.may_act(platform)) {
+                None => true,
+                Some(Ok(may)) => may,
+                Some(Err(miss)) => {
+                    // A replayed read the recording lacks, which its source
+                    // listed: nothing is acted on a time not read.
+                    let _: Missed = miss.into();
+                    self.run.fail_rest(Failure::Defect);
+                    return Ok(());
+                }
+            };
+            if !may {
                 log::handled!(
                     Category::Uia,
                     step = self.run.place(),

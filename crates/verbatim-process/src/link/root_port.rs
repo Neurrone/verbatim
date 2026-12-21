@@ -279,7 +279,9 @@ impl<T> RootPort<T> {
 /// posts the port's wake under the timer's key: one system call sets the
 /// timer and one arms the wait, per sleep, and a thread of the system's
 /// pool wakes once to post. None cancels it, so a sleep its job left early
-/// still posts one wake, which a later wait passes over.
+/// still posts one wake: a wait for something else passes over it, and the
+/// wait of a later sleep, whose key is the same, it ends early, so whoever
+/// takes a sleep's end checks its time.
 pub struct SleepTimer {
     timer: OwnedHandle,
     wait: PTP_WAIT,
@@ -292,6 +294,9 @@ pub struct SleepTimer {
 struct SleepWakes {
     port: Arc<Port>,
     key: usize,
+    /// How many wakes it has posted.
+    #[cfg(feature = "test-support")]
+    posted: std::sync::atomic::AtomicU32,
 }
 
 impl std::fmt::Debug for SleepTimer {
@@ -319,7 +324,12 @@ impl SleepTimer {
         .map_err(crate::overlapped::win32_error)?;
         // SAFETY: a valid handle just returned, owned by nothing else.
         let timer = unsafe { OwnedHandle::from_raw_handle(timer.0) };
-        let wakes = Box::new(SleepWakes { port, key });
+        let wakes = Box::new(SleepWakes {
+            port,
+            key,
+            #[cfg(feature = "test-support")]
+            posted: std::sync::atomic::AtomicU32::new(0),
+        });
         let context = std::ptr::from_ref::<SleepWakes>(&wakes)
             .cast_mut()
             .cast::<c_void>();
@@ -333,6 +343,13 @@ impl SleepTimer {
     /// The key its wakes come under.
     pub(super) fn key(&self) -> usize {
         self.wakes.key
+    }
+
+    /// How many times it has gone off, each wake posted by then.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn went_off(&self) -> u32 {
+        self.wakes.posted.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Sets it to go off `after` from now, and arms the wait that wakes the
@@ -382,6 +399,10 @@ unsafe extern "system" fn went_off(
     // Only a system out of memory refuses a post; the sleep then ends at
     // the port's next wake, and the reducer keeps its due till then.
     let _ = wakes.port.post(wakes.key);
+    #[cfg(feature = "test-support")]
+    wakes
+        .posted
+        .fetch_add(1, std::sync::atomic::Ordering::Release);
 }
 
 /// Where one thread, which may not block, sends a [`RootPort`]'s thread

@@ -25,11 +25,12 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::start::{CoreStart, Start};
-use verbatim_windows_calls::api::{MenuApi, MenuAt, Missed, Replayed, ShellApi as _};
+use verbatim_windows_calls::api::{
+    MenuApi, MenuAt, Missed, Replayed, ReplayedTurns, ShellApi as _, Stamp, Stamped, Turn, Untaken,
+};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
-use self::timer::Check;
 use crate::keys::{Hook, Keys};
 use crate::recording::Process;
 use crate::world::{Turns, World};
@@ -95,6 +96,12 @@ enum Stopped {
     Missed(Missed),
 }
 
+impl std::convert::From<Missed> for Stopped {
+    fn from(miss: Missed) -> Self {
+        Self::Missed(miss)
+    }
+}
+
 /// Something Core's speech effects did, in order, as the run-twice check
 /// compares them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,6 +121,8 @@ pub enum Spoken {
 #[derive(Debug)]
 pub struct Core {
     thread: ThreadNo,
+    /// Its thread's turns, over the recording.
+    turns: ReplayedTurns<Turns>,
     state: State,
     shell: Replaying,
     /// Whether the checkpoint check runs, at each quiet turn restoring
@@ -136,9 +145,6 @@ struct Replaying {
     menu: Replayed<Turns>,
     tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     children: BTreeMap<PeerGeneration, LogId>,
-    /// The children whose pipe has no writing end, to which Core writes
-    /// nothing, as its root part held them.
-    broken: BTreeSet<PeerGeneration>,
     /// The children whose pipe Core closed, after which Core reads none
     /// of their messages.
     closed: BTreeSet<LogId>,
@@ -166,18 +172,15 @@ struct Replaying {
     /// What Core's decisions log said, in order.
     decisions: Vec<Decision>,
     replies: Sender<String>,
-    /// How many steps of Core's own timer the loop has made.
-    dues: u64,
 }
 
-/// What woke Core's thread in the replay, one thing at a time.
-#[derive(Debug)]
-enum Woke {
-    /// A `take` of its thread's, with the input a replayed reader wrote for
-    /// a message it names.
-    Take(Take, Option<Box<Input>>),
-    /// A wake that brought nothing: its timer's.
-    Due,
+/// An item of Core's thread's turn in the replay: its `take`, with the
+/// input a replayed reader wrote for a message it names.
+#[derive(Debug, serde::Serialize)]
+struct Woke {
+    take: Take,
+    #[serde(skip)]
+    message: Option<Box<Input>>,
 }
 
 thread_local! {
@@ -222,10 +225,10 @@ impl Core {
             }
             From::Checkpoint(_) => (Ignored::none(), State::Unstarted, Hook::Taken),
         };
-        world.borrow_mut().on_from_last(thread);
         let (replies, answered) = channel();
         let mut core = Self {
             thread,
+            turns: ReplayedTurns(Turns(Rc::clone(&world))),
             state,
             restores: restores.then_some(0),
             shell: Replaying {
@@ -236,7 +239,6 @@ impl Core {
                 world,
                 tickets: BTreeMap::new(),
                 children: BTreeMap::new(),
-                broken: BTreeSet::new(),
                 closed: BTreeSet::new(),
                 places: BTreeMap::new(),
                 hook,
@@ -247,7 +249,6 @@ impl Core {
                 spoken: Vec::new(),
                 decisions: Vec::new(),
                 replies,
-                dues: 0,
             },
             answered,
         };
@@ -303,47 +304,52 @@ impl Core {
         std::mem::take(&mut self.shell.spoken)
     }
 
-    /// Takes the run of `take` and `key` lines at `places` Core's thread
-    /// was woken with, in order, given what the replayed readers wrote to
-    /// Core's pipes, by the place of each message's `receive`.
-    pub fn woken(&mut self, places: &[usize], received: &mut BTreeMap<usize, Input>) {
-        let Some(first) = places.first() else {
-            return;
-        };
-        self.shell.begin(self.thread, *first);
-        for place in places {
-            let kind = self.shell.line(*place);
-            match kind {
-                // From a later root part, the hook is not run again.
-                Some(Kind::Key(record)) => {
-                    if let Hook::Decided(keys) = &mut self.shell.hook
-                        && let Err(differs) = keys.decide(&record)
-                    {
-                        self.shell
-                            .miss(format_args!("a key decided otherwise: {differs}"));
-                    }
+    /// Runs the turn Core's thread's line at `place` begins: a key the hook
+    /// decided, or a `take`, given what the replayed readers wrote to Core's
+    /// pipes, by the place of each message's `receive`.
+    pub fn woken(&mut self, place: usize, received: &mut BTreeMap<usize, Input>) {
+        self.shell.begin(self.thread, place);
+        match self.shell.line(place) {
+            // From a later root part, the hook is not run again.
+            Some(Kind::Key(record)) => {
+                if let Hook::Decided(keys) = &mut self.shell.hook
+                    && let Err(differs) = keys.decide(&record)
+                {
+                    self.shell
+                        .miss(format_args!("a key decided otherwise: {differs}"));
                 }
-                Some(Kind::Take(take)) => {
-                    if matches!(self.state, State::Unstarted) {
-                        self.start(&take);
-                        continue;
-                    }
-                    let message = match &take {
-                        Take::Line(number) => self
-                            .shell
-                            .world
-                            .borrow()
-                            .process()
-                            .place(number.get())
-                            .and_then(|sent| received.remove(&sent)),
-                        Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => None,
-                    };
-                    let check = self.check_of(&take, *place);
-                    self.turn(check, Woke::Take(take, message.map(Box::new)));
-                }
-                Some(_) | None => {}
             }
+            Some(Kind::Take(take)) if matches!(self.state, State::Unstarted) => self.start(&take),
+            Some(Kind::Take(Take::Timer)) => {
+                let due = self.next_due();
+                match (due, &self.state) {
+                    (Some(due), _) => self.turn(Untaken::due(due)),
+                    (None, State::Running(_)) => self
+                        .shell
+                        .departure("a step of Core's timer, which the replayed Core has not set"),
+                    (None, _) => self.turn(Untaken::items([])),
+                }
+            }
+            Some(Kind::Take(take)) => {
+                let message = match &take {
+                    Take::Line(number) => self
+                        .shell
+                        .world
+                        .borrow()
+                        .process()
+                        .place(number.get())
+                        .and_then(|sent| received.remove(&sent)),
+                    Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
+                };
+                self.turn(Self::item(take, message.map(Box::new)));
+            }
+            Some(_) | None => {}
         }
+    }
+
+    /// The item of `take`, for its turn to open.
+    fn item(take: Take, message: Option<Box<Input>>) -> Untaken<Woke> {
+        Untaken::items([Stamped::new(Stamp::Off, Woke { take, message })])
     }
 
     /// Starts Core's reducer from its start's `take`, as Core's thread does
@@ -351,7 +357,7 @@ impl Core {
     fn start(&mut self, take: &Take) {
         let reducing = match take {
             Take::Line(number) => self.shell.hand(number.get()),
-            Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => None,
+            Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
         };
         let Some(text) = reducing else {
             self.shell
@@ -375,7 +381,18 @@ impl Core {
             self.shell.miss("Core's log names no generation");
             return;
         };
-        let now = self.shell.world.borrow_mut().now();
+        // The start's own line gives its first time.
+        let started = Turn::start(&mut self.turns, Stamped::new(Stamp::Off, ()));
+        let (mut turn, now) = match started.and_then(|((), mut turn)| {
+            let now = turn.next_time()?;
+            Ok((turn, now))
+        }) {
+            Ok(started) => started,
+            Err(miss) => {
+                self.state = State::Missed(miss);
+                return;
+            }
+        };
         let mut reducer = Reducer::new(Time(now), &settings, own, generation, own_integrity);
         if let Some(said) = announcement {
             reducer.announce_recording(said);
@@ -384,7 +401,7 @@ impl Core {
         let State::Running(reducer) = &mut self.state else {
             return;
         };
-        match serve::begin(reducer.as_mut(), &mut self.shell) {
+        match serve::begin(reducer.as_mut(), &mut self.shell, &mut turn) {
             Ok(()) => {}
             Err(Stopped::Exit) => self.state = State::Exited,
             Err(Stopped::Missed(miss)) => self.state = State::Missed(miss),
@@ -392,9 +409,8 @@ impl Core {
         self.restore_quiet();
     }
 
-    /// One turn of Core's loop, as its shell's neutral half makes it, with
-    /// its check unless that is made.
-    fn turn(&mut self, check: Check, woken: Woke) {
+    /// One turn of Core's loop, as its shell's neutral half makes it.
+    fn turn(&mut self, woken: Untaken<Woke>) {
         let reducer = match &mut self.state {
             State::Running(reducer) => reducer,
             // Stopped at a miss its replay listed, which fails it: what
@@ -407,11 +423,7 @@ impl Core {
             }
         };
         let strayed = STRAYED.get();
-        let checked = match check {
-            Check::Own => serve::check(reducer.as_mut(), &mut self.shell),
-            Check::Made => Ok(()),
-        };
-        match checked.and_then(|()| serve::take(reducer.as_mut(), &mut self.shell, woken)) {
+        match serve::turn(reducer.as_mut(), &mut self.shell, &mut self.turns, woken) {
             Ok(()) => {}
             Err(serve::Stop::Exited(Stopped::Exit)) => self.state = State::Exited,
             Err(serve::Stop::Exited(Stopped::Missed(miss))) => self.state = State::Missed(miss),
@@ -507,7 +519,7 @@ impl Replaying {
                     Vec::new()
                 }
             },
-            Take::Pass { .. } | Take::Off { .. } => {
+            Take::Pass { .. } | Take::Off { .. } | Take::Timer => {
                 self.miss(format_args!("a take Core's thread never makes: {take:?}"));
                 Vec::new()
             }
@@ -729,10 +741,6 @@ impl Replaying {
 
     /// Writes `message` to the child of `generation`, at its next place.
     fn write(&mut self, generation: PeerGeneration, message: ToChild) {
-        // No pipe to write, as the live shell's.
-        if self.broken.contains(&generation) {
-            return;
-        }
         let Some(child) = self.children.get(&generation).copied() else {
             self.miss(format_args!(
                 "a message to {generation:?}, which never launched"
@@ -778,19 +786,11 @@ impl Shell for Replaying {
     /// The replay's end of Core's run.
     type Exited = Stopped;
 
-    fn now(&mut self) -> Time {
-        Time(self.world.borrow_mut().now())
-    }
-
-    fn due(&mut self) {
-        self.dues = self.dues.wrapping_add(1);
-    }
-
     /// The hook's key records carry the view each key was decided by, so
     /// the replay publishes none.
     fn publish(&mut self, _: Option<HookForeground>) {}
 
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Stopped> {
+    fn apply(&mut self, effect: Effect, now: Time, inline: &mut Vec<Input>) -> Result<(), Stopped> {
         match effect {
             Effect::Send(sending) => {
                 let (generation, message, window) = sending.into_parts();
@@ -827,8 +827,7 @@ impl Shell for Replaying {
                 inline.push(Input::Worked(worked.map_err(Stopped::Missed)?));
             }
             Effect::Say(utterance, key, speech, unsaid) => {
-                let now = self.world.borrow_mut().now();
-                let _ = unsaid.said(Time(now));
+                let _ = unsaid.said(now);
                 let content = serde_json::json!([utterance.id().0, speech.segments(), key.get()]);
                 let said = Spoken::Say(utterance.id().0, content);
                 self.spoken.push((self.at, said));
@@ -878,11 +877,9 @@ impl Shell for Replaying {
     }
 
     fn take<D: Steps>(&mut self, woken: Woke, reducer: &D) -> Taken {
-        Taken::Inputs(match woken {
-            Woke::Take(_, Some(message)) => vec![*message],
-            Woke::Take(take, None) => self.taken(&take, reducer),
-            // Stepped as `Time`, before it is taken.
-            Woke::Due => Vec::new(),
+        Taken::Inputs(match woken.message {
+            Some(message) => vec![*message],
+            None => self.taken(&woken.take, reducer),
         })
     }
 }
@@ -973,7 +970,6 @@ pub fn core_start(process: &Process) -> Result<&CoreStart, String> {
 mod restored;
 #[cfg(test)]
 mod tests;
-mod timer;
 
 /// Where the replayed Core starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

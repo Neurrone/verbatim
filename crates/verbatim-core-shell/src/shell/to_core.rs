@@ -6,7 +6,7 @@ use verbatim_core_rewrite::{ChildKind, Input, LaunchTicket};
 use verbatim_core_shell_logic::inbox;
 use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::{
-    Arrived, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
+    Arrived, Decode, Inbox, PipeWriter, UndecodedFrame, Unposted, Unsent, decode,
 };
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
@@ -60,7 +60,7 @@ pub type Item = inbox::Item<Live>;
 pub enum Live {}
 
 impl inbox::Parts for Live {
-    type Arrived = Arrived<FromChild>;
+    type Arrived = std::convert::Infallible;
     type Ticket = LaunchTicket;
     type Launched = Resources;
     type Exit = Exit;
@@ -107,14 +107,14 @@ impl CoreInbox {
     }
 
     /// Sends `item`, written in a `send` line on this thread and stamped
-    /// by it; an arrival is stamped already, by its `receive` line.
+    /// by it.
     ///
     /// # Errors
     ///
     /// As [`Inbox::send`].
     pub fn send(&self, item: Item) -> Result<(), Unposted<ToCore>> {
         self.inbox.send(match item {
-            Item::Arrived(arrived) => ToCore::Arrived(arrived),
+            Item::Arrived(never) => match never {},
             item @ (Item::Launched(..)
             | Item::LaunchFailed(_)
             | Item::Exited(_)
@@ -152,61 +152,60 @@ impl From<Arrived<FromChild>> for ToCore {
     }
 }
 
-/// What a wait of Core's thread brought, taken in turn.
-#[derive(Debug)]
+/// An item of Core's thread's turn, as its wait brought it.
+#[derive(Debug, serde::Serialize)]
+#[serde(transparent)]
 pub struct Woken(pub(super) Waking);
 
-/// What a wait brought.
-#[derive(Debug)]
+/// What an item of Core's turn is.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
 pub(super) enum Waking {
     /// An item of the inbox.
     Item(Item),
+    /// A reader's message.
+    Message(#[serde(skip)] PeerGeneration, FromChild),
+    /// A reader's frame that did not decode.
+    Undecoded(UndecodedFrame),
+    /// A reader's pipe's end.
+    Ended(PeerGeneration),
     /// What the keyboard hook told, in the order it decided keys.
     Hooked(FromHook),
-    /// The wake asked for is due.
-    Due,
-    /// The sleep's timer went off, its wake due.
-    Slept,
 }
 
 /// A child's writer, as its entry holds it.
 #[derive(Debug)]
-pub(super) enum Writer {
-    /// Its pipe, on Core's port, with the places of Core's messages on it
-    /// while Core records.
-    Pipe(PipeWriter, Option<Places>),
-    /// No pipe to write: its end could not join Core's port, and the
-    /// child's pipe was taken as ended, or a write to it failed, and its
-    /// failed writer, which holds no write, was dropped. Each later
-    /// message is dropped, since the child's end reaches the reducer by its
-    /// pipe's read end. With the child's log while Core records, which
-    /// Core's root part names.
-    Broken(Option<LogId>),
+pub(super) struct Writer {
+    /// The places of Core's messages to the child while Core records, each
+    /// message's taken whether or not the pipe takes it.
+    pub(super) places: Option<Places>,
+    pub(super) end: WritingEnd,
 }
 
-impl Writer {
-    /// Breaks it, keeping the child's log.
-    pub(super) fn broke(&mut self) {
-        let log = match self {
-            Self::Pipe(_, places) => places.as_ref().map(|places| places.pipe().child),
-            Self::Broken(log) => *log,
-        };
-        *self = Self::Broken(log);
-    }
+/// A child's pipe's writing end.
+#[derive(Debug)]
+pub(super) enum WritingEnd {
+    /// On Core's port.
+    Pipe(PipeWriter),
+    /// None: it could not join Core's port, and the child's pipe was taken
+    /// as ended, or a write to it failed, and its failed writer, which holds
+    /// no write, was dropped. Each later message is dropped, since the
+    /// child's end reaches the reducer by its pipe's read end.
+    Broken,
 }
 
 impl Settles for Writer {
     fn close(&mut self) {
-        match self {
-            Self::Pipe(writer, _) => writer.close(),
-            Self::Broken(_) => {}
+        match &mut self.end {
+            WritingEnd::Pipe(writer) => writer.close(),
+            WritingEnd::Broken => {}
         }
     }
 
     fn settled(&self) -> bool {
-        match self {
-            Self::Pipe(writer, _) => writer.state().ended(),
-            Self::Broken(_) => true,
+        match &self.end {
+            WritingEnd::Pipe(writer) => writer.state().ended(),
+            WritingEnd::Broken => true,
         }
     }
 }
@@ -234,21 +233,23 @@ pub(super) fn pipe_places(
     Some((place(Dir::ToChild), place(Dir::ToCore)))
 }
 
-/// Writes `frame` to a child's writer. A write that fails leaves it
-/// `Broken`, so that no message is given to a failed writer, which would
-/// take it for a defect of Core's.
+/// Writes `frame` to a child's writer, its `send` line first, whether or
+/// not its pipe is broken: a write's failure is a fact of the live shell
+/// alone, which no line tells and the replay needs not know. A write that
+/// fails leaves the end `Broken`, so that no message is given to a failed
+/// writer, which would take it for a defect of Core's.
 pub(super) fn write(
     recorder: &Recorder,
     writer: &mut Writer,
     generation: PeerGeneration,
     frame: Vec<u8>,
 ) {
-    let Writer::Pipe(pipe, places) = writer else {
-        return;
-    };
-    if let Some(places) = places {
+    if let Some(places) = &mut writer.places {
         recorder.pipe_send(places.next_place());
     }
+    let WritingEnd::Pipe(pipe) = &mut writer.end else {
+        return;
+    };
     match pipe.send(frame) {
         // `Ended` is logged as a defect by the writer: the table gives no
         // closed writer.
@@ -257,7 +258,7 @@ pub(super) fn write(
         // which the child's end reaches the reducer.
         Err(Unsent::Failed(error)) => {
             log::handled!(Category::Processes, ?generation, %error, "a write to a child failed");
-            writer.broke();
+            writer.end = WritingEnd::Broken;
         }
     }
 }

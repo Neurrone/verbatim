@@ -31,6 +31,7 @@ mod call;
 mod gate;
 mod replay;
 mod shape;
+mod turn;
 
 use std::fmt::{self, Debug};
 use std::num::NonZeroU64;
@@ -59,8 +60,9 @@ pub use call::Call;
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
-pub use replay::{Missed, Replayed, Source};
+pub use replay::{Missed, Replayed, ReplayedTurns, Source};
 pub use shape::{Arg, Bl, Cd, El, En, I2, Lent, Named, Ob, P, Pr, Pt, Reach, Rn, Rq, Shape, Wk};
+pub use turn::{LiveTurns, Opened, Stamp, Stamped, Turn, Turns, Untaken};
 
 /// What writes a recorded API's input lines: the recording crate's
 /// recorder, or nothing for a process that does not record.
@@ -84,6 +86,20 @@ pub trait Writes: Debug + Sync {
 
     /// Writes a reference's `release` line.
     fn release(&self, held: ObjectRef, only: Only);
+
+    /// Writes the `take` line of a hand-off of `stamp`, whose item `item`
+    /// writes where no line holds it, and gives the line's time; none when
+    /// nothing was written.
+    fn take(
+        &self,
+        stamp: Stamp,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        only: Only,
+    ) -> Option<u64>;
+
+    /// Writes the `take` line of a thread's own timer, whose due has come,
+    /// and gives its time, as [`Writes::take`] does.
+    fn timer(&self, only: Only) -> Option<u64>;
 
     /// Writes a read of the clock, `us`, as a `clock` line.
     fn clock(&self, us: u64, only: Only);

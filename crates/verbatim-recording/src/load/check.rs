@@ -259,7 +259,7 @@ pub(super) fn check(
                 }
             }
             Kind::Send(Sent::Pipe(_))
-            | Kind::Take(Take::Key { .. } | Take::Pass { .. } | Take::Off { .. })
+            | Kind::Take(Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer)
             | Kind::Clock(_)
             | Kind::Due(_)
             | Kind::Refused(_)
