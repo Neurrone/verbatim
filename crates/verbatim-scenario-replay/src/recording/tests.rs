@@ -3,11 +3,13 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Kind, PanicCatch};
+use verbatim_recording::ids::{ObjectId, ThreadNo};
+use verbatim_recording::line::{Delivered, Kind, PanicCatch};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Recorder, Waits};
 use verbatim_recording::threads::{EVENTS, MAIN, REGISTRATIONS, worker};
+use verbatim_windows_calls::api::{Callback, MsaaCallback};
 
 use super::{Process, TurnEnd};
 
@@ -112,4 +114,70 @@ fn a_last_turn_is_open_unless_its_log_proves_its_end() {
         let end = ended(name, job(), does, false);
         assert!(matches!(end, TurnEnd::Panicked { .. }), "{name}: {end:?}");
     }
+}
+
+/// That the main thread went on proves that the hooks were set, and nothing
+/// of a hook's callback after them: a last turn that is one's is open, in the
+/// call it was in.
+#[test]
+fn a_hooks_last_callback_is_open_though_the_root_went_on() {
+    let id = LogId::Reader {
+        role: ReaderRole::Listener,
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+        peer: NonZeroU64::MIN,
+    };
+    let memory = Memory::start(id).unwrap();
+    let recorder = memory.recorder;
+    let on = |name: &str, run: Box<dyn FnOnce() + Send>| {
+        let thread = std::thread::Builder::new().name(name.to_owned());
+        thread.spawn(run).unwrap().join().unwrap();
+    };
+    on(MAIN, Box::new(move || hands_on(recorder)));
+    on(
+        EVENTS,
+        Box::new(move || {
+            // The clock's lines stand in for the hooks' and the callback's.
+            recorder.clock(1);
+            recorder.clock(2);
+        }),
+    );
+    let mut log = memory.log().unwrap();
+    let callback = log
+        .lines
+        .iter_mut()
+        .rev()
+        .find(|line| matches!(line.line.kind, Kind::Clock(_)));
+    callback.unwrap().line.kind = Kind::Delivered(Delivered {
+        to: ObjectId {
+            thread: ThreadNo(NonZeroU32::MIN),
+            n: NonZeroU32::MIN,
+        },
+        callback: Callback::Msaa(MsaaCallback::WinEvent {
+            event: 0x8005,
+            window: 1,
+            object: -4,
+            child: 0,
+            thread: 1,
+            time: 1,
+        }),
+        trace: NonZeroU64::MIN,
+    });
+    let process = Process::of(log);
+    let thread = process.named(EVENTS).unwrap();
+    let lines = &process.threads[&thread].lines;
+    let at = |callback: bool| {
+        let begins =
+            |place: &usize| matches!(process.lines[*place].kind, Kind::Delivered(_)) == callback;
+        lines.iter().position(begins).unwrap()
+    };
+    let last = lines.len();
+    assert_eq!(
+        process.turn_end(thread, (at(true), last)),
+        TurnEnd::Open { in_call: None }
+    );
+    assert_eq!(
+        process.turn_end(thread, (at(false), at(true))),
+        TurnEnd::Finished
+    );
 }

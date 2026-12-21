@@ -182,8 +182,10 @@ impl Process {
     ///
     /// - A worker or the registration thread sent what the turn came to,
     ///   which is the last thing it does, or took its end.
-    /// - The listener's hooks were set: its main thread, which waits for
-    ///   them, sent or took something after.
+    /// - The listener's hooks were set, in the first turn of their thread:
+    ///   its main thread, which waits for them, sent or took something after.
+    ///   It waits for none of their callbacks, so a last turn that is one's is
+    ///   open.
     #[must_use]
     pub fn turn_end(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> TurnEnd {
         let Some(of) = self.threads.get(&thread) else {
@@ -214,7 +216,11 @@ impl Process {
                 });
                 took_end || own.iter().any(|at| kind(*at).and_then(hand_of).is_some())
             }
-            _ if of.name.as_deref() == Some(threads::EVENTS) => self.root_went_on(),
+            _ if of.name.as_deref() == Some(threads::EVENTS) => {
+                // A callback of a hook's comes after them.
+                let callback = of.lines.get(at).copied().and_then(kind);
+                !matches!(callback, Some(Kind::Delivered(_))) && self.root_went_on()
+            }
             Role::Core | Role::Reader(_) | Role::World => false,
         };
         if proven {
