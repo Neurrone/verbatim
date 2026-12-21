@@ -3,7 +3,6 @@
 //! which depends on where the dump falls between two checkpoints. The
 //! rounds end at a bound, and say what the last dump lacked.
 
-use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -12,8 +11,7 @@ use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Kind, Sent};
-use verbatim_recording::load::{Dumped, Folder, Log, load_dump, load_dump_folder};
+use verbatim_recording::load::{Dumped, Folder, Log, Section, load_dump_folder};
 use verbatim_scenario_replay::parts::{Part, split};
 
 /// The section's size, 512 KiB of it the panic slots', which leaves a ring
@@ -106,7 +104,21 @@ pub fn until_whole(
 /// Asks Core for a dump, and gives its sections, each ring loading with no
 /// error, cut at the dump's common window.
 fn dumped(client: &mut Client) -> Vec<(LogId, Dumped)> {
-    load_dump_folder(&dump(client)).expect("the dump loads")
+    sections(&dump(client))
+}
+
+/// The logs of the dump in `folder`: every section was copied and its ring
+/// loaded, but where its process had written nothing before the cut.
+fn sections(folder: &Path) -> Vec<(LogId, Dumped)> {
+    let sections = load_dump_folder(folder).expect("the dump's record reads");
+    let logs = sections
+        .into_iter()
+        .filter_map(|(id, section)| match section {
+            Section::Loaded(dumped) => Some((id, *dumped)),
+            Section::NotBegun | Section::NothingBeforeCut => None,
+            Section::Rejected(_) | Section::NotCopied(_) => panic!("{id}: {section:?}"),
+        });
+    logs.collect()
 }
 
 /// Asks Core for a dump, and gives its folder.
@@ -122,17 +134,9 @@ pub fn dump(client: &mut Client) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// A dump taken now, whatever it holds, with whether a message crossed its
-/// cut ([`crossed`]).
-pub fn now(client: &mut Client) -> (Result<Loaded, String>, bool) {
-    let folder = dump(client);
-    let sections = load_dump_folder(&folder).expect("the dump loads");
-    (loaded(sections), crossed(&folder))
-}
-
 /// The dump in `folder`, loaded, whose logs replay.
 pub fn load(folder: &Path) -> Loaded {
-    loaded(load_dump_folder(folder).expect("the dump loads")).expect("a dump that replays")
+    loaded(sections(folder)).expect("a dump that replays")
 }
 
 /// Cuts the dump in `folder` at `at`, on the run's clock, a time before the
@@ -151,28 +155,28 @@ pub fn cut(folder: &Path, at: u64) {
     std::fs::write(&path, text).expect("the dump's record");
 }
 
-/// Whether a reader's section of the dump in `folder`, before any cut,
-/// holds read a message Core's, copied earlier, does not hold sent.
-fn crossed(folder: &Path) -> bool {
-    let text = std::fs::read(folder.join(DUMP_FILE)).expect("the dump's record");
-    let record = DumpRecord::parse(&text).expect("a dump's record");
-    let (mut sent, mut read) = (BTreeSet::new(), BTreeSet::new());
-    for section in &record.sections {
-        let image = std::fs::read(folder.join(ring_file(section.log))).expect("the ring");
-        // A ring not begun, which holds no line.
-        let Ok(Dumped::FromStart(log)) = load_dump(section.log, &image) else {
-            continue;
-        };
-        let core = matches!(log.id, LogId::Core { .. });
-        for line in &log.lines {
-            if let (Kind::Send(Sent::Pipe(at)), true) = (&line.line.kind, core) {
-                sent.insert(*at);
-            } else if let (Kind::Receive(receive), false) = (&line.line.kind, core) {
-                read.insert(receive.at);
+/// A dump whose thread was slow between its copies: a folder `name` beside the
+/// two, holding the sections of `first` whose logs `of_first` names, and those
+/// of `second`, taken later, for the rest.
+pub fn mixed(first: &Path, second: &Path, name: &str, of_first: impl Fn(LogId) -> bool) -> PathBuf {
+    let folder = first.with_file_name(name);
+    std::fs::create_dir(&folder).expect("the mixed dump's folder");
+    let mut record = DumpRecord {
+        sections: Vec::new(),
+    };
+    for (from, wanted) in [(first, true), (second, false)] {
+        let text = std::fs::read(from.join(DUMP_FILE)).expect("the dump's record");
+        for section in DumpRecord::parse(&text).expect("a dump's record").sections {
+            if of_first(section.log) == wanted {
+                let ring = ring_file(section.log);
+                std::fs::copy(from.join(&ring), folder.join(&ring)).expect("the ring");
+                record.sections.push(section);
             }
         }
     }
-    !read.is_subset(&sent)
+    let text = serde_json::to_vec(&record).expect("a dump's record");
+    std::fs::write(folder.join(DUMP_FILE), text).expect("the dump's record");
+    folder
 }
 
 /// The one part a dump's logs are: its Core's, with its readers'.

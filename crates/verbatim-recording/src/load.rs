@@ -58,7 +58,7 @@ use crate::markers::MARKERS;
 
 pub use blobs::{BLOBS, BlobSource};
 use check::check;
-pub use dump::{Dumped, Overwritten, bound, load_dump, load_dump_folder};
+pub use dump::{Dumped, Overwritten, Section, bound, load_dump, load_dump_folder};
 pub use start::{Unusable, start_points, usable};
 
 /// One process's log, loaded.

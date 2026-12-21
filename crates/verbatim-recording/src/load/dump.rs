@@ -49,6 +49,23 @@ pub enum Dumped {
     },
 }
 
+/// What came of one section of a dump.
+#[derive(Debug)]
+pub enum Section {
+    /// Its log, cut at the dump's [`bound`].
+    Loaded(Box<Dumped>),
+    /// Its ring's file does not read, or its image does not load.
+    Rejected(LoadError),
+    /// It was not copied, and why.
+    NotCopied(String),
+    /// Its process had not begun its ring.
+    NotBegun,
+    /// No line of its window comes before the cut, as where its process began
+    /// after it. A wrapped ring cut back to its start region is one: that
+    /// region's lines alone would pass for a whole log.
+    NothingBeforeCut,
+}
+
 /// Line numbers a ring overwrote below its window, which a dump's log
 /// counts lost, as after a `gap`, though no line of its own stands for
 /// them: every number between the start region's and the window's lines
@@ -83,41 +100,35 @@ pub fn bound(sections: &[SectionRecord]) -> Option<u64> {
     .min()
 }
 
-/// Loads the dump in `folder`: each copied section's log, every one cut at
-/// the dump's [`bound`], in the order copied. A section whose process had
-/// not begun its ring, or began it after the bound, holds no line of the
-/// window and is left out.
+/// Loads the dump in `folder`: what came of each section, in the order
+/// copied, each log cut at the dump's [`bound`]. A section that does not load
+/// loses no other.
 ///
 /// # Errors
 ///
-/// A file cannot be read, the record is no dump's, or a ring's image does
-/// not load ([`load_dump`]).
-pub fn load_dump_folder(folder: &Path) -> Result<Vec<(LogId, Dumped)>, LoadError> {
+/// The dump's record cannot be read, or is no dump's.
+pub fn load_dump_folder(folder: &Path) -> Result<Vec<(LogId, Section)>, LoadError> {
     let read = |name: &str| {
         let path = folder.join(name);
         fs::read(&path).map_err(|error| LoadError::Io { path, error })
     };
     let record = DumpRecord::parse(&read(DUMP_FILE)?).map_err(|why| LoadError::Header { why })?;
     let at = bound(&record.sections);
-    let mut logs = Vec::new();
-    for section in &record.sections {
-        if let CopyRecord::Failed { .. } = section.copy {
-            continue;
-        }
-        let image = read(&ring_file(section.log))?;
-        if unbegun(&image) {
-            continue;
-        }
-        if let Some(dumped) = load_section(section.log, &image, (section.ended, at))? {
-            logs.push((section.log, dumped));
-        }
-    }
-    Ok(logs)
+    let sections = record.sections.into_iter().map(|section| {
+        let SectionRecord { log, ended, copy } = section;
+        let outcome = match copy {
+            CopyRecord::Failed { why } => Section::NotCopied(why),
+            CopyRecord::Copied { .. } => read(&ring_file(log))
+                .and_then(|image| load_section(log, &image, (ended, at)))
+                .unwrap_or_else(Section::Rejected),
+        };
+        (log, outcome)
+    });
+    Ok(sections.collect())
 }
 
 /// Loads one section of a dump cut at `at`, of a process that had `ended`
-/// before its copy or still ran: none where no line of it comes before the
-/// cut.
+/// before its copy or still ran.
 ///
 /// # Errors
 ///
@@ -126,7 +137,10 @@ fn load_section(
     id: LogId,
     image: &[u8],
     (ended, at): (bool, Option<u64>),
-) -> Result<Option<Dumped>, LoadError> {
+) -> Result<Section, LoadError> {
+    if unbegun(image) {
+        return Ok(Section::NotBegun);
+    }
     let mut held = held(id, image)?;
     if let Some(at) = at {
         let log = &mut held.log;
@@ -137,11 +151,12 @@ fn load_section(
             log.ending = Ending::Cut { at };
         }
         log.lines.truncate(kept);
-        if log.lines.is_empty() {
-            return Ok(None);
+        let start = if held.from_start { 0 } else { held.start };
+        if kept <= start {
+            return Ok(Section::NothingBeforeCut);
         }
     }
-    Ok(Some(held.dumped()))
+    Ok(Section::Loaded(Box::new(held.dumped())))
 }
 
 /// Loads `id`'s log from the image of its ring, `image`, as a dump holds
@@ -163,6 +178,8 @@ struct Held {
     log: Log,
     /// Whether the window reaches the ring's first frame.
     from_start: bool,
+    /// How many of the log's lines are the start region's.
+    start: usize,
     overwritten: Option<Overwritten>,
 }
 
@@ -173,6 +190,7 @@ impl Held {
             log,
             from_start,
             overwritten,
+            start: _,
         } = self;
         if from_start {
             return Dumped::FromStart(log);
@@ -253,6 +271,7 @@ fn held(id: LogId, image: &[u8]) -> Result<Held, LoadError> {
             })
         })
     };
+    let started = start.len();
     let mut expected: Vec<NonZeroU64> = Vec::new();
     let mut lines: Vec<Line> = Vec::new();
     for (n, line) in start.into_iter().chain(ring) {
@@ -280,6 +299,7 @@ fn held(id: LogId, image: &[u8]) -> Result<Held, LoadError> {
     Ok(Held {
         log,
         from_start: window.from_start,
+        start: started,
         overwritten,
     })
 }

@@ -7,7 +7,7 @@ use super::*;
 use crate::dump::{CopyRecord, DUMP_FILE, DumpRecord, SectionRecord, ring_file};
 use crate::ids::{Dir, PipeId, Places, ReaderRole};
 use crate::line::{Json, PartName, Sent};
-use crate::load::{Ending, load_dump_folder};
+use crate::load::{Ending, Section, load_dump_folder};
 use crate::recorder::Checkpoints;
 use crate::recorder::testing::TestLines as _;
 
@@ -72,7 +72,19 @@ impl Dump {
         });
     }
 
+    /// Its sections, all loaded.
     fn load(&self) -> Vec<(LogId, Dumped)> {
+        let sections = self.outcomes().into_iter().map(|(id, section)| {
+            let Section::Loaded(dumped) = section else {
+                panic!("{id}: {section:?}");
+            };
+            (id, *dumped)
+        });
+        sections.collect()
+    }
+
+    /// What came of each section.
+    fn outcomes(&self) -> Vec<(LogId, Section)> {
         let text = serde_json::to_vec(&self.record).unwrap();
         std::fs::write(self.folder.path().join(DUMP_FILE), text).unwrap();
         load_dump_folder(self.folder.path()).unwrap()
@@ -108,7 +120,7 @@ fn whole(dumped: &Dumped) -> &Log {
 /// between its clock read and its copy; the one before the bound is in
 /// both, and the outpost's own, which Core had not read, was in flight. An
 /// ended process's lines before the bound are all kept, and its log is not
-/// cut; a process that began after the bound, or had not begun, is left out.
+/// cut; a process that began after the bound, or had not begun, has no log.
 #[test]
 fn a_dump_is_cut_at_the_least_bound_of_its_live_sections() {
     let time = Arc::new(AtomicU64::new(1));
@@ -153,10 +165,25 @@ fn a_dump_is_cut_at_the_least_bound_of_its_live_sections() {
     dump.copy((ended.id, &ended.section), true, 31);
     dump.copy((late.id, &late.section), false, 32);
     dump.copy((outpost(4), &section(2048)), false, 33);
-    let loaded = dump.load();
-    let ids: Vec<LogId> = loaded.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, [CORE, reader.id, ended.id]);
-    let [core, reader, ended] = [0, 1, 2].map(|at: usize| whole(&loaded[at].1));
+    let loaded = dump.outcomes();
+    assert!(
+        matches!(
+            loaded.get(3..),
+            Some([(_, Section::NothingBeforeCut), (_, Section::NotBegun)])
+        ),
+        "{loaded:?}"
+    );
+    let logs = [CORE, reader.id, ended.id].into_iter().zip(&loaded);
+    let logs: Vec<&Log> = logs
+        .map(|(id, (of, section))| {
+            assert_eq!(*of, id);
+            let Section::Loaded(dumped) = section else {
+                panic!("{id}: {section:?}");
+            };
+            whole(dumped)
+        })
+        .collect();
+    let [core, reader, ended] = [logs[0], logs[1], logs[2]];
     assert_eq!(messages(core), [("sent", 1)]);
     assert_eq!(messages(reader), [("read", 1), ("sent", 1)]);
     assert_eq!(core.ending, Ending::Cut { at: 20 });
@@ -233,4 +260,49 @@ fn a_checkpoint_across_the_cut_starts_no_replay() {
     assert_eq!(start_at(time_of(second.1) + 1), Some(second.0));
     assert_eq!(start_at(time_of(second.1)), Some(first.0));
     assert_eq!(start_at(time_of(first.1)), None);
+    // Its start region alone, which would pass for a whole log.
+    let region = log.lines[0].line.t + 1;
+    let mut dump = Dump::new("dump-start-region-cut");
+    dump.copy((CORE, &core.section), false, region);
+    let outcomes = dump.outcomes();
+    assert!(
+        matches!(outcomes.as_slice(), [(_, Section::NothingBeforeCut)]),
+        "{outcomes:?}"
+    );
+}
+
+/// A section whose ring is damaged, or whose file is gone, or that was never
+/// copied, says so and loses no other.
+#[test]
+fn a_section_that_does_not_load_loses_no_other() {
+    let core = process(CORE, 2048, || 1);
+    let readers = [1, 2, 3].map(|peer| process(outpost(peer), 2048, || 1));
+    let mut dump = Dump::new("dump-damaged");
+    for reader in &readers {
+        dump.copy((reader.id, &reader.section), false, 5);
+    }
+    dump.copy((CORE, &core.section), false, 6);
+    let path = |of: &Traced| dump.folder.path().join(ring_file(of.id));
+    let mut image = std::fs::read(path(&readers[0])).unwrap();
+    // The header's words, in the start region.
+    image[..64].fill(0xff);
+    std::fs::write(path(&readers[0]), image).unwrap();
+    std::fs::remove_file(path(&readers[1])).unwrap();
+    dump.record.sections[2].copy = CopyRecord::Failed {
+        why: "no room".to_owned(),
+    };
+    let outcomes = dump.outcomes();
+    let [damaged, gone, uncopied, core] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert!(matches!(damaged.1, Section::Rejected(_)), "{damaged:?}");
+    assert!(
+        matches!(gone.1, Section::Rejected(LoadError::Io { .. })),
+        "{gone:?}"
+    );
+    assert!(matches!(&uncopied.1, Section::NotCopied(why) if why == "no room"));
+    assert!(
+        matches!(&core.1, Section::Loaded(log) if matches!(**log, Dumped::FromStart(_))),
+        "{core:?}"
+    );
 }

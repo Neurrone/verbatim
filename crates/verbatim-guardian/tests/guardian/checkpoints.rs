@@ -10,19 +10,20 @@
 //! failing with the one rule broken on purpose: a request Core took
 //! before its start point delivered again.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_recording::line::{Kind, Take};
+use verbatim_recording::ids::{Dir, LogId, PipePlace};
+use verbatim_recording::line::{Kind, Sent, Take};
 use verbatim_recording::load::start_points;
 use verbatim_scenario_replay::checks::{Base, Side, breaks};
 use verbatim_scenario_replay::{Options, replay_with};
 
-use super::dumps::{Loaded, RING, ask, dump, load, now, until_whole};
-use super::{Guardian, Names};
+use super::dumps::{Loaded, RING, ask, dump, load, mixed, until_whole};
+use super::{BOUND, Guardian, Names};
 
 /// How many times Core is asked whether it is idle before the first dump,
 /// which wraps its ring.
@@ -135,7 +136,7 @@ const DUES: usize = 3;
 /// over its own timer's steps: the replay makes each clock read of Core's
 /// thread once, in order.
 #[test]
-fn core_replays_over_its_silences() {
+fn the_steps_of_cores_timer_replay() {
     let names = Names::new("silences");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -170,61 +171,66 @@ fn core_replays_over_its_silences() {
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
 }
 
-/// How many dumps with a message across the cut are looked for, dumps taken
-/// one on another, and how long for: Core pings a silent reader every few
-/// seconds, and a dump copies its sections over a tenth of one.
-const CROSSED: usize = 1;
-const DUMPS_FOR: Duration = Duration::from_secs(10);
+/// The messages `loaded`'s logs hold sent and those they hold read, in a dump
+/// of rings that never wrapped.
+fn messages(loaded: &Loaded) -> (BTreeSet<PipePlace>, BTreeSet<PipePlace>) {
+    let (mut sent, mut read) = (BTreeSet::new(), BTreeSet::new());
+    for line in loaded.part.logs().flat_map(|log| &log.lines) {
+        if let Kind::Send(Sent::Pipe(at)) = &line.line.kind {
+            sent.insert(*at);
+        } else if let Kind::Receive(receive) = &line.line.kind {
+            read.insert(receive.at);
+        }
+    }
+    (sent, read)
+}
 
-/// Every dump taken while another client keeps Core asking its readers and
-/// taking their answers replays with no miss and no departure, those that
-/// cut a message Core sent after its own copy among them, none skipped.
+/// A dump whose thread was slow between its copies, so that messages crossed
+/// between them, replays with no miss and no departure, whichever side was
+/// copied first: it holds no message read that it does not hold sent. Between
+/// the two dumps it is made of, Core asks every reader once and takes their
+/// answers, so the later rings hold messages of both ways that the earlier
+/// lack.
 #[test]
-fn a_dump_taken_as_core_works_replays() {
-    let names = Names::new("busy-dumps");
+fn a_dump_with_messages_across_its_cut_replays() {
+    let names = Names::new("crossed-dumps");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("Core is ready");
-    let connect = || Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    let (mut client, mut busy) = (connect(), connect());
-    let asking = AtomicBool::new(true);
-    let until = Instant::now() + DUMPS_FOR;
-    let dumps = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            while asking.load(Ordering::Relaxed) && Instant::now() < until {
-                ask(&mut busy, 1, until);
-            }
-        });
-        let mut dumps = Vec::new();
-        let mut crossed = 0;
-        while crossed < CROSSED && Instant::now() < until {
-            dumps.push(now(&mut client));
-            crossed += dumps.last().map_or(0, |(_, crossed)| usize::from(*crossed));
-        }
-        asking.store(false, Ordering::Relaxed);
-        dumps
-    });
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let until = Instant::now() + BOUND;
+    ask(&mut client, 1, until);
+    let first = dump(&mut client);
+    ask(&mut client, 1, until);
+    let second = dump(&mut client);
     guardian.end(&names);
-    let crossed = dumps.iter().filter(|(_, crossed)| *crossed).count();
-    let taken = dumps.len();
-    eprintln!("{crossed} of {taken} dumps were taken with a message across the cut");
-    let mut found = Vec::new();
-    for (at, (loaded, crossed)) in dumps.into_iter().enumerate() {
-        let loaded = loaded.expect("a dump that replays");
-        let options = Options {
-            core_from: loaded.core_from,
-            ..Options::default()
-        };
-        let judge = replay_with(loaded.part, options)
+    let of_core = |id| matches!(id, LogId::Core { .. });
+    let (_, read_first) = messages(&load(&first));
+    let (_, read_second) = messages(&load(&second));
+    for (name, dir, core_first) in [
+        ("core-copied-first", Dir::ToChild, true),
+        ("core-copied-last", Dir::ToCore, false),
+    ] {
+        let crossed = read_second.difference(&read_first);
+        let crossed = crossed.filter(|at| at.pipe.dir == dir).count();
+        assert!(crossed > 0, "no message crossed {dir:?}");
+        let folder = mixed(&first, &second, name, |id| of_core(id) == core_first);
+        let loaded = load(&folder);
+        let (sent, read) = messages(&loaded);
+        assert!(
+            read.is_subset(&sent),
+            "{name}: read and not sent: {:?}",
+            read.difference(&sent)
+        );
+        assert_eq!(loaded.core_from, None, "the ring holds Core's start");
+        let judge = replay_with(loaded.part, Options::default())
             .expect("the dump replays")
             .judge;
-        if !judge.misses.is_empty() || !judge.departures.is_empty() {
-            found.push((at, crossed, judge));
-        }
+        assert_eq!(judge.misses, Vec::<String>::new(), "{name}");
+        assert_eq!(judge.departures, Vec::<String>::new(), "{name}");
+        eprintln!(
+            "{name}: {crossed} messages across the cut, excused {:#?}",
+            judge.excused
+        );
     }
-    assert!(found.is_empty(), "{found:#?}");
-    assert_eq!(
-        crossed, CROSSED,
-        "dumps taken with a message across their cut"
-    );
 }

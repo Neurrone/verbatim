@@ -217,7 +217,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 **Core's section at its end.** The guardian's `CoreLink` owns Core's section, and `drop(link)` runs at Core's exit and in `end_core` (`crates/verbatim-guardian/src/run/generations.rs`), before `generation_gone`. So the link gives up its section before each `drop(link)`, and the generation's end carries it, beside the `Dump` if any, to `generation_gone`, which hands it to the dump thread. A reader's message to Core is in Core's log as its `receive` line, so Core's replay needs no reader's ring.
 
-**The common window.** For a dump of several sections, the loader (`load_dump_folder`) takes one bound from `dump.json`: the least, over the sections whose process still ran, of the clock read just before that section's `written` load. It cuts every log at it, keeping the lines timed before it. A section whose process ended before its copy is whole, so it sets no bound, and loses only what is timed at or after the cut. A section with no line before the cut, a reader begun since, is left out. A guardian dump has one section, of an ended process, and no cut.
+**The common window.** For a dump of several sections, the loader (`load_dump_folder`) takes one bound from `dump.json`: the least, over the sections whose process still ran, of the clock read just before that section's `written` load. It cuts every log at it, keeping the lines timed before it. A section whose process ended before its copy is whole, so it sets no bound, and loses only what is timed at or after the cut. A section with no line of its window before the cut, a reader begun since or a wrapped ring left with its start region alone, has no log. The loader gives one outcome for each section (`Section`), so a section that does not load loses no other. A guardian dump has one section, of an ended process, and no cut.
 
 - A log's lines are in order of their times, whichever threads wrote them: a line's time is read under the lock that numbers it. So the cut takes a log's end off, never a line from its middle.
 - A live section may still lack a line timed before its bound: a writer reads the time, then publishes `written`, and the copy may fall between. It is one line at most, the one being written under the lock.
@@ -390,7 +390,7 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 | --- | --- |
 | The parent cannot create a section | the child is launched `Off`, with a warning |
 | The child cannot map the section, or its start lines do not fit | `Recorder::off()` is installed, with a warning |
-| An image fails the loader's parse | that log starts after the break, or is left out; the loader names it |
+| An image fails the loader's parse | that log starts after the break, or its section is `Rejected` with why; the others load |
 | A process has no whole checkpoint in its window | the loader says so; the dump replays the other processes, with that process's hand-offs from recorded content |
 | A panic slot is overwritten, too long, torn or rejected | no file; `dump.json` says which |
 | A dump cannot be written | `DumpRecorder` is answered `Frame::Error` with why; on a death, it is logged |

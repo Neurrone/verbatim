@@ -158,21 +158,21 @@ Limits: in an `Open` turn whose lines are all used, extra work by the replay is 
 
 ### Every line used or listed
 
-`must_use(kind)` is one `match` with no wildcard. At the replay's end, one function lists each unused line of each turn that was re-run.
+`must_use(kind)` is one `match` with no wildcard. At the replay's end, one function, `World::every_line_used`, lists each unused line of each turn that was run again.
 
 | Line unused | Listed as |
 | --- | --- |
-| a deed, a failed write, a `take`, a `delivered` | a miss |
+| a call that acts, a failed write, a `take`, a `delivered` | a miss |
 | a `send`, a `clock`, a `refused`, any other call | a departure |
 | what no replayed code makes: `process`, `thread`, `gap`, `cut`, `end`, `checkpoint`, `copy`, `release` | nothing |
 
 An unused `send` is only a departure because a later build may rightly make fewer or regrouped steps (`recording.md`, "Matching a call to its answer").
 
-The exceptions, all in that function: turns that are not re-run, what `lacks` excuses, and takes made through `Carrier<AtExit>` or by a worker after its panic. It replaces `world/ends.rs`.
+The exceptions, all in that function: turns that are not run again, a last turn that stopped at what `lacks` excused, and the takes a worker made after its panic. Core's takes at its exit are run again by their own body, so they are checked. Of a thread the replay runs nothing on, such as one of Core's shell's, only a call that acts is checked (Claude, 2026-12-22), since nothing in the replay makes the rest.
 
-**Acting is declared.** Each method in an `api!` list says `reads`, `acts`, or `acts if` a named function of its arguments, which `Uia::Run` needs for a program that selects. The macro has no form without one, so leaving it out does not compile. `Registration`, written by hand, implements the same method. `Call::deed` (`api/call.rs:78`) and its group-wide `false` go.
+**Acting is declared.** Each method in an `api!` list says `reads`, `acts`, or `acts if` a named function of its arguments, which `Uia::Run` needs for a program that selects. The macro has no form without one, so leaving it out does not compile. `Registration`, written by hand, answers the same method, `acts`, by an exhaustive match.
 
-**A new recording is refused unless its own build replays it exactly:** no miss, no departure, the same speech. The runner that records a scenario does this before it keeps the recording. `recording.md:76` describes this check as running after each live run, but no caller was found in `xtask`, the workflows or the end-to-end crate.
+**A new recording is refused unless its own build replays it exactly:** no miss, no departure, the same speech. The runner that records a scenario does this before it keeps the recording.
 
 ### Routes and delivery
 
@@ -199,10 +199,10 @@ It replaces `before_core_start`, `read_before_window`, `sent_before_core_start`,
 
 `Loaded(Dumped)`, `Rejected(LoadError)`, `NotCopied(why)`, `NotBegun`, `NothingBeforeCut`.
 
-- A reader's bad ring no longer loses Core's log. Tests assert that no section is `Rejected` or `NotCopied`.
-- `NothingBeforeCut` includes a wrapped log cut back to its start lines, which `window_start` would take for whole.
+- A reader's bad ring does not lose Core's log. Tests assert that no section is `Rejected` or `NotCopied`.
+- `NothingBeforeCut` includes a wrapped log cut back to its start lines, whose lines alone would pass for a whole log.
 - Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A dump's minidump counts with it ([crash dumps](crash-dumps.md), section 6); the guardian's dumps of Core and Core's own are two kinds, counted apart.
-- `ended` in `dump.json` only decides the bound. `unwaited` (`shell/children.rs:533`) passes `false`, since that child was never seen to exit.
+- `ended` in `dump.json` only decides the bound. `Ended::unwaited` (`crates/verbatim-core-shell/src/shell/dumping.rs`) passes `false`, since that child was never seen to exit.
 
 ## The steps
 
@@ -275,16 +275,15 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 ### How each last turn ended, and every line used
 
 - **Builds:** `TurnEnd`, `lacks`, the excused list, `must_use`, `reads` and `acts`, the outcome for each section, and the exact replay of a new recording.
-- **Built:** `TurnEnd`, `lacks`, the excused list, every last turn under the catch, `must_use` as `lacks` reads it, and what they delete. `world/ends.rs` still makes the end checks, by `Call::deed`.
+- **Built:** all but the exact replay of a new recording.
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-scenario-replay`, `verbatim-core-shell` (`unwaited`), `verbatim-guardian` (tests), and the crates that record a scenario. No format change.
 - **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
 - **Tests:**
-  - **A message across the cut, on purpose.** Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut. It replaces `a_dump_taken_as_core_works_replays`, whose message across the cut comes by chance.
+  - **A message across the cut, on purpose** (built: `a_dump_with_messages_across_its_cut_replays`). Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut.
   - **A stop at a chosen point.** Take a real dump and set the bound in its `dump.json` to just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a dump at that moment holds.
   - **A killed reader and a crashed Core,** by the harness's existing faults. Each fails with its value forced to `Finished`.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
   - A cut in the middle of a turn of Core's, one as a reader takes an item, and one as an outpost takes its program, by the bound in `dump.json` (built: `cut_turns.rs` in the guardian's tests).
-  - `core_replays_over_its_silences` is renamed for what it shows, that Core's timer steps replay.
 - **The rule for a turn that stops** (built for a lack; the catch around every last turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
 - **Must also cover:**
   - A program closed before a dump is taken, and the dump replayed.
