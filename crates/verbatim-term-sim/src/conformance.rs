@@ -239,6 +239,31 @@ pub fn streams() -> Vec<(String, Stream)> {
     streams
 }
 
+/// A half of the corpus's streams, every other one in name order, so that
+/// the kinds of stream, which share a name's start, fall evenly in both. A
+/// test over the whole corpus that is too long is one over each half.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Half {
+    /// The first stream, the third and so on.
+    Odd,
+    /// The second stream, the fourth and so on.
+    Even,
+}
+
+/// The streams of `half` of the corpus, by name, in name order.
+///
+/// # Panics
+///
+/// As [`streams`].
+#[must_use]
+pub fn half(half: Half) -> Vec<(String, Stream)> {
+    let before = match half {
+        Half::Odd => 0,
+        Half::Even => 1,
+    };
+    streams().into_iter().skip(before).step_by(2).collect()
+}
+
 /// The simulated terminal's answers to `stream`, read as the runner reads
 /// a real terminal: after each chunk, from where the read before said to
 /// start.

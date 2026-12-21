@@ -25,8 +25,19 @@
 
 use verbatim_term_sim::Flavor;
 use verbatim_term_sim::conformance::{
-    Expectation, expectation_path, replay, replay_program_colours, streams,
+    Expectation, Half, expectation_path, half, replay, replay_program_colours, streams,
 };
+
+/// A test split over the halves of the corpus misses no stream.
+#[test]
+fn the_halves_of_the_corpus_hold_each_stream_once() {
+    let names = |streams: Vec<(String, _)>| streams.into_iter().map(|(name, _)| name);
+    let mut halves: Vec<String> = names(half(Half::Odd))
+        .chain(names(half(Half::Even)))
+        .collect();
+    halves.sort();
+    assert_eq!(halves, names(streams()).collect::<Vec<_>>());
+}
 
 #[test]
 fn the_simulated_terminal_answers_as_the_real_ones() {

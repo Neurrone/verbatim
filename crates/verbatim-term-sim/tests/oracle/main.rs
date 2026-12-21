@@ -28,7 +28,7 @@ mod rig;
 mod volatile;
 
 use proptest::prelude::*;
-use verbatim_term_sim::conformance::{Stream, history, streams};
+use verbatim_term_sim::conformance::{self, Half, Stream, history};
 use verbatim_term_sim::oracle::{
     Heard, Op, Reason, Size, TINY_ALPHABET, Violation, every_stream, random_config, random_steps,
     stream,
@@ -448,10 +448,11 @@ fn the_ground_truth_reader_passes_every_stream_of_four_tiny_operations() {
     assert_eq!(failures, []);
 }
 
-/// The ground truth reader has no violation over the corpus in `flavor`.
-/// Each flavor is a test of its own, so that neither is long.
-fn truth_passes_the_corpus(flavor: Flavor) {
-    let corpus = streams();
+/// The ground truth reader has no violation over `half` of the corpus in
+/// `flavor`. Each half in each flavor is a test of its own, so that none
+/// is long.
+fn truth_passes_the_corpus(flavor: Flavor, half: Half) {
+    let corpus = conformance::half(half);
     assert!(!corpus.is_empty(), "the corpus has no streams");
     let size = Size {
         width: 120,
@@ -467,13 +468,23 @@ fn truth_passes_the_corpus(flavor: Flavor) {
 }
 
 #[test]
-fn the_ground_truth_reader_passes_the_corpus_in_the_console_host() {
-    truth_passes_the_corpus(Flavor::ConsoleHost);
+fn the_ground_truth_reader_passes_the_corpus_s_odd_streams_in_the_console_host() {
+    truth_passes_the_corpus(Flavor::ConsoleHost, Half::Odd);
 }
 
 #[test]
-fn the_ground_truth_reader_passes_the_corpus_in_windows_terminal() {
-    truth_passes_the_corpus(Flavor::WindowsTerminal);
+fn the_ground_truth_reader_passes_the_corpus_s_even_streams_in_the_console_host() {
+    truth_passes_the_corpus(Flavor::ConsoleHost, Half::Even);
+}
+
+#[test]
+fn the_ground_truth_reader_passes_the_corpus_s_odd_streams_in_windows_terminal() {
+    truth_passes_the_corpus(Flavor::WindowsTerminal, Half::Odd);
+}
+
+#[test]
+fn the_ground_truth_reader_passes_the_corpus_s_even_streams_in_windows_terminal() {
+    truth_passes_the_corpus(Flavor::WindowsTerminal, Half::Even);
 }
 
 /// Random streams, from the oracle's fixed configuration: run by a

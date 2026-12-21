@@ -1,7 +1,7 @@
 //! A reader restored from its serialized form, and a read given twice, say the
 //! same.
 
-use verbatim_term_sim::conformance::{Stream, history, streams};
+use verbatim_term_sim::conformance::{self, Half, Stream, history};
 use verbatim_term_sim::{Flavor, Query, Terminal};
 
 use super::{Term, start_of};
@@ -183,11 +183,11 @@ fn corpus_speech((name, stream): (&str, &Stream), flavor: Flavor, twice: bool) -
     speech
 }
 
-/// Every corpus stream in `flavor`, each read given twice, says what it
-/// says with each read given once. Each flavor is a test of its own, so
-/// that neither is long.
-fn reads_given_twice(flavor: Flavor) {
-    let corpus = streams();
+/// Every stream of `half` of the corpus in `flavor`, each read given twice,
+/// says what it says with each read given once. Each half in each flavor is
+/// a test of its own, so that none is long.
+fn reads_given_twice(flavor: Flavor, half: Half) {
+    let corpus = conformance::half(half);
     assert!(!corpus.is_empty(), "the corpus has no streams");
     for (name, stream) in &corpus {
         assert_eq!(
@@ -199,13 +199,21 @@ fn reads_given_twice(flavor: Flavor) {
 }
 
 #[test]
-fn every_corpus_stream_in_the_console_host_with_each_read_given_twice_says_what_it_says_with_each_read_once()
- {
-    reads_given_twice(Flavor::ConsoleHost);
+fn the_corpus_s_odd_streams_in_the_console_host_say_the_same_with_each_read_given_twice() {
+    reads_given_twice(Flavor::ConsoleHost, Half::Odd);
 }
 
 #[test]
-fn every_corpus_stream_in_windows_terminal_with_each_read_given_twice_says_what_it_says_with_each_read_once()
- {
-    reads_given_twice(Flavor::WindowsTerminal);
+fn the_corpus_s_even_streams_in_the_console_host_say_the_same_with_each_read_given_twice() {
+    reads_given_twice(Flavor::ConsoleHost, Half::Even);
+}
+
+#[test]
+fn the_corpus_s_odd_streams_in_windows_terminal_say_the_same_with_each_read_given_twice() {
+    reads_given_twice(Flavor::WindowsTerminal, Half::Odd);
+}
+
+#[test]
+fn the_corpus_s_even_streams_in_windows_terminal_say_the_same_with_each_read_given_twice() {
+    reads_given_twice(Flavor::WindowsTerminal, Half::Even);
 }
