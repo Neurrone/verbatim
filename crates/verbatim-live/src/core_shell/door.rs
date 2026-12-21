@@ -93,7 +93,8 @@ pub mod panics {
 ///
 /// Core's shell reads no time to step its reducer at, since a turn gives its
 /// own. It is given what is left until a due, and a type no reducer takes for
-/// what it tells the control plane and the audio recorder.
+/// what it tells the control plane and the audio recorder, and for a speech
+/// callback's time that cannot be placed.
 ///
 /// ```compile_fail,E0432
 /// use verbatim_live::core_shell::door::run::now_us;

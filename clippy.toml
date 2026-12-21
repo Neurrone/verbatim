@@ -1,6 +1,8 @@
 # Clippy's settings for every crate without a `clippy.toml` of its own; the
 # crates on a reducer's path keep the determinism copy, which repeats the
-# test exemptions below, since Clippy reads only the nearest file.
+# test exemptions below, since Clippy reads only the nearest file. So do
+# verbatim-core-shell's and verbatim-live's, which repeat this whole file and
+# ban the raw clock.
 
 # Tests may panic, since a panic is how a test fails
 # (`docs/design/lints-and-unsafe.md`, section 1).

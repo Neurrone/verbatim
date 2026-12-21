@@ -110,7 +110,7 @@ impl<T: Serialize> Untaken<T> {
 
 **Core's failed writes.** Core's shell writes the `send` line of every message it means to send, whether or not the child's pipe is broken, and drops the frame when it is. Live and replay then do the same and neither needs to know: no reducer reads whether a write failed. The failed writer drops its handle, which closes the pipe (`a_failed_write_ends_the_pipe_for_a_reader_still_reading`), and a reader still running reads its pipe's end and ends cleanly (`a_ping_is_answered_and_the_pipes_end_ends_the_listener`), so the shell does nothing more to end it. Core learns of a reader's end only from its pipe's end. So a failed write has no line, no saved fact and no part in the replay, and a `send` its reader never read is excused by that reader's end.
 
-**The raw clock** (built). `verbatim-live`'s door gives Core's shell no `now_us`. It gives the time left until a due (`left_until`, a `Duration`) and `ToldAt`, a type no reducer takes, for what the shell tells the control plane and the audio recorder. In `verbatim-core-shell` and `verbatim-live`, a `clippy.toml` bans `Instant::now` and `SystemTime::now`, with an `#[expect]` and its reason at each allowed site: outside tests, the bounds of the waits at Core's exit. A speech callback's own `Instant` is still placed on the run's clock by `at_us`, since it crosses to Core in a recorded hand-off.
+**The raw clock** (built). `verbatim-live`'s door gives Core's shell no `now_us`. It gives the time left until a due (`left_until`, a `Duration`) and `ToldAt`, a type no reducer takes, for what the shell tells the control plane and the audio recorder. In `verbatim-core-shell` and `verbatim-live`, a `clippy.toml` bans `Instant::now` and `SystemTime::now`, with an `#[expect]` and its reason at each allowed site: outside tests, the bounds of the waits at Core's exit. A speech callback's own `Instant` is still placed on the run's clock by `at_us`, since it crosses to Core in a recorded hand-off; one that cannot be placed, a defect, is stamped by `ToldAt` in its place and crosses the same way.
 
 ### One body per kind of turn
 
@@ -284,6 +284,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - Speech said past an `Open` end: listed as excused, not as a difference.
   - A dump cut inside an open registration call that had callbacks delivered in it, which gives misses today.
   - A program closed before a dump is taken, and the dump replayed.
+  - A child whose pipe Core had closed before a root part: the part does not say whether its exit was taken, so Core restored from it takes one as awaited. A second exit of that child, a defect live with no read of its code, is then listed as a missing read, not as the defect.
 - **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; an extra clock read after a cut log's last line is not visible; and whether `core_replays_over_its_silences`, which waits for real pings, and the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.
 
 ### Routes and delivery

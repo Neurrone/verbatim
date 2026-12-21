@@ -225,7 +225,9 @@ pub fn left_until(due: u64) -> Duration {
 }
 
 /// When something was told outside every reducer, to the control plane or an
-/// audio recorder. No reducer takes this type: each steps at its turn's time.
+/// audio recorder, or when a speech callback whose own time cannot be placed
+/// was told, which reaches Core only in a recorded hand-off. No reducer takes
+/// this type: each steps at its turn's time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToldAt(u64);
 
