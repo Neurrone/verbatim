@@ -14,7 +14,7 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::{Core, Replaying, State, stray};
+use super::{Core, Replaying, State};
 
 impl Core {
     /// Restores Core from its root part, its thread's line at `place`, as
@@ -119,16 +119,17 @@ impl Core {
 impl Replaying {
     /// Core's reducer restored from `saved`, its pending launches'
     /// tickets held for their `Launched` or `LaunchFailed`, its restored
-    /// pipes dropped to the replay's `stray`, and its idle waiters
-    /// answering into the replay's answers.
-    fn restored(&mut self, saved: &Saved) -> Result<Reducer, Unrestorable> {
-        let replies = self.replies.clone();
-        let answers = move |_: RequestNumber, answered: Answered<Idleness>| {
-            // The receiver lives as long as the replay.
-            let _ = replies.send(format!("{answered:?}"));
-        };
-        let supplied = Restoring::new(Arc::new(stray), Arc::new(answers));
-        let (reducer, launches) = Reducer::restore(saved, supplied)?.into_parts();
+    /// pipes and idle waiters telling what launched and asked ones tell
+    /// ([`super::finished`]).
+    pub(super) fn restored(&mut self, saved: &Saved) -> Result<Reducer, Unrestorable> {
+        let answer = self.finished.answer();
+        let answers = move |_: RequestNumber, answered: Answered<Idleness>| answer(answered);
+        let supplied = Restoring::new(Arc::new(self.finished.stray()), Arc::new(answers));
+        let restored = Reducer::restore(saved, supplied).inspect_err(|_| {
+            // What a restore that failed had made, dropped as it stopped.
+            self.finished.discard();
+        })?;
+        let (reducer, launches) = restored.into_parts();
         self.tickets = launches
             .into_iter()
             .map(|ticket| (ticket.generation(), ticket))

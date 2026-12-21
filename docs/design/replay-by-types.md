@@ -230,7 +230,14 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
   - **A stop at a chosen point.** Take a real dump and set the bound in its `dump.json` to just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a dump at that moment holds.
   - **A killed reader and a crashed Core,** by the harness's existing faults. Each fails with its value forced to `Finished`.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
+  - A cut in the middle of a turn of Core's, and one as a reader takes an item, by the bound in `dump.json` (built: `cut_turns.rs` in the guardian's tests).
   - `core_replays_over_its_silences` is renamed for what it shows, that Core's timer steps replay.
+- **The rule for a turn that stops** (built for a lack; the catch around every last turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
+- **Must also cover:**
+  - Core ending because another of its threads was lost, which takes `ReleaseHeldKeys`: that is an ending, not "an item the replay does not take".
+  - Keys sent as Core ends (`end_core`'s `SendKeys`): they belong with the takes made at the exit.
+  - Speech said past an `Open` end: listed as excused, not as a difference.
+- **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay.
 
 ### Routes and delivery
 

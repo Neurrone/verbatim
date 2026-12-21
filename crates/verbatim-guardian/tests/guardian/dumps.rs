@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
+use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::load::{Dumped, Folder, Log, load_dump, load_dump_folder};
@@ -113,7 +113,7 @@ fn dumped(client: &mut Client) -> Vec<(LogId, Dumped)> {
 }
 
 /// Asks Core for a dump, and gives its folder.
-fn dump(client: &mut Client) -> PathBuf {
+pub fn dump(client: &mut Client) -> PathBuf {
     let frame = client.request(Request::DumpRecorder).expect("the reply");
     let Frame::Reply {
         payload: ReplyPayload::DumpRecorder { path },
@@ -131,6 +131,27 @@ pub fn now(client: &mut Client) -> (Result<Loaded, String>, bool) {
     let folder = dump(client);
     let sections = load_dump_folder(&folder).expect("the dump loads");
     (loaded(sections), crossed(&folder))
+}
+
+/// The dump in `folder`, loaded, whose logs replay.
+pub fn load(folder: &Path) -> Loaded {
+    loaded(load_dump_folder(folder).expect("the dump loads")).expect("a dump that replays")
+}
+
+/// Cuts the dump in `folder` at `at`, on the run's clock, a time before the
+/// one it was cut at: the bound of each live section, in its record. Its
+/// logs then hold what a dump whose copies began at `at` holds.
+pub fn cut(folder: &Path, at: u64) {
+    let path = folder.join(DUMP_FILE);
+    let text = std::fs::read(&path).expect("the dump's record");
+    let mut record = DumpRecord::parse(&text).expect("a dump's record");
+    for section in &mut record.sections {
+        if let CopyRecord::Copied { clock_us, .. } = &mut section.copy {
+            *clock_us = at;
+        }
+    }
+    let text = serde_json::to_vec(&record).expect("a dump's record");
+    std::fs::write(&path, text).expect("the dump's record");
 }
 
 /// Whether a reader's section of the dump in `folder`, before any cut,

@@ -346,11 +346,14 @@ fn write_failed(error: io::Error) -> Stopped {
     }
 }
 
-/// The inbox's items not stepped, and the root's effects not made, when
+/// The input and the inbox's items not stepped, and the root's effects not made, when
 /// the reader came to its end, kept unreleased until the process ends:
 /// they hold elements, which the main thread does not release.
 #[derive(Debug)]
 pub struct Left<E: Debug, S: Hears<E>, P> {
+    /// The input taken last, where the root was not stepped with it: its
+    /// due ended the reader first, or a replayed clock read missed.
+    pub input: Option<ShellInput<E, S>>,
     /// The items.
     pub items: Vec<P>,
     /// The effects.
@@ -360,6 +363,7 @@ pub struct Left<E: Debug, S: Hears<E>, P> {
 impl<E: Debug, S: Hears<E>, P> Default for Left<E, S, P> {
     fn default() -> Self {
         Self {
+            input: None,
             items: Vec::new(),
             effects: Vec::new(),
         }
@@ -594,7 +598,8 @@ pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 }
 
 /// Steps the root with `input`, after its due if that has passed, and makes
-/// its effects in order.
+/// its effects in order; an input it is not stepped with is kept in `left`,
+/// never dropped on this thread.
 ///
 /// # Errors
 ///
@@ -605,12 +610,19 @@ pub fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     input: ShellInput<E, R::Sent>,
     left: &mut Left<E, R::Sent, L::Posted>,
 ) -> Result<(), Stopped> {
-    if matches!(input, ShellInput::Due) {
+    let due = if matches!(input, ShellInput::Due) {
         link.due();
+        Ok(())
     } else {
-        due_if_passed(root, link, left)?;
-    }
-    let now = read_clock(link)?;
+        due_if_passed(root, link, left)
+    };
+    let now = match due.and_then(|()| Ok(read_clock(link)?)) {
+        Ok(now) => now,
+        Err(stopped) => {
+            left.input = Some(input);
+            return Err(stopped);
+        }
+    };
     let effects = root.step(input, now).map_err(Ending::Root)?;
     make(link, effects, left)
 }

@@ -223,6 +223,32 @@ fn a_passed_due_is_stepped_before_queued_input() {
     assert_eq!(link.made, ["take", "take", "due"]);
 }
 
+/// An input whose overdue `Due` ends the reader is kept, as the item behind
+/// it is, and the root is not stepped with it.
+#[test]
+fn an_input_whose_overdue_due_ends_the_reader_is_kept() {
+    let mut root = Writing {
+        due: Some(Time(0)),
+        effects: vec![vec![process()]],
+        ..Writing::default()
+    };
+    let mut link = Scripted {
+        unsent: vec![Unsent::Failed(closed())],
+        ..Scripted::default()
+    };
+    let mut left = Left::default();
+    let items = Woke::Items(vec![registered(), registered()]);
+    let stopped = woken(&mut root, &mut link, items, &mut left).expect_err("its stop");
+    assert!(matches!(stopped, Stopped::PipeClosed), "{stopped:?}");
+    assert_eq!(root.stepped, ["due"]);
+    assert!(
+        matches!(left.input, Some(ShellInput::Answered(_))),
+        "{:?}",
+        left.input
+    );
+    assert_eq!(left.items.len(), 1);
+}
+
 /// A frame of Core's that does not decode ends the reader as `Malformed`,
 /// its root never stepped with it: the reader cannot tell which request it
 /// was. The frame before it, read with it, is stepped.

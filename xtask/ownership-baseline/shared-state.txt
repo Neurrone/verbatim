@@ -155,7 +155,7 @@ crates/verbatim-scenario-replay/src/caught.rs 1
 # Core's replayed Windows reads inside the product's composition while the
 # replay's scheduler places Core's turns in the same record: the one
 # process's answers, held once, reached from both.
-crates/verbatim-scenario-replay/src/core.rs 2
+crates/verbatim-scenario-replay/src/core.rs 1
 # reason: the replay's one list of misses and departures, which every
 # process's answers add to, and each process's recorded answers, which its
 # replayed platform reads inside the product's composition while the

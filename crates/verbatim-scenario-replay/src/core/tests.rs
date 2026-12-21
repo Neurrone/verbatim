@@ -5,16 +5,17 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_config::Settings;
-use verbatim_core_rewrite::ToChild;
-use verbatim_model::Pid;
+use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
+use verbatim_core_shell_logic::serve::Shell as _;
+use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
-use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ReaderRole};
 use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Registered;
 
-use super::{Core, Started, State};
+use super::{Core, Started, State, Stopped};
 use crate::judge::Judge;
 use crate::recording::Process;
 use crate::world::World;
@@ -151,4 +152,74 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+}
+
+/// The open pipe of a new Core's listener, which tells `core` of its drop.
+fn listener_pipe(core: &Core) -> Open {
+    let own = ProcessRun {
+        pid: Pid::of::<7>(),
+        created: 1,
+    };
+    let mut reducer = Reducer::new(
+        Time(0),
+        &ReaderSettings::default(),
+        own,
+        NonZeroU32::MIN,
+        Integrity::Unreadable,
+    );
+    let effects = reducer.step(Input::Time, Time(0));
+    let ticket = effects.into_iter().find_map(|effect| {
+        if let Effect::Launch(ticket, _) = effect {
+            Some(ticket)
+        } else {
+            None
+        }
+    });
+    let stray = core.shell.finished.stray();
+    ticket.expect("the listener's launch").launched(stray)
+}
+
+/// A pipe a step dropped is listed though the step's first effect stops at
+/// a miss, since the step finished; one the stop itself drops is not.
+#[test]
+fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
+    let one = NonZeroU32::MIN;
+    let id = LogId::Core {
+        pid: one,
+        generation: one,
+    };
+    let memory = Memory::start(id).unwrap();
+    memory.recorder.send("the one line of its thread");
+    let process = Process::of(memory.log().unwrap());
+    let thread = *process.threads.keys().next().unwrap();
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let world = Rc::new(RefCell::new(World::new(
+        Rc::new(process),
+        Rc::clone(&judge),
+    )));
+    let started = Started {
+        settings: Settings::default(),
+        ignored: Vec::new(),
+        ready: None,
+        frequency: std::num::NonZeroU64::MIN,
+    };
+    let from = (super::From::Start, false, std::collections::BTreeMap::new());
+    let mut core = Core::new((id, thread), world, started, from).unwrap();
+    let (stepped, unfinished) = (listener_pipe(&core), listener_pipe(&core));
+
+    // As `serve::steps` makes a step: its view is published, then its
+    // effects are applied.
+    drop(stepped);
+    core.shell.publish(None);
+    let ran = core
+        .shell
+        .apply(Effect::Check(Vec::new()), Time(0), &mut Vec::new());
+    assert!(matches!(ran, Err(Stopped::Missed(_))), "{ran:?}");
+    drop(unfinished);
+    core.ended(&ran);
+
+    let judge = judge.borrow();
+    let strays = judge.misses.iter();
+    let strays = strays.filter(|miss| miss.contains("open pipe undischarged"));
+    assert_eq!(strays.count(), 1, "{:?}", judge.misses);
 }

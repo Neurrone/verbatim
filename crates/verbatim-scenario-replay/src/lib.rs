@@ -6,7 +6,7 @@
 //!
 //! Tier: tool. It replays a recording of Verbatim's own run on one thread with no desktop: Core's reducer, the listener's and each outpost's roots, their workers, registration threads and callbacks run again, each turn of each thread at its recorded place. Start reading at `turns` in `lib.rs` and `Recording::load`; `cargo xtask scenario replay` runs it.
 //!
-//! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks.
+//! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks; it is judged only on what the turn finished, never on what the stop drops (`core/finished.rs`).
 //! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
 //! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code reads that the recording lacks is listed until it has reached the live panic. Any other panic stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
 //! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
@@ -143,6 +143,12 @@ pub struct Options {
     /// delivered again to the restored Core. Either is a take delivered
     /// twice.
     pub deliver_before_start: bool,
+    /// Breaks Core on purpose, to show a stray of a finished step listed: a
+    /// copy of Core, saved and restored as its turn at the line of this
+    /// number begins, is dropped with its children's open pipes in that
+    /// turn's first step. A turn Core is not quiet before lists that it
+    /// could not be broken.
+    pub drop_pipes_at: Option<NonZeroU64>,
 }
 
 /// [`replay`], run as `options` say.
@@ -299,6 +305,7 @@ impl Replay {
             (from, options.restore_at_quiet, senders),
         )
         .map_err(Unloaded::Gestures)?;
+        core.break_in(options.drop_pipes_at);
         let reader_broken = matches!(options.readers_from, ReadersFrom::At(..));
         if let Some(place) = start
             .filter(|_| options.deliver_before_start && !reader_broken)
@@ -340,7 +347,7 @@ impl Replay {
                 .processes
                 .get(turn.process)
                 .and_then(|process| process.numbers.get(turn.place).copied());
-            let answers: Vec<String> = self.core.answered.try_iter().collect();
+            let answers: Vec<String> = self.core.answered();
             for answer in answers {
                 match number {
                     Some(number) => self.answered.push((number, answer)),

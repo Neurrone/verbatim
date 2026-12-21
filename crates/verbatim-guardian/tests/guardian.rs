@@ -69,6 +69,10 @@ mod traces;
 #[path = "guardian/checkpoints.rs"]
 mod checkpoints;
 
+/// Core replayed from a dump cut in the middle of one of its turns.
+#[path = "guardian/cut_turns.rs"]
+mod cut_turns;
+
 /// The dumps those checks and the readers' run over.
 #[path = "guardian/dumps.rs"]
 mod dumps;
