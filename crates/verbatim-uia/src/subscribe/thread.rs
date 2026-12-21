@@ -46,7 +46,7 @@ pub(super) enum Slot {
     /// It was started, and runs unless it has ended by itself.
     Started(Registrar),
     /// [`end_registering_thread`] waits for it to end, without the slot's
-    /// lock, since its end waits for UI Automation's callbacks: nothing is
+    /// lock, since its end makes calls into applications: nothing is
     /// sent to it, and none is started, until it has ended.
     Ending,
 }
@@ -154,8 +154,9 @@ pub fn registering_thread_runs() -> bool {
 /// Ends the process's registering thread, if it runs, and returns once it
 /// has ended: every move and close asked for before is made, then
 /// everything its client registered is removed (`RemoveAllEventHandlers`,
-/// which waits for any callback in progress to return, and the only place
-/// that call is made), its objects are released, and it leaves COM's
+/// the only place that call is made, which returns while a callback in
+/// progress still runs:
+/// `uia-facts/a-client-processs-events-run-on-one-worker`, `removal`), its objects are released, and it leaves COM's
 /// multithreaded apartment. For a process that has finished with UIA for
 /// good, which [`crate::release_mta_usage`] says: a registration still
 /// open then hears nothing more, and moving, settling, or closing it does
@@ -164,7 +165,7 @@ pub fn registering_thread_runs() -> bool {
 /// registration or release asked for meanwhile is not sent, as to a thread
 /// that has ended, so two threads never add and remove handlers at once.
 /// The slot's lock is not held while it waits, since the wait lasts as long
-/// as a callback in progress.
+/// as the calls into applications asked for before.
 pub(crate) fn end_registering_thread() {
     let ending = {
         let mut registrar = REGISTRAR.lock();

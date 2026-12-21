@@ -481,9 +481,8 @@ fn register(
     windows: &HashMap<isize, AgileReference<IUIAutomationElement>>,
     arrivals: &Arrivals,
 ) -> Result<&'static Registration, String> {
-    // Both registrations stay until the process ends: closing one waits
-    // for its running callbacks, and exit must never wait on a hung
-    // application.
+    // Both registrations stay until the process ends: closing one makes
+    // calls into its applications, and exit must never wait on a hung one.
     Box::leak(Box::new(
         Registration::with_parts(desktop_parts(events), Scope::Desktop)
             .map_err(|error| format!("the desktop-wide registration failed: {error}"))?,

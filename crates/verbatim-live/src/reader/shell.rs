@@ -457,7 +457,7 @@ impl<S: Served> Shell<S> {
 
     /// The clean end: every worker's channel closed, at which its loop ends,
     /// with no line, and its thread waited for, abandoned ones included, so that no call is cut off; then every
-    /// registration closed, which waits for running callbacks, after every
+    /// registration closed, which waits for no running callback, after every
     /// registration asked before, which the registration thread makes in
     /// order, unless that thread panicked, whose registrations are left
     /// as they are; the hooks removed; and the process

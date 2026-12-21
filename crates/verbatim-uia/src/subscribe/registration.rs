@@ -184,8 +184,9 @@ impl Registration {
     /// Ends the subscription: every move already asked for is made, then
     /// the registering thread removes every group it registered for this
     /// registration (`RemoveEventHandlerGroup`) and its focus handler
-    /// (`RemoveFocusChangedEventHandler`), each of which waits for any of
-    /// its callbacks in progress to return, and releases its objects.
+    /// (`RemoveFocusChangedEventHandler`), and releases its objects. None of
+    /// them waits for a callback in progress, which may still run after it
+    /// (`uia-facts/a-client-processs-events-run-on-one-worker`, `removal`).
     /// Returns once all of that is done, except on the registering thread
     /// itself, as when the last reference to a registration's owner is
     /// dropped there with another registration's callbacks: the close is
@@ -194,15 +195,15 @@ impl Registration {
     /// tried once; one that fails leaves its group or handler live on the
     /// registering thread's client until the thread ends (module doc).
     /// Moving or settling a closed registration does nothing; closing it
-    /// again returns at once. Since the close waits for callbacks, which
-    /// wait on their applications, it asks for the thread's [`MayBlock`].
+    /// again returns at once. Since the close waits for calls into
+    /// applications, it asks for the thread's [`MayBlock`].
     /// Dropping a registration closes it without waiting, as on the
     /// registering thread, so that a drop never blocks (Claude,
     /// 2026-12-20).
     ///
     /// ```compile_fail
     /// fn close_on_any_thread(registration: &verbatim_uia::Registration) {
-    ///     // A close waits for callbacks, so it needs the thread's token.
+    ///     // A close waits on applications, so it needs the thread's token.
     ///     registration.close();
     /// }
     /// ```
@@ -305,10 +306,10 @@ impl Registration {
     /// ends a registration, and returns once that is done (on the
     /// registering thread itself, without waiting, as `close` does). A key
     /// not open, or the registering thread not running, is nothing to do.
-    /// It waits for callbacks, so it asks for the thread's [`MayBlock`].
+    /// It waits on applications, so it asks for the thread's [`MayBlock`].
     ///
     /// ```compile_fail
-    /// // A keyed close waits for callbacks, so it needs the thread's token.
+    /// // A keyed close waits on applications, so it needs the thread's token.
     /// verbatim_uia::Registration::close_key(1);
     /// ```
     pub fn close_key(key: u64, _may_block: &MayBlock) {
@@ -323,11 +324,11 @@ impl Registration {
     }
 
     /// Ends every registration opened by key ([`open`](Self::open)), and
-    /// returns once each removal is made: every callback in progress has
-    /// returned, so it asks for the thread's [`MayBlock`].
+    /// returns once each removal is made, a call into an application, so it
+    /// asks for the thread's [`MayBlock`].
     ///
     /// ```compile_fail
-    /// // Closing every key waits for callbacks, so it needs the token.
+    /// // Closing every key waits on applications, so it needs the token.
     /// verbatim_uia::Registration::close_every_key();
     /// ```
     pub fn close_every_key(_may_block: &MayBlock) {

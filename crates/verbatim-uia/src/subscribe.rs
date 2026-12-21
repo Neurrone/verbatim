@@ -38,9 +38,11 @@
 //!
 //! Moving a registration ([`Registration::retarget`],
 //! [`Registration::retarget_to`]) is made on the registering thread, so the
-//! caller never waits: removing a UIA handler waits for its running
-//! callbacks to finish, which is why callbacks must never wait on any
-//! registration's moves. A move adds the chosen group to each element of
+//! caller never waits for its calls. A callback must never wait on any
+//! registration's moves, since UIA runs some on the registering thread itself,
+//! inside a registration. A removal does not wait for the running callbacks of
+//! what it removes (`uia-facts/a-client-processs-events-run-on-one-worker`,
+//! `removal`), so one may still run once its registration is closed. A move adds the chosen group to each element of
 //! the new scope that does not already have it, then removes from each
 //! element that is no longer in the scope the group added there
 //! (`RemoveEventHandlerGroup`), as NVDA adds its group to a new focus and

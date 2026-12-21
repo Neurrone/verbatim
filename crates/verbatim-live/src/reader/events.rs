@@ -343,8 +343,9 @@ where
         }
     }
 
-    /// Ends the registrations after everything asked before: every one
-    /// removed, which waits for running callbacks, and waits for it.
+    /// Ends the registrations after everything asked before, every one
+    /// removed, and waits for it, though not for a callback still running
+    /// (`uia-facts/a-client-processs-events-run-on-one-worker`, `removal`).
     pub fn end(self) {
         let (ended, waited) = mpsc::channel();
         let id = self.id;

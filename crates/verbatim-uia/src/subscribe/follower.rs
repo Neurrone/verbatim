@@ -343,8 +343,7 @@ impl Follower {
 
     /// Ends the registration: removes every group it registered, those a
     /// move failed to remove included, and its focus handlers, each removal
-    /// tried once and waiting for that handler's callbacks in progress,
-    /// then releases its objects. Answers the registration again, holding
+    /// tried once, then releases its objects. Answers the registration again, holding
     /// only what is still live, when a removal failed, so that the
     /// registering thread keeps it until it ends.
     pub(super) fn close(mut self, client: &Client) -> Option<Self> {

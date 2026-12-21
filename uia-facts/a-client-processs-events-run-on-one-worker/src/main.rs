@@ -29,6 +29,7 @@
     clippy::unwrap_used
 )]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -206,7 +207,7 @@ fn main() {
         events_role(rest[0].parse().expect("a window handle"), rest[1] == "keep");
     }
     let mut report = Report::start("a-client-processs-events-run-on-one-worker");
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
         (
             "shared",
             "2 and then 8 client objects, the first with a handler that takes 1 s on B1's event, the rest on B2's, raised 100 ms later",
@@ -228,15 +229,20 @@ fn main() {
             slow_query,
         ),
         (
+            "removal",
+            "a handler held inside its callback while its registration is removed, by each removal Verbatim makes: held until the removal returns, or for 2 s",
+            removal,
+        ),
+        (
             "drops",
             "a handler that takes 0.2 s on every event, and 20 name changes raised at once",
             drops,
         ),
     ];
     // The default run checks what Verbatim relies on, the shared worker
-    // and what a slow handler or query holds; `threads` and `drops` run
-    // only when named.
-    let default = ["shared", "slow-handler", "slow-query"];
+    // what a slow handler or query holds, and what a removal waits for;
+    // `threads` and `drops` run only when named.
+    let default = ["shared", "slow-handler", "slow-query", "removal"];
     for (name, what, run) in cases {
         let runs = if default.contains(&name) {
             args.wants(name)
@@ -486,6 +492,99 @@ fn slow_handler(args: &Args, report: &mut Report) {
         "",
         Verdict::New,
     );
+}
+
+/// How long the handler of `removal` is held for a removal that waits for it:
+/// a bound on the evidence that one does not, which is its return meanwhile.
+const HELD: Duration = Duration::from_secs(2);
+
+/// Whether a removal made while a callback of what it removes runs returns
+/// meanwhile. The handler is held until the removal has returned, so one that
+/// does not wait always returns first; only one that waits meets [`HELD`].
+fn removal(args: &Args, report: &mut Report) {
+    for call in [
+        "RemoveAllEventHandlers",
+        "RemoveEventHandlerGroup",
+        "RemoveFocusChangedEventHandler",
+    ] {
+        let returned: Vec<bool> = (0..trials())
+            .map(|_| returns_meanwhile(args, call))
+            .collect();
+        report.claim(
+            &format!("`{call}` returns while a callback of what it removes still runs"),
+            &runs(&returned),
+            "true",
+            deterministic(&returned, &true),
+        );
+    }
+}
+
+/// One trial of `removal`, by the removal named `call`.
+fn returns_meanwhile(args: &Args, call: &str) -> bool {
+    let mut provider = Provider::launch(&["--windows", "uia:0,msaa:1"]);
+    args.pause_for_debugger(&[("provider", provider.pid), ("client", std::process::id())]);
+    let client = uia::client();
+    let (entered, entries) = std::sync::mpsc::channel();
+    let (removed, removals) = std::sync::mpsc::channel::<()>();
+    let removals = Mutex::new(removals);
+    // Set once it is registered, since UIA calls a focus handler inside its own
+    // registration too.
+    let holds = Arc::new(AtomicBool::new(false));
+    let left = Arc::new(AtomicBool::new(false));
+    let (holding, leaving) = (holds.clone(), left.clone());
+    let (handler, _reports) = Handler::calling(Some(Box::new(move |_: &IUIAutomationElement| {
+        if holding.swap(false, Ordering::SeqCst) {
+            let _ = entered.send(());
+            let removed = removals.lock().expect("a lock no one poisons");
+            let _ = removed.recv_timeout(HELD);
+            leaving.store(true, Ordering::SeqCst);
+        }
+    })));
+    let element = uia::element(&client, provider.hwnd(0)).expect("the window's element");
+    let cache = events::name_cache(&client).expect("a cache request");
+    // SAFETY: a live client object.
+    let group = unsafe { client.CreateEventHandlerGroup() }.expect("a group");
+    let focus = events::as_focus_handler(&handler);
+    if call == "RemoveFocusChangedEventHandler" {
+        // SAFETY: live client, cache request and handler.
+        unsafe { client.AddFocusChangedEventHandler(&cache, &focus) }.expect("the focus handler");
+    } else {
+        let names = events::as_property_handler(&handler);
+        // SAFETY: live group, cache request and handler.
+        unsafe {
+            group.AddPropertyChangedEventHandler(
+                TreeScope_Subtree,
+                &cache,
+                &names,
+                &[UIA_NamePropertyId],
+            )
+        }
+        .expect("the name-change handler");
+        events::add_group(&client, &element, &group).expect("the group registered");
+    }
+    holds.store(true, Ordering::SeqCst);
+    provider.request("raise name 0 1");
+    provider.request("raise focus 1 1");
+    entries
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the handler hears the event");
+    note::waiting("up to 2 s, the removal");
+    let (outcome, took) = uia::timed(|| match call {
+        // SAFETY: a live client object.
+        "RemoveAllEventHandlers" => unsafe { client.RemoveAllEventHandlers() },
+        "RemoveEventHandlerGroup" => events::remove_group(&client, &element, &group),
+        // SAFETY: a live client object and handler.
+        _ => unsafe { client.RemoveFocusChangedEventHandler(&focus) },
+    });
+    let ran = !left.load(Ordering::SeqCst);
+    let _ = removed.send(());
+    note::evidence(&format!(
+        "the removal returned {} after {:.1} ms, its callback still running: {ran}",
+        uia::outcome(&outcome),
+        uia::ms(took)
+    ));
+    outcome.expect("the removal");
+    ran
 }
 
 fn slow_query(args: &Args, report: &mut Report) {

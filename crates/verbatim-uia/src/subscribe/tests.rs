@@ -8,8 +8,8 @@ use super::subscription::Holders;
 use super::thread::{Command, Target, superseded};
 use super::{Group, Scope};
 
-/// While the registering thread ends, which waits for any callback in
-/// progress without the slot's lock, a registration asked for is not
+/// While the registering thread ends, which is waited for without the slot's
+/// lock, a registration asked for is not
 /// sent and starts no second thread. A slot of the test's own, so no
 /// other test's registering thread is touched.
 #[test]
