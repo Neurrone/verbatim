@@ -21,7 +21,6 @@
 //! each live worker's channel, lease and thread, and an abandoned worker's
 //! next cancel.
 
-use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
@@ -38,16 +37,15 @@ use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
-use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
 use verbatim_reader_rules_rewrite::role::{ListenerAsks, OutpostAsks};
 use verbatim_reader_rules_rewrite::saved::Saves;
+use verbatim_reader_rules_rewrite::shell::workers::{Workers, Works};
 use verbatim_reader_rules_rewrite::shell::{
-    self as neutral, Defect, Ending, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
+    self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
 
@@ -56,7 +54,7 @@ use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
-use crate::reader::worker::{self, Done, InTurn, Lease, Posted, ToWorker};
+use crate::reader::worker::{self, InTurn, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 
@@ -278,7 +276,7 @@ struct Shell<S: Served> {
     /// The places of the reader's own messages, as each is written, while
     /// it records.
     sent: Option<Places>,
-    workers: BTreeMap<WorkerId, Live<S>>,
+    workers: Workers<Live<S>>,
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<Ended>,
     /// What a worker's channel refused, which only a defect does, kept
@@ -344,7 +342,7 @@ impl<S: Served> Shell<S> {
             writer,
             received: NonZeroU32::MIN,
             sent,
-            workers: BTreeMap::new(),
+            workers: Workers::default(),
             ended: Vec::new(),
             unsent: Vec::new(),
             recorder,
@@ -521,7 +519,25 @@ impl<S: Served> Shell<S> {
     }
 }
 
+impl<S: Served> Works<Element, S> for Live<S> {
+    type Unsent = Box<mpsc::SendError<Posted<S>>>;
+
+    fn post(&mut self, message: ToWorker<S>, by: &impl Sends) -> Result<(), Self::Unsent> {
+        self.jobs.send(message, by)
+    }
+
+    /// Its own reading of the clock times its cancels alone, against the
+    /// wait's. No root and no rule reads it: the root learns of a cancelled
+    /// call only by its worker's recorded answer.
+    fn abandon(&mut self) {
+        let now = Time(verbatim_process::clock::now_us());
+        self.lease = Leased::Dropped(Cancelling::begin(&self.thread, now));
+    }
+}
+
 impl<S: Served> Link<Element, S> for Shell<S> {
+    type Worker = Live<S>;
+
     /// Writes `send` before the write and, when the write fails as it is
     /// made, its `unwritten` line, so the replay fails the same write.
     fn send(&mut self, message: S, by: &impl Sends) -> Result<(), Unsent> {
@@ -541,15 +557,15 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         })
     }
 
-    fn start(&mut self, id: WorkerId) {
+    fn workers(&mut self) -> &mut Workers<Live<S>> {
+        &mut self.workers
+    }
+
+    fn start(&mut self, id: WorkerId) -> Live<S> {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
         let inbox = self.process.inbox.clone();
-        let done = move |worker, done, turn: &InTurn<'_>| {
-            let item = match done {
-                Done::Ran(outcome, worked) => Item::Completed(worker, outcome, worked),
-                Done::Panicked => Item::Panicked(worker),
-            };
+        let done = move |item, turn: &InTurn<'_>| {
             let _ = inbox.send(item, turn);
         };
         let inbox = self.process.inbox.clone();
@@ -558,18 +574,11 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         };
         let tells = (done, unstarted);
         match worker::spawn(id, self.runs, leased, taken, tells, self.recorder) {
-            Ok(thread) => {
-                let lease = Leased::Held(lease);
-                let jobs = Jobs(jobs);
-                self.workers.insert(
-                    id,
-                    Live {
-                        jobs,
-                        lease,
-                        thread,
-                    },
-                );
-            }
+            Ok(thread) => Live {
+                jobs: Jobs(jobs),
+                lease: Leased::Held(lease),
+                thread,
+            },
             Err(error) => {
                 verbatim_log::error!(
                     Category::Processes,
@@ -580,57 +589,16 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         }
     }
 
-    fn job(
-        &mut self,
-        worker: WorkerId,
-        (job, names): (Job<Element, S>, Names<Element>),
-        by: &impl Sends,
-    ) -> Result<(), Defect> {
-        let Some(live) = self.workers.get(&worker) else {
-            return Err(Defect("a job for a worker the shell has no channel for"));
-        };
-        live.jobs
-            .send(ToWorker::Job(job, names), by)
-            .map_err(|unsent| {
-                self.unsent.push(unsent.0);
-                Defect("a job for a worker whose thread has ended")
-            })
-    }
-
-    fn end(
-        &mut self,
-        worker: WorkerId,
-        outcome: Outcome<Element, S>,
-        by: &impl Sends,
-    ) -> Result<(), Defect> {
-        let Some(live) = self.workers.remove(&worker) else {
-            return Err(Defect("the end of a worker the shell has no channel for"));
-        };
-        // A worker's thread ends only at its end: after a panic it waits for
-        // that end.
-        if let Err(unsent) = live.jobs.send(ToWorker::End(outcome), by) {
-            self.unsent.push(unsent.0);
-            return Err(Defect("the end of a worker whose thread has ended"));
-        }
-        self.ended.push(match live.lease {
-            Leased::Held(_) => Ended::Released(live.thread),
-            Leased::Dropped(cancelling) => Ended::Abandoned(live.thread, cancelling),
+    fn ended(&mut self, _: WorkerId, sent: Live<S>) {
+        self.ended.push(match sent.lease {
+            Leased::Held(_) => Ended::Released(sent.thread),
+            Leased::Dropped(cancelling) => Ended::Abandoned(sent.thread, cancelling),
         });
         self.join_finished();
-        Ok(())
     }
 
-    fn abandon(&mut self, worker: WorkerId) -> Result<(), Defect> {
-        match self.workers.get_mut(&worker) {
-            Some(live) => {
-                let now = Time(verbatim_process::clock::now_us());
-                live.lease = Leased::Dropped(Cancelling::begin(&live.thread, now));
-                Ok(())
-            }
-            None => Err(Defect(
-                "the abandonment of a worker the shell has no channel for",
-            )),
-        }
+    fn keep(&mut self, unsent: Box<mpsc::SendError<Posted<S>>>) {
+        self.unsent.push(unsent.0);
     }
 
     fn ask(&mut self, asks: S::Asks, by: &impl Sends) {
@@ -663,7 +631,8 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
     /// abandoned worker's thread has not ended, the wait ends at its next
     /// cancel too, which is made and the wait made again, unseen by the
     /// root, since a cancel changes no fact the root reads: its call's
-    /// failure comes as the worker's answer.
+    /// failure comes as the worker's answer. Its reading of the clock times
+    /// the wait and the cancels alone: the due is judged by the turn's.
     fn wait(&mut self, until: Option<Time>) -> std::io::Result<Woke<Element, S>> {
         loop {
             let now = Time(verbatim_process::clock::now_us());

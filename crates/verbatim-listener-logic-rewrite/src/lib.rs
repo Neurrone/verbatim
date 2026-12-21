@@ -249,6 +249,12 @@ impl<E: Clone + Debug> Listener<E> {
         self.reader.dump()
     }
 
+    /// The workers it abandoned, whose calls had not returned: each is
+    /// still to be sent its end.
+    pub fn abandoned_workers(&self) -> impl Iterator<Item = WorkerId> {
+        self.reader.crew.abandoned_workers()
+    }
+
     fn message(&mut self, message: ToListener) {
         match message {
             ToListener::Ask(Ask {

@@ -11,11 +11,12 @@ use verbatim_protocol::peer::{FromListener, Worked};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 
-use super::{Done, InTurn, Posted, ToWorker, run, spawn};
+use super::{InTurn, Posted, ToWorker, run, spawn};
 use crate::Lease;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_win32::threads::MayBlock;
@@ -63,8 +64,8 @@ fn ran(
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
-    let send = move |id: WorkerId, outcome, _: &InTurn<'_>| {
-        answers.send((id, outcome)).expect("the test waits");
+    let send = move |item, _: &InTurn<'_>| {
+        answers.send(item).expect("the test waits");
     };
     let thread = spawn(
         WorkerId::mint(7),
@@ -81,12 +82,12 @@ fn ran(
         verbatim_recording::recorder::unrecorded().send(ToWorker::Job(reads(), Names::new())),
     )))
     .expect("the worker waits");
-    let (id, done) = answered.recv().expect("an answer");
+    let told = answered.recv().expect("an answer");
     let after = clock::now_us();
-    assert_eq!(id, WorkerId::mint(7));
-    let Done::Ran(outcome, worked) = done else {
-        panic!("{done:?}");
+    let Item::Completed(id, outcome, worked) = told else {
+        panic!("{told:?}");
     };
+    assert_eq!(id, WorkerId::mint(7));
     // The job is timed on the run's clock, inside the test's own reads.
     assert!(worked.began().0 >= before, "{worked:?} before {before}");
     assert!(worked.ended().0 <= after, "{worked:?} after {after}");
@@ -140,7 +141,7 @@ fn a_jobs_lines_show_the_trace_that_asked() {
                 WorkerId::mint(7),
                 worker,
                 &jobs,
-                (&|_, _, _: &InTurn<'_>| {}, unstarted),
+                (&|_, _: &InTurn<'_>| {}, unstarted),
                 may_block,
                 recorder,
             );
@@ -173,10 +174,10 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let recorder = verbatim_recording::recorder::unrecorded();
-    let send = move |id: WorkerId, done, _: &InTurn<'_>| {
+    let send = move |item, _: &InTurn<'_>| {
         let held = LiveTurns::of_thread(crate::System, Carrier::of(recorder)).is_err();
         assert!(held, "the worker's thread holds its own turns");
-        answers.send((id, done)).expect("the test waits");
+        answers.send(item).expect("the test waits");
     };
     let thread = spawn(
         WorkerId::mint(9),
@@ -197,7 +198,7 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
     }
     thread.join().expect("the worker ends, not unwound");
     let words: Vec<_> = answered.try_iter().collect();
-    let [(id, Done::Panicked)] = words.as_slice() else {
+    let [Item::Panicked(id)] = words.as_slice() else {
         panic!("{words:?}");
     };
     assert_eq!(*id, WorkerId::mint(9));
@@ -227,7 +228,7 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         Runs::Listener,
         leased,
         jobs,
-        (|_, _, _: &InTurn<'_>| {}, unstarted),
+        (|_, _: &InTurn<'_>| {}, unstarted),
         recorder,
     )
     .expect("a thread");
@@ -318,7 +319,7 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
             crate::reader::platform::worker(mta, runs, leased, recorder).expect("a platform");
         let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
         drop(worker.platform.window_element(desktop, &NAME));
-        super::checkpoint(WorkerId::mint(1), &worker, recorder);
+        super::checkpoint(WorkerId::mint(1), Some(worker.checkpoint()), recorder);
         drop(worker.platform.window_element(desktop, &NAME));
         crate::reader::platform::end(worker.end()).leave();
         drop(lease);

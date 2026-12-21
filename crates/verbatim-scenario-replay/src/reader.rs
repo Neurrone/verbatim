@@ -48,10 +48,11 @@ use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, FromOutpost, Id, Worked};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
+use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair, Uncaught};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::EventTraces;
+use verbatim_reader_rules_rewrite::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
 use verbatim_reader_rules_rewrite::role::Role;
@@ -134,6 +135,22 @@ impl RecordedEnd {
     }
 }
 
+/// The catch of a job the recording holds panicking: the job runs, and has
+/// unwound whatever it did here, its own panic, if any, kept to be held
+/// against the recorded one.
+struct AsRecorded<'a> {
+    world: &'a Rc<RefCell<World>>,
+    past: PastPanic,
+    caught: &'a mut Option<Caught>,
+}
+
+impl Catch for AsRecorded<'_> {
+    fn catch<T>(self, _: WorkerId, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+        *self.caught = World::running(self.world, self.past, || catching(run)).err();
+        Err(Unwound)
+    }
+}
+
 /// A reader's root and the parts of its process the replay runs.
 #[derive(Debug)]
 pub struct Reading<R: Root<Element, Sent: Pair>> {
@@ -161,6 +178,7 @@ impl<R> Reading<R>
 where
     R: Root<Element, Sent: ToCore>,
     <R::Sent as Role<Element>>::Job: serde::Serialize,
+    <R::Sent as Role<Element>>::Done: serde::Serialize,
     Item<Element, R::Sent>: serde::Serialize + serde::de::DeserializeOwned,
     R: Restores,
 {
@@ -288,7 +306,10 @@ where
                 // is judged where it is made: a miss, or nothing past a
                 // dump's cut. Any other end is the replayed root's own,
                 // which no cut explains.
-                Stopped::PipeClosed | Stopped::Ends(Ending::Unread(_)) => {}
+                // A worker that could not start is the recording's word alone
+                // (`given_at`), and ends the reader as it did live.
+                Stopped::PipeClosed
+                | Stopped::Ends(Ending::Unread(_) | Ending::WorkerUnstarted(..)) => {}
                 Stopped::Ends(ending) => {
                     world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
                 }
@@ -473,9 +494,9 @@ where
         }
     }
 
-    /// Runs the job a worker took at its line at `place`, the take of its
-    /// root's `send` of it, and hands its root what it gave: the item its
-    /// catch made where the turn holds the worker's contained panic (the
+    /// Has a worker take, by the body its live thread runs, what it took at its
+    /// line at `place`, the take of its root's `send` of it, and hands its
+    /// root what it told: the item its catch made where the turn holds the worker's contained panic (the
     /// module's docs).
     fn work(&mut self, thread: ThreadNo, place: usize, number: u64) {
         let Some(recorded) = self.recorded_send(place) else {
@@ -484,76 +505,86 @@ where
                 .miss(format_args!("the take at {place} names no send that reads"));
             return;
         };
-        if recorded.get("End").is_some() {
-            return;
-        }
         let id = WorkerId::mint(number);
+        let kind = match serde_json::from_value(recorded.clone()) {
+            Ok(kind) => kind,
+            Err(error) => {
+                self.world.borrow().miss(format_args!(
+                    "worker {number} took what no root sends: {error}"
+                ));
+                return;
+            }
+        };
         self.world.borrow_mut().enter(thread, place);
-        let Some(content) = self.bench.given_to(id) else {
-            self.world.borrow().miss(format_args!(
-                "worker {number} took a job its root never gave"
-            ));
+        let Some(content) = self.bench.sent_to(id) else {
+            let sent = self.sent_by(place);
+            let world = self.world.borrow();
+            match kind {
+                // Its end was sent before the point the reader is restored
+                // at, so the restored reader holds no such worker.
+                ToWorkerKind::End(_) if sent.is_some_and(|sent| world.turn_before_start(sent)) => {}
+                ToWorkerKind::End(_) => {
+                    world.miss(format_args!(
+                        "worker {number} took an end its root never gave"
+                    ));
+                }
+                ToWorkerKind::Job(_) => {
+                    world.miss(format_args!(
+                        "worker {number} took a job its root never gave"
+                    ));
+                }
+            }
             return;
         };
         match serde_json::from_str::<serde_json::Value>(&content) {
             Ok(replayed) => {
                 if replayed != recorded {
                     self.world.borrow().departure(format_args!(
-                        "worker {number}'s job differs: replayed {replayed}, recorded {recorded}"
+                        "worker {number}'s message differs: replayed {replayed}, recorded {recorded}"
                     ));
                 }
             }
-            Err(error) => self
+            Err(error) => self.world.borrow().miss(format_args!(
+                "worker {number}'s message does not read: {error}"
+            )),
+        }
+        let held =
+            serde_json::to_value(Item::<Element, R::Sent>::Panicked(id)).is_ok_and(|content| {
+                self.world
+                    .borrow()
+                    .holds_send_in_turn((thread, place), &content)
+            });
+        let took = if held {
+            let mut caught = None;
+            let recorded = AsRecorded {
+                world: &self.world,
+                past: self.past_panic((thread, place)),
+                caught: &mut caught,
+            };
+            let took = self.bench.serve(id, recorded);
+            if let Some(caught) = caught {
+                self.held_against_turn((thread, place), &caught);
+            }
+            took
+        } else {
+            self.bench.serve(id, Uncaught)
+        };
+        self.hand_heard(thread);
+        match took {
+            Some(Ok(Taken::Told(item))) => self.hand(thread, item),
+            // The live shell logs it as a defect.
+            Some(Ok(Taken::LetGo)) => self.world.borrow().miss(format_args!(
+                "a job was sent to worker {number}, whose job panicked"
+            )),
+            // A read the recording lacks is listed: the job stops at it.
+            Some(Ok(Taken::Ended) | Err(Unread { .. })) => {}
+            // `sent_to` found the message, which only a worker the bench
+            // started is sent.
+            None => self
                 .world
                 .borrow()
-                .miss(format_args!("worker {number}'s job does not read: {error}")),
+                .miss(format_args!("worker {number} was never started")),
         }
-        let item = Item::Panicked(id);
-        let held = serde_json::to_value(&item).is_ok_and(|content| {
-            self.world
-                .borrow()
-                .holds_send_in_turn((thread, place), &content)
-        });
-        if held {
-            let past = self.past_panic((thread, place));
-            let (world, bench) = (&self.world, &mut self.bench);
-            let ran = World::running(world, past, || bench.run_on(id, |run| catching(run)));
-            if let Err(caught) = &ran {
-                self.held_against_turn((thread, place), caught);
-            }
-            self.hand_heard(thread);
-            self.bench.unwound(id);
-            return self.hand(thread, item);
-        }
-        let (world, bench) = (&self.world, &mut self.bench);
-        // A read the recording lacks is listed: the job stops at it.
-        let Some(began) = world.borrow_mut().now() else {
-            return;
-        };
-        let Ok(ran) = bench.run_on(id, |run| Ok::<_, std::convert::Infallible>(run()));
-        self.hand_heard(thread);
-        let Some((_, outcome, counts)) = ran else {
-            // `given_to` found the job, and a job is given only to a worker
-            // the bench started.
-            self.world
-                .borrow()
-                .miss(format_args!("worker {number} was never started"));
-            return;
-        };
-        let Some(ended) = self.world.borrow_mut().now() else {
-            return;
-        };
-        // Its calls are those its platform's gate let through, counted as
-        // the live worker counts them.
-        let Ok(worked) = Worked::between(
-            verbatim_protocol::peer::Time(began),
-            verbatim_protocol::peer::Time(ended),
-            counts.total(),
-        ) else {
-            self.world.borrow().miss("a job that ended before it began");
-            return;
-        };
-        self.hand(thread, Item::Completed(id, outcome, worked));
     }
 
     /// Holds a panic the replay caught in the turn of `thread` that its
@@ -636,27 +667,36 @@ where
     /// What its root takes at the `take` at `place`: what a replayed
     /// thread handed it, or, where the turn that handed it began before its
     /// thread's start point, which the replay does not run, the recorded
-    /// `send`'s content, read back. Anything else no replayed thread made
-    /// is a departure.
+    /// `send`'s content, read back, as is the word of a worker that could not
+    /// start. Anything else no replayed thread made is a departure.
     fn given_at(&mut self, place: usize) -> Option<Item<Element, R::Sent>> {
         let sent = self.sent_by(place);
         if let Some(item) = sent.and_then(|sent| self.given.remove(&sent)) {
             return Some(item);
         }
-        if !sent.is_some_and(|sent| self.world.borrow().turn_before_start(sent)) {
+        let read = self
+            .recorded_send(place)
+            .ok_or_else(|| "it names no hand-off".to_owned())
+            .and_then(|content| restored::item(&content));
+        // Windows' own failure, which a worker the reader started tells
+        // outside any turn: the recording's, as a contained panic is.
+        let unstarted = matches!(&read, Ok(Item::Unstarted(worker, _))
+            if self.bench.holds_worker(*worker));
+        let before = sent.is_some_and(|sent| self.world.borrow().turn_before_start(sent));
+        if !unstarted && !before {
+            // Forgotten, so that no element of it strays.
+            std::mem::forget(read);
             self.world.borrow().departure(format_args!(
                 "{} took line {sent:?}, which no replayed thread made",
                 R::Sent::NAME
             ));
             return None;
         }
-        let read = self
-            .recorded_send(place)
-            .ok_or_else(|| "it names no hand-off".to_owned())
-            .and_then(|content| restored::item(&content));
         match read {
             Ok(item) => {
-                self.recorded = self.recorded.saturating_add(1);
+                if before {
+                    self.recorded = self.recorded.saturating_add(1);
+                }
                 Some(item)
             }
             Err(why) => {

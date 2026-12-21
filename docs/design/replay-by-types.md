@@ -37,8 +37,8 @@ What lets the faults be written today:
 | Reader main: its root's start's effects | shared | shared, by `Carrier<Start>` | |
 | Reader main: wait, cancels of abandoned calls | live only | live only | the source of wake-ups; a cancelled call's answer is recorded |
 | Reader main: `read_to_end` | live only | live only | the root steps no more; its thread's last turn says so |
-| Worker: job | two bodies | shared | |
-| Worker: failed start, end, after a panic | live only | live only | releases and Windows' own failures. Its word that it could not start goes by `Carrier<Start>`; at the reader's clean end it ends as its channel closes, with no line |
+| Worker: a message, a job or its end | shared (`Serving::take`) | shared | |
+| Worker: failed start, end at its channel's close | live only | live only | Windows' own failure, and releases. Its word that it could not start goes by `Carrier<Start>`, and the replay takes it from the recording; at the reader's clean end it ends as its channel closes, with no line |
 | Registration: item | two bodies | shared | |
 | Event thread: filter and sink | rules shared, two closures | one sink body | |
 | Callback threads | rules shared | shared, what they post by `Carrier<Inbox>` | the delivery is the source |
@@ -116,7 +116,7 @@ impl<T: Serialize> Untaken<T> {
 
 - **Core's items** (built). `items::take` in `verbatim-core-shell-logic` turns what Core's thread takes into inputs, over `Outside`, a trait with no default method for what is outside that thread's work: a launch's resources, an exit's process, a reply. The replay first reads each `take` back into the live type, `inbox::Waking`, and holds a key, a message and a child's end against the replay there. A read or a menu's post the recording lacks, or a `take` that does not read back, stops the replayed Core at that point. A fault whose recorded call never returned ends it with nothing listed.
 - **Core's effects** (built). `effects::apply`, beside it and over the same `Outside`, is the one `match` over what the reducer gives: the hung-window check, opening a program, `Ready`, sending keys, and what is a defect. Live, `Outside::applying` runs each effect in its trace; the replay settles what it told once it finished. A call the recording lacks stops the replayed Core there, and what the live shell logs as a defect, the replay lists as a miss. `serve::Shell` is sealed, with one implementation over `Outside`, so neither side can write its own `take` or `apply`.
-- **A worker's job.** From the first clock read to the figures, `Worker::turn` in `verbatim-reader-rules-rewrite`. The live loop keeps the channel and the catch.
+- **A worker's message** (built). `job::Serving::take` in `verbatim-reader-rules-rewrite` is what a worker does with a `ToWorker`: it runs a job from the first clock read to the figures, takes only its end after a panic, and gives the item to hand the root. The live loop keeps the channel, and each side says by `Catch` how a job's panic is caught: the replay's unwinds where the recording says.
 - **A registration item.** The rules in `take` (`crates/verbatim-live/src/reader/events.rs:530`) and `Bench::register` (`crates/verbatim-reader-rules-rewrite/src/bench.rs:606`) become one function, with the rule that only releases are made after a panic.
 - **The event sink.** One closure body. An event it drops because its reads are already in use is a logged defect.
 - **Saving takes `&self`,** as it does now. A save that empties a cache does not compile, except through a `RefCell`.
@@ -259,11 +259,12 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **A child's lifecycle is one type** (Claude, 2026-12-22): `table::Table` in the logic crate holds each launched child's pipe as open, closed or its exit taken, live and replayed. So an end of a child whose pipe the replayed Core never closed is a miss.
 - **Settled with the effects** (Claude, 2026-12-22): a message to a child whose pipe Core closed takes no place on it, live or replayed, and is a defect; so is a close of a pipe not open, and work of a kind not built. The replay encodes no message, so one too long for a frame is a defect live alone.
 
-### A worker's job and a registration item, one body each
+### A worker's job and a registration item, one body each (the worker's part built)
 
 - **Crates:** `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-scenario-replay`. No format change.
-- **Deletes:** the bodies in `Reading::work`, `Bench::run_on`, `Bench::register`, and in `worker.rs` and `events.rs`; the second sink closure.
-- **Tests:** existing worker and registration tests move to the shared bodies; only releases are made after a panic, in one place.
+- **Deletes:** the bodies in `Bench::register` and `events.rs`; the second sink closure.
+- **Tests:** existing registration tests move to the shared body; only releases are made after a panic, in one place.
+- **Built with the worker's part** (Claude, 2026-12-22): the shell's workers are one table, `shell::workers::Workers`, whose rules both links share, so a job, an end or an abandonment of a worker the shell does not hold ends the reader at a defect, live and replayed. What a worker is sent is compared whole, its end too. A reader restored at a checkpoint holds the workers its root had abandoned. A worker that could not start ends the replayed reader with nothing listed, as only the recording says it.
 
 ### How each last turn ended, and every line used
 

@@ -387,6 +387,7 @@ fn a_roots_own_end_is_listed_past_a_cut() {
 }
 
 mod starts;
+mod workers;
 
 /// A reader's log that ends at Core's first message, cut there or not, with
 /// a reader started from `start`, which the message `message` is given to:

@@ -29,13 +29,17 @@ use verbatim_windows_calls::api::{
     FailedWrite, Frames, Missed, Opened, Sends, Turn, Turns, Untaken,
 };
 
-use crate::arena::Names;
 use crate::crew::WorkerId;
+use crate::job::ToWorker;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::Hears;
 use crate::saved::Saves;
-use crate::worker::{Job, Outcome};
+use crate::worker::Outcome;
+
+pub mod workers;
+
+use workers::{Workers, Works};
 
 /// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
@@ -259,6 +263,9 @@ pub struct Defect(pub &'static str);
 /// }
 /// ```
 pub trait Link<E: Debug, S: Hears<E>> {
+    /// A worker, as it reaches one.
+    type Worker: Works<E, S>;
+
     /// Writes `message` to Core.
     ///
     /// # Errors
@@ -266,40 +273,17 @@ pub trait Link<E: Debug, S: Hears<E>> {
     /// It was not written.
     fn send(&mut self, message: S, by: &impl Sends) -> Result<(), Unsent>;
 
+    /// Its workers, which [`workers`]' rules alone look up.
+    fn workers(&mut self) -> &mut Workers<Self::Worker>;
+
     /// Starts worker `worker`.
-    fn start(&mut self, worker: WorkerId);
+    fn start(&mut self, worker: WorkerId) -> Self::Worker;
 
-    /// Gives worker `worker` `job`, lent `names`.
-    ///
-    /// # Errors
-    ///
-    /// The worker has no channel or has ended, which only a defect does.
-    fn job(
-        &mut self,
-        worker: WorkerId,
-        job: (Job<E, S>, Names<E>),
-        by: &impl Sends,
-    ) -> Result<(), Defect>;
+    /// Worker `worker` was sent its end.
+    fn ended(&mut self, worker: WorkerId, sent: Self::Worker);
 
-    /// Ends worker `worker`, which lets go of `outcome` and then of all it
-    /// keeps.
-    ///
-    /// # Errors
-    ///
-    /// As [`Link::job`].
-    fn end(
-        &mut self,
-        worker: WorkerId,
-        outcome: Outcome<E, S>,
-        by: &impl Sends,
-    ) -> Result<(), Defect>;
-
-    /// Abandons worker `worker` to the call it is in.
-    ///
-    /// # Errors
-    ///
-    /// The worker has no channel, which only a defect does.
-    fn abandon(&mut self, worker: WorkerId) -> Result<(), Defect>;
+    /// Keeps, unreleased, a message a worker's ended thread could not take.
+    fn keep(&mut self, unsent: <Self::Worker as Works<E, S>>::Unsent);
 
     /// Makes what the root asked of the reader's own process, without
     /// waiting: its answer comes as an item.
@@ -721,13 +705,18 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
                 return Err(Ending::Defect("a message sent after the writer's end").into());
             }
         },
-        Effect::Start(worker) => link.start(worker),
-        Effect::Job(posted, job, names) => {
-            link.job(posted.worker(), (job, names), by)
-                .map_err(defect)?;
+        Effect::Start(id) => {
+            let worker = link.start(id);
+            link.workers().hold(id, worker);
         }
-        Effect::End(worker, outcome) => link.end(worker, outcome, by).map_err(defect)?,
-        Effect::Abandon(worker) => link.abandon(worker).map_err(defect)?,
+        Effect::Job(posted, job, names) => {
+            let job = ToWorker::Job(job, names);
+            workers::job(link, posted.worker(), job, by).map_err(defect)?;
+        }
+        Effect::End(worker, outcome) => {
+            workers::end(link, worker, ToWorker::End(outcome), by).map_err(defect)?;
+        }
+        Effect::Abandon(worker) => workers::abandon(link, worker).map_err(defect)?,
         Effect::Own(asks) => link.ask(asks, by),
         Effect::ReleaseOnRegistration(elements) => link.release(elements, by),
         Effect::Log(trace, what) => link.logged(trace, what),

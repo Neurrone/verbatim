@@ -8,6 +8,7 @@
 //! - A reader is a pure reducer plus workers that make calls: the reducer answers `step(input, now)` with effects, gives each worker one job at a time, and is stepped with what the job gave.
 //! - `Crew` is the one owner of where a batch at a worker is, and a worker's id is never used twice; an abandoned worker is given no job again, and only the crew sees its outcome, so the roles see only completed workers.
 //! - `Reader::retire` is the one transition that retires a worker, keyed by the worker and acting only on one a post holds now: a panic in its job (`Retired::Panicked`, uncounted, its request answered `Ended`) or a foreground stop (`Retired::Stuck`, counted in the abandonment limit); the crew's transition and the loss of the worker's ids happen together.
+//! - What a worker does with a message is `job::Serving::take`, and what the main thread does with a worker is `shell::workers`, each the one body of the live reader and of its replay; `job::ToWorker` declares what a worker is sent.
 //! - An event's element is kept by the reducer and lent to whichever worker reads it, so no worker's end loses it, and a kept element's id is recorded only by sending the message that tells it, so no element is kept for a message not sent.
 //! - The outbox sends messages in order, a bounded number beyond what Core has stepped, and a newer event replaces an older one it merges with, by the kinds' table.
 //! - A handler that takes every failure alike takes a replay's `CallError::Missed` as a failure too, so the replay's judge lists each miss and fails it.
@@ -44,6 +45,7 @@ pub mod execute;
 #[cfg(feature = "faults")]
 pub mod faults;
 pub mod ids;
+pub mod job;
 mod node;
 pub mod outbox;
 pub mod platform;

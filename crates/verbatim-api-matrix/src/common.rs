@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use verbatim_live::reader::events::{self, Hearing};
 use verbatim_live::reader::platform::{Element, WinPlatform, end, worker};
-use verbatim_live::reader::worker::{Done, InTurn, Lease, Posted, ToWorker, spawn};
+use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -37,6 +37,7 @@ use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
+use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_reader_rules_rewrite::worker::{OpenedFollow, Opening, OutpostJob};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
@@ -329,11 +330,12 @@ pub fn abandoned(
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
-    let send = move |_: WorkerId, done: Done<FromOutpost>, _: &InTurn<'_>| match done {
-        Done::Ran(outcome, _) => answers.send(outcome).expect("the test waits"),
+    let send = move |told: Item<Element, FromOutpost>, _: &InTurn<'_>| {
         // The worker logged its job's panic as a defect; no answer comes,
         // which fails the test's wait for it.
-        Done::Panicked => {}
+        if let Item::Completed(_, outcome, _) = told {
+            answers.send(outcome).expect("the test waits");
+        }
     };
     let thread = spawn(
         WorkerId::mint(2),

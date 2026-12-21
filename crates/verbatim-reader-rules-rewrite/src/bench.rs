@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::convert::Infallible;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
@@ -25,9 +26,9 @@ use verbatim_protocol::peer::{
     RequestNumber, Spent, ToAssignedOutpost, ToListener,
 };
 
-use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::EventTraces;
+use crate::job::{Catch, Serving, Taken, ToWorker, Took, Unwound};
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReplayMayBlock, Runs};
@@ -37,7 +38,9 @@ use crate::rig::Shown;
 use crate::saved::Saved;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{Replayed, ReplayedSink, ReplayedTurns, Route, Sends, Source};
+use verbatim_windows_calls::api::{
+    Missed, Replayed, ReplayedSink, ReplayedTurns, Route, Sends, Source,
+};
 use verbatim_windows_calls::object::ObjectId;
 
 /// An element as the replay holds it: its recording id.
@@ -45,8 +48,9 @@ pub type Element = ObjectId;
 use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
 use crate::role::{FollowRegistered, Hears, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
-use crate::shell::{self, Defect, Left, Link, Unsent};
-use crate::worker::{Job, Outcome, Worker};
+use crate::shell::workers::{Workers, Works};
+use crate::shell::{self, Item, Left, Link, Unsent};
+use crate::worker::{Outcome, Worker};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
@@ -351,13 +355,17 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     heard: Rc<RefCell<Vec<M::Delivered>>>,
     /// What the next message says Core holds.
     pub held: HeldView,
-    workers: BTreeMap<WorkerId, Worker<Replayed<S>>>,
-    jobs: VecDeque<(WorkerId, Job<Element, M>, Names<Element>)>,
+    /// Its workers as its root's main thread reaches them.
+    workers: Workers<Channel<M>>,
+    /// Its workers' threads, each until it takes its end.
+    serving: BTreeMap<WorkerId, Serving<Replayed<S>>>,
+    /// What its workers were sent and have not taken, in order.
+    posted: Rc<RefCell<Queued<M>>>,
     /// What the registration thread is asked and has not made.
     registry: VecDeque<Asked<M::Registration>>,
     /// Where its registration thread stands.
     registration: Registration,
-    did: Vec<Did<M>>,
+    did: Rc<RefCell<Vec<Did<M>>>>,
 }
 
 /// Where a bench's registration thread stands, as the live one's registrar
@@ -371,9 +379,59 @@ enum Registration {
     Unwound,
 }
 
-/// What a worker's run gives: its job as the live root's `send` writes
-/// it, its outcome, and the calls its gate let through.
-pub type Ran<M> = (String, Outcome<Element, M>, verbatim_model::CallCounts);
+/// What a bench's workers were sent, with the worker of each.
+type Queued<M> = VecDeque<(WorkerId, ToWorker<Element, M>)>;
+
+/// A bench's worker as its root's main thread reaches it.
+#[derive(Debug)]
+pub struct Channel<M: Pair> {
+    id: WorkerId,
+    posted: Rc<RefCell<Queued<M>>>,
+    did: Rc<RefCell<Vec<Did<M>>>>,
+}
+
+impl<M: Pair> Works<Element, M> for Channel<M> {
+    /// The replay runs a worker's thread until it takes its end, after which
+    /// the root's main thread holds it no more.
+    type Unsent = Infallible;
+
+    fn post(&mut self, message: ToWorker<Element, M>, _: &impl Sends) -> Result<(), Infallible> {
+        if let ToWorker::Job(job, _) = &message {
+            let given = Given::of(job);
+            self.did.borrow_mut().push(Did::Gave(self.id.get(), given));
+        }
+        self.posted.borrow_mut().push_back((self.id, message));
+        Ok(())
+    }
+
+    fn abandon(&mut self) {
+        self.did.borrow_mut().push(Did::Abandoned(self.id.get()));
+    }
+}
+
+/// `C`, checking a job that returned to have dropped no unopened element on
+/// its way: outside the catch, so that a failed check is never caught as the
+/// job's panic, and what an unwind drops strays, as it does live.
+struct Unstrayed<C>(C);
+
+impl<C: Catch> Catch for Unstrayed<C> {
+    fn catch<T>(self, worker: WorkerId, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+        let strays = crate::rig::Strays::before();
+        let ran = self.0.catch(worker, run)?;
+        strays.none();
+        Ok(ran)
+    }
+}
+
+/// Catches nothing: a panic fails the replay, or the test.
+#[derive(Clone, Copy, Debug)]
+pub struct Uncaught;
+
+impl Catch for Uncaught {
+    fn catch<T>(self, _: WorkerId, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+        Ok(run())
+    }
+}
 
 /// What the registration thread's take makes: what it was asked, as the
 /// root's `send` wrote it, a registration's answer, and what an unwound
@@ -386,7 +444,7 @@ pub type Made<M> = (
 
 /// What the registration thread took: what it was asked, as the root's
 /// `send` wrote it, with a registration's answer.
-pub type Took<M> = (serde_json::Value, Option<<M as Role<Element>>::Answer>);
+pub type Registered<M> = (serde_json::Value, Option<<M as Role<Element>>::Answer>);
 
 /// Runs `body` under the replay's `catch` of the live thread's panic,
 /// checking that it dropped no unopened element on its way only when it
@@ -423,11 +481,12 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
             },
-            workers: BTreeMap::new(),
-            jobs: VecDeque::new(),
+            workers: Workers::default(),
+            serving: BTreeMap::new(),
+            posted: Rc::default(),
             registry: VecDeque::new(),
             registration: Registration::Making,
-            did: Vec::new(),
+            did: Rc::default(),
         }
     }
 
@@ -438,7 +497,8 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     }
 
     /// Does what a root asked, through the shell's neutral half, dropping
-    /// no element on its way.
+    /// no element on its way, and has each worker that has no job before its
+    /// end take it.
     ///
     /// # Panics
     ///
@@ -451,87 +511,121 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             if let Err(ending) = shell::make(self, effects, &start, &mut left) {
                 panic!("an effect ended the bench's reader: {ending:?}");
             }
+            self.take_ends();
         });
     }
 
     /// Every effect since this was last asked, for a test to assert.
     #[must_use = "a test asserts every effect"]
     pub fn did(&mut self) -> Vec<Did<M>> {
-        std::mem::take(&mut self.did)
+        self.did.take()
     }
 
     /// The effects not yet taken, which a test's end checks are none.
     #[must_use]
-    pub fn untaken(&self) -> &[Did<M>] {
-        &self.did
+    pub fn untaken(&self) -> std::cell::Ref<'_, [Did<M>]> {
+        std::cell::Ref::map(self.did.borrow(), Vec::as_slice)
     }
 
     /// Runs the job given first, and says what its worker posts, dropping
     /// no element on its way.
+    ///
+    /// # Panics
+    ///
+    /// When the job tells anything but its outcome.
     #[track_caller]
     pub fn run(&mut self) -> Option<(WorkerId, Outcome<Element, M>)> {
         unstrayed(|| {
-            let (id, job, names) = self.jobs.pop_front()?;
-            let worker = self.workers.get_mut(&id)?;
-            Some((id, worker.run(job, names)))
+            let id = self.posted.borrow().front().map(|(id, _)| *id)?;
+            match self.serve(id, Uncaught)? {
+                Ok(Taken::Told(Item::Completed(id, outcome, _))) => Some((id, outcome)),
+                other => panic!("worker {} told otherwise: {other:?}", id.get()),
+            }
         })
     }
 
-    /// Runs the first job given to worker `id` and not yet run, as the
-    /// worker's thread takes its jobs in the order given, and says what it
-    /// posts with the job's content as the live root's `send` writes it,
-    /// and the calls its gate let through; `None` when it was given none.
-    /// It runs under `catch`, the replay's of the live worker's panic, and
-    /// one that returned is checked to drop no element on its way.
-    ///
-    /// # Errors
-    ///
-    /// `catch`'s, when the run panicked.
+    /// Has each worker whose end comes before any job of its own take it.
+    fn take_ends(&mut self) {
+        let mut busy = BTreeSet::new();
+        let mut ending = Vec::new();
+        for (id, message) in self.posted.borrow().iter() {
+            match message {
+                ToWorker::Job(..) => {
+                    busy.insert(*id);
+                }
+                ToWorker::End(_) if !busy.contains(id) => ending.push(*id),
+                ToWorker::End(_) => {}
+            }
+        }
+        for id in ending {
+            let ended = self.serve(id, Uncaught);
+            assert!(matches!(ended, Some(Ok(Taken::Ended))), "{ended:?}");
+        }
+    }
+
+    /// Has worker `id` take the first message sent it and not yet taken, by
+    /// the body its live thread runs, a job under `catch`; `None` when it was
+    /// sent none. A job that returned is checked to drop no element on its
+    /// way.
     ///
     /// # Panics
     ///
-    /// When the job does not serialize, which every job does, or a run that
-    /// returned dropped an element.
+    /// When a job that returned dropped an element.
     #[track_caller]
-    pub fn run_on<C>(
-        &mut self,
-        id: WorkerId,
-        catch: impl FnOnce(&mut dyn FnMut() -> Option<Ran<M>>) -> Result<Option<Ran<M>>, C>,
-    ) -> Result<Option<Ran<M>>, C>
-    where
-        <M as Role<Element>>::Job: serde::Serialize,
-    {
-        caught_unstrayed(catch, &mut || {
-            let content = self.given_to(id)?;
-            let place = self.jobs.iter().position(|(worker, ..)| *worker == id)?;
-            let (_, job, names) = self.jobs.remove(place)?;
-            let worker = self.workers.get_mut(&id)?;
-            let outcome = worker.run(job, names);
-            Some((content, outcome, worker.platform.take_counts()))
-        })
+    pub fn serve(&mut self, id: WorkerId, catch: impl Catch) -> Option<Took<Element, Missed, M>> {
+        let serving = self.serving.get_mut(&id)?;
+        let mut posted = self.posted.borrow_mut();
+        let place = posted.iter().position(|(worker, _)| *worker == id)?;
+        let (_, message) = posted.remove(place)?;
+        drop(posted);
+        let took = serving.take(message, Unstrayed(catch));
+        if matches!(took, Ok(Taken::Ended)) {
+            // It lets go of all it keeps.
+            self.serving.remove(&id);
+        }
+        Some(took)
     }
 
-    /// The first job given to worker `id` and not yet run, as the live
-    /// root's `send` writes it; `None` when it was given none.
+    /// The first message sent worker `id` and not yet taken, as the live
+    /// root's `send` writes it; `None` when it was sent none.
     ///
     /// # Panics
     ///
-    /// When the job does not serialize, which every job does.
+    /// When the message does not serialize, which every one does.
     #[must_use]
-    pub fn given_to(&self, id: WorkerId) -> Option<String>
+    pub fn sent_to(&self, id: WorkerId) -> Option<String>
     where
         <M as Role<Element>>::Job: serde::Serialize,
+        <M as Role<Element>>::Done: serde::Serialize,
     {
-        let (_, job, names) = self.jobs.iter().find(|(worker, ..)| *worker == id)?;
-        let lent: Vec<_> = names.iter().collect();
-        let content = serde_json::to_string(&serde_json::json!({ "Job": [job, lent] }));
-        Some(content.expect("a job serializes"))
+        let posted = self.posted.borrow();
+        let (_, message) = posted.iter().find(|(worker, _)| *worker == id)?;
+        Some(serde_json::to_string(message).expect("a worker's message serializes"))
     }
 
-    /// Worker `id`'s job unwound: the worker is retired, as the live one
-    /// takes nothing more but its end, which its root's `End` then makes.
-    pub fn unwound(&mut self, id: WorkerId) {
-        self.workers.remove(&id);
+    /// Whether its main thread holds worker `id`: it started it, and has not
+    /// sent it its end.
+    #[must_use]
+    pub fn holds_worker(&self, id: WorkerId) -> bool {
+        self.workers.holds(id)
+    }
+
+    /// Holds `worker` as worker `id`, for its main thread and as its thread.
+    fn man(&mut self, id: WorkerId, worker: Worker<Replayed<S>>) -> Channel<M> {
+        self.serving.insert(id, Serving::new(id, worker));
+        Channel {
+            id,
+            posted: Rc::clone(&self.posted),
+            did: Rc::clone(&self.did),
+        }
+    }
+
+    /// Worker `id`, abandoned before the point its reader is restored at,
+    /// which wrote no part: it takes only its end.
+    pub fn restore_abandoned(&mut self, id: WorkerId) {
+        let worker = Worker::new(id, self.platform(), ReplayMayBlock);
+        let channel = self.man(id, worker);
+        self.workers.hold(id, channel);
     }
 
     /// An item of the registration thread's unwound: from now on it makes
@@ -550,7 +644,8 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         let api = Replayed::new(self.answers.clone());
         let worker = Worker::restore(id, api, self.runs, ReplayMayBlock, part)
             .map_err(|error| format!("worker {}'s part: {error}", id.get()))?;
-        self.workers.insert(id, worker);
+        let channel = self.man(id, worker);
+        self.workers.hold(id, channel);
         Ok(())
     }
 
@@ -606,7 +701,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     pub fn register<C>(
         &mut self,
         catch: impl FnOnce(&mut dyn FnMut() -> Option<Made<M>>) -> Result<Option<Made<M>>, C>,
-    ) -> Result<Option<Took<M>>, C> {
+    ) -> Result<Option<Registered<M>>, C> {
         let made = caught_unstrayed(catch, &mut || {
             let asked = self.registry.pop_front()?;
             let content = serde_json::to_value(&asked).expect("what is asked serializes");
@@ -645,7 +740,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// How many objects a worker keeps.
     #[must_use]
     pub fn kept(&self, worker: u64) -> usize {
-        let mut workers = self.workers.iter();
+        let mut workers = self.serving.iter();
         let worker = workers.find(|(id, _)| id.get() == worker);
         worker.map_or(0, |(_, worker)| worker.kept())
     }
@@ -812,68 +907,54 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
 /// for a test, or the replay, to take ([`Bench::did`]), the workers and
 /// registration thread run when the replay says.
 impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
+    type Worker = Channel<M>;
+
     /// Fails exactly where the recording holds the write failing as it was
     /// made, so the replayed reader stops where the live one did.
     fn send(&mut self, message: M, _: &impl Sends) -> Result<(), Unsent> {
         if let Some(error) = self.answers.unwritten() {
             return Err(Unsent::Failed(error));
         }
-        self.did.push(Did::Sent(message));
+        self.did.borrow_mut().push(Did::Sent(message));
         Ok(())
     }
 
-    fn start(&mut self, worker: WorkerId) {
+    fn workers(&mut self) -> &mut Workers<Channel<M>> {
+        &mut self.workers
+    }
+
+    fn start(&mut self, worker: WorkerId) -> Channel<M> {
+        self.did.borrow_mut().push(Did::Started(worker.get()));
         let made = Worker::new(worker, self.platform(), ReplayMayBlock);
-        self.workers.insert(worker, made);
-        self.did.push(Did::Started(worker.get()));
+        self.man(worker, made)
     }
 
-    fn job(
-        &mut self,
-        worker: WorkerId,
-        (job, names): (Job<Element, M>, Names<Element>),
-        _: &impl Sends,
-    ) -> Result<(), Defect> {
-        let given = Given::of(&job);
-        self.jobs.push_back((worker, job, names));
-        self.did.push(Did::Gave(worker.get(), given));
-        Ok(())
+    fn ended(&mut self, worker: WorkerId, _: Channel<M>) {
+        self.did.borrow_mut().push(Did::Ended(worker.get()));
     }
 
-    fn end(
-        &mut self,
-        worker: WorkerId,
-        outcome: Outcome<Element, M>,
-        _: &impl Sends,
-    ) -> Result<(), Defect> {
-        // The worker lets go of it, then of all it keeps.
-        outcome.let_go(&ReplayMayBlock);
-        self.workers.remove(&worker);
-        self.did.push(Did::Ended(worker.get()));
-        Ok(())
-    }
-
-    fn abandon(&mut self, worker: WorkerId) -> Result<(), Defect> {
-        self.did.push(Did::Abandoned(worker.get()));
-        Ok(())
+    fn keep(&mut self, unsent: Infallible) {
+        match unsent {}
     }
 
     fn ask(&mut self, asks: M::Asks, _: &impl Sends) {
         let did = M::ask(self, asks);
-        self.did.push(did);
+        self.did.borrow_mut().push(did);
     }
 
     fn release(&mut self, elements: Vec<UnopenedElement<Element>>, _: &impl Sends) {
         let count = elements.len();
         self.registry.push_back(Asked::Release(elements));
-        self.did.push(Did::ReleasesOnRegistration(count));
+        self.did
+            .borrow_mut()
+            .push(Did::ReleasesOnRegistration(count));
     }
 
     fn logged(&mut self, _: Option<TraceId>, what: &'static str) {
-        self.did.push(Did::Logged(what));
+        self.did.borrow_mut().push(Did::Logged(what));
     }
 
     fn defect(&mut self, _: Option<TraceId>, what: &'static str) {
-        self.did.push(Did::Defect(what));
+        self.did.borrow_mut().push(Did::Defect(what));
     }
 }

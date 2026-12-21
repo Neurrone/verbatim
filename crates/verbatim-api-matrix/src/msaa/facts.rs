@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use verbatim_live::reader::worker::cancel::{CancelWake, Cancelling, WorkerThread, end_all};
-use verbatim_live::reader::worker::{Done, InTurn, Lease, Posted, ToWorker, spawn};
+use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{FromOutpost, Time};
@@ -16,6 +16,7 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::unrecorded;
 
@@ -56,12 +57,16 @@ impl HeldCall {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
         let (answers, answered) = mpsc::channel();
-        let done = move |_: WorkerId, done: Done<FromOutpost>, _: &InTurn<'_>| match done {
-            Done::Ran(outcome, _) => {
+        let done = move |told: verbatim_reader_rules_rewrite::shell::Item<
+            verbatim_live::reader::platform::Element,
+            FromOutpost,
+        >,
+                         _: &InTurn<'_>| {
+            // A panic is logged as a defect; no answer comes, which fails the
+            // wait.
+            if let Item::Completed(_, outcome, _) = told {
                 let _ = answers.send((Instant::now(), outcome));
             }
-            // Logged as a defect; no answer comes, which fails the wait.
-            Done::Panicked => {}
         };
         let runs = Runs::Outpost(ReadsBy::Calls);
         let thread = spawn(

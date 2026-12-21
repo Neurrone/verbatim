@@ -17,8 +17,9 @@ use verbatim_protocol::peer::FromListener;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::saved::{NotQuiet, RootPart, Saved, Saves, Unsaved};
-use verbatim_reader_rules_rewrite::shell::{Link, Waits};
+use verbatim_reader_rules_rewrite::shell::{self, Left, Waits};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent, Take};
@@ -189,9 +190,15 @@ fn a_quiet_turn_writes_a_whole_checkpoint() {
         let memory = memory();
         let mut shell = shell(memory);
         let (held, abandoned) = (WorkerId::mint(1), WorkerId::mint(2));
-        shell.start(held);
-        shell.start(abandoned);
-        shell.abandon(abandoned).expect("a worker");
+        let by = Carrier::<carrier::Start>::of(memory.recorder);
+        let makes = |shell: &mut _, effects| {
+            shell::make(shell, effects, &by, &mut Left::default()).expect("it does each");
+        };
+        let abandons = Effect::Abandon(abandoned);
+        makes(
+            &mut shell,
+            vec![Effect::Start(held), Effect::Start(abandoned), abandons],
+        );
         let quiet = Saving::new(Some(r#"{"listener":1}"#));
         shell.between(&quiet);
         assert_eq!(quiet.asked.get(), 0, "none is due");
@@ -203,10 +210,8 @@ fn a_quiet_turn_writes_a_whole_checkpoint() {
         let before = hand_offs(&memory.log().expect("the log loads"));
         shell.between(&quiet);
         // Each worker takes its end after its item.
-        let by = Carrier::<carrier::Start>::of(memory.recorder);
-        for id in [held, abandoned] {
-            Link::end(&mut shell, id, Outcome::Done, &by).expect("a worker");
-        }
+        let ends = [held, abandoned].map(|id| Effect::End(id, Outcome::Done));
+        makes(&mut shell, ends.into());
         for ended in std::mem::take(&mut shell.ended) {
             ended.into_thread().join().expect("the worker ends");
         }

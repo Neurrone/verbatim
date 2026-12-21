@@ -12,16 +12,16 @@ use verbatim_windows_calls::blob::Hash;
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::ObjectId;
 
+use super::workers::{Workers, Works};
 use super::{
-    Defect, Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded,
-    Unsent, Woke, exit_code, message_time, timed, turn,
+    Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded, Unsent,
+    Woke, exit_code, message_time, timed, turn,
 };
-use crate::arena::Names;
 use crate::crew::WorkerId;
+use crate::job::ToWorker;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::{ListenerAnswer, ListenerAsks};
-use crate::worker::{Job, Outcome};
 
 /// The elements of these tests, which hold nothing.
 type E = ();
@@ -30,6 +30,7 @@ type E = ();
 /// through it.
 #[derive(Default)]
 struct Scripted {
+    workers: Workers<Counted>,
     made: Vec<&'static str>,
     /// What each send fails with, in turn; a send past them is written.
     unsent: Vec<Unsent>,
@@ -46,7 +47,23 @@ impl super::Waits<E, FromListener> for Scripted {
     }
 }
 
+/// A worker, which takes what it is sent.
+#[derive(Debug)]
+struct Counted;
+
+impl Works<E, FromListener> for Counted {
+    type Unsent = std::convert::Infallible;
+
+    fn post(&mut self, _: ToWorker<E, FromListener>, _: &impl Sends) -> Result<(), Self::Unsent> {
+        Ok(())
+    }
+
+    fn abandon(&mut self) {}
+}
+
 impl Link<E, FromListener> for Scripted {
+    type Worker = Counted;
+
     fn send(&mut self, _: FromListener, _: &impl Sends) -> Result<(), Unsent> {
         self.made.push("send");
         if self.unsent.is_empty() {
@@ -56,32 +73,21 @@ impl Link<E, FromListener> for Scripted {
         }
     }
 
-    fn start(&mut self, _: WorkerId) {
+    fn workers(&mut self) -> &mut Workers<Counted> {
+        &mut self.workers
+    }
+
+    fn start(&mut self, _: WorkerId) -> Counted {
         self.made.push("start");
+        Counted
     }
 
-    fn job(
-        &mut self,
-        _: WorkerId,
-        _: (Job<E, FromListener>, Names<E>),
-        _: &impl Sends,
-    ) -> Result<(), Defect> {
-        self.made.push("job");
-        Ok(())
-    }
-
-    fn end(
-        &mut self,
-        _: WorkerId,
-        _: Outcome<E, FromListener>,
-        _: &impl Sends,
-    ) -> Result<(), Defect> {
+    fn ended(&mut self, _: WorkerId, Counted: Counted) {
         self.made.push("end");
-        Ok(())
     }
 
-    fn abandon(&mut self, _: WorkerId) -> Result<(), Defect> {
-        Err(Defect("no such worker"))
+    fn keep(&mut self, unsent: std::convert::Infallible) {
+        match unsent {}
     }
 
     fn ask(&mut self, _: ListenerAsks, _: &impl Sends) {
@@ -424,7 +430,10 @@ fn effects_are_made_in_order_until_a_defect() {
         .map_err(ended)
         .expect_err("its end");
     assert!(
-        matches!(ending, Ending::Defect("no such worker")),
+        matches!(
+            ending,
+            Ending::Defect("the abandonment of a worker the shell has no channel for")
+        ),
         "{ending:?}"
     );
     assert_eq!(link.made, ["logged"]);
@@ -584,7 +593,10 @@ fn serving_steps_each_wake_until_the_reader_ends() {
 
     let ending = served(&mut root, &mut link, &mut left);
     assert!(
-        matches!(ending, Ending::Defect("no such worker")),
+        matches!(
+            ending,
+            Ending::Defect("the abandonment of a worker the shell has no channel for")
+        ),
         "{ending:?}"
     );
     assert_eq!(link.made, ["wait"]);

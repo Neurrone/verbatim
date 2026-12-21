@@ -66,7 +66,7 @@ impl<S: Served> Shell<S> {
             .workers
             .iter()
             .filter(|(_, live)| matches!(live.lease, Leased::Held(_)))
-            .map(|(id, _)| *id)
+            .map(|(id, _)| id)
             .collect();
         let mut parts: Vec<PartName> = workers
             .iter()
@@ -79,7 +79,9 @@ impl<S: Served> Shell<S> {
             return;
         }
         for id in workers {
-            let posted = self.workers.get(&id).map(|live| live.jobs.checkpoint());
+            let mut held = self.workers.iter();
+            let live = held.find(|(held, _)| *held == id);
+            let posted = live.map(|(_, live)| live.jobs.checkpoint());
             if let Some(Err(unsent)) = posted {
                 // Only a worker whose thread ended unasked refuses it: its
                 // checkpoint is left not whole, which the loader tells.

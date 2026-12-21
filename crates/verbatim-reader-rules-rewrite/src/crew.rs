@@ -371,6 +371,11 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         Ok(Quiet::minted())
     }
 
+    /// The abandoned workers, whose calls had not returned.
+    pub fn abandoned_workers(&self) -> impl Iterator<Item = WorkerId> {
+        self.abandoned.keys().copied()
+    }
+
     /// How many workers are abandoned.
     pub(crate) fn abandoned(&self) -> u32 {
         u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX)

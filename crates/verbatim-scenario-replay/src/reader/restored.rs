@@ -43,6 +43,10 @@ pub trait Restores: Saves + Sized {
     ///
     /// [`Unrestorable`] when `saved` is not this root's.
     fn restore(saved: &Saved, world: &Rc<RefCell<World>>) -> Result<Self, Unrestorable>;
+
+    /// The workers it holds abandoned, which wrote no part and are still to
+    /// be sent their end.
+    fn abandoned(&self) -> Vec<WorkerId>;
 }
 
 /// The replay's stray: an element dropped on its way, counted.
@@ -106,11 +110,19 @@ impl Restores for ListenerRoot<Element> {
     fn restore(saved: &Saved, _: &Rc<RefCell<World>>) -> Result<Self, Unrestorable> {
         Self::restore(saved, stray)
     }
+
+    fn abandoned(&self) -> Vec<WorkerId> {
+        self.listener().abandoned_workers().collect()
+    }
 }
 
 impl Restores for OutpostRoot<Element, Replayed<Turns>> {
     fn restore(saved: &Saved, world: &Rc<RefCell<World>>) -> Result<Self, Unrestorable> {
         Self::restore(saved, Replayed::new(Turns(Rc::clone(world))), stray)
+    }
+
+    fn abandoned(&self) -> Vec<WorkerId> {
+        self.outpost().abandoned_workers().collect()
     }
 }
 
@@ -118,6 +130,7 @@ impl<R> Reading<R>
 where
     R: Root<Element, Sent: ToCore> + Restores,
     <R::Sent as Role<Element>>::Job: serde::Serialize,
+    <R::Sent as Role<Element>>::Done: serde::Serialize,
     Item<Element, R::Sent>: serde::Serialize + serde::de::DeserializeOwned,
 {
     /// The reader restored at `start` over `world`: its root, its shell's
@@ -135,7 +148,11 @@ where
         let root =
             R::restore(&start.saved, world).map_err(|error| format!("its root part: {error}"))?;
         let sent = start.shell.sent.get().saturating_sub(1);
+        let abandoned = root.abandoned();
         let mut reading = Self::new(root, traces, (world, sent), how);
+        for worker in abandoned {
+            reading.bench.restore_abandoned(worker);
+        }
         for (name, _, saved) in &start.parts {
             match name {
                 PartName::Worker { worker } => reading
