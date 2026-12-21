@@ -306,7 +306,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 |---|---|---|
 | The panic hook | the process | with the process |
 | The keyboard hook | the hook thread | at `WM_QUIT`, at a restart (unhooked first) |
-| A crashed child's trace-writing thread | Core's shell, which keeps its `JoinHandle` in its resource table | at its write's end, joined by the shell; at Core's end, with Core's process |
+| Core's dump thread | Core's shell's `Dumping`, which holds what sends to it | once Core's exit has closed its channel and what was sent is written; or with Core's process, which waits within `EXIT_LIMIT` for the dumps and never for the thread |
 | A panicked worker's thread | the reader's shell table | at the reducer's `Effect::End`, then joined |
 | A replacement worker | its slot in the crew | as any worker |
 | A reader after a main-thread panic | Core's job | at its clean end, or at the shutdown limit |

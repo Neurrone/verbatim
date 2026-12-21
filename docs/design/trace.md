@@ -369,7 +369,7 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 | --- | --- | --- | --- |
 | A ring's view, writing | any recording thread, under the recorder's and the ring's locks | the ring's lock, held for one copy | with the process |
 | A section's view, reading | a dump thread | nothing | that thread |
-| A child's section `Arc` | Core's shell's thread, the dump thread | nothing | the last holder; Core's shell's `Dumping` joins the dump thread at Core's exit |
+| A child's section `Arc` | Core's shell's thread, the dump thread | nothing | the last holder; Core's shell's `Dumping` waits at Core's exit for the dumps sent |
 | Core's section in the guardian | the guardian's loop, then its dump thread | nothing | the dump thread |
 | The `saved` restore context | the thread restoring a root | nothing | at the restore's end |
 
@@ -379,7 +379,7 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 | --- | --- | --- |
 | Core's section | the guardian's `CoreLink`, then the generation's end, then the dump thread | after the guardian's dump, or at the generation's end with none |
 | A child's section | Core's shell's child record, the child's own handle and view, any dump not yet written | at the last of those |
-| The dump thread | Core's shell's `Dumping` | at Core's exit, waited for within `EXIT_LIMIT` before the control plane's last writes, and joined; or, still writing at that bound, with Core's process |
+| The dump thread | Core's shell's `Dumping` | at Core's exit, which waits within `EXIT_LIMIT` for its dumps, before the control plane's last writes, and closes its channel; or, still writing at that bound, with Core's process |
 | A checkpoint | its lines in the ring | when overwritten |
 | A reader's `Checkpoint` item | a worker's channel, or the registration thread's queue | taken between two jobs or items; taken and not written by a registrar that panicked, and a defect at a worker whose job panicked, which holds no post; dropped unwritten with a worker's channel at its end |
 | A panic slot's input | the slot | at the ninth later panic of its process, or with the section |
